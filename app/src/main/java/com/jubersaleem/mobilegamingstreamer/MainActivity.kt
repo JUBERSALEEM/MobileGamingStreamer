@@ -38,6 +38,7 @@ import com.jubersaleem.mobilegamingstreamer.scene.SceneCollectionStore
 import com.jubersaleem.mobilegamingstreamer.scene.SceneSourceRegistry
 import com.jubersaleem.mobilegamingstreamer.scene.SceneConfigCodec
 import com.jubersaleem.mobilegamingstreamer.scene.SceneLayerKind
+import com.jubersaleem.mobilegamingstreamer.scene.SceneLayerTransform
 import com.jubersaleem.mobilegamingstreamer.scene.SceneOverlayAnchor
 import com.jubersaleem.mobilegamingstreamer.scene.SceneScaleMode
 import com.jubersaleem.mobilegamingstreamer.scene.SceneTextLayerLayout
@@ -436,6 +437,9 @@ class MainActivity : ComponentActivity() {
                         },
                         onUnlinkLayer = { sceneId, layerId -> unlinkLayer(sceneId, layerId) },
                         onClearLayerOverride = { sceneId, layerId -> clearLayerOverride(sceneId, layerId) },
+                        onUpdateLayerTransform = { sceneId, layerId, transform ->
+                            updateLayerTransform(sceneId, layerId, transform)
+                        },
                         onSceneTransition = {
                             sceneTransition = it
                             ScenePrefsStore.saveTransition(this@MainActivity, it)
@@ -1084,6 +1088,22 @@ class MainActivity : ComponentActivity() {
 
     private fun toggleLayer(sceneId: String, layerId: String) {
         updateLayer(sceneId, layerId) { it.copy(enabled = !it.enabled) }
+    }
+
+    /**
+     * K3 canvas geometry write: per-field clamped (a drag past the
+     * boundary stops at the edge — never resets the transform).
+     * Placement-local: sources own content only. Persists through the
+     * standard funnel; no live push (layer edits never push — H8
+     * switch-only; K8 owns live-apply).
+     */
+    private fun updateLayerTransform(
+        sceneId: String,
+        layerId: String,
+        newTransform: SceneLayerTransform
+    ) {
+        val clean = newTransform.clamped()
+        updateLayer(sceneId, layerId) { it.copy(transform = clean) }
     }
 
     private fun updateLayerText(sceneId: String, layerId: String, text: String) {

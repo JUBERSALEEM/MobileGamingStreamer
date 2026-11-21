@@ -3,6 +3,8 @@ package com.jubersaleem.mobilegamingstreamer
 import android.graphics.Paint
 import android.os.SystemClock
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitPointerEventScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -35,15 +37,20 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -74,13 +81,17 @@ import com.jubersaleem.mobilegamingstreamer.scene.SceneDesignOrientation
 import com.jubersaleem.mobilegamingstreamer.scene.SceneImageLoader
 import com.jubersaleem.mobilegamingstreamer.scene.SceneLayerAnimation
 import com.jubersaleem.mobilegamingstreamer.scene.SceneLayerKind
+import com.jubersaleem.mobilegamingstreamer.scene.SceneEditorViewport
+import com.jubersaleem.mobilegamingstreamer.scene.SceneLayerTransform
+import com.jubersaleem.mobilegamingstreamer.scene.ScenePickQuad
+import com.jubersaleem.mobilegamingstreamer.scene.ScenePreviewBox
+import com.jubersaleem.mobilegamingstreamer.scene.SceneTransformResolve
 import com.jubersaleem.mobilegamingstreamer.scene.SceneLayerStyle
 import com.jubersaleem.mobilegamingstreamer.scene.SceneOverlayAnchor
 import com.jubersaleem.mobilegamingstreamer.scene.SceneOverlayLayerInput
 import com.jubersaleem.mobilegamingstreamer.scene.SceneScaleMode
 import com.jubersaleem.mobilegamingstreamer.scene.SceneVideoProbe
 import com.jubersaleem.mobilegamingstreamer.scene.ScenePreviewBoxes
-import com.jubersaleem.mobilegamingstreamer.scene.SceneRectPx
 import com.jubersaleem.mobilegamingstreamer.scene.SceneTransition
 import com.jubersaleem.mobilegamingstreamer.scene.SceneTransitionType
 import com.jubersaleem.mobilegamingstreamer.scene.SceneTransitions
@@ -96,6 +107,7 @@ import com.jubersaleem.mobilegamingstreamer.scene.StreamSceneLayer
 import java.time.ZoneId
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
+import kotlin.math.sqrt
 
 /** UI slider bounds (the pure codec/H4 validation backstop stays authoritative). */
 internal const val SCENE_IMAGE_DEFAULT_MAX_WIDTH_PX = 640
@@ -169,6 +181,7 @@ fun SceneEditorPage(
     onLinkLayerToSource: (String, String, String) -> Unit,
     onUnlinkLayer: (String, String) -> Unit,
     onClearLayerOverride: (String, String) -> Unit,
+    onUpdateLayerTransform: (String, String, SceneLayerTransform) -> Unit,
     sceneTransition: SceneTransition,
     onSceneTransition: (SceneTransition) -> Unit,
     onSceneOrientation: (String, SceneDesignOrientation) -> Unit,
@@ -338,6 +351,7 @@ fun SceneEditorPage(
                 onLinkLayerToSource = onLinkLayerToSource,
                 onUnlinkLayer = onUnlinkLayer,
                 onClearLayerOverride = onClearLayerOverride,
+                onUpdateLayerTransform = onUpdateLayerTransform,
             )
         }
         if (viewingCustomCollection) {
@@ -712,6 +726,7 @@ private fun SceneCard(
     onLinkLayerToSource: (String, String, String) -> Unit,
     onUnlinkLayer: (String, String) -> Unit,
     onClearLayerOverride: (String, String) -> Unit,
+    onUpdateLayerTransform: (String, String, SceneLayerTransform) -> Unit,
     onSceneOrientation: (String, SceneDesignOrientation) -> Unit,
     streamOrientation: String,
     broadcastActive: Boolean,
@@ -800,7 +815,11 @@ private fun SceneCard(
                         )
                     }
                 )
-                ScenePreviewCanvas(scene = displayScene, streamOrientation = streamOrientation)
+                ScenePreviewCanvas(
+                    scene = displayScene,
+                    streamOrientation = streamOrientation,
+                    onUpdateLayerTransform = onUpdateLayerTransform
+                )
                 LayerListEditor(
                     scene = displayScene,
                     sources = sources,
@@ -2091,7 +2110,143 @@ private fun LayerSlider(
  * ghost outlines (never streamed). Always labeled PREVIEW — NOT LIVE.
  */
 @Composable
-private fun ScenePreviewCanvas(scene: StreamScene, streamOrientation: String) {
+/**
+ * K3 canvas gestures (editor-only): tap selects (pure front-first
+ * hit-test over the resolved quads), single-finger drag moves the
+ * hit layer or pans the viewport when it starts on empty canvas,
+ * two-finger pinch zooms about its centroid (centroid travel pans).
+ * Layer moves write ABSOLUTE transforms from the gesture-start
+ * snapshot (no drift); the activity clamps per field. The loop keys
+ * on scene id only and reads boxes/layers via updated-state, so
+ * animation recomputes never break a drag mid-stroke.
+ */
+private fun Modifier.canvasGestures(
+    sceneId: String,
+    boxesState: State<List<ScenePreviewBox>?>,
+    layersState: State<List<StreamSceneLayer>>,
+    viewportState: MutableState<SceneEditorViewport>,
+    selectionState: MutableState<String?>,
+    refWidthPx: Int,
+    refHeightPx: Int,
+    touchSlop: Float,
+    onUpdateLayerTransform: (String, String, SceneLayerTransform) -> Unit
+): Modifier = pointerInput(sceneId) {
+    awaitPointerEventScope {
+        val refW = refWidthPx.toFloat()
+        val refH = refHeightPx.toFloat()
+        while (true) {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            val w = size.width.toFloat()
+            val h = size.height.toFloat()
+            if (w <= 0f || h <= 0f) continue
+            val baseX = w / refW
+            val baseY = h / refH
+            // Hit-test once at down (quads are canvas-space).
+            var hitId: String? = null
+            var startTransform: SceneLayerTransform? = null
+            val downBoxes = boxesState.value
+            if (downBoxes != null) {
+                val vp = viewportState.value
+                val cx = vp.toCanvasX(down.position.x, w, refW)
+                val cy = vp.toCanvasY(down.position.y, h, refH)
+                val picks = downBoxes.filter { it.enabled }.map { box ->
+                    val q = FloatArray(8)
+                    var i = 0
+                    while (i < 8) {
+                        q[i] = box.quad[i] * refW
+                        q[i + 1] = box.quad[i + 1] * refH
+                        i += 2
+                    }
+                    ScenePickQuad(box.id, q)
+                }
+                hitId = SceneTransformResolve.pickTopmost(picks, cx, cy)
+                startTransform = layersState.value.firstOrNull { it.id == hitId }?.transform
+            }
+            var mode = 0 // 0 pending, 1 move, 2 pan, 3 pinch
+            var totalX = 0f
+            var totalY = 0f
+            var pinchDist = 0f
+            var pinchX = 0f
+            var pinchY = 0f
+            var gestureDone = false
+            while (!gestureDone) {
+                val event = awaitPointerEvent()
+                val pressed = event.changes.filter { it.pressed }
+                if (pressed.isEmpty()) {
+                    gestureDone = true
+                } else if (pressed.size >= 2) {
+                    val ax = pressed[0].position.x
+                    val ay = pressed[0].position.y
+                    val bx = pressed[1].position.x
+                    val by = pressed[1].position.y
+                    val dist = sqrt((ax - bx) * (ax - bx) + (ay - by) * (ay - by))
+                    val focusX = (ax + bx) / 2f
+                    val focusY = (ay + by) / 2f
+                    if (mode != 3) {
+                        mode = 3
+                        pinchDist = dist
+                        pinchX = focusX
+                        pinchY = focusY
+                    } else if (pinchDist > 1f && dist > 1f) {
+                        val vp = viewportState.value
+                        val zoomed = vp.zoomAt(focusX, focusY, dist / pinchDist, w, h, refW, refH)
+                        // Centroid travel pans on top of the anchored zoom.
+                        val panX = (focusX - pinchX) / (baseX * zoomed.zoom)
+                        val panY = (focusY - pinchY) / (baseY * zoomed.zoom)
+                        viewportState.value = zoomed.copy(
+                            centerX = zoomed.centerX - panX,
+                            centerY = zoomed.centerY - panY
+                        )
+                        pinchDist = dist
+                        pinchX = focusX
+                        pinchY = focusY
+                    }
+                    pressed.forEach { it.consume() }
+                } else {
+                    val change = pressed[0]
+                    val delta = change.positionChange()
+                    totalX += delta.x
+                    totalY += delta.y
+                    if (mode == 0 && sqrt(totalX * totalX + totalY * totalY) > touchSlop) {
+                        mode = if (hitId != null && startTransform != null) 1 else 2
+                    }
+                    val st = startTransform
+                    val hid = hitId
+                    if (mode == 1 && hid != null && st != null) {
+                        val vp = viewportState.value
+                        onUpdateLayerTransform(
+                            sceneId, hid,
+                            st.copy(
+                                dxPx = st.dxPx + (totalX / (baseX * vp.zoom)).roundToInt(),
+                                dyPx = st.dyPx + (totalY / (baseY * vp.zoom)).roundToInt()
+                            )
+                        )
+                        change.consume()
+                    } else if (mode == 2) {
+                        val vp = viewportState.value
+                        viewportState.value = vp.copy(
+                            centerX = vp.centerX - delta.x / (baseX * vp.zoom),
+                            centerY = vp.centerY - delta.y / (baseY * vp.zoom)
+                        )
+                        change.consume()
+                    }
+                    // mode 3 with one finger left: hold still (no jump).
+                }
+                if (event.changes.all { !it.pressed }) gestureDone = true
+            }
+            if (mode == 0) {
+                // Tap (never left touch slop): select, else deselect.
+                selectionState.value = hitId
+            }
+        }
+    }
+}
+
+private fun ScenePreviewCanvas(
+    scene: StreamScene,
+    streamOrientation: String,
+    onUpdateLayerTransform: (String, String, SceneLayerTransform) -> Unit
+) {
     val p = LocalMgsPalette.current
     val measurePaint = remember { Paint().apply { isAntiAlias = true } }
     val drawPaint = remember { Paint().apply { isAntiAlias = true } }
@@ -2191,13 +2346,26 @@ private fun ScenePreviewCanvas(scene: StreamScene, streamOrientation: String) {
             }
         }
     }
+    // K3 editor-only canvas state: selection + viewport live in
+    // composition only — never persisted, encoded, or streamed
+    // (structural isolation pins in SceneTransformTest).
+    val viewportState = remember(scene.id) {
+        mutableStateOf(SceneEditorViewport.default(refWidthPx, refHeightPx))
+    }
+    var viewport by viewportState
+    val selectionState = remember(scene.id) { mutableStateOf<String?>(null) }
+    var selectedLayerId by selectionState
     val enabledCount = scene.layers.count { it.enabled }
     val droppedCount = enabledCount - measured.count { it.first.enabled }
-    val boxes = remember(measured) {
+    // K3: layout samples animation through the same pure calls as
+    // GL (static inner, animation outer) — the Canvas below only maps
+    // the resolved quads to pixels, never recalculates geometry.
+    val boxes = remember(measured, tickAnimElapsedMs) {
         ScenePreviewBoxes.layout(
             refWidthPx,
             refHeightPx,
-            measured.map { SceneOverlayLayerInput(it.first, it.second) }
+            measured.map { SceneOverlayLayerInput(it.first, it.second) },
+            tickAnimElapsedMs - animStartElapsedMs
         )
     }
     val textById = remember(measured, tickWallMs, tickElapsedMs) {
@@ -2236,9 +2404,35 @@ private fun ScenePreviewCanvas(scene: StreamScene, streamOrientation: String) {
             else -> "Scene is landscape but stream output is portrait — layers are capped to fit."
         }
     }
+    // Gesture loop reads (fresh via updated-state; the loop itself
+    // keys on scene.id only, so 20fps anim recomputes never break a
+    // drag mid-stroke).
+    val boxesForGestures = rememberUpdatedState(boxes)
+    val layersForGestures = rememberUpdatedState(scene.layers)
+    val viewConfig = LocalViewConfiguration.current
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         mismatchHint?.let {
             Text(text = it, color = p.muted, fontSize = 11.sp)
+        }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = "CANVAS — tap a layer to select, drag to move, pinch to zoom",
+                color = p.muted,
+                fontSize = 10.sp,
+                modifier = Modifier.weight(1f)
+            )
+            if (viewport != SceneEditorViewport.default(refWidthPx, refHeightPx)) {
+                ClayButton(
+                    label = "RESET VIEW",
+                    onClick = {
+                        viewport = SceneEditorViewport.default(refWidthPx, refHeightPx)
+                    },
+                    style = ClayButtonStyle.Raised
+                )
+            }
         }
         Box(
             modifier = Modifier
@@ -2247,6 +2441,17 @@ private fun ScenePreviewCanvas(scene: StreamScene, streamOrientation: String) {
                 .clip(RoundedCornerShape(18.dp))
                 .background(Color(0xFF101018))
                 .border(1.dp, p.clayEdge.copy(alpha = 0.6f), RoundedCornerShape(18.dp))
+                .canvasGestures(
+                    sceneId = scene.id,
+                    boxesState = boxesForGestures,
+                    layersState = layersForGestures,
+                    viewportState = viewportState,
+                    selectionState = selectionState,
+                    refWidthPx = refWidthPx,
+                    refHeightPx = refHeightPx,
+                    touchSlop = viewConfig.touchSlop,
+                    onUpdateLayerTransform = onUpdateLayerTransform
+                )
         ) {
             if (boxes == null) {
                 Text(
@@ -2268,52 +2473,41 @@ private fun ScenePreviewCanvas(scene: StreamScene, streamOrientation: String) {
             if (boxes != null) {
                 Canvas(modifier = Modifier.matchParentSize()) {
                     val scale = size.width / refWidthPx.toFloat()
+                    val baseY = size.height / refHeightPx.toFloat()
+                    // K3 editor viewport (translate then scale: exact at
+                    // zoom 1 with no singularity). Matches
+                    // SceneEditorViewport.toScreen term-for-term; the
+                    // quads themselves stay canvas-space (parity-safe).
+                    drawContext.canvas.nativeCanvas.save()
+                    drawContext.canvas.nativeCanvas.translate(
+                        size.width / 2f - viewport.centerX * scale * viewport.zoom,
+                        size.height / 2f - viewport.centerY * baseY * viewport.zoom
+                    )
+                    drawContext.canvas.nativeCanvas.scale(viewport.zoom, viewport.zoom)
                     for (box in boxes) {
-                        var left = box.left * size.width
-                        var top = box.top * size.height
-                        var right = box.right * size.width
-                        var bottom = box.bottom * size.height
-                        val glyphs = textById[box.id].orEmpty()
-                        // J3: same pure SceneAnimation math the live
-                        // renderer samples (same preset/easing/clock
-                        // semantics, applied to the preview rect), so
-                        // the motion seen here is the motion streamed.
-                        // Resting/finished animations draw the base box.
-                        var drawAlpha = box.alpha
-                        var animRotDeg = 0f
-                        val animSpec = if (box.enabled) specById[box.id]?.animation else null
-                        if (animSpec != null) {
-                            val phase = SceneAnimation.phaseAt(
-                                animSpec, tickAnimElapsedMs - animStartElapsedMs
-                            )
-                            if (phase != null) {
-                                val t = SceneAnimation.transformFor(
-                                    animSpec.preset,
-                                    SceneAnimation.ease(animSpec.easing, phase.phase01),
-                                    SceneRectPx(
-                                        left.roundToInt(), top.roundToInt(),
-                                        right.roundToInt(), bottom.roundToInt()
-                                    ),
-                                    size.width.roundToInt(), size.height.roundToInt()
-                                )
-                                if (!t.isIdentity()) {
-                                    val animCx = (left + right) / 2f + t.dxPx
-                                    val animCy = (top + bottom) / 2f + t.dyPx
-                                    val animHw = (right - left) / 2f * t.scale
-                                    val animHh = (bottom - top) / 2f * t.scale
-                                    left = animCx - animHw
-                                    right = animCx + animHw
-                                    top = animCy - animHh
-                                    bottom = animCy + animHh
-                                    drawAlpha = (box.alpha * t.alphaMul).coerceIn(0f, 1f)
-                                    animRotDeg = t.rotationDeg
-                                }
-                            }
+                        // K3: the box quad is fully resolved (static +
+                        // sampled animation, same pure core as GL). Map
+                        // normalized→px, then derive the draw frame via
+                        // the shared pure function — never recompute.
+                        val quadPx = FloatArray(8)
+                        var qi = 0
+                        while (qi < 8) {
+                            quadPx[qi] = box.quad[qi] * size.width
+                            quadPx[qi + 1] = box.quad[qi + 1] * size.height
+                            qi += 2
                         }
-                        if (animRotDeg != 0f) {
+                        val frame = SceneTransformResolve.drawFrameFromQuad(quadPx)
+                        val left = frame.cx - frame.halfW
+                        val top = frame.cy - frame.halfH
+                        val right = frame.cx + frame.halfW
+                        val bottom = frame.cy + frame.halfH
+                        val glyphs = textById[box.id].orEmpty()
+                        val drawAlpha = box.drawAlpha
+                        val rotDeg = frame.rotDeg
+                        if (rotDeg != 0f) {
                             drawContext.canvas.nativeCanvas.save()
                             drawContext.canvas.nativeCanvas.rotate(
-                                animRotDeg, (left + right) / 2f, (top + bottom) / 2f
+                                rotDeg, frame.cx, frame.cy
                             )
                         }
                         if (box.enabled) {
@@ -2419,7 +2613,19 @@ private fun ScenePreviewCanvas(scene: StreamScene, streamOrientation: String) {
                                 "OFF", (left + right) / 2f, (top + bottom) / 2f, badgePaint
                             )
                         }
-                        if (animRotDeg != 0f) {
+                        // K3 selection ring (editor chrome only —
+                        // Canvas-local, never in specs or the stream).
+                        if (box.id == selectedLayerId && box.enabled) {
+                            drawRect(
+                                color = Color.White.copy(alpha = 0.9f),
+                                topLeft = androidx.compose.ui.geometry.Offset(left - 5f, top - 5f),
+                                size = androidx.compose.ui.geometry.Size(
+                                    right - left + 10f, bottom - top + 10f
+                                ),
+                                style = Stroke(width = 3f)
+                            )
+                        }
+                        if (rotDeg != 0f) {
                             drawContext.canvas.nativeCanvas.restore()
                         }
                         badgePaint.color = android.graphics.Color.BLACK
@@ -2430,6 +2636,7 @@ private fun ScenePreviewCanvas(scene: StreamScene, streamOrientation: String) {
                             "z${box.zOrder}", badgeCx, top + 24f * scale, badgePaint
                         )
                     }
+                    drawContext.canvas.nativeCanvas.restore()
                 }
             }
             Text(

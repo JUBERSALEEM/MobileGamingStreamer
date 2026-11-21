@@ -56,7 +56,14 @@ internal data class SceneOverlaySpec(
     val shadowOffsetPx: Int = 0,
     val shadowColor: Int = SHADOW_COLOR_DEFAULT,
     val scaleMode: SceneScaleMode = SceneScaleMode.FIT,
-    val animation: SceneLayerAnimation? = null
+    val animation: SceneLayerAnimation? = null,
+    /**
+     * K3 static home (default identity = legacy anchor placement).
+     * Sanitized at every entry point — never a validity gate, so a
+     * corrupt transform degrades to identity instead of dropping the
+     * layer.
+     */
+    val transform: SceneLayerTransform = SceneLayerTransform.IDENTITY
 ) {
     companion object {
         fun of(
@@ -78,7 +85,8 @@ internal data class SceneOverlaySpec(
             shadowOffsetPx: Int = 0,
             shadowColor: Int = SHADOW_COLOR_DEFAULT,
             scaleMode: SceneScaleMode = SceneScaleMode.FIT,
-            animation: SceneLayerAnimation? = null
+            animation: SceneLayerAnimation? = null,
+            transform: SceneLayerTransform = SceneLayerTransform.IDENTITY
         ): SceneOverlaySpec? {
             if (id.isBlank()) return null
             when (kind) {
@@ -108,7 +116,8 @@ internal data class SceneOverlaySpec(
                 alpha.coerceIn(0f, 1f), enabled, kind,
                 if (kind == SceneLayerKind.IMAGE || kind == SceneLayerKind.VIDEO) imageUri else null,
                 textColor, backgroundColor, borderWidthPx, borderColor,
-                cornerRadiusPx, shadowOffsetPx, shadowColor, scaleMode, animation
+                cornerRadiusPx, shadowOffsetPx, shadowColor, scaleMode, animation,
+                transform.sanitized()
             )
         }
     }
@@ -120,13 +129,19 @@ internal data class SceneOverlayLayerInput(
     val measuredPx: SceneSizePx
 )
 
-/** Resolved draw entry: back-to-front order, canvas-clamped rect + NDC. */
+/**
+ * Resolved draw entry: back-to-front order, canvas-clamped anchor
+ * rect, NDC quad, alpha — plus the K3 pixel-space [quadPx] the NDC
+ * was mapped from (identity static = exact rect corners). Preview,
+ * hit-test, and GL all derive from this one quad.
+ */
 internal data class SceneOverlayDrawEntry(
     val id: String,
     val zOrder: Int,
     val rectPx: SceneRectPx,
     val ndcQuad: FloatArray,
-    val alpha: Float
+    val alpha: Float,
+    val quadPx: FloatArray = FloatArray(8)
 )
 
 /** Deterministic overlay-stack resolution. All pure. */
@@ -204,14 +219,28 @@ internal object SceneOverlayStack {
         if (active.size > MAX_STATIC_OVERLAY_LAYERS) return null
         val placed = active.map { input ->
             val rect = placeRect(canvas, input.measuredPx, input.spec) ?: return null
-            val quad = SceneTextLayerLayout.ndcQuad(rect, canvas.widthPx, canvas.heightPx)
-                ?: return null
+            // K3: identity static keeps the exact legacy NDC path (all
+            // H4/J3 pins hold trivially); transformed layers resolve
+            // through the shared pure core (preview/GL/hit-test parity).
+            val static = input.spec.transform.sanitized()
+            val quadPx = FloatArray(8)
+            val quad: FloatArray
+            if (static.isIdentity()) {
+                SceneTransformResolve.rectCornersPx(rect, quadPx)
+                quad = SceneTextLayerLayout.ndcQuad(rect, canvas.widthPx, canvas.heightPx)
+                    ?: return null
+            } else {
+                SceneTransformResolve.resolveComposedPx(rect, static, null, quadPx)
+                quad = FloatArray(8)
+                SceneTransformResolve.cornersToNdc(quadPx, canvas.widthPx, canvas.heightPx, quad)
+            }
             SceneOverlayDrawEntry(
                 id = input.spec.id,
                 zOrder = input.spec.zOrder,
                 rectPx = rect,
                 ndcQuad = quad,
-                alpha = input.spec.alpha
+                alpha = input.spec.alpha,
+                quadPx = quadPx
             )
         }
         val compositionLayers = active.map { input ->

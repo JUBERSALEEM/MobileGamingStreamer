@@ -97,7 +97,13 @@ data class StreamSceneLayer(
      * writes here — never into the shared source.
      */
     val overrideText: String? = null,
-    val overrideUri: String? = null
+    val overrideUri: String? = null,
+    /**
+     * K3 free-transform home (default identity = legacy anchor
+     * placement). Placement-local geometry — sources own content
+     * only, so transforms never touch the registry.
+     */
+    val transform: SceneLayerTransform = SceneLayerTransform.IDENTITY
 ) {
     /**
      * Validated H4 spec, or null when this layer cannot render. H4
@@ -123,7 +129,8 @@ data class StreamSceneLayer(
         shadowOffsetPx = shadowOffsetPx,
         shadowColor = shadowColor,
         scaleMode = scaleMode,
-        animation = animation
+        animation = animation,
+        transform = transform.sanitized()
     )
 }
 
@@ -165,10 +172,10 @@ data class StreamScene(
 }
 
 /**
- * Versioned text encoding for scenes and the scene store. Format v7:
+ * Versioned text encoding for scenes and the scene store. Format v8:
  * `scene:<id>\\t<name>\\t<ORIENTATION>` header line, then one `layer:` line per layer
- * with 22 tab-separated fields (19 v6 fields + K2 sourceId,
- * overrideText, overrideUri)
+ * with 23 tab-separated fields (22 v7 fields + K3 transform
+ * `dx,dy,scalePct,rotDeg`)
  * (id, text, ANCHOR, z, margin, maxWidth, alpha, enabled, KIND,
  * imageUri, textColor, backgroundColor, borderWidth, borderColor,
  * cornerRadius, shadowOffset, shadowColor); store blocks joined by a
@@ -176,20 +183,22 @@ data class StreamScene(
  * are backslash-escaped, so the framing can never be confused by user
  * content. Colors are 8-hex ARGB (empty = null background). Decoding
  * accepts v1 (8-field text-only), v2 (10-field text/image), v3/v4
- * (17 fields), v5 (18 fields), v6 (19 fields), and v7 (22 fields;
- * v1–v4 layers take the FIT default, v1–v5 layers take no animation,
- * v1–v6 layers take no source ref (implicit legacy, bound by the
- * K2 registry); encoding always writes v7. J2 VIDEO layers ride v5
+ * (17 fields), v5 (18 fields), v6 (19 fields), v7 (22 fields),
+ * and v8 (23 fields; v1–v4 layers take the FIT default, v1–v5 layers
+ * take no animation, v1–v6 layers take no source ref (implicit
+ * legacy, bound by the K2 registry), v1–v7 layers take the identity
+ * transform; encoding always writes v8. J2 VIDEO layers ride v5
  * (see docs/J2_VIDEO_LAYERS_DESIGN.md).
  */
 internal object SceneConfigCodec {
-    const val VERSION = "v7"
+    const val VERSION = "v8"
     private const val VERSION_V1 = "v1"
     private const val VERSION_V2 = "v2"
     private const val VERSION_V3 = "v3"
     private const val VERSION_V4 = "v4"
     private const val VERSION_V5 = "v5"
     private const val VERSION_V6 = "v6"
+    private const val VERSION_V7 = "v7"
     private const val SCENE_PREFIX = "scene:"
     private const val LAYER_PREFIX = "layer:"
     private const val BLOCK_SEPARATOR = "\n===\n"
@@ -262,7 +271,7 @@ internal object SceneConfigCodec {
                     layer.cornerRadiusPx + "\t" + layer.shadowOffsetPx + "\t" + colorHex(layer.shadowColor) +
                     "\t" + layer.scaleMode.name + "\t" + (layer.animation?.encode() ?: "") +
                     "\t" + escape(layer.sourceId) + "\t" + escape(layer.overrideText ?: "") +
-                    "\t" + escape(layer.overrideUri ?: "")
+                    "\t" + escape(layer.overrideUri ?: "") + "\t" + layer.transform.sanitized().encode()
             )
         }
         return VERSION + "\n" + lines.joinToString("\n")
@@ -279,7 +288,8 @@ internal object SceneConfigCodec {
             VERSION_V4 -> 4
             VERSION_V5 -> 5
             VERSION_V6 -> 6
-            VERSION -> 7
+            VERSION_V7 -> 7
+            VERSION -> 8
             else -> return null
         }
         if (lines.size < 2 || !lines[1].startsWith(SCENE_PREFIX)) return null
@@ -416,7 +426,8 @@ internal object SceneConfigCodec {
                 3, 4 -> 17
                 5 -> 18
                 6 -> 19
-                else -> 22
+                7 -> 22
+                else -> 23
             }
         ) return null
         val id = unescape(fields[0]) ?: return null
@@ -536,11 +547,21 @@ internal object SceneConfigCodec {
                 rawOverrideUri
             }
         }
+        // K3: v1–v7 predate transforms (identity = legacy anchor
+        // placement). v8 garbage degrades to identity — a corrupt
+        // transform must never drop a layer with valid content.
+        val transform: SceneLayerTransform
+        if (version < 8) {
+            transform = SceneLayerTransform.IDENTITY
+        } else {
+            transform = SceneLayerTransform.parse(fields[22])
+                ?: SceneLayerTransform.IDENTITY
+        }
         return StreamSceneLayer(
             id, text, anchor, z, margin, maxWidth, alpha, enabled, kind, imageUri,
             textColor, backgroundColor, borderWidthPx, borderColor,
             cornerRadiusPx, shadowOffsetPx, shadowColor, scaleMode, animation,
-            sourceId, overrideText, overrideUri
+            sourceId, overrideText, overrideUri, transform
         )
     }
 

@@ -28,7 +28,8 @@ import sys
 import zipfile
 import zlib
 
-METHOD_REF_WARN = 60000
+# 64K method-ref limit is PER classesN.dex (multidex APKs carry many).
+METHOD_REF_WARN_PER_DEX = 60000
 
 
 def emit(path, message):
@@ -101,6 +102,7 @@ def check_dex(apk_path, summary):
     ok = True
     total_methods = 0
     total_classes = 0
+    max_per_dex = 0
     dex_names = []
     with zipfile.ZipFile(apk_path) as archive:
         for info in archive.infolist():
@@ -143,6 +145,8 @@ def check_dex(apk_path, summary):
             (class_defs_size,) = struct.unpack_from("<I", raw, 96)
             total_methods += method_ids_size
             total_classes += class_defs_size
+            if method_ids_size > max_per_dex:
+                max_per_dex = method_ids_size
             summary.add(
                 "%s OK (%d bytes, %d methods, %d classes)"
                 % (name, len(raw), method_ids_size, class_defs_size)
@@ -153,14 +157,14 @@ def check_dex(apk_path, summary):
     )
     emit(
         "packaging",
-        "DEX %d files %d methods %d classes"
-        % (len(dex_names), total_methods, total_classes),
+        "DEX %d files %d methods %d classes (max %d/dex)"
+        % (len(dex_names), total_methods, total_classes, max_per_dex),
     )
-    if total_methods > METHOD_REF_WARN:
+    if max_per_dex > METHOD_REF_WARN_PER_DEX:
         emit(
             "packaging",
-            "WARNING method refs %d exceed %d (64K DEX limit approaching)"
-            % (total_methods, METHOD_REF_WARN),
+            "WARNING one classesN.dex holds %d method refs (64K per-DEX limit approaching)"
+            % max_per_dex,
         )
     return ok
 

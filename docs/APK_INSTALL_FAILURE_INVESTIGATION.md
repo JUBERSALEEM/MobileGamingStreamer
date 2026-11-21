@@ -184,6 +184,27 @@ fix a cause located outside the delta).
 
 ## 9. Corrective action and regression-prevention plan
 
+Proven working (commit `a0bfa87`, release run `44948178896` SUCCESS —
+first API-visible packaging evidence ever captured for this repo):
+
+- APK SHA-256 `0c8eaec8327ab19f4189ac7704e298538cabea81f777dc14e8a785032b54c098`
+- `apksigner exit=0`, signer cert digest
+  `9d385472fd3ff39aea1f7925e708808e9c1a1869b849246d16f34fb579974e3b`
+- `zipalign -c 4` exit=0; upload-copy byte equality True
+- `aapt`: `package: name='com.jubersaleem.mobilegamingstreamer'
+  versionCode='30' versionName='0.5.23' ... sdkVersion:'29'
+  targetSdkVersion:'36'`
+- DEX integrity VERIFIED in CI (magic + adler32 + SHA-1 per file —
+  the gate hard-fails otherwise): 3 files, 194,786 method refs total,
+  34,911 classes. The app is natively multidex (minSdk 29 needs no
+  legacy multidex lib); the 64K limit applies PER classesN.dex, so the
+  first-run "exceeds 60000" warning was a totals-vs-per-dex threshold
+  bug — fixed to warn on max-per-dex (follow-up commit).
+- Note: Development CI `44948175727` also SUCCESS, but its `validate`
+  job SKIPS while PR #2 is open (by design: it defers to the release
+  workflow's PR run). The release-build PR run is the substantive
+  gate on this branch (unit tests + lint + build + attestation).
+
 Implemented (this repo):
 
 - `scripts/packaging_attestation.py` + workflow wiring (both pipelines):
@@ -195,8 +216,9 @@ Implemented (this repo):
   to the step summary AND `::notice` annotations, which are API-visible
   without log download — so the next install investigation has
   packaging evidence even when blob egress is blocked. Hard-fails the
-  build on: apksigner reject, zipalign fail, DEX magic/checksum fail,
-  byte mismatch. Warns (no fail) when method refs exceed 60,000.
+  build on: apksigner reject, zipalign fail, DEX magic/checksum/
+  signature fail, byte mismatch. Warns (no fail) when any single
+  classesN.dex exceeds 60,000 method refs (64K limit is per-DEX).
 - `scripts/check_duplicate_imports.py` + workflow wiring (both
   pipelines): fails fast on duplicate Kotlin imports — the exact
   CI-only failure class that split K1 (`c6fa87e`) and K2 (`e057ce0`)
@@ -227,7 +249,10 @@ Statically PROVEN (git byte-diffs + workflow source + CI metadata):
   at all three commits (single identical file).
 - Release uses the pinned in-repo debug key with minify off; no R8, no
   native libs, no new components/permissions.
-- K1/K2 APKs passed CI `apksigner verify` + cert-match gates.
+- K1/K2 APKs passed CI `apksigner verify` + cert-match gates; the
+  `a0bfa87` APK additionally has recorded SHA-256, zipalign PASS,
+  aapt identity, upload byte-equality, and CI-verified DEX
+  headers/checksums/signatures (3 DEX files, multidex).
 - `.495` asset provenance = arena K1 HEAD `0a304c3` (versionName proof +
   run metadata); `.485` asset = arena `497a5ad`.
 - Artifact size progression sane (17,015,256 → 17,035,668 → 17,068,164 B).

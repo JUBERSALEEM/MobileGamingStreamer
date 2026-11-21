@@ -415,7 +415,7 @@ class SceneSourceRegistryTest {
         assertEquals("Hi", decoded.layers[0].text)
     }
 
-    @Test fun v7RoundTripsRefsAndOverrides() {
+    @Test fun v8RoundTripsRefsAndOverrides() {
         val input = scene(
             "s",
             layer("l", "old", sourceId = "a", overrideText = "Mine"),
@@ -423,7 +423,7 @@ class SceneSourceRegistryTest {
         )
         val decoded = SceneConfigCodec.decodeScene(SceneConfigCodec.encodeScene(input))!!
         assertEquals(input.layers, decoded.layers)
-        assertTrue(SceneConfigCodec.encodeScene(input).startsWith("v7\n"))
+        assertTrue(SceneConfigCodec.encodeScene(input).startsWith("v8\n"))
     }
 
     @Test fun invalidOverridesDegradeNeverDrop() {

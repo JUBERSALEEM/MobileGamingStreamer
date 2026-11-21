@@ -1997,8 +1997,29 @@ internal class SceneCompositorGL(
             slot.videoSt = surfaceTexture
             slot.videoSurface = Surface(surfaceTexture)
             val content = contentRect(rect, spec)
-            val ndc = SceneTextLayerLayout.ndcQuad(content, layout.outputWidth, layout.outputHeight)
-                ?: throw RuntimeException("video content ndc invalid: ${spec.id}")
+            val videoStatic = spec.transform.sanitized()
+            val ndc = if (videoStatic.isIdentity()) {
+                SceneTextLayerLayout.ndcQuad(content, layout.outputWidth, layout.outputHeight)
+                    ?: throw RuntimeException("video content ndc invalid: ${spec.id}")
+            } else {
+                // K3: the OES content quad rides the style frame
+                // (static about the anchor center; UVs unchanged —
+                // vertex order is preserved). Build path: two small
+                // scratch arrays, never per-frame.
+                val contentPx = FloatArray(8)
+                val contentNdc = FloatArray(8)
+                SceneTransformResolve.rectCornersPx(content, contentPx)
+                SceneTransformResolve.applyStaticPx(
+                    contentPx, videoStatic,
+                    (rect.left + rect.right).toFloat() / 2f,
+                    (rect.top + rect.bottom).toFloat() / 2f,
+                    contentPx
+                )
+                SceneTransformResolve.cornersToNdc(
+                    contentPx, layout.outputWidth, layout.outputHeight, contentNdc
+                )
+                contentNdc
+            }
             slot.videoNdcBuffer = floatBufferOf(ndc)
             slot.videoUvBuffer = floatBufferOf(videoUvFor(spec, dims, content))
             slot.quadBuffer = floatBufferOf(entry.ndcQuad)
@@ -2283,9 +2304,30 @@ internal class SceneCompositorGL(
                 slot.animScratchAlpha = 1f
                 return null
             }
-            SceneAnimation.writeTransformedNdc(
-                rect, t, layout.outputWidth, layout.outputHeight, slot.animScratchArr
-            )
+            val static = slot.spec?.transform?.sanitized() ?: SceneLayerTransform.IDENTITY
+            if (static.isIdentity()) {
+                SceneAnimation.writeTransformedNdc(
+                    rect, t, layout.outputWidth, layout.outputHeight, slot.animScratchArr
+                )
+            } else {
+                // K3: static inner about the STYLE-rect center (video
+                // content quads ride the style frame), animation outer
+                // about the placed center — the same pure composition
+                // the editor preview resolves (parity by construction).
+                // All steps are in-place safe (zero new allocs).
+                val anchor = slot.animRectPx
+                val pivotCx = if (anchor == null) (rect.left + rect.right).toFloat() / 2f
+                else (anchor.left + anchor.right).toFloat() / 2f
+                val pivotCy = if (anchor == null) (rect.top + rect.bottom).toFloat() / 2f
+                else (anchor.top + anchor.bottom).toFloat() / 2f
+                SceneTransformResolve.resolveComposedPx(
+                    rect, static, pivotCx, pivotCy, t, slot.animScratchArr
+                )
+                SceneTransformResolve.cornersToNdc(
+                    slot.animScratchArr, layout.outputWidth, layout.outputHeight,
+                    slot.animScratchArr
+                )
+            }
             var scratch = slot.animScratchNdc
             if (scratch == null) {
                 scratch = floatBufferOf(FloatArray(8))
