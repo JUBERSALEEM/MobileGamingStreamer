@@ -1,7 +1,6 @@
 # K2 — Source and Layer Management
 
-Status: IMPLEMENTATION COMPLETE — CI PENDING (gates green, exact-HEAD CI
-not yet run; PR #2 stays open).
+Status: COMPLETE (CI exact HEAD, PR #2 open/mergeable/clean).
 Scope: reusable source registry + scene-local placements + explicit
 overrides + baked delivery. No K3–K10 work (no free transform, gestures,
 inspector, groups, orientation profiles, themes, live-apply, widgets-as-sources).
