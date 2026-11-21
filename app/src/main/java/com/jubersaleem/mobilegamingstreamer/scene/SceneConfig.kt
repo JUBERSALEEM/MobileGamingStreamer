@@ -84,7 +84,20 @@ data class StreamSceneLayer(
     val shadowOffsetPx: Int = 0,
     val shadowColor: Int = SHADOW_COLOR_DEFAULT,
     val scaleMode: SceneScaleMode = SceneScaleMode.FIT,
-    val animation: SceneLayerAnimation? = null
+    val animation: SceneLayerAnimation? = null,
+    /**
+     * K2 source reference: blank = standalone legacy layer whose
+     * embedded content renders; otherwise the id of a
+     * [StreamSceneSource] resolved by [SceneSourceRegistry].
+     */
+    val sourceId: String = "",
+    /**
+     * K2 explicit overrides (null = inherit from the source; blank =
+     * inherit too, matching the codec). Editing a linked placement
+     * writes here — never into the shared source.
+     */
+    val overrideText: String? = null,
+    val overrideUri: String? = null
 ) {
     /**
      * Validated H4 spec, or null when this layer cannot render. H4
@@ -141,12 +154,21 @@ data class StreamScene(
      */
     internal fun streamableSpecs(): List<SceneOverlaySpec> =
         layers.filter { it.enabled }.mapNotNull { it.toOverlaySpec() }
+
+    /**
+     * K2: bakes placements against [sources] first, then collects
+     * specs. With an empty registry this equals [streamableSpecs]
+     * (every layer degrades to its embedded fallback).
+     */
+    internal fun streamableSpecs(sources: List<StreamSceneSource>): List<SceneOverlaySpec> =
+        SceneSourceRegistry.resolveScene(this, sources).streamableSpecs()
 }
 
 /**
- * Versioned text encoding for scenes and the scene store. Format v6:
+ * Versioned text encoding for scenes and the scene store. Format v7:
  * `scene:<id>\\t<name>\\t<ORIENTATION>` header line, then one `layer:` line per layer
- * with 19 tab-separated fields (18 v5 fields + J3 animation)
+ * with 22 tab-separated fields (19 v6 fields + K2 sourceId,
+ * overrideText, overrideUri)
  * (id, text, ANCHOR, z, margin, maxWidth, alpha, enabled, KIND,
  * imageUri, textColor, backgroundColor, borderWidth, borderColor,
  * cornerRadius, shadowOffset, shadowColor); store blocks joined by a
@@ -154,17 +176,20 @@ data class StreamScene(
  * are backslash-escaped, so the framing can never be confused by user
  * content. Colors are 8-hex ARGB (empty = null background). Decoding
  * accepts v1 (8-field text-only), v2 (10-field text/image), v3/v4
- * (17 fields), v5 (18 fields), and v6 (19 fields; v1–v4 layers take
- * the FIT default, v1–v5 layers take no animation); encoding always
- * writes v6. J2 VIDEO layers ride v5 (see docs/J2_VIDEO_LAYERS_DESIGN.md).
+ * (17 fields), v5 (18 fields), v6 (19 fields), and v7 (22 fields;
+ * v1–v4 layers take the FIT default, v1–v5 layers take no animation,
+ * v1–v6 layers take no source ref (implicit legacy, bound by the
+ * K2 registry); encoding always writes v7. J2 VIDEO layers ride v5
+ * (see docs/J2_VIDEO_LAYERS_DESIGN.md).
  */
 internal object SceneConfigCodec {
-    const val VERSION = "v6"
+    const val VERSION = "v7"
     private const val VERSION_V1 = "v1"
     private const val VERSION_V2 = "v2"
     private const val VERSION_V3 = "v3"
     private const val VERSION_V4 = "v4"
     private const val VERSION_V5 = "v5"
+    private const val VERSION_V6 = "v6"
     private const val SCENE_PREFIX = "scene:"
     private const val LAYER_PREFIX = "layer:"
     private const val BLOCK_SEPARATOR = "\n===\n"
@@ -235,7 +260,9 @@ internal object SceneConfigCodec {
                     colorHex(layer.textColor) + "\t" + (layer.backgroundColor?.let { colorHex(it) } ?: "") + "\t" +
                     layer.borderWidthPx + "\t" + colorHex(layer.borderColor) + "\t" +
                     layer.cornerRadiusPx + "\t" + layer.shadowOffsetPx + "\t" + colorHex(layer.shadowColor) +
-                    "\t" + layer.scaleMode.name + "\t" + (layer.animation?.encode() ?: "")
+                    "\t" + layer.scaleMode.name + "\t" + (layer.animation?.encode() ?: "") +
+                    "\t" + escape(layer.sourceId) + "\t" + escape(layer.overrideText ?: "") +
+                    "\t" + escape(layer.overrideUri ?: "")
             )
         }
         return VERSION + "\n" + lines.joinToString("\n")
@@ -251,7 +278,8 @@ internal object SceneConfigCodec {
             VERSION_V3 -> 3
             VERSION_V4 -> 4
             VERSION_V5 -> 5
-            VERSION -> 6
+            VERSION_V6 -> 6
+            VERSION -> 7
             else -> return null
         }
         if (lines.size < 2 || !lines[1].startsWith(SCENE_PREFIX)) return null
@@ -320,10 +348,18 @@ internal object SceneConfigCodec {
      * active scene's encoding when it has at least one streamable layer,
      * else null (no seam activation — the ScreenSource default holds).
      */
-    fun activeSceneEncoding(scenes: List<StreamScene>, activeSceneId: String?): String? {
+    fun activeSceneEncoding(
+        scenes: List<StreamScene>,
+        activeSceneId: String?,
+        sources: List<StreamSceneSource> = emptyList()
+    ): String? {
         val active = scenes.firstOrNull { it.id == activeSceneId } ?: return null
-        if (active.streamableSpecs().isEmpty()) return null
-        return encodeScene(active)
+        // K2: the delivery encoding is pre-baked (effective content in
+        // the embedded fields), so the service path — which carries no
+        // registry — resolves exactly what the editor preview shows.
+        val baked = SceneSourceRegistry.resolveScene(active, sources)
+        if (baked.streamableSpecs().isEmpty()) return null
+        return encodeScene(baked)
     }
 
     /**
@@ -379,7 +415,8 @@ internal object SceneConfigCodec {
                 2 -> 10
                 3, 4 -> 17
                 5 -> 18
-                else -> 19
+                6 -> 19
+                else -> 22
             }
         ) return null
         val id = unescape(fields[0]) ?: return null
@@ -477,10 +514,33 @@ internal object SceneConfigCodec {
         } else {
             SceneLayerAnimation.parse(fields[18]) ?: return null
         }
+        // K2: v1–v6 predate source refs (implicit legacy — the binder
+        // materializes sources from the embedded content above). v7
+        // overrides degrade to inherit when blank/overlong (auxiliary
+        // corruption must never drop a layer with valid content).
+        val sourceId: String
+        val overrideText: String?
+        val overrideUri: String?
+        if (version < 7) {
+            sourceId = ""
+            overrideText = null
+            overrideUri = null
+        } else {
+            sourceId = unescape(fields[19]) ?: return null
+            val rawOverrideText = unescape(fields[20]) ?: return null
+            overrideText = rawOverrideText.ifBlank { null }?.take(MAX_TEXT_LAYER_CHARS)
+            val rawOverrideUri = unescape(fields[21]) ?: return null
+            overrideUri = if (rawOverrideUri.isBlank() || rawOverrideUri.length > MAX_IMAGE_URI_CHARS) {
+                null
+            } else {
+                rawOverrideUri
+            }
+        }
         return StreamSceneLayer(
             id, text, anchor, z, margin, maxWidth, alpha, enabled, kind, imageUri,
             textColor, backgroundColor, borderWidthPx, borderColor,
-            cornerRadiusPx, shadowOffsetPx, shadowColor, scaleMode, animation
+            cornerRadiusPx, shadowOffsetPx, shadowColor, scaleMode, animation,
+            sourceId, overrideText, overrideUri
         )
     }
 

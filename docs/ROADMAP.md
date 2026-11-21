@@ -94,8 +94,8 @@ Phase K. No Phase K implementation has begun.
 - [x] Flat-store migration opens existing data unchanged (tested)
 
 ### K2 — Source and layer management
-- [ ] Reusable sources: one asset placed in N scenes, single identity
-- [ ] Scene-local overrides; no accidental cross-scene mutation (tested)
+- [x] Reusable sources: one asset placed in N scenes, single identity (COMPLETE — doc: docs/K2_SOURCE_REGISTRY.md)
+- [x] Scene-local overrides; no accidental cross-scene mutation (tested: 64 registry tests, 787/787 dual gates)
 
 ### K3 — Direct-manipulation canvas (incl. free-transform model)
 - [ ] Free transform (position/size/rotation) in layer/spec/resolve/codec v7

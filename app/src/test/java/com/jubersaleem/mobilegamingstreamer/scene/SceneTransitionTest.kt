@@ -320,7 +320,7 @@ class SceneTransitionTest {
             orientation = SceneDesignOrientation.LANDSCAPE
         )
         val encoded = SceneConfigCodec.encodeScene(scene)
-        assertTrue(encoded.startsWith("v6\n"))
+        assertTrue(encoded.startsWith("v7\n"))
         val decoded = SceneConfigCodec.decodeScene(encoded)!!
         assertEquals(scene, decoded)
     }

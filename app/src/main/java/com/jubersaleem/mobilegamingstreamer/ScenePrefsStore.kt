@@ -2,6 +2,8 @@ package com.jubersaleem.mobilegamingstreamer
 
 import android.content.Context
 import com.jubersaleem.mobilegamingstreamer.scene.SceneConfigCodec
+import com.jubersaleem.mobilegamingstreamer.scene.SceneSourceRegistry
+import com.jubersaleem.mobilegamingstreamer.scene.StreamSceneSource
 import com.jubersaleem.mobilegamingstreamer.scene.SceneTransition
 import com.jubersaleem.mobilegamingstreamer.scene.SceneTransitions
 import com.jubersaleem.mobilegamingstreamer.scene.StreamScene
@@ -23,9 +25,14 @@ object ScenePrefsStore {
     const val KEY_SCENES = "scenes_v1"
     const val KEY_ACTIVE = "active_scene_id"
     const val KEY_TRANSITION = "scene_transition_v1"
+    const val KEY_SOURCES = "scene_sources_v1"
 
-    /** Loaded state: valid scenes (never empty) + the active scene id. */
-    data class Loaded(val scenes: List<StreamScene>, val activeSceneId: String)
+    /** Loaded state: valid scenes (never empty) + active id + sources. */
+    data class Loaded(
+        val scenes: List<StreamScene>,
+        val activeSceneId: String,
+        val sources: List<StreamSceneSource>
+    )
 
     fun load(context: Context): Loaded {
         try {
@@ -34,20 +41,34 @@ object ScenePrefsStore {
                 prefs.getString(KEY_SCENES, null),
                 prefs.getString(KEY_ACTIVE, null)
             )
-            if (resolved.rewriteScenes || resolved.rewriteActive) {
+            // K2: bind placements to the source registry (implicit
+            // materialization + dangling heal + implicit GC). Binding may
+            // fill in layer sourceIds, so the scenes key rewrite must use
+            // the BOUND encoding, not the pre-bind repaired form.
+            val bound = SceneSourceRegistry.resolveStoredSources(
+                prefs.getString(KEY_SOURCES, null),
+                resolved.scenes
+            )
+            val boundScenesEncoding = SceneConfigCodec.encodeStore(bound.scenes)
+            if (resolved.rewriteScenes || resolved.rewriteActive ||
+                bound.scenes != resolved.scenes || bound.rewriteSources
+            ) {
                 // Self-heal: persist the repaired/normalized form so a
                 // corrupt file cannot linger and surprise a later load.
                 prefs.edit().apply {
-                    if (resolved.rewriteScenes) putString(KEY_SCENES, resolved.repairedEncoding)
+                    if (resolved.rewriteScenes || bound.scenes != resolved.scenes) {
+                        putString(KEY_SCENES, boundScenesEncoding)
+                    }
                     putString(KEY_ACTIVE, resolved.activeSceneId)
+                    if (bound.rewriteSources) putString(KEY_SOURCES, bound.repairedEncoding)
                 }.apply()
             }
-            return Loaded(resolved.scenes, resolved.activeSceneId)
+            return Loaded(bound.scenes, resolved.activeSceneId, bound.sources)
         } catch (_: Exception) {
             // Unreadable store (e.g. corrupt prefs XML): fall back to the
             // default scene in memory; the next mutation rewrites the file.
             val seeded = SceneConfigCodec.defaultScene()
-            return Loaded(listOf(seeded), seeded.id)
+            return Loaded(listOf(seeded), seeded.id, emptyList())
         }
     }
 
@@ -84,12 +105,19 @@ object ScenePrefsStore {
         }
     }
 
-    fun save(context: Context, scenes: List<StreamScene>, activeSceneId: String) {
+    fun save(
+        context: Context,
+        scenes: List<StreamScene>,
+        activeSceneId: String,
+        sources: List<StreamSceneSource> = emptyList()
+    ) {
         val resolved = SceneConfigCodec.resolveSceneSave(scenes, activeSceneId)
+        val savedSources = SceneSourceRegistry.resolveSourceSave(sources, resolved.scenes)
         try {
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
                 .putString(KEY_SCENES, resolved.encoding)
                 .putString(KEY_ACTIVE, resolved.activeSceneId)
+                .putString(KEY_SOURCES, savedSources.encoding)
                 .apply()
         } catch (_: Exception) {
             // Best effort: a failed write keeps the in-memory state (the

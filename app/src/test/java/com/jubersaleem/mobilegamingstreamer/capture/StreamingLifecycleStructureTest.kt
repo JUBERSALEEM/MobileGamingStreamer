@@ -342,7 +342,8 @@ class StreamingLifecycleStructureTest {
         val body = functionBody(activity(), "onActiveScene")
         assertTrue(body.contains("requestSceneUpdate"))
         assertTrue(body.contains("broadcastActive || broadcastStarting"))
-        assertTrue(body.contains("activeSceneEncoding(scenes, activeSceneId)"))
+        // K2: delivery bakes placements against the source registry.
+        assertTrue(body.contains("activeSceneEncoding(scenes, activeSceneId, sceneSources)"))
     }
 
     @Test

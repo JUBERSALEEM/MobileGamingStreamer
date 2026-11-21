@@ -40,6 +40,7 @@ import com.jubersaleem.mobilegamingstreamer.scene.SceneScaleMode
 import com.jubersaleem.mobilegamingstreamer.scene.ALL_SCENES_COLLECTION_ID
 import com.jubersaleem.mobilegamingstreamer.scene.StreamScene
 import com.jubersaleem.mobilegamingstreamer.scene.StreamSceneCollection
+import com.jubersaleem.mobilegamingstreamer.scene.StreamSceneSource
 
 /** The clay navigation dock entries. */
 private val clayNavItems = listOf(
@@ -87,7 +88,9 @@ data class StudioUiState(
     val sceneTransition: SceneTransition = SceneTransition.DEFAULT,
     val sceneCollections: List<StreamSceneCollection> = emptyList(),
     val activeCollectionId: String = ALL_SCENES_COLLECTION_ID,
-    val collectionDeleteTargetName: String? = null
+    val collectionDeleteTargetName: String? = null,
+    val sceneSources: List<StreamSceneSource> = emptyList(),
+    val sourceDeleteTargetName: String? = null
 )
 
 /** Callbacks the shell triggers, implemented by the activity. */
@@ -127,6 +130,17 @@ data class StudioActions(
     val onRenameCollection: (String, String) -> Unit = { _, _ -> },
     val onAddSceneToActiveCollection: (String) -> Unit = {},
     val onRemoveSceneFromActiveCollection: (String) -> Unit = {},
+    val onCreateSource: (com.jubersaleem.mobilegamingstreamer.scene.SceneLayerKind) -> Unit = { _ -> },
+    val onRenameSource: (String, String) -> Unit = { _, _ -> },
+    val onUpdateSourceText: (String, String) -> Unit = { _, _ -> },
+    val onReplaceSourceMedia: (String) -> Unit = {},
+    val onDeleteSource: (String) -> Unit = {},
+    val onConfirmDeleteSource: () -> Unit = {},
+    val onDismissDeleteSource: () -> Unit = {},
+    val onPlaceSource: (String) -> Unit = {},
+    val onLinkLayerToSource: (String, String, String) -> Unit = { _, _, _ -> },
+    val onUnlinkLayer: (String, String) -> Unit = { _, _ -> },
+    val onClearLayerOverride: (String, String) -> Unit = { _, _ -> },
     val onSceneTransition: (SceneTransition) -> Unit = { _ -> },
     val onSceneOrientation: (String, com.jubersaleem.mobilegamingstreamer.scene.SceneDesignOrientation) -> Unit = { _, _ -> },
     val onAddLayer: (String) -> Unit = {},
@@ -203,6 +217,21 @@ fun StudioShell(state: StudioUiState, actions: StudioActions) {
         ) {
             Text(
                 text = "Delete \"" + state.collectionDeleteTargetName + "\"? The scenes inside it stay in All Scenes — only the collection is removed.",
+                color = palette.muted,
+                fontSize = 12.sp,
+                lineHeight = 18.sp
+            )
+        }
+    }
+    if (state.sourceDeleteTargetName != null) {
+        ClayDialog(
+            title = "Delete source",
+            onDismiss = actions.onDismissDeleteSource,
+            confirmLabel = "DELETE SOURCE",
+            onConfirm = actions.onConfirmDeleteSource
+        ) {
+            Text(
+                text = "Delete \"" + state.sourceDeleteTargetName + "\"? It is not used by any scene.",
                 color = palette.muted,
                 fontSize = 12.sp,
                 lineHeight = 18.sp
@@ -327,6 +356,16 @@ fun StudioShell(state: StudioUiState, actions: StudioActions) {
                         onRenameCollection = actions.onRenameCollection,
                         onAddSceneToActiveCollection = actions.onAddSceneToActiveCollection,
                         onRemoveSceneFromActiveCollection = actions.onRemoveSceneFromActiveCollection,
+                        sceneSources = state.sceneSources,
+                        onCreateSource = actions.onCreateSource,
+                        onRenameSource = actions.onRenameSource,
+                        onUpdateSourceText = actions.onUpdateSourceText,
+                        onReplaceSourceMedia = actions.onReplaceSourceMedia,
+                        onDeleteSource = actions.onDeleteSource,
+                        onPlaceSource = actions.onPlaceSource,
+                        onLinkLayerToSource = actions.onLinkLayerToSource,
+                        onUnlinkLayer = actions.onUnlinkLayer,
+                        onClearLayerOverride = actions.onClearLayerOverride,
                         sceneTransition = state.sceneTransition,
                         onSceneTransition = actions.onSceneTransition,
                         onSceneOrientation = actions.onSceneOrientation,

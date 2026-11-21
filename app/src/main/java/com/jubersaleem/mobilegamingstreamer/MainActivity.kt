@@ -27,6 +27,7 @@ import com.jubersaleem.mobilegamingstreamer.scene.MAX_COLLECTION_NAME_CHARS
 import com.jubersaleem.mobilegamingstreamer.scene.MAX_SCENE_NAME_CHARS
 import com.jubersaleem.mobilegamingstreamer.scene.MAX_STATIC_OVERLAY_LAYERS
 import com.jubersaleem.mobilegamingstreamer.scene.MAX_STORED_COLLECTIONS
+import com.jubersaleem.mobilegamingstreamer.scene.MAX_STORED_SOURCES
 import com.jubersaleem.mobilegamingstreamer.scene.MAX_STORED_SCENES
 import com.jubersaleem.mobilegamingstreamer.scene.MAX_STYLE_BORDER_PX
 import com.jubersaleem.mobilegamingstreamer.scene.MAX_STYLE_RADIUS_PX
@@ -34,6 +35,7 @@ import com.jubersaleem.mobilegamingstreamer.scene.MAX_STYLE_SHADOW_PX
 import com.jubersaleem.mobilegamingstreamer.scene.MAX_TEXT_LAYER_CHARS
 import com.jubersaleem.mobilegamingstreamer.scene.SceneCollectionCodec
 import com.jubersaleem.mobilegamingstreamer.scene.SceneCollectionStore
+import com.jubersaleem.mobilegamingstreamer.scene.SceneSourceRegistry
 import com.jubersaleem.mobilegamingstreamer.scene.SceneConfigCodec
 import com.jubersaleem.mobilegamingstreamer.scene.SceneLayerKind
 import com.jubersaleem.mobilegamingstreamer.scene.SceneOverlayAnchor
@@ -41,6 +43,7 @@ import com.jubersaleem.mobilegamingstreamer.scene.SceneScaleMode
 import com.jubersaleem.mobilegamingstreamer.scene.SceneTextLayerLayout
 import com.jubersaleem.mobilegamingstreamer.scene.StreamScene
 import com.jubersaleem.mobilegamingstreamer.scene.StreamSceneCollection
+import com.jubersaleem.mobilegamingstreamer.scene.StreamSceneSource
 import com.jubersaleem.mobilegamingstreamer.scene.SceneTransition
 import com.jubersaleem.mobilegamingstreamer.scene.StreamSceneLayer
 
@@ -90,6 +93,10 @@ class MainActivity : ComponentActivity() {
         onVideoPicked(uri)
     }
     private var pendingImageReplaceLayerId: String? = null
+    private var sceneSources by mutableStateOf(listOf<StreamSceneSource>())
+    private var sourceDeleteTargetId by mutableStateOf<String?>(null)
+    private var pendingCreateSourceKind: SceneLayerKind? = null
+    private var pendingSourceMediaId: String? = null
     private val imagePicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         onImagePicked(uri)
     }
@@ -202,7 +209,7 @@ class MainActivity : ComponentActivity() {
                 // production path identical.
                 val adbSceneSource =
                     getIntent().getBooleanExtra(RtmpBroadcastService.EXTRA_SCENE_SOURCE, false)
-                val sceneConfig = SceneConfigCodec.activeSceneEncoding(scenes, activeSceneId)
+                val sceneConfig = SceneConfigCodec.activeSceneEncoding(scenes, activeSceneId, sceneSources)
                 putExtra(
                     RtmpBroadcastService.EXTRA_SCENE_SOURCE,
                     adbSceneSource || sceneConfig != null
@@ -262,6 +269,7 @@ class MainActivity : ComponentActivity() {
         sceneTransition = ScenePrefsStore.loadTransition(this)
         // K1: scenes load first (live scene untouched); collections
         // resolve against the stored scene ids (absent keys → All).
+        sceneSources = stored.sources
         val storedCollections = SceneCollectionStore(
             getSharedPreferences(ScenePrefsStore.PREFS, MODE_PRIVATE)
         ).load(scenes.map { it.id }.toSet())
@@ -320,7 +328,9 @@ class MainActivity : ComponentActivity() {
                         sceneTransition = sceneTransition,
                         sceneCollections = sceneCollections,
                         activeCollectionId = activeCollectionId,
-                        collectionDeleteTargetName = sceneCollections.firstOrNull { it.id == collectionDeleteTargetId }?.name
+                        collectionDeleteTargetName = sceneCollections.firstOrNull { it.id == collectionDeleteTargetId }?.name,
+                        sceneSources = sceneSources,
+                        sourceDeleteTargetName = sceneSources.firstOrNull { it.id == sourceDeleteTargetId }?.name
                     ),
                     actions = StudioActions(
                         onPageChange = { target -> page = target },
@@ -384,7 +394,7 @@ class MainActivity : ComponentActivity() {
                             if (broadcastActive || broadcastStarting) {
                                 RtmpBroadcastService.requestSceneUpdate(
                                     this@MainActivity,
-                                    SceneConfigCodec.activeSceneEncoding(scenes, activeSceneId),
+                                    SceneConfigCodec.activeSceneEncoding(scenes, activeSceneId, sceneSources),
                                     sceneTransition.encode()
                                 )
                             }
@@ -403,6 +413,29 @@ class MainActivity : ComponentActivity() {
                         onRenameCollection = { id, name -> renameCollection(id, name) },
                         onAddSceneToActiveCollection = { id -> addSceneToActiveCollection(id) },
                         onRemoveSceneFromActiveCollection = { id -> removeSceneFromActiveCollection(id) },
+                        onCreateSource = { kind -> createSource(kind) },
+                        onRenameSource = { id, name -> renameSource(id, name) },
+                        onUpdateSourceText = { id, text -> updateSourceText(id, text) },
+                        onReplaceSourceMedia = { id -> launchSourceMediaPicker(id) },
+                        onDeleteSource = { id ->
+                            val refs = SceneSourceRegistry.placementRefCount(scenes, id)
+                            if (refs > 0) {
+                                val name = sceneSources.firstOrNull { it.id == id }?.name ?: "Source"
+                                sceneError = "\"" + name + "\" is used by " + refs +
+                                    " placement" + (if (refs == 1) "" else "s") +
+                                    ". Unlink or remove them first."
+                            } else {
+                                sourceDeleteTargetId = id
+                            }
+                        },
+                        onConfirmDeleteSource = { confirmDeleteSource() },
+                        onDismissDeleteSource = { sourceDeleteTargetId = null },
+                        onPlaceSource = { id -> placeSourceInScene(id) },
+                        onLinkLayerToSource = { sceneId, layerId, sourceId ->
+                            linkLayerToSource(sceneId, layerId, sourceId)
+                        },
+                        onUnlinkLayer = { sceneId, layerId -> unlinkLayer(sceneId, layerId) },
+                        onClearLayerOverride = { sceneId, layerId -> clearLayerOverride(sceneId, layerId) },
                         onSceneTransition = {
                             sceneTransition = it
                             ScenePrefsStore.saveTransition(this@MainActivity, it)
@@ -521,7 +554,13 @@ class MainActivity : ComponentActivity() {
     // ---- H5 scene editor mutations (write-through to prefs) ----
 
     private fun persistScenes() {
-        ScenePrefsStore.save(this, scenes, activeSceneId ?: "")
+        // K2 single funnel: every scene mutation rebinds placements
+        // (deterministic implicit ids — no churn) and persists scenes
+        // + sources together, so refs can never dangle on disk.
+        val bound = SceneSourceRegistry.bindScenes(scenes, sceneSources)
+        scenes = bound.scenes
+        sceneSources = bound.sources
+        ScenePrefsStore.save(this, scenes, activeSceneId ?: "", sceneSources)
     }
 
     private fun persistCollections() {
@@ -588,9 +627,14 @@ class MainActivity : ComponentActivity() {
             sceneError = "Scene limit reached ($MAX_STORED_SCENES). Delete a scene to add another."
             return
         }
+        // K2: the copy keeps EXPLICIT refs (edits land in overrides,
+        // so sharing is safe and visible) but sheds implicit ones (a
+        // shared private source would be silent cross-scene mutation);
+        // the rebind on persist mints fresh private slots.
         val copy = source.copy(
             id = SceneConfigCodec.freshSceneId(scenes),
-            name = SceneConfigCodec.duplicateName(scenes, source.name)
+            name = SceneConfigCodec.duplicateName(scenes, source.name),
+            layers = SceneSourceRegistry.detachImplicitRefs(source.layers, sceneSources)
         )
         scenes = scenes + copy
         editingSceneId = copy.id
@@ -682,6 +726,164 @@ class MainActivity : ComponentActivity() {
         persistCollections()
     }
 
+    // ---- K2 reusable sources (global content, scene-local placements) ----
+
+    private fun createSource(kind: SceneLayerKind) {
+        // Media kinds need a picked URI first; the picker result
+        // completes creation (pendingCreateSourceKind).
+        if (kind == SceneLayerKind.IMAGE) {
+            pendingCreateSourceKind = kind
+            imagePicker.launch(arrayOf("image/*"))
+            return
+        }
+        if (kind == SceneLayerKind.VIDEO) {
+            pendingCreateSourceKind = kind
+            videoPicker.launch(arrayOf("video/*"))
+            return
+        }
+        val text = if (kind == SceneLayerKind.TEXT) "New source text" else ""
+        val created = SceneSourceRegistry.createSource(
+            sceneSources, kind, SceneSourceRegistry.freshSourceName(sceneSources), text
+        )
+        if (created == null) {
+            sceneError = "Source limit reached ($MAX_STORED_SOURCES). Delete a source to add another."
+            return
+        }
+        sceneSources = created
+        sceneError = null
+        persistScenes()
+    }
+
+    private fun createImageSource(imageUri: String) {
+        createMediaSource(SceneLayerKind.IMAGE, imageUri)
+    }
+
+    private fun createVideoSource(videoUri: String) {
+        createMediaSource(SceneLayerKind.VIDEO, videoUri)
+    }
+
+    private fun createMediaSource(kind: SceneLayerKind, uri: String) {
+        val created = SceneSourceRegistry.createSource(
+            sceneSources, kind, SceneSourceRegistry.freshSourceName(sceneSources), mediaUri = uri
+        )
+        if (created == null) {
+            sceneError = "Source limit reached ($MAX_STORED_SOURCES). Delete a source to add another."
+            return
+        }
+        sceneSources = created
+        sceneError = null
+        persistScenes()
+    }
+
+    private fun renameSource(id: String, name: String) {
+        sceneSources = SceneSourceRegistry.renameSource(sceneSources, id, name)
+        persistScenes()
+    }
+
+    private fun updateSourceText(id: String, text: String) {
+        // Explicit global edit: every inheriting placement follows.
+        sceneSources = SceneSourceRegistry.updateSourceText(sceneSources, id, text)
+        persistScenes()
+    }
+
+    private fun launchSourceMediaPicker(id: String) {
+        val source = sceneSources.firstOrNull { it.id == id } ?: return
+        pendingSourceMediaId = id
+        if (source.kind == SceneLayerKind.VIDEO) {
+            videoPicker.launch(arrayOf("video/*"))
+        } else {
+            imagePicker.launch(arrayOf("image/*"))
+        }
+    }
+
+    private fun retargetSourceMedia(id: String, uri: String) {
+        // Explicit global retarget; invalid URIs keep the previous media.
+        sceneSources = SceneSourceRegistry.updateSourceMedia(sceneSources, id, uri)
+        sceneError = null
+        persistScenes()
+    }
+
+    private fun confirmDeleteSource() {
+        val id = sourceDeleteTargetId ?: return
+        sourceDeleteTargetId = null
+        // Refused while referenced (the arm step already checked, but
+        // the registry rule is authoritative — never trust the UI).
+        val deleted = SceneSourceRegistry.deleteSource(sceneSources, scenes, id) ?: return
+        sceneSources = deleted
+        persistScenes()
+    }
+
+    private fun placeSourceInScene(sourceId: String) {
+        val source = sceneSources.firstOrNull { it.id == sourceId } ?: return
+        val targetId = editingSceneId ?: activeSceneId ?: scenes.firstOrNull()?.id ?: return
+        val target = scenes.firstOrNull { it.id == targetId } ?: return
+        if (target.layers.size >= MAX_STATIC_OVERLAY_LAYERS) {
+            sceneError = "Layer limit reached ($MAX_STATIC_OVERLAY_LAYERS per scene)."
+            return
+        }
+        // Reuse claims library membership (an AUTO source turned shared).
+        sceneSources = sceneSources.map {
+            if (it.id == sourceId) it.copy(implicit = false) else it
+        }
+        updateScene(targetId) { current ->
+            current.copy(
+                layers = current.layers + StreamSceneLayer(
+                    id = SceneConfigCodec.freshLayerId(current),
+                    text = if (source.kind == SceneLayerKind.TEXT) source.text else "",
+                    anchor = SceneOverlayAnchor.TOP_LEFT,
+                    zOrder = current.layers.size + 1,
+                    marginPx = SceneTextLayerLayout.marginPxFor(1080),
+                    maxWidthPx = if (source.kind == SceneLayerKind.TEXT) 1920
+                    else SCENE_IMAGE_DEFAULT_MAX_WIDTH_PX,
+                    alpha = 1f,
+                    kind = source.kind,
+                    imageUri = if (source.kind == SceneLayerKind.IMAGE ||
+                        source.kind == SceneLayerKind.VIDEO
+                    ) {
+                        source.mediaUri
+                    } else {
+                        null
+                    },
+                    sourceId = source.id
+                )
+            )
+        }
+        sceneError = null
+    }
+
+    private fun linkLayerToSource(sceneId: String, layerId: String, sourceId: String) {
+        val source = sceneSources.firstOrNull { it.id == sourceId } ?: return
+        val layer = scenes.firstOrNull { it.id == sceneId }?.layers?.firstOrNull { it.id == layerId }
+            ?: return
+        if (layer.kind != source.kind) {
+            sceneError = "That source is ${source.kind.name.lowercase()}; this layer needs ${layer.kind.name.lowercase()}."
+            return
+        }
+        // Fresh link: adopt the source (claimed shared), clear stale
+        // overrides, keep the layer's embedded content as the fallback.
+        // The orphaned prior implicit source is collected on persist.
+        sceneSources = sceneSources.map {
+            if (it.id == source.id) it.copy(implicit = false) else it
+        }
+        updateLayer(sceneId, layerId) {
+            it.copy(sourceId = source.id, overrideText = null, overrideUri = null)
+        }
+        sceneError = null
+    }
+
+    private fun unlinkLayer(sceneId: String, layerId: String) {
+        // K2: the pure helper detaches into a private copy (tested).
+        val layer = scenes.firstOrNull { it.id == sceneId }?.layers?.firstOrNull { it.id == layerId }
+            ?: return
+        val edited = SceneSourceRegistry.unlinkPlacement(layer, sceneSources)
+        sceneSources = edited.sources
+        updateLayer(sceneId, layerId) { edited.layer }
+    }
+
+    private fun clearLayerOverride(sceneId: String, layerId: String) {
+        updateLayer(sceneId, layerId) { it.copy(overrideText = null, overrideUri = null) }
+    }
+
     private fun addLayer(sceneId: String) {
         val scene = scenes.firstOrNull { it.id == sceneId } ?: return
         if (scene.layers.size >= MAX_STATIC_OVERLAY_LAYERS) {
@@ -711,15 +913,29 @@ class MainActivity : ComponentActivity() {
         pendingImageSceneId = null
         val replaceLayerId = pendingImageReplaceLayerId
         pendingImageReplaceLayerId = null
-        if (uri == null || sceneId == null) return
+        val createKind = pendingCreateSourceKind
+        pendingCreateSourceKind = null
+        val sourceMediaId = pendingSourceMediaId
+        pendingSourceMediaId = null
+        if (uri == null) return
         try {
             contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
         } catch (_: SecurityException) {
             sceneError = "Couldn't keep access to that image. Pick it again."
             return
         }
+        // K2 source flows (no scene involved) resolve before the layer flow.
+        if (createKind == SceneLayerKind.IMAGE) {
+            createImageSource(uri.toString())
+            return
+        }
+        if (sourceMediaId != null) {
+            retargetSourceMedia(sourceMediaId, uri.toString())
+            return
+        }
+        if (sceneId == null) return
         if (replaceLayerId != null) {
-            updateLayer(sceneId, replaceLayerId) { it.copy(imageUri = uri.toString()) }
+            updateLayerMedia(sceneId, replaceLayerId, uri.toString())
         } else {
             addImageLayer(sceneId, uri.toString())
         }
@@ -761,15 +977,29 @@ class MainActivity : ComponentActivity() {
         pendingVideoSceneId = null
         val replaceLayerId = pendingVideoReplaceLayerId
         pendingVideoReplaceLayerId = null
-        if (uri == null || sceneId == null) return
+        val createKind = pendingCreateSourceKind
+        pendingCreateSourceKind = null
+        val sourceMediaId = pendingSourceMediaId
+        pendingSourceMediaId = null
+        if (uri == null) return
         try {
             contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
         } catch (_: SecurityException) {
             sceneError = "Couldn't keep access to that video. Pick it again."
             return
         }
+        // K2 source flows (no scene involved) resolve before the layer flow.
+        if (createKind == SceneLayerKind.VIDEO) {
+            createVideoSource(uri.toString())
+            return
+        }
+        if (sourceMediaId != null) {
+            retargetSourceMedia(sourceMediaId, uri.toString())
+            return
+        }
+        if (sceneId == null) return
         if (replaceLayerId != null) {
-            updateLayer(sceneId, replaceLayerId) { it.copy(imageUri = uri.toString()) }
+            updateLayerMedia(sceneId, replaceLayerId, uri.toString())
         } else {
             addVideoLayer(sceneId, uri.toString())
         }
@@ -859,7 +1089,22 @@ class MainActivity : ComponentActivity() {
     private fun updateLayerText(sceneId: String, layerId: String, text: String) {
         // Raw transient text (blank allowed while typing); blank/invalid
         // layers are dropped from streaming and flagged in the preview.
-        updateLayer(sceneId, layerId) { it.copy(text = text.take(MAX_TEXT_LAYER_CHARS)) }
+        // K2: the pure helper routes the keystroke (private source /
+        // explicit override / embedded fallback — tested).
+        val layer = scenes.firstOrNull { it.id == sceneId }?.layers?.firstOrNull { it.id == layerId }
+            ?: return
+        val edited = SceneSourceRegistry.editPlacementText(layer, sceneSources, text)
+        sceneSources = edited.sources
+        updateLayer(sceneId, layerId) { edited.layer }
+    }
+
+    private fun updateLayerMedia(sceneId: String, layerId: String, uri: String) {
+        // K2 media twin of updateLayerText (pure routing, tested).
+        val layer = scenes.firstOrNull { it.id == sceneId }?.layers?.firstOrNull { it.id == layerId }
+            ?: return
+        val edited = SceneSourceRegistry.editPlacementMedia(layer, sceneSources, uri)
+        sceneSources = edited.sources
+        updateLayer(sceneId, layerId) { edited.layer }
     }
 
     private fun enableFloatingControls() {

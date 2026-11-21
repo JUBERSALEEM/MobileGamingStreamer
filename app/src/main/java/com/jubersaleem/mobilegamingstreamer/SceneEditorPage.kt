@@ -88,8 +88,11 @@ import com.jubersaleem.mobilegamingstreamer.scene.SceneSizePx
 import com.jubersaleem.mobilegamingstreamer.scene.SceneTextLayerLayout
 import com.jubersaleem.mobilegamingstreamer.scene.ALL_SCENES_COLLECTION_ID
 import com.jubersaleem.mobilegamingstreamer.scene.SceneCollectionCodec
+import com.jubersaleem.mobilegamingstreamer.scene.SceneLayerKind
+import com.jubersaleem.mobilegamingstreamer.scene.SceneSourceRegistry
 import com.jubersaleem.mobilegamingstreamer.scene.StreamScene
 import com.jubersaleem.mobilegamingstreamer.scene.StreamSceneCollection
+import com.jubersaleem.mobilegamingstreamer.scene.StreamSceneSource
 import com.jubersaleem.mobilegamingstreamer.scene.StreamSceneLayer
 import java.time.ZoneId
 import kotlinx.coroutines.delay
@@ -157,6 +160,16 @@ fun SceneEditorPage(
     onRenameCollection: (String, String) -> Unit,
     onAddSceneToActiveCollection: (String) -> Unit,
     onRemoveSceneFromActiveCollection: (String) -> Unit,
+    sceneSources: List<StreamSceneSource>,
+    onCreateSource: (SceneLayerKind) -> Unit,
+    onRenameSource: (String, String) -> Unit,
+    onUpdateSourceText: (String, String) -> Unit,
+    onReplaceSourceMedia: (String) -> Unit,
+    onDeleteSource: (String) -> Unit,
+    onPlaceSource: (String) -> Unit,
+    onLinkLayerToSource: (String, String, String) -> Unit,
+    onUnlinkLayer: (String, String) -> Unit,
+    onClearLayerOverride: (String, String) -> Unit,
     sceneTransition: SceneTransition,
     onSceneTransition: (SceneTransition) -> Unit,
     onSceneOrientation: (String, SceneDesignOrientation) -> Unit,
@@ -236,6 +249,23 @@ fun SceneEditorPage(
             onDeleteCollection = onDeleteCollection,
             onRenameCollection = onRenameCollection
         )
+        val sourceRefCounts = remember(scenes, sceneSources) {
+            sceneSources.associate { it.id to SceneSourceRegistry.placementRefCount(scenes, it.id) }
+        }
+        val sourceTargetName = remember(scenes, editingSceneId, activeSceneId) {
+            scenes.firstOrNull { it.id == (editingSceneId ?: activeSceneId) }?.name ?: "scene"
+        }
+        SourcesCard(
+            sources = sceneSources,
+            refCounts = sourceRefCounts,
+            targetSceneName = sourceTargetName,
+            onCreateSource = onCreateSource,
+            onRenameSource = onRenameSource,
+            onUpdateSourceText = onUpdateSourceText,
+            onReplaceSourceMedia = onReplaceSourceMedia,
+            onDeleteSource = onDeleteSource,
+            onPlaceSource = onPlaceSource
+        )
         ClayButton(
             label = "CREATE NEW SCENE",
             onClick = onCreateScene,
@@ -304,6 +334,11 @@ fun SceneEditorPage(
                 onLayerShadowColor = onLayerShadowColor,
                 showRemoveFromCollection = viewingCustomCollection,
                 onRemoveFromCollection = onRemoveSceneFromActiveCollection,
+                sources = sceneSources,
+                sourceRefCounts = sourceRefCounts,
+                onLinkLayerToSource = onLinkLayerToSource,
+                onUnlinkLayer = onUnlinkLayer,
+                onClearLayerOverride = onClearLayerOverride,
             )
         }
         if (viewingCustomCollection) {
@@ -320,6 +355,208 @@ fun SceneEditorPage(
             fontSize = 11.sp,
             lineHeight = 16.sp
         )
+    }
+}
+
+@Composable
+private fun SourcesCard(
+    sources: List<StreamSceneSource>,
+    refCounts: Map<String, Int>,
+    targetSceneName: String,
+    onCreateSource: (SceneLayerKind) -> Unit,
+    onRenameSource: (String, String) -> Unit,
+    onUpdateSourceText: (String, String) -> Unit,
+    onReplaceSourceMedia: (String) -> Unit,
+    onDeleteSource: (String) -> Unit,
+    onPlaceSource: (String) -> Unit
+) {
+    val p = LocalMgsPalette.current
+    var expandedSources by remember { mutableStateOf(setOf<String>()) }
+    ClaySurface(shape = RoundedCornerShape(30.dp)) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            ClaySectionLabel("Sources")
+            Text(
+                text = "Reusable content: one source can sit in many scenes. Edits here update every scene using the source.",
+                color = p.muted,
+                fontSize = 11.sp,
+                lineHeight = 16.sp
+            )
+            Text(
+                text = "NEW SOURCE:",
+                color = p.muted,
+                fontSize = 9.sp,
+                fontWeight = FontWeight.ExtraBold,
+                letterSpacing = 1.1.sp
+            )
+            ClayButtonRow {
+                ClayButton(
+                    label = "TEXT",
+                    onClick = { onCreateSource(SceneLayerKind.TEXT) },
+                    modifier = Modifier.weight(1f),
+                    style = ClayButtonStyle.Raised,
+                    icon = Icons.Rounded.Add
+                )
+                ClayButton(
+                    label = "IMAGE",
+                    onClick = { onCreateSource(SceneLayerKind.IMAGE) },
+                    modifier = Modifier.weight(1f),
+                    style = ClayButtonStyle.Raised,
+                    icon = Icons.Rounded.Add
+                )
+                ClayButton(
+                    label = "VIDEO",
+                    onClick = { onCreateSource(SceneLayerKind.VIDEO) },
+                    modifier = Modifier.weight(1f),
+                    style = ClayButtonStyle.Raised,
+                    icon = Icons.Rounded.Add
+                )
+            }
+            ClayButtonRow {
+                ClayButton(
+                    label = "CLOCK",
+                    onClick = { onCreateSource(SceneLayerKind.CLOCK) },
+                    modifier = Modifier.weight(1f),
+                    style = ClayButtonStyle.Raised,
+                    icon = Icons.Rounded.Add
+                )
+                ClayButton(
+                    label = "TIMER",
+                    onClick = { onCreateSource(SceneLayerKind.TIMER) },
+                    modifier = Modifier.weight(1f),
+                    style = ClayButtonStyle.Raised,
+                    icon = Icons.Rounded.Add
+                )
+            }
+            sources.forEach { source ->
+                SourceRow(
+                    source = source,
+                    refCount = refCounts[source.id] ?: 0,
+                    targetSceneName = targetSceneName,
+                    expanded = expandedSources.contains(source.id),
+                    onToggleExpand = {
+                        expandedSources = if (expandedSources.contains(source.id)) {
+                            expandedSources - source.id
+                        } else {
+                            expandedSources + source.id
+                        }
+                    },
+                    onRenameSource = onRenameSource,
+                    onUpdateSourceText = onUpdateSourceText,
+                    onReplaceSourceMedia = onReplaceSourceMedia,
+                    onDeleteSource = onDeleteSource,
+                    onPlaceSource = onPlaceSource
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SourceRow(
+    source: StreamSceneSource,
+    refCount: Int,
+    targetSceneName: String,
+    expanded: Boolean,
+    onToggleExpand: () -> Unit,
+    onRenameSource: (String, String) -> Unit,
+    onUpdateSourceText: (String, String) -> Unit,
+    onReplaceSourceMedia: (String) -> Unit,
+    onDeleteSource: (String) -> Unit,
+    onPlaceSource: (String) -> Unit
+) {
+    val p = LocalMgsPalette.current
+    val kindLabel = if (source.kind == SceneLayerKind.IMAGE) "Image"
+    else if (source.kind == SceneLayerKind.VIDEO) "Video"
+    else if (source.kind == SceneLayerKind.CLOCK) "Clock"
+    else if (source.kind == SceneLayerKind.TIMER) "Timer"
+    else "Text"
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(22.dp))
+            .then(clayInsetModifier(RoundedCornerShape(22.dp), rim = false))
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = source.name,
+                    color = p.text,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1
+                )
+                Text(
+                    text = "$kindLabel • used by $refCount placement" +
+                        (if (refCount == 1) "" else "s") +
+                        if (source.implicit) " • auto" else "",
+                    color = p.muted,
+                    fontSize = 10.sp
+                )
+            }
+            ClayIconButton(
+                icon = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                contentDescription = if (expanded) "Collapse source" else "Expand source",
+                onClick = onToggleExpand
+            )
+            ClayIconButton(
+                icon = Icons.Rounded.Delete,
+                contentDescription = "Delete " + source.name,
+                onClick = { onDeleteSource(source.id) }
+            )
+        }
+        if (expanded) {
+            ClayTextField(
+                value = source.name,
+                onValueChange = { onRenameSource(source.id, it) },
+                label = "Source name"
+            )
+            if (source.kind == SceneLayerKind.TEXT) {
+                ClayTextField(
+                    value = source.text,
+                    onValueChange = { onUpdateSourceText(source.id, it) },
+                    label = "Source text (updates every scene using it)"
+                )
+            } else if (source.kind == SceneLayerKind.IMAGE || source.kind == SceneLayerKind.VIDEO) {
+                Text(
+                    text = if (source.mediaUri == null) "No media attached."
+                    else "Media attached.",
+                    color = p.muted,
+                    fontSize = 11.sp
+                )
+                ClayButton(
+                    label = "REPLACE MEDIA",
+                    onClick = { onReplaceSourceMedia(source.id) },
+                    style = ClayButtonStyle.Raised
+                )
+            } else {
+                Text(
+                    text = "No content to edit — time is rendered live.",
+                    color = p.muted,
+                    fontSize = 11.sp
+                )
+            }
+            ClayButton(
+                label = "ADD TO SCENE",
+                onClick = { onPlaceSource(source.id) },
+                modifier = Modifier.fillMaxWidth(),
+                icon = Icons.Rounded.Add
+            )
+            Text(
+                text = "Places into \"" + targetSceneName + "\" (the scene being edited).",
+                color = p.muted,
+                fontSize = 11.sp
+            )
+        }
     }
 }
 
@@ -471,6 +708,11 @@ private fun SceneCard(
     onRenameScene: (String, String) -> Unit,
     showRemoveFromCollection: Boolean,
     onRemoveFromCollection: (String) -> Unit,
+    sources: List<StreamSceneSource>,
+    sourceRefCounts: Map<String, Int>,
+    onLinkLayerToSource: (String, String, String) -> Unit,
+    onUnlinkLayer: (String, String) -> Unit,
+    onClearLayerOverride: (String, String) -> Unit,
     onSceneOrientation: (String, SceneDesignOrientation) -> Unit,
     streamOrientation: String,
     broadcastActive: Boolean,
@@ -502,6 +744,12 @@ private fun SceneCard(
 ) {
     val p = LocalMgsPalette.current
     val visibleCount = scene.layers.count { it.enabled }
+    // K2: the card shows the BAKED scene (effective source content in
+    // titles, thumbnails, and the preview); ids are preserved by
+    // baking, so every edit callback still targets the real layer.
+    val displayScene = remember(scene, sources) {
+        SceneSourceRegistry.resolveScene(scene, sources)
+    }
     ClaySurface(shape = RoundedCornerShape(30.dp)) {
         Column(
             modifier = Modifier
@@ -553,9 +801,14 @@ private fun SceneCard(
                         )
                     }
                 )
-                ScenePreviewCanvas(scene = scene, streamOrientation = streamOrientation)
+                ScenePreviewCanvas(scene = displayScene, streamOrientation = streamOrientation)
                 LayerListEditor(
-                    scene = scene,
+                    scene = displayScene,
+                    sources = sources,
+                    sourceRefCounts = sourceRefCounts,
+                    onLinkLayerToSource = onLinkLayerToSource,
+                    onUnlinkLayer = onUnlinkLayer,
+                    onClearLayerOverride = onClearLayerOverride,
                     expandedLayers = expandedLayers,
                     onToggleExpand = onToggleExpand,
                     layerKey = layerKey,
@@ -637,6 +890,11 @@ private fun SceneCard(
 @Composable
 private fun LayerListEditor(
     scene: StreamScene,
+    sources: List<StreamSceneSource>,
+    sourceRefCounts: Map<String, Int>,
+    onLinkLayerToSource: (String, String, String) -> Unit,
+    onUnlinkLayer: (String, String) -> Unit,
+    onClearLayerOverride: (String, String) -> Unit,
     expandedLayers: Set<String>,
     onToggleExpand: (String) -> Unit,
     layerKey: (String, String) -> String,
@@ -737,9 +995,16 @@ private fun LayerListEditor(
             )
         }
         frontFirst.forEachIndexed { displayIndex, layer ->
+            val linkedSource = sources.firstOrNull { it.id == layer.sourceId }
             LayerRow(
                 sceneId = scene.id,
                 layer = layer,
+                linkedSource = linkedSource,
+                sourceRefCount = sourceRefCounts[layer.sourceId] ?: 0,
+                linkCandidates = sources.filter { it.kind == layer.kind && it.id != layer.sourceId },
+                onLinkSource = onLinkLayerToSource,
+                onUnlinkSource = onUnlinkLayer,
+                onClearOverride = onClearLayerOverride,
                 expanded = expandedLayers.contains(layerKey(scene.id, layer.id)),
                 onToggleExpand = { onToggleExpand(layerKey(scene.id, layer.id)) },
                 canMoveFront = displayIndex > 0,
@@ -774,6 +1039,12 @@ private fun LayerListEditor(
 private fun LayerRow(
     sceneId: String,
     layer: StreamSceneLayer,
+    linkedSource: StreamSceneSource?,
+    sourceRefCount: Int,
+    linkCandidates: List<StreamSceneSource>,
+    onLinkSource: (String, String, String) -> Unit,
+    onUnlinkSource: (String, String) -> Unit,
+    onClearOverride: (String, String) -> Unit,
     expanded: Boolean,
     onToggleExpand: () -> Unit,
     canMoveFront: Boolean,
@@ -894,6 +1165,91 @@ private fun LayerRow(
                     onValueChange = { onLayerText(sceneId, layer.id, it) },
                     label = "Overlay text (max $MAX_TEXT_LAYER_CHARS chars)"
                 )
+                if (linkedSource != null && !linkedSource.implicit) {
+                    Text(
+                        text = "Shared source — edits override for this scene only.",
+                        color = p.muted,
+                        fontSize = 11.sp
+                    )
+                }
+            }
+            // K2 source link controls.
+            if (linkedSource != null) {
+                Text(
+                    text = "SOURCE: " + linkedSource.name +
+                        if (linkedSource.implicit) " (auto — private to this layer)"
+                        else " (shared ×$sourceRefCount)",
+                    color = p.muted,
+                    fontSize = 11.sp
+                )
+                if (layer.overrideText != null || layer.overrideUri != null) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = "Override active for this scene only.",
+                            color = p.muted,
+                            fontSize = 11.sp,
+                            modifier = Modifier.weight(1f)
+                        )
+                        ClayButton(
+                            label = "CLEAR",
+                            onClick = { onClearOverride(sceneId, layer.id) },
+                            style = ClayButtonStyle.Raised
+                        )
+                    }
+                }
+                if (!linkedSource.implicit) {
+                    ClayButton(
+                        label = "UNLINK (KEEP CONTENT)",
+                        onClick = { onUnlinkSource(sceneId, layer.id) },
+                        style = ClayButtonStyle.Raised,
+                        icon = Icons.Rounded.Close
+                    )
+                }
+            } else if (layer.sourceId.isNotBlank()) {
+                Text(
+                    text = "Source missing — showing embedded content. Unlink to repair.",
+                    color = p.muted,
+                    fontSize = 11.sp
+                )
+                ClayButton(
+                    label = "UNLINK (KEEP CONTENT)",
+                    onClick = { onUnlinkSource(sceneId, layer.id) },
+                    style = ClayButtonStyle.Raised,
+                    icon = Icons.Rounded.Close
+                )
+            }
+            if (linkCandidates.isNotEmpty()) {
+                Text(
+                    text = "LINK TO SHARED SOURCE:",
+                    color = p.muted,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = 1.1.sp
+                )
+                linkCandidates.forEach { candidate ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = candidate.name + if (candidate.implicit) " (auto)" else "",
+                            color = p.text,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.weight(1f),
+                            maxLines = 1
+                        )
+                        ClayButton(
+                            label = "USE",
+                            onClick = { onLinkSource(sceneId, layer.id, candidate.id) },
+                            style = ClayButtonStyle.Raised,
+                            icon = Icons.Rounded.Check
+                        )
+                    }
+                }
             }
             AnimationSection(
                 animation = layer.animation,
