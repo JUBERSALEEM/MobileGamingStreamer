@@ -1,0 +1,262 @@
+#!/usr/bin/env python3
+"""Per-build release-APK packaging attestation (P0 install-failure gate).
+
+Runs in CI after :app:assembleRelease. Verifies the APK that Gradle
+produced and records API-visible evidence (step summary + ::notice
+annotations), so packaging facts survive even when CI logs are
+unreachable. Hard-fails the build on any integrity failure.
+
+Checks:
+  1. SHA-256 + byte size of the APK (recorded for user verification).
+  2. apksigner verify --verbose --print-certs (scheme matrix + signer).
+  3. zipalign -c 4 (4-byte aligned uncompressed data).
+  4. aapt dump badging package line (id/version/SDK ground truth).
+  5. DEX integrity per classesN.dex: magic, adler32 checksum, SHA-1
+     signature, method_ids/class_defs counts (pure-python parse).
+  6. Byte equality between the Gradle output and the renamed upload copy.
+
+Usage: packaging_attestation.py <apk> [<upload-copy>]
+Exit 0 on pass (warnings allowed), 1 on any failure.
+"""
+
+import hashlib
+import os
+import re
+import struct
+import subprocess
+import sys
+import zipfile
+import zlib
+
+METHOD_REF_WARN = 60000
+
+
+def emit(path, message):
+    safe = str(message).replace("%", "%25").replace("\n", " ")
+    print("::notice file=%s::%s" % (path, safe))
+
+
+def fail(path, message):
+    safe = str(message).replace("%", "%25").replace("\n", " ")
+    print("::error file=%s::%s" % (path, safe))
+
+
+class Summary:
+    def __init__(self):
+        self.lines = []
+
+    def add(self, text):
+        print(text)
+        self.lines.append(text)
+
+    def flush(self):
+        path = os.environ.get("GITHUB_STEP_SUMMARY")
+        if not path:
+            return
+        try:
+            with open(path, "a", encoding="utf-8") as handle:
+                handle.write("## Packaging attestation\n")
+                for line in self.lines:
+                    handle.write("- %s\n" % line)
+        except OSError as exc:
+            print("::warning::could not write step summary: %s" % exc)
+
+
+def find_tool(name):
+    sdk = os.environ.get("ANDROID_HOME") or os.environ.get("ANDROID_SDK_ROOT")
+    search = []
+    if sdk:
+        bt = os.path.join(sdk, "build-tools")
+        if os.path.isdir(bt):
+            for version in sorted(os.listdir(bt), reverse=True):
+                search.append(os.path.join(bt, version, name))
+    search.append(name)
+    for candidate in search:
+        if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+            return candidate
+    return None
+
+
+def run_tool(tool, args):
+    proc = subprocess.run(
+        [tool] + args,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        timeout=300,
+    )
+    return proc.returncode, proc.stdout
+
+
+def sha256_of(path):
+    digest = hashlib.sha256()
+    with open(path, "rb") as handle:
+        for chunk in iter(lambda: handle.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def check_dex(apk_path, summary):
+    """Verify each classesN.dex header: magic, checksum, signature."""
+    ok = True
+    total_methods = 0
+    total_classes = 0
+    dex_names = []
+    with zipfile.ZipFile(apk_path) as archive:
+        for info in archive.infolist():
+            if re.fullmatch(r"classes\d*\.dex", info.filename):
+                dex_names.append(info.filename)
+    if not dex_names:
+        fail("packaging", "no classesN.dex entries found in APK")
+        return False
+    with zipfile.ZipFile(apk_path) as archive:
+        for name in sorted(dex_names):
+            raw = archive.read(name)
+            if len(raw) < 112:
+                fail("packaging", "%s truncated (%d bytes)" % (name, len(raw)))
+                ok = False
+                continue
+            magic = raw[0:8]
+            if magic not in (b"dex\n035\x00", b"dex\n037\x00", b"dex\n038\x00", b"dex\n039\x00"):
+                fail("packaging", "%s bad magic %r" % (name, magic))
+                ok = False
+                continue
+            (stored_adler,) = struct.unpack_from("<I", raw, 8)
+            actual_adler = zlib.adler32(raw[12:]) & 0xFFFFFFFF
+            if stored_adler != actual_adler:
+                fail(
+                    "packaging",
+                    "%s adler32 mismatch stored=%08x actual=%08x"
+                    % (name, stored_adler, actual_adler),
+                )
+                ok = False
+                continue
+            stored_sig = raw[12:32]
+            actual_sig = hashlib.sha1(raw[32:]).digest()
+            if stored_sig != actual_sig:
+                fail("packaging", "%s SHA-1 signature mismatch" % name)
+                ok = False
+                continue
+            # DEX header map: method_ids_size @88, class_defs_size @96
+            # (magic 8, checksum 4, signature 20, then 4-byte fields from 32).
+            (method_ids_size,) = struct.unpack_from("<I", raw, 88)
+            (class_defs_size,) = struct.unpack_from("<I", raw, 96)
+            total_methods += method_ids_size
+            total_classes += class_defs_size
+            summary.add(
+                "%s OK (%d bytes, %d methods, %d classes)"
+                % (name, len(raw), method_ids_size, class_defs_size)
+            )
+    summary.add(
+        "DEX total: %d files, %d method refs, %d classes"
+        % (len(dex_names), total_methods, total_classes)
+    )
+    emit(
+        "packaging",
+        "DEX %d files %d methods %d classes"
+        % (len(dex_names), total_methods, total_classes),
+    )
+    if total_methods > METHOD_REF_WARN:
+        emit(
+            "packaging",
+            "WARNING method refs %d exceed %d (64K DEX limit approaching)"
+            % (total_methods, METHOD_REF_WARN),
+        )
+    return ok
+
+
+def main(argv):
+    if len(argv) < 2:
+        print("usage: packaging_attestation.py <apk> [<upload-copy>]")
+        return 1
+    apk = argv[1]
+    copy = argv[2] if len(argv) > 2 else None
+    summary = Summary()
+    failures = 0
+
+    if not os.path.isfile(apk):
+        fail("packaging", "APK not found: %s" % apk)
+        return 1
+
+    digest = sha256_of(apk)
+    size = os.path.getsize(apk)
+    summary.add("APK %s (%d bytes)" % (os.path.basename(apk), size))
+    summary.add("SHA-256 %s" % digest)
+    emit("packaging", "SHA-256 %s" % digest)
+
+    apksigner = find_tool("apksigner")
+    if apksigner is None:
+        fail("packaging", "apksigner not found under ANDROID_HOME/build-tools")
+        failures += 1
+    else:
+        code, out = run_tool(apksigner, ["verify", "--verbose", "--print-certs", apk])
+        schemes = re.findall(r"Verified using .*?: (true|false)", out)
+        cert = None
+        match = re.search(r"certificate SHA-256 digest: (\S+)", out)
+        if match:
+            cert = match.group(1)
+        summary.add("apksigner exit=%d schemes=%s" % (code, ",".join(schemes)))
+        emit("packaging", "apksigner exit=%d cert=%s" % (code, cert or "none"))
+        if code != 0 or "true" not in schemes:
+            fail("packaging", "apksigner verify failed: %s" % out.strip()[-300:])
+            failures += 1
+        elif cert:
+            summary.add("signer cert SHA-256 %s" % cert)
+
+    zipalign = find_tool("zipalign")
+    if zipalign is None:
+        fail("packaging", "zipalign not found under ANDROID_HOME/build-tools")
+        failures += 1
+    else:
+        code, out = run_tool(zipalign, ["-c", "4", apk])
+        summary.add("zipalign -c 4 exit=%d" % code)
+        emit("packaging", "zipalign exit=%d" % code)
+        if code != 0:
+            fail("packaging", "zipalign check failed: %s" % out.strip()[-300:])
+            failures += 1
+
+    aapt = find_tool("aapt")
+    if aapt is None:
+        fail("packaging", "aapt not found under ANDROID_HOME/build-tools")
+        failures += 1
+    else:
+        code, out = run_tool(aapt, ["dump", "badging", apk])
+        package_line = ""
+        sdk_line = ""
+        for line in out.splitlines():
+            if line.startswith("package:"):
+                package_line = line
+            if line.startswith("sdkVersion:") or line.startswith("targetSdkVersion:"):
+                sdk_line += " " + line
+        summary.add("aapt %s%s" % (package_line, sdk_line))
+        emit("packaging", "aapt %s%s" % (package_line, sdk_line))
+        if code != 0 or not package_line:
+            fail("packaging", "aapt dump badging failed")
+            failures += 1
+
+    if not check_dex(apk, summary):
+        failures += 1
+
+    if copy is not None:
+        if not os.path.isfile(copy):
+            fail("packaging", "upload copy not found: %s" % copy)
+            failures += 1
+        else:
+            copy_digest = sha256_of(copy)
+            equal = copy_digest == digest
+            summary.add("upload-copy byte equality: %s" % equal)
+            emit("packaging", "upload-copy byte equality %s" % equal)
+            if not equal:
+                fail("packaging", "upload copy differs from Gradle output")
+                failures += 1
+
+    summary.flush()
+    if failures:
+        print("packaging attestation FAILED (%d)" % failures)
+        return 1
+    print("packaging attestation PASSED")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

@@ -109,6 +109,9 @@ jobs:
       - name: Verify release-readiness declarations
         run: python3 scripts/verify_release_readiness.py
 
+      - name: Check duplicate imports
+        run: python3 scripts/check_duplicate_imports.py
+
       - name: Run unit tests and Android lint
         run: gradle :app:testDebugUnitTest :app:lintDebug --no-daemon
 
@@ -140,6 +143,12 @@ jobs:
           APK_NAME="MobileGamingStreamer-${{ steps.meta.outputs.version_name }}-dev-ci.apk"
           cp app/build/outputs/apk/release/app-release.apk "app/build/outputs/apk/release/$APK_NAME"
           echo "apk_name=$APK_NAME" >> "$GITHUB_OUTPUT"
+
+      - name: Packaging attestation
+        run: |
+          python3 scripts/packaging_attestation.py \
+            app/build/outputs/apk/release/app-release.apk \
+            "app/build/outputs/apk/release/${{ steps.apk.outputs.apk_name }}"
 
       - name: Upload dev APK as workflow artifact
         uses: actions/upload-artifact@v4
