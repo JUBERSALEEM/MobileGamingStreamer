@@ -88,7 +88,6 @@ import com.jubersaleem.mobilegamingstreamer.scene.SceneSizePx
 import com.jubersaleem.mobilegamingstreamer.scene.SceneTextLayerLayout
 import com.jubersaleem.mobilegamingstreamer.scene.ALL_SCENES_COLLECTION_ID
 import com.jubersaleem.mobilegamingstreamer.scene.SceneCollectionCodec
-import com.jubersaleem.mobilegamingstreamer.scene.SceneLayerKind
 import com.jubersaleem.mobilegamingstreamer.scene.SceneSourceRegistry
 import com.jubersaleem.mobilegamingstreamer.scene.StreamScene
 import com.jubersaleem.mobilegamingstreamer.scene.StreamSceneCollection
