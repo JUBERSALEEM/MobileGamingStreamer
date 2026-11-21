@@ -204,6 +204,14 @@ first API-visible packaging evidence ever captured for this repo):
   job SKIPS while PR #2 is open (by design: it defers to the release
   workflow's PR run). The release-build PR run is the substantive
   gate on this branch (unit tests + lint + build + attestation).
+- Second data point (K3 commit `3c3397f`, release run `44950997718`
+  SUCCESS): SHA-256
+  `637be5c2f8edde36b3bb029577b3924b464a005210ed00b159314d33702181a2`,
+  same signer cert, zipalign PASS, byte equality True, DEX verified
+  (3 files, max 65,177 refs/dex — under the 65,536 hard limit; the
+  corrected per-dex warning now fires truthfully as informational).
+  Two consecutive commits, same identity, zero packaging verdicts —
+  the "APK bytes are defective" hypothesis stays LOW.
 
 Implemented (this repo):
 

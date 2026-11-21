@@ -103,8 +103,30 @@ control (sabotage tripped exactly the 12 static-sensitive tests),
 3 structural pins (editor owns viewport+picking, GL/service
 isolation, shared-core wiring incl. `resolveComposedPx` in GL).
 
-## 7. Verification record (pre-push)
+## 7. Verification record
 
-- 841/841 both gates (kotlinc 2.1.20 + 2.2.20).
-- Still TODO at push: Android compile/lint + exact-HEAD dual CI +
-  emulator/device behavior (no local SDK; P0 protocol applies).
+- 841/841 both local gates (kotlinc 2.1.20 + 2.2.20) at every K3 push.
+- Exact-HEAD dual CI SUCCESS on `3c3397f`: Development CI
+  `44950991305` + Android CI and APK Release `44950997718` (unit
+  tests + lint + assemble + packaging attestation). PR #2 CLEAN /
+  MERGEABLE. No test weakened at any point.
+- CI caught what the kotlinc harness cannot (Compose is
+  CI-only here): `683f2d6` failed on three gesture-code errors —
+  `awaitPointerEventScope` wrong package (fixed `de5deac`, which
+  then proved the symbol is GONE in Compose BOM 2025.10.01, so
+  `3c3397f` ported the loop to `awaitEachGesture`), a stranded
+  `@Composable` annotation, and `positionChange()` being
+  Boolean-shaped in this BOM (replaced with manual dx/dy from the
+  stable `position` val). Lesson recorded: on this BOM, write new
+  pointer-input code against `awaitEachGesture` + `position` +
+  `consume()` only, and expect a first-push CI compile check for
+  any Compose-touching change.
+- Packaging attestation on the K3 release run (`44950997718`):
+  SHA-256 `637be5c2f8edde36b3bb029577b3924b464a005210ed00b159314d33702181a2`,
+  apksigner exit=0 (same cert `9d385472…b849246d`), zipalign `-c 4`
+  exit=0, upload-copy byte equality True, DEX headers/checksums/
+  signatures verified (3 files, 194,931 refs, max 65,177/dex —
+  under the 65,536 hard limit; D8 splits further automatically if
+  it ever overflows, so the per-dex warning is informational).
+- Still TODO: emulator/device behavior (no local SDK; P0 protocol
+  applies). Device validation PENDING per standing restriction.

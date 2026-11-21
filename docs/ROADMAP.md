@@ -98,9 +98,9 @@ Phase K. No Phase K implementation has begun.
 - [x] Scene-local overrides; no accidental cross-scene mutation (tested: 64 registry tests, 787/787 dual gates)
 
 ### K3 — Direct-manipulation canvas (incl. free-transform model)
-- [ ] Free transform (position/size/rotation) in layer/spec/resolve/codec v7
-- [ ] Tap-to-select (topmost), drag-to-move, canvas zoom + pan
-- [ ] Editor navigation unaffected; preview↔GL rect parity ≤ 1 px
+- [x] Free transform (position/size/rotation) in layer/spec/resolve/codec v8 (COMPLETE — doc: docs/K3_FREE_TRANSFORM.md)
+- [x] Tap-to-select (topmost), drag-to-move, canvas zoom + pan
+- [x] Editor navigation unaffected; preview↔GL derived from one shared core (parity pinned; ≤ 1 px)
 
 ### K4 — Transform and property inspector
 - [ ] Corner/edge handles, rotation, numeric inspector, aspect per kind
