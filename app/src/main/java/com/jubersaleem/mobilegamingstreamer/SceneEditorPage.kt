@@ -4,7 +4,7 @@ import android.graphics.Paint
 import android.os.SystemClock
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.ui.input.pointer.awaitPointerEventScope
+import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -2130,120 +2130,121 @@ private fun Modifier.canvasGestures(
     touchSlop: Float,
     onUpdateLayerTransform: (String, String, SceneLayerTransform) -> Unit
 ): Modifier = pointerInput(sceneId) {
-    awaitPointerEventScope {
+    // awaitEachGesture is the loop (one block run per down→all-up
+    // gesture); the AwaitPointerEventScope receiver supplies size,
+    // awaitFirstDown, and awaitPointerEvent.
+    awaitEachGesture {
         val refW = refWidthPx.toFloat()
         val refH = refHeightPx.toFloat()
-        while (true) {
-            val down = awaitFirstDown(requireUnconsumed = false)
-            val w = size.width.toFloat()
-            val h = size.height.toFloat()
-            if (w <= 0f || h <= 0f) continue
-            val baseX = w / refW
-            val baseY = h / refH
-            // Hit-test once at down (quads are canvas-space).
-            var hitId: String? = null
-            var startTransform: SceneLayerTransform? = null
-            val downBoxes = boxesState.value
-            if (downBoxes != null) {
-                val vp = viewportState.value
-                val cx = vp.toCanvasX(down.position.x, w, refW)
-                val cy = vp.toCanvasY(down.position.y, h, refH)
-                val picks = downBoxes.filter { it.enabled }.map { box ->
-                    val q = FloatArray(8)
-                    var i = 0
-                    while (i < 8) {
-                        q[i] = box.quad[i] * refW
-                        q[i + 1] = box.quad[i + 1] * refH
-                        i += 2
-                    }
-                    ScenePickQuad(box.id, q)
+        val down = awaitFirstDown(requireUnconsumed = false)
+        val w = size.width.toFloat()
+        val h = size.height.toFloat()
+        if (w <= 0f || h <= 0f) return@awaitEachGesture
+        val baseX = w / refW
+        val baseY = h / refH
+        // Hit-test once at down (quads are canvas-space).
+        var hitId: String? = null
+        var startTransform: SceneLayerTransform? = null
+        val downBoxes = boxesState.value
+        if (downBoxes != null) {
+            val vp = viewportState.value
+            val cx = vp.toCanvasX(down.position.x, w, refW)
+            val cy = vp.toCanvasY(down.position.y, h, refH)
+            val picks = downBoxes.filter { it.enabled }.map { box ->
+                val q = FloatArray(8)
+                var i = 0
+                while (i < 8) {
+                    q[i] = box.quad[i] * refW
+                    q[i + 1] = box.quad[i + 1] * refH
+                    i += 2
                 }
-                hitId = SceneTransformResolve.pickTopmost(picks, cx, cy)
-                startTransform = layersState.value.firstOrNull { it.id == hitId }?.transform
+                ScenePickQuad(box.id, q)
             }
-            var mode = 0 // 0 pending, 1 move, 2 pan, 3 pinch
-            var totalX = 0f
-            var totalY = 0f
-            var lastX = down.position.x
-            var lastY = down.position.y
-            var pinchDist = 0f
-            var pinchX = 0f
-            var pinchY = 0f
-            var gestureDone = false
-            while (!gestureDone) {
-                val event = awaitPointerEvent()
-                val pressed = event.changes.filter { it.pressed }
-                if (pressed.isEmpty()) {
-                    gestureDone = true
-                } else if (pressed.size >= 2) {
-                    val ax = pressed[0].position.x
-                    val ay = pressed[0].position.y
-                    val bx = pressed[1].position.x
-                    val by = pressed[1].position.y
-                    val dist = sqrt((ax - bx) * (ax - bx) + (ay - by) * (ay - by))
-                    val focusX = (ax + bx) / 2f
-                    val focusY = (ay + by) / 2f
-                    if (mode != 3) {
-                        mode = 3
-                        pinchDist = dist
-                        pinchX = focusX
-                        pinchY = focusY
-                    } else if (pinchDist > 1f && dist > 1f) {
-                        val vp = viewportState.value
-                        val zoomed = vp.zoomAt(focusX, focusY, dist / pinchDist, w, h, refW, refH)
-                        // Centroid travel pans on top of the anchored zoom.
-                        val panX = (focusX - pinchX) / (baseX * zoomed.zoom)
-                        val panY = (focusY - pinchY) / (baseY * zoomed.zoom)
-                        viewportState.value = zoomed.copy(
-                            centerX = zoomed.centerX - panX,
-                            centerY = zoomed.centerY - panY
-                        )
-                        pinchDist = dist
-                        pinchX = focusX
-                        pinchY = focusY
-                    }
-                    pressed.forEach { it.consume() }
-                } else {
-                    val change = pressed[0]
-                    // Manual deltas from `position` (stable API across
-                    // Compose versions — no positionChange() shape dep).
-                    val dx = change.position.x - lastX
-                    val dy = change.position.y - lastY
-                    lastX = change.position.x
-                    lastY = change.position.y
-                    totalX += dx
-                    totalY += dy
-                    if (mode == 0 && sqrt(totalX * totalX + totalY * totalY) > touchSlop) {
-                        mode = if (hitId != null && startTransform != null) 1 else 2
-                    }
-                    val st = startTransform
-                    val hid = hitId
-                    if (mode == 1 && hid != null && st != null) {
-                        val vp = viewportState.value
-                        onUpdateLayerTransform(
-                            sceneId, hid,
-                            st.copy(
-                                dxPx = st.dxPx + (totalX / (baseX * vp.zoom)).roundToInt(),
-                                dyPx = st.dyPx + (totalY / (baseY * vp.zoom)).roundToInt()
-                            )
-                        )
-                        change.consume()
-                    } else if (mode == 2) {
-                        val vp = viewportState.value
-                        viewportState.value = vp.copy(
-                            centerX = vp.centerX - dx / (baseX * vp.zoom),
-                            centerY = vp.centerY - dy / (baseY * vp.zoom)
-                        )
-                        change.consume()
-                    }
-                    // mode 3 with one finger left: hold still (no jump).
+            hitId = SceneTransformResolve.pickTopmost(picks, cx, cy)
+            startTransform = layersState.value.firstOrNull { it.id == hitId }?.transform
+        }
+        var mode = 0 // 0 pending, 1 move, 2 pan, 3 pinch
+        var totalX = 0f
+        var totalY = 0f
+        var lastX = down.position.x
+        var lastY = down.position.y
+        var pinchDist = 0f
+        var pinchX = 0f
+        var pinchY = 0f
+        var gestureDone = false
+        while (!gestureDone) {
+            val event = awaitPointerEvent()
+            val pressed = event.changes.filter { it.pressed }
+            if (pressed.isEmpty()) {
+                gestureDone = true
+            } else if (pressed.size >= 2) {
+                val ax = pressed[0].position.x
+                val ay = pressed[0].position.y
+                val bx = pressed[1].position.x
+                val by = pressed[1].position.y
+                val dist = sqrt((ax - bx) * (ax - bx) + (ay - by) * (ay - by))
+                val focusX = (ax + bx) / 2f
+                val focusY = (ay + by) / 2f
+                if (mode != 3) {
+                    mode = 3
+                    pinchDist = dist
+                    pinchX = focusX
+                    pinchY = focusY
+                } else if (pinchDist > 1f && dist > 1f) {
+                    val vp = viewportState.value
+                    val zoomed = vp.zoomAt(focusX, focusY, dist / pinchDist, w, h, refW, refH)
+                    // Centroid travel pans on top of the anchored zoom.
+                    val panX = (focusX - pinchX) / (baseX * zoomed.zoom)
+                    val panY = (focusY - pinchY) / (baseY * zoomed.zoom)
+                    viewportState.value = zoomed.copy(
+                        centerX = zoomed.centerX - panX,
+                        centerY = zoomed.centerY - panY
+                    )
+                    pinchDist = dist
+                    pinchX = focusX
+                    pinchY = focusY
                 }
-                if (event.changes.all { !it.pressed }) gestureDone = true
+                pressed.forEach { it.consume() }
+            } else {
+                val change = pressed[0]
+                // Manual deltas from `position` (stable API across
+                // Compose versions — no positionChange() shape dep).
+                val dx = change.position.x - lastX
+                val dy = change.position.y - lastY
+                lastX = change.position.x
+                lastY = change.position.y
+                totalX += dx
+                totalY += dy
+                if (mode == 0 && sqrt(totalX * totalX + totalY * totalY) > touchSlop) {
+                    mode = if (hitId != null && startTransform != null) 1 else 2
+                }
+                val st = startTransform
+                val hid = hitId
+                if (mode == 1 && hid != null && st != null) {
+                    val vp = viewportState.value
+                    onUpdateLayerTransform(
+                        sceneId, hid,
+                        st.copy(
+                            dxPx = st.dxPx + (totalX / (baseX * vp.zoom)).roundToInt(),
+                            dyPx = st.dyPx + (totalY / (baseY * vp.zoom)).roundToInt()
+                        )
+                    )
+                    change.consume()
+                } else if (mode == 2) {
+                    val vp = viewportState.value
+                    viewportState.value = vp.copy(
+                        centerX = vp.centerX - dx / (baseX * vp.zoom),
+                        centerY = vp.centerY - dy / (baseY * vp.zoom)
+                    )
+                    change.consume()
+                }
+                // mode 3 with one finger left: hold still (no jump).
             }
-            if (mode == 0) {
-                // Tap (never left touch slop): select, else deselect.
-                selectionState.value = hitId
-            }
+            if (event.changes.all { !it.pressed }) gestureDone = true
+        }
+        if (mode == 0) {
+            // Tap (never left touch slop): select, else deselect.
+            selectionState.value = hitId
         }
     }
 }
