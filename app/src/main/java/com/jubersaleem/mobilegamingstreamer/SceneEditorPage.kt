@@ -4,7 +4,7 @@ import android.graphics.Paint
 import android.os.SystemClock
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.awaitPointerEventScope
+import androidx.compose.ui.input.pointer.awaitPointerEventScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -2109,7 +2109,6 @@ private fun LayerSlider(
  * glyphs back-to-front with per-layer alpha. Disabled layers render as
  * ghost outlines (never streamed). Always labeled PREVIEW — NOT LIVE.
  */
-@Composable
 /**
  * K3 canvas gestures (editor-only): tap selects (pure front-first
  * hit-test over the resolved quads), single-finger drag moves the
@@ -2165,6 +2164,8 @@ private fun Modifier.canvasGestures(
             var mode = 0 // 0 pending, 1 move, 2 pan, 3 pinch
             var totalX = 0f
             var totalY = 0f
+            var lastX = down.position.x
+            var lastY = down.position.y
             var pinchDist = 0f
             var pinchX = 0f
             var pinchY = 0f
@@ -2204,9 +2205,14 @@ private fun Modifier.canvasGestures(
                     pressed.forEach { it.consume() }
                 } else {
                     val change = pressed[0]
-                    val delta = change.positionChange()
-                    totalX += delta.x
-                    totalY += delta.y
+                    // Manual deltas from `position` (stable API across
+                    // Compose versions — no positionChange() shape dep).
+                    val dx = change.position.x - lastX
+                    val dy = change.position.y - lastY
+                    lastX = change.position.x
+                    lastY = change.position.y
+                    totalX += dx
+                    totalY += dy
                     if (mode == 0 && sqrt(totalX * totalX + totalY * totalY) > touchSlop) {
                         mode = if (hitId != null && startTransform != null) 1 else 2
                     }
@@ -2225,8 +2231,8 @@ private fun Modifier.canvasGestures(
                     } else if (mode == 2) {
                         val vp = viewportState.value
                         viewportState.value = vp.copy(
-                            centerX = vp.centerX - delta.x / (baseX * vp.zoom),
-                            centerY = vp.centerY - delta.y / (baseY * vp.zoom)
+                            centerX = vp.centerX - dx / (baseX * vp.zoom),
+                            centerY = vp.centerY - dy / (baseY * vp.zoom)
                         )
                         change.consume()
                     }
@@ -2242,6 +2248,7 @@ private fun Modifier.canvasGestures(
     }
 }
 
+@Composable
 private fun ScenePreviewCanvas(
     scene: StreamScene,
     streamOrientation: String,
