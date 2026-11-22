@@ -33,6 +33,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.jubersaleem.mobilegamingstreamer.scene.SceneExchange
 import com.jubersaleem.mobilegamingstreamer.scene.SceneOverlayAnchor
 import com.jubersaleem.mobilegamingstreamer.scene.SceneLayerAnimation
 import com.jubersaleem.mobilegamingstreamer.scene.SceneTransition
@@ -45,6 +46,7 @@ import com.jubersaleem.mobilegamingstreamer.scene.StreamSceneSource
 import com.jubersaleem.mobilegamingstreamer.scene.StreamSceneTheme
 import com.jubersaleem.mobilegamingstreamer.studio.editor.SceneEditorScreen
 import com.jubersaleem.mobilegamingstreamer.studio.editor.SceneEditorState
+import com.jubersaleem.mobilegamingstreamer.studio.home.ImportPreviewDialog
 import com.jubersaleem.mobilegamingstreamer.studio.home.SceneHomeActions
 import com.jubersaleem.mobilegamingstreamer.studio.home.ScenesHomeScreen
 import com.jubersaleem.mobilegamingstreamer.studio.navigation.SceneStudioRoute
@@ -100,7 +102,12 @@ data class StudioUiState(
     val sceneSources: List<StreamSceneSource> = emptyList(),
     val sourceDeleteTargetName: String? = null,
     val sceneThemes: List<StreamSceneTheme> = emptyList(),
-    val liveApplyStatus: LiveApplyStatus = LiveApplyStatus.NOT_LIVE
+    val liveApplyStatus: LiveApplyStatus = LiveApplyStatus.NOT_LIVE,
+    val pendingImportPreview: SceneExchange.ImportPreview? = null,
+    val importRoomScenes: Int = 0,
+    val importRoomSources: Int = 0,
+    val importRoomCollections: Int = 0,
+    val importRoomThemes: Int = 0
 )
 
 /** Callbacks the shell triggers, implemented by the activity. */
@@ -147,6 +154,10 @@ data class StudioActions(
     val onRenameCollection: (String, String) -> Unit = { _, _ -> },
     val onAddSceneToActiveCollection: (String) -> Unit = {},
     val onRemoveSceneFromActiveCollection: (String) -> Unit = {},
+    val onExportStudio: () -> Unit = {},
+    val onImportStudio: () -> Unit = {},
+    val onConfirmImport: () -> Unit = {},
+    val onDismissImport: () -> Unit = {},
     val onCreateSource: (com.jubersaleem.mobilegamingstreamer.scene.SceneLayerKind) -> Unit = { _ -> },
     val onRenameSource: (String, String) -> Unit = { _, _ -> },
     val onUpdateSourceText: (String, String) -> Unit = { _, _ -> },
@@ -263,6 +274,17 @@ fun StudioShell(
                 lineHeight = 18.sp
             )
         }
+    }
+    if (state.pendingImportPreview != null) {
+        ImportPreviewDialog(
+            preview = state.pendingImportPreview,
+            roomScenes = state.importRoomScenes,
+            roomSources = state.importRoomSources,
+            roomCollections = state.importRoomCollections,
+            roomThemes = state.importRoomThemes,
+            onDismiss = actions.onDismissImport,
+            onConfirm = actions.onConfirmImport
+        )
     }
     if (state.showStreamKeyDialog) {
         ClayDialog(
@@ -415,7 +437,9 @@ fun StudioShell(
                                     onAddSceneToActiveCollection =
                                         actions.onAddSceneToActiveCollection,
                                     onRemoveSceneFromActiveCollection =
-                                        actions.onRemoveSceneFromActiveCollection
+                                        actions.onRemoveSceneFromActiveCollection,
+                                    onExportStudio = actions.onExportStudio,
+                                    onImportStudio = actions.onImportStudio
                                 )
                             )
                         }

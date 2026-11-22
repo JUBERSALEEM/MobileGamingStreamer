@@ -16,6 +16,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.jubersaleem.mobilegamingstreamer.ClayButton
+import com.jubersaleem.mobilegamingstreamer.ClayButtonRow
+import com.jubersaleem.mobilegamingstreamer.ClayButtonStyle
 import com.jubersaleem.mobilegamingstreamer.ClayPageHeader
 import com.jubersaleem.mobilegamingstreamer.LocalMgsPalette
 import com.jubersaleem.mobilegamingstreamer.scene.ALL_SCENES_COLLECTION_ID
@@ -83,6 +85,20 @@ fun ScenesHomeScreen(
             modifier = Modifier.fillMaxWidth(),
             icon = Icons.Rounded.Add
         )
+        ClayButtonRow {
+            ClayButton(
+                label = "EXPORT",
+                onClick = actions.onExportStudio,
+                style = ClayButtonStyle.Raised,
+                modifier = Modifier.weight(1f)
+            )
+            ClayButton(
+                label = "IMPORT",
+                onClick = actions.onImportStudio,
+                style = ClayButtonStyle.Raised,
+                modifier = Modifier.weight(1f)
+            )
+        }
         if (viewingCustomCollection && visibleScenes.isEmpty()) {
             Text(
                 text = "This collection is empty. Add scenes below — they stay in All Scenes too.",

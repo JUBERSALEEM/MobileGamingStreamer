@@ -127,7 +127,7 @@ Phase K. No Phase K implementation has begun.
 - [ ] Chat → Phase L (provider-independent architecture + YouTube/Twitch providers); budgets unchanged
 
 ### K10 — Persistence, import/export and regression
-- [ ] Import/export round-trips; corrupt-data recovery
+- [x] Import/export round-trips (mgs-exchange:v1 envelope; strict envelope, tolerant sections, unsafe-URI strip, id remap + ref rewrite, caps with counted overflow, confirm-before-merge preview); corrupt-data recovery
 - [ ] Parity on all encoder profiles; full suite + perf pins green
 
 ## Phase 4 — Release-readiness engineering (0.5.17-dev)

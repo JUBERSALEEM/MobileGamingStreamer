@@ -461,6 +461,26 @@ class StreamingLifecycleStructureTest {
     }
 
     @Test
+    fun studioExchangeWiredEndToEnd() {
+        // K10: home offers EXPORT/IMPORT; the activity moves bytes
+        // through document pickers, parses into a confirmable preview
+        // (rejections surface as scene errors), and merges only on
+        // explicit IMPORT confirmation through the persist funnels.
+        val ui = studioUi()
+        assertTrue(ui.contains("\"EXPORT\""))
+        assertTrue(ui.contains("\"IMPORT\""))
+        assertTrue(ui.contains("fun ImportPreviewDialog"))
+        val act = activity()
+        assertTrue(act.contains("CreateDocument"))
+        assertTrue(act.contains("SceneExchange.exportPackage"))
+        assertTrue(act.contains("SceneExchange.previewImport"))
+        assertTrue(act.contains("SceneExchange.commit"))
+        val confirm = functionBody(act, "fun confirmImport")
+        assertTrue(confirm.contains("persistScenes()"))
+        assertTrue(confirm.contains("persistCollections()"))
+    }
+
+    @Test
     fun sessionTimerEpochSetOncePerBroadcast() {
         // K9: the TIMER epoch latches exactly once per startBroadcast
         // (a new broadcast) — reconnects, capture reauth, and scene

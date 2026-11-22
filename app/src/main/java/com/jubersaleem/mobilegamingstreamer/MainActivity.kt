@@ -39,6 +39,7 @@ import com.jubersaleem.mobilegamingstreamer.scene.MAX_STYLE_SHADOW_PX
 import com.jubersaleem.mobilegamingstreamer.scene.MAX_TEXT_LAYER_CHARS
 import com.jubersaleem.mobilegamingstreamer.scene.SceneCollectionCodec
 import com.jubersaleem.mobilegamingstreamer.scene.SceneCollectionStore
+import com.jubersaleem.mobilegamingstreamer.scene.SceneExchange
 import com.jubersaleem.mobilegamingstreamer.scene.SceneSourceRegistry
 import com.jubersaleem.mobilegamingstreamer.scene.SceneConfigCodec
 import com.jubersaleem.mobilegamingstreamer.scene.SceneLayerKind
@@ -145,6 +146,15 @@ class MainActivity : ComponentActivity() {
     private var pendingSourceMediaId: String? = null
     private val imagePicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         onImagePicked(uri)
+    }
+    /** K10: held between file read and IMPORT confirmation (null = no pending import). */
+    private var pendingImportPreview by mutableStateOf<SceneExchange.ImportPreview?>(null)
+    private val exportPicker =
+        registerForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
+            onExportTargetPicked(uri)
+        }
+    private val importPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        onImportFilePicked(uri)
     }
 
     private val broadcastStatusReceiver = object : BroadcastReceiver() {
@@ -461,7 +471,13 @@ class MainActivity : ComponentActivity() {
                         collectionDeleteTargetName = sceneCollections.firstOrNull { it.id == collectionDeleteTargetId }?.name,
                         sceneSources = sceneSources,
                         sourceDeleteTargetName = sceneSources.firstOrNull { it.id == sourceDeleteTargetId }?.name,
-                        sceneThemes = sceneThemes
+                        sceneThemes = sceneThemes,
+                        pendingImportPreview = pendingImportPreview,
+                        importRoomScenes = (MAX_STORED_SCENES - scenes.size).coerceAtLeast(0),
+                        importRoomSources = (MAX_STORED_SOURCES - sceneSources.size).coerceAtLeast(0),
+                        importRoomCollections =
+                            (MAX_STORED_COLLECTIONS - sceneCollections.size).coerceAtLeast(0),
+                        importRoomThemes = (MAX_STORED_THEMES - sceneThemes.size).coerceAtLeast(0)
                     ),
                     actions = StudioActions(
                         onPageChange = { target -> page = target; persistNav() },
@@ -563,6 +579,10 @@ class MainActivity : ComponentActivity() {
                         onRenameCollection = { id, name -> renameCollection(id, name) },
                         onAddSceneToActiveCollection = { id -> addSceneToActiveCollection(id) },
                         onRemoveSceneFromActiveCollection = { id -> removeSceneFromActiveCollection(id) },
+                        onExportStudio = { exportStudio() },
+                        onImportStudio = { importStudio() },
+                        onConfirmImport = { confirmImport() },
+                        onDismissImport = { dismissImport() },
                         onCreateSource = { kind -> createSource(kind) },
                         onRenameSource = { id, name -> renameSource(id, name) },
                         onUpdateSourceText = { id, text -> updateSourceText(id, text) },
@@ -753,6 +773,115 @@ class MainActivity : ComponentActivity() {
         // Process-death safety for the cheap nav state (scenes
         // already write through on every mutation).
         persistNav()
+    }
+
+    /**
+     * K10 export: the whole studio (scenes, sources, collections,
+     * themes) as one versioned exchange file. Pure encoding; the
+     * activity only moves bytes into the user's chosen document.
+     */
+    private fun exportStudio() {
+        try {
+            exportPicker.launch("mobile-gaming-studio.mgs.txt")
+        } catch (_: Exception) {
+            sceneError = "Couldn't open the file picker for export."
+        }
+    }
+
+    private fun onExportTargetPicked(uri: Uri?) {
+        if (uri == null) return
+        try {
+            val payload = SceneExchange.exportPackage(scenes, sceneSources, sceneCollections, sceneThemes)
+            contentResolver.openOutputStream(uri)?.use { out ->
+                out.write(payload.toByteArray(Charsets.UTF_8))
+            } ?: run {
+                sceneError = "Couldn't write the export file."
+                return
+            }
+            sceneError = null
+        } catch (_: Exception) {
+            sceneError = "Couldn't write the export file."
+        }
+    }
+
+    /** K10 import step 1: pick a file; step 2 parses into a preview. */
+    private fun importStudio() {
+        try {
+            importPicker.launch(arrayOf("text/plain"))
+        } catch (_: Exception) {
+            sceneError = "Couldn't open the file picker for import."
+        }
+    }
+
+    private fun onImportFilePicked(uri: Uri?) {
+        if (uri == null) return
+        try {
+            val raw = readCappedText(uri, SceneExchange.MAX_EXCHANGE_CHARS + 1)
+            when (val result = SceneExchange.previewImport(raw)) {
+                is SceneExchange.ImportResult.Rejected -> {
+                    pendingImportPreview = null
+                    sceneError = result.reason
+                }
+                is SceneExchange.ImportResult.Parsed -> {
+                    pendingImportPreview = result.preview
+                    sceneError = null
+                }
+            }
+        } catch (_: Exception) {
+            pendingImportPreview = null
+            sceneError = "Couldn't read that file."
+        }
+    }
+
+    /** Bounded read: never holds more than [cap] chars in memory. */
+    private fun readCappedText(uri: Uri, cap: Int): String {
+        val out = StringBuilder()
+        contentResolver.openInputStream(uri)?.use { stream ->
+            val buffer = ByteArray(8_192)
+            while (out.length < cap) {
+                val read = stream.read(buffer)
+                if (read <= 0) break
+                val remaining = cap - out.length
+                val chunk = String(buffer, 0, read, Charsets.UTF_8)
+                out.append(if (chunk.length > remaining) chunk.take(remaining) else chunk)
+            }
+        }
+        return out.toString()
+    }
+
+    /**
+     * K10 import step 3: merge the confirmed preview (fresh ids, refs
+     * rewritten, caps enforced) through the standard persist funnels —
+     * the K2 bind reconciles any refs the file left dangling. Any
+     * cap overflow is reported, never silent.
+     */
+    private fun confirmImport() {
+        val preview = pendingImportPreview ?: return
+        pendingImportPreview = null
+        try {
+            val report = SceneExchange.commit(preview, scenes, sceneSources, sceneCollections, sceneThemes)
+            scenes = report.scenes
+            sceneSources = report.sources
+            sceneCollections = report.collections
+            sceneThemes = report.themes
+            persistScenes()
+            persistCollections()
+            val dropped = report.droppedScenes + report.droppedSources +
+                report.droppedCollections + report.droppedThemes
+            val imported = report.importedScenes + report.importedSources +
+                report.importedCollections + report.importedThemes
+            sceneError = if (dropped > 0) {
+                "Imported $imported item(s); $dropped didn't fit and were skipped."
+            } else {
+                null
+            }
+        } catch (_: Exception) {
+            sceneError = "Couldn't apply that import."
+        }
+    }
+
+    private fun dismissImport() {
+        pendingImportPreview = null
     }
 
     private fun persistCollections() {

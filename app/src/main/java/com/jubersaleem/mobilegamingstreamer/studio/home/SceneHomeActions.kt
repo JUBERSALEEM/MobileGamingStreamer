@@ -18,5 +18,7 @@ data class SceneHomeActions(
     val onDeleteCollection: (String) -> Unit = {},
     val onRenameCollection: (String, String) -> Unit = { _, _ -> },
     val onAddSceneToActiveCollection: (String) -> Unit = {},
-    val onRemoveSceneFromActiveCollection: (String) -> Unit = {}
+    val onRemoveSceneFromActiveCollection: (String) -> Unit = {},
+    val onExportStudio: () -> Unit = {},
+    val onImportStudio: () -> Unit = {}
 )
