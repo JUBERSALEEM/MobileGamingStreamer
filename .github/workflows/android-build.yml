@@ -126,7 +126,10 @@ jobs:
           (ls app/build/test-results/ 2>&1 || true) | emit results-dir 4
           (ls app/build/test-results/testDebugUnitTest/ 2>&1 || true) | emit reports-dir 4
           [ -f unit-test.log ] && tail -8 unit-test.log | emit testlog-tail 8
-          python3 scripts/emit_test_failure_annotations.py app/build/test-results/testDebugUnitTest 12 || true
+          echo "::notice::FAILURE-EXCERPT-EMITTER-BEGIN"
+          ls app/build/test-results/testDebugUnitTest/ | head -5 || echo "::notice::results dir missing"
+          python3 scripts/emit_test_failure_annotations.py app/build/test-results/testDebugUnitTest 12 2>&1 | head -40 || true
+          echo "::notice::FAILURE-EXCERPT-EMITTER-END"
           true
 
       - name: Upload unit test results
