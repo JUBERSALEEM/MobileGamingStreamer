@@ -177,13 +177,13 @@ class SceneStudioInteractionTest {
         assertEquals(listOf("orient:s1=PORTRAIT"), log)
     }
 
-    @Test fun layersToggleShowsAndHidesPanel() {
+    @Test fun layersButtonOpensManagerSheet() {
         show(editorState(listOf(testScene("s1", "One"))), StudioActions())
-        compose.onNodeWithText("ADD TEXT").assertExists()
-        compose.onNodeWithText("LAYERS").performScrollTo().performClick()
         compose.onNodeWithText("ADD TEXT").assertDoesNotExist()
         compose.onNodeWithText("LAYERS").performScrollTo().performClick()
         compose.onNodeWithText("ADD TEXT").assertExists()
+        compose.onNodeWithContentDescription("Close layer manager").performClick()
+        compose.onNodeWithText("ADD TEXT").assertDoesNotExist()
     }
 
     @Test fun addSourceToggleShowsPanel() {

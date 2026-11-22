@@ -12,9 +12,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.jubersaleem.mobilegamingstreamer.StudioActions
+import com.jubersaleem.mobilegamingstreamer.scene.LayerManagerPolicy
 import com.jubersaleem.mobilegamingstreamer.scene.SceneDesignOrientation
 import com.jubersaleem.mobilegamingstreamer.scene.SceneInspector
-import com.jubersaleem.mobilegamingstreamer.scene.SceneLayerKind
 import com.jubersaleem.mobilegamingstreamer.scene.SceneSourceRegistry
 import com.jubersaleem.mobilegamingstreamer.scene.SceneTransition
 import com.jubersaleem.mobilegamingstreamer.scene.StreamScene
@@ -25,16 +25,17 @@ import com.jubersaleem.mobilegamingstreamer.studio.canvas.rememberMeasuredSceneI
 import com.jubersaleem.mobilegamingstreamer.studio.components.RenameDialog
 import com.jubersaleem.mobilegamingstreamer.studio.components.SceneErrorBanner
 import com.jubersaleem.mobilegamingstreamer.studio.inspector.LayerInspectorPanel
-import com.jubersaleem.mobilegamingstreamer.studio.layers.LayerListPanel
+import com.jubersaleem.mobilegamingstreamer.studio.layers.LayerManagerSheet
 import com.jubersaleem.mobilegamingstreamer.studio.live.LiveTransitionSection
 import com.jubersaleem.mobilegamingstreamer.studio.sources.SourcesPanel
 
 /**
  * R3 Scene Editor: top bar, orientation selector directly above
  * the large central canvas, bottom toolbar, then the interim
- * carried panels (inspector, layers, sources, transition) that
- * R6–R9 replace with dedicated sheets and flows. Canvas-first,
- * selection from the single [SceneEditorState] source of truth.
+ * carried panels (inspector, sources, transition) that R7–R9
+ * replace with dedicated sheets and flows; layers moved to the
+ * R6 Layer Manager sheet. Canvas-first, selection from the single
+ * [SceneEditorState] source of truth.
  *
  * [scene] is the RAW scene (edit callbacks target real layer ids);
  * [displayScene] is the K2-baked view used for titles, canvas, and
@@ -63,15 +64,10 @@ fun SceneEditorScreen(
     val specById = remember(measuredInputs) {
         measuredInputs.entries.associate { it.first.id to it.first }
     }
-    val sourceRefCounts = remember(allScenes, sceneSources) {
-        sceneSources.associate { it.id to SceneSourceRegistry.placementRefCount(allScenes, it.id) }
-    }
     val selectedLayerId = editorState.selectedLayerId(scene.id)
-    var expandedLayers by remember(scene.id) { mutableStateOf(setOf<String>()) }
-    var layersVisible by remember(scene.id) { mutableStateOf(true) }
+    var managerOpen by remember(scene.id) { mutableStateOf(false) }
     var sourcesVisible by remember(scene.id) { mutableStateOf(false) }
     var renameOpen by remember(scene.id) { mutableStateOf(false) }
-    fun layerKey(sceneId: String, layerId: String) = "$sceneId/$layerId"
 
     val effectiveSelection =
         SceneInspector.resolveSelection(displayScene.layers.map { it.id }, selectedLayerId)
@@ -99,23 +95,14 @@ fun SceneEditorScreen(
                 streamOrientation = streamOrientation,
                 onUpdateLayerTransform = actions.onUpdateLayerTransform,
                 selectedLayerId = selectedLayerId,
-                onSelectLayer = { id ->
-                    editorState.selectLayer(scene.id, id)
-                    // Interim additive expand (K4 behavior preserved
-                    // until R6 replaces rows with the Layer Manager).
-                    if (id != null) {
-                        val key = layerKey(scene.id, id)
-                        if (!expandedLayers.contains(key)) expandedLayers = expandedLayers + key
-                    }
-                }
+                onSelectLayer = { id -> editorState.selectLayer(scene.id, id) }
             )
         }
         SceneEditorToolbar(
-            layersVisible = layersVisible,
             sourcesVisible = sourcesVisible,
-            onToggleLayers = { layersVisible = !layersVisible },
+            onOpenLayers = { managerOpen = true },
             onToggleSources = { sourcesVisible = !sourcesVisible },
-            selectedLayerName = selectedLayer?.let { layerNameFor(it.kind, it.text) },
+            selectedLayerName = selectedLayer?.let { LayerManagerPolicy.layerTitle(it) },
             selectedLocked = selectedLayer?.locked == true,
             selectedVisible = selectedLayer?.enabled != false,
             onDuplicateSelected = {
@@ -165,52 +152,24 @@ fun SceneEditorScreen(
                 onUpdateLayerTransform = actions.onUpdateLayerTransform
             )
         }
-        if (layersVisible) {
-            LayerListPanel(
+        if (managerOpen) {
+            LayerManagerSheet(
                 scene = displayScene,
-                sources = sceneSources,
-                sourceRefCounts = sourceRefCounts,
-                onLinkLayerToSource = actions.onLinkLayerToSource,
-                onUnlinkLayer = actions.onUnlinkLayer,
-                onClearLayerOverride = actions.onClearLayerOverride,
-                expandedLayers = expandedLayers,
-                onToggleExpand = { key ->
-                    expandedLayers = if (expandedLayers.contains(key)) {
-                        expandedLayers - key
-                    } else {
-                        expandedLayers + key
-                    }
-                },
-                layerKey = ::layerKey,
+                selectedLayerId = effectiveSelection,
+                onSelectLayer = { id -> editorState.selectLayer(scene.id, id) },
                 onAddLayer = actions.onAddLayer,
                 onAddImageLayer = actions.onAddImageLayer,
                 onAddVideoLayer = actions.onAddVideoLayer,
                 onAddClockLayer = actions.onAddClockLayer,
                 onAddTimerLayer = actions.onAddTimerLayer,
                 onRemoveLayer = actions.onRemoveLayer,
-                onReplaceImageLayer = actions.onReplaceImageLayer,
-                sceneLive = broadcastActive && isActive,
-                videoPaused = videoPaused,
-                onReplaceVideoLayer = actions.onReplaceVideoLayer,
                 onMoveLayer = actions.onMoveLayer,
+                onMoveLayerToIndex = actions.onMoveLayerToIndex,
+                onMoveLayerToEdge = actions.onMoveLayerToEdge,
                 onDuplicateLayer = actions.onDuplicateLayer,
                 onToggleLayerLock = actions.onToggleLayerLock,
-                onMoveLayerToEdge = actions.onMoveLayerToEdge,
                 onToggleLayer = actions.onToggleLayer,
-                onLayerText = actions.onLayerText,
-                onLayerAnchor = actions.onLayerAnchor,
-                onLayerMargin = actions.onLayerMargin,
-                onLayerMaxWidth = actions.onLayerMaxWidth,
-                onLayerAlpha = actions.onLayerAlpha,
-                onLayerScaleMode = actions.onLayerScaleMode,
-                onLayerAnimation = actions.onLayerAnimation,
-                onLayerTextColor = actions.onLayerTextColor,
-                onLayerBackground = actions.onLayerBackground,
-                onLayerBorderWidth = actions.onLayerBorderWidth,
-                onLayerBorderColor = actions.onLayerBorderColor,
-                onLayerCornerRadius = actions.onLayerCornerRadius,
-                onLayerShadowOffset = actions.onLayerShadowOffset,
-                onLayerShadowColor = actions.onLayerShadowColor
+                onDismiss = { managerOpen = false }
             )
         }
         if (sourcesVisible) {
@@ -243,12 +202,4 @@ fun SceneEditorScreen(
             )
         }
     }
-}
-
-private fun layerNameFor(kind: SceneLayerKind, text: String): String = when (kind) {
-    SceneLayerKind.IMAGE -> "Image layer"
-    SceneLayerKind.VIDEO -> "Video layer"
-    SceneLayerKind.CLOCK -> "Clock widget"
-    SceneLayerKind.TIMER -> "Stream timer"
-    SceneLayerKind.TEXT -> if (text.isBlank()) "(empty text)" else text
 }

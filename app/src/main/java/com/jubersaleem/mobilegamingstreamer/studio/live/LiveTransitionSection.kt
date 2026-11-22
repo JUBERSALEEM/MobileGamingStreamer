@@ -53,9 +53,7 @@ import com.jubersaleem.mobilegamingstreamer.scene.SceneTransition
 import com.jubersaleem.mobilegamingstreamer.scene.SceneTransitionType
 import com.jubersaleem.mobilegamingstreamer.scene.SceneTransitions
 import com.jubersaleem.mobilegamingstreamer.scene.StreamScene
-import com.jubersaleem.mobilegamingstreamer.studio.layers.DemoBox
-import com.jubersaleem.mobilegamingstreamer.studio.layers.LayerSlider
-import com.jubersaleem.mobilegamingstreamer.studio.layers.transTypeLabels
+import com.jubersaleem.mobilegamingstreamer.studio.components.LayerSlider
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 private fun demoBoxFor(anchor: SceneOverlayAnchor, dupeIndex: Int, label: String): DemoBox {
@@ -377,3 +375,26 @@ internal val animEasingLabels = mapOf(
  * null (static). Every control maps 1:1 to a validated
  * SceneLayerAnimation — no unsupported options are shown.
  */
+
+/**
+ * R6: transition demo vocabulary, moved next to its only
+ * consumer after the old layers panels were deleted.
+ */
+internal val transTypeLabels = mapOf(
+    SceneTransitionType.CUT to "Cut",
+    SceneTransitionType.CROSSFADE to "Crossfade",
+    SceneTransitionType.FADE_THROUGH_BLACK to "Fade to black",
+    SceneTransitionType.SLIDE_LEFT to "Slide left",
+    SceneTransitionType.SLIDE_RIGHT to "Slide right",
+    SceneTransitionType.SLIDE_UP to "Slide up",
+    SceneTransitionType.SLIDE_DOWN to "Slide down",
+    SceneTransitionType.WIPE_LEFT to "Wipe left",
+    SceneTransitionType.WIPE_RIGHT to "Wipe right",
+    SceneTransitionType.WIPE_UP to "Wipe up",
+    SceneTransitionType.WIPE_DOWN to "Wipe down",
+    SceneTransitionType.ZOOM_IN to "Zoom in",
+    SceneTransitionType.ZOOM_OUT to "Zoom out"
+)
+
+/** Simplified demo box: anchor-grid fractions + short label. */
+internal data class DemoBox(val x: Float, val y: Float, val w: Float, val h: Float, val label: String)

@@ -160,6 +160,7 @@ data class StudioActions(
     val onReplaceVideoLayer: (String, String) -> Unit = { _, _ -> },
     val onRemoveLayer: (String, String) -> Unit = { _, _ -> },
     val onMoveLayer: (String, String, Boolean) -> Unit = { _, _, _ -> },
+    val onMoveLayerToIndex: (String, String, Int) -> Unit = { _, _, _ -> },
     val onDuplicateLayer: (String, String) -> Unit = { _, _ -> },
     val onToggleLayerLock: (String, String) -> Unit = { _, _ -> },
     val onMoveLayerToEdge: (String, String, Boolean) -> Unit = { _, _, _ -> },

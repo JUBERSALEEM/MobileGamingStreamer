@@ -247,12 +247,16 @@ class StreamingLifecycleStructureTest {
     @Test
     fun layerSlidersClampStoredValuesToUiRange() {
         // Stored layers may carry codec-valid values outside the narrower
-        // UI slider ranges (foreign/corrupt prefs); every slider input
-        // coerces. Structural pin: the JVM suite cannot render Compose.
-        val editor = studioUi()
-        assertTrue(editor.contains("layer.marginPx.toFloat().coerceIn(0f, SCENE_LAYER_MAX_MARGIN_UI_PX.toFloat())"))
-        assertTrue(editor.contains("layer.maxWidthPx.toFloat().coerceIn("))
-        assertTrue(editor.contains("layer.alpha.coerceIn(0f, 1f)"))
+        // UI slider ranges (foreign/corrupt prefs); every write through
+        // the activity funnel coerces. Structural pin: the JVM suite
+        // cannot render Compose. (R6: the row sliders moved out of the
+        // tree with the old panels — the R8 inspector sheet restores
+        // their display-side coerce; the funnel clamp pinned here is
+        // what protects every write regardless of which UI sends it.)
+        val funnel = activity()
+        assertTrue(funnel.contains("margin.coerceIn(0, SCENE_LAYER_MAX_MARGIN_UI_PX)"))
+        assertTrue(funnel.contains("maxWidth.coerceIn("))
+        assertTrue(funnel.contains("alpha.coerceIn(0f, 1f)"))
     }
 
     @Test

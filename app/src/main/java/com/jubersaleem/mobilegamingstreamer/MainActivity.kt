@@ -41,6 +41,7 @@ import com.jubersaleem.mobilegamingstreamer.scene.SceneCollectionStore
 import com.jubersaleem.mobilegamingstreamer.scene.SceneSourceRegistry
 import com.jubersaleem.mobilegamingstreamer.scene.SceneConfigCodec
 import com.jubersaleem.mobilegamingstreamer.scene.SceneLayerKind
+import com.jubersaleem.mobilegamingstreamer.scene.LayerManagerPolicy
 import com.jubersaleem.mobilegamingstreamer.scene.SceneLayerOrg
 import com.jubersaleem.mobilegamingstreamer.studio.editor.SceneEditorState
 import com.jubersaleem.mobilegamingstreamer.studio.editor.decodeEditorSelections
@@ -48,10 +49,10 @@ import com.jubersaleem.mobilegamingstreamer.studio.editor.encodeEditorSelections
 import com.jubersaleem.mobilegamingstreamer.studio.navigation.SceneStudioNavState
 import com.jubersaleem.mobilegamingstreamer.studio.navigation.SceneStudioRoute
 import com.jubersaleem.mobilegamingstreamer.studio.navigation.decodeSceneStudioRoute
-import com.jubersaleem.mobilegamingstreamer.studio.layers.SCENE_IMAGE_DEFAULT_MAX_WIDTH_PX
-import com.jubersaleem.mobilegamingstreamer.studio.layers.SCENE_LAYER_MAX_MARGIN_UI_PX
-import com.jubersaleem.mobilegamingstreamer.studio.layers.SCENE_LAYER_MAX_MAX_WIDTH_UI_PX
-import com.jubersaleem.mobilegamingstreamer.studio.layers.SCENE_LAYER_MIN_MAX_WIDTH_UI_PX
+import com.jubersaleem.mobilegamingstreamer.studio.components.SCENE_IMAGE_DEFAULT_MAX_WIDTH_PX
+import com.jubersaleem.mobilegamingstreamer.studio.components.SCENE_LAYER_MAX_MARGIN_UI_PX
+import com.jubersaleem.mobilegamingstreamer.studio.components.SCENE_LAYER_MAX_MAX_WIDTH_UI_PX
+import com.jubersaleem.mobilegamingstreamer.studio.components.SCENE_LAYER_MIN_MAX_WIDTH_UI_PX
 import com.jubersaleem.mobilegamingstreamer.scene.SceneLayerTransform
 import com.jubersaleem.mobilegamingstreamer.scene.SceneOverlayAnchor
 import com.jubersaleem.mobilegamingstreamer.scene.SceneScaleMode
@@ -554,6 +555,9 @@ class MainActivity : ComponentActivity() {
                         },
                         onMoveLayer = { sceneId, layerId, towardFront ->
                             moveLayer(sceneId, layerId, towardFront)
+                        },
+                        onMoveLayerToIndex = { sceneId, layerId, toDisplayIndex ->
+                            moveLayerToIndex(sceneId, layerId, toDisplayIndex)
                         },
                         onToggleLayer = { sceneId, layerId -> toggleLayer(sceneId, layerId) },
                         onLayerText = { sceneId, layerId, text ->
@@ -1234,6 +1238,21 @@ class MainActivity : ComponentActivity() {
     private fun moveLayerToEdge(sceneId: String, layerId: String, toFront: Boolean) {
         updateScene(sceneId) { current ->
             current.copy(layers = SceneLayerOrg.moveLayerToEdge(current.layers, layerId, toFront))
+        }
+    }
+
+    /**
+     * R6 drag-reorder landing: [toDisplayIndex] is a front-first
+     * display index (the policy clamps); same normalizedZ +
+     * persist funnel as every other structural edit.
+     */
+    private fun moveLayerToIndex(sceneId: String, layerId: String, toDisplayIndex: Int) {
+        updateScene(sceneId) { current ->
+            current.copy(
+                layers = LayerManagerPolicy.moveLayerToIndex(
+                    current.layers, layerId, toDisplayIndex
+                )
+            )
         }
     }
 
