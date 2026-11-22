@@ -103,8 +103,8 @@ Phase K. No Phase K implementation has begun.
 - [x] Editor navigation unaffected; preview↔GL derived from one shared core (parity pinned; ≤ 1 px)
 
 ### K4 — Transform and property inspector
-- [ ] Corner/edge handles, rotation, numeric inspector, aspect per kind
-- [ ] Rotation renders identically in preview and GL; immediate updates
+- [x] Corner/edge handles, rotation, numeric inspector, aspect per kind (COMPLETE — doc: docs/K4_INSPECTOR.md)
+- [x] Rotation renders identically in preview and GL; immediate updates
 
 ### K5 — Layer organization
 - [ ] Order / duplicate / delete / lock / visibility, persisted

@@ -84,10 +84,22 @@ layout (axis known-answer, rotation-following, degenerate), hit
 wrap/degrade), anim composition, v8-no-bump pin, 3 structural
 pins (editor owns inspector, same-model writes, chrome isolation).
 
-## 6. Verification record (pre-push)
+## 6. Verification record
 
-- 875/875 both local gates (kotlinc 2.1.20 + 2.2.20).
+- 875/875 both local gates (kotlinc 2.1.20 + 2.2.20) at every K4 push.
 - Negative control: sabotaging `transformForCenter` tripped exactly
   the 5 center-dependent tests (restored identical; gates re-greened).
-- Still TODO at push: Android compile/lint + exact-HEAD dual CI +
-  emulator/device behavior (no local SDK; P0 protocol applies).
+- Exact-HEAD dual CI SUCCESS on `0aefefb`: Development CI
+  `44984331352` + Android CI and APK Release `44984335758` (unit
+  tests + lint + assemble + packaging attestation). PR #2 CLEAN /
+  MERGEABLE. No test weakened at any point.
+- CI caught one import-only break (`710d985`: SceneCanvas /
+  SceneOverlaySpec / SceneOverlayStack imports missing — the
+  inspector is their first editor user); fixed in `0aefefb`.
+- Packaging attestation on the K4 release run (`44984335758`):
+  SHA-256 `07003f0a34c217db98d7300c468f69b36e32a43691210abef97a4f3841d4262c`,
+  apksigner exit=0 (same cert), zipalign `-c 4` exit=0, upload-copy
+  byte equality True, DEX verified (3 files, max 65,273/dex —
+  under the 65,536 hard limit; informational).
+- Still TODO: emulator/device behavior (no local SDK). Device
+  validation PENDING per standing restriction.
