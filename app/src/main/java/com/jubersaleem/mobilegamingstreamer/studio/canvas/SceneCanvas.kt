@@ -52,6 +52,7 @@ import com.jubersaleem.mobilegamingstreamer.scene.SceneLayerTransform
 import com.jubersaleem.mobilegamingstreamer.scene.SceneOverlayLayerInput
 import com.jubersaleem.mobilegamingstreamer.scene.ScenePreviewBoxes
 import com.jubersaleem.mobilegamingstreamer.scene.SceneScaleMode
+import com.jubersaleem.mobilegamingstreamer.scene.SceneSnapGuides
 import com.jubersaleem.mobilegamingstreamer.scene.SceneTransformResolve
 import com.jubersaleem.mobilegamingstreamer.scene.SceneVideoProbe
 import com.jubersaleem.mobilegamingstreamer.scene.StreamScene
@@ -127,6 +128,12 @@ fun ScenePreviewCanvas(
         mutableStateOf(SceneEditorViewport.default(refWidthPx, refHeightPx))
     }
     var viewport by viewportState
+    // R5: snap session state — snapping defaults ON per session;
+    // guides render only during a move drag (editor chrome only,
+    // never persisted, encoded, or streamed).
+    var snapOn by remember(scene.id) { mutableStateOf(true) }
+    val guidesState = remember(scene.id) { mutableStateOf(SceneSnapGuides.EMPTY) }
+    val guides by guidesState
     val enabledCount = scene.layers.count { it.enabled }
     val droppedCount = enabledCount - measured.count { it.first.enabled }
     // K3: layout samples animation through the same pure calls as
@@ -184,6 +191,7 @@ fun ScenePreviewCanvas(
     // drag mid-stroke).
     val boxesForGestures = rememberUpdatedState(boxes)
     val layersForGestures = rememberUpdatedState(scene.layers)
+    val snapOnForGestures = rememberUpdatedState(snapOn)
     val viewConfig = LocalViewConfiguration.current
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         mismatchHint?.let {
@@ -198,6 +206,11 @@ fun ScenePreviewCanvas(
                 color = p.muted,
                 fontSize = 10.sp,
                 modifier = Modifier.weight(1f)
+            )
+            ClayButton(
+                label = "SNAP",
+                onClick = { snapOn = !snapOn },
+                style = if (snapOn) ClayButtonStyle.Filled else ClayButtonStyle.Raised
             )
             if (viewport != SceneEditorViewport.default(refWidthPx, refHeightPx)) {
                 ClayButton(
@@ -225,6 +238,8 @@ fun ScenePreviewCanvas(
                     refWidthPx = refWidthPx,
                     refHeightPx = refHeightPx,
                     touchSlop = viewConfig.touchSlop,
+                    snapEnabledState = snapOnForGestures,
+                    guidesState = guidesState,
                     onUpdateLayerTransform = onUpdateLayerTransform,
                     onSelectLayer = onSelectLayer
                 )
@@ -461,6 +476,24 @@ fun ScenePreviewCanvas(
                         val badgeCx = (right - 26f * scale).coerceAtLeast(left + 12f * scale)
                         drawContext.canvas.nativeCanvas.drawText(
                             "z${box.zOrder}", badgeCx, top + 24f * scale, badgePaint
+                        )
+                    }
+                    // R5 snap guides (editor chrome — Canvas-local,
+                    // drawn in the viewport transform like the boxes).
+                    for (gx in guides.verticalX) {
+                        drawLine(
+                            color = p.accent,
+                            start = androidx.compose.ui.geometry.Offset(gx * scale, 0f),
+                            end = androidx.compose.ui.geometry.Offset(gx * scale, size.height),
+                            strokeWidth = 2f
+                        )
+                    }
+                    for (gy in guides.horizontalY) {
+                        drawLine(
+                            color = p.accent,
+                            start = androidx.compose.ui.geometry.Offset(0f, gy * baseY),
+                            end = androidx.compose.ui.geometry.Offset(size.width, gy * baseY),
+                            strokeWidth = 2f
                         )
                     }
                     drawContext.canvas.nativeCanvas.restore()

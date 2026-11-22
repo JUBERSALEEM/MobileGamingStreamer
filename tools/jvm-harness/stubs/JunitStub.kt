@@ -1,0 +1,81 @@
+package org.junit
+
+/**
+ * Minimal JUnit4 surface for the local JVM harness: @Test plus the
+ * Assert members the repo's pure tests use. Message-first overloads
+ * included; delta overloads for floats. Anything else is a compile
+ * error by design (add it here if a test needs it).
+ */
+@Target(AnnotationTarget.FUNCTION)
+@Retention(AnnotationRetention.RUNTIME)
+annotation class Test
+
+object Assert {
+    @JvmStatic fun assertEquals(expected: Any?, actual: Any?) {
+        if (expected != actual) throw AssertionError("expected <$expected> but was <$actual>")
+    }
+
+    @JvmStatic fun assertEquals(message: String, expected: Any?, actual: Any?) {
+        if (expected != actual) {
+            throw AssertionError("$message expected <$expected> but was <$actual>")
+        }
+    }
+
+    @JvmStatic fun assertEquals(expected: Double, actual: Double, delta: Double) {
+        if (!(kotlin.math.abs(expected - actual) <= delta)) {
+            throw AssertionError("expected <$expected> but was <$actual> (delta $delta)")
+        }
+    }
+
+    @JvmStatic fun assertEquals(message: String, expected: Double, actual: Double, delta: Double) {
+        if (!(kotlin.math.abs(expected - actual) <= delta)) {
+            throw AssertionError("$message expected <$expected> but was <$actual> (delta $delta)")
+        }
+    }
+
+    @JvmStatic fun assertEquals(expected: Float, actual: Float, delta: Float) {
+        if (!(kotlin.math.abs(expected - actual) <= delta)) {
+            throw AssertionError("expected <$expected> but was <$actual> (delta $delta)")
+        }
+    }
+
+    @JvmStatic fun assertEquals(message: String, expected: Float, actual: Float, delta: Float) {
+        if (!(kotlin.math.abs(expected - actual) <= delta)) {
+            throw AssertionError("$message expected <$expected> but was <$actual> (delta $delta)")
+        }
+    }
+
+    @JvmStatic fun assertTrue(condition: Boolean) {
+        if (!condition) throw AssertionError("expected true")
+    }
+
+    @JvmStatic fun assertTrue(message: String, condition: Boolean) {
+        if (!condition) throw AssertionError(message)
+    }
+
+    @JvmStatic fun assertFalse(condition: Boolean) {
+        if (condition) throw AssertionError("expected false")
+    }
+
+    @JvmStatic fun assertFalse(message: String, condition: Boolean) {
+        if (condition) throw AssertionError(message)
+    }
+
+    @JvmStatic fun assertNull(actual: Any?) {
+        if (actual != null) throw AssertionError("expected null but was <$actual>")
+    }
+
+    @JvmStatic fun assertNull(message: String, actual: Any?) {
+        if (actual != null) throw AssertionError("$message expected null but was <$actual>")
+    }
+
+    @JvmStatic fun assertNotNull(actual: Any?) {
+        if (actual == null) throw AssertionError("expected non-null")
+    }
+
+    @JvmStatic fun assertNotNull(message: String, actual: Any?) {
+        if (actual == null) throw AssertionError("$message expected non-null")
+    }
+
+    @JvmStatic fun fail(message: String): Nothing = throw AssertionError(message)
+}

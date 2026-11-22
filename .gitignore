@@ -10,3 +10,6 @@ local.properties
 *.jks
 *.keystore
 captures/
+
+# Local JVM harness scratch (compiled classes + file lists).
+tools/jvm-harness/out/

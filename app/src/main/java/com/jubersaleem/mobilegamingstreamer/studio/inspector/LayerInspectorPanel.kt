@@ -27,6 +27,7 @@ import com.jubersaleem.mobilegamingstreamer.ClayTextField
 import com.jubersaleem.mobilegamingstreamer.LocalMgsPalette
 import com.jubersaleem.mobilegamingstreamer.clayInsetModifier
 import com.jubersaleem.mobilegamingstreamer.scene.SceneCanvas
+import com.jubersaleem.mobilegamingstreamer.scene.SceneCanvasFrame
 import com.jubersaleem.mobilegamingstreamer.scene.SceneInspector
 import com.jubersaleem.mobilegamingstreamer.scene.SceneLayerKind
 import com.jubersaleem.mobilegamingstreamer.scene.SceneLayerTransform
@@ -196,6 +197,50 @@ internal fun LayerInspectorPanel(
                 )
             }
         )
+        // R5 frame actions: absolute transforms via the shared
+        // SceneCanvasFrame core (aspect always preserved; FULL also
+        // straightens rotation). Same write funnel as drags.
+        ClayButtonRow {
+            ClayButton(
+                label = "FIT",
+                onClick = {
+                    onUpdateLayerTransform(
+                        sceneId, layer.id,
+                        SceneCanvasFrame.transformForFit(
+                            anchorRect, layer.transform, refWidthPx, refHeightPx
+                        )
+                    )
+                },
+                modifier = Modifier.weight(1f),
+                style = ClayButtonStyle.Raised
+            )
+            ClayButton(
+                label = "FILL",
+                onClick = {
+                    onUpdateLayerTransform(
+                        sceneId, layer.id,
+                        SceneCanvasFrame.transformForFill(
+                            anchorRect, layer.transform, refWidthPx, refHeightPx
+                        )
+                    )
+                },
+                modifier = Modifier.weight(1f),
+                style = ClayButtonStyle.Raised
+            )
+            ClayButton(
+                label = "FULL",
+                onClick = {
+                    onUpdateLayerTransform(
+                        sceneId, layer.id,
+                        SceneCanvasFrame.transformForFullCanvas(
+                            anchorRect, layer.transform, refWidthPx, refHeightPx
+                        )
+                    )
+                },
+                modifier = Modifier.weight(1f),
+                style = ClayButtonStyle.Raised
+            )
+        }
         ClayButtonRow {
             ClayButton(
                 label = "APPLY GEOMETRY",

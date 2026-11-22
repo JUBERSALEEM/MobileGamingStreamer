@@ -17,6 +17,9 @@ import com.jubersaleem.mobilegamingstreamer.scene.SceneInspectorHandle
 import com.jubersaleem.mobilegamingstreamer.scene.SceneLayerTransform
 import com.jubersaleem.mobilegamingstreamer.scene.ScenePickQuad
 import com.jubersaleem.mobilegamingstreamer.scene.ScenePreviewBox
+import com.jubersaleem.mobilegamingstreamer.scene.SceneRectPx
+import com.jubersaleem.mobilegamingstreamer.scene.SceneSnapGuides
+import com.jubersaleem.mobilegamingstreamer.scene.SceneSnapPolicy
 import com.jubersaleem.mobilegamingstreamer.scene.SceneTransformResolve
 import com.jubersaleem.mobilegamingstreamer.scene.StreamSceneLayer
 import kotlin.math.roundToInt
@@ -30,6 +33,8 @@ internal fun Modifier.canvasGestures(
     refWidthPx: Int,
     refHeightPx: Int,
     touchSlop: Float,
+    snapEnabledState: State<Boolean>,
+    guidesState: MutableState<SceneSnapGuides>,
     onUpdateLayerTransform: (String, String, SceneLayerTransform) -> Unit,
     onSelectLayer: (String?) -> Unit
 ): Modifier = pointerInput(sceneId, selectedId) {
@@ -48,12 +53,18 @@ internal fun Modifier.canvasGestures(
         // Hit-test once at down (quads are canvas-space).
         var hitId: String? = null
         var startTransform: SceneLayerTransform? = null
+        // R5: snap anchors — the dragged frame at gesture start plus
+        // peer frames (AABBs of the canvas-space quads). A null start
+        // anchor (degenerate quad) falls back to exact unsnapped
+        // writes for the whole gesture.
+        var startAabb: SceneRectPx? = null
+        var peerAabbs: List<SceneRectPx> = emptyList()
         val downBoxes = boxesState.value
         if (downBoxes != null) {
             val vp = viewportState.value
             val cx = vp.toCanvasX(down.position.x, w, refW)
             val cy = vp.toCanvasY(down.position.y, h, refH)
-            val picks = downBoxes.filter { it.enabled }.map { box ->
+            val canvasQuads = downBoxes.filter { it.enabled }.map { box ->
                 val q = FloatArray(8)
                 var i = 0
                 while (i < 8) {
@@ -61,10 +72,17 @@ internal fun Modifier.canvasGestures(
                     q[i + 1] = box.quad[i + 1] * refH
                     i += 2
                 }
-                ScenePickQuad(box.id, q)
+                Pair(box.id, q)
             }
+            val picks = canvasQuads.map { ScenePickQuad(it.first, it.second) }
             hitId = SceneTransformResolve.pickTopmost(picks, cx, cy)
             startTransform = layersState.value.firstOrNull { it.id == hitId }?.transform
+            startAabb = canvasQuads.firstOrNull { it.first == hitId }?.second?.let {
+                SceneSnapPolicy.aabbFromQuad(it)
+            }
+            peerAabbs = canvasQuads.filter { it.first != hitId }.mapNotNull {
+                SceneSnapPolicy.aabbFromQuad(it.second)
+            }
         }
         // K5: locked layers reject geometry (drag pans like empty
         // canvas); tap-to-select still works (selection is separate).
@@ -154,6 +172,8 @@ internal fun Modifier.canvasGestures(
                     pinchY = focusY
                 }
                 pressed.forEach { it.consume() }
+                // R5: guides live only during a move drag.
+                guidesState.value = SceneSnapGuides.EMPTY
             } else {
                 val change = pressed[0]
                 // Manual deltas from `position` (stable API across
@@ -178,15 +198,30 @@ internal fun Modifier.canvasGestures(
                 val hid = hitId
                 if (mode == 1 && hid != null && st != null) {
                     val vp = viewportState.value
+                    // R5: the unsnapped proposal funnels through the
+                    // pure snap core (safe-clamped, then snapped per
+                    // axis with guides); a null anchor writes the
+                    // proposal exactly (no drift, no jump).
+                    val unsnappedDx = totalX / (baseX * vp.zoom)
+                    val unsnappedDy = totalY / (baseY * vp.zoom)
+                    val snapped = startAabb?.let {
+                        SceneSnapPolicy.snapMove(
+                            it, unsnappedDx, unsnappedDy,
+                            peerAabbs, refWidthPx, refHeightPx, snapEnabledState.value
+                        )
+                    }
+                    guidesState.value = snapped?.guides ?: SceneSnapGuides.EMPTY
                     onUpdateLayerTransform(
                         sceneId, hid,
                         st.copy(
-                            dxPx = st.dxPx + (totalX / (baseX * vp.zoom)).roundToInt(),
-                            dyPx = st.dyPx + (totalY / (baseY * vp.zoom)).roundToInt()
+                            dxPx = st.dxPx + (snapped?.dxPx ?: unsnappedDx).roundToInt(),
+                            dyPx = st.dyPx + (snapped?.dyPx ?: unsnappedDy).roundToInt()
                         )
                     )
                     change.consume()
                 } else if ((mode == 4 || mode == 5) && hid != null && st != null) {
+                    // R5: guides live only during a move drag.
+                    guidesState.value = SceneSnapGuides.EMPTY
                     // K4 handle drags: absolute writes from the
                     // gesture-start snapshot (same no-drift funnel).
                     val vp = viewportState.value
@@ -219,11 +254,15 @@ internal fun Modifier.canvasGestures(
                         centerY = vp.centerY - dy / (baseY * vp.zoom)
                     )
                     change.consume()
+                    // R5: guides live only during a move drag.
+                    guidesState.value = SceneSnapGuides.EMPTY
                 }
                 // mode 3 with one finger left: hold still (no jump).
             }
             if (event.changes.all { !it.pressed }) gestureDone = true
         }
+        // R5: guides live only during a move drag.
+        guidesState.value = SceneSnapGuides.EMPTY
         if (mode == 0) {
             // Tap (never left touch slop): select, else deselect.
             // The card expands the selected layer's row (inspector).
