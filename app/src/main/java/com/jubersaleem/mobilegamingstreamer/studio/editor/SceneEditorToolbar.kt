@@ -29,15 +29,13 @@ import com.jubersaleem.mobilegamingstreamer.LocalMgsPalette
  * R3 editor bottom bar: the two obvious actions (LAYERS, ADD
  * SOURCE) plus the contextual quick actions for the current
  * selection. LAYERS opens the R6 Layer Manager sheet; ADD SOURCE
- * still toggles the carried panel below until R7 replaces it
- * with the dedicated Source Picker sheet. Every selection action
- * works through the existing K5 handlers.
+ * opens the R7 Source Picker sheet. Every selection action works
+ * through the existing K5 handlers.
  */
 @Composable
 fun SceneEditorToolbar(
-    sourcesVisible: Boolean,
     onOpenLayers: () -> Unit,
-    onToggleSources: () -> Unit,
+    onOpenSources: () -> Unit,
     selectedLayerName: String?,
     selectedLocked: Boolean,
     selectedVisible: Boolean,
@@ -61,9 +59,9 @@ fun SceneEditorToolbar(
             )
             ClayButton(
                 label = "ADD SOURCE",
-                onClick = onToggleSources,
+                onClick = onOpenSources,
                 modifier = Modifier.weight(1f),
-                style = if (sourcesVisible) ClayButtonStyle.Filled else ClayButtonStyle.Raised
+                style = ClayButtonStyle.Raised
             )
         }
         if (selectedLayerName != null) {

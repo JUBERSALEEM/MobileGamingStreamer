@@ -27,7 +27,7 @@ import com.jubersaleem.mobilegamingstreamer.studio.components.SceneErrorBanner
 import com.jubersaleem.mobilegamingstreamer.studio.inspector.LayerInspectorPanel
 import com.jubersaleem.mobilegamingstreamer.studio.layers.LayerManagerSheet
 import com.jubersaleem.mobilegamingstreamer.studio.live.LiveTransitionSection
-import com.jubersaleem.mobilegamingstreamer.studio.sources.SourcesPanel
+import com.jubersaleem.mobilegamingstreamer.studio.sources.SourcePickerSheet
 
 /**
  * R3 Scene Editor: top bar, orientation selector directly above
@@ -66,7 +66,7 @@ fun SceneEditorScreen(
     }
     val selectedLayerId = editorState.selectedLayerId(scene.id)
     var managerOpen by remember(scene.id) { mutableStateOf(false) }
-    var sourcesVisible by remember(scene.id) { mutableStateOf(false) }
+    var pickerOpen by remember(scene.id) { mutableStateOf(false) }
     var renameOpen by remember(scene.id) { mutableStateOf(false) }
 
     val effectiveSelection =
@@ -99,9 +99,8 @@ fun SceneEditorScreen(
             )
         }
         SceneEditorToolbar(
-            sourcesVisible = sourcesVisible,
             onOpenLayers = { managerOpen = true },
-            onToggleSources = { sourcesVisible = !sourcesVisible },
+            onOpenSources = { pickerOpen = true },
             selectedLayerName = selectedLayer?.let { LayerManagerPolicy.layerTitle(it) },
             selectedLocked = selectedLayer?.locked == true,
             selectedVisible = selectedLayer?.enabled != false,
@@ -172,17 +171,19 @@ fun SceneEditorScreen(
                 onDismiss = { managerOpen = false }
             )
         }
-        if (sourcesVisible) {
-            SourcesPanel(
+        if (pickerOpen) {
+            SourcePickerSheet(
                 scenes = allScenes,
                 sources = sceneSources,
                 targetSceneName = scene.name,
+                targetLayerCount = scene.layers.size,
                 onCreateSource = actions.onCreateSource,
                 onRenameSource = actions.onRenameSource,
                 onUpdateSourceText = actions.onUpdateSourceText,
                 onReplaceSourceMedia = actions.onReplaceSourceMedia,
                 onDeleteSource = actions.onDeleteSource,
-                onPlaceSource = actions.onPlaceSource
+                onPlaceSource = actions.onPlaceSource,
+                onDismiss = { pickerOpen = false }
             )
         }
         LiveTransitionSection(

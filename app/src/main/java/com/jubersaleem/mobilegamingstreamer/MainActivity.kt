@@ -43,6 +43,7 @@ import com.jubersaleem.mobilegamingstreamer.scene.SceneConfigCodec
 import com.jubersaleem.mobilegamingstreamer.scene.SceneLayerKind
 import com.jubersaleem.mobilegamingstreamer.scene.LayerManagerPolicy
 import com.jubersaleem.mobilegamingstreamer.scene.SceneLayerOrg
+import com.jubersaleem.mobilegamingstreamer.scene.SourcePickerPolicy
 import com.jubersaleem.mobilegamingstreamer.studio.editor.SceneEditorState
 import com.jubersaleem.mobilegamingstreamer.studio.editor.decodeEditorSelections
 import com.jubersaleem.mobilegamingstreamer.studio.editor.encodeEditorSelections
@@ -505,15 +506,14 @@ class MainActivity : ComponentActivity() {
                         onUpdateSourceText = { id, text -> updateSourceText(id, text) },
                         onReplaceSourceMedia = { id -> launchSourceMediaPicker(id) },
                         onDeleteSource = { id ->
-                            val refs = SceneSourceRegistry.placementRefCount(scenes, id)
-                            if (refs > 0) {
-                                val name = sceneSources.firstOrNull { it.id == id }?.name ?: "Source"
-                                sceneError = "\"" + name + "\" is used by " + refs +
-                                    " placement" + (if (refs == 1) "" else "s") +
-                                    ". Unlink or remove them first."
-                            } else {
-                                sourceDeleteTargetId = id
-                            }
+                            // R7: refusal wording owned + tested by the
+                            // picker policy (registry stays authoritative).
+                            val reason = SourcePickerPolicy.deleteRefusalReason(
+                                sceneSources.firstOrNull { it.id == id }?.name ?: "Source",
+                                SceneSourceRegistry.placementRefCount(scenes, id)
+                            )
+                            if (reason != null) sceneError = reason
+                            else sourceDeleteTargetId = id
                         },
                         onConfirmDeleteSource = { confirmDeleteSource() },
                         onDismissDeleteSource = { sourceDeleteTargetId = null },
@@ -880,7 +880,7 @@ class MainActivity : ComponentActivity() {
             sceneSources, kind, SceneSourceRegistry.freshSourceName(sceneSources), text
         )
         if (created == null) {
-            sceneError = "Source limit reached ($MAX_STORED_SOURCES). Delete a source to add another."
+            sceneError = SourcePickerPolicy.sourceCapNote()
             return
         }
         sceneSources = created
@@ -901,7 +901,7 @@ class MainActivity : ComponentActivity() {
             sceneSources, kind, SceneSourceRegistry.freshSourceName(sceneSources), mediaUri = uri
         )
         if (created == null) {
-            sceneError = "Source limit reached ($MAX_STORED_SOURCES). Delete a source to add another."
+            sceneError = SourcePickerPolicy.sourceCapNote()
             return
         }
         sceneSources = created

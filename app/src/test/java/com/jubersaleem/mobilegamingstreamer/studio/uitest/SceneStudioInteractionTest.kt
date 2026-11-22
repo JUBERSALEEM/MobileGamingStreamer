@@ -186,11 +186,13 @@ class SceneStudioInteractionTest {
         compose.onNodeWithText("ADD TEXT").assertDoesNotExist()
     }
 
-    @Test fun addSourceToggleShowsPanel() {
+    @Test fun addSourceButtonOpensPickerSheet() {
         show(editorState(listOf(testScene("s1", "One"))), StudioActions())
         compose.onNodeWithText("NEW SOURCE:").assertDoesNotExist()
         compose.onNodeWithText("ADD SOURCE").performScrollTo().performClick()
         compose.onNodeWithText("NEW SOURCE:").assertExists()
+        compose.onNodeWithContentDescription("Close source picker").performClick()
+        compose.onNodeWithText("NEW SOURCE:").assertDoesNotExist()
     }
 
     @Test fun selectedLayerShowsContextualActions() {
