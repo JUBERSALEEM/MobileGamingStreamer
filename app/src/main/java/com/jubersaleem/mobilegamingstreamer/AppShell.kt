@@ -41,6 +41,11 @@ import com.jubersaleem.mobilegamingstreamer.scene.ALL_SCENES_COLLECTION_ID
 import com.jubersaleem.mobilegamingstreamer.scene.StreamScene
 import com.jubersaleem.mobilegamingstreamer.scene.StreamSceneCollection
 import com.jubersaleem.mobilegamingstreamer.scene.StreamSceneSource
+import com.jubersaleem.mobilegamingstreamer.studio.editor.SceneEditorScreen
+import com.jubersaleem.mobilegamingstreamer.studio.editor.SceneEditorState
+import com.jubersaleem.mobilegamingstreamer.studio.home.SceneHomeActions
+import com.jubersaleem.mobilegamingstreamer.studio.home.ScenesHomeScreen
+import com.jubersaleem.mobilegamingstreamer.studio.navigation.SceneStudioRoute
 
 /** The clay navigation dock entries. */
 private val clayNavItems = listOf(
@@ -82,7 +87,7 @@ data class StudioUiState(
     val showAccessibilityDisclosure: Boolean = false,
     val scenes: List<StreamScene> = emptyList(),
     val activeSceneId: String? = null,
-    val editingSceneId: String? = null,
+    val sceneRoute: SceneStudioRoute = SceneStudioRoute.Home,
     val sceneDeleteTargetName: String? = null,
     val sceneError: String? = null,
     val sceneTransition: SceneTransition = SceneTransition.DEFAULT,
@@ -180,7 +185,11 @@ data class StudioActions(
  * tokens from [AppTheme].
  */
 @Composable
-fun StudioShell(state: StudioUiState, actions: StudioActions) {
+fun StudioShell(
+    state: StudioUiState,
+    actions: StudioActions,
+    editorState: SceneEditorState = SceneEditorState()
+) {
     val palette = LocalMgsPalette.current
     if (state.showAccessibilityDisclosure) {
         ClayDialog(
@@ -341,71 +350,58 @@ fun StudioShell(state: StudioUiState, actions: StudioActions) {
                         audioCaptureActive = state.audioCaptureActive,
                         onEnableAccessibility = actions.onEnableAccessibility
                     )
-                    "SCENES" -> SceneEditorPage(
-                        scenes = state.scenes,
-                        activeSceneId = state.activeSceneId,
-                        editingSceneId = state.editingSceneId,
-                        sceneError = state.sceneError,
-                        onCreateScene = actions.onCreateScene,
-                        onActiveScene = actions.onActiveScene,
-                        onEditScene = actions.onEditScene,
-                        onDuplicateScene = actions.onDuplicateScene,
-                        onDeleteScene = actions.onDeleteScene,
-                        onRenameScene = actions.onRenameScene,
-                        sceneCollections = state.sceneCollections,
-                        activeCollectionId = state.activeCollectionId,
-                        onSelectCollection = actions.onSelectCollection,
-                        onCreateCollection = actions.onCreateCollection,
-                        onDeleteCollection = actions.onDeleteCollection,
-                        onRenameCollection = actions.onRenameCollection,
-                        onAddSceneToActiveCollection = actions.onAddSceneToActiveCollection,
-                        onRemoveSceneFromActiveCollection = actions.onRemoveSceneFromActiveCollection,
-                        sceneSources = state.sceneSources,
-                        onCreateSource = actions.onCreateSource,
-                        onRenameSource = actions.onRenameSource,
-                        onUpdateSourceText = actions.onUpdateSourceText,
-                        onReplaceSourceMedia = actions.onReplaceSourceMedia,
-                        onDeleteSource = actions.onDeleteSource,
-                        onPlaceSource = actions.onPlaceSource,
-                        onLinkLayerToSource = actions.onLinkLayerToSource,
-                        onUnlinkLayer = actions.onUnlinkLayer,
-                        onClearLayerOverride = actions.onClearLayerOverride,
-                        onUpdateLayerTransform = actions.onUpdateLayerTransform,
-                        sceneTransition = state.sceneTransition,
-                        onSceneTransition = actions.onSceneTransition,
-                        onSceneOrientation = actions.onSceneOrientation,
-                        streamOrientation = state.orientation,
-                        broadcastActive = state.broadcastActive,
-                        videoPaused = state.videoPaused,
-                        onAddLayer = actions.onAddLayer,
-                        onAddImageLayer = actions.onAddImageLayer,
-                        onAddVideoLayer = actions.onAddVideoLayer,
-                        onAddClockLayer = actions.onAddClockLayer,
-                        onAddTimerLayer = actions.onAddTimerLayer,
-                        onReplaceImageLayer = actions.onReplaceImageLayer,
-                        onReplaceVideoLayer = actions.onReplaceVideoLayer,
-                        onRemoveLayer = actions.onRemoveLayer,
-                        onMoveLayer = actions.onMoveLayer,
-                        onDuplicateLayer = actions.onDuplicateLayer,
-                        onToggleLayerLock = actions.onToggleLayerLock,
-                        onMoveLayerToEdge = actions.onMoveLayerToEdge,
-                        onToggleLayer = actions.onToggleLayer,
-                        onLayerText = actions.onLayerText,
-                        onLayerAnchor = actions.onLayerAnchor,
-                        onLayerMargin = actions.onLayerMargin,
-                        onLayerMaxWidth = actions.onLayerMaxWidth,
-                        onLayerAlpha = actions.onLayerAlpha,
-                        onLayerScaleMode = actions.onLayerScaleMode,
-                        onLayerAnimation = actions.onLayerAnimation,
-                        onLayerTextColor = actions.onLayerTextColor,
-                        onLayerBackground = actions.onLayerBackground,
-                        onLayerBorderWidth = actions.onLayerBorderWidth,
-                        onLayerBorderColor = actions.onLayerBorderColor,
-                        onLayerCornerRadius = actions.onLayerCornerRadius,
-                        onLayerShadowOffset = actions.onLayerShadowOffset,
-                        onLayerShadowColor = actions.onLayerShadowColor,
-                        onDismissSceneError = actions.onDismissSceneError
-                    )
+                    "SCENES" -> {
+                        // R1: Scenes Home <-> Scene Editor routing. A
+                        // dangling editor target falls back to Home
+                        // (the nav holder validates too — belt and
+                        // braces, never a ghost editor).
+                        val route = state.sceneRoute
+                        val editorScene = (route as? SceneStudioRoute.Editor)?.sceneId
+                            ?.let { id -> state.scenes.firstOrNull { it.id == id } }
+                        if (route is SceneStudioRoute.Editor && editorScene != null) {
+                            SceneEditorScreen(
+                                scene = editorScene,
+                                allScenes = state.scenes,
+                                sceneSources = state.sceneSources,
+                                isActive = editorScene.id == state.activeSceneId,
+                                sceneTransition = state.sceneTransition,
+                                onSceneTransition = actions.onSceneTransition,
+                                streamOrientation = state.orientation,
+                                broadcastActive = state.broadcastActive,
+                                videoPaused = state.videoPaused,
+                                sceneError = state.sceneError,
+                                onDismissSceneError = actions.onDismissSceneError,
+                                editorState = editorState,
+                                actions = actions
+                            )
+                        } else {
+                            ScenesHomeScreen(
+                                scenes = state.scenes,
+                                activeSceneId = state.activeSceneId,
+                                sceneSources = state.sceneSources,
+                                sceneCollections = state.sceneCollections,
+                                activeCollectionId = state.activeCollectionId,
+                                sceneError = state.sceneError,
+                                onDismissSceneError = actions.onDismissSceneError,
+                                actions = SceneHomeActions(
+                                    onOpenEditor = { actions.onEditScene(it) },
+                                    onCreateScene = actions.onCreateScene,
+                                    onActiveScene = actions.onActiveScene,
+                                    onDuplicateScene = actions.onDuplicateScene,
+                                    onDeleteScene = actions.onDeleteScene,
+                                    onRenameScene = actions.onRenameScene,
+                                    onSelectCollection = actions.onSelectCollection,
+                                    onCreateCollection = actions.onCreateCollection,
+                                    onDeleteCollection = actions.onDeleteCollection,
+                                    onRenameCollection = actions.onRenameCollection,
+                                    onAddSceneToActiveCollection =
+                                        actions.onAddSceneToActiveCollection,
+                                    onRemoveSceneFromActiveCollection =
+                                        actions.onRemoveSceneFromActiveCollection
+                                )
+                            )
+                        }
+                    }
                     "TOOLS" -> ToolsPage(
                         captureActive = state.captureActive,
                         broadcastActive = state.broadcastActive,

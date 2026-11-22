@@ -687,8 +687,22 @@ class SceneTransformTest {
     private fun sceneConfig(): String =
         source("java/com/jubersaleem/mobilegamingstreamer/scene/SceneConfig.kt")
 
-    private fun sceneEditor(): String =
-        source("java/com/jubersaleem/mobilegamingstreamer/SceneEditorPage.kt")
+    /**
+     * R1: the old single scene page is decomposed into the studio/
+     * package — structural pins now read the whole UI tree
+     * (concatenated). WHAT is asserted never changed, only the
+     * locus widened from one file to the package.
+     */
+    private fun studioUi(): String {
+        val candidates = listOf(
+            File("src/main/java/com/jubersaleem/mobilegamingstreamer/studio"),
+            File("app/src/main/java/com/jubersaleem/mobilegamingstreamer/studio")
+        )
+        val dir = candidates.firstOrNull { it.isDirectory }
+            ?: throw AssertionError("studio structure test cannot find studio/")
+        return dir.walkTopDown().filter { it.isFile && it.name.endsWith(".kt") }
+            .sortedBy { it.path }.joinToString("\n") { it.readText() }
+    }
 
     @Test fun glNeverReferencesEditorViewport() {
         assertFalse(compositorGl().contains("SceneEditorViewport"))
@@ -708,8 +722,8 @@ class SceneTransformTest {
     }
 
     @Test fun editorOwnsViewportAndPicking() {
-        assertTrue(sceneEditor().contains("SceneEditorViewport"))
-        assertTrue(sceneEditor().contains("pickTopmost"))
+        assertTrue(studioUi().contains("SceneEditorViewport"))
+        assertTrue(studioUi().contains("pickTopmost"))
     }
 
     @Test fun sharedCoreWiring() {
@@ -719,6 +733,6 @@ class SceneTransformTest {
         // wired into the GL animated-sample path — not just the
         // video-content static path.
         assertTrue(compositorGl().contains("resolveComposedPx"))
-        assertTrue(sceneEditor().contains("SceneTransformResolve"))
+        assertTrue(studioUi().contains("SceneTransformResolve"))
     }
 }

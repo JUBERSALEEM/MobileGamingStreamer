@@ -26,6 +26,9 @@ object ScenePrefsStore {
     const val KEY_ACTIVE = "active_scene_id"
     const val KEY_TRANSITION = "scene_transition_v1"
     const val KEY_SOURCES = "scene_sources_v1"
+    const val KEY_STUDIO_PAGE = "studio_page_v1"
+    const val KEY_SCENE_ROUTE = "scene_route_v1"
+    const val KEY_SELECTIONS = "editor_selections_v1"
 
     /** Loaded state: valid scenes (never empty) + active id + sources. */
     data class Loaded(
@@ -91,6 +94,38 @@ object ScenePrefsStore {
             parsed
         } catch (_: Exception) {
             SceneTransition.DEFAULT
+        }
+    }
+
+    /** R1 navigation restore: dock page + studio route + selections (raw strings; validated by callers). */
+    data class NavLoaded(
+        val page: String?,
+        val route: String?,
+        val selections: String?
+    )
+
+    fun loadNav(context: Context): NavLoaded {
+        return try {
+            val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            NavLoaded(
+                prefs.getString(KEY_STUDIO_PAGE, null),
+                prefs.getString(KEY_SCENE_ROUTE, null),
+                prefs.getString(KEY_SELECTIONS, null)
+            )
+        } catch (_: Exception) {
+            NavLoaded(null, null, null)
+        }
+    }
+
+    fun saveNav(context: Context, page: String, route: String, selections: String) {
+        try {
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .putString(KEY_STUDIO_PAGE, page)
+                .putString(KEY_SCENE_ROUTE, route)
+                .putString(KEY_SELECTIONS, selections)
+                .apply()
+        } catch (_: Exception) {
+            // Best effort (same contract as scene saves).
         }
     }
 

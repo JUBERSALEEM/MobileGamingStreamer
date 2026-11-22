@@ -319,8 +319,22 @@ class SceneInspectorTest {
         return file.readText()
     }
 
-    private fun sceneEditor(): String =
-        source("java/com/jubersaleem/mobilegamingstreamer/SceneEditorPage.kt")
+    /**
+     * R1: the old single scene page is decomposed into the studio/
+     * package — structural pins now read the whole UI tree
+     * (concatenated). WHAT is asserted never changed, only the
+     * locus widened from one file to the package.
+     */
+    private fun studioUi(): String {
+        val candidates = listOf(
+            File("src/main/java/com/jubersaleem/mobilegamingstreamer/studio"),
+            File("app/src/main/java/com/jubersaleem/mobilegamingstreamer/studio")
+        )
+        val dir = candidates.firstOrNull { it.isDirectory }
+            ?: throw AssertionError("studio structure test cannot find studio/")
+        return dir.walkTopDown().filter { it.isFile && it.name.endsWith(".kt") }
+            .sortedBy { it.path }.joinToString("\n") { it.readText() }
+    }
 
     private fun compositorGl(): String =
         source("java/com/jubersaleem/mobilegamingstreamer/scene/SceneCompositorGL.kt")
@@ -335,16 +349,18 @@ class SceneInspectorTest {
         source("java/com/jubersaleem/mobilegamingstreamer/MainActivity.kt")
 
     @Test fun inspectorLivesInEditor() {
-        assertTrue(sceneEditor().contains("LayerInspector("))
-        assertTrue(sceneEditor().contains("SceneInspector.transformForFrame"))
-        assertTrue(sceneEditor().contains("SceneInspector.hitHandle"))
+        // R1 renamed the composable LayerInspectorPanel (moved to
+        // studio/inspector/); the wiring assertions are unchanged.
+        assertTrue(studioUi().contains("LayerInspectorPanel("))
+        assertTrue(studioUi().contains("SceneInspector.transformForFrame"))
+        assertTrue(studioUi().contains("SceneInspector.hitHandle"))
     }
 
     @Test fun inspectorWritesSameModel() {
         // The inspector must reuse the K3 write funnel (absolute
         // transform writes), never a parallel geometry path.
-        assertTrue(sceneEditor().contains("onUpdateLayerTransform"))
-        assertFalse(sceneEditor().contains("inspectorTransformPath"))
+        assertTrue(studioUi().contains("onUpdateLayerTransform"))
+        assertFalse(studioUi().contains("inspectorTransformPath"))
     }
 
     @Test fun inspectorChromeStaysInEditor() {

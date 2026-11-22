@@ -257,8 +257,22 @@ class SceneLayerOrgTest {
         return file.readText()
     }
 
-    private fun sceneEditor(): String =
-        source("java/com/jubersaleem/mobilegamingstreamer/SceneEditorPage.kt")
+    /**
+     * R1: the old single scene page is decomposed into the studio/
+     * package — structural pins now read the whole UI tree
+     * (concatenated). WHAT is asserted never changed, only the
+     * locus widened from one file to the package.
+     */
+    private fun studioUi(): String {
+        val candidates = listOf(
+            File("src/main/java/com/jubersaleem/mobilegamingstreamer/studio"),
+            File("app/src/main/java/com/jubersaleem/mobilegamingstreamer/studio")
+        )
+        val dir = candidates.firstOrNull { it.isDirectory }
+            ?: throw AssertionError("studio structure test cannot find studio/")
+        return dir.walkTopDown().filter { it.isFile && it.name.endsWith(".kt") }
+            .sortedBy { it.path }.joinToString("\n") { it.readText() }
+    }
 
     private fun activity(): String =
         source("java/com/jubersaleem/mobilegamingstreamer/MainActivity.kt")
@@ -279,9 +293,9 @@ class SceneLayerOrgTest {
         assertTrue(activity().contains("SceneLayerOrg.duplicateLayer"))
         assertTrue(activity().contains("SceneLayerOrg.toggleLock"))
         assertTrue(activity().contains("SceneLayerOrg.moveLayerToEdge"))
-        assertTrue(sceneEditor().contains("onDuplicateLayer"))
-        assertTrue(sceneEditor().contains("onToggleLayerLock"))
-        assertTrue(sceneEditor().contains("onMoveLayerToEdge"))
+        assertTrue(studioUi().contains("onDuplicateLayer"))
+        assertTrue(studioUi().contains("onToggleLayerLock"))
+        assertTrue(studioUi().contains("onMoveLayerToEdge"))
     }
 
     @Test fun lockNeverReachesRenderOrDelivery() {

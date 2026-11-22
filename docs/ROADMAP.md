@@ -137,3 +137,16 @@ Phase K. No Phase K implementation has begun.
 - [x] Correct the privacy policy for opt-in Android Keystore-backed stream-key persistence and remove stale AccessibilityService claims (no AccessibilityService is declared in this build).
 - [x] Add a closed-beta and pre-release checklist.
 - [ ] Complete physical-device, privacy/legal, SDK licence, signing, and Play policy review before public release.
+
+## Scene Studio redesign (R-track; UX over the K engine)
+
+- [x] R1 — Navigation and screen separation (COMPLETE — doc: docs/R1_R3_NAV_HOME_EDITOR.md)
+- [x] R2 — Scenes Home (COMPLETE — same doc)
+- [x] R3 — Scene Editor shell (COMPLETE — same doc)
+- [ ] R4 — Independent orientation layouts (needs K6 engine work)
+- [ ] R5 — Canvas manipulation completion
+- [ ] R6 — Layer Manager
+- [ ] R7 — Source Picker and configuration
+- [ ] R8 — Contextual Property Inspector
+- [ ] R9 — Save, restore and safe live apply
+- [ ] R10 — Full UI regression and visual acceptance

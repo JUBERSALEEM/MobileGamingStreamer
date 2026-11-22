@@ -58,8 +58,22 @@ class StreamingLifecycleStructureTest {
     private fun sceneSource(): String =
         source("java/com/jubersaleem/mobilegamingstreamer/scene/SceneSource.kt")
 
-    private fun sceneEditor(): String =
-        source("java/com/jubersaleem/mobilegamingstreamer/SceneEditorPage.kt")
+    /**
+     * R1: the old single scene page is decomposed into the studio/
+     * package — structural pins now read the whole UI tree
+     * (concatenated). WHAT is asserted never changed, only the
+     * locus widened from one file to the package.
+     */
+    private fun studioUi(): String {
+        val candidates = listOf(
+            File("src/main/java/com/jubersaleem/mobilegamingstreamer/studio"),
+            File("app/src/main/java/com/jubersaleem/mobilegamingstreamer/studio")
+        )
+        val dir = candidates.firstOrNull { it.isDirectory }
+            ?: throw AssertionError("studio structure test cannot find studio/")
+        return dir.walkTopDown().filter { it.isFile && it.name.endsWith(".kt") }
+            .sortedBy { it.path }.joinToString("\n") { it.readText() }
+    }
 
     private fun compositorGl(): String =
         source("java/com/jubersaleem/mobilegamingstreamer/scene/SceneCompositorGL.kt")
@@ -228,7 +242,7 @@ class StreamingLifecycleStructureTest {
         // Stored layers may carry codec-valid values outside the narrower
         // UI slider ranges (foreign/corrupt prefs); every slider input
         // coerces. Structural pin: the JVM suite cannot render Compose.
-        val editor = sceneEditor()
+        val editor = studioUi()
         assertTrue(editor.contains("layer.marginPx.toFloat().coerceIn(0f, SCENE_LAYER_MAX_MARGIN_UI_PX.toFloat())"))
         assertTrue(editor.contains("layer.maxWidthPx.toFloat().coerceIn("))
         assertTrue(editor.contains("layer.alpha.coerceIn(0f, 1f)"))
@@ -268,7 +282,7 @@ class StreamingLifecycleStructureTest {
         // H7: renderer and preview measure styled boxes through the same
         // pure function and draw the same fixed order.
         assertTrue(compositorGl().contains("SceneLayerStyle.styledSize"))
-        assertTrue(sceneEditor().contains("SceneLayerStyle.styledSize"))
+        assertTrue(studioUi().contains("SceneLayerStyle.styledSize"))
         assertTrue(compositorGl().contains("drawStyleUnderlayLocked"))
     }
 
@@ -368,9 +382,9 @@ class StreamingLifecycleStructureTest {
         // H9: renderer and preview format/measure widgets through the
         // same pure contract (same minute, same boxes).
         assertTrue(compositorGl().contains("SceneClockWidgets.formatWallClock"))
-        assertTrue(sceneEditor().contains("SceneClockWidgets.formatWallClock"))
+        assertTrue(studioUi().contains("SceneClockWidgets.formatWallClock"))
         assertTrue(compositorGl().contains("SceneClockWidgets.WALL_CLOCK_WORST_CASE"))
-        assertTrue(sceneEditor().contains("SceneClockWidgets.WALL_CLOCK_WORST_CASE"))
+        assertTrue(studioUi().contains("SceneClockWidgets.WALL_CLOCK_WORST_CASE"))
     }
 
     @Test
@@ -388,15 +402,15 @@ class StreamingLifecycleStructureTest {
         val act = activity()
         assertTrue(act.contains("fun addClockLayer"))
         assertTrue(act.contains("fun addTimerLayer"))
-        assertTrue(sceneEditor().contains("ADD CLOCK"))
-        assertTrue(sceneEditor().contains("ADD TIMER"))
+        assertTrue(studioUi().contains("ADD CLOCK"))
+        assertTrue(studioUi().contains("ADD TIMER"))
     }
 
     @Test
     fun previewTicksHonestly() {
         // H9: the preview recomposes each second only with a dynamic
         // layer, formatting through the shared contract.
-        val preview = functionBody(sceneEditor(), "fun ScenePreviewCanvas")
+        val preview = functionBody(studioUi(), "fun ScenePreviewCanvas")
         assertTrue(preview.contains("hasDynamicWidgets"))
         assertTrue(preview.contains("LaunchedEffect"))
         assertTrue(preview.contains("delay(1_000L)"))
@@ -438,7 +452,7 @@ class StreamingLifecycleStructureTest {
     fun previewThumbnailsNeverReloadPerTick() {
         // H10: thumbnail bitmaps reload only when the measured set
         // changes — the 1s widget tick recomposes glyphs, never bytes.
-        assertTrue(sceneEditor().contains("val imageById = remember(measured)"))
+        assertTrue(studioUi().contains("val imageById = remember(measured)"))
     }
 
     @Test
@@ -461,8 +475,10 @@ class StreamingLifecycleStructureTest {
         // Phase I (UI-only; behavior is covered by pure tests): the
         // canvas selector, 9:16 portrait preview, and profile-driven
         // reference dims are wired activity -> shell -> editor.
-        val editor = sceneEditor()
-        assertTrue(editor.contains("title = \"Canvas\""))
+        val editor = studioUi()
+        // R3 renamed the toggle title Canvas -> Orientation (same
+        // wiring, now directly above the canvas).
+        assertTrue(editor.contains("title = \"Orientation\""))
         assertTrue(editor.contains("9f / 16f"))
         assertTrue(editor.contains("SceneCanvasProfile.referenceCanvas"))
         assertTrue(editor.contains("onSceneOrientation"))

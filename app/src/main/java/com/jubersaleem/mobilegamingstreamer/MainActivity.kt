@@ -39,6 +39,12 @@ import com.jubersaleem.mobilegamingstreamer.scene.SceneSourceRegistry
 import com.jubersaleem.mobilegamingstreamer.scene.SceneConfigCodec
 import com.jubersaleem.mobilegamingstreamer.scene.SceneLayerKind
 import com.jubersaleem.mobilegamingstreamer.scene.SceneLayerOrg
+import com.jubersaleem.mobilegamingstreamer.studio.editor.SceneEditorState
+import com.jubersaleem.mobilegamingstreamer.studio.editor.decodeEditorSelections
+import com.jubersaleem.mobilegamingstreamer.studio.editor.encodeEditorSelections
+import com.jubersaleem.mobilegamingstreamer.studio.navigation.SceneStudioNavState
+import com.jubersaleem.mobilegamingstreamer.studio.navigation.SceneStudioRoute
+import com.jubersaleem.mobilegamingstreamer.studio.navigation.decodeSceneStudioRoute
 import com.jubersaleem.mobilegamingstreamer.scene.SceneLayerTransform
 import com.jubersaleem.mobilegamingstreamer.scene.SceneOverlayAnchor
 import com.jubersaleem.mobilegamingstreamer.scene.SceneScaleMode
@@ -80,7 +86,16 @@ class MainActivity : ComponentActivity() {
     private var scenes by mutableStateOf(listOf<StreamScene>())
     private var sceneTransition by mutableStateOf(SceneTransition.DEFAULT)
     private var activeSceneId by mutableStateOf<String?>(null)
-    private var editingSceneId by mutableStateOf<String?>(null)
+    // R1: the studio route is the single source of editing truth
+    // (see docs/SCENE_STUDIO_FILE_ARCHITECTURE.md).
+    private var studioNav = SceneStudioNavState()
+    private var sceneRoute by mutableStateOf<SceneStudioRoute>(SceneStudioRoute.Home)
+    private val editorState = SceneEditorState()
+    /** Dock + legal pages restorable across process death. */
+    private val knownStudioPages = setOf(
+        "STUDIO", "STREAM", "SCENES", "AUDIO", "TOOLS", "SETTINGS",
+        "ABOUT", "TERMS", "PRIVACY"
+    )
     private var sceneDeleteTargetId by mutableStateOf<String?>(null)
     private var sceneError by mutableStateOf<String?>(null)
     private var sceneCollections by mutableStateOf(listOf<StreamSceneCollection>())
@@ -278,6 +293,18 @@ class MainActivity : ComponentActivity() {
         sceneCollections = storedCollections.collections
         activeCollectionId = storedCollections.activeCollectionId
         defaultCollectionId = storedCollections.defaultCollectionId
+        // R1: restore dock page + studio route + selections (every
+        // value validated; corrupt/unknown degrades to Studio/Home).
+        val navLoaded = ScenePrefsStore.loadNav(this)
+        if (navLoaded.page in knownStudioPages) page = navLoaded.page!!
+        studioNav = SceneStudioNavState(
+            decodeSceneStudioRoute(navLoaded.route, scenes.map { it.id })
+        )
+        sceneRoute = studioNav.current
+        editorState.restore(
+            decodeEditorSelections(navLoaded.selections)
+                .filterKeys { id -> scenes.any { it.id == id } }
+        )
         notificationsAllowed = Build.VERSION.SDK_INT < 33 ||
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
         if (Build.VERSION.SDK_INT >= 33 && !notificationsAllowed) {
@@ -289,9 +316,16 @@ class MainActivity : ComponentActivity() {
         setContent {
             MgsTheme {
                 BackHandler(enabled = page != "STUDIO") {
-                    page = when (page) {
-                        "ABOUT", "TERMS", "PRIVACY" -> "SETTINGS"
-                        else -> "STUDIO"
+                    // R1 back order: editor -> Scenes Home -> Studio
+                    // (R6-R8 sheets plug in before the editor step).
+                    if (page == "SCENES" && studioNav.handleBack()) {
+                        syncSceneRoute()
+                    } else {
+                        page = when (page) {
+                            "ABOUT", "TERMS", "PRIVACY" -> "SETTINGS"
+                            else -> "STUDIO"
+                        }
+                        persistNav()
                     }
                 }
                 StudioShell(
@@ -324,7 +358,7 @@ class MainActivity : ComponentActivity() {
                         showAccessibilityDisclosure = showAccessibilityDisclosure,
                         scenes = scenes,
                         activeSceneId = activeSceneId,
-                        editingSceneId = editingSceneId,
+                        sceneRoute = sceneRoute,
                         sceneDeleteTargetName = scenes.firstOrNull { it.id == sceneDeleteTargetId }?.name,
                         sceneError = sceneError,
                         sceneTransition = sceneTransition,
@@ -335,7 +369,7 @@ class MainActivity : ComponentActivity() {
                         sourceDeleteTargetName = sceneSources.firstOrNull { it.id == sourceDeleteTargetId }?.name
                     ),
                     actions = StudioActions(
-                        onPageChange = { target -> page = target },
+                        onPageChange = { target -> page = target; persistNav() },
                         onGoLive = { startBroadcastFlow() },
                         onStopLive = { RtmpBroadcastService.requestStop(this@MainActivity) },
                         onAllowNotifications = {
@@ -387,7 +421,6 @@ class MainActivity : ComponentActivity() {
                         onCreateScene = { createScene() },
                         onActiveScene = { id ->
                             activeSceneId = id
-                            editingSceneId = id
                             persistScenes()
                             // H8 live switch: USE while streaming also
                             // pushes the fresh active encoding (or none).
@@ -401,7 +434,12 @@ class MainActivity : ComponentActivity() {
                                 )
                             }
                         },
-                        onEditScene = { id -> editingSceneId = id },
+                        onEditScene = { id ->
+                            // R1 route semantics: null/unknown -> Home.
+                            if (id == null || scenes.none { it.id == id }) studioNav.goHome()
+                            else studioNav.openEditor(id)
+                            syncSceneRoute()
+                        },
                         onDuplicateScene = { id -> duplicateScene(id) },
                         onDeleteScene = { id -> sceneDeleteTargetId = id },
                         onConfirmDeleteScene = { confirmDeleteScene() },
@@ -533,7 +571,8 @@ class MainActivity : ComponentActivity() {
                             updateLayer(sceneId, layerId) { it.copy(shadowColor = color) }
                         },
                         onDismissSceneError = { sceneError = null }
-                    )
+                    ),
+                    editorState = editorState
                 )
             }
         }
@@ -575,6 +614,28 @@ class MainActivity : ComponentActivity() {
         scenes = bound.scenes
         sceneSources = bound.sources
         ScenePrefsStore.save(this, scenes, activeSceneId ?: "", sceneSources)
+        editorState.retainScenes(scenes.map { it.id })
+        persistNav()
+    }
+
+    /** Mirrors [studioNav] into composition + persists page/route/selections. */
+    private fun syncSceneRoute() {
+        sceneRoute = studioNav.current
+        persistNav()
+    }
+
+    private fun persistNav() {
+        ScenePrefsStore.saveNav(
+            this, page, studioNav.encode(),
+            encodeEditorSelections(editorState.snapshot())
+        )
+    }
+
+    override fun onPause() {
+        super.onPause()
+        // Process-death safety for the cheap nav state (scenes
+        // already write through on every mutation).
+        persistNav()
     }
 
     private fun persistCollections() {
@@ -630,9 +691,12 @@ class MainActivity : ComponentActivity() {
             layers = listOf(newLayerText("New text", "layer-1", 1))
         )
         scenes = scenes + scene
-        editingSceneId = scene.id
+        // R2: creating opens the new scene in the editor.
+        studioNav.openEditor(scene.id)
+        page = "SCENES"
         sceneError = null
         persistScenes()
+        syncSceneRoute()
     }
 
     private fun duplicateScene(id: String) {
@@ -651,7 +715,6 @@ class MainActivity : ComponentActivity() {
             layers = SceneSourceRegistry.detachImplicitRefs(source.layers, sceneSources)
         )
         scenes = scenes + copy
-        editingSceneId = copy.id
         sceneError = null
         persistScenes()
     }
@@ -663,7 +726,11 @@ class MainActivity : ComponentActivity() {
         if (remaining.isEmpty()) remaining = listOf(SceneConfigCodec.defaultScene())
         scenes = remaining
         if (remaining.none { it.id == activeSceneId }) activeSceneId = remaining.first().id
-        if (editingSceneId == id) editingSceneId = null
+        // R1: a deleted editor target returns Home (never a ghost).
+        studioNav.onScenesChanged(remaining.map { it.id })
+        editorState.clearScene(id)
+        editorState.retainScenes(remaining.map { it.id })
+        syncSceneRoute()
         // K1: the deleted scene's id leaves every collection (no
         // dangling refs); other scenes and collections are untouched.
         sceneCollections = SceneCollectionCodec.pruneScene(sceneCollections, id)
@@ -829,7 +896,8 @@ class MainActivity : ComponentActivity() {
 
     private fun placeSourceInScene(sourceId: String) {
         val source = sceneSources.firstOrNull { it.id == sourceId } ?: return
-        val targetId = editingSceneId ?: activeSceneId ?: scenes.firstOrNull()?.id ?: return
+        val targetId = (studioNav.current as? SceneStudioRoute.Editor)?.sceneId
+            ?: activeSceneId ?: scenes.firstOrNull()?.id ?: return
         val target = scenes.firstOrNull { it.id == targetId } ?: return
         if (target.layers.size >= MAX_STATIC_OVERLAY_LAYERS) {
             sceneError = "Layer limit reached ($MAX_STATIC_OVERLAY_LAYERS per scene)."

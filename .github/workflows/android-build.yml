@@ -105,6 +105,17 @@ jobs:
           python3 scripts/check_test_results.py app/build/test-results/testDebugUnitTest 2>&1 | tee verify.log
           exit ${PIPESTATUS[0]}
 
+      - name: Upload Scene Studio screenshots
+        uses: actions/upload-artifact@v4
+        with:
+          name: scene-studio-screenshots
+          path: app/build/outputs/roborazzi/*.png
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Annotate screenshot inventory
+        run: python3 scripts/annotate_roborazzi.py app/build/outputs/roborazzi
+
       - name: Publish failure excerpt
         if: failure()
         run: |

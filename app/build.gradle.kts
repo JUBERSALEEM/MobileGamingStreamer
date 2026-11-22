@@ -2,6 +2,7 @@ plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
+    id("io.github.takahirom.roborazzi")
 }
 
 android {
@@ -56,6 +57,28 @@ android {
     buildFeatures {
         compose = true
     }
+
+    testOptions {
+        unitTests {
+            isIncludeAndroidResources = true
+            all {
+                // Roborazzi README: hardware pixel-copy for accurate
+                // shadows and elevation in screenshots.
+                it.systemProperty("robolectric.pixelCopyRenderMode", "hardware")
+                // R1-R3: screenshot tests record PNG artifacts for
+                // human review (R10 introduces golden verify).
+                // Compose assertions in the same tests still gate.
+                it.systemProperty("roborazzi.test.record", "true")
+                // Robolectric getting-started: reflective access on JDK 17+.
+                it.jvmArgs(
+                    "--add-opens", "java.base/java.lang=ALL-UNNAMED",
+                    "--add-opens", "java.base/java.lang.reflect=ALL-UNNAMED",
+                    "--add-opens", "java.base/java.io=ALL-UNNAMED",
+                    "--add-opens", "java.base/java.util=ALL-UNNAMED"
+                )
+            }
+        }
+    }
 }
 
 dependencies {
@@ -69,6 +92,14 @@ dependencies {
     implementation("com.github.pedroSG94.RootEncoder:library:2.8.1")
 
     testImplementation("junit:junit:4.13.2")
+    // R1-R3 Scene Studio UI tests (JVM via Robolectric; screenshots
+    // via Roborazzi — no emulator needed). Excluded from the kotlinc
+    // harness by the uitest/ convention; Gradle CI runs them.
+    testImplementation("org.robolectric:robolectric:4.17")
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    testImplementation("io.github.takahirom.roborazzi:roborazzi:1.79.0")
+    testImplementation("io.github.takahirom.roborazzi:roborazzi-compose:1.79.0")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
