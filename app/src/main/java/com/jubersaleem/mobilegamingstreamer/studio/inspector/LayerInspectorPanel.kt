@@ -32,6 +32,7 @@ import com.jubersaleem.mobilegamingstreamer.scene.SceneOverlayStack
 import com.jubersaleem.mobilegamingstreamer.scene.SceneSizePx
 import com.jubersaleem.mobilegamingstreamer.scene.SceneTransformResolve
 import com.jubersaleem.mobilegamingstreamer.scene.StreamSceneLayer
+import com.jubersaleem.mobilegamingstreamer.studio.layers.LayerSlider
 @Composable
 fun LayerInspectorPanel(
     sceneId: String,

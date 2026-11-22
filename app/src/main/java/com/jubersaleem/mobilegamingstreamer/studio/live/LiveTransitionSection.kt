@@ -44,6 +44,9 @@ import com.jubersaleem.mobilegamingstreamer.scene.SceneTransition
 import com.jubersaleem.mobilegamingstreamer.scene.SceneTransitionType
 import com.jubersaleem.mobilegamingstreamer.scene.SceneTransitions
 import com.jubersaleem.mobilegamingstreamer.scene.StreamScene
+import com.jubersaleem.mobilegamingstreamer.studio.layers.DemoBox
+import com.jubersaleem.mobilegamingstreamer.studio.layers.LayerSlider
+import com.jubersaleem.mobilegamingstreamer.studio.layers.transTypeLabels
 import kotlinx.coroutines.delay
 private fun demoBoxFor(anchor: SceneOverlayAnchor, dupeIndex: Int, label: String): DemoBox {
     // 2x3 anchor diagram (fractions of the demo canvas): real layout
@@ -327,7 +330,7 @@ private fun TransitionDemoCanvas(transition: SceneTransition, scene: StreamScene
     }
 }
 
-private val animPresetLabels = mapOf(
+internal val animPresetLabels = mapOf(
     SceneAnimPreset.NONE to "None",
     SceneAnimPreset.FADE_IN to "Fade in",
     SceneAnimPreset.FADE_OUT to "Fade out",
@@ -350,7 +353,7 @@ private val animPresetLabels = mapOf(
     SceneAnimPreset.SPIN to "Spin"
 )
 
-private val animEasingLabels = mapOf(
+internal val animEasingLabels = mapOf(
     SceneAnimEasing.LINEAR to "Linear",
     SceneAnimEasing.EASE_IN to "Ease in",
     SceneAnimEasing.EASE_OUT to "Ease out",

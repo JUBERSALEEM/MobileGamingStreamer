@@ -35,6 +35,8 @@ import com.jubersaleem.mobilegamingstreamer.scene.ScenePreviewBoxes
 import com.jubersaleem.mobilegamingstreamer.scene.SceneScaleMode
 import com.jubersaleem.mobilegamingstreamer.scene.SceneTransitionType
 import com.jubersaleem.mobilegamingstreamer.scene.SceneVideoProbe
+import com.jubersaleem.mobilegamingstreamer.studio.live.animEasingLabels
+import com.jubersaleem.mobilegamingstreamer.studio.live.animPresetLabels
 internal const val SCENE_IMAGE_DEFAULT_MAX_WIDTH_PX = 640
 internal const val SCENE_BORDER_MAX_UI_PX = 64
 internal const val SCENE_RADIUS_MAX_UI_PX = 64
@@ -43,26 +45,26 @@ internal const val SCENE_LAYER_MAX_MARGIN_UI_PX = 256
 internal const val SCENE_LAYER_MIN_MAX_WIDTH_UI_PX = 320
 internal const val SCENE_LAYER_MAX_MAX_WIDTH_UI_PX = 1920
 
-private val textColorSwatches = listOf(
+internal val textColorSwatches = listOf(
     0xFFFFFFFF.toInt(), 0xFF000000.toInt(), 0xFFFF5252.toInt(), 0xFFFF9800.toInt(),
     0xFFFFEB3B.toInt(), 0xFF4CAF50.toInt(), 0xFF00BCD4.toInt(), 0xFF448AFF.toInt()
 )
 
-private val backgroundSwatches: List<Int?> = listOf(
+internal val backgroundSwatches: List<Int?> = listOf(
     null, 0xCC000000.toInt(), 0xB3FFFFFF.toInt(), 0xCCFF5252.toInt(),
     0xCC448AFF.toInt(), 0xCC4CAF50.toInt()
 )
 
-private val borderColorSwatches = listOf(
+internal val borderColorSwatches = listOf(
     0xFFFFFFFF.toInt(), 0xFF000000.toInt(), 0xFFFF5252.toInt(), 0xFFFF9800.toInt(),
     0xFFFFEB3B.toInt(), 0xFF4CAF50.toInt(), 0xFF00BCD4.toInt(), 0xFF448AFF.toInt()
 )
 
-private val shadowColorSwatches = listOf(
+internal val shadowColorSwatches = listOf(
     0x99000000.toInt(), 0x66000000.toInt(), 0x66FFFFFF.toInt(), 0x99FF5252.toInt()
 )
 
-private val anchorLabels = mapOf(
+internal val anchorLabels = mapOf(
     SceneOverlayAnchor.TOP_LEFT to "Top left",
     SceneOverlayAnchor.TOP_RIGHT to "Top right",
     SceneOverlayAnchor.BOTTOM_LEFT to "Bottom left",
@@ -70,7 +72,7 @@ private val anchorLabels = mapOf(
     SceneOverlayAnchor.CENTER to "Center"
 
 @Composable
-private fun VideoLayerCard(
+internal fun VideoLayerCard(
     videoUri: String?,
     scaleMode: SceneScaleMode,
     onScale: (SceneScaleMode) -> Unit,
@@ -184,7 +186,7 @@ private fun formatDuration(durationMs: Long): String {
     return if (seconds < 10) "$minutes:0$seconds" else "$minutes:$seconds"
 }
 
-private val transTypeLabels = mapOf(
+internal val transTypeLabels = mapOf(
     SceneTransitionType.CUT to "Cut",
     SceneTransitionType.CROSSFADE to "Crossfade",
     SceneTransitionType.FADE_THROUGH_BLACK to "Fade to black",
@@ -201,10 +203,10 @@ private val transTypeLabels = mapOf(
 )
 
 /** Simplified demo box: anchor-grid fractions + short label. */
-private data class DemoBox(val x: Float, val y: Float, val w: Float, val h: Float, val label: String)
+internal data class DemoBox(val x: Float, val y: Float, val w: Float, val h: Float, val label: String)
 
 @Composable
-private fun AnimationSection(
+internal fun AnimationSection(
     animation: SceneLayerAnimation?,
     onChange: (SceneLayerAnimation?) -> Unit
 ) {
@@ -287,7 +289,7 @@ private fun AnimationSection(
  * for IMAGE layers, only where the renderer honors it.
  */
 @Composable
-private fun ScaleModeRow(selected: SceneScaleMode, onSelect: (SceneScaleMode) -> Unit) {
+internal fun ScaleModeRow(selected: SceneScaleMode, onSelect: (SceneScaleMode) -> Unit) {
     val p = LocalMgsPalette.current
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -305,7 +307,7 @@ private fun ScaleModeRow(selected: SceneScaleMode, onSelect: (SceneScaleMode) ->
 }
 
 @Composable
-private fun ImageLayerThumbnail(imageUri: String?, onReplace: () -> Unit) {
+internal fun ImageLayerThumbnail(imageUri: String?, onReplace: () -> Unit) {
     val p = LocalMgsPalette.current
     val context = LocalContext.current
     val thumb = remember(imageUri) {
@@ -395,7 +397,7 @@ private fun formatBytes(bytes: Long): String {
 }
 
 @Composable
-private fun StyleSwatchRow(
+internal fun StyleSwatchRow(
     title: String,
     options: List<Int?>,
     selected: Int?,
@@ -444,7 +446,7 @@ private fun StyleSwatchRow(
 }
 
 @Composable
-private fun LayerSlider(
+internal fun LayerSlider(
     label: String,
     valueLabel: String,
     value: Float,

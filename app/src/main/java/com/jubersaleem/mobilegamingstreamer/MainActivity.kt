@@ -45,6 +45,10 @@ import com.jubersaleem.mobilegamingstreamer.studio.editor.encodeEditorSelections
 import com.jubersaleem.mobilegamingstreamer.studio.navigation.SceneStudioNavState
 import com.jubersaleem.mobilegamingstreamer.studio.navigation.SceneStudioRoute
 import com.jubersaleem.mobilegamingstreamer.studio.navigation.decodeSceneStudioRoute
+import com.jubersaleem.mobilegamingstreamer.studio.layers.SCENE_IMAGE_DEFAULT_MAX_WIDTH_PX
+import com.jubersaleem.mobilegamingstreamer.studio.layers.SCENE_LAYER_MAX_MARGIN_UI_PX
+import com.jubersaleem.mobilegamingstreamer.studio.layers.SCENE_LAYER_MAX_MAX_WIDTH_UI_PX
+import com.jubersaleem.mobilegamingstreamer.studio.layers.SCENE_LAYER_MIN_MAX_WIDTH_UI_PX
 import com.jubersaleem.mobilegamingstreamer.scene.SceneLayerTransform
 import com.jubersaleem.mobilegamingstreamer.scene.SceneOverlayAnchor
 import com.jubersaleem.mobilegamingstreamer.scene.SceneScaleMode
