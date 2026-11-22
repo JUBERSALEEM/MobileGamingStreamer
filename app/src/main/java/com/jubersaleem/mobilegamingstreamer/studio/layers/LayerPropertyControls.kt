@@ -79,6 +79,7 @@ internal val anchorLabels = mapOf(
     SceneOverlayAnchor.BOTTOM_LEFT to "Bottom left",
     SceneOverlayAnchor.BOTTOM_RIGHT to "Bottom right",
     SceneOverlayAnchor.CENTER to "Center"
+)
 
 @Composable
 internal fun VideoLayerCard(

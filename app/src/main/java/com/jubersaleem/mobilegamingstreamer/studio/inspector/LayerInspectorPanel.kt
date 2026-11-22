@@ -38,7 +38,7 @@ import com.jubersaleem.mobilegamingstreamer.scene.StreamSceneLayer
 import com.jubersaleem.mobilegamingstreamer.studio.layers.LayerSlider
 import kotlin.math.roundToInt
 @Composable
-fun LayerInspectorPanel(
+internal fun LayerInspectorPanel(
     sceneId: String,
     layer: StreamSceneLayer,
     spec: SceneOverlaySpec,
@@ -231,4 +231,3 @@ fun LayerInspectorPanel(
     }
 }
 
-@Composable

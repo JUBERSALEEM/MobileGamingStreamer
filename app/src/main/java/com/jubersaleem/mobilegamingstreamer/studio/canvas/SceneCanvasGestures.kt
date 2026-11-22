@@ -8,6 +8,7 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import com.jubersaleem.mobilegamingstreamer.scene.INSPECTOR_HANDLE_TOUCH_PX
 import com.jubersaleem.mobilegamingstreamer.scene.SceneEditorViewport
