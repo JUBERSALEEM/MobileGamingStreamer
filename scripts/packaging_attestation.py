@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Per-build release-APK packaging attestation (P0 install-failure gate).
+"""Per-build APK packaging attestation (P0 install-failure gate).
 
-Runs in CI after :app:assembleRelease. Verifies the APK that Gradle
+Runs in CI after :app:assemble<Variant>. Verifies the APK that Gradle
 produced and records API-visible evidence (step summary + ::notice
 annotations), so packaging facts survive even when CI logs are
 unreachable. Hard-fails the build on any integrity failure.
@@ -14,6 +14,9 @@ Checks:
   5. DEX integrity per classesN.dex: magic, adler32 checksum, SHA-1
      signature, method_ids/class_defs counts (pure-python parse).
   6. Byte equality between the Gradle output and the renamed upload copy.
+  7. Native ABI inventory from the APK's lib/ entries plus the
+     badging native-code/application-label lines (universal-vs-split
+     and device-compat evidence; informational, never fails).
 
 Usage: packaging_attestation.py <apk> [<upload-copy>]
 Exit 0 on pass (warnings allowed), 1 on any failure.
@@ -227,16 +230,45 @@ def main(argv):
         code, out = run_tool(aapt, ["dump", "badging", apk])
         package_line = ""
         sdk_line = ""
+        native_line = ""
+        label_line = ""
         for line in out.splitlines():
             if line.startswith("package:"):
                 package_line = line
             if line.startswith("sdkVersion:") or line.startswith("targetSdkVersion:"):
                 sdk_line += " " + line
+            if line.startswith("native-code:"):
+                native_line = line
+            if line.startswith("application-label:"):
+                label_line = line
         summary.add("aapt %s%s" % (package_line, sdk_line))
         emit("packaging", "aapt %s%s" % (package_line, sdk_line))
+        if native_line:
+            summary.add("aapt %s" % native_line)
+        if label_line:
+            summary.add("aapt %s" % label_line)
         if code != 0 or not package_line:
             fail("packaging", "aapt dump badging failed")
             failures += 1
+
+    with zipfile.ZipFile(apk) as archive:
+        abi_names = sorted(
+            {
+                parts[1]
+                for parts in (
+                    info.filename.split("/")
+                    for info in archive.infolist()
+                    if info.filename.startswith("lib/")
+                )
+                if len(parts) >= 3 and parts[1]
+            }
+        )
+    if abi_names:
+        summary.add("native ABIs in lib/: %s" % ", ".join(abi_names))
+        emit("packaging", "native ABIs %s" % ",".join(abi_names))
+    else:
+        summary.add("native ABIs in lib/: none (pure bytecode)")
+        emit("packaging", "native ABIs none")
 
     if not check_dex(apk, summary):
         failures += 1

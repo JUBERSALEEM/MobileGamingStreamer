@@ -9,9 +9,20 @@ on:
     branches:
       - main
   workflow_dispatch:
+    inputs:
+      variant:
+        description: 'Android build variant to assemble and verify'
+        required: false
+        default: 'release'
+        type: choice
+        options:
+          - release
+          - debug
 
+# Read-only: this workflow builds, verifies, and uploads APK artifacts.
+# It never publishes a GitHub Release and never creates tags.
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: android-ci-${{ github.ref }}
@@ -24,6 +35,18 @@ jobs:
       - name: Check out source
         uses: actions/checkout@v4
 
+      - name: Identify build source
+        shell: bash
+        run: |
+          echo "event=${{ github.event_name }} ref=${{ github.ref }} branch=${{ github.ref_name }} sha=${{ github.sha }} run=${{ github.run_id }}"
+          {
+            echo "## Build source"
+            echo "- event: ${{ github.event_name }}"
+            echo "- branch: ${{ github.ref_name }}"
+            echo "- commit: ${{ github.sha }}"
+            echo "- run id: ${{ github.run_id }}"
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
@@ -34,6 +57,30 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.13'
+
+      - name: Resolve build variant
+        id: variant
+        shell: bash
+        run: |
+          VARIANT="${{ inputs.variant }}"
+          if [ -z "$VARIANT" ]; then
+            VARIANT="release"
+          fi
+          if [ "$VARIANT" != "release" ] && [ "$VARIANT" != "debug" ]; then
+            echo "::error::Unknown variant '$VARIANT' (want release|debug)"
+            exit 1
+          fi
+          if [ "$VARIANT" = "release" ]; then
+            TASK="assembleRelease"
+          else
+            TASK="assembleDebug"
+          fi
+          {
+            echo "name=$VARIANT"
+            echo "task=$TASK"
+            echo "apk=app/build/outputs/apk/$VARIANT/app-$VARIANT.apk"
+          } >> "$GITHUB_OUTPUT"
+          echo "Building variant: $VARIANT (task :app:$TASK)"
 
       - name: Read app version and prepare release notes
         id: meta
@@ -53,13 +100,6 @@ jobs:
             echo "version_name=$VERSION_NAME"
             echo "version_code=$VERSION_CODE"
           } >> "$GITHUB_OUTPUT"
-          awk -v prefix="## ${VERSION_NAME}-dev" '
-            !found && index($0, prefix) == 1 { found=1 }
-            found && /^## / && index($0, prefix) != 1 { exit }
-            found { print }
-            END { if (!found) exit 1 }
-          ' CHANGELOG.md > release-notes.md
-          test -s release-notes.md
 
       - name: Restore pinned signing key
         if: hashFiles('debug-signing/debug.keystore') != ''
@@ -68,10 +108,9 @@ jobs:
           cp debug-signing/debug.keystore ~/.android/debug.keystore
 
       - name: Require pinned signing identity for distributable builds
-        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
         run: |
           if [ ! -f debug-signing/debug.keystore ]; then
-            echo "::error::The pinned signing key is missing; refusing to publish an APK."
+            echo "::error::The pinned signing key is missing; refusing to build an APK."
             exit 1
           fi
 
@@ -141,13 +180,13 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
-      - name: Build Android release APK
-        run: gradle :app:assembleRelease --no-daemon
+      - name: Build Android APK
+        run: gradle :app:${{ steps.variant.outputs.task }} --no-daemon
 
-      - name: Verify release APK signing certificate
+      - name: Verify APK signing certificate
         shell: bash
         run: |
-          APK="app/build/outputs/apk/release/app-release.apk"
+          APK="${{ steps.variant.outputs.apk }}"
           APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
           test -x "$APKSIGNER"
           CERT_OUTPUT="$("$APKSIGNER" verify --verbose --print-certs "$APK")"
@@ -155,7 +194,7 @@ jobs:
           EXPECTED="$(keytool -exportcert -keystore "$GITHUB_WORKSPACE/debug-signing/debug.keystore" -storepass android -alias androiddebugkey | sha256sum | awk '{print toupper($1)}')"
           ACTUAL="$(printf '%s\n' "$CERT_OUTPUT" | awk -F': ' '/certificate SHA-256 digest:/ {print toupper($NF); exit}')"
           if [ -z "$ACTUAL" ] || [ "$EXPECTED" != "$ACTUAL" ]; then
-            echo "::error::Release APK signer does not match the pinned signing key."
+            echo "::error::APK signer does not match the pinned signing key."
             exit 1
           fi
 
@@ -163,51 +202,147 @@ jobs:
         id: apk
         shell: bash
         run: |
-          APK_NAME="MobileGamingStreamer-${{ steps.meta.outputs.version_name }}-release.apk"
-          cp app/build/outputs/apk/release/app-release.apk "app/build/outputs/apk/release/$APK_NAME"
+          VARIANT="${{ steps.variant.outputs.name }}"
+          APK_NAME="MobileGamingStreamer-${{ steps.meta.outputs.version_name }}-$VARIANT.apk"
+          cp "${{ steps.variant.outputs.apk }}" "app/build/outputs/apk/$VARIANT/$APK_NAME"
           echo "apk_name=$APK_NAME" >> "$GITHUB_OUTPUT"
 
       - name: Packaging attestation
         run: |
           python3 scripts/packaging_attestation.py \
-            app/build/outputs/apk/release/app-release.apk \
-            "app/build/outputs/apk/release/${{ steps.apk.outputs.apk_name }}"
+            "${{ steps.variant.outputs.apk }}" \
+            "app/build/outputs/apk/${{ steps.variant.outputs.name }}/${{ steps.apk.outputs.apk_name }}"
 
-      - name: Record APK SHA-256 for release notes
-        if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && hashFiles('debug-signing/debug.keystore') != ''
+      - name: Build support bundle
         shell: bash
         run: |
-          APK="app/build/outputs/apk/release/${{ steps.apk.outputs.apk_name }}"
+          VARIANT="${{ steps.variant.outputs.name }}"
+          APK="app/build/outputs/apk/$VARIANT/${{ steps.apk.outputs.apk_name }}"
+          OUT="app/build/outputs/apk/$VARIANT/bundle"
+          mkdir -p "$OUT"
+          cp "$APK" "$OUT/"
+          (cd "$OUT" && sha256sum "${{ steps.apk.outputs.apk_name }}" > SHA256SUM.txt)
           {
-            echo ""
-            echo "APK SHA-256: $(sha256sum "$APK" | awk '{print $1}')"
-            echo "APK size: $(stat -c%s "$APK") bytes"
-          } >> release-notes.md
+            echo "MobileGamingStreamer manual build"
+            echo "branch: ${{ github.ref_name }}"
+            echo "commit: ${{ github.sha }}"
+            echo "run: ${{ github.run_id }} (${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})"
+            echo "versionName: ${{ steps.meta.outputs.version_name }}"
+            echo "versionCode: ${{ steps.meta.outputs.version_code }}"
+            echo "variant: $VARIANT"
+            echo "apk: ${{ steps.apk.outputs.apk_name }}"
+            echo "size: $(stat -c%s "$APK") bytes"
+            echo "sha256: $(sha256sum "$APK" | awk '{print $1}')"
+            echo "built: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          } > "$OUT/BUILD_INFO.txt"
+          {
+            echo "Install with the APK from this bundle (same bytes as the direct APK artifact)."
+            echo "1. Copy ${{ steps.apk.outputs.apk_name }} to the Android device."
+            echo "2. Open it with the package installer and confirm."
+            echo "3. If Android reports an update conflict, the installed app was signed"
+            echo "   with a different certificate: install this lineage only over itself."
+            echo "Full guide: docs/MANUAL_BUILD_AND_INSTALL.md"
+          } > "$OUT/INSTALL.txt"
+          (cd "$OUT" && zip -j "MobileGamingStreamer-Arena-$VARIANT-bundle.zip" "${{ steps.apk.outputs.apk_name }}" SHA256SUM.txt BUILD_INFO.txt INSTALL.txt)
 
-      - name: Upload release APK as workflow artifact
+      - name: Upload direct APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: MobileGamingStreamer-v${{ steps.meta.outputs.version_name }}-release
-          path: app/build/outputs/apk/release/${{ steps.apk.outputs.apk_name }}
+          name: MobileGamingStreamer-Arena-${{ steps.variant.outputs.name }}.apk
+          path: app/build/outputs/apk/${{ steps.variant.outputs.name }}/${{ steps.apk.outputs.apk_name }}
           if-no-files-found: error
           retention-days: 30
 
-      - name: Publish release APK to GitHub Releases
-        if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && hashFiles('debug-signing/debug.keystore') != ''
-        uses: softprops/action-gh-release@v2
+      - name: Upload support bundle
+        uses: actions/upload-artifact@v4
         with:
-          tag_name: v${{ steps.meta.outputs.version_name }}-release.${{ github.run_number }}
-          name: MobileGamingStreamer v${{ steps.meta.outputs.version_name }} — Release build #${{ github.run_number }}
-          body_path: release-notes.md
-          append_body: true
-          generate_release_notes: true
-          prerelease: true
-          make_latest: false
-          files: app/build/outputs/apk/release/${{ steps.apk.outputs.apk_name }}
-          fail_on_unmatched_files: true
+          name: MobileGamingStreamer-Arena-${{ steps.variant.outputs.name }}-bundle
+          path: app/build/outputs/apk/${{ steps.variant.outputs.name }}/bundle/MobileGamingStreamer-Arena-${{ steps.variant.outputs.name }}-bundle.zip
+          if-no-files-found: error
+          retention-days: 30
 
-      - name: Print release location
-        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+      - name: Write build summary
         shell: bash
         run: |
-          echo "APK release: https://github.com/${GITHUB_REPOSITORY}/releases/tag/v${{ steps.meta.outputs.version_name }}-release.${{ github.run_number }}"
+          VARIANT="${{ steps.variant.outputs.name }}"
+          APK="app/build/outputs/apk/$VARIANT/${{ steps.apk.outputs.apk_name }}"
+          AAPT="$(find "$ANDROID_HOME/build-tools" -type f -name aapt | sort -V | tail -n 1)"
+          BADGING="$("$AAPT" dump badging "$APK")"
+          CERT="$(keytool -exportcert -keystore "$GITHUB_WORKSPACE/debug-signing/debug.keystore" -storepass android -alias androiddebugkey | sha256sum | awk '{print toupper($1)}')"
+          {
+            echo "## Build result: success"
+            echo "- source branch: ${{ github.ref_name }}"
+            echo "- commit SHA: ${{ github.sha }}"
+            echo "- app version: ${{ steps.meta.outputs.version_name }} (code ${{ steps.meta.outputs.version_code }})"
+            echo "- build variant: $VARIANT"
+            echo "- APK filename: ${{ steps.apk.outputs.apk_name }}"
+            echo "- APK size: $(stat -c%s "$APK") bytes"
+            echo "- APK SHA-256: $(sha256sum "$APK" | awk '{print $1}')"
+            echo "- signing verification: apksigner passed; signer matches pinned key (cert SHA-256 $CERT)"
+            echo "- zipalign: passed (see Packaging attestation)"
+            echo "- package: $(printf '%s\n' "$BADGING" | grep -m1 '^package:')"
+            echo "- SDK: $(printf '%s\n' "$BADGING" | grep -m1 '^sdkVersion:') $(printf '%s\n' "$BADGING" | grep -m1 '^targetSdkVersion:')"
+            echo "- native code: $(printf '%s\n' "$BADGING" | grep -m1 '^native-code:' || echo 'none declared')"
+            echo "- artifact (direct APK): MobileGamingStreamer-Arena-$VARIANT.apk"
+            echo "- artifact (support bundle): MobileGamingStreamer-Arena-$VARIANT-bundle"
+            echo "- installation validation: static APK checks passed; emulator install runs on manual dispatch (this event: ${{ github.event_name }})"
+            echo "- limitations: no public release is published; physical-device install on the S25 Ultra remains pending explicit permission"
+            if [ "$VARIANT" = "debug" ]; then
+              echo "- note: the debug variant uses the .debug application id and installs as a separate app, not as an update"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  install-verify:
+    name: Install and launch verification (emulator)
+    needs: release-build
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Download direct APK artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: MobileGamingStreamer-Arena-${{ inputs.variant || 'release' }}.apk
+          path: apk
+
+      - name: Run install and launch on API 34 emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: default
+          profile: pixel_6
+          script: |
+            set -e
+            ls -la apk/
+            APK="$(ls apk/*.apk | head -n 1)"
+            test -f "$APK"
+            echo "APK under test: $APK ($(stat -c%s "$APK") bytes)"
+            echo "SHA-256: $(sha256sum "$APK" | awk '{print $1}')"
+            AAPT="$(find "$ANDROID_SDK_ROOT/build-tools" -type f -name aapt | sort -V | tail -n 1)"
+            PACKAGE="$("$AAPT" dump badging "$APK" | sed -n "s/^package: name='\([^']*\)'.*/\1/p")"
+            if [ -z "$PACKAGE" ]; then
+              echo "::error::Could not read the package name from $APK"
+              exit 1
+            fi
+            echo "package: $PACKAGE"
+            INSTALL_OUT="$(adb install -r "$APK" 2>&1)"
+            echo "$INSTALL_OUT"
+            echo "$INSTALL_OUT" | grep -q '^Success' || { echo "::error::adb install failed"; exit 1; }
+            adb shell monkey -p "$PACKAGE" -c android.intent.category.LAUNCHER 1
+            sleep 5
+            PID="$(adb shell pidof "$PACKAGE" | tr -d '\r')"
+            if [ -z "$PID" ]; then
+              echo "::error::App did not stay running after launch (package $PACKAGE)"
+              adb logcat -d | tail -n 40 || true
+              exit 1
+            fi
+            echo "launch verified: $PACKAGE running as pid $PID"
+            adb shell pm dump "$PACKAGE" | grep -m1 'versionName' || true
+            {
+              echo "## Emulator install verification"
+              echo "- APK: $(basename "$APK")"
+              echo "- package: $PACKAGE"
+              echo "- install: Success"
+              echo "- launch: running (pid $PID)"
+            } >> "$GITHUB_STEP_SUMMARY"

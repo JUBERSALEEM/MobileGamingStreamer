@@ -112,11 +112,11 @@ retreats the capture phase.
 
 ## 5. Test coverage (all green, both harnesses)
 
-- New `CaptureSessionPolicyTest` (25 tests): every transition incl.
+- New `CaptureSessionPolicyTest` (23 tests): every transition incl.
   illegal-source no-ops, full interrupt→reauth→resume cycles,
   deny-retry, repeated fail-retry, banner predicate, copy honesty,
   reauth bound.
-- Rewritten `StreamContinuityTest` (19 tests): user-choice consent,
+- Rewritten `StreamContinuityTest` (20 tests): user-choice consent,
   no-observer, gap/stall bounds, capture-gated stall exemption,
   teardown-site count, explicit-stop completeness, revocation→interrupt
   (both callbacks, no stopBroadcast nearby), capture-independent RTMP
