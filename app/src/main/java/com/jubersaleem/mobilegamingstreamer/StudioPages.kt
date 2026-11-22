@@ -434,7 +434,8 @@ fun StreamWorkspacePage(
                     text = if (broadcastActive) {
                         "The broadcast is running. Stop it before starting a new session."
                     } else {
-                        "Going live asks Android for screen or app capture consent."
+                        "Going live asks Android for entire-screen capture consent, " +
+                        "so the stream survives game restarts. Everything on screen while live is streamed."
                     },
                     color = p.muted,
                     fontSize = 11.sp,

@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.media.projection.MediaProjectionManager
+import android.media.projection.MediaProjectionConfig
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -1259,7 +1260,23 @@ class MainActivity : ComponentActivity() {
 
     private fun launchProjectionConsent() {
         val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-        status = "Choose the screen or app window to share, then confirm Android screen capture"
-        projectionPermission.launch(manager.createScreenCaptureIntent())
+        // P0: on Android 14+ the plain consent intent offers single-app
+        // capture (pre-selected); Android ends that session when the
+        // captured app closes, which used to stop the whole stream when
+        // BGMI was restarted. Entire-screen capture keeps the session
+        // (and the stream) alive across game restarts. The system consent
+        // dialog still shows every GO LIVE; pre-34 is unchanged (entire
+        // screen is the only mode there). See
+        // docs/BGMI_STREAM_CONTINUITY_INVESTIGATION.md.
+        status = "Confirm Android entire-screen capture — the stream keeps running while you restart your game"
+        projectionPermission.launch(
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                manager.createScreenCaptureIntent(
+                    MediaProjectionConfig.createConfigForDefaultDisplay()
+                )
+            } else {
+                manager.createScreenCaptureIntent()
+            }
+        )
     }
 }
