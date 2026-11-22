@@ -331,25 +331,40 @@ jobs:
             echo "APK under test: $APK ($(stat -c%s "$APK") bytes)"
             echo "SHA-256: $(sha256sum "$APK" | awk '{print $1}')"
             AAPT="$(find "$ANDROID_SDK_ROOT/build-tools" -type f -name aapt | sort -V | tail -n 1)"
-            PACKAGE="$("$AAPT" dump badging "$APK" | sed -n "s/^package: name='\([^']*\)'.*/\1/p")"
+            BADGING="$("$AAPT" dump badging "$APK")"
+            PACKAGE="$(echo "$BADGING" | sed -n "s/^package: name='\([^']*\)'.*/\1/p")"
+            VERSION_LINE="$(echo "$BADGING" | sed -n "s/^package: .*/&/p" | head -n 1)"
             if [ -z "$PACKAGE" ]; then
-              echo "::error::Could not read the package name from $APK"
+              echo "::error::VERIFY phase=badging result=FAILED detail=package-name-unreadable"
               exit 1
             fi
             echo "package: $PACKAGE"
+            echo "::notice::VERIFY phase=identity result=OK package=$PACKAGE ${VERSION_LINE:0:220}"
             INSTALL_OUT="$(adb install -r "$APK" 2>&1)"
             echo "$INSTALL_OUT"
-            echo "$INSTALL_OUT" | grep -q '^Success' || { echo "::error::adb install failed"; exit 1; }
-            adb shell monkey -p "$PACKAGE" -c android.intent.category.LAUNCHER 1
-            sleep 5
-            PID="$(adb shell pidof "$PACKAGE" | tr -d '\r')"
-            if [ -z "$PID" ]; then
-              echo "::error::App did not stay running after launch (package $PACKAGE)"
-              adb logcat -d | tail -n 40 || true
+            if ! echo "$INSTALL_OUT" | grep -q '^Success'; then
+              echo "::error::VERIFY phase=install result=FAILED package=$PACKAGE detail=$(echo "$INSTALL_OUT" | tr '\n' '|' | cut -c1-1200)"
               exit 1
             fi
-            echo "launch verified: $PACKAGE running as pid $PID"
-            adb shell pm dump "$PACKAGE" | grep -m1 'versionName' || true
+            echo "::notice::VERIFY phase=install result=OK package=$PACKAGE"
+            adb shell pm dump "$PACKAGE" | grep -m2 -E 'versionName|codePath' | tr '\n' '|' | cut -c1-300 | sed 's/^/::notice::VERIFY phase=dumpsys result=OK /' || true
+            MONKEY_OUT="$(adb shell monkey -p "$PACKAGE" -c android.intent.category.LAUNCHER 1 2>&1)"
+            echo "$MONKEY_OUT"
+            echo "::notice::VERIFY phase=launch-intent result=SENT detail=$(echo "$MONKEY_OUT" | tr '\n' '|' | cut -c1-300)"
+            sleep 5
+            mkdir -p emulator-shots
+            adb exec-out screencap -p > emulator-shots/launch.png
+            PID="$(adb shell pidof "$PACKAGE" | tr -d '\r')"
+            if [ -z "$PID" ]; then
+              LOGTAIL="$(adb logcat -d 2>/dev/null | grep -i -E 'fatal|exception|AndroidRuntime' | tail -n 12 | tr '\n' '|' | cut -c1-1500)"
+              echo "::error::VERIFY phase=process-alive result=FAILED package=$PACKAGE logcat=${LOGTALL:-no-fatal-lines}"
+              exit 1
+            fi
+            echo "::notice::VERIFY phase=process-alive result=OK package=$PACKAGE pid=$PID"
+            sleep 5
+            adb exec-out screencap -p > emulator-shots/running.png
+            PID2="$(adb shell pidof "$PACKAGE" | tr -d '\r')"
+            echo "::notice::VERIFY phase=still-alive-after-10s result=$([ -n "$PID2" ] && echo OK || echo FAILED) pid=${PID2:-none}"
             {
               echo "## Emulator install verification"
               echo "- APK: $(basename "$APK")"
@@ -357,3 +372,12 @@ jobs:
               echo "- install: Success"
               echo "- launch: running (pid $PID)"
             } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload emulator screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: emulator-screenshots-${{ inputs.variant || 'release' }}
+          path: emulator-shots/*.png
+          if-no-files-found: warn
+          retention-days: 30
