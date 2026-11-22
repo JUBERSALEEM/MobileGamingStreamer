@@ -120,7 +120,7 @@ jobs:
         if: failure()
         run: |
           emit() { sed 's/%/%25/g' | head -"$2" | while IFS= read -r line; do echo "::error file=$1::$line"; done; }
-          [ -f unit-test.log ] && (grep -E -A 4 "^e: |FAILED|FAILURE:|Execution failed|error:" unit-test.log || true) | emit unit-test.log 24
+          [ -f unit-test.log ] && (grep -E -A 4 "^e: |FAILED|FAILURE:|Execution failed|error:" unit-test.log || true) | emit unit-test.log 40
           [ -f lint.log ] && (grep -E "Error|FAILED|FAILURE:|Execution failed" lint.log || true) | emit lint.log 12
           [ -f verify.log ] && cat verify.log | emit verify.log 6
           (ls app/build/test-results/ 2>&1 || true) | emit results-dir 4

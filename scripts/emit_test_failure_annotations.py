@@ -59,7 +59,7 @@ def emit_failures(tree: ET.ElementTree, path: Path, shown: int, cap: int) -> int
             line = f"{name}: {head[:300]}"
             if stack:
                 line += f" <-- {stack[:200]}"
-            print("::error::" + escape(path.name + " " + line))
+            print("::warning::" + escape(path.name + " " + line))
             shown += 1
             if shown >= cap:
                 return shown
@@ -71,5 +71,5 @@ if __name__ == "__main__":
         sys.exit(main())
     except Exception as err:
         safe = str(err).encode("ascii", "replace").decode()
-        print(f"::error::emitter crashed: {type(err).__name__}: {safe[:200]}")
+        print(f"::warning::emitter crashed: {type(err).__name__}: {safe[:200]}")
         sys.exit(0)

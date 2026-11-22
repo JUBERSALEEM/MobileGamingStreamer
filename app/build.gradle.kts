@@ -68,7 +68,7 @@ android {
                 // overloads — those are ambiguous from Kotlin.)
                 val testLog = it.testLogging
                 testLog.events(org.gradle.api.tasks.testing.logging.TestLogEvent.FAILED)
-                testLog.exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.SHORT
+                testLog.exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
                 testLog.showCauses = false
                 testLog.showStackTraces = false
             }
