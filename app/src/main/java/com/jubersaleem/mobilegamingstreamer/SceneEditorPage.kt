@@ -90,7 +90,10 @@ import com.jubersaleem.mobilegamingstreamer.scene.ScenePickQuad
 import com.jubersaleem.mobilegamingstreamer.scene.ScenePreviewBox
 import com.jubersaleem.mobilegamingstreamer.scene.SceneTransformResolve
 import com.jubersaleem.mobilegamingstreamer.scene.SceneLayerStyle
+import com.jubersaleem.mobilegamingstreamer.scene.SceneCanvas
 import com.jubersaleem.mobilegamingstreamer.scene.SceneOverlayAnchor
+import com.jubersaleem.mobilegamingstreamer.scene.SceneOverlaySpec
+import com.jubersaleem.mobilegamingstreamer.scene.SceneOverlayStack
 import com.jubersaleem.mobilegamingstreamer.scene.SceneOverlayLayerInput
 import com.jubersaleem.mobilegamingstreamer.scene.SceneScaleMode
 import com.jubersaleem.mobilegamingstreamer.scene.SceneVideoProbe
