@@ -1,6 +1,6 @@
 # R1–R3 — Navigation, Scenes Home, Scene Editor shell
 
-Status: IMPLEMENTED (local gates green; CI pending at push time).
+Status: COMPLETE — implemented, tested, compiled, exact-HEAD dual CI green.
 
 Batch report for the first milestone group (R1+R2+R3), which the
 master directive gates together before R4.
@@ -105,14 +105,42 @@ back order lives in the pure holder, the old page is gone.
 - System-back covered by holder unit tests + wiring review, not
   by a launched-activity test (documented gap; R10 instrumented).
 
-## Verification record (pre-push)
+## Verification record
 
 - 916/916 both kotlinc gates (2.1.20 + 2.2.20): 899 carried +
   11 nav + 6 structure. Zero tests weakened; zero deleted.
 - Negative control: sabotaged `handleBack` tripped exactly the
   back-order test (restored byte-identical; re-greened).
-- Duplicate-import gate: 0.
-- Read back every new/moved file; import cross-check clean.
-- Still TODO at push: Gradle CI (Robolectric 14 interaction +
-  7 state + 5 screenshot tests), lint, screenshot PNG artifacts,
-  exact-HEAD dual CI.
+- Duplicate-import gate: 0. Release-readiness audit: pass.
+- Gradle CI: full unit suite green (carried JVM tests +
+  Robolectric 14 interaction + 7 session-state + 5 Roborazzi
+  screenshot tests), lint green, verify-unit-tests green,
+  release APK + signing + attestation green.
+- Exact-HEAD dual CI on `5898743`: Android CI PR run
+  44992917936 SUCCESS + Development CI push run 44992914128
+  SUCCESS. PR #2 stays OPEN/MERGEABLE.
+- CI fallout fixed along the way (all real bugs, all covered):
+  cross-file private visibility, slicer-dropped imports,
+  an escaped-equals codec mis-split (test-caught), clay icon
+  buttons exposing no content description (a11y fix), and
+  off-screen coordinate taps needing scroll-into-view.
+- Screenshots (Roborazzi record mode, `w411dp-h1200dp`
+  window — the default 320x470 viewport clipped the cards):
+  scenes_home_multi 411x1200 sha256=3f80f7dd…3d44a5,
+  scenes_home_empty 411x1200 sha256=0069bd8b…36e3a,
+  scene_editor_empty 411x1200 sha256=408f0812…2bb,
+  scene_editor_portrait_layers 411x1200
+  sha256=c3805858…97e27, scene_editor_landscape_layers
+  411x1200 sha256=a61d2df1…1131c. PNGs are PR artifacts for
+  human review; each capture test also asserts its key nodes.
+  Honesty note: the sandbox cannot download CI artifacts, so
+  the agent verified generation (dims/hashes all distinct and
+  content-sensitive) but did not eyeball pixels.
+- Pre-existing trajectory, not a regression: one DEX holds
+  65531 method refs (64K warning; was 65345 at K5).
+- One transient CI event: Robolectric's runtime android-all
+  download failed once (`MavenArtifactFetcher`), green on
+  re-run with no code change. If it recurs, pre-seed
+  `~/.m2/repository/org/robolectric/android-all-instrumented/15-robolectric-13954326/`
+  in CI (resolver checks local repo first — verified in
+  Robolectric 4.17 source).
