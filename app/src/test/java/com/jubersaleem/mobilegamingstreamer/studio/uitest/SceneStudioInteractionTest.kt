@@ -231,7 +231,12 @@ class SceneStudioInteractionTest {
     }
 
     @Test fun editorEmptySceneExplainsNextStep() {
+        // R6: the empty-layers hint lives in the Layer Manager
+        // sheet (the editor canvas-first view stays uncluttered).
         show(editorState(listOf(testScene("s1", "One", layers = emptyList()))), StudioActions())
+        compose.onNodeWithText("No layers yet. Add a text layer to start composing.")
+            .assertDoesNotExist()
+        compose.onNodeWithText("LAYERS").performScrollTo().performClick()
         compose.onNodeWithText("No layers yet. Add a text layer to start composing.")
             .assertExists()
     }
