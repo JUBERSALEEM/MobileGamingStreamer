@@ -100,8 +100,8 @@ class SceneScaleModeTest {
     fun encodeWritesV6WithScaleMode() {
         val scene = StreamScene("s", "S", listOf(imageLayer()))
         val encoded = SceneConfigCodec.encodeScene(scene)
-        assertTrue(encoded.startsWith("v8\n"))
-        assertTrue(encoded.endsWith("\tFILL\t\t\t\t\t0,0,100,0"))
+        assertTrue(encoded.startsWith("v9\n"))
+        assertTrue(encoded.endsWith("\tFILL\t\t\t\t\t0,0,100,0\tfalse"))
         assertEquals(scene, SceneConfigCodec.decodeScene(encoded))
     }
 
@@ -118,7 +118,7 @@ class SceneScaleModeTest {
         assertEquals(SceneScaleMode.FIT, v4.layers.single().scaleMode)
         // FILL never appears unless a v5 line carries it.
         val encoded = SceneConfigCodec.encodeScene(v4)
-        assertTrue(encoded.endsWith("\tFIT\t\t\t\t\t0,0,100,0"))
+        assertTrue(encoded.endsWith("\tFIT\t\t\t\t\t0,0,100,0\tfalse"))
     }
 
     @Test

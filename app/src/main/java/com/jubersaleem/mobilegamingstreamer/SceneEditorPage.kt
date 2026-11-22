@@ -33,6 +33,8 @@ import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -203,6 +205,9 @@ fun SceneEditorPage(
     onReplaceImageLayer: (String, String) -> Unit,
     onReplaceVideoLayer: (String, String) -> Unit,
     onMoveLayer: (String, String, Boolean) -> Unit,
+    onDuplicateLayer: (String, String) -> Unit,
+    onToggleLayerLock: (String, String) -> Unit,
+    onMoveLayerToEdge: (String, String, Boolean) -> Unit,
     onToggleLayer: (String, String) -> Unit,
     onLayerText: (String, String, String) -> Unit,
     onLayerAnchor: (String, String, SceneOverlayAnchor) -> Unit,
@@ -335,6 +340,9 @@ fun SceneEditorPage(
                 onReplaceImageLayer = onReplaceImageLayer,
                 onReplaceVideoLayer = onReplaceVideoLayer,
                 onMoveLayer = onMoveLayer,
+                onDuplicateLayer = onDuplicateLayer,
+                onToggleLayerLock = onToggleLayerLock,
+                onMoveLayerToEdge = onMoveLayerToEdge,
                 onToggleLayer = onToggleLayer,
                 onLayerText = onLayerText,
                 onLayerAnchor = onLayerAnchor,
@@ -755,6 +763,9 @@ private fun SceneCard(
     onAddVideoLayer: (String) -> Unit,
     onReplaceVideoLayer: (String, String) -> Unit,
     onMoveLayer: (String, String, Boolean) -> Unit,
+    onDuplicateLayer: (String, String) -> Unit,
+    onToggleLayerLock: (String, String) -> Unit,
+    onMoveLayerToEdge: (String, String, Boolean) -> Unit,
     onToggleLayer: (String, String) -> Unit,
     onLayerText: (String, String, String) -> Unit,
     onLayerAnchor: (String, String, SceneOverlayAnchor) -> Unit,
@@ -858,6 +869,9 @@ private fun SceneCard(
                     videoPaused = videoPaused,
                     onReplaceVideoLayer = onReplaceVideoLayer,
                     onMoveLayer = onMoveLayer,
+                    onDuplicateLayer = onDuplicateLayer,
+                    onToggleLayerLock = onToggleLayerLock,
+                    onMoveLayerToEdge = onMoveLayerToEdge,
                     onToggleLayer = onToggleLayer,
                     onLayerText = onLayerText,
                     onLayerAnchor = onLayerAnchor,
@@ -944,6 +958,9 @@ private fun LayerListEditor(
     videoPaused: Boolean,
     onReplaceVideoLayer: (String, String) -> Unit,
     onMoveLayer: (String, String, Boolean) -> Unit,
+    onDuplicateLayer: (String, String) -> Unit,
+    onToggleLayerLock: (String, String) -> Unit,
+    onMoveLayerToEdge: (String, String, Boolean) -> Unit,
     onToggleLayer: (String, String) -> Unit,
     onLayerText: (String, String, String) -> Unit,
     onLayerAnchor: (String, String, SceneOverlayAnchor) -> Unit,
@@ -1050,6 +1067,9 @@ private fun LayerListEditor(
                 videoPaused = videoPaused,
                 onReplaceVideoLayer = onReplaceVideoLayer,
                 onMoveLayer = onMoveLayer,
+                onDuplicateLayer = onDuplicateLayer,
+                onToggleLayerLock = onToggleLayerLock,
+                onMoveLayerToEdge = onMoveLayerToEdge,
                 onToggleLayer = onToggleLayer,
                 onLayerText = onLayerText,
                 onLayerAnchor = onLayerAnchor,
@@ -1090,6 +1110,9 @@ private fun LayerRow(
     videoPaused: Boolean,
     onReplaceVideoLayer: (String, String) -> Unit,
     onMoveLayer: (String, String, Boolean) -> Unit,
+    onDuplicateLayer: (String, String) -> Unit,
+    onToggleLayerLock: (String, String) -> Unit,
+    onMoveLayerToEdge: (String, String, Boolean) -> Unit,
     onToggleLayer: (String, String) -> Unit,
     onLayerText: (String, String, String) -> Unit,
     onLayerAnchor: (String, String, SceneOverlayAnchor) -> Unit,
@@ -1124,6 +1147,11 @@ private fun LayerRow(
                 contentDescription = if (layer.enabled) "Hide layer" else "Show layer",
                 onClick = { onToggleLayer(sceneId, layer.id) }
             )
+            ClayIconButton(
+                icon = if (layer.locked) Icons.Rounded.Lock else Icons.Rounded.LockOpen,
+                contentDescription = if (layer.locked) "Unlock layer" else "Lock layer",
+                onClick = { onToggleLayerLock(sceneId, layer.id) }
+            )
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = if (layer.kind == SceneLayerKind.IMAGE) "Image layer"
@@ -1138,7 +1166,8 @@ private fun LayerRow(
                 )
                 Text(
                     text = "z${layer.zOrder} • ${anchorLabels.getValue(layer.anchor)}" +
-                        if (layer.enabled) "" else " • hidden",
+                        (if (layer.enabled) "" else " • hidden") +
+                        (if (layer.locked) " • locked" else ""),
                     color = p.muted,
                     fontSize = 10.sp
                 )
@@ -1169,6 +1198,31 @@ private fun LayerRow(
             )
         }
         if (expanded) {
+            // K5 organize row: duplicate + jump to front/back (stepwise
+            // arrows stay in the header).
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ClayButton(
+                    label = "DUPLICATE",
+                    onClick = { onDuplicateLayer(sceneId, layer.id) },
+                    modifier = Modifier.weight(1f),
+                    style = ClayButtonStyle.Raised,
+                    icon = Icons.Rounded.ContentCopy
+                )
+                ClayButton(
+                    label = "TO FRONT",
+                    onClick = { onMoveLayerToEdge(sceneId, layer.id, true) },
+                    enabled = canMoveFront,
+                    modifier = Modifier.weight(1f),
+                    style = ClayButtonStyle.Raised
+                )
+                ClayButton(
+                    label = "TO BACK",
+                    onClick = { onMoveLayerToEdge(sceneId, layer.id, false) },
+                    enabled = canMoveBack,
+                    modifier = Modifier.weight(1f),
+                    style = ClayButtonStyle.Raised
+                )
+            }
             if (layer.kind == SceneLayerKind.IMAGE) {
                 ImageLayerThumbnail(
                     imageUri = layer.imageUri,
@@ -2183,6 +2237,9 @@ private fun Modifier.canvasGestures(
             hitId = SceneTransformResolve.pickTopmost(picks, cx, cy)
             startTransform = layersState.value.firstOrNull { it.id == hitId }?.transform
         }
+        // K5: locked layers reject geometry (drag pans like empty
+        // canvas); tap-to-select still works (selection is separate).
+        val hitLocked = layersState.value.firstOrNull { it.id == hitId }?.locked == true
         // K4: handle snapshot for the SELECTED layer. Handles belong
         // to the selection and only arm when the down ALSO hit it — a
         // front layer above the handles steals the gesture. Radius is
@@ -2194,7 +2251,7 @@ private fun Modifier.canvasGestures(
         var handleCornerY = 0f
         var handleStartAngle = 0f
         val selectedId = selectionState.value
-        if (downBoxes != null && selectedId != null && hitId == selectedId) {
+        if (downBoxes != null && selectedId != null && hitId == selectedId && !hitLocked) {
             val selBox = downBoxes.firstOrNull { it.id == selectedId && it.enabled }
             if (selBox != null) {
                 val vp = viewportState.value
@@ -2280,7 +2337,7 @@ private fun Modifier.canvasGestures(
                 totalX += dx
                 totalY += dy
                 if (mode == 0 && sqrt(totalX * totalX + totalY * totalY) > touchSlop) {
-                    mode = if (hitId != null && startTransform != null) {
+                    mode = if (hitId != null && startTransform != null && !hitLocked) {
                         when (pendingHandle) {
                             SceneInspectorHandle.ROTATE -> 5
                             SceneInspectorHandle.CORNER_BL, SceneInspectorHandle.CORNER_BR,
@@ -2411,6 +2468,16 @@ private fun LayerInspector(
             color = p.muted,
             fontSize = 11.sp
         )
+        // K5: locked layers show identity only — geometry edits stay
+        // rejected (unlock in the layer row).
+        if (layer.locked) {
+            Text(
+                text = "Locked — unlock in the layer row to edit geometry.",
+                color = p.warning,
+                fontSize = 11.sp
+            )
+            return@Column
+        }
         if (anchorRect == null) {
             Text(
                 text = "Placement invalid — anchor geometry unavailable.",
@@ -2683,6 +2750,8 @@ private fun ScenePreviewCanvas(
         }
     }
     val kindById = remember(measured) { measured.associate { it.first.id to it.first.kind } }
+    // K5: lock lives on the layer (editor-only, never in specs).
+    val lockedById = remember(scene) { scene.layers.associate { it.id to it.locked } }
     val specById = remember(measured) { measured.associate { it.first.id to it.first } }
     val imageById = remember(measured) {
         measured.filter {
@@ -2937,6 +3006,7 @@ private fun ScenePreviewCanvas(
                         // K4 handles (editor chrome only — Canvas-local,
                         // drawn in absolute canvas space after restore).
                         if (box.id == selectedLayerId && box.enabled &&
+                            lockedById[box.id] != true &&
                             frame.halfW > 0f && frame.halfH > 0f
                         ) {
                             val handleLayout = SceneInspector.handleLayout(quadPx)

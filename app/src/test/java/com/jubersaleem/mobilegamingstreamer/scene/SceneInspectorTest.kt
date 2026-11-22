@@ -298,10 +298,11 @@ class SceneInspectorTest {
         assertQuadNear("resting anim is home", home, rest, 0f)
     }
 
-    @Test fun codecStillV8NoBumpNeeded() {
-        // K4 adds no model fields: inspector writes persist through the
-        // existing v8 transform token (round-trip pinned here).
-        assertEquals("v8", SceneConfigCodec.VERSION)
+    @Test fun codecWritesV9() {
+        // K4 shipped on v8 with no model fields of its own; K5
+        // deliberately bumped to v9 for `locked` (migration pinned in
+        // SceneLayerOrgTest). Inspector writes ride the same token.
+        assertEquals("v9", SceneConfigCodec.VERSION)
         val edited = SceneInspector.transformForFrame(rect, SceneLayerTransform.IDENTITY, 250f, 100f, 400, 200)
         assertEquals(edited, SceneLayerTransform.parse(edited.encode()))
     }

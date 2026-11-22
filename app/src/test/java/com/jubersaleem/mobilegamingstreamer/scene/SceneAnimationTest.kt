@@ -65,8 +65,8 @@ class SceneAnimationTest {
         )
         val scene = StreamScene("s", "S", listOf(layer))
         val encoded = SceneConfigCodec.encodeScene(scene)
-        assertTrue(encoded.startsWith("v8\n"))
-        assertTrue(encoded.endsWith("\tFADE_IN,500,100,ONCE,LINEAR\t\t\t\t0,0,100,0"))
+        assertTrue(encoded.startsWith("v9\n"))
+        assertTrue(encoded.endsWith("\tFADE_IN,500,100,ONCE,LINEAR\t\t\t\t0,0,100,0\tfalse"))
         assertEquals(scene, SceneConfigCodec.decodeScene(encoded))
     }
 
@@ -79,7 +79,7 @@ class SceneAnimationTest {
         val v5 = SceneConfigCodec.decodeScene("v5\nscene:s\tS\tLANDSCAPE\n" + v5line)!!
         assertNull(v5.layers.single().animation)
         // Static layers encode with an empty anim field.
-        assertTrue(SceneConfigCodec.encodeScene(v5).endsWith("\tFIT\t\t\t\t\t0,0,100,0"))
+        assertTrue(SceneConfigCodec.encodeScene(v5).endsWith("\tFIT\t\t\t\t\t0,0,100,0\tfalse"))
     }
 
     @Test

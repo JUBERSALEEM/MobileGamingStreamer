@@ -38,6 +38,7 @@ import com.jubersaleem.mobilegamingstreamer.scene.SceneCollectionStore
 import com.jubersaleem.mobilegamingstreamer.scene.SceneSourceRegistry
 import com.jubersaleem.mobilegamingstreamer.scene.SceneConfigCodec
 import com.jubersaleem.mobilegamingstreamer.scene.SceneLayerKind
+import com.jubersaleem.mobilegamingstreamer.scene.SceneLayerOrg
 import com.jubersaleem.mobilegamingstreamer.scene.SceneLayerTransform
 import com.jubersaleem.mobilegamingstreamer.scene.SceneOverlayAnchor
 import com.jubersaleem.mobilegamingstreamer.scene.SceneScaleMode
@@ -455,6 +456,15 @@ class MainActivity : ComponentActivity() {
                         onReplaceImageLayer = { sceneId, layerId -> launchImagePicker(sceneId, layerId) },
                         onReplaceVideoLayer = { sceneId, layerId -> launchVideoPicker(sceneId, layerId) },
                         onRemoveLayer = { sceneId, layerId -> removeLayer(sceneId, layerId) },
+                        onDuplicateLayer = { sceneId, layerId ->
+                            duplicateLayer(sceneId, layerId)
+                        },
+                        onToggleLayerLock = { sceneId, layerId ->
+                            toggleLayerLock(sceneId, layerId)
+                        },
+                        onMoveLayerToEdge = { sceneId, layerId, toFront ->
+                            moveLayerToEdge(sceneId, layerId, toFront)
+                        },
                         onMoveLayer = { sceneId, layerId, towardFront ->
                             moveLayer(sceneId, layerId, towardFront)
                         },
@@ -1072,17 +1082,41 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun moveLayer(sceneId: String, layerId: String, towardFront: Boolean) {
-        val scene = scenes.firstOrNull { it.id == sceneId } ?: return
-        val index = scene.layers.indexOfFirst { it.id == layerId }
-        if (index < 0) return
-        // List order is back-to-front; towardFront moves later in the list.
-        val swapWith = if (towardFront) index + 1 else index - 1
-        if (swapWith !in scene.layers.indices) return // Edge: ignore, never crash.
+        // K5: same rule, now pure + tested (edges/unknown are no-ops
+        // that persist identical bytes — behaviorally invisible).
         updateScene(sceneId) { current ->
-            val reordered = current.layers.toMutableList()
-            val moved = reordered.removeAt(index)
-            reordered.add(swapWith, moved)
-            current.copy(layers = reordered)
+            current.copy(layers = SceneLayerOrg.moveLayer(current.layers, layerId, towardFront))
+        }
+    }
+
+    /**
+     * K5 duplicate placement: fresh id, K2-detached refs, inserted
+     * after the original; cap-guarded like addLayer. The persist
+     * rebind mints fresh private slots for shed refs.
+     */
+    private fun duplicateLayer(sceneId: String, layerId: String) {
+        val scene = scenes.firstOrNull { it.id == sceneId } ?: return
+        if (scene.layers.size >= MAX_STATIC_OVERLAY_LAYERS) {
+            sceneError = "Layer limit reached ($MAX_STATIC_OVERLAY_LAYERS per scene)."
+            return
+        }
+        val original = scene.layers.firstOrNull { it.id == layerId } ?: return
+        updateScene(sceneId) { current ->
+            val dup = SceneLayerOrg.duplicateLayer(
+                original, SceneConfigCodec.freshLayerId(current), sceneSources
+            )
+            current.copy(layers = SceneLayerOrg.insertAfter(current.layers, layerId, dup))
+        }
+        sceneError = null
+    }
+
+    private fun toggleLayerLock(sceneId: String, layerId: String) {
+        updateLayer(sceneId, layerId) { SceneLayerOrg.toggleLock(it) }
+    }
+
+    private fun moveLayerToEdge(sceneId: String, layerId: String, toFront: Boolean) {
+        updateScene(sceneId) { current ->
+            current.copy(layers = SceneLayerOrg.moveLayerToEdge(current.layers, layerId, toFront))
         }
     }
 

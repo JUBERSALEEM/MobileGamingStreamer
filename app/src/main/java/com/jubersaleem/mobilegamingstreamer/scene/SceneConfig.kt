@@ -103,7 +103,13 @@ data class StreamSceneLayer(
      * placement). Placement-local geometry — sources own content
      * only, so transforms never touch the registry.
      */
-    val transform: SceneLayerTransform = SceneLayerTransform.IDENTITY
+    val transform: SceneLayerTransform = SceneLayerTransform.IDENTITY,
+    /**
+     * K5 lock (default unlocked). EDITOR-ONLY: the canvas/inspector
+     * edit gate reads it, but it never enters specs, resolve, GL, or
+     * delivery — a locked layer streams exactly like an unlocked one.
+     */
+    val locked: Boolean = false
 ) {
     /**
      * Validated H4 spec, or null when this layer cannot render. H4
@@ -172,10 +178,9 @@ data class StreamScene(
 }
 
 /**
- * Versioned text encoding for scenes and the scene store. Format v8:
+ * Versioned text encoding for scenes and the scene store. Format v9:
  * `scene:<id>\\t<name>\\t<ORIENTATION>` header line, then one `layer:` line per layer
- * with 23 tab-separated fields (22 v7 fields + K3 transform
- * `dx,dy,scalePct,rotDeg`)
+ * with 24 tab-separated fields (23 v8 fields + K5 `locked`)
  * (id, text, ANCHOR, z, margin, maxWidth, alpha, enabled, KIND,
  * imageUri, textColor, backgroundColor, borderWidth, borderColor,
  * cornerRadius, shadowOffset, shadowColor); store blocks joined by a
@@ -184,14 +189,15 @@ data class StreamScene(
  * content. Colors are 8-hex ARGB (empty = null background). Decoding
  * accepts v1 (8-field text-only), v2 (10-field text/image), v3/v4
  * (17 fields), v5 (18 fields), v6 (19 fields), v7 (22 fields),
- * and v8 (23 fields; v1–v4 layers take the FIT default, v1–v5 layers
- * take no animation, v1–v6 layers take no source ref (implicit
- * legacy, bound by the K2 registry), v1–v7 layers take the identity
- * transform; encoding always writes v8. J2 VIDEO layers ride v5
+ * v8 (23 fields), and v9 (24 fields; v1–v4 layers take the FIT
+ * default, v1–v5 layers take no animation, v1–v6 layers take no
+ * source ref (implicit legacy, bound by the K2 registry), v1–v7
+ * layers take the identity transform, v1–v8 layers take unlocked;
+ * encoding always writes v9. J2 VIDEO layers ride v5
  * (see docs/J2_VIDEO_LAYERS_DESIGN.md).
  */
 internal object SceneConfigCodec {
-    const val VERSION = "v8"
+    const val VERSION = "v9"
     private const val VERSION_V1 = "v1"
     private const val VERSION_V2 = "v2"
     private const val VERSION_V3 = "v3"
@@ -199,6 +205,7 @@ internal object SceneConfigCodec {
     private const val VERSION_V5 = "v5"
     private const val VERSION_V6 = "v6"
     private const val VERSION_V7 = "v7"
+    private const val VERSION_V8 = "v8"
     private const val SCENE_PREFIX = "scene:"
     private const val LAYER_PREFIX = "layer:"
     private const val BLOCK_SEPARATOR = "\n===\n"
@@ -271,7 +278,8 @@ internal object SceneConfigCodec {
                     layer.cornerRadiusPx + "\t" + layer.shadowOffsetPx + "\t" + colorHex(layer.shadowColor) +
                     "\t" + layer.scaleMode.name + "\t" + (layer.animation?.encode() ?: "") +
                     "\t" + escape(layer.sourceId) + "\t" + escape(layer.overrideText ?: "") +
-                    "\t" + escape(layer.overrideUri ?: "") + "\t" + layer.transform.sanitized().encode()
+                    "\t" + escape(layer.overrideUri ?: "") + "\t" + layer.transform.sanitized().encode() +
+                    "\t" + layer.locked
             )
         }
         return VERSION + "\n" + lines.joinToString("\n")
@@ -289,7 +297,8 @@ internal object SceneConfigCodec {
             VERSION_V5 -> 5
             VERSION_V6 -> 6
             VERSION_V7 -> 7
-            VERSION -> 8
+            VERSION_V8 -> 8
+            VERSION -> 9
             else -> return null
         }
         if (lines.size < 2 || !lines[1].startsWith(SCENE_PREFIX)) return null
@@ -427,7 +436,8 @@ internal object SceneConfigCodec {
                 5 -> 18
                 6 -> 19
                 7 -> 22
-                else -> 23
+                8 -> 23
+                else -> 24
             }
         ) return null
         val id = unescape(fields[0]) ?: return null
@@ -557,11 +567,14 @@ internal object SceneConfigCodec {
             transform = SceneLayerTransform.parse(fields[22])
                 ?: SceneLayerTransform.IDENTITY
         }
+        // K5: v1–v8 predate locks (unlocked). v9 garbage degrades
+        // to unlocked — lock state must never drop a layer either.
+        val locked = version >= 9 && fields[23] == "true"
         return StreamSceneLayer(
             id, text, anchor, z, margin, maxWidth, alpha, enabled, kind, imageUri,
             textColor, backgroundColor, borderWidthPx, borderColor,
             cornerRadiusPx, shadowOffsetPx, shadowColor, scaleMode, animation,
-            sourceId, overrideText, overrideUri, transform
+            sourceId, overrideText, overrideUri, transform, locked
         )
     }
 
