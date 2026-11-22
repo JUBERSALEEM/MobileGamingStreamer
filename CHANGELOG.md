@@ -1,3 +1,13 @@
+## 0.5.24-dev — Throwable-total capture reauthorization (RTMP survives restart)
+
+### Fixed
+- Harden the capture-reauthorization path so an unexpected throw (even an `Error` from device-specific framework or library behaviour) during capture attach can never crash the process that carries the live RTMP broadcast. The attach sequence is now Throwable-total: tracked just-built resources plus an outer boundary funnel every throw through the just-built-resources cleanup, with a last-resort net around the cleanup itself.
+- Isolate both projection-death callbacks (initial start and reauth attach) and the status-notification publish against unexpected throws, so capture interruption, attach, denial, and timeout handling degrade to log lines instead of process death.
+- Add 12 reauthorization-isolation regression tests (`StreamReauthIsolationTest`): attach totality, just-built-resource tracking, both crash-isolated `onStop` sites, notification-fault isolation, multi-episode torture walk, shared consent site, and destruction-during-interruption reset.
+
+### Verification boundary
+- JVM harness: 989/989 (977 baseline + 12 new), no existing test weakened. Device/CI verification still required: Gradle compile, unit tests, lint, release APK, emulator install/launch/lifecycle, and the on-device RTMP regression matrix on the Galaxy S25 Ultra.
+
 ## 0.5.23-dev — Safe speaker mute, tuned voice chain, premium clay system
 
 ### Fixed
