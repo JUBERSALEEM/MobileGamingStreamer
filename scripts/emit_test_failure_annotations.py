@@ -39,7 +39,7 @@ def main() -> int:
                 line = f"{name}: {head[:300]}"
                 if stack:
                     line += f" <-- {stack[:200]}"
-                print(f"::error file={path}::{escape(line)}")
+                print(f"::error::{escape(path.name + " " + line)}")
                 shown += 1
                 if shown >= cap:
                     print(f"::notice::…capped at {cap} failure annotations")
