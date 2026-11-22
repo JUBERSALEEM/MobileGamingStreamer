@@ -65,11 +65,18 @@ migration (+ v8 keeps transform, v1–v7 identity), v9 garbage
 degrades, 3 structural pins (activity+editor wiring, lock out of
 render/delivery, delete never touches sources).
 
-## 6. Verification record (pre-push)
+## 6. Verification record (exact-HEAD `1eb3c92`)
 
 - 899/899 both local gates (kotlinc 2.1.20 + 2.2.20).
 - Negative control: sabotaging `duplicateLayer` to skip the detach
   tripped exactly the 3 shed/rebind tests (restored identical;
   gates re-greened).
-- Still TODO at push: Android compile/lint + exact-HEAD dual CI +
-  emulator/device behavior (no local SDK).
+- Exact-HEAD dual CI SUCCESS, first try: Development `44985611191`
+  + Android `44985614889`.
+- In-CI attestation: SHA-256
+  `2b3e01a64af7b0a5f6ed4f569d5f3cf97eceb6bdbb667a0b33b58588fb860847`,
+  apksigner 0 (cert `9d385472…`, unchanged), zipalign 0,
+  byte-equal true, DEX 3 files 195100 methods max 65345/dex,
+  aapt 0.5.23/30/min29/target36.
+- Emulator/device behavior PENDING (no local SDK; device rules
+  unchanged).

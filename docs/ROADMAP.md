@@ -107,8 +107,8 @@ Phase K. No Phase K implementation has begun.
 - [x] Rotation renders identically in preview and GL; immediate updates
 
 ### K5 — Layer organization
-- [ ] Order / duplicate / delete / lock / visibility, persisted
-- [ ] Locked layers reject canvas edits; groups only if model-clean
+- [x] Order / duplicate / delete / lock / visibility, persisted (COMPLETE — doc: docs/K5_LAYER_ORG.md)
+- [x] Locked layers reject canvas edits; groups deferred (flat z-list is the shared ordering truth)
 
 ### K6 — Independent portrait and landscape layouts
 - [ ] Per-orientation placements survive switches; sources shared
