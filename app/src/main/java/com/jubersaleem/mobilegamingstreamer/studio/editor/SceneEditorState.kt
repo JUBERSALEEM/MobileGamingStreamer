@@ -67,13 +67,27 @@ fun decodeEditorSelections(encoded: String?): Map<String, String> {
     val out = LinkedHashMap<String, String>()
     for (line in encoded.split("\n")) {
         if (line.isBlank()) continue
-        val cut = line.indexOf('=')
-        if (cut <= 0) continue
+        // Split on the first UNESCAPED '=' (scene ids may contain
+        // an escaped "\=" that a raw indexOf would mis-split).
+        val cut = indexOfUnescapedEquals(line) ?: continue
+        if (cut == 0) continue
         val scene = unescapeSelectionToken(line.substring(0, cut))
         val layer = unescapeSelectionToken(line.substring(cut + 1))
         if (scene.isNotBlank() && layer.isNotBlank()) out[scene] = layer
     }
     return out
+}
+
+private fun indexOfUnescapedEquals(line: String): Int? {
+    var i = 0
+    while (i < line.length) {
+        when (line[i]) {
+            '\\' -> i += 2
+            '=' -> return i
+            else -> i += 1
+        }
+    }
+    return null
 }
 
 private fun escapeSelectionToken(raw: String): String {
