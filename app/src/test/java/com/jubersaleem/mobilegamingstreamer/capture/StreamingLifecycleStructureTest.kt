@@ -364,7 +364,9 @@ class StreamingLifecycleStructureTest {
         assertTrue(body.contains("requestSceneUpdate"))
         assertTrue(body.contains("broadcastActive || broadcastStarting"))
         // K2: delivery bakes placements against the source registry.
-        assertTrue(body.contains("activeSceneEncoding(scenes, activeSceneId, sceneSources)"))
+        // R4/K6: ... and against the GO LIVE output orientation.
+        assertTrue(body.contains("activeSceneEncoding("))
+        assertTrue(body.contains("designOrientationForOutputToken(orientation)"))
     }
 
     @Test

@@ -109,7 +109,18 @@ data class StreamSceneLayer(
      * edit gate reads it, but it never enters specs, resolve, GL, or
      * delivery — a locked layer streams exactly like an unlocked one.
      */
-    val locked: Boolean = false
+    val locked: Boolean = false,
+    /**
+     * R4/K6 alternate-orientation geometry (default null = never laid
+     * out for the other orientation — the v1–v9 legacy state). The live
+     * fields above always hold THIS scene orientation's placements;
+     * this stash holds the other side's, swapped in by
+     * [switchDesignOrientation]. Geometry-only by construction (anchor,
+     * margins, transform); content, stacking, refs, and flags stay
+     * shared. Stripped from delivery encodings (like [locked], it never
+     * enters specs or the wire) and ignored by K2 bind/resolve.
+     */
+    val altPlacement: SceneLayerPlacement? = null
 ) {
     /**
      * Validated H4 spec, or null when this layer cannot render. H4
@@ -142,7 +153,9 @@ data class StreamSceneLayer(
 
 /** One named user scene: an ordered stack of layers on one design canvas.
  * Public: see [StreamSceneLayer]. Phase I: [orientation] selects the
- * design canvas (default LANDSCAPE preserves H1–H10 behavior). */
+ * design canvas (default LANDSCAPE preserves H1–H10 behavior). R4: it
+ * also identifies which orientation's placements the live layer fields
+ * hold — the other side lives in each layer's [StreamSceneLayer.altPlacement]. */
 data class StreamScene(
     val id: String,
     val name: String,
@@ -197,7 +210,7 @@ data class StreamScene(
  * (see docs/J2_VIDEO_LAYERS_DESIGN.md).
  */
 internal object SceneConfigCodec {
-    const val VERSION = "v9"
+    const val VERSION = "v10"
     private const val VERSION_V1 = "v1"
     private const val VERSION_V2 = "v2"
     private const val VERSION_V3 = "v3"
@@ -206,6 +219,7 @@ internal object SceneConfigCodec {
     private const val VERSION_V6 = "v6"
     private const val VERSION_V7 = "v7"
     private const val VERSION_V8 = "v8"
+    private const val VERSION_V9 = "v9"
     private const val SCENE_PREFIX = "scene:"
     private const val LAYER_PREFIX = "layer:"
     private const val BLOCK_SEPARATOR = "\n===\n"
@@ -279,7 +293,7 @@ internal object SceneConfigCodec {
                     "\t" + layer.scaleMode.name + "\t" + (layer.animation?.encode() ?: "") +
                     "\t" + escape(layer.sourceId) + "\t" + escape(layer.overrideText ?: "") +
                     "\t" + escape(layer.overrideUri ?: "") + "\t" + layer.transform.sanitized().encode() +
-                    "\t" + layer.locked
+                    "\t" + layer.locked + "\t" + (layer.altPlacement?.encode() ?: "")
             )
         }
         return VERSION + "\n" + lines.joinToString("\n")
@@ -298,7 +312,8 @@ internal object SceneConfigCodec {
             VERSION_V6 -> 6
             VERSION_V7 -> 7
             VERSION_V8 -> 8
-            VERSION -> 9
+            VERSION_V9 -> 9
+            VERSION -> 10
             else -> return null
         }
         if (lines.size < 2 || !lines[1].startsWith(SCENE_PREFIX)) return null
@@ -366,19 +381,27 @@ internal object SceneConfigCodec {
      * Encoded active scene for the GO LIVE intent (activity path): the
      * active scene's encoding when it has at least one streamable layer,
      * else null (no seam activation — the ScreenSource default holds).
+     * [outputOrientation] selects which orientation's placements stream
+     * (R4/K6): a concrete output bakes that side's layout, while null
+     * (AUTO/unknown — the default, preserving the pre-R4 call shape)
+     * bakes the scene's design-orientation list.
      */
     fun activeSceneEncoding(
         scenes: List<StreamScene>,
         activeSceneId: String?,
-        sources: List<StreamSceneSource> = emptyList()
+        sources: List<StreamSceneSource> = emptyList(),
+        outputOrientation: SceneDesignOrientation? = null
     ): String? {
         val active = scenes.firstOrNull { it.id == activeSceneId } ?: return null
         // K2: the delivery encoding is pre-baked (effective content in
         // the embedded fields), so the service path — which carries no
         // registry — resolves exactly what the editor preview shows.
+        // R4: then materialized to the output orientation's placements
+        // (stashes stripped — the wire carries exactly what renders).
         val baked = SceneSourceRegistry.resolveScene(active, sources)
-        if (baked.streamableSpecs().isEmpty()) return null
-        return encodeScene(baked)
+        val delivered = baked.forOutputOrientation(outputOrientation)
+        if (delivered.streamableSpecs().isEmpty()) return null
+        return encodeScene(delivered)
     }
 
     /**
@@ -437,7 +460,8 @@ internal object SceneConfigCodec {
                 6 -> 19
                 7 -> 22
                 8 -> 23
-                else -> 24
+                9 -> 24
+                else -> 25
             }
         ) return null
         val id = unescape(fields[0]) ?: return null
@@ -570,11 +594,20 @@ internal object SceneConfigCodec {
         // K5: v1–v8 predate locks (unlocked). v9 garbage degrades
         // to unlocked — lock state must never drop a layer either.
         val locked = version >= 9 && fields[23] == "true"
+        // R4/K6: v1–v9 predate alternate placements (null = never laid
+        // out — the adopt-live legacy state). A corrupt v10 stash
+        // degrades to null: auxiliary corruption must never drop a
+        // layer with valid live content (K3/K5 degrade rule).
+        val altPlacement = if (version < 10 || fields[24].isEmpty()) {
+            null
+        } else {
+            SceneLayerPlacement.parse(fields[24])
+        }
         return StreamSceneLayer(
             id, text, anchor, z, margin, maxWidth, alpha, enabled, kind, imageUri,
             textColor, backgroundColor, borderWidthPx, borderColor,
             cornerRadiusPx, shadowOffsetPx, shadowColor, scaleMode, animation,
-            sourceId, overrideText, overrideUri, transform, locked
+            sourceId, overrideText, overrideUri, transform, locked, altPlacement
         )
     }
 

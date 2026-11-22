@@ -186,10 +186,10 @@ class SceneLayerOrgTest {
 
     // ---- codec v9 ----
 
-    @Test fun v9RoundTripsLock() {
+    @Test fun v10RoundTripsLock() {
         val original = StreamScene("s", "S", listOf(layer("a", locked = true), layer("b")))
         val encoded = SceneConfigCodec.encodeScene(original)
-        assertTrue(encoded.startsWith("v9\n"))
+        assertTrue(encoded.startsWith("v10\n"))
         assertEquals(original, SceneConfigCodec.decodeScene(encoded))
     }
 
@@ -221,7 +221,10 @@ class SceneLayerOrgTest {
     }
 
     @Test fun v9GarbageLockDegradesToUnlocked() {
-        val good = SceneConfigCodec.encodeScene(StreamScene("s", "S", listOf(layer("a"))))
+        val current = SceneConfigCodec.encodeScene(StreamScene("s", "S", listOf(layer("a"))))
+        // Genuine v9 shape (the lock rides last there — the stash is
+        // v10+): downgrade the current encoding before surgery.
+        val good = downgrade(current, "v9", 24, current.split("\n")[1])
         for (bad in listOf("maybe", "2", "", "TRUE")) {
             val corrupted = good.substringBeforeLast("\t") + "\t" + bad
             val decoded = SceneConfigCodec.decodeScene(corrupted)
@@ -230,6 +233,23 @@ class SceneLayerOrgTest {
             assertFalse("token $bad", decoded.layers.single().locked)
         }
         val lockedLine = good.substringBeforeLast("\t") + "\ttrue"
+        assertTrue(SceneConfigCodec.decodeScene(lockedLine)!!.layers.single().locked)
+    }
+
+    @Test fun v10GarbageLockDegradesToUnlocked() {
+        // Current shape: the lock is second-to-last (the v10 stash
+        // rides last) — garbage there still degrades to unlocked.
+        val good = SceneConfigCodec.encodeScene(StreamScene("s", "S", listOf(layer("a"))))
+        val head = good.substringBeforeLast("\t").substringBeforeLast("\t")
+        val tail = "\t" + good.substringAfterLast("\t")
+        for (bad in listOf("maybe", "2", "", "TRUE")) {
+            val corrupted = head + "\t" + bad + tail
+            val decoded = SceneConfigCodec.decodeScene(corrupted)
+            assertNotNull("token $bad", decoded)
+            assertEquals("token $bad", 1, decoded!!.layers.size)
+            assertFalse("token $bad", decoded.layers.single().locked)
+        }
+        val lockedLine = head + "\ttrue" + tail
         assertTrue(SceneConfigCodec.decodeScene(lockedLine)!!.layers.single().locked)
     }
 

@@ -1,6 +1,7 @@
 package com.jubersaleem.mobilegamingstreamer.studio
 
 import java.io.File
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -75,5 +76,42 @@ class SceneStudioStructureTest {
             File("app/src/main/java/com/jubersaleem/mobilegamingstreamer/SceneEditorPage.kt")
         )
         assertTrue(oldPage.none { it.isFile })
+    }
+
+    private fun mainFile(relativeMainPath: String): String {
+        val candidates = listOf(
+            File("src/main/$relativeMainPath"),
+            File("app/src/main/$relativeMainPath")
+        )
+        return candidates.firstOrNull { it.isFile }?.readText()
+            ?: throw AssertionError(
+                "studio structure test cannot find $relativeMainPath " +
+                    "(tried ${candidates.joinToString()}); never silently pass"
+            )
+    }
+
+    private fun countOccurrences(haystack: String, needle: String): Int =
+        haystack.split(needle).size - 1
+
+    @Test fun orientationWritePathIsTheSwap() {
+        // R4/K6: exactly one orientation write path (the activity's
+        // onSceneOrientation), and it swaps — no bare flag flip may
+        // exist anywhere in the activity.
+        val activity =
+            mainFile("java/com/jubersaleem/mobilegamingstreamer/MainActivity.kt")
+        assertEquals(1, countOccurrences(activity, "switchDesignOrientation(canvas)"))
+        assertEquals(0, countOccurrences(activity, "copy(orientation ="))
+    }
+
+    @Test fun deliveryThreadsOutputOrientationEverywhere() {
+        // R4/K6: every activity delivery encoding bakes the GO LIVE
+        // output orientation's placements — a bare call (defaulting to
+        // the design list) must fail loudly here, not silently
+        // re-interpret on a mismatched output.
+        val activity =
+            mainFile("java/com/jubersaleem/mobilegamingstreamer/MainActivity.kt")
+        val deliveries = countOccurrences(activity, "activeSceneEncoding(")
+        assertTrue("expected delivery calls, found none", deliveries > 0)
+        assertEquals(deliveries, countOccurrences(activity, "designOrientationForOutputToken("))
     }
 }

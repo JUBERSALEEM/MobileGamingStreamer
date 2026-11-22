@@ -110,9 +110,9 @@ Phase K. No Phase K implementation has begun.
 - [x] Order / duplicate / delete / lock / visibility, persisted (COMPLETE — doc: docs/K5_LAYER_ORG.md)
 - [x] Locked layers reject canvas edits; groups deferred (flat z-list is the shared ordering truth)
 
-### K6 — Independent portrait and landscape layouts
-- [ ] Per-orientation placements survive switches; sources shared
-- [ ] Both Phase I canvas profiles correct in preview and output
+### K6 — Independent portrait and landscape layouts (COMPLETE)
+- [x] Per-orientation placements survive switches; sources shared (doc: docs/R4_PER_ORIENTATION_PLACEMENTS.md)
+- [x] Both Phase I canvas profiles correct in preview and output (delivery bakes the output orientation's placements; canvas hint is stash-aware)
 
 ### K7 — Themes, templates and presets
 - [ ] Templates instantiate real-model scenes (no hardcoded art)
@@ -148,7 +148,7 @@ Phase K. No Phase K implementation has begun.
 - [x] R1 — Navigation and screen separation (COMPLETE — doc: docs/R1_R3_NAV_HOME_EDITOR.md)
 - [x] R2 — Scenes Home (COMPLETE — same doc)
 - [x] R3 — Scene Editor shell (COMPLETE — same doc)
-- [ ] R4 — Independent orientation layouts (audit: docs/SCENE_STUDIO_R4_ORIENTATION_AUDIT.md)
+- [x] R4 — Independent orientation layouts (COMPLETE — audit: docs/SCENE_STUDIO_R4_ORIENTATION_AUDIT.md, doc: docs/R4_PER_ORIENTATION_PLACEMENTS.md)
 - [ ] R5 — Canvas manipulation completion
 - [ ] R6 — Layer Manager
 - [ ] R7 — Source Picker and configuration

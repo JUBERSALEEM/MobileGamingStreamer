@@ -54,8 +54,9 @@ class SceneConfigTest {
     @Test
     fun decodeNeverThrowsOnGarbage() {
         val garbage = listOf(
-            null, "", "   ", "v10\nscene:a\tb", "v1", "v1\nbogus", "v2", "v2\nbogus", "v3", "v3\nbogus",
+            null, "", "   ", "v11\nscene:a\tb", "v1", "v1\nbogus", "v2", "v2\nbogus", "v3", "v3\nbogus",
             "v4", "v4\nbogus", "v5", "v5\nbogus", "v6", "v6\nbogus", "v7", "v7\nbogus", "v8", "v8\nbogus", "v9", "v9\nbogus",
+            "v10", "v10\nbogus",
             "v1\nscene:onlyonefield", "v1\nscene:\t", "===",
             "\n===\n", "v1\nscene:a\tb\\"
         )
@@ -257,7 +258,7 @@ class SceneConfigTest {
     fun imageLayerRoundTripPreservesKindAndUri() {
         val original = scene(layers = listOf(layer(id = "t"), imageLayer()))
         val encoded = SceneConfigCodec.encodeScene(original)
-        assertTrue(encoded.startsWith("v9\n"))
+        assertTrue(encoded.startsWith("v10\n"))
         assertEquals(original, SceneConfigCodec.decodeScene(encoded))
     }
 
@@ -334,7 +335,7 @@ class SceneConfigTest {
     fun styledRoundTripPreservesStyle() {
         val original = scene(layers = listOf(styledLayer(), imageLayer(id = "img")))
         val encoded = SceneConfigCodec.encodeScene(original)
-        assertTrue(encoded.startsWith("v9\n"))
+        assertTrue(encoded.startsWith("v10\n"))
         assertEquals(original, SceneConfigCodec.decodeScene(encoded))
     }
 
@@ -434,7 +435,7 @@ class SceneConfigTest {
             )
         )
         val encoded = SceneConfigCodec.encodeScene(original)
-        assertTrue(encoded.startsWith("v9\n"))
+        assertTrue(encoded.startsWith("v10\n"))
         val decoded = SceneConfigCodec.decodeScene(encoded)!!
         assertEquals(original, decoded)
         // Widgets stream without stored content.
@@ -494,7 +495,7 @@ class SceneConfigTest {
         for (orientation in SceneDesignOrientation.values()) {
             val original = scene().copy(orientation = orientation)
             val encoded = SceneConfigCodec.encodeScene(original)
-            assertTrue(encoded.startsWith("v9\n"))
+            assertTrue(encoded.startsWith("v10\n"))
             assertEquals(original, SceneConfigCodec.decodeScene(encoded))
         }
     }
@@ -547,20 +548,28 @@ class SceneConfigTest {
 
     @Test
     fun repeatedOrientationTogglesPreserveScene() {
+        // R4: production toggles go through the adopt-or-swap path
+        // (bare `copy(orientation = ...)` no longer exists there), so
+        // the toggle test drives the real switch — both layouts must
+        // survive any number of flips.
         val original = scene()
         var current = original
         repeat(6) {
-            current = current.copy(
-                orientation = if (current.orientation == SceneDesignOrientation.PORTRAIT) {
-                    SceneDesignOrientation.LANDSCAPE
-                } else {
-                    SceneDesignOrientation.PORTRAIT
-                }
-            )
-            // Only the orientation field moves; geometry untouched.
-            assertEquals(original.layers, current.layers)
-            assertEquals(original, current.copy(orientation = original.orientation))
+            current = current.switchDesignOrientation(current.orientation.other())
+            // The first flip adopts the live side; later flips swap.
+            assertTrue(current.layers.all { it.altPlacement != null })
         }
+        // Even count: orientation and live side back home; the
+        // stash adopted the live geometry on the first flip.
+        assertEquals(original.orientation, current.orientation)
+        assertEquals(original.layers, current.layers.map { it.copy(altPlacement = null) })
+        assertEquals(
+            SceneLayerPlacement(
+                original.layers[0].anchor, original.layers[0].marginPx,
+                original.layers[0].maxWidthPx, original.layers[0].transform
+            ),
+            current.layers[0].altPlacement
+        )
         // ...and the toggled scene still round-trips exactly.
         assertEquals(current, SceneConfigCodec.decodeScene(SceneConfigCodec.encodeScene(current)))
     }

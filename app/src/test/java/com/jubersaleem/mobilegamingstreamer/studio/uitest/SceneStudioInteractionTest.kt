@@ -19,6 +19,7 @@ import com.jubersaleem.mobilegamingstreamer.scene.ALL_SCENES_COLLECTION_ID
 import com.jubersaleem.mobilegamingstreamer.scene.SceneDesignOrientation
 import com.jubersaleem.mobilegamingstreamer.scene.StreamScene
 import com.jubersaleem.mobilegamingstreamer.scene.StreamSceneCollection
+import com.jubersaleem.mobilegamingstreamer.scene.switchDesignOrientation
 import com.jubersaleem.mobilegamingstreamer.studio.editor.SceneEditorState
 import com.jubersaleem.mobilegamingstreamer.studio.navigation.SceneStudioRoute
 import org.junit.Rule
@@ -214,5 +215,27 @@ class SceneStudioInteractionTest {
         show(editorState(listOf(testScene("s1", "One", layers = emptyList()))), StudioActions())
         compose.onNodeWithText("No layers yet. Add a text layer to start composing.")
             .assertExists()
+    }
+
+    @Test fun canvasWarnsWhenOutputReusesUndesignedLayout() {
+        // Portrait scene, landscape stream output (editorState fixes
+        // output to LANDSCAPE), no landscape layout designed — the
+        // canvas must say these placements will be reused.
+        val portrait = testScene("s1", "One", orientation = SceneDesignOrientation.PORTRAIT)
+        show(editorState(listOf(portrait)), StudioActions())
+        compose.onNodeWithTag("scene_canvas").assertExists()
+        compose.onNodeWithText("layers without a landscape layout", substring = true)
+            .assertExists()
+    }
+
+    @Test fun canvasSilentWhenAlternateLayoutDesigned() {
+        // Same mismatch, but the landscape side was designed (adopted
+        // through the real switch path) — no warning.
+        val designed = testScene("s1", "One", orientation = SceneDesignOrientation.LANDSCAPE)
+            .switchDesignOrientation(SceneDesignOrientation.PORTRAIT)
+        show(editorState(listOf(designed)), StudioActions())
+        compose.onNodeWithTag("scene_canvas").assertExists()
+        compose.onNodeWithText("layers without a landscape layout", substring = true)
+            .assertDoesNotExist()
     }
 }

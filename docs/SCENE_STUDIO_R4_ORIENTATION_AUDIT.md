@@ -1,8 +1,11 @@
 # R4 Orientation Audit — Independent Portrait/Landscape Layouts
 
-Status: AUDIT (no implementation). Written from code reads on top of
-`c1ab8c4` (P0 entire-screen consent). Implementation follows only after
-the P0 fix is verified through its full gate chain.
+Status: IMPLEMENTED — see `docs/R4_PER_ORIENTATION_PLACEMENTS.md`
+(implementation notes the one deliberate deviation: a swap model — one
+live list plus a per-layer stashed alternate — instead of the sketched
+two lists, so membership/stacking stay shared while geometry is
+independent; every section-3 verification goal holds under it).
+Originally written from code reads on top of `c1ab8c4`.
 
 ## 1. Current state (verified in tree)
 

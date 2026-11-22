@@ -13,7 +13,9 @@ import com.jubersaleem.mobilegamingstreamer.StudioUiState
 import com.jubersaleem.mobilegamingstreamer.scene.ALL_SCENES_COLLECTION_ID
 import com.jubersaleem.mobilegamingstreamer.scene.SceneDesignOrientation
 import com.jubersaleem.mobilegamingstreamer.scene.StreamScene
+import com.jubersaleem.mobilegamingstreamer.scene.switchDesignOrientation
 import com.jubersaleem.mobilegamingstreamer.studio.navigation.SceneStudioRoute
+import org.junit.Assert.assertFalse
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -110,5 +112,25 @@ class SceneStudioScreenshotTest {
         compose.onNodeWithTag("scene_canvas").assertExists()
         compose.onNodeWithText("ADD SOURCE").assertExists()
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/scene_editor_landscape_layers.png")
+    }
+
+    @Test fun sceneEditorDualLayoutPortrait() {
+        val scene = dualLayoutScene()
+        show(editorState(listOf(scene), "dual"))
+        compose.onNodeWithTag("scene_canvas").assertExists()
+        compose.onNodeWithText("LAYERS").assertExists()
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/scene_editor_dual_portrait.png")
+    }
+
+    @Test fun sceneEditorDualLayoutLandscape() {
+        val portrait = dualLayoutScene()
+        val scene = portrait.switchDesignOrientation(SceneDesignOrientation.LANDSCAPE)
+        // The two sides genuinely differ (the PNG pair carries the
+        // visual proof for human review).
+        assertFalse(scene.layers == portrait.layers)
+        show(editorState(listOf(scene), "dual"))
+        compose.onNodeWithTag("scene_canvas").assertExists()
+        compose.onNodeWithText("LAYERS").assertExists()
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/scene_editor_dual_landscape.png")
     }
 }

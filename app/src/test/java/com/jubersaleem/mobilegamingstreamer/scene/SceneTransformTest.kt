@@ -411,20 +411,20 @@ class SceneTransformTest {
 
     // ---- Codec v8: round-trip, migration, recovery ----
 
-    @Test fun v9RoundTripPreservesTransform() {
+    @Test fun v10RoundTripPreservesTransform() {
         val original = StreamScene(
             "s", "S",
             listOf(layer(transform = SceneLayerTransform(50, -20, 200, 90)))
         )
         val encoded = SceneConfigCodec.encodeScene(original)
-        assertTrue(encoded.startsWith("v9\n"))
-        assertTrue(encoded.endsWith("\t50,-20,200,90\tfalse"))
+        assertTrue(encoded.startsWith("v10\n"))
+        assertTrue(encoded.endsWith("\t50,-20,200,90\tfalse\t"))
         assertEquals(original, SceneConfigCodec.decodeScene(encoded))
     }
 
-    @Test fun v9IdentityEncodesCompactly() {
+    @Test fun v10IdentityEncodesCompactly() {
         val encoded = SceneConfigCodec.encodeScene(StreamScene("s", "S", listOf(layer())))
-        assertTrue(encoded.endsWith("\t0,0,100,0\tfalse"))
+        assertTrue(encoded.endsWith("\t0,0,100,0\tfalse\t"))
         assertEquals(
             SceneLayerTransform.IDENTITY,
             SceneConfigCodec.decodeScene(encoded)!!.layers.single().transform

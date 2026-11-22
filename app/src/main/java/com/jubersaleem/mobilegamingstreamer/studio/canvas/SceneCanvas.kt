@@ -55,6 +55,7 @@ import com.jubersaleem.mobilegamingstreamer.scene.SceneScaleMode
 import com.jubersaleem.mobilegamingstreamer.scene.SceneTransformResolve
 import com.jubersaleem.mobilegamingstreamer.scene.SceneVideoProbe
 import com.jubersaleem.mobilegamingstreamer.scene.StreamScene
+import com.jubersaleem.mobilegamingstreamer.scene.orientationMismatchHint
 import java.time.ZoneId
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
@@ -165,17 +166,18 @@ fun ScenePreviewCanvas(
             }
         }
     }
-    // Phase I: honest mismatch note when the explicit stream output
-    // differs from the scene canvas (AUTO follows the device: no claim).
-    val mismatchHint = remember(scene.orientation, streamOrientation) {
-        when {
-            streamOrientation != "PORTRAIT" && streamOrientation != "LANDSCAPE" -> null
-            (streamOrientation == "PORTRAIT") ==
-                (scene.orientation == SceneDesignOrientation.PORTRAIT) -> null
-            scene.orientation == SceneDesignOrientation.PORTRAIT ->
-                "Scene is portrait but stream output is landscape — layers are capped to fit."
-            else -> "Scene is landscape but stream output is portrait — layers are capped to fit."
-        }
+    // R4/K6: honest mismatch note only when the explicit stream
+    // output differs from the scene canvas AND some layer has no
+    // layout for the output side (those layers reuse the visible
+    // placements — the pre-R4 behavior; AUTO follows the device and
+    // fully-designed alternates need no warning). Copy + matrix are
+    // pinned on the JVM via the pure helper.
+    val mismatchHint = remember(scene.orientation, streamOrientation, scene.layers) {
+        orientationMismatchHint(
+            scene.orientation,
+            streamOrientation,
+            scene.layers.any { it.altPlacement == null }
+        )
     }
     // Gesture loop reads (fresh via updated-state; the loop itself
     // keys on scene.id only, so 20fps anim recomputes never break a

@@ -7,6 +7,7 @@ import com.jubersaleem.mobilegamingstreamer.scene.SceneOverlayAnchor
 import com.jubersaleem.mobilegamingstreamer.scene.StreamScene
 import com.jubersaleem.mobilegamingstreamer.scene.StreamSceneCollection
 import com.jubersaleem.mobilegamingstreamer.scene.StreamSceneLayer
+import com.jubersaleem.mobilegamingstreamer.scene.switchDesignOrientation
 
 /**
  * Shared builders for the Gradle-only Scene Studio UI tests
@@ -66,3 +67,37 @@ internal fun portraitShowcaseScene(): StreamScene = StreamScene(
     ),
     orientation = SceneDesignOrientation.PORTRAIT
 )
+
+/**
+ * R4/K6 dual-layout scene: portrait-live placements with a designed
+ * landscape alternate (adopted through the real switch path, then
+ * diverged) — the editor renders visibly different layouts per side.
+ */
+internal fun dualLayoutScene(): StreamScene {
+    val landscape = StreamScene(
+        id = "dual",
+        name = "Dual",
+        layers = listOf(
+            testLayer("l1", "Title", z = 1).copy(
+                anchor = SceneOverlayAnchor.BOTTOM_RIGHT, marginPx = 60
+            ),
+            testLayer("l2", "Banner", z = 2).copy(
+                anchor = SceneOverlayAnchor.BOTTOM_LEFT, marginPx = 90,
+                transform = SceneLayerTransform(40, 0, 120, 0)
+            )
+        ),
+        orientation = SceneDesignOrientation.LANDSCAPE
+    )
+    val adopted = landscape.switchDesignOrientation(SceneDesignOrientation.PORTRAIT)
+    return adopted.copy(
+        layers = listOf(
+            adopted.layers[0].copy(
+                anchor = SceneOverlayAnchor.TOP_LEFT, marginPx = 24
+            ),
+            adopted.layers[1].copy(
+                anchor = SceneOverlayAnchor.TOP_RIGHT, marginPx = 24,
+                transform = SceneLayerTransform(0, 30, 100, 0)
+            )
+        )
+    )
+}

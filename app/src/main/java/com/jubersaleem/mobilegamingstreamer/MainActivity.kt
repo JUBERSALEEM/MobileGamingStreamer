@@ -61,6 +61,8 @@ import com.jubersaleem.mobilegamingstreamer.scene.StreamSceneCollection
 import com.jubersaleem.mobilegamingstreamer.scene.StreamSceneSource
 import com.jubersaleem.mobilegamingstreamer.scene.SceneTransition
 import com.jubersaleem.mobilegamingstreamer.scene.StreamSceneLayer
+import com.jubersaleem.mobilegamingstreamer.scene.designOrientationForOutputToken
+import com.jubersaleem.mobilegamingstreamer.scene.switchDesignOrientation
 
 class MainActivity : ComponentActivity() {
     private var status by mutableStateOf("Ready to stream")
@@ -259,7 +261,13 @@ class MainActivity : ComponentActivity() {
                 // production path identical.
                 val adbSceneSource =
                     getIntent().getBooleanExtra(RtmpBroadcastService.EXTRA_SCENE_SOURCE, false)
-                val sceneConfig = SceneConfigCodec.activeSceneEncoding(scenes, activeSceneId, sceneSources)
+                // R4/K6: bake the GO LIVE output orientation's
+                // placements (AUTO/unknown falls back to the design
+                // list inside the codec).
+                val sceneConfig = SceneConfigCodec.activeSceneEncoding(
+                    scenes, activeSceneId, sceneSources,
+                    designOrientationForOutputToken(orientation)
+                )
                 putExtra(
                     RtmpBroadcastService.EXTRA_SCENE_SOURCE,
                     adbSceneSource || sceneConfig != null
@@ -464,7 +472,10 @@ class MainActivity : ComponentActivity() {
                             if (broadcastActive || broadcastStarting) {
                                 RtmpBroadcastService.requestSceneUpdate(
                                     this@MainActivity,
-                                    SceneConfigCodec.activeSceneEncoding(scenes, activeSceneId, sceneSources),
+                                    SceneConfigCodec.activeSceneEncoding(
+                                        scenes, activeSceneId, sceneSources,
+                                        designOrientationForOutputToken(orientation)
+                                    ),
                                     sceneTransition.encode()
                                 )
                             }
@@ -519,7 +530,10 @@ class MainActivity : ComponentActivity() {
                             ScenePrefsStore.saveTransition(this@MainActivity, it)
                         },
                         onSceneOrientation = { id, canvas ->
-                            updateScene(id) { it.copy(orientation = canvas) }
+                            // R4/K6: the ONE orientation write path — a
+                            // swap (both layouts survive), never a bare
+                            // flag flip (structurally pinned).
+                            updateScene(id) { it.switchDesignOrientation(canvas) }
                         },
                         onAddLayer = { id -> addLayer(id) },
                         onAddImageLayer = { id -> launchImagePicker(id, null) },
