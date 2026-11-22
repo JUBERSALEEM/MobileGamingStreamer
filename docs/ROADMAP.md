@@ -154,4 +154,5 @@ Phase K. No Phase K implementation has begun.
 - [ ] R7 — Source Picker and configuration
 - [ ] R8 — Contextual Property Inspector
 - [x] R9 — Explicit live-apply: STAGED/INVALID/APPLIED/FAILED delivery states with service ack (NOOP acks applied; failures keep last-good and re-arm); RTMP/encoder/capture/audio continuity regression-pinned
-- [ ] R10 — Full UI regression and visual acceptance
+- [x] R10 — Import→studio→live integration: hostile imports leave live bytes/status/flights/selection untouched (pure chain tests); parse never persists, confirm never writes delivery state, delete repoints without pushing (structure-pinned)
+- [ ] R10b — Full UI regression and visual acceptance (needs device/CI: local SDK absent; Roborazzi has no golden assertions)

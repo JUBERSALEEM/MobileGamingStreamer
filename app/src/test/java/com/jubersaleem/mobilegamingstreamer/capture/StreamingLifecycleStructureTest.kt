@@ -536,6 +536,34 @@ class StreamingLifecycleStructureTest {
     }
 
     @Test
+    fun importPathsCannotDamageLiveDelivery() {
+        // R10: parsing a file (valid or hostile) never persists,
+        // never commits, and never signals the service — the store
+        // and the live bytes are untouched until explicit IMPORT.
+        val parse = functionBody(activity(), "fun onImportFilePicked")
+        assertTrue(parse.contains("SceneExchange.previewImport"))
+        assertFalse(parse.contains("persistScenes()"))
+        assertFalse(parse.contains("SceneExchange.commit"))
+        assertFalse(parse.contains("requestSceneUpdate"))
+        assertFalse(parse.contains("liveSceneEncoding"))
+        // Confirming merges through the persist funnels only: no
+        // delivery-state write, no selection repoint, no push.
+        val confirm = functionBody(activity(), "fun confirmImport")
+        assertTrue(confirm.contains("SceneExchange.commit"))
+        assertTrue(confirm.contains("persistScenes()"))
+        assertTrue(confirm.contains("persistCollections()"))
+        assertFalse(confirm.contains("liveSceneEncoding"))
+        assertFalse(confirm.contains("pushLiveInFlight"))
+        assertFalse(confirm.contains("requestSceneUpdate"))
+        assertFalse(confirm.contains("activeSceneId ="))
+        // Deleting the live scene repoints the selection (never a
+        // ghost) without pushing anything (sole-sender pin holds).
+        val delete = functionBody(activity(), "fun confirmDeleteScene")
+        assertTrue(delete.contains("activeSceneId = remaining.first().id"))
+        assertFalse(delete.contains("requestSceneUpdate"))
+    }
+
+    @Test
     fun sessionTimerEpochSetOncePerBroadcast() {
         // K9: the TIMER epoch latches exactly once per startBroadcast
         // (a new broadcast) — reconnects, capture reauth, and scene
