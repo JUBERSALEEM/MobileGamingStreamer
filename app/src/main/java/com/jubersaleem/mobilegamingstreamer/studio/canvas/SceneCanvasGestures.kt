@@ -18,6 +18,7 @@ import com.jubersaleem.mobilegamingstreamer.scene.ScenePickQuad
 import com.jubersaleem.mobilegamingstreamer.scene.ScenePreviewBox
 import com.jubersaleem.mobilegamingstreamer.scene.SceneTransformResolve
 import com.jubersaleem.mobilegamingstreamer.scene.StreamSceneLayer
+import kotlin.math.roundToInt
 import kotlin.math.sqrt
 internal fun Modifier.canvasGestures(
     sceneId: String,

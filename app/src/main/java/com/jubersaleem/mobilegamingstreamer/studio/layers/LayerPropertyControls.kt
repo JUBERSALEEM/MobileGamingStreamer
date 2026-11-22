@@ -2,11 +2,15 @@ package com.jubersaleem.mobilegamingstreamer.studio.layers
 
 import android.graphics.Paint
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -14,10 +18,13 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -31,12 +38,14 @@ import com.jubersaleem.mobilegamingstreamer.scene.SceneAnimPreset
 import com.jubersaleem.mobilegamingstreamer.scene.SceneAnimRepeat
 import com.jubersaleem.mobilegamingstreamer.scene.SceneImageLoader
 import com.jubersaleem.mobilegamingstreamer.scene.SceneLayerAnimation
+import com.jubersaleem.mobilegamingstreamer.scene.SceneOverlayAnchor
 import com.jubersaleem.mobilegamingstreamer.scene.ScenePreviewBoxes
 import com.jubersaleem.mobilegamingstreamer.scene.SceneScaleMode
 import com.jubersaleem.mobilegamingstreamer.scene.SceneTransitionType
 import com.jubersaleem.mobilegamingstreamer.scene.SceneVideoProbe
 import com.jubersaleem.mobilegamingstreamer.studio.live.animEasingLabels
 import com.jubersaleem.mobilegamingstreamer.studio.live.animPresetLabels
+import kotlin.math.roundToInt
 internal const val SCENE_IMAGE_DEFAULT_MAX_WIDTH_PX = 640
 internal const val SCENE_BORDER_MAX_UI_PX = 64
 internal const val SCENE_RADIUS_MAX_UI_PX = 64
