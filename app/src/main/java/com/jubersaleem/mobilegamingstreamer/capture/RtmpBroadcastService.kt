@@ -460,7 +460,9 @@ class RtmpBroadcastService : Service() {
      * Success leaves the phase at RECOVERING until the first post-attach
      * frame signal; any failure releases ONLY the just-built resources,
      * retains the previous sources and the live broadcast, and retreats
-     * to REAUTHORIZATION_REQUIRED.
+     * to REAUTHORIZATION_REQUIRED. P0-D: the sequence is Throwable-total
+     * (tracked just-built resources + outer boundary) — an attach can
+     * never crash the process that carries the live RTMP broadcast.
      */
     private fun attachCapture(resultCode: Int, resultData: Intent?) {
         val active = display
@@ -478,74 +480,105 @@ class RtmpBroadcastService : Service() {
         handler.postDelayed(reauthTimeout, CaptureSessionPolicy.REAUTH_TIMEOUT_MS)
         recordDiagnostic(DiagnosticEventId.CAPTURE_REAUTHORIZING, "fresh consent granted; attaching")
         update(CaptureSessionPolicy.CAPTURE_RECOVERING_MESSAGE)
-        val projectionManager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-        val previousVideo = activeVideoSource
-        val newProjection = try {
-            projectionManager.getMediaProjection(resultCode, resultData)
-        } catch (error: Exception) {
-            Log.w(TAG, "reauth projection request failed", error)
-            null
-        }
-        if (newProjection == null) {
-            failAttach("Android did not provide a MediaProjection session", null, null)
-            return
-        }
-        // Same-session callback: the retained broadcast token is reused
-        // (never beginSession), so stale-guard semantics and the RTMP
-        // session identity survive recovery unchanged.
-        val token = activeSessionToken
-        val projectionCallback = object : MediaProjection.Callback() {
-            override fun onStop() {
-                handler.post {
-                    if (callbackRouter.onProjectionStop(token, display != null)) {
-                        interruptCapture()
+        // P0-D: this sequence is TOTAL — any throw (even an Error from
+        // device-specific framework/library behavior) retreats through
+        // failAttach instead of crashing the process, which would kill
+        // the live RTMP broadcast. The tracked just-built resources are
+        // cleaned up; the previous sources and the socket stay live.
+        var builtProjection: MediaProjection? = null
+        var builtVideo: VideoSource? = null
+        var builtCallback: MediaProjection.Callback? = null
+        try {
+            val projectionManager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+            val previousVideo = activeVideoSource
+            val newProjection = try {
+                projectionManager.getMediaProjection(resultCode, resultData)
+            } catch (error: Exception) {
+                Log.w(TAG, "reauth projection request failed", error)
+                null
+            }
+            if (newProjection == null) {
+                failAttach("Android did not provide a MediaProjection session", null, null)
+                return
+            }
+            builtProjection = newProjection
+            // Same-session callback: the retained broadcast token is reused
+            // (never beginSession), so stale-guard semantics and the RTMP
+            // session identity survive recovery unchanged.
+            val token = activeSessionToken
+            val projectionCallback = object : MediaProjection.Callback() {
+                override fun onStop() {
+                    handler.post {
+                        try { // P0-D TOTAL
+                            if (callbackRouter.onProjectionStop(token, display != null)) {
+                                interruptCapture()
+                            }
+                        } catch (error: Throwable) {
+                            Log.e(TAG, "capture stop handling failed; broadcast retained", error)
+                        }
                     }
                 }
             }
-        }
-        val newVideo = buildVideoSource(
-            newProjection,
-            useSceneSource = previousVideo is SceneSource,
-            sceneConfig = (previousVideo as? SceneSource)?.currentSceneConfig ?: lastSceneConfig,
-            sceneText = lastSceneText,
-            sceneText2 = lastSceneText2
-        )
-        try {
-            newProjection.registerCallback(projectionCallback, handler)
-        } catch (error: Exception) {
-            Log.w(TAG, "reauth callback registration failed", error)
-            failAttach("projection callback registration failed", newProjection, newVideo)
-            return
-        }
-        try {
-            active.changeVideoSource(newVideo)
-        } catch (error: Exception) {
-            Log.w(TAG, "capture video swap failed; previous source retained", error)
-            failAttach("video source swap failed", newProjection, newVideo, projectionCallback)
-            return
-        }
-        // Video is live on the new session: commit the projection swap
-        // (the old session is already dead and released; nothing of it
-        // remains to stop) and hand frame confirmation to the ticks.
-        activeProjection = newProjection
-        activeProjectionCallback = projectionCallback
-        activeVideoSource = newVideo
-        if (activeAudioMode != AUDIO_MODE_MIC) {
-            // Best-effort: the library rolls back to the previous audio
-            // source when the new start fails, so a failed swap keeps the
-            // (mic-alive) old chain and must not fail video recovery.
+            val newVideo = buildVideoSource(
+                newProjection,
+                useSceneSource = previousVideo is SceneSource,
+                sceneConfig = (previousVideo as? SceneSource)?.currentSceneConfig ?: lastSceneConfig,
+                sceneText = lastSceneText,
+                sceneText2 = lastSceneText2
+            )
+            builtVideo = newVideo
             try {
-                val newAudio = buildAudioSource(newProjection).source
-                active.changeAudioSource(newAudio)
-                activeAudioSource = newAudio
-                val streamMuted = getSharedPreferences(STATE_PREFS, MODE_PRIVATE)
-                    .getBoolean(KEY_STREAM_AUDIO_MUTED, false)
-                if (streamMuted) setAudioSourceMuted(newAudio, true)
+                newProjection.registerCallback(projectionCallback, handler)
             } catch (error: Exception) {
-                Log.w(TAG, "capture audio swap failed; previous audio retained", error)
+                Log.w(TAG, "reauth callback registration failed", error)
+                failAttach("projection callback registration failed", newProjection, newVideo)
+                return
+            }
+            builtCallback = projectionCallback
+            try {
+                active.changeVideoSource(newVideo)
+            } catch (error: Exception) {
+                Log.w(TAG, "capture video swap failed; previous source retained", error)
+                failAttach("video source swap failed", newProjection, newVideo, projectionCallback)
+                return
+            }
+            // Video is live on the new session: commit the projection swap
+            // (the old session is already dead and released; nothing of it
+            // remains to stop) and hand frame confirmation to the ticks.
+            activeProjection = newProjection
+            activeProjectionCallback = projectionCallback
+            activeVideoSource = newVideo
+            if (activeAudioMode != AUDIO_MODE_MIC) {
+                // Best-effort: the library rolls back to the previous audio
+                // source when the new start fails, so a failed swap keeps the
+                // (mic-alive) old chain and must not fail video recovery.
+                try {
+                    val newAudio = buildAudioSource(newProjection).source
+                    active.changeAudioSource(newAudio)
+                    activeAudioSource = newAudio
+                    val streamMuted = getSharedPreferences(STATE_PREFS, MODE_PRIVATE)
+                        .getBoolean(KEY_STREAM_AUDIO_MUTED, false)
+                    if (streamMuted) setAudioSourceMuted(newAudio, true)
+                } catch (error: Exception) {
+                    Log.w(TAG, "capture audio swap failed; previous audio retained", error)
+                }
+            }
+            captureAttachElapsedMs = SystemClock.elapsedRealtime()
+        } catch (error: Throwable) {
+            Log.w(TAG, "capture attach failed unexpectedly; broadcast retained", error)
+            try {
+                failAttach(
+                    "unexpected attach failure (${error.javaClass.simpleName})",
+                    builtProjection, builtVideo, builtCallback
+                )
+            } catch (_: Throwable) {
+                // failAttach is built total (every resource call
+                // isolated, policy pure, publishers guarded) — this is
+                // the last-resort net so an attach can never crash the
+                // broadcast.
+                Log.e(TAG, "capture attach cleanup failed")
             }
         }
-        captureAttachElapsedMs = SystemClock.elapsedRealtime()
     }
 
     /**
@@ -841,8 +874,12 @@ class RtmpBroadcastService : Service() {
                         // P0-C: a dead capture session interrupts video only.
                         // The RTMP broadcast, encoder, and audio pipeline stay
                         // alive; the user reauthorizes or explicitly stops.
-                        if (callbackRouter.onProjectionStop(sessionToken, display != null)) {
-                            interruptCapture()
+                        try { // P0-D TOTAL
+                            if (callbackRouter.onProjectionStop(sessionToken, display != null)) {
+                                interruptCapture()
+                            }
+                        } catch (error: Throwable) {
+                            Log.e(TAG, "capture stop handling failed; broadcast retained", error)
                         }
                     }
                 }
@@ -1123,7 +1160,14 @@ class RtmpBroadcastService : Service() {
         val live = (streamingConfirmed && lastBitrate > 0L || captureInterrupted) &&
             recoveryDriver.state.phase != StreamPhase.RECONNECTING
         publishState(live, message, if (bitrate > 0L) bitrate else lastBitrate)
-        notifications.notify(NOTIFICATION_ID, notification(message))
+        // P0-D: a Binder fault here (dead system service under memory
+        // pressure) must never crash the caller — every interruption,
+        // attach, denial, and timeout path publishes through update().
+        try {
+            notifications.notify(NOTIFICATION_ID, notification(message))
+        } catch (error: Exception) {
+            Log.w(TAG, "status notification update failed", error)
+        }
     }
 
     private fun publishState(active: Boolean, message: String, bitrate: Long) {
