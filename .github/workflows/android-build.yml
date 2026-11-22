@@ -120,7 +120,7 @@ jobs:
         if: failure()
         run: |
           emit() { sed 's/%/%25/g' | head -"$2" | while IFS= read -r line; do echo "::error file=$1::$line"; done; }
-          [ -f unit-test.log ] && (grep -E "^e: |FAILED|FAILURE:|Execution failed|error:" unit-test.log || true) | emit unit-test.log 12
+          [ -f unit-test.log ] && (grep -E -A 4 "^e: |FAILED|FAILURE:|Execution failed|error:" unit-test.log || true) | emit unit-test.log 24
           [ -f lint.log ] && (grep -E "Error|FAILED|FAILURE:|Execution failed" lint.log || true) | emit lint.log 12
           [ -f verify.log ] && cat verify.log | emit verify.log 6
           (ls app/build/test-results/ 2>&1 || true) | emit results-dir 4
@@ -128,7 +128,7 @@ jobs:
           [ -f unit-test.log ] && tail -8 unit-test.log | emit testlog-tail 8
           echo "::notice::FAILURE-EXCERPT-EMITTER-BEGIN"
           ls app/build/test-results/testDebugUnitTest/ | head -5 || echo "::notice::results dir missing"
-          python3 scripts/emit_test_failure_annotations.py app/build/test-results/testDebugUnitTest 12 2>&1 | head -40 || true
+          python3 -u scripts/emit_test_failure_annotations.py app/build/test-results/testDebugUnitTest 12 2>&1 | head -60 || true
           echo "::notice::FAILURE-EXCERPT-EMITTER-END"
           true
 

@@ -62,6 +62,18 @@ android {
         unitTests {
             isIncludeAndroidResources = true
             all {
+                // R1-R3: failure messages + short traces land in the
+                // task log so the CI failure excerpt can surface them.
+                it.testLogging { testLog ->
+                    testLog.events(
+                        org.gradle.api.tasks.testing.logging.TestLogEvent.FAILED
+                    )
+                    testLog.exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.SHORT
+                    testLog.showCauses = false
+                    testLog.showStackTraces = false
+                }
+            }
+            all {
                 // Roborazzi README: hardware pixel-copy for accurate
                 // shadows and elevation in screenshots.
                 it.systemProperty("robolectric.pixelCopyRenderMode", "hardware")
