@@ -115,8 +115,8 @@ Phase K. No Phase K implementation has begun.
 - [x] Both Phase I canvas profiles correct in preview and output (delivery bakes the output orientation's placements; canvas hint is stash-aware)
 
 ### K7 — Themes, templates and presets
-- [ ] Templates instantiate real-model scenes (no hardcoded art)
-- [ ] User themes persist; template duplication and editing
+- [x] Templates instantiate real-model scenes (no hardcoded art)
+- [x] User themes persist; template duplication and editing
 
 ### K8 — Safe live editing and scene switching
 - [ ] Explicit push-live policy; invalid edits keep last-good stream

@@ -3,10 +3,12 @@ package com.jubersaleem.mobilegamingstreamer
 import android.content.Context
 import com.jubersaleem.mobilegamingstreamer.scene.SceneConfigCodec
 import com.jubersaleem.mobilegamingstreamer.scene.SceneSourceRegistry
+import com.jubersaleem.mobilegamingstreamer.scene.SceneThemes
 import com.jubersaleem.mobilegamingstreamer.scene.StreamSceneSource
 import com.jubersaleem.mobilegamingstreamer.scene.SceneTransition
 import com.jubersaleem.mobilegamingstreamer.scene.SceneTransitions
 import com.jubersaleem.mobilegamingstreamer.scene.StreamScene
+import com.jubersaleem.mobilegamingstreamer.scene.StreamSceneTheme
 
 /**
  * H5 scene persistence: thin Android wrapper over the pure
@@ -29,12 +31,14 @@ object ScenePrefsStore {
     const val KEY_STUDIO_PAGE = "studio_page_v1"
     const val KEY_SCENE_ROUTE = "scene_route_v1"
     const val KEY_SELECTIONS = "editor_selections_v1"
+    const val KEY_THEMES = "scene_themes_v1"
 
-    /** Loaded state: valid scenes (never empty) + active id + sources. */
+    /** Loaded state: valid scenes (never empty) + active id + sources + themes. */
     data class Loaded(
         val scenes: List<StreamScene>,
         val activeSceneId: String,
-        val sources: List<StreamSceneSource>
+        val sources: List<StreamSceneSource>,
+        val themes: List<StreamSceneTheme> = emptyList()
     )
 
     fun load(context: Context): Loaded {
@@ -53,8 +57,14 @@ object ScenePrefsStore {
                 resolved.scenes
             )
             val boundScenesEncoding = SceneConfigCodec.encodeStore(bound.scenes)
+            // K7: themes decode tolerantly; a repaired form that
+            // differs is rewritten (same self-heal contract).
+            val storedThemes = prefs.getString(KEY_THEMES, null)
+            val themes = SceneThemes.decodeThemes(storedThemes)
+            val themesEncoding = SceneThemes.encodeThemes(themes)
             if (resolved.rewriteScenes || resolved.rewriteActive ||
-                bound.scenes != resolved.scenes || bound.rewriteSources
+                bound.scenes != resolved.scenes || bound.rewriteSources ||
+                storedThemes != themesEncoding
             ) {
                 // Self-heal: persist the repaired/normalized form so a
                 // corrupt file cannot linger and surprise a later load.
@@ -64,9 +74,10 @@ object ScenePrefsStore {
                     }
                     putString(KEY_ACTIVE, resolved.activeSceneId)
                     if (bound.rewriteSources) putString(KEY_SOURCES, bound.repairedEncoding)
+                    if (storedThemes != themesEncoding) putString(KEY_THEMES, themesEncoding)
                 }.apply()
             }
-            return Loaded(bound.scenes, resolved.activeSceneId, bound.sources)
+            return Loaded(bound.scenes, resolved.activeSceneId, bound.sources, themes)
         } catch (_: Exception) {
             // Unreadable store (e.g. corrupt prefs XML): fall back to the
             // default scene in memory; the next mutation rewrites the file.
@@ -144,7 +155,8 @@ object ScenePrefsStore {
         context: Context,
         scenes: List<StreamScene>,
         activeSceneId: String,
-        sources: List<StreamSceneSource> = emptyList()
+        sources: List<StreamSceneSource> = emptyList(),
+        themes: List<StreamSceneTheme> = emptyList()
     ) {
         val resolved = SceneConfigCodec.resolveSceneSave(scenes, activeSceneId)
         val savedSources = SceneSourceRegistry.resolveSourceSave(sources, resolved.scenes)
@@ -153,6 +165,7 @@ object ScenePrefsStore {
                 .putString(KEY_SCENES, resolved.encoding)
                 .putString(KEY_ACTIVE, resolved.activeSceneId)
                 .putString(KEY_SOURCES, savedSources.encoding)
+                .putString(KEY_THEMES, SceneThemes.encodeThemes(themes))
                 .apply()
         } catch (_: Exception) {
             // Best effort: a failed write keeps the in-memory state (the

@@ -27,15 +27,17 @@ import com.jubersaleem.mobilegamingstreamer.LocalMgsPalette
 
 /**
  * R3 editor bottom bar: the two obvious actions (LAYERS, ADD
- * SOURCE) plus the contextual quick actions for the current
- * selection. LAYERS opens the R6 Layer Manager sheet; ADD SOURCE
- * opens the R7 Source Picker sheet. Every selection action works
- * through the existing K5 handlers.
+ * SOURCE, THEME) plus the contextual quick actions for the
+ * current selection. LAYERS opens the R6 Layer Manager sheet;
+ * ADD SOURCE opens the R7 Source Picker sheet; THEME opens the
+ * K7 theme picker. Every selection action works through the
+ * existing K5 handlers.
  */
 @Composable
 fun SceneEditorToolbar(
     onOpenLayers: () -> Unit,
     onOpenSources: () -> Unit,
+    onOpenThemes: () -> Unit,
     selectedLayerName: String?,
     selectedLocked: Boolean,
     selectedVisible: Boolean,
@@ -60,6 +62,12 @@ fun SceneEditorToolbar(
             ClayButton(
                 label = "ADD SOURCE",
                 onClick = onOpenSources,
+                modifier = Modifier.weight(1f),
+                style = ClayButtonStyle.Raised
+            )
+            ClayButton(
+                label = "THEME",
+                onClick = onOpenThemes,
                 modifier = Modifier.weight(1f),
                 style = ClayButtonStyle.Raised
             )

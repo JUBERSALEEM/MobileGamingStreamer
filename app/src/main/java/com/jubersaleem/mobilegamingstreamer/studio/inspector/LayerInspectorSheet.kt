@@ -127,6 +127,7 @@ internal fun LayerInspectorSheet(
     onLayerCornerRadius: (String, String, Int) -> Unit,
     onLayerShadowOffset: (String, String, Int) -> Unit,
     onLayerShadowColor: (String, String, Int) -> Unit,
+    onCaptureTheme: (String, String) -> Unit,
     onDismiss: () -> Unit
 ) {
     val p = LocalMgsPalette.current
@@ -224,7 +225,8 @@ internal fun LayerInspectorSheet(
                     onLayerBorderColor = onLayerBorderColor,
                     onLayerCornerRadius = onLayerCornerRadius,
                     onLayerShadowOffset = onLayerShadowOffset,
-                    onLayerShadowColor = onLayerShadowColor
+                    onLayerShadowColor = onLayerShadowColor,
+                    onCaptureTheme = onCaptureTheme
                 )
             }
             item {
@@ -647,7 +649,8 @@ private fun StyleSection(
     onLayerBorderColor: (String, String, Int) -> Unit,
     onLayerCornerRadius: (String, String, Int) -> Unit,
     onLayerShadowOffset: (String, String, Int) -> Unit,
-    onLayerShadowColor: (String, String, Int) -> Unit
+    onLayerShadowColor: (String, String, Int) -> Unit,
+    onCaptureTheme: (String, String) -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         SectionLabel("STYLE")
@@ -734,6 +737,14 @@ private fun StyleSection(
             options = shadowColorSwatches,
             selected = layer.shadowColor,
             onSelect = { onLayerShadowColor(sceneId, layer.id, it ?: SHADOW_COLOR_DEFAULT) }
+        )
+        // K7: snapshot this layer's style as a reusable theme
+        // (the layer keeps its style — capture copies).
+        ClayButton(
+            label = "SAVE STYLE AS THEME",
+            onClick = { onCaptureTheme(sceneId, layer.id) },
+            modifier = Modifier.fillMaxWidth(),
+            style = ClayButtonStyle.Raised
         )
     }
 }

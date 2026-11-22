@@ -4,6 +4,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -45,6 +46,7 @@ class SceneStudioInteractionTest {
     private fun recordActions(log: MutableList<String>) = StudioActions(
         onEditScene = { log += "edit:$it" },
         onCreateScene = { log += "create" },
+        onCreateSceneFromTemplate = { log += "createTemplate:$it" },
         onActiveScene = { log += "active:$it" },
         onDuplicateScene = { log += "dupeScene:$it" },
         onDeleteScene = { log += "delScene:$it" },
@@ -114,9 +116,13 @@ class SceneStudioInteractionTest {
     }
 
     @Test fun createSceneFromHome() {
+        // K7 single path: CREATE opens the template picker; the
+        // blank row preserves the old direct-create callback.
         val log = mutableListOf<String>()
         show(homeState(listOf(testScene("s1", "One"))), recordActions(log))
         compose.onNodeWithText("CREATE NEW SCENE").performScrollTo().performClick()
+        compose.onNodeWithText("Blank scene").assertExists()
+        compose.onNodeWithText("CREATE").performClick()
         assertEquals(listOf("create"), log)
     }
 
@@ -125,7 +131,18 @@ class SceneStudioInteractionTest {
         show(homeState(emptyList()), recordActions(log))
         compose.onNodeWithText("No scenes yet").assertExists()
         compose.onNodeWithText("CREATE SCENE").performScrollTo().performClick()
+        compose.onNodeWithText("Blank scene").assertExists()
+        compose.onNodeWithText("CREATE").performClick()
         assertEquals(listOf("create"), log)
+    }
+
+    @Test fun templatePickerInstantiatesTemplate() {
+        val log = mutableListOf<String>()
+        show(homeState(listOf(testScene("s1", "One"))), recordActions(log))
+        compose.onNodeWithText("CREATE NEW SCENE").performScrollTo().performClick()
+        compose.onNodeWithText("Title card").assertExists()
+        compose.onAllNodesWithText("USE")[0].performClick()
+        assertEquals(listOf("createTemplate:title_card"), log)
     }
 
     @Test fun cardSetActiveDuplicateAndDelete() {

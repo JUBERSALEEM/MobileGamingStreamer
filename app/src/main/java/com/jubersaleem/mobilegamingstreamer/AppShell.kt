@@ -41,6 +41,7 @@ import com.jubersaleem.mobilegamingstreamer.scene.ALL_SCENES_COLLECTION_ID
 import com.jubersaleem.mobilegamingstreamer.scene.StreamScene
 import com.jubersaleem.mobilegamingstreamer.scene.StreamSceneCollection
 import com.jubersaleem.mobilegamingstreamer.scene.StreamSceneSource
+import com.jubersaleem.mobilegamingstreamer.scene.StreamSceneTheme
 import com.jubersaleem.mobilegamingstreamer.studio.editor.SceneEditorScreen
 import com.jubersaleem.mobilegamingstreamer.studio.editor.SceneEditorState
 import com.jubersaleem.mobilegamingstreamer.studio.home.SceneHomeActions
@@ -96,7 +97,8 @@ data class StudioUiState(
     val activeCollectionId: String = ALL_SCENES_COLLECTION_ID,
     val collectionDeleteTargetName: String? = null,
     val sceneSources: List<StreamSceneSource> = emptyList(),
-    val sourceDeleteTargetName: String? = null
+    val sourceDeleteTargetName: String? = null,
+    val sceneThemes: List<StreamSceneTheme> = emptyList()
 )
 
 /** Callbacks the shell triggers, implemented by the activity. */
@@ -122,6 +124,11 @@ data class StudioActions(
     val onOrientationChange: (String) -> Unit = {},
     val onAudioModeChange: (String) -> Unit = {},
     val onCreateScene: () -> Unit = {},
+    val onCreateSceneFromTemplate: (String) -> Unit = { _ -> },
+    val onApplyTheme: (String, String) -> Unit = { _, _ -> },
+    val onCaptureTheme: (String, String) -> Unit = { _, _ -> },
+    val onRenameTheme: (String, String) -> Unit = { _, _ -> },
+    val onDeleteTheme: (String) -> Unit = { _ -> },
     val onActiveScene: (String) -> Unit = {},
     val onEditScene: (String?) -> Unit = {},
     val onDuplicateScene: (String) -> Unit = {},
@@ -368,6 +375,7 @@ fun StudioShell(
                                 scene = editorScene,
                                 allScenes = state.scenes,
                                 sceneSources = state.sceneSources,
+                                sceneThemes = state.sceneThemes,
                                 isActive = editorScene.id == state.activeSceneId,
                                 sceneTransition = state.sceneTransition,
                                 onSceneTransition = actions.onSceneTransition,
@@ -391,6 +399,7 @@ fun StudioShell(
                                 actions = SceneHomeActions(
                                     onOpenEditor = { actions.onEditScene(it) },
                                     onCreateScene = actions.onCreateScene,
+                                    onCreateSceneFromTemplate = actions.onCreateSceneFromTemplate,
                                     onActiveScene = actions.onActiveScene,
                                     onDuplicateScene = actions.onDuplicateScene,
                                     onDeleteScene = actions.onDeleteScene,

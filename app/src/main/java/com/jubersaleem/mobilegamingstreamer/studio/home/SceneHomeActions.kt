@@ -8,6 +8,7 @@ package com.jubersaleem.mobilegamingstreamer.studio.home
 data class SceneHomeActions(
     val onOpenEditor: (String) -> Unit = {},
     val onCreateScene: () -> Unit = {},
+    val onCreateSceneFromTemplate: (String) -> Unit = { _ -> },
     val onActiveScene: (String) -> Unit = {},
     val onDuplicateScene: (String) -> Unit = {},
     val onDeleteScene: (String) -> Unit = {},

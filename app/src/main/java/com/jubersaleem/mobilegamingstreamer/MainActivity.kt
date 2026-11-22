@@ -32,6 +32,7 @@ import com.jubersaleem.mobilegamingstreamer.scene.MAX_STATIC_OVERLAY_LAYERS
 import com.jubersaleem.mobilegamingstreamer.scene.MAX_STORED_COLLECTIONS
 import com.jubersaleem.mobilegamingstreamer.scene.MAX_STORED_SOURCES
 import com.jubersaleem.mobilegamingstreamer.scene.MAX_STORED_SCENES
+import com.jubersaleem.mobilegamingstreamer.scene.MAX_STORED_THEMES
 import com.jubersaleem.mobilegamingstreamer.scene.MAX_STYLE_BORDER_PX
 import com.jubersaleem.mobilegamingstreamer.scene.MAX_STYLE_RADIUS_PX
 import com.jubersaleem.mobilegamingstreamer.scene.MAX_STYLE_SHADOW_PX
@@ -43,6 +44,8 @@ import com.jubersaleem.mobilegamingstreamer.scene.SceneConfigCodec
 import com.jubersaleem.mobilegamingstreamer.scene.SceneLayerKind
 import com.jubersaleem.mobilegamingstreamer.scene.LayerManagerPolicy
 import com.jubersaleem.mobilegamingstreamer.scene.SceneLayerOrg
+import com.jubersaleem.mobilegamingstreamer.scene.SceneTemplates
+import com.jubersaleem.mobilegamingstreamer.scene.SceneThemes
 import com.jubersaleem.mobilegamingstreamer.scene.SourcePickerPolicy
 import com.jubersaleem.mobilegamingstreamer.studio.editor.SceneEditorState
 import com.jubersaleem.mobilegamingstreamer.studio.editor.decodeEditorSelections
@@ -61,6 +64,7 @@ import com.jubersaleem.mobilegamingstreamer.scene.SceneTextLayerLayout
 import com.jubersaleem.mobilegamingstreamer.scene.StreamScene
 import com.jubersaleem.mobilegamingstreamer.scene.StreamSceneCollection
 import com.jubersaleem.mobilegamingstreamer.scene.StreamSceneSource
+import com.jubersaleem.mobilegamingstreamer.scene.StreamSceneTheme
 import com.jubersaleem.mobilegamingstreamer.scene.SceneTransition
 import com.jubersaleem.mobilegamingstreamer.scene.StreamSceneLayer
 import com.jubersaleem.mobilegamingstreamer.scene.designOrientationForOutputToken
@@ -124,6 +128,7 @@ class MainActivity : ComponentActivity() {
     }
     private var pendingImageReplaceLayerId: String? = null
     private var sceneSources by mutableStateOf(listOf<StreamSceneSource>())
+    private var sceneThemes by mutableStateOf(listOf<StreamSceneTheme>())
     private var sourceDeleteTargetId by mutableStateOf<String?>(null)
     private var pendingCreateSourceKind: SceneLayerKind? = null
     private var pendingSourceMediaId: String? = null
@@ -330,6 +335,8 @@ class MainActivity : ComponentActivity() {
         // K1: scenes load first (live scene untouched); collections
         // resolve against the stored scene ids (absent keys → All).
         sceneSources = stored.sources
+        // K7: user themes ride the same persisted store.
+        sceneThemes = stored.themes
         val storedCollections = SceneCollectionStore(
             getSharedPreferences(ScenePrefsStore.PREFS, MODE_PRIVATE)
         ).load(scenes.map { it.id }.toSet())
@@ -410,7 +417,8 @@ class MainActivity : ComponentActivity() {
                         activeCollectionId = activeCollectionId,
                         collectionDeleteTargetName = sceneCollections.firstOrNull { it.id == collectionDeleteTargetId }?.name,
                         sceneSources = sceneSources,
-                        sourceDeleteTargetName = sceneSources.firstOrNull { it.id == sourceDeleteTargetId }?.name
+                        sourceDeleteTargetName = sceneSources.firstOrNull { it.id == sourceDeleteTargetId }?.name,
+                        sceneThemes = sceneThemes
                     ),
                     actions = StudioActions(
                         onPageChange = { target -> page = target; persistNav() },
@@ -464,6 +472,13 @@ class MainActivity : ComponentActivity() {
                         onOrientationChange = { orientation = it },
                         onAudioModeChange = { audioMode = it },
                         onCreateScene = { createScene() },
+                        onCreateSceneFromTemplate = { templateId ->
+                            createSceneFromTemplate(templateId)
+                        },
+                        onApplyTheme = { sceneId, themeId -> applyThemeToScene(sceneId, themeId) },
+                        onCaptureTheme = { sceneId, layerId -> captureThemeFromLayer(sceneId, layerId) },
+                        onRenameTheme = { id, name -> renameTheme(id, name) },
+                        onDeleteTheme = { id -> deleteTheme(id) },
                         onActiveScene = { id ->
                             activeSceneId = id
                             persistScenes()
@@ -666,7 +681,7 @@ class MainActivity : ComponentActivity() {
         val bound = SceneSourceRegistry.bindScenes(scenes, sceneSources)
         scenes = bound.scenes
         sceneSources = bound.sources
-        ScenePrefsStore.save(this, scenes, activeSceneId ?: "", sceneSources)
+        ScenePrefsStore.save(this, scenes, activeSceneId ?: "", sceneSources, sceneThemes)
         editorState.retainScenes(scenes.map { it.id })
         persistNav()
     }
@@ -750,6 +765,80 @@ class MainActivity : ComponentActivity() {
         sceneError = null
         persistScenes()
         syncSceneRoute()
+    }
+
+    /**
+     * K7 template instantiation: the template builds a real-model
+     * scene (fresh scene id/name from the same helpers as blank
+     * create); unknown ids report instead of guessing.
+     */
+    private fun createSceneFromTemplate(templateId: String) {
+        if (scenes.size >= MAX_STORED_SCENES) {
+            sceneError = "Scene limit reached ($MAX_STORED_SCENES). Delete a scene to add another."
+            return
+        }
+        val scene = SceneTemplates.instantiate(
+            templateId,
+            SceneConfigCodec.freshSceneId(scenes),
+            SceneConfigCodec.freshSceneName(scenes)
+        )
+        if (scene == null) {
+            sceneError = "Unknown scene template."
+            return
+        }
+        scenes = scenes + scene
+        // R2: creating opens the new scene in the editor.
+        studioNav.openEditor(scene.id)
+        page = "SCENES"
+        sceneError = null
+        persistScenes()
+        syncSceneRoute()
+    }
+
+    /**
+     * K7 theme application: styles every layer of one scene
+     * through the tested policy (identity/geometry/sources
+     * untouched). Unknown ids are silent no-ops (stale UI).
+     */
+    private fun applyThemeToScene(sceneId: String, themeId: String) {
+        val theme = sceneThemes.firstOrNull { it.id == themeId } ?: return
+        if (scenes.none { it.id == sceneId }) return
+        updateScene(sceneId) { current ->
+            current.copy(layers = SceneThemes.applyToLayers(current.layers, theme))
+        }
+        sceneError = null
+    }
+
+    /**
+     * K7 theme capture: snapshots one layer's style as a new
+     * library theme (the donor keeps its style). Reports at the
+     * cap; confirms through the banner (the picker's closed).
+     */
+    private fun captureThemeFromLayer(sceneId: String, layerId: String) {
+        val layer = scenes.firstOrNull { it.id == sceneId }?.layers?.firstOrNull { it.id == layerId }
+            ?: return
+        val captured = SceneThemes.captureTheme(
+            sceneThemes, SceneThemes.freshThemeName(sceneThemes), listOf(layer)
+        )
+        if (captured == null) {
+            sceneError = "Theme limit reached ($MAX_STORED_THEMES). Delete a theme to add another."
+            return
+        }
+        sceneThemes = captured
+        sceneError = "Saved theme \"" + captured.last().name + "\" — apply it from THEME."
+        persistScenes()
+    }
+
+    private fun renameTheme(id: String, name: String) {
+        sceneThemes = SceneThemes.renameTheme(sceneThemes, id, name)
+        persistScenes()
+    }
+
+    private fun deleteTheme(id: String) {
+        // Themes apply by value copy — nothing references them, so
+        // deletion needs no confirm and orphans nothing.
+        sceneThemes = SceneThemes.deleteTheme(sceneThemes, id)
+        persistScenes()
     }
 
     private fun duplicateScene(id: String) {

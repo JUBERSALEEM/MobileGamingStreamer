@@ -19,6 +19,7 @@ import com.jubersaleem.mobilegamingstreamer.scene.SceneSourceRegistry
 import com.jubersaleem.mobilegamingstreamer.scene.SceneTransition
 import com.jubersaleem.mobilegamingstreamer.scene.StreamScene
 import com.jubersaleem.mobilegamingstreamer.scene.StreamSceneSource
+import com.jubersaleem.mobilegamingstreamer.scene.StreamSceneTheme
 import com.jubersaleem.mobilegamingstreamer.studio.canvas.SceneCanvasOrientationSelector
 import com.jubersaleem.mobilegamingstreamer.studio.canvas.ScenePreviewCanvas
 import com.jubersaleem.mobilegamingstreamer.studio.canvas.rememberMeasuredSceneInputs
@@ -29,6 +30,7 @@ import com.jubersaleem.mobilegamingstreamer.studio.inspector.LayerInspectorSheet
 import com.jubersaleem.mobilegamingstreamer.studio.layers.LayerManagerSheet
 import com.jubersaleem.mobilegamingstreamer.studio.live.LiveTransitionSection
 import com.jubersaleem.mobilegamingstreamer.studio.sources.SourcePickerSheet
+import com.jubersaleem.mobilegamingstreamer.studio.themes.ThemePickerSheet
 
 /**
  * R3 Scene Editor: top bar, orientation selector directly above
@@ -47,6 +49,7 @@ fun SceneEditorScreen(
     scene: StreamScene,
     allScenes: List<StreamScene>,
     sceneSources: List<StreamSceneSource>,
+    sceneThemes: List<StreamSceneTheme> = emptyList(),
     isActive: Boolean,
     sceneTransition: SceneTransition,
     onSceneTransition: (SceneTransition) -> Unit,
@@ -68,6 +71,7 @@ fun SceneEditorScreen(
     val selectedLayerId = editorState.selectedLayerId(scene.id)
     var managerOpen by remember(scene.id) { mutableStateOf(false) }
     var pickerOpen by remember(scene.id) { mutableStateOf(false) }
+    var themesOpen by remember(scene.id) { mutableStateOf(false) }
     var inspectorLayerId by remember(scene.id) { mutableStateOf<String?>(null) }
     var renameOpen by remember(scene.id) { mutableStateOf(false) }
 
@@ -109,6 +113,7 @@ fun SceneEditorScreen(
         SceneEditorToolbar(
             onOpenLayers = { managerOpen = true },
             onOpenSources = { pickerOpen = true },
+            onOpenThemes = { themesOpen = true },
             selectedLayerName = selectedLayer?.let { LayerManagerPolicy.layerTitle(it) },
             selectedLocked = selectedLayer?.locked == true,
             selectedVisible = selectedLayer?.enabled != false,
@@ -188,6 +193,7 @@ fun SceneEditorScreen(
                 onLayerCornerRadius = actions.onLayerCornerRadius,
                 onLayerShadowOffset = actions.onLayerShadowOffset,
                 onLayerShadowColor = actions.onLayerShadowColor,
+                onCaptureTheme = actions.onCaptureTheme,
                 onDismiss = { inspectorLayerId = null }
             )
         }
@@ -225,6 +231,15 @@ fun SceneEditorScreen(
                 onDeleteSource = actions.onDeleteSource,
                 onPlaceSource = actions.onPlaceSource,
                 onDismiss = { pickerOpen = false }
+            )
+        }
+        if (themesOpen) {
+            ThemePickerSheet(
+                themes = sceneThemes,
+                onApplyTheme = { actions.onApplyTheme(scene.id, it) },
+                onRenameTheme = actions.onRenameTheme,
+                onDeleteTheme = actions.onDeleteTheme,
+                onDismiss = { themesOpen = false }
             )
         }
         LiveTransitionSection(

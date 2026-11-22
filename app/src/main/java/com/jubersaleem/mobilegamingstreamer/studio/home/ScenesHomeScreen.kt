@@ -55,6 +55,9 @@ fun ScenesHomeScreen(
         activeCollectionId, scenes, sceneCollections
     )
     var renameTargetId by remember { mutableStateOf<String?>(null) }
+    // K7 single create path: both entries open the template
+    // picker (blank lives inside it as the first row).
+    var pickerOpen by remember { mutableStateOf(false) }
     Column(
         modifier = Modifier.testTag("scenes_home"),
         verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -76,7 +79,7 @@ fun ScenesHomeScreen(
         )
         ClayButton(
             label = "CREATE NEW SCENE",
-            onClick = actions.onCreateScene,
+            onClick = { pickerOpen = true },
             modifier = Modifier.fillMaxWidth(),
             icon = Icons.Rounded.Add
         )
@@ -93,7 +96,7 @@ fun ScenesHomeScreen(
                 title = "No scenes yet",
                 subtitle = "Create your first scene to start composing overlays.",
                 actionLabel = "CREATE SCENE",
-                onAction = actions.onCreateScene
+                onAction = { pickerOpen = true }
             )
         } else {
             visibleScenes.forEach { scene ->
@@ -129,6 +132,19 @@ fun ScenesHomeScreen(
                     actions.onRenameScene(renameTarget.id, it)
                     renameTargetId = null
                 }
+            )
+        }
+        if (pickerOpen) {
+            TemplatePickerSheet(
+                onPickBlank = {
+                    pickerOpen = false
+                    actions.onCreateScene()
+                },
+                onPickTemplate = {
+                    pickerOpen = false
+                    actions.onCreateSceneFromTemplate(it)
+                },
+                onDismiss = { pickerOpen = false }
             )
         }
     }
