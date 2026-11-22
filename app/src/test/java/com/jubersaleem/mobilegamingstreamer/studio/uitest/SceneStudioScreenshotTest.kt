@@ -18,6 +18,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
@@ -30,6 +31,10 @@ import org.robolectric.annotation.GraphicsMode
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
+// Tall window: the default 320x470 viewport only shows the home
+// header/collections/CREATE (identical across states), so the
+// cards and canvas — the actual R1-R3 deliverables — need room.
+@Config(qualifiers = "w411dp-h1200dp")
 class SceneStudioScreenshotTest {
     @get:Rule
     val compose = createAndroidComposeRule<ComponentActivity>()
