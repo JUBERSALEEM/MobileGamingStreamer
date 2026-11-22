@@ -361,7 +361,14 @@ class RtmpBroadcastService : Service() {
      * stale one, so a headset connected mid-interruption takes effect
      * on the next attach.
      */
-    private fun buildAudioSource(projection: MediaProjection): AudioSource {
+    /** An audio source plus the mic-route inputs the start path logs. */
+    private data class BuiltAudioSource(
+        val source: AudioSource,
+        val micSource: Int,
+        val accessibilityConnected: Boolean
+    )
+
+    private fun buildAudioSource(projection: MediaProjection): BuiltAudioSource {
         val preferredInput = choosePreferredMicrophoneDevice()
         val accessibilityMicConnected = MgsMicAccessibilityService.instance != null &&
             MgsMicAccessibilityService.isEnabled(this)
@@ -378,12 +385,13 @@ class RtmpBroadcastService : Service() {
         // effect on the next attach.
         activeMicSource = if (activeAudioMode == AUDIO_MODE_GAME) AudioRouteLabels.SOURCE_NONE else micSource
         activeHeadset = preferredInput != null
-        return when (activeAudioMode) {
+        val built: AudioSource = when (activeAudioMode) {
             AUDIO_MODE_MIC -> ProcessedMixAudioSource(projection, false, micSource).apply { setPreferredDevice(preferredInput); setMicrophoneGain(1.0f) }
             AUDIO_MODE_GAME -> InternalAudioSource(projection)
             AUDIO_MODE_NORMAL, AUDIO_MODE_BOTH -> ProcessedMixAudioSource(projection, true, micSource).apply { setPreferredDevice(preferredInput); setMicrophoneGain(1.0f); setPlaybackGain(1.0f) }
             else -> ProcessedMixAudioSource(projection, true, micSource).apply { setPreferredDevice(preferredInput); setMicrophoneGain(1.6f); setPlaybackGain(1.0f) }
         }
+        return BuiltAudioSource(built, micSource, accessibilityMicConnected)
     }
 
     /**
@@ -527,7 +535,7 @@ class RtmpBroadcastService : Service() {
             // source when the new start fails, so a failed swap keeps the
             // (mic-alive) old chain and must not fail video recovery.
             try {
-                val newAudio = buildAudioSource(newProjection)
+                val newAudio = buildAudioSource(newProjection).source
                 active.changeAudioSource(newAudio)
                 activeAudioSource = newAudio
                 val streamMuted = getSharedPreferences(STATE_PREFS, MODE_PRIVATE)
@@ -842,7 +850,10 @@ class RtmpBroadcastService : Service() {
             activeProjectionCallback = projectionCallback
             mediaProjection.registerCallback(projectionCallback, handler)
 
-            val audioSource = buildAudioSource(mediaProjection)
+            val builtAudio = buildAudioSource(mediaProjection)
+            val audioSource = builtAudio.source
+            val micSource = builtAudio.micSource
+            val accessibilityMicConnected = builtAudio.accessibilityConnected
 
             activeAudioSource = audioSource
             val streamMuted = getSharedPreferences(STATE_PREFS, MODE_PRIVATE).getBoolean(KEY_STREAM_AUDIO_MUTED, false)
