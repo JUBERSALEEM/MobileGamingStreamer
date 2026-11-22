@@ -351,9 +351,10 @@ class SceneInspectorTest {
         source("java/com/jubersaleem/mobilegamingstreamer/MainActivity.kt")
 
     @Test fun inspectorLivesInEditor() {
-        // R1 renamed the composable LayerInspectorPanel (moved to
-        // studio/inspector/); the wiring assertions are unchanged.
-        assertTrue(studioUi().contains("LayerInspectorPanel("))
+        // R8 unified the composable into LayerInspectorSheet (the
+        // R1 LayerInspectorPanel plus the resurrected row detail
+        // sections); the wiring assertions are unchanged.
+        assertTrue(studioUi().contains("LayerInspectorSheet("))
         assertTrue(studioUi().contains("SceneInspector.transformForFrame"))
         assertTrue(studioUi().contains("SceneInspector.hitHandle"))
     }

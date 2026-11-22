@@ -265,7 +265,8 @@ internal fun Modifier.canvasGestures(
         guidesState.value = SceneSnapGuides.EMPTY
         if (mode == 0) {
             // Tap (never left touch slop): select, else deselect.
-            // The card expands the selected layer's row (inspector).
+            // The editor opens the inspector sheet for taps (drags
+            // never reach this branch — mode != 0 past slop).
             onSelectLayer(hitId)
         }
     }

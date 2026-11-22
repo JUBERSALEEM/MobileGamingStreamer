@@ -19,6 +19,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DragHandle
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.Visibility
@@ -85,6 +86,7 @@ fun LayerManagerSheet(
     onDuplicateLayer: (String, String) -> Unit,
     onToggleLayerLock: (String, String) -> Unit,
     onToggleLayer: (String, String) -> Unit,
+    onInspectLayer: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
     val p = LocalMgsPalette.current
@@ -188,7 +190,8 @@ fun LayerManagerSheet(
                         onMoveLayerToEdge = onMoveLayerToEdge,
                         onDuplicateLayer = onDuplicateLayer,
                         onToggleLayerLock = onToggleLayerLock,
-                        onToggleLayer = onToggleLayer
+                        onToggleLayer = onToggleLayer,
+                        onInspectLayer = onInspectLayer
                     )
                 }
             }
@@ -212,7 +215,8 @@ private fun ManagerRow(
     onMoveLayerToEdge: (String, String, Boolean) -> Unit,
     onDuplicateLayer: (String, String) -> Unit,
     onToggleLayerLock: (String, String) -> Unit,
-    onToggleLayer: (String, String) -> Unit
+    onToggleLayer: (String, String) -> Unit,
+    onInspectLayer: (String) -> Unit
 ) {
     val p = LocalMgsPalette.current
     val density = LocalDensity.current
@@ -298,8 +302,16 @@ private fun ManagerRow(
         if (selected) {
             // K5 organize row: duplicate + jump to front/back (the
             // steppers in the header move one step; the handle
-            // drags anywhere).
+            // drags anywhere). R8: EDIT opens the inspector above
+            // the manager.
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ClayButton(
+                    label = "EDIT",
+                    onClick = { onInspectLayer(layer.id) },
+                    modifier = Modifier.weight(1f),
+                    style = ClayButtonStyle.Filled,
+                    icon = Icons.Rounded.Edit
+                )
                 ClayButton(
                     label = "DUPLICATE",
                     onClick = { onDuplicateLayer(sceneId, layer.id) },

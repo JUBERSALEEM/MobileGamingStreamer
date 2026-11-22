@@ -24,7 +24,8 @@ import com.jubersaleem.mobilegamingstreamer.studio.canvas.ScenePreviewCanvas
 import com.jubersaleem.mobilegamingstreamer.studio.canvas.rememberMeasuredSceneInputs
 import com.jubersaleem.mobilegamingstreamer.studio.components.RenameDialog
 import com.jubersaleem.mobilegamingstreamer.studio.components.SceneErrorBanner
-import com.jubersaleem.mobilegamingstreamer.studio.inspector.LayerInspectorPanel
+import com.jubersaleem.mobilegamingstreamer.scene.InspectorPolicy
+import com.jubersaleem.mobilegamingstreamer.studio.inspector.LayerInspectorSheet
 import com.jubersaleem.mobilegamingstreamer.studio.layers.LayerManagerSheet
 import com.jubersaleem.mobilegamingstreamer.studio.live.LiveTransitionSection
 import com.jubersaleem.mobilegamingstreamer.studio.sources.SourcePickerSheet
@@ -32,10 +33,10 @@ import com.jubersaleem.mobilegamingstreamer.studio.sources.SourcePickerSheet
 /**
  * R3 Scene Editor: top bar, orientation selector directly above
  * the large central canvas, bottom toolbar, then the interim
- * carried panels (inspector, sources, transition) that R7–R9
- * replace with dedicated sheets and flows; layers moved to the
- * R6 Layer Manager sheet. Canvas-first, selection from the single
- * [SceneEditorState] source of truth.
+ * carried transition panel (R9 replaces it); layers, sources,
+ * and the layer inspector are R6/R7/R8 bottom sheets now.
+ * Canvas-first, selection from the single [SceneEditorState]
+ * source of truth.
  *
  * [scene] is the RAW scene (edit callbacks target real layer ids);
  * [displayScene] is the K2-baked view used for titles, canvas, and
@@ -67,6 +68,7 @@ fun SceneEditorScreen(
     val selectedLayerId = editorState.selectedLayerId(scene.id)
     var managerOpen by remember(scene.id) { mutableStateOf(false) }
     var pickerOpen by remember(scene.id) { mutableStateOf(false) }
+    var inspectorLayerId by remember(scene.id) { mutableStateOf<String?>(null) }
     var renameOpen by remember(scene.id) { mutableStateOf(false) }
 
     val effectiveSelection =
@@ -95,7 +97,13 @@ fun SceneEditorScreen(
                 streamOrientation = streamOrientation,
                 onUpdateLayerTransform = actions.onUpdateLayerTransform,
                 selectedLayerId = selectedLayerId,
-                onSelectLayer = { id -> editorState.selectLayer(scene.id, id) }
+                // R8 tap-opens-inspector: the gesture layer reports
+                // taps only (drags never select), so this fires for
+                // taps alone — never mid-drag.
+                onSelectLayer = { id ->
+                    editorState.selectLayer(scene.id, id)
+                    if (id != null) inspectorLayerId = id
+                }
             )
         }
         SceneEditorToolbar(
@@ -128,16 +136,16 @@ fun SceneEditorScreen(
             onClearSelection = { editorState.selectLayer(scene.id, null) }
         )
         SceneErrorBanner(sceneError = sceneError, onDismiss = onDismissSceneError)
-        // Interim inspector context (moved here from inside the
-        // canvas; R8 makes it a sheet). Clears safely when the
-        // selected layer is gone.
-        val inspectedLayer = selectedLayer
-        val inspectedSpec = specById[effectiveSelection]
+        // R8 unified inspector sheet (canvas tap or manager EDIT
+        // opens it for the tapped layer). Closes safely when the
+        // inspected layer is gone (delete resolves to null).
+        val inspectedLayer = displayScene.layers.firstOrNull { it.id == inspectorLayerId }
+        val inspectedSpec = specById[inspectorLayerId]
         val inspectedMeasured =
-            measuredInputs.entries.firstOrNull { it.first.id == effectiveSelection }?.second
+            measuredInputs.entries.firstOrNull { it.first.id == inspectorLayerId }?.second
         if (inspectedLayer != null && inspectedSpec != null && inspectedMeasured != null) {
             val srcId = inspectedLayer.sourceId
-            LayerInspectorPanel(
+            LayerInspectorSheet(
                 sceneId = scene.id,
                 layer = inspectedLayer,
                 spec = inspectedSpec,
@@ -148,7 +156,39 @@ fun SceneEditorScreen(
                 else "LANDSCAPE",
                 sourceName = if (srcId.isBlank()) null
                 else sceneSources.firstOrNull { it.id == srcId }?.name ?: "(missing)",
-                onUpdateLayerTransform = actions.onUpdateLayerTransform
+                linkedSource = sceneSources.firstOrNull { it.id == srcId },
+                sourceRefCount = SceneSourceRegistry.placementRefCount(allScenes, srcId),
+                linkCandidates = InspectorPolicy.linkCandidates(
+                    sceneSources, inspectedLayer.kind, srcId
+                ),
+                onLinkSource = actions.onLinkLayerToSource,
+                onUnlinkSource = actions.onUnlinkLayer,
+                onClearOverride = actions.onClearLayerOverride,
+                onRemoveLayer = { sid, lid ->
+                    editorState.selectLayer(sid, null)
+                    inspectorLayerId = null
+                    actions.onRemoveLayer(sid, lid)
+                },
+                onReplaceImageLayer = actions.onReplaceImageLayer,
+                sceneLive = broadcastActive && isActive,
+                videoPaused = videoPaused,
+                onReplaceVideoLayer = actions.onReplaceVideoLayer,
+                onUpdateLayerTransform = actions.onUpdateLayerTransform,
+                onLayerText = actions.onLayerText,
+                onLayerAnchor = actions.onLayerAnchor,
+                onLayerMargin = actions.onLayerMargin,
+                onLayerMaxWidth = actions.onLayerMaxWidth,
+                onLayerAlpha = actions.onLayerAlpha,
+                onLayerScaleMode = actions.onLayerScaleMode,
+                onLayerAnimation = actions.onLayerAnimation,
+                onLayerTextColor = actions.onLayerTextColor,
+                onLayerBackground = actions.onLayerBackground,
+                onLayerBorderWidth = actions.onLayerBorderWidth,
+                onLayerBorderColor = actions.onLayerBorderColor,
+                onLayerCornerRadius = actions.onLayerCornerRadius,
+                onLayerShadowOffset = actions.onLayerShadowOffset,
+                onLayerShadowColor = actions.onLayerShadowColor,
+                onDismiss = { inspectorLayerId = null }
             )
         }
         if (managerOpen) {
@@ -168,6 +208,7 @@ fun SceneEditorScreen(
                 onDuplicateLayer = actions.onDuplicateLayer,
                 onToggleLayerLock = actions.onToggleLayerLock,
                 onToggleLayer = actions.onToggleLayer,
+                onInspectLayer = { inspectorLayerId = it },
                 onDismiss = { managerOpen = false }
             )
         }

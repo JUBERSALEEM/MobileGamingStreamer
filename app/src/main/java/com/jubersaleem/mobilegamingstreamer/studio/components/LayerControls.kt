@@ -11,18 +11,24 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.jubersaleem.mobilegamingstreamer.LocalMgsPalette
+import com.jubersaleem.mobilegamingstreamer.scene.InspectorPolicy
 
 /**
  * R6 survivors of the old layers panels: the shared slider plus
- * the layer geometry ranges the activity clamps against. The row
- * detail controls (text/style/source-link/animation) move to the
- * R8 inspector sheet; the transition demo vocabulary moved next to
- * its only consumer in `studio.live`.
+ * the layer geometry ranges the activity clamps against.
+ *
+ * R8: the ranges are aliases — the single truth lives in
+ * [InspectorPolicy], which also owns the display-side clamps and
+ * pins every bound with JVM tests. These names stay so older
+ * import sites (activity funnel, sheet slider ranges) compile
+ * unchanged; the row detail controls themselves moved into the
+ * R8 inspector sheet, and the transition demo vocabulary moved
+ * next to its only consumer in `studio.live`.
  */
 internal const val SCENE_IMAGE_DEFAULT_MAX_WIDTH_PX = 640
-internal const val SCENE_LAYER_MAX_MARGIN_UI_PX = 256
-internal const val SCENE_LAYER_MIN_MAX_WIDTH_UI_PX = 320
-internal const val SCENE_LAYER_MAX_MAX_WIDTH_UI_PX = 1920
+internal const val SCENE_LAYER_MAX_MARGIN_UI_PX = InspectorPolicy.MARGIN_MAX_PX
+internal const val SCENE_LAYER_MIN_MAX_WIDTH_UI_PX = InspectorPolicy.MAX_WIDTH_MIN_PX
+internal const val SCENE_LAYER_MAX_MAX_WIDTH_UI_PX = InspectorPolicy.MAX_WIDTH_MAX_PX
 
 @Composable
 internal fun LayerSlider(

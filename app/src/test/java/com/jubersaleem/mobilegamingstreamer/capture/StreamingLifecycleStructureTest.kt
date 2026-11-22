@@ -260,6 +260,21 @@ class StreamingLifecycleStructureTest {
     }
 
     @Test
+    fun inspectorSlidersCoerceStoredValuesThroughPolicy() {
+        // R8: the inspector sheet routes every display value
+        // through the tested InspectorPolicy clamps (stored layers
+        // may carry codec-valid values outside the UI ranges).
+        // Structural pin: the JVM suite cannot render Compose.
+        val ui = studioUi()
+        assertTrue(ui.contains("InspectorPolicy.displayMargin(layer.marginPx)"))
+        assertTrue(ui.contains("InspectorPolicy.displayMaxWidth(layer.maxWidthPx)"))
+        assertTrue(ui.contains("InspectorPolicy.displayAlpha(layer.alpha)"))
+        assertTrue(ui.contains("InspectorPolicy.displayBorder(layer.borderWidthPx)"))
+        assertTrue(ui.contains("InspectorPolicy.displayRadius(layer.cornerRadiusPx)"))
+        assertTrue(ui.contains("InspectorPolicy.displayShadow(layer.shadowOffsetPx)"))
+    }
+
+    @Test
     fun imageLayersDecodeOnceAtBuildNeverPerFrame() {
         // H6: the provider decodes during overlay build only; the
         // per-frame draw path performs no decode, scale, or load.
