@@ -13,6 +13,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.jubersaleem.mobilegamingstreamer.StudioActions
 import com.jubersaleem.mobilegamingstreamer.scene.LayerManagerPolicy
+import com.jubersaleem.mobilegamingstreamer.scene.LiveApplyStatus
 import com.jubersaleem.mobilegamingstreamer.scene.SceneDesignOrientation
 import com.jubersaleem.mobilegamingstreamer.scene.SceneInspector
 import com.jubersaleem.mobilegamingstreamer.scene.SceneSourceRegistry
@@ -50,6 +51,7 @@ fun SceneEditorScreen(
     allScenes: List<StreamScene>,
     sceneSources: List<StreamSceneSource>,
     sceneThemes: List<StreamSceneTheme> = emptyList(),
+    liveApplyStatus: LiveApplyStatus = LiveApplyStatus.NOT_LIVE,
     isActive: Boolean,
     sceneTransition: SceneTransition,
     onSceneTransition: (SceneTransition) -> Unit,
@@ -86,10 +88,12 @@ fun SceneEditorScreen(
         SceneEditorTopBar(
             sceneName = scene.name,
             isActive = isActive,
+            liveApplyStatus = liveApplyStatus,
             onBack = { actions.onEditScene(null) },
             onSetActive = { actions.onActiveScene(scene.id) },
             onRename = { renameOpen = true },
-            onDelete = { actions.onDeleteScene(scene.id) }
+            onDelete = { actions.onDeleteScene(scene.id) },
+            onPushLive = { actions.onPushLive(scene.id) }
         )
         SceneCanvasOrientationSelector(
             selected = scene.orientation,

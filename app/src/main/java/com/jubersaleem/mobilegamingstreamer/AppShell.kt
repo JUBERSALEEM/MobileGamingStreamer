@@ -40,6 +40,7 @@ import com.jubersaleem.mobilegamingstreamer.scene.SceneScaleMode
 import com.jubersaleem.mobilegamingstreamer.scene.ALL_SCENES_COLLECTION_ID
 import com.jubersaleem.mobilegamingstreamer.scene.StreamScene
 import com.jubersaleem.mobilegamingstreamer.scene.StreamSceneCollection
+import com.jubersaleem.mobilegamingstreamer.scene.LiveApplyStatus
 import com.jubersaleem.mobilegamingstreamer.scene.StreamSceneSource
 import com.jubersaleem.mobilegamingstreamer.scene.StreamSceneTheme
 import com.jubersaleem.mobilegamingstreamer.studio.editor.SceneEditorScreen
@@ -98,7 +99,8 @@ data class StudioUiState(
     val collectionDeleteTargetName: String? = null,
     val sceneSources: List<StreamSceneSource> = emptyList(),
     val sourceDeleteTargetName: String? = null,
-    val sceneThemes: List<StreamSceneTheme> = emptyList()
+    val sceneThemes: List<StreamSceneTheme> = emptyList(),
+    val liveApplyStatus: LiveApplyStatus = LiveApplyStatus.NOT_LIVE
 )
 
 /** Callbacks the shell triggers, implemented by the activity. */
@@ -124,6 +126,7 @@ data class StudioActions(
     val onOrientationChange: (String) -> Unit = {},
     val onAudioModeChange: (String) -> Unit = {},
     val onCreateScene: () -> Unit = {},
+    val onPushLive: (String) -> Unit = { _ -> },
     val onCreateSceneFromTemplate: (String) -> Unit = { _ -> },
     val onApplyTheme: (String, String) -> Unit = { _, _ -> },
     val onCaptureTheme: (String, String) -> Unit = { _, _ -> },
@@ -376,6 +379,7 @@ fun StudioShell(
                                 allScenes = state.scenes,
                                 sceneSources = state.sceneSources,
                                 sceneThemes = state.sceneThemes,
+                                liveApplyStatus = state.liveApplyStatus,
                                 isActive = editorScene.id == state.activeSceneId,
                                 sceneTransition = state.sceneTransition,
                                 onSceneTransition = actions.onSceneTransition,

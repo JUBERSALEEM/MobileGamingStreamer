@@ -43,7 +43,9 @@ import com.jubersaleem.mobilegamingstreamer.scene.SceneSourceRegistry
 import com.jubersaleem.mobilegamingstreamer.scene.SceneConfigCodec
 import com.jubersaleem.mobilegamingstreamer.scene.SceneLayerKind
 import com.jubersaleem.mobilegamingstreamer.scene.LayerManagerPolicy
+import com.jubersaleem.mobilegamingstreamer.scene.LiveApplyStatus
 import com.jubersaleem.mobilegamingstreamer.scene.SceneLayerOrg
+import com.jubersaleem.mobilegamingstreamer.scene.SceneLiveApply
 import com.jubersaleem.mobilegamingstreamer.scene.SceneTemplates
 import com.jubersaleem.mobilegamingstreamer.scene.SceneThemes
 import com.jubersaleem.mobilegamingstreamer.scene.SourcePickerPolicy
@@ -129,6 +131,14 @@ class MainActivity : ComponentActivity() {
     private var pendingImageReplaceLayerId: String? = null
     private var sceneSources by mutableStateOf(listOf<StreamSceneSource>())
     private var sceneThemes by mutableStateOf(listOf<StreamSceneTheme>())
+    /**
+     * K8 last-pushed delivery encoding (null = nothing pushed, or
+     * the pushed scene had no streamable layers). Compared against
+     * the staged encoding for the push-live status; the only
+     * writers are the GO LIVE handoff, the H8 switch push, and
+     * the staged push — edits never touch it.
+     */
+    private var liveSceneEncoding by mutableStateOf<String?>(null)
     private var sourceDeleteTargetId by mutableStateOf<String?>(null)
     private var pendingCreateSourceKind: SceneLayerKind? = null
     private var pendingSourceMediaId: String? = null
@@ -152,6 +162,10 @@ class MainActivity : ComponentActivity() {
             audioCaptureActive = intent.getBooleanExtra(RtmpBroadcastService.EXTRA_STATUS_CAPTURE, false)
             capturePhase = intent.getStringExtra(RtmpBroadcastService.EXTRA_STATUS_CAPTURE_STATE) ?: capturePhase
             broadcastStarting = !broadcastActive && isStartingBroadcastMessage(status)
+            // K8: a fully stopped session drops the last-pushed
+            // encoding (kept while starting — the GO LIVE handoff
+            // is already the delivery truth).
+            if (!broadcastActive && !broadcastStarting) liveSceneEncoding = null
             val kind = classifyBroadcastStatus(status, broadcastActive, broadcastStarting)
             if (kind != lastAnnouncedKind) {
                 lastAnnouncedKind = kind
@@ -292,6 +306,9 @@ class MainActivity : ComponentActivity() {
                 if (!adbSceneSource && sceneConfig != null) {
                     putExtra(RtmpBroadcastService.EXTRA_SCENE_CONFIG, sceneConfig)
                 }
+                // K8: the handoff is the delivery truth going forward
+                // (null = the service keeps its ScreenSource default).
+                liveSceneEncoding = sceneConfig
             }
             try {
                 startForegroundService(liveIntent)
@@ -410,6 +427,18 @@ class MainActivity : ComponentActivity() {
                         scenes = scenes,
                         activeSceneId = activeSceneId,
                         sceneRoute = sceneRoute,
+                        // K8: delivery status for the edited scene
+                        // (NOT_LIVE off-route — the editor is hidden).
+                        liveApplyStatus = SceneLiveApply.statusFor(
+                            broadcasting = broadcastActive,
+                            isActiveScene = (sceneRoute as? SceneStudioRoute.Editor)?.sceneId ==
+                                activeSceneId && activeSceneId != null,
+                            stagedEncoding = SceneConfigCodec.activeSceneEncoding(
+                                scenes, activeSceneId, sceneSources,
+                                designOrientationForOutputToken(orientation)
+                            ),
+                            liveEncoding = liveSceneEncoding
+                        ),
                         sceneDeleteTargetName = scenes.firstOrNull { it.id == sceneDeleteTargetId }?.name,
                         sceneError = sceneError,
                         sceneTransition = sceneTransition,
@@ -487,16 +516,20 @@ class MainActivity : ComponentActivity() {
                             // Courtesy gate — the service no-session
                             // guard is authoritative.
                             if (broadcastActive || broadcastStarting) {
+                                val pushed = SceneConfigCodec.activeSceneEncoding(
+                                    scenes, activeSceneId, sceneSources,
+                                    designOrientationForOutputToken(orientation)
+                                )
                                 RtmpBroadcastService.requestSceneUpdate(
                                     this@MainActivity,
-                                    SceneConfigCodec.activeSceneEncoding(
-                                        scenes, activeSceneId, sceneSources,
-                                        designOrientationForOutputToken(orientation)
-                                    ),
+                                    pushed,
                                     sceneTransition.encode()
                                 )
+                                // K8: the switch is the delivery truth.
+                                liveSceneEncoding = pushed
                             }
                         },
+                        onPushLive = { id -> applyStagedSceneToLive(id) },
                         onEditScene = { id ->
                             // R1 route semantics: null/unknown -> Home.
                             if (id == null || scenes.none { it.id == id }) studioNav.goHome()
@@ -839,6 +872,36 @@ class MainActivity : ComponentActivity() {
         // deletion needs no confirm and orphans nothing.
         sceneThemes = SceneThemes.deleteTheme(sceneThemes, id)
         persistScenes()
+    }
+
+    /**
+     * K8 staged push: the SOLE sender through which staged edits
+     * reach the live stream (the H8 switch path is the only other
+     * sender, and only for scene switches). Guards: the edited
+     * scene must be the active one, the session must be live, and
+     * the staged encoding must differ from the last push while
+     * staying streamable — STAGED_INVALID keeps the last-good
+     * stream instead of blanking it with a null push.
+     */
+    private fun applyStagedSceneToLive(sceneId: String) {
+        if (sceneId != activeSceneId || !broadcastActive) return
+        val staged = SceneConfigCodec.activeSceneEncoding(
+            scenes, activeSceneId, sceneSources,
+            designOrientationForOutputToken(orientation)
+        )
+        when (SceneLiveApply.statusFor(true, true, staged, liveSceneEncoding)) {
+            LiveApplyStatus.STAGED -> {
+                RtmpBroadcastService.requestSceneUpdate(
+                    this, staged, sceneTransition.encode()
+                )
+                liveSceneEncoding = staged
+                sceneError = null
+            }
+            LiveApplyStatus.STAGED_INVALID -> {
+                sceneError = "Staged scene has no streamable layers — keeping the last-good stream."
+            }
+            LiveApplyStatus.NOT_LIVE, LiveApplyStatus.IN_SYNC -> return
+        }
     }
 
     private fun duplicateScene(id: String) {

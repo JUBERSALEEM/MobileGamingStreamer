@@ -119,8 +119,8 @@ Phase K. No Phase K implementation has begun.
 - [x] User themes persist; template duplication and editing
 
 ### K8 — Safe live editing and scene switching
-- [ ] Explicit push-live policy; invalid edits keep last-good stream
-- [ ] J5 isolation pins green; controls never in output
+- [x] Explicit push-live policy; invalid edits keep last-good stream
+- [x] J5 isolation pins green; controls never in output
 
 ### K9 — Widgets and stream interactions
 - [ ] Clock/timer (existing) in the source model; no per-tick allocs

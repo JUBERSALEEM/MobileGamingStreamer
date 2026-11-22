@@ -9,6 +9,7 @@ import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Publish
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -21,21 +22,28 @@ import com.jubersaleem.mobilegamingstreamer.ClayIconButton
 import com.jubersaleem.mobilegamingstreamer.ClayStatusPill
 import com.jubersaleem.mobilegamingstreamer.ClayTone
 import com.jubersaleem.mobilegamingstreamer.LocalMgsPalette
+import com.jubersaleem.mobilegamingstreamer.scene.LiveApplyStatus
+import com.jubersaleem.mobilegamingstreamer.scene.SceneLiveApply
 
 /**
  * R3 editor top bar: back to Scenes, scene name, save state, and
  * scene actions. The SAVED pill states the write-through truth —
- * every edit persists immediately; R9 adds unsaved/pending/live
- * distinctions on top of the draft model.
+ * every edit persists immediately. K8 adds the delivery truth
+ * next to it: while the active scene is live, a LIVE / STAGED /
+ * INVALID pill shows whether the stream matches the staged
+ * edits, and the push action arms only for staged edits (an
+ * invalid stage keeps the last-good stream — no push offered).
  */
 @Composable
 fun SceneEditorTopBar(
     sceneName: String,
     isActive: Boolean,
+    liveApplyStatus: LiveApplyStatus = LiveApplyStatus.NOT_LIVE,
     onBack: () -> Unit,
     onSetActive: () -> Unit,
     onRename: () -> Unit,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    onPushLive: () -> Unit = {}
 ) {
     val p = LocalMgsPalette.current
     Row(
@@ -64,6 +72,25 @@ fun SceneEditorTopBar(
             )
         }
         ClayStatusPill(label = "SAVED", tone = ClayTone.Active)
+        val liveLabel = SceneLiveApply.pillLabel(liveApplyStatus)
+        if (liveLabel != null) {
+            ClayStatusPill(
+                label = liveLabel,
+                tone = when (liveApplyStatus) {
+                    LiveApplyStatus.IN_SYNC -> ClayTone.Live
+                    LiveApplyStatus.STAGED -> ClayTone.Warning
+                    LiveApplyStatus.STAGED_INVALID -> ClayTone.Alert
+                    LiveApplyStatus.NOT_LIVE -> ClayTone.Idle
+                }
+            )
+        }
+        if (SceneLiveApply.canPush(liveApplyStatus)) {
+            ClayIconButton(
+                icon = Icons.Rounded.Publish,
+                contentDescription = "Push staged edits live",
+                onClick = onPushLive
+            )
+        }
         if (!isActive) {
             ClayIconButton(
                 icon = Icons.Rounded.Check,
