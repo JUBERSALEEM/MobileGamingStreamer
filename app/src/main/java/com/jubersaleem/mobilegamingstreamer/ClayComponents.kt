@@ -695,9 +695,12 @@ fun ClayIconButton(
             .clickable(onClickLabel = contentDescription, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
+        // R2: the description is a real content description (screen
+        // readers and UI tests find the button by it), not just a
+        // click label.
         Icon(
             imageVector = icon,
-            contentDescription = null,
+            contentDescription = contentDescription,
             modifier = Modifier.size(19.dp),
             tint = p.primaryInk
         )
