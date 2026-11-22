@@ -44,7 +44,7 @@ class StreamRecoveryDriverTest {
             reason: String = "Connection failed: broken pipe",
             nowMs: Long = 1_000L
         ): RecoveryEffect = driver.onConnectionFailed(
-            reason, stopping = false, hasStream = true, hasProjection = true, nowMs = nowMs
+            reason, stopping = false, hasStream = true, nowMs = nowMs
         )
     }
 
@@ -167,7 +167,7 @@ class StreamRecoveryDriverTest {
         val publishFailed = StreamRecoveryDriver(FakeTimer(), FakeRetrier()).apply { startSession() }
             .onConnectionFailed(
                 "onStatus: NetStream.Publish.Failed", stopping = false,
-                hasStream = true, hasProjection = true, nowMs = 1_000L
+                hasStream = true, nowMs = 1_000L
             )
         assertTrue(publishFailed is RecoveryEffect.Publish)
     }
@@ -198,7 +198,7 @@ class StreamRecoveryDriverTest {
             RecoveryEffect.None,
             h.driver.onConnectionFailed(
                 "Connection failed: broken pipe", stopping = true,
-                hasStream = true, hasProjection = true, nowMs = 5_000L
+                hasStream = true, nowMs = 5_000L
             )
         )
     }
@@ -215,7 +215,7 @@ class StreamRecoveryDriverTest {
             RecoveryEffect.None,
             h.driver.onConnectionFailed(
                 "Connection failed: broken pipe", stopping = false,
-                hasStream = true, hasProjection = true, nowMs = 9_000L
+                hasStream = true, nowMs = 9_000L
             )
         )
         assertEquals(RecoveryEffect.None, h.driver.onRetryTimerFired(stopping = false, hasStream = false, nowMs = 5_000L))

@@ -138,12 +138,17 @@ Phase K. No Phase K implementation has begun.
 - [x] Add a closed-beta and pre-release checklist.
 - [ ] Complete physical-device, privacy/legal, SDK licence, signing, and Play policy review before public release.
 
+## P0-C — Dual capture modes + BGMI stream continuity (COMPLETE)
+- [x] User-choice consent on API 34+ (Share One App / Share Entire Screen); legacy pre-34 flow kept
+- [x] Capture/broadcast state split: projection loss interrupts video, RTMP/audio survive, explicit reauthorization reattaches (docs: docs/DUAL_CAPTURE_MODE_INVESTIGATION.md, docs/P0_DUAL_CAPTURE_CONTINUITY.md)
+- [ ] Physical-device validation on the S25 Ultra (explicit after-7PM permission required)
+
 ## Scene Studio redesign (R-track; UX over the K engine)
 
 - [x] R1 — Navigation and screen separation (COMPLETE — doc: docs/R1_R3_NAV_HOME_EDITOR.md)
 - [x] R2 — Scenes Home (COMPLETE — same doc)
 - [x] R3 — Scene Editor shell (COMPLETE — same doc)
-- [ ] R4 — Independent orientation layouts (needs K6 engine work)
+- [ ] R4 — Independent orientation layouts (audit: docs/SCENE_STUDIO_R4_ORIENTATION_AUDIT.md)
 - [ ] R5 — Canvas manipulation completion
 - [ ] R6 — Layer Manager
 - [ ] R7 — Source Picker and configuration

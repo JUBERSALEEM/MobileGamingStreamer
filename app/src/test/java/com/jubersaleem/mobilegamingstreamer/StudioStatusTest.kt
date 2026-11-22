@@ -120,19 +120,25 @@ class StudioStatusTest {
     /**
      * Pins the complete intended terminal-status set against the actual
      * production lines: every message the service or policy can publish as
-     * a session's final status, with its expected classification. Disconnect,
-     * projection loss and the plain/destroy stops intentionally read as
-     * standby (preserved behavior); failures read as error.
+     * a session's final status, with its expected classification. Disconnect
+     * and the plain/destroy stops intentionally read as standby (preserved
+     * behavior); failures read as error. P0-C: capture loss no longer ends
+     * the session, so the old projection-ended line is replaced by the
+     * capture-policy lines, which classify through the live flag in
+     * production (active=true wins) and read here as text-only standby.
      */
     @Test
     fun terminalStatusSetIsPinned() {
         val policy = com.jubersaleem.mobilegamingstreamer.capture.StreamConnectionPolicy
+        val capture = com.jubersaleem.mobilegamingstreamer.capture.CaptureSessionPolicy
         val expected = mapOf(
             BroadcastStatusMessages.STARTUP_TIMEOUT_STOP to BroadcastStatusKind.ERROR,
             BroadcastStatusMessages.STALL_STOP to BroadcastStatusKind.ERROR,
             BroadcastStatusMessages.DISCONNECTED to BroadcastStatusKind.STANDBY,
             BroadcastStatusMessages.AUTH_FAILED to BroadcastStatusKind.ERROR,
-            policy.PROJECTION_ENDED_MESSAGE to BroadcastStatusKind.STANDBY,
+            capture.CAPTURE_INTERRUPTED_MESSAGE to BroadcastStatusKind.STANDBY,
+            capture.CAPTURE_REAUTH_DENIED_MESSAGE to BroadcastStatusKind.STANDBY,
+            capture.CAPTURE_REAUTH_FAILED_MESSAGE to BroadcastStatusKind.ERROR,
             policy.exhaustedMessage() to BroadcastStatusKind.ERROR,
             policy.terminalFailureMessage("No response from server") to BroadcastStatusKind.ERROR,
             BroadcastStatusMessages.UNABLE_TO_START_PREFIX + "encoder error" to BroadcastStatusKind.ERROR,
@@ -140,7 +146,7 @@ class StudioStatusTest {
             BroadcastStatusMessages.STOPPED to BroadcastStatusKind.STANDBY,
             BroadcastStatusMessages.SERVICE_STOPPED to BroadcastStatusKind.STANDBY
         )
-        assertEquals(11, expected.size)
+        assertEquals(13, expected.size)
         expected.forEach { (message, kind) ->
             assertEquals(message, kind, classifyBroadcastStatus(message, active = false, starting = false))
         }
@@ -156,7 +162,8 @@ class StudioStatusTest {
             BroadcastStatusMessages.RTMP_CONNECTED_WAITING,
             BroadcastStatusMessages.RECONNECTED_WAITING,
             BroadcastStatusMessages.CONNECTED_WAITING,
-            BroadcastStatusMessages.KEY_ACCEPTED
+            BroadcastStatusMessages.KEY_ACCEPTED,
+            com.jubersaleem.mobilegamingstreamer.capture.CaptureSessionPolicy.CAPTURE_RECOVERING_MESSAGE
         ).forEach { message ->
             assertTrue(message, isStartingBroadcastMessage(message))
             assertEquals(

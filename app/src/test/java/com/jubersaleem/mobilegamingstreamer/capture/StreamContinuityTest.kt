@@ -7,19 +7,20 @@ import org.junit.Test
 import java.io.File
 
 /**
- * P0 BGMI stream-continuity regression tests (directive Part A §7).
+ * P0-C dual-capture + stream-continuity regression tests.
  *
- * Each numbered test maps one directive scenario. Behavioural seams
- * (recovery driver/policy/router) execute for real with deterministic
- * fakes; lifecycle-ownership properties the JVM cannot instantiate
- * (Activity/Service are Android classes) pin the shipped sources and
- * fail loudly instead of silently passing. Sources resolve under both
- * runners (Gradle module dir vs harness repo root).
+ * Each test maps a directive scenario. Behavioural seams (capture
+ * policy, recovery driver/policy/router) execute for real with
+ * deterministic fakes; lifecycle-ownership properties the JVM cannot
+ * instantiate (Activity/Service are Android classes) pin the shipped
+ * sources and fail loudly instead of silently passing. Sources resolve
+ * under both runners (Gradle module dir vs harness repo root).
  *
- * Proven here: no game/task/app-visibility input exists anywhere near
- * any stop path; short capture gaps never stop; genuine revocation and
- * explicit Stop still terminate everything. NOT proven here (needs the
- * S25 Ultra): actual Android single-app session behaviour on-device.
+ * Proven here: user-choice consent on 34+; no game/task observer near
+ * any stop path; capture loss interrupts video without touching RTMP;
+ * reauthorization attaches to the surviving session; explicit Stop and
+ * genuine RTMP failure still terminate by policy. NOT proven here
+ * (needs the S25 Ultra): actual on-device swap/consent behaviour.
  */
 class StreamContinuityTest {
     private fun source(relativeMainPath: String): String {
@@ -42,6 +43,12 @@ class StreamContinuityTest {
 
     private fun sceneSource(): String =
         source("java/com/jubersaleem/mobilegamingstreamer/scene/SceneSource.kt")
+
+    private fun consent(): String =
+        source("java/com/jubersaleem/mobilegamingstreamer/capture/CaptureConsent.kt")
+
+    private fun studioPages(): String =
+        source("java/com/jubersaleem/mobilegamingstreamer/StudioPages.kt")
 
     private class FakeTimer : RecoveryTimer {
         override fun schedule(delayMs: Long) = Unit
@@ -69,23 +76,26 @@ class StreamContinuityTest {
         for (api in forbidden) {
             assertFalse("game/task observer leaked into streaming: $api", watched.contains(api))
         }
-        // The only MediaProjection callbacks in the service are the
-        // revocation handler (terminal, honest) — no visibility/resize
-        // callback that could mistake a hidden game for a dead session.
+        // No visibility/resize callback that could mistake a hidden game
+        // for a dead session; onStop alone drives interruption.
         assertFalse(service().contains("onCapturedContentVisibilityChanged"))
         assertFalse(service().contains("onCapturedContentResize"))
     }
 
-    /** Consent is constrained to entire-screen capture on API 34+, where
-     * the single-app choice (the stop trigger) exists. Pre-34 keeps the
-     * plain intent — entire screen is the only mode there. */
-    @Test fun consentConstrainedToEntireScreenOnApi34() {
-        val consent = activity()
-        assertTrue(consent.contains("MediaProjectionConfig.createConfigForDefaultDisplay()"))
-        assertTrue(consent.contains("Build.VERSION_CODES.UPSIDE_DOWN_CAKE"))
-        assertTrue(consent.contains("createScreenCaptureIntent()"))
-        // The pre-consent copy must stay honest about entire-screen scope.
-        assertTrue(consent.contains("entire-screen capture"))
+    /** API 34+ offers the user both capture modes (explicit user choice);
+     * pre-34 keeps the plain intent — entire screen is the only mode
+     * there. The forced entire-screen default is gone. */
+    @Test fun consentOffersUserChoiceOnApi34() {
+        val module = consent()
+        assertTrue(module.contains("MediaProjectionConfig.createConfigForUserChoice()"))
+        assertTrue(module.contains("Build.VERSION_CODES.UPSIDE_DOWN_CAKE"))
+        assertTrue(module.contains("createScreenCaptureIntent()"))
+        assertFalse(module.contains("createConfigForDefaultDisplay"))
+        // The activity routes consent through the module and stays honest
+        // about who owns the choice.
+        assertTrue(activity().contains("CaptureConsent.consentIntent("))
+        assertTrue(activity().contains("Share One App or Share Entire Screen"))
+        assertFalse(activity().contains("createConfigForDefaultDisplay"))
     }
 
     /** 5+8. A temporary capture-frame gap never stops: ticks with a
@@ -119,8 +129,8 @@ class StreamContinuityTest {
     }
 
     /** 5+8 (boundary). At exactly the 20s bound a genuinely stalled
-     * session still stops with the actionable message — the rule is
-     * unchanged, only unreachable by a quick game restart. */
+     * session with ACTIVE capture still stops — the rule is unchanged,
+     * only unreachable while capture is down. */
     @Test fun genuineStallStillStopsAtTwentySeconds() {
         val driver = StreamRecoveryDriver(FakeTimer(), FakeRetrier())
         driver.startSession()
@@ -133,24 +143,48 @@ class StreamContinuityTest {
         )
     }
 
-    /** 6+7. Relaunch/resume needs no app-side recovery: with the
-     * projection held by the service (never by the game), frames resume
-     * on the existing virtual display. Pins that the service registers
-     * exactly the revocation callback and never tears down the video
-     * source on anything but the terminal stop paths. */
+    /** Bitrate silence during a capture interruption never stops the
+     * broadcast (the stall rule is capture-gated); the exemption lifts
+     * the moment capture is ACTIVE again. */
+    @Test fun stallExemptWhileCaptureInterrupted() {
+        val driver = StreamRecoveryDriver(FakeTimer(), FakeRetrier())
+        driver.startSession()
+        driver.onPositiveBitrate()
+        assertEquals(
+            WatchdogAction.NONE,
+            driver.onWatchdogTick(
+                streamingConfirmed = true, lastPositiveAtMs = 100_000L, nowMs = 300_000L,
+                captureActive = false
+            )
+        )
+        assertEquals(
+            WatchdogAction.STOP_STALLED,
+            driver.onWatchdogTick(
+                streamingConfirmed = true, lastPositiveAtMs = 100_000L, nowMs = 300_000L,
+                captureActive = true
+            )
+        )
+        // And the service actually feeds the capture phase into the tick.
+        assertTrue(service().contains("CaptureSessionPolicy.isVideoFlowing(captureState.phase)"))
+    }
+
+    /** 6+7. The video source survives anything but the terminal stop
+     * paths — and interruption/attach never null or release it: the
+     * library releases the old source on the recovery swap. */
     @Test fun videoSourceSurvivesAnythingButTerminalStop() {
-        // Projection callback registration exists (revocation honored).
-        assertTrue(service().contains("mediaProjection.registerCallback(projectionCallback, handler)"))
+        // Both projection callbacks (initial + reauth) exist.
+        assertEquals(2, "override fun onStop\\(\\)".toRegex().findAll(service()).count())
         // The video source is nulled only inside terminal/restart
         // paths: the startBroadcast restart head, teardown on
-        // disconnect, stopBroadcast, onDestroy — never on a frame gap
-        // or app-visibility event (no such handler exists, see test 1).
+        // disconnect, stopBroadcast, onDestroy — never by the
+        // interruption or attach paths.
         val nullings = "activeVideoSource = null".toRegex().findAll(service()).count()
         assertTrue("video source teardown sites changed: $nullings", nullings == 4)
     }
 
     /** 9. Explicit user Stop still releases everything: RTMP stream,
-     * audio, projection, foreground state, service. */
+     * audio, projection, foreground state, service — plus the capture
+     * phase reset and the reauth bound. */
     @Test fun explicitStopReleasesEverything() {
         val body = service()
         val stop = body.substring(body.indexOf("private fun stopBroadcast("))
@@ -161,28 +195,46 @@ class StreamContinuityTest {
         assertTrue(stopBody.contains("releaseProjection()"))
         assertTrue(stopBody.contains("stopForeground(STOP_FOREGROUND_REMOVE)"))
         assertTrue(stopBody.contains("stopSelf()"))
+        assertTrue(stopBody.contains("CaptureSessionPolicy.onStopped(captureState)"))
+        assertTrue(stopBody.contains("handler.removeCallbacks(reauthTimeout)"))
     }
 
-    /** 10. Genuine MediaProjection revocation still stops safely: the
-     * current-session onStop with a live display routes to stop with
-     * the honest ended-permission message. */
-    @Test fun genuineRevocationStillStops() {
+    /** 10. Projection revocation interrupts capture and keeps the
+     * broadcast: both onStop callbacks route to interruption, and no
+     * stopBroadcast call exists anywhere near either callback. */
+    @Test fun revocationInterruptsWithoutStoppingBroadcast() {
         val router = StreamCallbackRouter(StreamRecoveryDriver(FakeTimer(), FakeRetrier()))
         val token = router.beginSession()
         assertTrue(router.onProjectionStop(token, hasDisplay = true))
-        assertTrue(service().contains("stopBroadcast(StreamConnectionPolicy.PROJECTION_ENDED_MESSAGE)"))
+        val body = service()
+        var from = 0
+        repeat(2) {
+            val at = body.indexOf("override fun onStop()", from)
+            assertTrue("projection onStop #${it + 1} missing", at >= 0)
+            val block = body.substring(at, (at + 500).coerceAtMost(body.length))
+            assertTrue(block.contains("interruptCapture()"))
+            assertFalse(block.contains("stopBroadcast"))
+            from = at + 1
+        }
+        // The old terminal permission line is gone everywhere in main.
+        assertFalse(body.contains("PROJECTION_ENDED"))
     }
 
     /** 11. RTMP connection failure still recovers or stops by policy —
-     * never silently, never via the game path (which does not exist). */
+     * now independently of capture (the signature takes no capture
+     * input, so a failure during interruption follows the same bounds).
+     * Never silently, never via the game path (which does not exist). */
     @Test fun rtmpFailureStillDrivesPolicy() {
         val driver = StreamRecoveryDriver(FakeTimer(), FakeRetrier())
         driver.startSession()
         val effect = driver.onConnectionFailed(
             "broken pipe", stopping = false,
-            hasStream = true, hasProjection = true, nowMs = 10_000L
+            hasStream = true, nowMs = 10_000L
         )
         assertTrue(effect is RecoveryEffect.Publish)
+        // Capture-independence is structural: no capture gate remains on
+        // the socket path.
+        assertFalse(service().contains("hasProjection"))
     }
 
     /** 12. Service destruction releases stream + projection and
@@ -195,24 +247,125 @@ class StreamContinuityTest {
         assertTrue(destroy.contains("publishState(false"))
     }
 
-    /** 13. Recovery after a temporary interruption still works: a failed
-     * socket while capture is held schedules backoff (capture, encoders
-     * and projection untouched — socket-only recovery). */
-    @Test fun recoveryAfterInterruptionPreservesCapture() {
+    /** 13. Socket recovery during an interruption preserves capture
+     * state: a failed socket schedules backoff through the same driver
+     * with no capture input — capture, encoders and projection
+     * untouched (socket-only recovery, unchanged). */
+    @Test fun recoveryDuringInterruptionPreservesCapture() {
         val router = StreamCallbackRouter(StreamRecoveryDriver(FakeTimer(), FakeRetrier()))
         val token = router.beginSession()
-        // The router passes stopping through; with a live stream and
-        // projection the driver must schedule (Publish), not stop.
         val effect = router.onConnectionFailed(
             token, "boom", stopping = false,
-            hasStream = true, hasProjection = true, nowMs = 10_000L
+            hasStream = true, nowMs = 10_000L
         )
         assertTrue(effect is RecoveryEffect.Publish)
     }
 
+    /** Reauthorization attaches to the surviving session: exactly two
+     * projection acquisitions (start + attach), no new session token,
+     * no diagnostics restart, no stopSelf on the attach path. */
+    @Test fun reauthAttachesToSurvivingSession() {
+        val body = service()
+        assertEquals(2, "getMediaProjection\\(".toRegex().findAll(body).count())
+        assertEquals(1, "callbackRouter\\.beginSession\\(\\)".toRegex().findAll(body).count())
+        assertTrue(body.contains("activeSessionToken"))
+        assertEquals(1, "diagnosticToken = sessionToken".toRegex().findAll(body).count())
+        val attach = body.substring(body.indexOf("private fun attachCapture("))
+        val attachEnd = attach.indexOf("private fun failAttach(")
+        val attachBody = attach.substring(0, attachEnd)
+        assertFalse(attachBody.contains("beginSession()"))
+        assertFalse(attachBody.contains("stopSelf"))
+        assertFalse(attachBody.contains("diagnostics.startSession"))
+        assertFalse(attachBody.contains(".release()"))
+    }
+
+    /** The attach path swaps sources through the library seams (encoder
+     * and socket untouched) and skips the audio swap for MIC-only mode,
+     * whose microphone leg never died. */
+    @Test fun attachSwapsSourcesThroughLibrarySeams() {
+        val body = service()
+        assertTrue(body.contains("active.changeVideoSource(newVideo)"))
+        assertTrue(body.contains("active.changeAudioSource(newAudio)"))
+        assertTrue(body.contains("activeAudioMode != AUDIO_MODE_MIC"))
+    }
+
+    /** Attach failure releases only the just-built resources and
+     * retreats the phase; the previous sources and broadcast survive. */
+    @Test fun attachFailureRetainsBroadcast() {
+        val body = service()
+        val fail = body.substring(body.indexOf("private fun failAttach("))
+        val failEnd = fail.indexOf("private fun denyCaptureReauth()")
+        val failBody = fail.substring(0, failEnd)
+        assertTrue(failBody.contains("newProjection.unregisterCallback(projectionCallback)"))
+        assertTrue(failBody.contains("newProjection.stop()"))
+        assertTrue(failBody.contains("newVideo.release()"))
+        assertTrue(failBody.contains("CaptureSessionPolicy.onReauthFailed(captureState)"))
+        assertFalse(failBody.contains("stopBroadcast"))
+        assertFalse(failBody.contains("display = null"))
+    }
+
+    /** Denied reauth sticks the need for action; the broadcast and the
+     * phase survive; the activity notifies the service on denial. */
+    @Test fun deniedReauthSticksNeedForAction() {
+        val body = service()
+        assertTrue(body.contains("ACTION_CAPTURE_REAUTH_DENIED -> denyCaptureReauth()"))
+        assertTrue(body.contains("CaptureSessionPolicy.onConsentDenied(captureState)"))
+        assertTrue(activity().contains("RtmpBroadcastService.notifyCaptureReauthDenied(this)"))
+        assertTrue(activity().contains("pendingReauth"))
+    }
+
+    /** The reauth request path: explicit user action carries fresh
+     * consent to the live service; a dead broadcast refuses it. */
+    @Test fun reauthRequestReachesLiveService() {
+        val body = service()
+        assertTrue(body.contains("ACTION_REAUTHORIZE_CAPTURE -> attachCapture("))
+        assertTrue(body.contains("fun requestCaptureReauth("))
+        assertTrue(activity().contains("RtmpBroadcastService.requestCaptureReauth(this"))
+        assertTrue(activity().contains("private fun reconnectCapture()"))
+    }
+
+    /** Interruption never un-lives the broadcast and never publishes a
+     * healthy-video line: periodic bitrate/fps lines are suppressed
+     * while the phase is interrupted. */
+    @Test fun interruptionStaysLiveWithoutHealthyVideo() {
+        val body = service()
+        assertTrue(body.contains("CaptureSessionPolicy.isInterrupted(captureState.phase)"))
+        assertTrue(body.contains("captureInterrupted"))
+        // Both periodic publishers are capture-gated.
+        assertEquals(
+            2,
+            "!CaptureSessionPolicy\\.isInterrupted\\(captureState\\.phase\\)"
+                .toRegex().findAll(body).count()
+        )
+    }
+
+    /** The capture phase rides every status broadcast and survives
+     * activity recreation through prefs. */
+    @Test fun capturePhaseIsPublishedAndRestored() {
+        val body = service()
+        assertTrue(body.contains("putExtra(EXTRA_STATUS_CAPTURE_STATE, captureState.phase.name)"))
+        assertTrue(body.contains("putString(KEY_CAPTURE_STATE, captureState.phase.name)"))
+        assertTrue(activity().contains("EXTRA_STATUS_CAPTURE_STATE"))
+        assertTrue(activity().contains("KEY_CAPTURE_STATE"))
+    }
+
+    /** The UI names both modes before start and offers the explicit
+     * reconnect action during interruption — never a fake preview. */
+    @Test fun recoveryUiIsHonest() {
+        val pages = studioPages()
+        assertTrue(pages.contains("Share One App"))
+        assertTrue(pages.contains("Share Entire Screen"))
+        assertTrue(pages.contains("CaptureInterruptionBanner"))
+        assertTrue(pages.contains("RECONNECT CAPTURE"))
+        assertTrue(pages.contains("CAPTURE_INTERRUPTED_MESSAGE"))
+        assertFalse(pages.contains("createConfigForDefaultDisplay"))
+    }
+
     /** Structural backstop for the whole workstream: no source in the
      * capture service, the activity, or the scene source may translate
-     * any app/task/game wording into the global stop/release path. */
+     * any app/task/game wording into the global stop/release path; the
+     * global stop stays exactly the explicit user action, the terminal
+     * callbacks, and destruction. */
     @Test fun gameClosureCannotReachGlobalStop() {
         val watched = service() + "\n" + activity() + "\n" + sceneSource()
         // If any future game/task callback appears, this pin names it;

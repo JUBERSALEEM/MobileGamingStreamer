@@ -32,6 +32,8 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.jubersaleem.mobilegamingstreamer.capture.CapturePhase
+import com.jubersaleem.mobilegamingstreamer.capture.CaptureSessionPolicy
 
 private fun audioModeLabel(mode: String): String = when (mode) {
     "MIC" -> "Microphone only"
@@ -47,6 +49,43 @@ private fun audioModeDetail(mode: String): String = when (mode) {
     else -> "Balanced mix: game playback + microphone, with microphone level boosted"
 }
 
+/** True while the service reports a live broadcast with down/unconfirmed video. */
+private fun isCaptureInterruptedPhase(name: String): Boolean =
+    runCatching { CaptureSessionPolicy.isInterrupted(CapturePhase.valueOf(name)) }
+        .getOrDefault(false)
+
+/**
+ * P0-C honest interruption banner: the broadcast is alive (RTMP + audio)
+ * but no video frames are arriving. Never a fake preview — fixed copy
+ * plus the explicit reconnect action. While RECOVERING the action
+ * disables (an attach is already in flight).
+ */
+@Composable
+private fun CaptureInterruptionBanner(
+    capturePhase: String,
+    onReconnectCapture: () -> Unit
+) {
+    val p = LocalMgsPalette.current
+    val recovering = capturePhase == CapturePhase.RECOVERING.name
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        ClaySectionLabel("Screen capture ended")
+        Text(
+            text = CaptureSessionPolicy.CAPTURE_INTERRUPTED_MESSAGE,
+            color = p.text,
+            fontSize = 13.sp,
+            lineHeight = 18.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+        ClayButton(
+            label = if (recovering) "RECONNECTING…" else "RECONNECT CAPTURE",
+            onClick = onReconnectCapture,
+            enabled = !recovering,
+            icon = Icons.Rounded.Refresh,
+            modifier = Modifier.fillMaxWidth()
+        )
+    }
+}
+
 /** Studio landing page: hero control centre, live session and quick actions. */
 @Composable
 fun StudioHomePage(
@@ -59,6 +98,8 @@ fun StudioHomePage(
     onAllowNotifications: () -> Unit,
     onGoLive: () -> Unit,
     onStopLive: () -> Unit,
+    onReconnectCapture: () -> Unit,
+    capturePhase: String,
     onOpenStream: () -> Unit
 ) {
     val p = LocalMgsPalette.current
@@ -191,6 +232,13 @@ fun StudioHomePage(
                     )
                 }
                 ClayGroove()
+                if (isCaptureInterruptedPhase(capturePhase)) {
+                    CaptureInterruptionBanner(
+                        capturePhase = capturePhase,
+                        onReconnectCapture = onReconnectCapture
+                    )
+                    ClayGroove()
+                }
                 ClayButton(
                     label = "OPEN STREAM SETTINGS",
                     onClick = onOpenStream,
@@ -267,8 +315,10 @@ fun StreamWorkspacePage(
     audioMode: String,
     broadcastActive: Boolean,
     broadcastStarting: Boolean,
+    capturePhase: String,
     onGoLive: () -> Unit,
-    onStopLive: () -> Unit
+    onStopLive: () -> Unit,
+    onReconnectCapture: () -> Unit
 ) {
     val p = LocalMgsPalette.current
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -434,13 +484,20 @@ fun StreamWorkspacePage(
                     text = if (broadcastActive) {
                         "The broadcast is running. Stop it before starting a new session."
                     } else {
-                        "Going live asks Android for entire-screen capture consent, " +
-                        "so the stream survives game restarts. Everything on screen while live is streamed."
+                        "Going live asks Android for capture consent — you pick Share One App or " +
+                        "Share Entire Screen in the system picker. If capture ends mid-stream, the " +
+                        "broadcast stays live until you reconnect capture or stop."
                     },
                     color = p.muted,
                     fontSize = 11.sp,
                     lineHeight = 16.sp
                 )
+                if (broadcastActive && isCaptureInterruptedPhase(capturePhase)) {
+                    CaptureInterruptionBanner(
+                        capturePhase = capturePhase,
+                        onReconnectCapture = onReconnectCapture
+                    )
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     ClayButton(
                         label = "GO LIVE",

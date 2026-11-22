@@ -106,14 +106,13 @@ class StreamCallbackRouter(private val driver: StreamRecoveryDriver) {
         reason: String,
         stopping: Boolean,
         hasStream: Boolean,
-        hasProjection: Boolean,
         nowMs: Long
     ): RecoveryEffect? {
         if (!gate.isCurrent(token)) {
             staleDropped++
             return null
         }
-        return driver.onConnectionFailed(reason, stopping, hasStream, hasProjection, nowMs)
+        return driver.onConnectionFailed(reason, stopping, hasStream, nowMs)
     }
 
     /**

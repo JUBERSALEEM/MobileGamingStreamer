@@ -26,6 +26,10 @@ object DiagnosticEventId {
     const val STREAM_STOPPED = "stream_stopped"
     const val SERVICE_DESTROYED = "service_destroyed"
     const val VIDEO_SOURCE_FALLBACK = "video_source_fallback"
+    const val CAPTURE_INTERRUPTED = "capture_interrupted"
+    const val CAPTURE_REAUTHORIZING = "capture_reauthorizing"
+    const val CAPTURE_RECOVERED = "capture_recovered"
+    const val CAPTURE_REAUTH_FAILED = "capture_reauth_failed"
 }
 
 private val RtmpUrlPattern = Regex("(?i)rtmps?://\\S+")

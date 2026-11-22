@@ -44,8 +44,8 @@ fun isStartingBroadcastMessage(message: String): Boolean =
  * classifier above and its tests always judge the real user-facing wording.
  * Dynamic per-tick lines (LIVE bitrate/fps, target bitrate) are not part of
  * this contract: they classify through the live flag, not their text. The
- * capture-permission line stays owned by
- * [com.jubersaleem.mobilegamingstreamer.capture.StreamConnectionPolicy.PROJECTION_ENDED_MESSAGE],
+ * capture-interruption lines stay owned by
+ * [com.jubersaleem.mobilegamingstreamer.capture.CaptureSessionPolicy],
  * which the service references directly instead of duplicating.
  *
  * Pure Kotlin with no Android dependencies.

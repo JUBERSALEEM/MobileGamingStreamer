@@ -56,7 +56,7 @@ class StreamConnectionPolicyTest {
                 RecoveryAction.Stop(StreamConnectionPolicy.terminalFailureMessage(reason)),
                 StreamConnectionPolicy.decideConnectionFailed(
                     StreamRecoveryState(phase = StreamPhase.LIVE),
-                    stopping = false, hasStream = true, hasProjection = true, reason = reason, nowMs = 50_000L
+                    stopping = false, hasStream = true, reason = reason, nowMs = 50_000L
                 )
             )
         }
@@ -92,8 +92,7 @@ class StreamConnectionPolicyTest {
     fun recoverableFailureSchedulesFirstRetry() {
         val action = StreamConnectionPolicy.decideConnectionFailed(
             StreamRecoveryState(phase = StreamPhase.LIVE),
-            stopping = false, hasStream = true, hasProjection = true,
-            reason = "Connection failed: broken pipe", nowMs = 50_000L
+            stopping = false, hasStream = true, reason = "Connection failed: broken pipe", nowMs = 50_000L
         )
         assertEquals(RecoveryAction.ScheduleRetry(1, 2_000L), action)
     }
@@ -102,8 +101,7 @@ class StreamConnectionPolicyTest {
     fun retryAttemptsIncrementWithBackoff() {
         val action = StreamConnectionPolicy.decideConnectionFailed(
             StreamRecoveryState(phase = StreamPhase.RECONNECTING, attemptsUsed = 2),
-            stopping = false, hasStream = true, hasProjection = true,
-            reason = "No response from server", nowMs = 50_000L
+            stopping = false, hasStream = true, reason = "No response from server", nowMs = 50_000L
         )
         assertEquals(RecoveryAction.ScheduleRetry(3, 8_000L), action)
     }
@@ -112,14 +110,12 @@ class StreamConnectionPolicyTest {
     fun retryExhaustionStopsSession() {
         val last = StreamConnectionPolicy.decideConnectionFailed(
             StreamRecoveryState(phase = StreamPhase.RECONNECTING, attemptsUsed = 4),
-            stopping = false, hasStream = true, hasProjection = true,
-            reason = "No response from server", nowMs = 50_000L
+            stopping = false, hasStream = true, reason = "No response from server", nowMs = 50_000L
         )
         assertEquals(RecoveryAction.ScheduleRetry(5, 30_000L), last)
         val exhausted = StreamConnectionPolicy.decideConnectionFailed(
             StreamRecoveryState(phase = StreamPhase.RECONNECTING, attemptsUsed = 5),
-            stopping = false, hasStream = true, hasProjection = true,
-            reason = "No response from server", nowMs = 50_000L
+            stopping = false, hasStream = true, reason = "No response from server", nowMs = 50_000L
         )
         assertEquals(RecoveryAction.Stop(StreamConnectionPolicy.exhaustedMessage()), exhausted)
     }
@@ -132,28 +128,36 @@ class StreamConnectionPolicyTest {
         ).forEach { reason ->
             val action = StreamConnectionPolicy.decideConnectionFailed(
                 StreamRecoveryState(phase = StreamPhase.STARTING),
-                stopping = false, hasStream = true, hasProjection = true, reason = reason, nowMs = 50_000L
+                stopping = false, hasStream = true, reason = reason, nowMs = 50_000L
             )
             assertEquals(RecoveryAction.Stop(StreamConnectionPolicy.terminalFailureMessage(reason)), action)
         }
     }
 
     @Test
-    fun projectionLossStopsWithoutRetry() {
+    fun socketFailureSchedulesWithoutCaptureGate() {
+        // P0-C mandated change (replaces the old "projection loss stops
+        // without retry" pin): socket recovery takes no capture input, so
+        // an RTMP failure during a capture interruption follows the same
+        // bounded retry policy instead of stopping the broadcast. Capture
+        // state lives in CaptureSessionPolicy; the socket path cannot see
+        // it by construction (no parameter carries it).
         val action = StreamConnectionPolicy.decideConnectionFailed(
             StreamRecoveryState(phase = StreamPhase.LIVE),
-            stopping = false, hasStream = true, hasProjection = false,
+            stopping = false, hasStream = true,
             reason = "Connection failed: broken pipe", nowMs = 50_000L
         )
-        assertEquals(RecoveryAction.Stop(StreamConnectionPolicy.PROJECTION_ENDED_MESSAGE), action)
+        assertEquals(
+            RecoveryAction.ScheduleRetry(1, StreamConnectionPolicy.retryDelayMs(1)),
+            action
+        )
     }
 
     @Test
     fun duplicateFailureWhileRetryPendingIsIgnored() {
         val action = StreamConnectionPolicy.decideConnectionFailed(
             StreamRecoveryState(phase = StreamPhase.RECONNECTING, retryPending = true),
-            stopping = false, hasStream = true, hasProjection = true,
-            reason = "Connection failed: broken pipe", nowMs = 50_000L
+            stopping = false, hasStream = true, reason = "Connection failed: broken pipe", nowMs = 50_000L
         )
         assertEquals(RecoveryAction.Ignore, action)
     }
@@ -162,22 +166,19 @@ class StreamConnectionPolicyTest {
     fun lateCallbacksAfterStopAreIgnored() {
         val stoppingAction = StreamConnectionPolicy.decideConnectionFailed(
             StreamRecoveryState(phase = StreamPhase.RECONNECTING, attemptsUsed = 1),
-            stopping = true, hasStream = true, hasProjection = true,
-            reason = "Connection failed: broken pipe", nowMs = 50_000L
+            stopping = true, hasStream = true, reason = "Connection failed: broken pipe", nowMs = 50_000L
         )
         assertEquals(RecoveryAction.Ignore, stoppingAction)
         listOf(StreamPhase.STOPPING, StreamPhase.STOPPED).forEach { phase ->
             val action = StreamConnectionPolicy.decideConnectionFailed(
                 StreamRecoveryState(phase = phase),
-                stopping = false, hasStream = true, hasProjection = true,
-                reason = "Connection failed: broken pipe", nowMs = 50_000L
+                stopping = false, hasStream = true, reason = "Connection failed: broken pipe", nowMs = 50_000L
             )
             assertEquals(phase.name, RecoveryAction.Ignore, action)
         }
         val goneAction = StreamConnectionPolicy.decideConnectionFailed(
             StreamRecoveryState(phase = StreamPhase.LIVE),
-            stopping = false, hasStream = false, hasProjection = true,
-            reason = "Connection failed: broken pipe", nowMs = 50_000L
+            stopping = false, hasStream = false, reason = "Connection failed: broken pipe", nowMs = 50_000L
         )
         assertEquals(RecoveryAction.Ignore, goneAction)
     }
@@ -211,8 +212,7 @@ class StreamConnectionPolicyTest {
         assertEquals(
             RecoveryAction.Ignore,
             StreamConnectionPolicy.decideConnectionFailed(
-                stopped, stopping = true, hasStream = true, hasProjection = true,
-                reason = "Connection failed: broken pipe", nowMs = 50_000L
+                stopped, stopping = true, hasStream = true, reason = "Connection failed: broken pipe", nowMs = 50_000L
             )
         )
     }
@@ -252,13 +252,11 @@ class StreamConnectionPolicyTest {
             phase = StreamPhase.RECONNECTING, attemptsUsed = 1, episodeStartMs = 10_000L
         )
         val before = StreamConnectionPolicy.decideConnectionFailed(
-            open, stopping = false, hasStream = true, hasProjection = true,
-            reason = "No response from server", nowMs = 129_999L
+            open, stopping = false, hasStream = true, reason = "No response from server", nowMs = 129_999L
         )
         assertEquals(RecoveryAction.ScheduleRetry(2, 4_000L), before)
         val at = StreamConnectionPolicy.decideConnectionFailed(
-            open, stopping = false, hasStream = true, hasProjection = true,
-            reason = "No response from server", nowMs = 130_000L
+            open, stopping = false, hasStream = true, reason = "No response from server", nowMs = 130_000L
         )
         assertEquals(RecoveryAction.Stop(StreamConnectionPolicy.exhaustedMessage()), at)
     }
@@ -270,8 +268,7 @@ class StreamConnectionPolicyTest {
             retryPending = true, episodeStartMs = 10_000L
         )
         val action = StreamConnectionPolicy.decideConnectionFailed(
-            pending, stopping = false, hasStream = true, hasProjection = true,
-            reason = "No response from server", nowMs = 200_000L
+            pending, stopping = false, hasStream = true, reason = "No response from server", nowMs = 200_000L
         )
         assertEquals(RecoveryAction.Stop(StreamConnectionPolicy.exhaustedMessage()), action)
     }

@@ -218,10 +218,14 @@ class StreamingLifecycleStructureTest {
         // H5 editor -> service contract: the GO LIVE intent carries the
         // encoded scene; the service parses it through the pure codec and
         // H4 validation (never around it) into the SceneSource layer list.
+        // P0-C: construction lives in the shared buildVideoSource helper
+        // (start + recovery attach); the contract pins hold through it.
         assertTrue(activity().contains("EXTRA_SCENE_CONFIG"))
         assertTrue(service().contains("getStringExtra(EXTRA_SCENE_CONFIG)"))
         assertTrue(service().contains("SceneConfigCodec.streamableSpecs"))
-        assertTrue(service().contains("sceneConfig = intent.getStringExtra(EXTRA_SCENE_CONFIG)"))
+        val builder = functionBody(service(), "private fun buildVideoSource(")
+        assertTrue(builder.contains("sceneConfig = sceneConfig"))
+        assertTrue(builder.contains("SceneConfigCodec.streamableSpecs(sceneConfig).isNotEmpty()"))
         assertTrue(sceneSource().contains("SceneConfigCodec.streamableSpecs(sceneConfig)"))
     }
 
@@ -234,7 +238,10 @@ class StreamingLifecycleStructureTest {
         assertTrue(body.contains("explicitSceneExtra || sceneSpecs.isNotEmpty()"))
         assertTrue(body.contains("scene invalid, defaulting"))
         assertTrue(body.contains("removeExtra(EXTRA_SCENE_CONFIG)"))
-        assertTrue(body.contains("ScreenSource(this, mediaProjection)"))
+        // P0-C: the default-source build moved into the shared helper;
+        // selection still falls through to ScreenSource there.
+        val builder = functionBody(service(), "private fun buildVideoSource(")
+        assertTrue(builder.contains("ScreenSource(this, projection)"))
     }
 
     @Test

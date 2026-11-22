@@ -54,6 +54,26 @@ class RtmpBroadcastService : Service() {
     private var activeHeadset: Boolean = false
     private var activeProjection: MediaProjection? = null
     private var activeProjectionCallback: MediaProjection.Callback? = null
+    // P0-C capture/broadcast split. The capture phase (service-owned,
+    // policy-decided); the retained broadcast session token (reauth must
+    // NOT begin a new session — RTMP identity survives recovery); the
+    // retained source-build inputs for reconstruction; the post-attach
+    // frame-signal latch; the reauth bound (retreats the phase, never
+    // stops the broadcast).
+    private var captureState = CaptureSessionState()
+    private var activeSessionToken = -1L
+    private var activeAudioMode = AUDIO_MODE_BALANCED
+    private var lastSceneConfig: String? = null
+    private var lastSceneText: String? = null
+    private var lastSceneText2: String? = null
+    private var captureAttachElapsedMs = 0L
+    private val reauthTimeout = Runnable {
+        if (display != null && captureState.phase == CapturePhase.RECOVERING) {
+            captureState = CaptureSessionPolicy.onReauthFailed(captureState)
+            recordDiagnostic(DiagnosticEventId.CAPTURE_REAUTH_FAILED, "no frame signal within the reauth bound")
+            update(CaptureSessionPolicy.CAPTURE_REAUTH_FAILED_MESSAGE)
+        }
+    }
     private var streamingConfirmed = false
     private var lastBitrate = 0L
     private var lastPositiveBitrateAt = 0L
@@ -132,7 +152,8 @@ class RtmpBroadcastService : Service() {
                 val tickNow = SystemClock.elapsedRealtime()
                 // Authoritative decision, evaluated exactly once per tick.
                 val action = recoveryDriver.onWatchdogTick(
-                    streamingConfirmed, lastPositiveBitrateAt, tickNow
+                    streamingConfirmed, lastPositiveBitrateAt, tickNow,
+                    CaptureSessionPolicy.isVideoFlowing(captureState.phase)
                 )
                 // Health-aware diagnosis of the pair just produced. Observes
                 // only: the action returned below is the original, unchanged,
@@ -191,6 +212,11 @@ class RtmpBroadcastService : Service() {
                     intent?.getStringExtra(EXTRA_SCENE_TRANSITION),
                     null
                 )
+                ACTION_REAUTHORIZE_CAPTURE -> attachCapture(
+                    intent?.getIntExtra(EXTRA_RESULT_CODE, 0) ?: 0,
+                    intent?.let { parcelableIntent(it, EXTRA_RESULT_DATA) }
+                )
+                ACTION_CAPTURE_REAUTH_DENIED -> denyCaptureReauth()
             }
         }
     }
@@ -203,6 +229,8 @@ class RtmpBroadcastService : Service() {
             addAction(ACTION_SET_BITRATE)
             addAction(ACTION_SET_STREAM_AUDIO_MUTED)
             addAction(ACTION_UPDATE_SCENE)
+            addAction(ACTION_REAUTHORIZE_CAPTURE)
+            addAction(ACTION_CAPTURE_REAUTH_DENIED)
         }
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(commandReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
         else registerReceiver(commandReceiver, filter)
@@ -326,16 +354,248 @@ class RtmpBroadcastService : Service() {
         }
     }
 
+    /**
+     * P0-C shared audio-source build (initial start + recovery attach).
+     * Identical routing and gains at both call sites; recovery
+     * re-resolves the input device instead of retaining a possibly
+     * stale one, so a headset connected mid-interruption takes effect
+     * on the next attach.
+     */
+    private fun buildAudioSource(projection: MediaProjection): AudioSource {
+        val preferredInput = choosePreferredMicrophoneDevice()
+        val accessibilityMicConnected = MgsMicAccessibilityService.instance != null &&
+            MgsMicAccessibilityService.isEnabled(this)
+        // Glip's observed source-selection pattern: DEFAULT with accessibility enabled
+        // and the phone mic; VOICE_RECOGNITION for an external headset; MIC as fallback.
+        val micSource = MicrophoneAudioSourcePolicy.select(
+            accessibilityConnected = accessibilityMicConnected,
+            externalInputConnected = preferredInput != null
+        )
+        Log.i(TAG, "Microphone route: accessibility=" + accessibilityMicConnected +
+            " externalInput=" + (preferredInput != null) + " audioSource=" + micSource)
+        // The audio route resolves per capture attach (initial start and
+        // each recovery); a headset connected or removed mid-session takes
+        // effect on the next attach.
+        activeMicSource = if (activeAudioMode == AUDIO_MODE_GAME) AudioRouteLabels.SOURCE_NONE else micSource
+        activeHeadset = preferredInput != null
+        return when (activeAudioMode) {
+            AUDIO_MODE_MIC -> ProcessedMixAudioSource(projection, false, micSource).apply { setPreferredDevice(preferredInput); setMicrophoneGain(1.0f) }
+            AUDIO_MODE_GAME -> InternalAudioSource(projection)
+            AUDIO_MODE_NORMAL, AUDIO_MODE_BOTH -> ProcessedMixAudioSource(projection, true, micSource).apply { setPreferredDevice(preferredInput); setMicrophoneGain(1.0f); setPlaybackGain(1.0f) }
+            else -> ProcessedMixAudioSource(projection, true, micSource).apply { setPreferredDevice(preferredInput); setMicrophoneGain(1.6f); setPlaybackGain(1.0f) }
+        }
+    }
+
+    /**
+     * P0-C shared video-source build. [sceneConfig] selects the H5 config
+     * path when it carries streamable layers, else the legacy text path;
+     * a screen session builds passthrough. Start passes the intent inputs
+     * (an explicit ADB scene extra forces the legacy path, exactly as
+     * before); recovery passes the live source's current config — which
+     * includes in-place H8 updates — with the retained extras as
+     * fallback, so the rebuilt source matches the running one.
+     */
+    private fun buildVideoSource(
+        projection: MediaProjection,
+        useSceneSource: Boolean,
+        sceneConfig: String?,
+        sceneText: String?,
+        sceneText2: String?
+    ): VideoSource {
+        if (!useSceneSource) return ScreenSource(this, projection)
+        return if (SceneConfigCodec.streamableSpecs(sceneConfig).isNotEmpty()) {
+            SceneSource(
+                this, projection,
+                sceneConfig = sceneConfig,
+                sessionStartElapsedMs = sessionStartElapsedMs
+            )
+        } else {
+            SceneSource(
+                this, projection, sceneText, sceneText2,
+                sessionStartElapsedMs = sessionStartElapsedMs
+            )
+        }
+    }
+
+    /**
+     * P0-C capture interruption: the current session's projection ended
+     * (closed single-app task, "Stop sharing", or genuine revocation —
+     * Android reports no reason code). Releases ONLY the dead session's
+     * capture resources (service callback + projection handle); the
+     * GenericStream, encoder, RTMP socket, and audio pipeline are never
+     * touched, `stopping` is never set, and no new session begins. The
+     * video source is deliberately retained, not released: the library
+     * releases it on the recovery swap, and releasing it here would drop
+     * the live scene config the swap rebuilds from.
+     */
+    private fun interruptCapture() {
+        val next = CaptureSessionPolicy.onProjectionStopped(captureState)
+        if (next == captureState) return
+        captureState = next
+        handler.removeCallbacks(reauthTimeout)
+        releaseProjection()
+        recordDiagnostic(DiagnosticEventId.CAPTURE_INTERRUPTED, "projection session ended; broadcast retained")
+        Log.i(TAG, "Capture interrupted; RTMP broadcast retained for reauthorization")
+        update(CaptureSessionPolicy.CAPTURE_INTERRUPTED_MESSAGE)
+    }
+
+    /**
+     * P0-C reauthorization attach: a fresh consent result becomes the new
+     * capture session WITHOUT touching the broadcast. No beginSession, no
+     * encoder or socket work: a new projection + callback, a rebuilt video
+     * source swapped through the library `changeVideoSource` (the same
+     * seam as live scene switching), and — only when the audio mode
+     * includes game playback — a rebuilt audio source through
+     * `changeAudioSource`. MIC-only audio never died (its microphone leg
+     * is projection-independent), so it is never swapped and never gaps.
+     *
+     * Success leaves the phase at RECOVERING until the first post-attach
+     * frame signal; any failure releases ONLY the just-built resources,
+     * retains the previous sources and the live broadcast, and retreats
+     * to REAUTHORIZATION_REQUIRED.
+     */
+    private fun attachCapture(resultCode: Int, resultData: Intent?) {
+        val active = display
+        if (active == null) {
+            publishState(false, BroadcastStatusMessages.NO_ACTIVE_STREAM, 0L)
+            return
+        }
+        val next = CaptureSessionPolicy.onReauthStarted(captureState)
+        if (next == captureState || resultData == null) {
+            Log.w(TAG, "capture reauth ignored (phase=${captureState.phase}, hasResult=${resultData != null})")
+            return
+        }
+        captureState = next
+        handler.removeCallbacks(reauthTimeout)
+        handler.postDelayed(reauthTimeout, CaptureSessionPolicy.REAUTH_TIMEOUT_MS)
+        recordDiagnostic(DiagnosticEventId.CAPTURE_REAUTHORIZING, "fresh consent granted; attaching")
+        update(CaptureSessionPolicy.CAPTURE_RECOVERING_MESSAGE)
+        val projectionManager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+        val previousVideo = activeVideoSource
+        val newProjection = try {
+            projectionManager.getMediaProjection(resultCode, resultData)
+        } catch (error: Exception) {
+            Log.w(TAG, "reauth projection request failed", error)
+            null
+        }
+        if (newProjection == null) {
+            failAttach("Android did not provide a MediaProjection session", null, null)
+            return
+        }
+        // Same-session callback: the retained broadcast token is reused
+        // (never beginSession), so stale-guard semantics and the RTMP
+        // session identity survive recovery unchanged.
+        val token = activeSessionToken
+        val projectionCallback = object : MediaProjection.Callback() {
+            override fun onStop() {
+                handler.post {
+                    if (callbackRouter.onProjectionStop(token, display != null)) {
+                        interruptCapture()
+                    }
+                }
+            }
+        }
+        val newVideo = buildVideoSource(
+            newProjection,
+            useSceneSource = previousVideo is SceneSource,
+            sceneConfig = (previousVideo as? SceneSource)?.currentSceneConfig ?: lastSceneConfig,
+            sceneText = lastSceneText,
+            sceneText2 = lastSceneText2
+        )
+        try {
+            newProjection.registerCallback(projectionCallback, handler)
+        } catch (error: Exception) {
+            Log.w(TAG, "reauth callback registration failed", error)
+            failAttach("projection callback registration failed", newProjection, newVideo)
+            return
+        }
+        try {
+            active.changeVideoSource(newVideo)
+        } catch (error: Exception) {
+            Log.w(TAG, "capture video swap failed; previous source retained", error)
+            failAttach("video source swap failed", newProjection, newVideo, projectionCallback)
+            return
+        }
+        // Video is live on the new session: commit the projection swap
+        // (the old session is already dead and released; nothing of it
+        // remains to stop) and hand frame confirmation to the ticks.
+        activeProjection = newProjection
+        activeProjectionCallback = projectionCallback
+        activeVideoSource = newVideo
+        if (activeAudioMode != AUDIO_MODE_MIC) {
+            // Best-effort: the library rolls back to the previous audio
+            // source when the new start fails, so a failed swap keeps the
+            // (mic-alive) old chain and must not fail video recovery.
+            try {
+                val newAudio = buildAudioSource(newProjection)
+                active.changeAudioSource(newAudio)
+                activeAudioSource = newAudio
+                val streamMuted = getSharedPreferences(STATE_PREFS, MODE_PRIVATE)
+                    .getBoolean(KEY_STREAM_AUDIO_MUTED, false)
+                if (streamMuted) setAudioSourceMuted(newAudio, true)
+            } catch (error: Exception) {
+                Log.w(TAG, "capture audio swap failed; previous audio retained", error)
+            }
+        }
+        captureAttachElapsedMs = SystemClock.elapsedRealtime()
+    }
+
+    /**
+     * Attach-failure cleanup: releases ONLY the just-built projection,
+     * callback, and replacement source; the previous sources, encoder,
+     * socket, and audio chain are untouched and the broadcast stays up.
+     */
+    private fun failAttach(
+        reason: String,
+        newProjection: MediaProjection?,
+        newVideo: VideoSource?,
+        projectionCallback: MediaProjection.Callback? = null
+    ) {
+        handler.removeCallbacks(reauthTimeout)
+        if (projectionCallback != null && newProjection != null) {
+            try { newProjection.unregisterCallback(projectionCallback) } catch (_: Exception) { }
+        }
+        if (newProjection != null) {
+            try { newProjection.stop() } catch (_: Exception) { }
+        }
+        if (newVideo != null) {
+            try { newVideo.release() } catch (_: Exception) { }
+        }
+        captureState = CaptureSessionPolicy.onReauthFailed(captureState)
+        recordDiagnostic(DiagnosticEventId.CAPTURE_REAUTH_FAILED, reason)
+        Log.w(TAG, "capture reauth failed ($reason); broadcast retained")
+        update(CaptureSessionPolicy.CAPTURE_REAUTH_FAILED_MESSAGE)
+    }
+
+    /**
+     * P0-C: the user denied or cancelled the reauth consent. The
+     * broadcast is untouched; the need for action sticks.
+     */
+    private fun denyCaptureReauth() {
+        val next = CaptureSessionPolicy.onConsentDenied(captureState)
+        if (next == captureState) return
+        captureState = next
+        handler.removeCallbacks(reauthTimeout)
+        recordDiagnostic(DiagnosticEventId.CAPTURE_REAUTH_FAILED, "user denied reauthorization")
+        update(CaptureSessionPolicy.CAPTURE_REAUTH_DENIED_MESSAGE)
+    }
+
     private fun startBroadcast(intent: Intent) {
         // Invalidate old ownership BEFORE releasing previous resources:
         // release() itself triggers an async library onDisconnect that must
         // not touch the session built below.
         val sessionToken = callbackRouter.beginSession()
+        // Retained: reauthorization reuses this token (no beginSession),
+        // so the RTMP session identity survives capture recovery.
+        activeSessionToken = sessionToken
         // H9 TIMER epoch: every startBroadcast is a new session.
         sessionStartElapsedMs = SystemClock.elapsedRealtime()
+        captureState = CaptureSessionPolicy.onStopped(captureState)
+        captureAttachElapsedMs = 0L
         handler.removeCallbacks(startupTimeout)
         handler.removeCallbacks(streamHealthWatchdog)
         handler.removeCallbacks(sessionHeartbeat)
+        handler.removeCallbacks(reauthTimeout)
         recoveryDriver.startSession()
         healthMonitor.startSession(SystemClock.elapsedRealtime())
         diagnosticToken = sessionToken
@@ -369,6 +629,7 @@ class RtmpBroadcastService : Service() {
             return
         }
         val audioMode = intent.getStringExtra(EXTRA_AUDIO_MODE) ?: AUDIO_MODE_BALANCED
+        activeAudioMode = audioMode
         val usesMicrophone = audioMode != AUDIO_MODE_GAME
         publishState(false, BroadcastStatusMessages.PREPARING_ENCODER, 0L)
         try {
@@ -424,7 +685,7 @@ class RtmpBroadcastService : Service() {
                 }
                 override fun onConnectionFailed(reason: String) {
                     val effect = callbackRouter.onConnectionFailed(
-                        sessionToken, reason, stopping, display != null, activeProjection != null,
+                        sessionToken, reason, stopping, display != null,
                         SystemClock.elapsedRealtime()
                     ) ?: return
                     Log.e(TAG, "RTMP connection failed: " + sanitizeDiagnosticText(reason))
@@ -456,6 +717,8 @@ class RtmpBroadcastService : Service() {
                     handler.removeCallbacks(streamHealthWatchdog)
                     handler.removeCallbacks(sessionHeartbeat)
                     recoveryDriver.onStop()
+                    captureState = CaptureSessionPolicy.onStopped(captureState)
+                    handler.removeCallbacks(reauthTimeout)
                     streamingConfirmed = false
                     lastBitrate = 0L
                     val disconnected = display
@@ -501,6 +764,21 @@ class RtmpBroadcastService : Service() {
                         }
                         is BitrateRouting.Positive -> {
                             val firstConfirmation = routing.firstConfirmation
+                            // P0-C: only a post-attach tick may confirm the
+                            // new capture (the latch is 0 until the swap
+                            // commits, so a mid-swap tick cannot flip early).
+                            val resumed = captureState
+                            if (resumed.phase == CapturePhase.RECOVERING && captureAttachElapsedMs > 0L &&
+                                SystemClock.elapsedRealtime() >= captureAttachElapsedMs
+                            ) {
+                                val advanced = CaptureSessionPolicy.onFramesResumed(resumed)
+                                if (advanced != resumed) {
+                                    captureState = advanced
+                                    handler.removeCallbacks(reauthTimeout)
+                                    recordDiagnostic(DiagnosticEventId.CAPTURE_RECOVERED,
+                                        "post-attach frame signal; capture ACTIVE")
+                                }
+                            }
                             streamingConfirmed = true
                             lastBitrate = routing.bitrate
                             lastPositiveBitrateAt = SystemClock.elapsedRealtime()
@@ -510,7 +788,12 @@ class RtmpBroadcastService : Service() {
                                 handler.postDelayed(streamHealthWatchdog, STREAM_HEALTH_CHECK_INTERVAL_MS)
                                 recordDiagnostic(DiagnosticEventId.STREAM_CONFIRMED, "first outgoing video frames")
                             }
-                            update("LIVE • ${routing.bitrate / 1000} kbps", routing.bitrate)
+                            // No healthy-video line while capture is
+                            // interrupted: the interruption notice (or the
+                            // recovery line) stays published instead.
+                            if (!CaptureSessionPolicy.isInterrupted(captureState.phase)) {
+                                update("LIVE • ${routing.bitrate / 1000} kbps", routing.bitrate)
+                            }
                             if (firstConfirmation && Settings.canDrawOverlays(this@RtmpBroadcastService) &&
                                 !getSharedPreferences("mgs_preferences", MODE_PRIVATE).getBoolean(com.jubersaleem.mobilegamingstreamer.overlay.FloatingControlService.KEY_BUBBLE_DISMISSED, false)) {
                                 startService(Intent(this@RtmpBroadcastService, com.jubersaleem.mobilegamingstreamer.overlay.FloatingControlService::class.java))
@@ -539,6 +822,7 @@ class RtmpBroadcastService : Service() {
             val mediaProjection = projectionManager.getMediaProjection(resultCode, resultData)
                 ?: throw IllegalStateException("Android did not provide a MediaProjection session")
             activeProjection = mediaProjection
+            captureState = CaptureSessionPolicy.onCaptureStarted(captureState)
             // Per-session callback: captures this session's token so a stale
             // onStop queued from a revoked previous projection cannot stop a
             // newer session. The display check is unchanged for the current
@@ -546,8 +830,11 @@ class RtmpBroadcastService : Service() {
             val projectionCallback = object : MediaProjection.Callback() {
                 override fun onStop() {
                     handler.post {
+                        // P0-C: a dead capture session interrupts video only.
+                        // The RTMP broadcast, encoder, and audio pipeline stay
+                        // alive; the user reauthorizes or explicitly stops.
                         if (callbackRouter.onProjectionStop(sessionToken, display != null)) {
-                            stopBroadcast(StreamConnectionPolicy.PROJECTION_ENDED_MESSAGE)
+                            interruptCapture()
                         }
                     }
                 }
@@ -555,27 +842,7 @@ class RtmpBroadcastService : Service() {
             activeProjectionCallback = projectionCallback
             mediaProjection.registerCallback(projectionCallback, handler)
 
-            val preferredInput = choosePreferredMicrophoneDevice()
-            val accessibilityMicConnected = MgsMicAccessibilityService.instance != null &&
-                MgsMicAccessibilityService.isEnabled(this)
-            // Glip's observed source-selection pattern: DEFAULT with accessibility enabled
-            // and the phone mic; VOICE_RECOGNITION for an external headset; MIC as fallback.
-            val micSource = MicrophoneAudioSourcePolicy.select(
-                accessibilityConnected = accessibilityMicConnected,
-                externalInputConnected = preferredInput != null
-            )
-            Log.i(TAG, "Microphone route: accessibility=" + accessibilityMicConnected +
-                " externalInput=" + (preferredInput != null) + " audioSource=" + micSource)
-            // The audio route is fixed when the session starts; a headset
-            // connected or removed mid-session takes effect on the next GO LIVE.
-            activeMicSource = if (audioMode == AUDIO_MODE_GAME) AudioRouteLabels.SOURCE_NONE else micSource
-            activeHeadset = preferredInput != null
-            val audioSource: AudioSource = when (audioMode) {
-                AUDIO_MODE_MIC -> ProcessedMixAudioSource(mediaProjection, false, micSource).apply { setPreferredDevice(preferredInput); setMicrophoneGain(1.0f) }
-                AUDIO_MODE_GAME -> InternalAudioSource(mediaProjection)
-                AUDIO_MODE_NORMAL, AUDIO_MODE_BOTH -> ProcessedMixAudioSource(mediaProjection, true, micSource).apply { setPreferredDevice(preferredInput); setMicrophoneGain(1.0f); setPlaybackGain(1.0f) }
-                else -> ProcessedMixAudioSource(mediaProjection, true, micSource).apply { setPreferredDevice(preferredInput); setMicrophoneGain(1.6f); setPlaybackGain(1.0f) }
-            }
+            val audioSource = buildAudioSource(mediaProjection)
 
             activeAudioSource = audioSource
             val streamMuted = getSharedPreferences(STATE_PREFS, MODE_PRIVATE).getBoolean(KEY_STREAM_AUDIO_MUTED, false)
@@ -598,6 +865,9 @@ class RtmpBroadcastService : Service() {
             // Sanitized: counts and text lengths only, never content.
             val sceneText = intent.getStringExtra(EXTRA_SCENE_TEXT)
             val sceneText2 = intent.getStringExtra(EXTRA_SCENE_TEXT2)
+            lastSceneConfig = intent.getStringExtra(EXTRA_SCENE_CONFIG)
+            lastSceneText = sceneText
+            lastSceneText2 = sceneText2
             Log.i(TAG, "Video source requested=" + if (useSceneSource) "SceneSource" else "ScreenSource" +
                 " selected=" + if (useSceneSource) "SceneSource compositor passthrough"
                 else "ScreenSource direct passthrough" +
@@ -607,22 +877,13 @@ class RtmpBroadcastService : Service() {
                 if (!explicitSceneExtra && sceneConfigPresent && sceneSpecs.isEmpty()) " scene invalid, defaulting" else "" +
                 if (useSceneSource && !sceneText.isNullOrBlank()) " text=${sceneText.length} chars" else "" +
                 if (useSceneSource && !sceneText2.isNullOrBlank()) " text2=${sceneText2.length} chars" else "")
-            val videoSource: VideoSource = if (useSceneSource) {
-                if (!explicitSceneExtra && sceneSpecs.isNotEmpty()) {
-                    SceneSource(
-                        this, mediaProjection,
-                        sceneConfig = intent.getStringExtra(EXTRA_SCENE_CONFIG),
-                        sessionStartElapsedMs = sessionStartElapsedMs
-                    )
-                } else {
-                    SceneSource(
-                        this, mediaProjection, sceneText, sceneText2,
-                        sessionStartElapsedMs = sessionStartElapsedMs
-                    )
-                }
-            } else {
-                ScreenSource(this, mediaProjection)
-            }
+            val videoSource = buildVideoSource(
+                mediaProjection,
+                useSceneSource,
+                sceneConfig = if (explicitSceneExtra) null else intent.getStringExtra(EXTRA_SCENE_CONFIG),
+                sceneText = sceneText,
+                sceneText2 = sceneText2
+            )
             val stream = GenericStream(
                 this,
                 checker,
@@ -671,7 +932,23 @@ class RtmpBroadcastService : Service() {
                     if (display === stream && outputFps > 0) {
                         lastPositiveFpsAt = SystemClock.elapsedRealtime()
                     }
-                    if (display === stream && streamingConfirmed && recoveryDriver.state.phase != StreamPhase.RECONNECTING) {
+                    // P0-C: encoder fps is the video-specific resume
+                    // signal (see the bitrate branch for the latch rule).
+                    if (display === stream && outputFps > 0 &&
+                        captureState.phase == CapturePhase.RECOVERING && captureAttachElapsedMs > 0L &&
+                        SystemClock.elapsedRealtime() >= captureAttachElapsedMs
+                    ) {
+                        val advanced = CaptureSessionPolicy.onFramesResumed(captureState)
+                        if (advanced != captureState) {
+                            captureState = advanced
+                            handler.removeCallbacks(reauthTimeout)
+                            recordDiagnostic(DiagnosticEventId.CAPTURE_RECOVERED,
+                                "post-attach encoder fps; capture ACTIVE")
+                        }
+                    }
+                    if (display === stream && streamingConfirmed && recoveryDriver.state.phase != StreamPhase.RECONNECTING &&
+                        !CaptureSessionPolicy.isInterrupted(captureState.phase)
+                    ) {
                         update("LIVE • $activeProfileLabel • ${outputFps} FPS • ${lastBitrate / 1000} kbps", lastBitrate)
                     }
                 }
@@ -765,6 +1042,8 @@ class RtmpBroadcastService : Service() {
         handler.removeCallbacks(streamHealthWatchdog)
         handler.removeCallbacks(sessionHeartbeat)
         recoveryDriver.onStop()
+        captureState = CaptureSessionPolicy.onStopped(captureState)
+        handler.removeCallbacks(reauthTimeout)
         streamingConfirmed = false
         lastBitrate = 0L
         val active = display
@@ -826,8 +1105,12 @@ class RtmpBroadcastService : Service() {
 
     private fun update(message: String, bitrate: Long = 0L) {
         // A session whose socket dropped is never reported live, even though
-        // the confirmation flag from before the outage is retained.
-        val live = streamingConfirmed && lastBitrate > 0L && recoveryDriver.state.phase != StreamPhase.RECONNECTING
+        // the confirmation flag from before the outage is retained. A capture
+        // interruption never un-lives the broadcast: the RTMP session is up
+        // (audio may still flow) even when no video bitrate arrives.
+        val captureInterrupted = CaptureSessionPolicy.isInterrupted(captureState.phase)
+        val live = (streamingConfirmed && lastBitrate > 0L || captureInterrupted) &&
+            recoveryDriver.state.phase != StreamPhase.RECONNECTING
         publishState(live, message, if (bitrate > 0L) bitrate else lastBitrate)
         notifications.notify(NOTIFICATION_ID, notification(message))
     }
@@ -845,6 +1128,7 @@ class RtmpBroadcastService : Service() {
             .putString(KEY_MESSAGE, message)
             .putLong(KEY_BITRATE, bitrate)
             .putString(KEY_HEALTH, healthMonitor.state.name)
+            .putString(KEY_CAPTURE_STATE, captureState.phase.name)
             .putLong(KEY_HEARTBEAT, System.currentTimeMillis())
             .apply()
         sendBroadcast(Intent(ACTION_STATUS).setPackage(packageName).apply {
@@ -860,6 +1144,7 @@ class RtmpBroadcastService : Service() {
             putExtra(EXTRA_STATUS_STREAM_MUTED, streamMuted)
             putExtra(EXTRA_STATUS_CAPTURE, captureRunning)
             putExtra(EXTRA_STATUS_VIDEO_PAUSED, (activeVideoSource as? SceneSource)?.isVideoPaused == true)
+            putExtra(EXTRA_STATUS_CAPTURE_STATE, captureState.phase.name)
         })
     }
 
@@ -920,6 +1205,7 @@ class RtmpBroadcastService : Service() {
             try { unregisterReceiver(commandReceiver) } catch (_: IllegalArgumentException) { }
             commandReceiverRegistered = false
         }
+        captureState = CaptureSessionPolicy.onStopped(captureState)
         streamingConfirmed = false
         lastBitrate = 0L
         try { display?.release() } catch (_: Exception) { }
@@ -978,6 +1264,8 @@ class RtmpBroadcastService : Service() {
         const val ACTION_SET_BITRATE = "com.jubersaleem.mobilegamingstreamer.action.SET_BITRATE"
         const val ACTION_SET_STREAM_AUDIO_MUTED = "com.jubersaleem.mobilegamingstreamer.action.SET_STREAM_AUDIO_MUTED"
         const val ACTION_UPDATE_SCENE = "com.jubersaleem.mobilegamingstreamer.action.UPDATE_SCENE"
+        const val ACTION_REAUTHORIZE_CAPTURE = "com.jubersaleem.mobilegamingstreamer.action.REAUTHORIZE_CAPTURE"
+        const val ACTION_CAPTURE_REAUTH_DENIED = "com.jubersaleem.mobilegamingstreamer.action.CAPTURE_REAUTH_DENIED"
         const val EXTRA_STREAM_AUDIO_MUTED = "stream_audio_muted"
         const val KEY_STREAM_AUDIO_MUTED = "stream_audio_muted"
 
@@ -991,6 +1279,16 @@ class RtmpBroadcastService : Service() {
         fun requestStreamAudioMuted(context: Context, muted: Boolean) {
             context.sendBroadcast(Intent(ACTION_SET_STREAM_AUDIO_MUTED).setPackage(context.packageName)
                 .putExtra(EXTRA_STREAM_AUDIO_MUTED, muted))
+        }
+        /** P0-C: attach a fresh consent result to the live broadcast (no new session). */
+        fun requestCaptureReauth(context: Context, resultCode: Int, resultData: Intent) {
+            context.sendBroadcast(Intent(ACTION_REAUTHORIZE_CAPTURE).setPackage(context.packageName)
+                .putExtra(EXTRA_RESULT_CODE, resultCode)
+                .putExtra(EXTRA_RESULT_DATA, resultData))
+        }
+        /** P0-C: the user denied/cancelled reauth consent; need-for-action sticks. */
+        fun notifyCaptureReauthDenied(context: Context) {
+            context.sendBroadcast(Intent(ACTION_CAPTURE_REAUTH_DENIED).setPackage(context.packageName))
         }
         /** H8 push: absent extra = "no scene" (swap home to passthrough). */
         fun requestSceneUpdate(context: Context, sceneConfig: String?, transition: String? = null) {
@@ -1032,12 +1330,14 @@ class RtmpBroadcastService : Service() {
         const val EXTRA_STATUS_STREAM_MUTED = "status_stream_muted"
         const val EXTRA_STATUS_CAPTURE = "status_capture_running"
         const val EXTRA_STATUS_VIDEO_PAUSED = "status_video_paused"
+        const val EXTRA_STATUS_CAPTURE_STATE = "status_capture_state"
         const val EXTRA_STATUS_HEALTH = "status_health"
         const val STATE_PREFS = "broadcast_state"
         const val KEY_ACTIVE = "active"
         const val KEY_MESSAGE = "message"
         const val KEY_BITRATE = "bitrate"
         const val KEY_HEALTH = "health"
+        const val KEY_CAPTURE_STATE = "capture_state"
         const val KEY_HEARTBEAT = "service_heartbeat"
         private const val STREAM_HEALTH_CHECK_INTERVAL_MS = 5_000L
         private const val STARTUP_TIMEOUT_MS = 25_000L

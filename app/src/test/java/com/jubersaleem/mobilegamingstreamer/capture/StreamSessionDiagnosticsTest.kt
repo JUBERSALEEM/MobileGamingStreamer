@@ -269,7 +269,7 @@ class StreamSessionDiagnosticsTest {
         val h = Harness()
         val token = h.startSession()
         val failed = h.router.onConnectionFailed(token, "boom", stopping = false,
-            hasStream = true, hasProjection = true, nowMs = 10_000L)
+            hasStream = true, nowMs = 10_000L)
         assertTrue(failed is RecoveryEffect.Publish)
         var stopExecuted = false
         guardDiagnosticAction { throw IllegalStateException("diag boom") }
@@ -294,7 +294,7 @@ class StreamSessionDiagnosticsTest {
         val token = h.startSession()
         guardDiagnosticAction { throw IllegalStateException("diag boom") }
         val effect = h.router.onConnectionFailed(token, "boom", stopping = false,
-            hasStream = true, hasProjection = true, nowMs = START)
+            hasStream = true, nowMs = START)
         assertTrue(effect is RecoveryEffect.Publish)
         assertEquals(listOf(2_000L), h.timer.scheduled)
         assertEquals(StreamPhase.RECONNECTING, h.driver.state.phase)

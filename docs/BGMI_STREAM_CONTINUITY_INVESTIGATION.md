@@ -1,5 +1,11 @@
 # P0 — BGMI stream continuity investigation
 
+> SUPERSEDED by P0-C (`docs/DUAL_CAPTURE_MODE_INVESTIGATION.md`,
+`docs/P0_DUAL_CAPTURE_CONTINUITY.md`): the root-cause analysis below
+still stands, but the c1ab8c4 forced-entire-screen fix it recommended
+was reversed — both capture modes are supported and capture loss now
+interrupts video without stopping the broadcast. Kept as history.
+
 Status: ROOT CAUSE IDENTIFIED (code-verified + platform-docs-verified).
 Fix: constrain consent to entire-screen capture on API 34+ (this doc §8).
 

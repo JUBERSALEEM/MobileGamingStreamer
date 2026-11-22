@@ -75,6 +75,7 @@ data class StudioUiState(
     val headsetConnected: Boolean = false,
     val streamAudioMuted: Boolean = false,
     val audioCaptureActive: Boolean = false,
+    val capturePhase: String = "NOT_STARTED",
     val floatingControlsAvailable: Boolean = false,
     val server: String = "",
     val key: String = "",
@@ -103,6 +104,7 @@ data class StudioActions(
     val onPageChange: (String) -> Unit = {},
     val onGoLive: () -> Unit = {},
     val onStopLive: () -> Unit = {},
+    val onReconnectCapture: () -> Unit = {},
     val onAllowNotifications: () -> Unit = {},
     val onStartCaptureTest: () -> Unit = {},
     val onStopCaptureTest: () -> Unit = {},
@@ -334,8 +336,10 @@ fun StudioShell(
                         audioMode = state.audioMode,
                         broadcastActive = state.broadcastActive,
                         broadcastStarting = state.broadcastStarting,
+                        capturePhase = state.capturePhase,
                         onGoLive = actions.onGoLive,
-                        onStopLive = actions.onStopLive
+                        onStopLive = actions.onStopLive,
+                        onReconnectCapture = actions.onReconnectCapture
                     )
                     "AUDIO" -> AudioMixerPage(
                         audioMode = state.audioMode,
@@ -421,6 +425,8 @@ fun StudioShell(
                         onAllowNotifications = actions.onAllowNotifications,
                         onGoLive = actions.onGoLive,
                         onStopLive = actions.onStopLive,
+                        onReconnectCapture = actions.onReconnectCapture,
+                        capturePhase = state.capturePhase,
                         onOpenStream = { actions.onPageChange("STREAM") }
                     )
                 }

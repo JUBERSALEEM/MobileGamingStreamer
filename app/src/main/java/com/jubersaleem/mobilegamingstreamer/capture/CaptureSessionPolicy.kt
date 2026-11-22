@@ -1,0 +1,177 @@
+package com.jubersaleem.mobilegamingstreamer.capture
+
+/**
+ * Capture-session phase, owned by the broadcast service and decided by
+ * [CaptureSessionPolicy]. This is the video-capture half of the P0-C
+ * state split: the RTMP broadcast half stays on the existing
+ * [StreamPhase] (IDLE/STARTING≈CONNECTING/LIVE/RECONNECTING/STOPPING/
+ * STOPPED, with FAILED expressed as a terminal message plus the stop
+ * transition — no second broadcast model). Capture may die and recover
+ * while the broadcast phase never leaves LIVE.
+ *
+ * There is deliberately no PERMISSION_REVOKED state: Android reports no
+ * reason code on `MediaProjection.Callback.onStop()`, so a revoked
+ * permission, a closed single-app task, and "Stop sharing" in system UI
+ * are indistinguishable and share the interruption path honestly.
+ * REQUESTING_PERMISSION is activity-local (the consent activity is
+ * showing); the service only ever publishes the other five.
+ *
+ * Pure Kotlin with no Android dependencies.
+ */
+enum class CapturePhase {
+    NOT_STARTED,
+    REQUESTING_PERMISSION,
+    ACTIVE,
+    TEMPORARILY_UNAVAILABLE,
+    REAUTHORIZATION_REQUIRED,
+    RECOVERING
+}
+
+/** Capture-session snapshot. Today the phase is the whole state. */
+data class CaptureSessionState(
+    val phase: CapturePhase = CapturePhase.NOT_STARTED
+)
+
+/**
+ * Pure capture-lifecycle decisions for BGMI close/reopen continuity.
+ *
+ * Every transition is total and defensive: a transition requested from
+ * an illegal source phase returns the input unchanged, so a stray or
+ * duplicate event (double consent result, late timeout, stop racing an
+ * attach) can never corrupt the phase. The service executes the
+ * returned snapshot's meaning with its Android resources; the policy
+ * never touches them.
+ *
+ * Pure Kotlin with no Android dependencies; covered by JVM unit tests.
+ */
+object CaptureSessionPolicy {
+    /**
+     * Bound for the RECOVERING window: a successful source swap that
+     * yields no post-attach frame signal within this long falls back
+     * to REAUTHORIZATION_REQUIRED. The broadcast is never stopped by
+     * this bound — only the capture phase retreats.
+     */
+    const val REAUTH_TIMEOUT_MS = 25_000L
+
+    /** Published when a live session's projection ends. RTMP untouched. */
+    const val CAPTURE_INTERRUPTED_MESSAGE =
+        "Stream is still live — screen capture ended. Reconnect screen capture to resume video."
+
+    /** Published while a fresh consent result is being attached. */
+    const val CAPTURE_RECOVERING_MESSAGE =
+        "Capture reconnecting • Waiting for video frames"
+
+    /** Published when the user denies/cancels reauthorization. */
+    const val CAPTURE_REAUTH_DENIED_MESSAGE =
+        "Screen-capture permission was not granted. " +
+            "The stream stays live without video until you reconnect capture or stop the broadcast."
+
+    /** Published when an attach attempt throws or the reauth bound fires. */
+    const val CAPTURE_REAUTH_FAILED_MESSAGE =
+        "Capture reconnect failed. Try reconnecting again, or stop the broadcast."
+
+    /**
+     * True while video is credibly flowing: the only phase in which the
+     * 20 s bitrate-stall rule may stop the session. Every other phase
+     * exempts the stall stop (silence is expected while capture is
+     * down, exactly like the RECONNECTING exemption).
+     */
+    fun isVideoFlowing(phase: CapturePhase): Boolean = phase == CapturePhase.ACTIVE
+
+    /**
+     * True while the UI must show the interruption banner with the
+     * explicit Reconnect action: the broadcast is alive but video is
+     * down or not yet confirmed back.
+     */
+    fun isInterrupted(phase: CapturePhase): Boolean = when (phase) {
+        CapturePhase.TEMPORARILY_UNAVAILABLE,
+        CapturePhase.REAUTHORIZATION_REQUIRED,
+        CapturePhase.RECOVERING -> true
+        CapturePhase.NOT_STARTED,
+        CapturePhase.REQUESTING_PERMISSION,
+        CapturePhase.ACTIVE -> false
+    }
+
+    /** Initial projection obtained: capture is live. */
+    fun onCaptureStarted(state: CaptureSessionState): CaptureSessionState =
+        if (state.phase == CapturePhase.NOT_STARTED) state.copy(phase = CapturePhase.ACTIVE)
+        else state
+
+    /**
+     * Current-session projection `onStop()`: the session is terminal
+     * (never reused), the broadcast survives. Legal from ACTIVE and
+     * from RECOVERING (a fresh projection may die before its first
+     * frame signal — the phase retreats instead of sticking).
+     */
+    fun onProjectionStopped(state: CaptureSessionState): CaptureSessionState =
+        if (state.phase == CapturePhase.ACTIVE || state.phase == CapturePhase.RECOVERING) {
+            state.copy(phase = CapturePhase.TEMPORARILY_UNAVAILABLE)
+        } else {
+            state
+        }
+
+    /**
+     * Activity-side: the user tapped Reconnect and the consent activity
+     * is showing. The service never sets this (it cannot observe the
+     * consent activity); it only receives the granted/denied outcome.
+     */
+    fun onReauthRequested(state: CaptureSessionState): CaptureSessionState =
+        if (state.phase == CapturePhase.TEMPORARILY_UNAVAILABLE ||
+            state.phase == CapturePhase.REAUTHORIZATION_REQUIRED
+        ) {
+            state.copy(phase = CapturePhase.REQUESTING_PERMISSION)
+        } else {
+            state
+        }
+
+    /**
+     * A fresh consent result arrived and the attach attempt begins.
+     * Legal from either interrupted phase and from REQUESTING (the
+     * activity-local request state the grant resolves).
+     */
+    fun onReauthStarted(state: CaptureSessionState): CaptureSessionState =
+        if (state.phase == CapturePhase.TEMPORARILY_UNAVAILABLE ||
+            state.phase == CapturePhase.REAUTHORIZATION_REQUIRED ||
+            state.phase == CapturePhase.REQUESTING_PERMISSION
+        ) {
+            state.copy(phase = CapturePhase.RECOVERING)
+        } else {
+            state
+        }
+
+    /**
+     * First post-attach frame signal (positive bitrate or encoder fps
+     * tick after the swap): capture is restored. Only RECOVERING may
+     * advance — a stray tick in any other phase changes nothing.
+     */
+    fun onFramesResumed(state: CaptureSessionState): CaptureSessionState =
+        if (state.phase == CapturePhase.RECOVERING) state.copy(phase = CapturePhase.ACTIVE)
+        else state
+
+    /** Reauthorization denied/cancelled: the need for action sticks. */
+    fun onConsentDenied(state: CaptureSessionState): CaptureSessionState =
+        if (state.phase == CapturePhase.TEMPORARILY_UNAVAILABLE ||
+            state.phase == CapturePhase.REQUESTING_PERMISSION ||
+            state.phase == CapturePhase.RECOVERING
+        ) {
+            state.copy(phase = CapturePhase.REAUTHORIZATION_REQUIRED)
+        } else {
+            state
+        }
+
+    /**
+     * Attach attempt threw, or the reauth bound fired with no frame
+     * signal: back to needing action, broadcast still alive. Never a
+     * stop — only explicit Stop or RTMP policy may end the broadcast.
+     */
+    fun onReauthFailed(state: CaptureSessionState): CaptureSessionState =
+        if (state.phase == CapturePhase.RECOVERING) {
+            state.copy(phase = CapturePhase.REAUTHORIZATION_REQUIRED)
+        } else {
+            state
+        }
+
+    /** Terminal reset for explicit stop, disconnect teardown, destroy. */
+    fun onStopped(state: CaptureSessionState): CaptureSessionState =
+        state.copy(phase = CapturePhase.NOT_STARTED)
+}

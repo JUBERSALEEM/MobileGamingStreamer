@@ -73,7 +73,7 @@ class StreamCallbackRouterTest {
     fun staleDisconnectLeavesDriverAndTimerUntouched() {
         val h = Harness()
         val tokenA = h.startSession()
-        h.router.onConnectionFailed(tokenA, "boom", stopping = false, hasStream = true, hasProjection = true, nowMs = NOW)
+        h.router.onConnectionFailed(tokenA, "boom", stopping = false, hasStream = true, nowMs = NOW)
         val schedulesBefore = h.timer.scheduled.size
         val tokenB = h.startSession()
         assertFalse(h.router.onDisconnect(tokenA, stopping = false))
@@ -94,14 +94,14 @@ class StreamCallbackRouterTest {
     fun destroyedSessionRejectsEveryCallback() {
         val h = Harness()
         val tokenA = h.startSession()
-        h.router.onConnectionFailed(tokenA, "boom", stopping = false, hasStream = true, hasProjection = true, nowMs = NOW)
+        h.router.onConnectionFailed(tokenA, "boom", stopping = false, hasStream = true, nowMs = NOW)
         assertEquals(StreamPhase.RECONNECTING, h.driver.state.phase)
         val schedulesBefore = h.timer.scheduled.size
         h.driver.onDestroyed()
         h.router.invalidate()
         assertFalse(h.router.onConnectionStarted(tokenA, stopping = false))
         assertEquals(null, h.router.onConnectionSuccess(tokenA, stopping = false, nowMs = NOW))
-        assertEquals(null, h.router.onConnectionFailed(tokenA, "boom", stopping = false, hasStream = true, hasProjection = true, nowMs = NOW))
+        assertEquals(null, h.router.onConnectionFailed(tokenA, "boom", stopping = false, hasStream = true, nowMs = NOW))
         assertFalse(h.router.onDisconnect(tokenA, stopping = false))
         assertFalse(h.router.onAuthError(tokenA))
         assertFalse(h.router.onAuthSuccess(tokenA, stopping = false))
@@ -122,7 +122,7 @@ class StreamCallbackRouterTest {
         val tokenB = h.startSession()
         assertFalse(h.router.onConnectionStarted(tokenA, stopping = false))
         assertEquals(null, h.router.onConnectionSuccess(tokenA, stopping = false, nowMs = NOW))
-        assertEquals(null, h.router.onConnectionFailed(tokenA, "boom", stopping = false, hasStream = true, hasProjection = true, nowMs = NOW))
+        assertEquals(null, h.router.onConnectionFailed(tokenA, "boom", stopping = false, hasStream = true, nowMs = NOW))
         assertFalse(h.router.onDisconnect(tokenA, stopping = false))
         assertFalse(h.router.onAuthError(tokenA))
         assertFalse(h.router.onAuthSuccess(tokenA, stopping = false))
@@ -193,7 +193,7 @@ class StreamCallbackRouterTest {
     fun expiredSuccessStillStopsThroughRouter() {
         val h = Harness()
         val token = h.startSession()
-        val failed = h.router.onConnectionFailed(token, "boom", stopping = false, hasStream = true, hasProjection = true, nowMs = 10_000L)
+        val failed = h.router.onConnectionFailed(token, "boom", stopping = false, hasStream = true, nowMs = 10_000L)
         assertTrue(failed is RecoveryEffect.Publish)
         assertEquals(SuccessOutcome.EXPIRED, h.router.onConnectionSuccess(token, stopping = false, nowMs = 130_000L))
     }
@@ -203,10 +203,10 @@ class StreamCallbackRouterTest {
         val h = Harness()
         val tokenA = h.startSession()
         val tokenB = h.startSession()
-        assertEquals(null, h.router.onConnectionFailed(tokenA, "boom", stopping = false, hasStream = true, hasProjection = true, nowMs = NOW))
+        assertEquals(null, h.router.onConnectionFailed(tokenA, "boom", stopping = false, hasStream = true, nowMs = NOW))
         assertEquals(StreamPhase.STARTING, h.driver.state.phase)
         assertTrue("stale failure must schedule no retry", h.timer.scheduled.isEmpty())
-        val current = h.router.onConnectionFailed(tokenB, "boom", stopping = false, hasStream = true, hasProjection = true, nowMs = NOW)
+        val current = h.router.onConnectionFailed(tokenB, "boom", stopping = false, hasStream = true, nowMs = NOW)
         assertTrue(current is RecoveryEffect.Publish)
         assertEquals(listOf(2_000L), h.timer.scheduled)
         assertEquals(StreamPhase.RECONNECTING, h.driver.state.phase)
@@ -221,7 +221,7 @@ class StreamCallbackRouterTest {
     fun failureWhileStoppingPassesThroughToDriver() {
         val h = Harness()
         val token = h.startSession()
-        val effect = h.router.onConnectionFailed(token, "boom", stopping = true, hasStream = true, hasProjection = true, nowMs = NOW)
+        val effect = h.router.onConnectionFailed(token, "boom", stopping = true, hasStream = true, nowMs = NOW)
         assertEquals(RecoveryEffect.None, effect)
         assertTrue(h.timer.scheduled.isEmpty())
         assertTrue(h.retrier.reasons.isEmpty())
@@ -253,7 +253,7 @@ class StreamCallbackRouterTest {
     fun bitrateDuringReconnectEpisodeIsSilent() {
         val h = Harness()
         val token = h.startSession()
-        h.router.onConnectionFailed(token, "boom", stopping = false, hasStream = true, hasProjection = true, nowMs = NOW)
+        h.router.onConnectionFailed(token, "boom", stopping = false, hasStream = true, nowMs = NOW)
         assertEquals(StreamPhase.RECONNECTING, h.driver.state.phase)
         assertEquals(BitrateRouting.None, h.router.onNewBitrate(token, BITRATE, stopping = false, streamingConfirmed = true))
         assertEquals(StreamPhase.RECONNECTING, h.driver.state.phase)
@@ -279,7 +279,7 @@ class StreamCallbackRouterTest {
         assertEquals(0, h.router.staleDropped)
         h.router.onConnectionStarted(tokenA, stopping = false)
         h.router.onConnectionSuccess(tokenA, stopping = false, nowMs = NOW)
-        h.router.onConnectionFailed(tokenA, "boom", stopping = false, hasStream = true, hasProjection = true, nowMs = NOW)
+        h.router.onConnectionFailed(tokenA, "boom", stopping = false, hasStream = true, nowMs = NOW)
         h.router.onDisconnect(tokenA, stopping = false)
         h.router.onAuthError(tokenA)
         h.router.onAuthSuccess(tokenA, stopping = false)

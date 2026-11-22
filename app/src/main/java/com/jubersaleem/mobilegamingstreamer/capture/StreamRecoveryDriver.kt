@@ -83,11 +83,10 @@ class StreamRecoveryDriver(
         reason: String,
         stopping: Boolean,
         hasStream: Boolean,
-        hasProjection: Boolean,
         nowMs: Long
     ): RecoveryEffect {
         return when (val action = StreamConnectionPolicy.decideConnectionFailed(
-            state, stopping, hasStream, hasProjection, reason, nowMs
+            state, stopping, hasStream, reason, nowMs
         )) {
             is RecoveryAction.ScheduleRetry -> {
                 state = StreamConnectionPolicy.onRetryScheduled(state, nowMs)
@@ -169,13 +168,19 @@ class StreamRecoveryDriver(
         }
     }
 
-    /** Route one watchdog tick through the policy decision. */
+    /**
+     * Route one watchdog tick through the policy decision. [captureActive]
+     * is false while the capture phase is anything but ACTIVE, exempting
+     * the stall stop for a capture interruption (default true preserves
+     * the historical call shape).
+     */
     fun onWatchdogTick(
         streamingConfirmed: Boolean,
         lastPositiveAtMs: Long,
-        nowMs: Long
+        nowMs: Long,
+        captureActive: Boolean = true
     ): WatchdogAction = StreamConnectionPolicy.decideWatchdog(
-        state, streamingConfirmed, lastPositiveAtMs, nowMs
+        state, streamingConfirmed, lastPositiveAtMs, nowMs, captureActive
     )
 
     /**

@@ -47,8 +47,7 @@ enum class WatchdogAction { NONE, STOP_STALLED, STOP_RECONNECT_TIMEOUT }
 /**
  * Bounded RTMP reconnect policy for long gaming sessions.
  *
- * Recovery reuses the live MediaProjection session and the running
- * encoders/audio pipeline and only re-establishes the RTMP socket through
+ * Recovery only re-establishes the RTMP socket through
  * RootEncoder's official retry API (`setReTries` + `reTry`), so a transient
  * network loss never demands fresh Android capture consent. Attempts are
  * bounded in count, per-attempt backoff and overall duration: recovery can
@@ -122,9 +121,6 @@ object StreamConnectionPolicy {
     fun terminalFailureMessage(reason: String): String =
         "Connection failed: $reason. Open the app and tap GO LIVE to grant a fresh screen-capture session and retry."
 
-    /** Shared "capture permission ended" line; recovery never retries without a live projection. */
-    const val PROJECTION_ENDED_MESSAGE = "Screen capture permission ended"
-
     /** Bitrate silence that classifies a confirmed session as stalled. */
     const val STREAM_STALL_TIMEOUT_MS = 20_000L
 
@@ -145,7 +141,6 @@ object StreamConnectionPolicy {
      * @param state current recovery snapshot.
      * @param stopping true once the user/system stop path owns the session.
      * @param hasStream false when the stream object is already gone (late callback).
-     * @param hasProjection false when capture consent ended (never retry without it).
      * @param nowMs monotonic clock; a failure arriving after the episode
      * deadline stops the session instead of scheduling another retry, so a
      * delayed callback can never extend the episode.
@@ -154,7 +149,6 @@ object StreamConnectionPolicy {
         state: StreamRecoveryState,
         stopping: Boolean,
         hasStream: Boolean,
-        hasProjection: Boolean,
         reason: String,
         nowMs: Long
     ): RecoveryAction {
@@ -168,7 +162,6 @@ object StreamConnectionPolicy {
         // A duplicate failure while a backoff is already in flight must not
         // consume an extra attempt or reschedule the pending one.
         if (state.retryPending) return RecoveryAction.Ignore
-        if (!hasProjection) return RecoveryAction.Stop(PROJECTION_ENDED_MESSAGE)
         if (!isRetryableReason(reason)) return RecoveryAction.Stop(terminalFailureMessage(reason))
         val attempt = state.attemptsUsed + 1
         if (attempt > MAX_ATTEMPTS) return RecoveryAction.Stop(exhaustedMessage())
@@ -203,18 +196,24 @@ object StreamConnectionPolicy {
     /**
      * Pure watchdog decision. While reconnecting, only the overall episode
      * bound can stop the session — bitrate silence is expected and must not
-     * trigger the stall stop. Otherwise the historical stall rule applies.
+     * trigger the stall stop. Likewise while capture is not ACTIVE
+     * ([captureActive] false): video silence is expected during a capture
+     * interruption, so only the capture reauth bound may retreat the phase —
+     * the stall rule must never stop the live broadcast. Otherwise the
+     * historical stall rule applies.
      */
     fun decideWatchdog(
         state: StreamRecoveryState,
         streamingConfirmed: Boolean,
         lastPositiveAtMs: Long,
-        nowMs: Long
+        nowMs: Long,
+        captureActive: Boolean = true
     ): WatchdogAction {
         if (state.phase == StreamPhase.RECONNECTING) {
             return if (isEpisodeExpired(state, nowMs)) WatchdogAction.STOP_RECONNECT_TIMEOUT
             else WatchdogAction.NONE
         }
+        if (!captureActive) return WatchdogAction.NONE
         return if (streamingConfirmed && lastPositiveAtMs > 0L &&
             nowMs - lastPositiveAtMs >= STREAM_STALL_TIMEOUT_MS
         ) {

@@ -7,7 +7,6 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.media.projection.MediaProjectionManager
-import android.media.projection.MediaProjectionConfig
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -19,6 +18,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.jubersaleem.mobilegamingstreamer.capture.CaptureConsent
+import com.jubersaleem.mobilegamingstreamer.capture.CapturePhase
+import com.jubersaleem.mobilegamingstreamer.capture.CaptureSessionPolicy
 import com.jubersaleem.mobilegamingstreamer.capture.MgsMicAccessibilityService
 import com.jubersaleem.mobilegamingstreamer.capture.RtmpBroadcastService
 import com.jubersaleem.mobilegamingstreamer.capture.ScreenCaptureService
@@ -86,6 +88,8 @@ class MainActivity : ComponentActivity() {
     private var orientation by mutableStateOf("LANDSCAPE")
     private var audioMode by mutableStateOf("BALANCED")
     private var pendingLive by mutableStateOf(false)
+    private var pendingReauth by mutableStateOf(false)
+    private var capturePhase by mutableStateOf(CapturePhase.NOT_STARTED.name)
     private var waitingForOverlayPermission = false
     private var lastAnnouncedKind = BroadcastStatusKind.STANDBY
     private var scenes by mutableStateOf(listOf<StreamScene>())
@@ -137,6 +141,7 @@ class MainActivity : ComponentActivity() {
             streamAudioMuted = intent.getBooleanExtra(RtmpBroadcastService.EXTRA_STATUS_STREAM_MUTED, false)
             videoPaused = intent.getBooleanExtra(RtmpBroadcastService.EXTRA_STATUS_VIDEO_PAUSED, false)
             audioCaptureActive = intent.getBooleanExtra(RtmpBroadcastService.EXTRA_STATUS_CAPTURE, false)
+            capturePhase = intent.getStringExtra(RtmpBroadcastService.EXTRA_STATUS_CAPTURE_STATE) ?: capturePhase
             broadcastStarting = !broadcastActive && isStartingBroadcastMessage(status)
             val kind = classifyBroadcastStatus(status, broadcastActive, broadcastStarting)
             if (kind != lastAnnouncedKind) {
@@ -160,6 +165,12 @@ class MainActivity : ComponentActivity() {
             prefs.getString(RtmpBroadcastService.KEY_MESSAGE, "Ready to stream") ?: "Ready to stream"
         }
         liveBitrate = if (broadcastActive) prefs.getLong(RtmpBroadcastService.KEY_BITRATE, 0L) else 0L
+        capturePhase = if (broadcastActive) {
+            prefs.getString(RtmpBroadcastService.KEY_CAPTURE_STATE, CapturePhase.ACTIVE.name)
+                ?: CapturePhase.ACTIVE.name
+        } else {
+            CapturePhase.NOT_STARTED.name
+        }
         // Seed the announcement tracker silently so a cold start never speaks.
         lastAnnouncedKind = classifyBroadcastStatus(status, broadcastActive, broadcastStarting)
     }
@@ -208,12 +219,29 @@ class MainActivity : ComponentActivity() {
     private val projectionPermission = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val data = result.data
         if (result.resultCode != RESULT_OK || data == null) {
-            status = "Screen sharing permission was not granted"
-            pendingLive = false
-            broadcastStarting = false
+            if (pendingReauth) {
+                // Denied reauth: the service sticks the need-for-action
+                // state (same string — the broadcast confirms it); the
+                // local set covers the stop-raced-denial window.
+                pendingReauth = false
+                status = CaptureSessionPolicy.CAPTURE_REAUTH_DENIED_MESSAGE
+                RtmpBroadcastService.notifyCaptureReauthDenied(this)
+            } else {
+                status = "Screen sharing permission was not granted"
+                pendingLive = false
+                broadcastStarting = false
+            }
             return@registerForActivityResult
         }
-        if (pendingLive) {
+        if (pendingReauth) {
+            pendingReauth = false
+            if (!broadcastActive) {
+                status = "Broadcast ended — tap GO LIVE for a fresh session"
+                return@registerForActivityResult
+            }
+            status = CaptureSessionPolicy.CAPTURE_RECOVERING_MESSAGE
+            RtmpBroadcastService.requestCaptureReauth(this, result.resultCode, data)
+        } else if (pendingLive) {
             val liveIntent = Intent(this, RtmpBroadcastService::class.java).apply {
                 action = RtmpBroadcastService.ACTION_START
                 putExtra(RtmpBroadcastService.EXTRA_RESULT_CODE, result.resultCode)
@@ -351,6 +379,7 @@ class MainActivity : ComponentActivity() {
                         headsetConnected = headsetConnected,
                         streamAudioMuted = streamAudioMuted,
                         audioCaptureActive = audioCaptureActive,
+                        capturePhase = capturePhase,
                         floatingControlsAvailable = Settings.canDrawOverlays(this@MainActivity),
                         server = server,
                         key = key,
@@ -377,6 +406,7 @@ class MainActivity : ComponentActivity() {
                         onPageChange = { target -> page = target; persistNav() },
                         onGoLive = { startBroadcastFlow() },
                         onStopLive = { RtmpBroadcastService.requestStop(this@MainActivity) },
+                        onReconnectCapture = { reconnectCapture() },
                         onAllowNotifications = {
                             if (Build.VERSION.SDK_INT >= 33) {
                                 notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
@@ -1251,32 +1281,25 @@ class MainActivity : ComponentActivity() {
     private fun requestProjection() {
         // Android requires RECORD_AUDIO for AudioPlaybackCapture as well as microphone input.
         // GAME mode does not start the microphone foreground-service type.
-        if (pendingLive && checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+        if ((pendingLive || pendingReauth) && checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             microphonePermission.launch(Manifest.permission.RECORD_AUDIO)
             return
         }
         launchProjectionConsent()
     }
 
+    private fun reconnectCapture() {
+        if (!broadcastActive || pendingReauth) return
+        pendingReauth = true
+        requestProjection()
+    }
+
     private fun launchProjectionConsent() {
         val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-        // P0: on Android 14+ the plain consent intent offers single-app
-        // capture (pre-selected); Android ends that session when the
-        // captured app closes, which used to stop the whole stream when
-        // BGMI was restarted. Entire-screen capture keeps the session
-        // (and the stream) alive across game restarts. The system consent
-        // dialog still shows every GO LIVE; pre-34 is unchanged (entire
-        // screen is the only mode there). See
-        // docs/BGMI_STREAM_CONTINUITY_INVESTIGATION.md.
-        status = "Confirm Android entire-screen capture — the stream keeps running while you restart your game"
-        projectionPermission.launch(
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                manager.createScreenCaptureIntent(
-                    MediaProjectionConfig.createConfigForDefaultDisplay()
-                )
-            } else {
-                manager.createScreenCaptureIntent()
-            }
-        )
+        // P0-C: both capture modes stay available — the Android picker
+        // owns the choice (see capture/CaptureConsent.kt). The app never
+        // restricts the scope and never reads back which scope was picked.
+        status = "Choose Share One App or Share Entire Screen in the Android picker, then confirm"
+        projectionPermission.launch(CaptureConsent.consentIntent(manager))
     }
 }
