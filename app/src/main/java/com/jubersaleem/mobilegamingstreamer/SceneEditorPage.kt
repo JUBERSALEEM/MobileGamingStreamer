@@ -81,7 +81,10 @@ import com.jubersaleem.mobilegamingstreamer.scene.SceneDesignOrientation
 import com.jubersaleem.mobilegamingstreamer.scene.SceneImageLoader
 import com.jubersaleem.mobilegamingstreamer.scene.SceneLayerAnimation
 import com.jubersaleem.mobilegamingstreamer.scene.SceneLayerKind
+import com.jubersaleem.mobilegamingstreamer.scene.INSPECTOR_HANDLE_TOUCH_PX
 import com.jubersaleem.mobilegamingstreamer.scene.SceneEditorViewport
+import com.jubersaleem.mobilegamingstreamer.scene.SceneInspector
+import com.jubersaleem.mobilegamingstreamer.scene.SceneInspectorHandle
 import com.jubersaleem.mobilegamingstreamer.scene.SceneLayerTransform
 import com.jubersaleem.mobilegamingstreamer.scene.ScenePickQuad
 import com.jubersaleem.mobilegamingstreamer.scene.ScenePreviewBox
@@ -352,6 +355,14 @@ fun SceneEditorPage(
                 onUnlinkLayer = onUnlinkLayer,
                 onClearLayerOverride = onClearLayerOverride,
                 onUpdateLayerTransform = onUpdateLayerTransform,
+                // K4: selecting a layer on the canvas opens its
+                // inspector (additive expand; never collapses rows).
+                onSelectLayer = { id ->
+                    if (id != null) {
+                        val key = layerKey(scene.id, id)
+                        if (!expandedLayers.contains(key)) expandedLayers = expandedLayers + key
+                    }
+                },
             )
         }
         if (viewingCustomCollection) {
@@ -727,6 +738,7 @@ private fun SceneCard(
     onUnlinkLayer: (String, String) -> Unit,
     onClearLayerOverride: (String, String) -> Unit,
     onUpdateLayerTransform: (String, String, SceneLayerTransform) -> Unit,
+    onSelectLayer: (String?) -> Unit,
     onSceneOrientation: (String, SceneDesignOrientation) -> Unit,
     streamOrientation: String,
     broadcastActive: Boolean,
@@ -818,7 +830,9 @@ private fun SceneCard(
                 ScenePreviewCanvas(
                     scene = displayScene,
                     streamOrientation = streamOrientation,
-                    onUpdateLayerTransform = onUpdateLayerTransform
+                    onUpdateLayerTransform = onUpdateLayerTransform,
+                    sources = sources,
+                    onSelectLayer = onSelectLayer
                 )
                 LayerListEditor(
                     scene = displayScene,
@@ -2114,7 +2128,9 @@ private fun LayerSlider(
  * hit-test over the resolved quads), single-finger drag moves the
  * hit layer or pans the viewport when it starts on empty canvas,
  * two-finger pinch zooms about its centroid (centroid travel pans).
- * Layer moves write ABSOLUTE transforms from the gesture-start
+ * K4: drags starting on the SELECTED layer's handles resize (corners)
+ * or rotate (top handle) through the same absolute-write funnel.
+ * Layer writes are ABSOLUTE transforms from the gesture-start
  * snapshot (no drift); the activity clamps per field. The loop keys
  * on scene id only and reads boxes/layers via updated-state, so
  * animation recomputes never break a drag mid-stroke.
@@ -2128,7 +2144,8 @@ private fun Modifier.canvasGestures(
     refWidthPx: Int,
     refHeightPx: Int,
     touchSlop: Float,
-    onUpdateLayerTransform: (String, String, SceneLayerTransform) -> Unit
+    onUpdateLayerTransform: (String, String, SceneLayerTransform) -> Unit,
+    onSelectLayer: (String?) -> Unit
 ): Modifier = pointerInput(sceneId) {
     // awaitEachGesture is the loop (one block run per down→all-up
     // gesture); the AwaitPointerEventScope receiver supplies size,
@@ -2163,7 +2180,51 @@ private fun Modifier.canvasGestures(
             hitId = SceneTransformResolve.pickTopmost(picks, cx, cy)
             startTransform = layersState.value.firstOrNull { it.id == hitId }?.transform
         }
-        var mode = 0 // 0 pending, 1 move, 2 pan, 3 pinch
+        // K4: handle snapshot for the SELECTED layer. Handles belong
+        // to the selection and only arm when the down ALSO hit it — a
+        // front layer above the handles steals the gesture. Radius is
+        // the screen touch size mapped to canvas (tappable at any zoom).
+        var pendingHandle: SceneInspectorHandle? = null
+        var handleCenterX = 0f
+        var handleCenterY = 0f
+        var handleCornerX = 0f
+        var handleCornerY = 0f
+        var handleStartAngle = 0f
+        val selectedId = selectionState.value
+        if (downBoxes != null && selectedId != null && hitId == selectedId) {
+            val selBox = downBoxes.firstOrNull { it.id == selectedId && it.enabled }
+            if (selBox != null) {
+                val vp = viewportState.value
+                val cx = vp.toCanvasX(down.position.x, w, refW)
+                val cy = vp.toCanvasY(down.position.y, h, refH)
+                val q = FloatArray(8)
+                var i = 0
+                while (i < 8) {
+                    q[i] = selBox.quad[i] * refW
+                    q[i + 1] = selBox.quad[i + 1] * refH
+                    i += 2
+                }
+                val layout = SceneInspector.handleLayout(q)
+                val radiusCanvas = INSPECTOR_HANDLE_TOUCH_PX / (baseX * vp.zoom)
+                val armed = SceneInspector.hitHandle(layout, cx, cy, radiusCanvas)
+                if (armed != null) {
+                    pendingHandle = armed
+                    handleCenterX = SceneTransformResolve.quadCenterX(q)
+                    handleCenterY = SceneTransformResolve.quadCenterY(q)
+                    val ci = when (armed) {
+                        SceneInspectorHandle.CORNER_BL -> 0
+                        SceneInspectorHandle.CORNER_BR -> 1
+                        SceneInspectorHandle.CORNER_TL -> 2
+                        else -> 3
+                    }
+                    handleCornerX = layout.cornersPx[ci * 2]
+                    handleCornerY = layout.cornersPx[ci * 2 + 1]
+                    handleStartAngle =
+                        SceneInspector.pointerAngleDeg(handleCenterX, handleCenterY, cx, cy)
+                }
+            }
+        }
+        var mode = 0 // 0 pending, 1 move, 2 pan, 3 pinch, 4 corner, 5 rotate
         var totalX = 0f
         var totalY = 0f
         var lastX = down.position.x
@@ -2216,7 +2277,14 @@ private fun Modifier.canvasGestures(
                 totalX += dx
                 totalY += dy
                 if (mode == 0 && sqrt(totalX * totalX + totalY * totalY) > touchSlop) {
-                    mode = if (hitId != null && startTransform != null) 1 else 2
+                    mode = if (hitId != null && startTransform != null) {
+                        when (pendingHandle) {
+                            SceneInspectorHandle.ROTATE -> 5
+                            SceneInspectorHandle.CORNER_BL, SceneInspectorHandle.CORNER_BR,
+                            SceneInspectorHandle.CORNER_TL, SceneInspectorHandle.CORNER_TR -> 4
+                            null -> 1
+                        }
+                    } else 2
                 }
                 val st = startTransform
                 val hid = hitId
@@ -2228,6 +2296,32 @@ private fun Modifier.canvasGestures(
                             dxPx = st.dxPx + (totalX / (baseX * vp.zoom)).roundToInt(),
                             dyPx = st.dyPx + (totalY / (baseY * vp.zoom)).roundToInt()
                         )
+                    )
+                    change.consume()
+                } else if ((mode == 4 || mode == 5) && hid != null && st != null) {
+                    // K4 handle drags: absolute writes from the
+                    // gesture-start snapshot (same no-drift funnel).
+                    val vp = viewportState.value
+                    val px = vp.toCanvasX(change.position.x, w, refW)
+                    val py = vp.toCanvasY(change.position.y, h, refH)
+                    onUpdateLayerTransform(
+                        sceneId, hid,
+                        if (mode == 4) {
+                            st.copy(
+                                scalePct = SceneInspector.scaleForCornerDrag(
+                                    handleCenterX, handleCenterY,
+                                    handleCornerX, handleCornerY,
+                                    st.scalePct, px, py
+                                )
+                            )
+                        } else {
+                            st.copy(
+                                rotDeg = SceneInspector.rotationForRotateDrag(
+                                    handleCenterX, handleCenterY,
+                                    handleStartAngle, st.rotDeg, px, py
+                                )
+                            )
+                        }
                     )
                     change.consume()
                 } else if (mode == 2) {
@@ -2244,8 +2338,206 @@ private fun Modifier.canvasGestures(
         }
         if (mode == 0) {
             // Tap (never left touch slop): select, else deselect.
+            // The card expands the selected layer's row (inspector).
             selectionState.value = hitId
+            onSelectLayer(hitId)
         }
+    }
+}
+
+/**
+ * K4 layer inspector (editor-only): numeric geometry for the selected
+ * layer. X/Y are the resolved home-center in reference-canvas pixels,
+ * W/H the resolved frame size (aspect-locked: one degree of freedom),
+ * scale/rotation direct. Every conversion routes through the shared
+ * pure [SceneInspector] core and every write is an ABSOLUTE transform
+ * through [onUpdateLayerTransform] — the same funnel as drags, so
+ * numeric edits and direct manipulation can never disagree. Drafts
+ * reset whenever the layer transform changes externally (drag writes
+ * flow back into the fields); APPLY commits all four frame fields at
+ * once, sliders apply immediately.
+ */
+@Composable
+private fun LayerInspector(
+    sceneId: String,
+    layer: StreamSceneLayer,
+    spec: SceneOverlaySpec,
+    measuredPx: SceneSizePx,
+    refWidthPx: Int,
+    refHeightPx: Int,
+    orientationLabel: String,
+    sourceName: String?,
+    onUpdateLayerTransform: (String, String, SceneLayerTransform) -> Unit
+) {
+    val p = LocalMgsPalette.current
+    val canvas = remember(refWidthPx, refHeightPx) { SceneCanvas(refWidthPx, refHeightPx) }
+    val anchorRect = remember(canvas, measuredPx, spec) {
+        SceneOverlayStack.placeRect(canvas, measuredPx, spec)
+    }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(22.dp))
+            .then(clayInsetModifier(RoundedCornerShape(22.dp), rim = false))
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text(
+            text = "INSPECTOR",
+            color = p.muted,
+            fontSize = 9.sp,
+            fontWeight = FontWeight.ExtraBold,
+            letterSpacing = 1.1.sp
+        )
+        Text(
+            text = (when (layer.kind) {
+                SceneLayerKind.IMAGE -> "Image layer"
+                SceneLayerKind.VIDEO -> "Video layer"
+                SceneLayerKind.CLOCK -> "Clock widget"
+                SceneLayerKind.TIMER -> "Stream timer"
+                SceneLayerKind.TEXT -> if (layer.text.isBlank()) "Text layer" else layer.text
+            }) + " • " + layer.id,
+            color = p.text,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1
+        )
+        Text(
+            text = if (sourceName == null) "Standalone placement (content stored on the layer)"
+            else "Source: $sourceName (edits here move only this placement)",
+            color = p.muted,
+            fontSize = 11.sp
+        )
+        if (anchorRect == null) {
+            Text(
+                text = "Placement invalid — anchor geometry unavailable.",
+                color = p.warning,
+                fontSize = 11.sp
+            )
+            return@Column
+        }
+        Text(
+            text = "Pixels on $refWidthPx × $refHeightPx $orientationLabel canvas" +
+                " • X/Y = frame center • aspect locked",
+            color = p.muted,
+            fontSize = 10.sp
+        )
+        val quad = remember(anchorRect, layer.transform) {
+            FloatArray(8).also { SceneInspector.homeQuad(anchorRect, layer.transform, it) }
+        }
+        val cx = SceneTransformResolve.quadCenterX(quad)
+        val cy = SceneTransformResolve.quadCenterY(quad)
+        val frameSize = SceneInspector.homeSizePx(quad)
+        val actualX = cx.roundToInt()
+        val actualY = cy.roundToInt()
+        val actualW = frameSize.first.roundToInt()
+        val actualH = frameSize.second.roundToInt()
+        // Drafts follow external writes (drags) via the transform key;
+        // the apply counter re-syncs after each commit (incl. no-ops).
+        var applyCount by remember(layer.id) { mutableStateOf(0) }
+        var draftX by remember(layer.id, layer.transform, applyCount) {
+            mutableStateOf(actualX.toString())
+        }
+        var draftY by remember(layer.id, layer.transform, applyCount) {
+            mutableStateOf(actualY.toString())
+        }
+        var draftW by remember(layer.id, layer.transform, applyCount) {
+            mutableStateOf(actualW.toString())
+        }
+        var draftH by remember(layer.id, layer.transform, applyCount) {
+            mutableStateOf(actualH.toString())
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ClayTextField(
+                value = draftX,
+                onValueChange = { draftX = it },
+                label = "X (center px)",
+                modifier = Modifier.weight(1f),
+                mono = true
+            )
+            ClayTextField(
+                value = draftY,
+                onValueChange = { draftY = it },
+                label = "Y (center px)",
+                modifier = Modifier.weight(1f),
+                mono = true
+            )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ClayTextField(
+                value = draftW,
+                onValueChange = { draftW = it },
+                label = "Width (px)",
+                modifier = Modifier.weight(1f),
+                mono = true
+            )
+            ClayTextField(
+                value = draftH,
+                onValueChange = { draftH = it },
+                label = "Height (px)",
+                modifier = Modifier.weight(1f),
+                mono = true
+            )
+        }
+        val clean = layer.transform.sanitized()
+        LayerSlider(
+            label = "Scale",
+            valueLabel = "${clean.scalePct}%",
+            value = clean.scalePct.toFloat(),
+            range = 1f..400f,
+            steps = 399,
+            onChange = {
+                onUpdateLayerTransform(
+                    sceneId, layer.id,
+                    SceneInspector.transformForScale(layer.transform, it.roundToInt())
+                )
+            }
+        )
+        LayerSlider(
+            label = "Rotation",
+            valueLabel = "${clean.normalizedRot()}°",
+            value = clean.normalizedRot().toFloat(),
+            range = 0f..359f,
+            steps = 358,
+            onChange = {
+                onUpdateLayerTransform(
+                    sceneId, layer.id,
+                    SceneInspector.transformForRotation(layer.transform, it.roundToInt())
+                )
+            }
+        )
+        ClayButtonRow {
+            ClayButton(
+                label = "APPLY GEOMETRY",
+                onClick = {
+                    val applied = SceneInspector.transformForFrame(
+                        anchorRect, layer.transform,
+                        SceneInspector.parseInt(draftX, Int.MIN_VALUE, Int.MAX_VALUE, actualX).toFloat(),
+                        SceneInspector.parseInt(draftY, Int.MIN_VALUE, Int.MAX_VALUE, actualY).toFloat(),
+                        SceneInspector.parseInt(draftW, 1, Int.MAX_VALUE, actualW),
+                        SceneInspector.parseInt(draftH, 1, Int.MAX_VALUE, actualH)
+                    )
+                    onUpdateLayerTransform(sceneId, layer.id, applied)
+                    applyCount++
+                },
+                modifier = Modifier.weight(1f),
+                style = ClayButtonStyle.Filled,
+                icon = Icons.Rounded.Check
+            )
+            ClayButton(
+                label = "RESET",
+                onClick = {
+                    onUpdateLayerTransform(sceneId, layer.id, SceneLayerTransform.IDENTITY)
+                },
+                modifier = Modifier.weight(1f),
+                style = ClayButtonStyle.Raised
+            )
+        }
+        Text(
+            text = "Content, style and effects live in the expanded layer row below.",
+            color = p.muted,
+            fontSize = 10.sp
+        )
     }
 }
 
@@ -2253,7 +2545,9 @@ private fun Modifier.canvasGestures(
 private fun ScenePreviewCanvas(
     scene: StreamScene,
     streamOrientation: String,
-    onUpdateLayerTransform: (String, String, SceneLayerTransform) -> Unit
+    onUpdateLayerTransform: (String, String, SceneLayerTransform) -> Unit,
+    sources: List<StreamSceneSource>,
+    onSelectLayer: (String?) -> Unit
 ) {
     val p = LocalMgsPalette.current
     val measurePaint = remember { Paint().apply { isAntiAlias = true } }
@@ -2427,7 +2721,7 @@ private fun ScenePreviewCanvas(
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
-                text = "CANVAS — tap a layer to select, drag to move, pinch to zoom",
+                text = "CANVAS — tap to select, drag to move, handles resize/rotate, pinch to zoom",
                 color = p.muted,
                 fontSize = 10.sp,
                 modifier = Modifier.weight(1f)
@@ -2458,7 +2752,8 @@ private fun ScenePreviewCanvas(
                     refWidthPx = refWidthPx,
                     refHeightPx = refHeightPx,
                     touchSlop = viewConfig.touchSlop,
-                    onUpdateLayerTransform = onUpdateLayerTransform
+                    onUpdateLayerTransform = onUpdateLayerTransform,
+                    onSelectLayer = onSelectLayer
                 )
         ) {
             if (boxes == null) {
@@ -2636,6 +2931,56 @@ private fun ScenePreviewCanvas(
                         if (rotDeg != 0f) {
                             drawContext.canvas.nativeCanvas.restore()
                         }
+                        // K4 handles (editor chrome only — Canvas-local,
+                        // drawn in absolute canvas space after restore).
+                        if (box.id == selectedLayerId && box.enabled &&
+                            frame.halfW > 0f && frame.halfH > 0f
+                        ) {
+                            val handleLayout = SceneInspector.handleLayout(quadPx)
+                            val handleR = (12f / viewport.zoom).coerceAtLeast(7f)
+                            drawLine(
+                                color = Color.White.copy(alpha = 0.9f),
+                                start = androidx.compose.ui.geometry.Offset(
+                                    handleLayout.topCenterXPx, handleLayout.topCenterYPx
+                                ),
+                                end = androidx.compose.ui.geometry.Offset(
+                                    handleLayout.rotateXPx, handleLayout.rotateYPx
+                                ),
+                                strokeWidth = 3f
+                            )
+                            var hi = 0
+                            while (hi < 8) {
+                                val hp = androidx.compose.ui.geometry.Offset(
+                                    handleLayout.cornersPx[hi], handleLayout.cornersPx[hi + 1]
+                                )
+                                drawCircle(
+                                    color = Color.White.copy(alpha = 0.95f),
+                                    radius = handleR,
+                                    center = hp
+                                )
+                                drawCircle(
+                                    color = Color.Black.copy(alpha = 0.55f),
+                                    radius = handleR,
+                                    center = hp,
+                                    style = Stroke(width = 2f)
+                                )
+                                hi += 2
+                            }
+                            val rp = androidx.compose.ui.geometry.Offset(
+                                handleLayout.rotateXPx, handleLayout.rotateYPx
+                            )
+                            drawCircle(
+                                color = Color.White,
+                                radius = handleR * 1.25f,
+                                center = rp
+                            )
+                            drawCircle(
+                                color = Color.Black.copy(alpha = 0.55f),
+                                radius = handleR * 1.25f,
+                                center = rp,
+                                style = Stroke(width = 2f)
+                            )
+                        }
                         badgePaint.color = android.graphics.Color.BLACK
                         badgePaint.alpha = 200
                         badgePaint.textSize = 20f * scale.coerceAtLeast(0.2f)
@@ -2659,6 +3004,28 @@ private fun ScenePreviewCanvas(
                     .clip(RoundedCornerShape(10.dp))
                     .background(Color.Black.copy(alpha = 0.55f))
                     .padding(horizontal = 10.dp, vertical = 4.dp)
+            )
+        }
+        // K4 inspector: numeric geometry for the selection (clears
+        // safely when the selected layer is gone).
+        val effectiveSelection =
+            SceneInspector.resolveSelection(scene.layers.map { it.id }, selectedLayerId)
+        val inspectedLayer = scene.layers.firstOrNull { it.id == effectiveSelection }
+        val inspectedSpec = specById[effectiveSelection]
+        val inspectedMeasured = measured.firstOrNull { it.first.id == effectiveSelection }?.second
+        if (inspectedLayer != null && inspectedSpec != null && inspectedMeasured != null) {
+            val srcId = inspectedLayer.sourceId
+            LayerInspector(
+                sceneId = scene.id,
+                layer = inspectedLayer,
+                spec = inspectedSpec,
+                measuredPx = inspectedMeasured,
+                refWidthPx = refWidthPx,
+                refHeightPx = refHeightPx,
+                orientationLabel = if (scene.orientation == SceneDesignOrientation.PORTRAIT) "PORTRAIT" else "LANDSCAPE",
+                sourceName = if (srcId.isBlank()) null
+                else sources.firstOrNull { it.id == srcId }?.name ?: "(missing)",
+                onUpdateLayerTransform = onUpdateLayerTransform
             )
         }
         if (droppedCount > 0) {
