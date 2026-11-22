@@ -44,6 +44,7 @@ import com.jubersaleem.mobilegamingstreamer.scene.SceneSourceRegistry
 import com.jubersaleem.mobilegamingstreamer.scene.SceneConfigCodec
 import com.jubersaleem.mobilegamingstreamer.scene.SceneLayerKind
 import com.jubersaleem.mobilegamingstreamer.scene.LayerManagerPolicy
+import com.jubersaleem.mobilegamingstreamer.scene.DeliveryOutcome
 import com.jubersaleem.mobilegamingstreamer.scene.LiveApplyStatus
 import com.jubersaleem.mobilegamingstreamer.scene.SceneLayerOrg
 import com.jubersaleem.mobilegamingstreamer.scene.SceneLiveApply
@@ -141,6 +142,15 @@ class MainActivity : ComponentActivity() {
      * the staged push — edits never touch it.
      */
     private var liveSceneEncoding by mutableStateOf<String?>(null)
+    /**
+     * R9 delivery flight: a push/switch is sent (pending bytes held)
+     * until the service ack resolves it — APPLIED confirms the bytes
+     * as the delivery truth, FAILED keeps last-good and re-arms.
+     */
+    private var pushLiveInFlight by mutableStateOf(false)
+    private var pendingPushEncoding: String? = null
+    private var lastPushOutcome by mutableStateOf<DeliveryOutcome?>(null)
+    private var lastPushOutcomeEncoding by mutableStateOf<String?>(null)
     private var sourceDeleteTargetId by mutableStateOf<String?>(null)
     private var pendingCreateSourceKind: SceneLayerKind? = null
     private var pendingSourceMediaId: String? = null
@@ -176,7 +186,31 @@ class MainActivity : ComponentActivity() {
             // K8: a fully stopped session drops the last-pushed
             // encoding (kept while starting — the GO LIVE handoff
             // is already the delivery truth).
-            if (!broadcastActive && !broadcastStarting) liveSceneEncoding = null
+            if (!broadcastActive && !broadcastStarting) {
+                liveSceneEncoding = null
+                // R9: a stop also sinks any flight (the session it
+                // targeted is gone) and its outcome.
+                pushLiveInFlight = false
+                pendingPushEncoding = null
+                lastPushOutcome = null
+                lastPushOutcomeEncoding = null
+            }
+            // R9 ack: exactly one pending delivery resolves per ack.
+            // APPLIED confirms the bytes as the truth; FAILED keeps
+            // last-good (liveSceneEncoding untouched) and re-arms.
+            val delivery = intent.getStringExtra(RtmpBroadcastService.EXTRA_STATUS_DELIVERY)
+            if (delivery != null && pushLiveInFlight) {
+                pushLiveInFlight = false
+                lastPushOutcomeEncoding = pendingPushEncoding
+                pendingPushEncoding = null
+                if (delivery == RtmpBroadcastService.DELIVERY_APPLIED) {
+                    liveSceneEncoding = lastPushOutcomeEncoding
+                    lastPushOutcome = DeliveryOutcome.APPLIED
+                } else if (delivery == RtmpBroadcastService.DELIVERY_FAILED) {
+                    lastPushOutcome = DeliveryOutcome.FAILED
+                    sceneError = "Live apply failed — keeping the last-good stream."
+                }
+            }
             val kind = classifyBroadcastStatus(status, broadcastActive, broadcastStarting)
             if (kind != lastAnnouncedKind) {
                 lastAnnouncedKind = kind
@@ -461,8 +495,11 @@ class MainActivity : ComponentActivity() {
                                 scenes, activeSceneId, sceneSources,
                                 designOrientationForOutputToken(orientation)
                             ),
-                            liveEncoding = liveSceneEncoding
+                            liveEncoding = liveSceneEncoding,
+                            lastOutcome = lastPushOutcome,
+                            lastOutcomeEncoding = lastPushOutcomeEncoding
                         ),
+                        pushLiveInFlight = pushLiveInFlight,
                         sceneDeleteTargetName = scenes.firstOrNull { it.id == sceneDeleteTargetId }?.name,
                         sceneError = sceneError,
                         sceneTransition = sceneTransition,
@@ -550,13 +587,21 @@ class MainActivity : ComponentActivity() {
                                     scenes, activeSceneId, sceneSources,
                                     designOrientationForOutputToken(orientation)
                                 )
-                                RtmpBroadcastService.requestSceneUpdate(
-                                    this@MainActivity,
-                                    pushed,
-                                    sceneTransition.encode()
-                                )
-                                // K8: the switch is the delivery truth.
-                                liveSceneEncoding = pushed
+                                // R9: no-op switches don't fly (tapping the
+                                // live scene re-asserts nothing), and a
+                                // delivery resolves through the ack — the
+                                // switch records a flight, not the truth.
+                                if (pushed != liveSceneEncoding && !pushLiveInFlight) {
+                                    RtmpBroadcastService.requestSceneUpdate(
+                                        this@MainActivity,
+                                        pushed,
+                                        sceneTransition.encode()
+                                    )
+                                    pushLiveInFlight = true
+                                    pendingPushEncoding = pushed
+                                    lastPushOutcome = null
+                                    lastPushOutcomeEncoding = null
+                                }
                             }
                         },
                         onPushLive = { id -> applyStagedSceneToLive(id) },
@@ -1030,23 +1075,32 @@ class MainActivity : ComponentActivity() {
      */
     private fun applyStagedSceneToLive(sceneId: String) {
         if (sceneId != activeSceneId || !broadcastActive) return
+        if (pushLiveInFlight) return
         val staged = SceneConfigCodec.activeSceneEncoding(
             scenes, activeSceneId, sceneSources,
             designOrientationForOutputToken(orientation)
         )
-        when (SceneLiveApply.statusFor(true, true, staged, liveSceneEncoding)) {
-            LiveApplyStatus.STAGED -> {
-                RtmpBroadcastService.requestSceneUpdate(
-                    this, staged, sceneTransition.encode()
-                )
-                liveSceneEncoding = staged
-                sceneError = null
-            }
-            LiveApplyStatus.STAGED_INVALID -> {
+        // R9: the outcome rides along (FAILED re-arms the same bytes);
+        // the push records a flight — the ack confirms the truth.
+        val sendable = SceneLiveApply.pushEncoding(
+            staged,
+            SceneLiveApply.statusFor(
+                true, true, staged, liveSceneEncoding,
+                lastPushOutcome, lastPushOutcomeEncoding
+            )
+        )
+        if (sendable == null) {
+            if (staged == null) {
                 sceneError = "Staged scene has no streamable layers — keeping the last-good stream."
             }
-            LiveApplyStatus.NOT_LIVE, LiveApplyStatus.IN_SYNC -> return
+            return
         }
+        RtmpBroadcastService.requestSceneUpdate(this, sendable, sceneTransition.encode())
+        pushLiveInFlight = true
+        pendingPushEncoding = sendable
+        lastPushOutcome = null
+        lastPushOutcomeEncoding = null
+        sceneError = null
     }
 
     private fun duplicateScene(id: String) {

@@ -481,6 +481,61 @@ class StreamingLifecycleStructureTest {
     }
 
     @Test
+    fun sceneDeliveryAckedOnEveryOutcome() {
+        // R9: every updateScene outcome carries the delivery ack, so a
+        // pending push always resolves — NOOP acks applied (the bytes
+        // ARE what's live), failures ack failed (last-good kept).
+        val update = functionBody(service(), "fun updateScene")
+        assertTrue(update.contains("SwitchAction.NOOP -> {"))
+        assertTrue(update.contains("delivery = DELIVERY_APPLIED"))
+        assertTrue(update.contains("delivery = DELIVERY_FAILED"))
+        val swap = functionBody(service(), "fun swapVideoSource")
+        assertTrue(swap.contains("delivery = DELIVERY_APPLIED"))
+        assertTrue(swap.contains("delivery = DELIVERY_FAILED"))
+        val publish = functionBody(service(), "fun publishState")
+        assertTrue(publish.contains("if (delivery != null) putExtra(EXTRA_STATUS_DELIVERY, delivery)"))
+        // The activity resolves exactly one flight per ack, and a stop
+        // sinks any flight aimed at the dead session.
+        val act = activity()
+        assertTrue(act.contains("EXTRA_STATUS_DELIVERY"))
+        assertTrue(act.contains("DELIVERY_APPLIED"))
+        assertTrue(act.contains("DELIVERY_FAILED"))
+        val receive = functionBody(act, "override fun onReceive")
+        assertTrue(receive.contains("pushLiveInFlight = false"))
+    }
+
+    @Test
+    fun sceneDeliveryNeverTouchesSessionContinuity() {
+        // R9: a live scene delivery (switch or staged push) swaps or
+        // rebuilds VIDEO ONLY — the RTMP session, encoder, capture
+        // projection, and audio chain survive every outcome, including
+        // failures (which keep the previous source rendering).
+        val svc = service()
+        val update = functionBody(svc, "fun updateScene")
+        // The sole stopSelf is the no-session guard (nothing live to
+        // keep); a live delivery never stops anything.
+        assertEquals(1, "stopSelf".toRegex().findAll(update).count())
+        assertFalse(update.contains("stopBroadcast"))
+        assertFalse(update.contains("activeAudioSource"))
+        assertFalse(update.contains("activeProjectionCallback"))
+        val swap = functionBody(svc, "fun swapVideoSource")
+        assertTrue(swap.contains("active.changeVideoSource(replacement)"))
+        assertTrue(swap.contains("activeVideoSource = replacement"))
+        // Only the UNUSED replacement is released on failure; the
+        // retained (previous, still-live) source is never released.
+        assertEquals(1, "\\.release\\(\\)".toRegex().findAll(swap).count())
+        assertTrue(swap.contains("replacement.release()"))
+        assertFalse(swap.contains("stopBroadcast"))
+        // IN_PLACE is a compositor rebuild with rollback — no
+        // stop/release/teardown of any session resource.
+        val inPlace = functionBody(sceneSource(), "fun updateScene")
+        assertFalse(inPlace.contains("stop()"))
+        assertFalse(inPlace.contains("release()"))
+        assertFalse(inPlace.contains("teardown()"))
+        assertTrue(inPlace.contains("rebuildOverlays(previous)"))
+    }
+
+    @Test
     fun sessionTimerEpochSetOncePerBroadcast() {
         // K9: the TIMER epoch latches exactly once per startBroadcast
         // (a new broadcast) — reconnects, capture reauth, and scene

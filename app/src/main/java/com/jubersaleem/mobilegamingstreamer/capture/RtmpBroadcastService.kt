@@ -298,19 +298,24 @@ class RtmpBroadcastService : Service() {
             else -> SwitchCurrent.Screen
         }
         when (SceneSwitchPlanner.resolve(current, newConfig)) {
-            SwitchAction.NOOP -> { }
+            // R9: a no-op delivery still acks — the requested bytes ARE
+            // what's live, so the sender's pending push resolves
+            // APPLIED instead of hanging until the next edit.
+            SwitchAction.NOOP -> {
+                update(BroadcastStatusMessages.SCENE_SWITCHED, delivery = DELIVERY_APPLIED)
+            }
             SwitchAction.IN_PLACE -> {
                 val source = activeVideoSource as? SceneSource
                 if (source != null && source.updateScene(newConfig, transition)) {
-                    update(BroadcastStatusMessages.SCENE_SWITCHED)
+                    update(BroadcastStatusMessages.SCENE_SWITCHED, delivery = DELIVERY_APPLIED)
                 } else {
-                    update(BroadcastStatusMessages.SCENE_SWITCH_FAILED)
+                    update(BroadcastStatusMessages.SCENE_SWITCH_FAILED, delivery = DELIVERY_FAILED)
                 }
             }
             SwitchAction.SWAP_TO_SCENE -> {
                 val projection = activeProjection
                 if (projection == null) {
-                    update(BroadcastStatusMessages.SCENE_SWITCH_FAILED)
+                    update(BroadcastStatusMessages.SCENE_SWITCH_FAILED, delivery = DELIVERY_FAILED)
                     return
                 }
                 swapVideoSource(
@@ -325,7 +330,7 @@ class RtmpBroadcastService : Service() {
             SwitchAction.SWAP_TO_SCREEN -> {
                 val projection = activeProjection
                 if (projection == null) {
-                    update(BroadcastStatusMessages.SCENE_SWITCH_FAILED)
+                    update(BroadcastStatusMessages.SCENE_SWITCH_FAILED, delivery = DELIVERY_FAILED)
                     return
                 }
                 swapVideoSource(active, ScreenSource(this, projection))
@@ -344,14 +349,14 @@ class RtmpBroadcastService : Service() {
         try {
             active.changeVideoSource(replacement)
             activeVideoSource = replacement
-            update(BroadcastStatusMessages.SCENE_SWITCHED)
+            update(BroadcastStatusMessages.SCENE_SWITCHED, delivery = DELIVERY_APPLIED)
         } catch (_: Exception) {
             try {
                 replacement.release()
             } catch (_: Exception) {
             }
             Log.w(TAG, "live scene swap failed; previous source retained")
-            update(BroadcastStatusMessages.SCENE_SWITCH_FAILED)
+            update(BroadcastStatusMessages.SCENE_SWITCH_FAILED, delivery = DELIVERY_FAILED)
         }
     }
 
@@ -1152,7 +1157,7 @@ class RtmpBroadcastService : Service() {
         try { projection.stop() } catch (_: Exception) { }
     }
 
-    private fun update(message: String, bitrate: Long = 0L) {
+    private fun update(message: String, bitrate: Long = 0L, delivery: String? = null) {
         // A session whose socket dropped is never reported live, even though
         // the confirmation flag from before the outage is retained. A capture
         // interruption never un-lives the broadcast: the RTMP session is up
@@ -1160,7 +1165,7 @@ class RtmpBroadcastService : Service() {
         val captureInterrupted = CaptureSessionPolicy.isInterrupted(captureState.phase)
         val live = (streamingConfirmed && lastBitrate > 0L || captureInterrupted) &&
             recoveryDriver.state.phase != StreamPhase.RECONNECTING
-        publishState(live, message, if (bitrate > 0L) bitrate else lastBitrate)
+        publishState(live, message, if (bitrate > 0L) bitrate else lastBitrate, delivery)
         // P0-D: a Binder fault here (dead system service under memory
         // pressure) must never crash the caller — every interruption,
         // attach, denial, and timeout path publishes through update().
@@ -1171,7 +1176,7 @@ class RtmpBroadcastService : Service() {
         }
     }
 
-    private fun publishState(active: Boolean, message: String, bitrate: Long) {
+    private fun publishState(active: Boolean, message: String, bitrate: Long, delivery: String? = null) {
         val voice = activeAudioSource as? ProcessedMixAudioSource
         val aec = voice?.aecAttached == true
         val ns = voice?.nsAttached == true
@@ -1207,6 +1212,10 @@ class RtmpBroadcastService : Service() {
             putExtra(EXTRA_STATUS_CAPTURE, captureRunning)
             putExtra(EXTRA_STATUS_VIDEO_PAUSED, (activeVideoSource as? SceneSource)?.isVideoPaused == true)
             putExtra(EXTRA_STATUS_CAPTURE_STATE, captureState.phase.name)
+            // R9 delivery ack: present ONLY on scene-delivery outcomes
+            // (every other publish omits it, so the activity resolves
+            // exactly one pending push per ack).
+            if (delivery != null) putExtra(EXTRA_STATUS_DELIVERY, delivery)
         })
     }
 
@@ -1394,6 +1403,10 @@ class RtmpBroadcastService : Service() {
         const val EXTRA_STATUS_VIDEO_PAUSED = "status_video_paused"
         const val EXTRA_STATUS_CAPTURE_STATE = "status_capture_state"
         const val EXTRA_STATUS_HEALTH = "status_health"
+        /** R9: scene-delivery ack ([DELIVERY_APPLIED]/[DELIVERY_FAILED]); absent on all other publishes. */
+        const val EXTRA_STATUS_DELIVERY = "status_delivery"
+        const val DELIVERY_APPLIED = "applied"
+        const val DELIVERY_FAILED = "failed"
         const val STATE_PREFS = "broadcast_state"
         const val KEY_ACTIVE = "active"
         const val KEY_MESSAGE = "message"

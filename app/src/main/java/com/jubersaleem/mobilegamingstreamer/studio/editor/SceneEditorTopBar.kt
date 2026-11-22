@@ -39,6 +39,7 @@ fun SceneEditorTopBar(
     sceneName: String,
     isActive: Boolean,
     liveApplyStatus: LiveApplyStatus = LiveApplyStatus.NOT_LIVE,
+    pushLiveInFlight: Boolean = false,
     onBack: () -> Unit,
     onSetActive: () -> Unit,
     onRename: () -> Unit,
@@ -78,13 +79,15 @@ fun SceneEditorTopBar(
                 label = liveLabel,
                 tone = when (liveApplyStatus) {
                     LiveApplyStatus.IN_SYNC -> ClayTone.Live
+                    LiveApplyStatus.APPLIED -> ClayTone.Live
                     LiveApplyStatus.STAGED -> ClayTone.Warning
                     LiveApplyStatus.STAGED_INVALID -> ClayTone.Alert
+                    LiveApplyStatus.FAILED -> ClayTone.Alert
                     LiveApplyStatus.NOT_LIVE -> ClayTone.Idle
                 }
             )
         }
-        if (SceneLiveApply.canPush(liveApplyStatus)) {
+        if (SceneLiveApply.canPush(liveApplyStatus, pushLiveInFlight)) {
             ClayIconButton(
                 icon = Icons.Rounded.Publish,
                 contentDescription = "Push staged edits live",

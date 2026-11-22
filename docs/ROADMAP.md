@@ -153,5 +153,5 @@ Phase K. No Phase K implementation has begun.
 - [ ] R6 — Layer Manager
 - [ ] R7 — Source Picker and configuration
 - [ ] R8 — Contextual Property Inspector
-- [ ] R9 — Save, restore and safe live apply
+- [x] R9 — Explicit live-apply: STAGED/INVALID/APPLIED/FAILED delivery states with service ack (NOOP acks applied; failures keep last-good and re-arm); RTMP/encoder/capture/audio continuity regression-pinned
 - [ ] R10 — Full UI regression and visual acceptance

@@ -75,6 +75,50 @@ class SceneLiveApplyTest {
         assertNull(SceneLiveApply.pushEncoding(null, LiveApplyStatus.STAGED))
     }
 
+    @Test fun statusAppliedWhilePushedBytesStillStaged() {
+        // R9: the ack names the cause — your push is what's live.
+        // Sticky until the next edit, then plain STAGED again.
+        assertEquals(
+            LiveApplyStatus.APPLIED,
+            SceneLiveApply.statusFor(true, true, "v2", "v2", DeliveryOutcome.APPLIED, "v2")
+        )
+        assertEquals("APPLIED", SceneLiveApply.pillLabel(LiveApplyStatus.APPLIED))
+        assertFalse(SceneLiveApply.canPush(LiveApplyStatus.APPLIED))
+        assertNull(SceneLiveApply.pushEncoding("v2", LiveApplyStatus.APPLIED))
+        assertEquals(
+            LiveApplyStatus.STAGED,
+            SceneLiveApply.statusFor(true, true, "v3", "v2", DeliveryOutcome.APPLIED, "v2")
+        )
+    }
+
+    @Test fun statusFailedKeepsLastGoodAndRearms() {
+        // R9: the confirmed encoding is untouched (live-v1 still the
+        // truth) and the same bytes can retry.
+        assertEquals(
+            LiveApplyStatus.FAILED,
+            SceneLiveApply.statusFor(true, true, "v2", "v1", DeliveryOutcome.FAILED, "v2")
+        )
+        assertEquals("FAILED", SceneLiveApply.pillLabel(LiveApplyStatus.FAILED))
+        assertTrue(SceneLiveApply.canPush(LiveApplyStatus.FAILED))
+        assertEquals("v2", SceneLiveApply.pushEncoding("v2", LiveApplyStatus.FAILED))
+        // Editing after a failure forgets the outcome (fresh STAGED).
+        assertEquals(
+            LiveApplyStatus.STAGED,
+            SceneLiveApply.statusFor(true, true, "v3", "v1", DeliveryOutcome.FAILED, "v2")
+        )
+        // A stale failure scoped to bytes that are live anyway is not FAILED.
+        assertEquals(
+            LiveApplyStatus.IN_SYNC,
+            SceneLiveApply.statusFor(true, true, "v1", "v1", DeliveryOutcome.FAILED, "v1")
+        )
+    }
+
+    @Test fun pushDisarmsWhileInFlight() {
+        assertFalse(SceneLiveApply.canPush(LiveApplyStatus.STAGED, pushInFlight = true))
+        assertFalse(SceneLiveApply.canPush(LiveApplyStatus.FAILED, pushInFlight = true))
+        assertTrue(SceneLiveApply.canPush(LiveApplyStatus.STAGED, pushInFlight = false))
+    }
+
     @Test fun stagedPushHasASoleSender() {
         // K8: staged edits reach the service only through
         // applyStagedSceneToLive (the H8 switch path is the only
