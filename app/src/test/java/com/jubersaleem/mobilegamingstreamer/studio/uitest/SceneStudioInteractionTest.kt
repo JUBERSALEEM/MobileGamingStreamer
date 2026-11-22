@@ -94,7 +94,7 @@ class SceneStudioInteractionTest {
             recordActions(log)
         )
         compose.onNodeWithTag("scenes_home").assertExists()
-        compose.onNodeWithTag("scene_card_s1").performClick()
+        compose.onNodeWithTag("scene_card_s1").performScrollTo().performClick()
         assertEquals(listOf("edit:s1"), log)
     }
 
@@ -115,7 +115,7 @@ class SceneStudioInteractionTest {
     @Test fun createSceneFromHome() {
         val log = mutableListOf<String>()
         show(homeState(listOf(testScene("s1", "One"))), recordActions(log))
-        compose.onNodeWithText("CREATE NEW SCENE").performClick()
+        compose.onNodeWithText("CREATE NEW SCENE").performScrollTo().performClick()
         assertEquals(listOf("create"), log)
     }
 
@@ -123,23 +123,23 @@ class SceneStudioInteractionTest {
         val log = mutableListOf<String>()
         show(homeState(emptyList()), recordActions(log))
         compose.onNodeWithText("No scenes yet").assertExists()
-        compose.onNodeWithText("CREATE SCENE").performClick()
+        compose.onNodeWithText("CREATE SCENE").performScrollTo().performClick()
         assertEquals(listOf("create"), log)
     }
 
     @Test fun cardSetActiveDuplicateAndDelete() {
         val log = mutableListOf<String>()
         show(homeState(listOf(testScene("s1", "One"))), recordActions(log))
-        compose.onNodeWithContentDescription("Set as active scene").performClick()
-        compose.onNodeWithContentDescription("Duplicate scene").performClick()
-        compose.onNodeWithContentDescription("Delete scene").performClick()
+        compose.onNodeWithContentDescription("Set as active scene").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("Duplicate scene").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("Delete scene").performScrollTo().performClick()
         assertEquals(listOf("active:s1", "dupeScene:s1", "delScene:s1"), log)
     }
 
     @Test fun renameDialogCommitsTrimmedName() {
         val log = mutableListOf<String>()
         show(homeState(listOf(testScene("s1", "One"))), recordActions(log))
-        compose.onNodeWithContentDescription("Rename scene").performClick()
+        compose.onNodeWithContentDescription("Rename scene").performScrollTo().performClick()
         compose.onNode(hasSetTextAction() and hasText("One")).performTextClearance()
         compose.onNode(hasSetTextAction()).performTextInput("  Renamed  ")
         compose.onNodeWithText("RENAME").performClick()
@@ -163,7 +163,7 @@ class SceneStudioInteractionTest {
             ),
             recordActions(log)
         )
-        compose.onNodeWithText("Sets (1)").performClick()
+        compose.onNodeWithText("Sets (1)").performScrollTo().performClick()
         assertEquals(listOf("selCol:c1"), log)
     }
 
