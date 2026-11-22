@@ -123,8 +123,8 @@ Phase K. No Phase K implementation has begun.
 - [x] J5 isolation pins green; controls never in output
 
 ### K9 — Widgets and stream interactions
-- [ ] Clock/timer (existing) in the source model; no per-tick allocs
-- [ ] Chat stays FUTURE (no chat data source exists); budgets unchanged
+- [x] Widget/source architecture: VIEWERS/STATUS data widgets beside clock/timer; provider-independent metrics bus (loading/unavailable/disconnected/zero viewer states); session timer latched once per broadcast; provider half persisted, live truth never from disk; no per-tick allocs (lastContent guard)
+- [ ] Chat → Phase L (provider-independent architecture + YouTube/Twitch providers); budgets unchanged
 
 ### K10 — Persistence, import/export and regression
 - [ ] Import/export round-trips; corrupt-data recovery

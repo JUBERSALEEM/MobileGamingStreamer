@@ -102,7 +102,9 @@ internal data class SceneOverlaySpec(
                     if (!isValidImageUri(imageUri)) return null
                 }
                 // H9 widgets carry no content: time is rendered, not stored.
-                SceneLayerKind.CLOCK, SceneLayerKind.TIMER -> { }
+                // K9 data widgets: metrics/live truth rendered, not stored.
+                SceneLayerKind.CLOCK, SceneLayerKind.TIMER,
+                SceneLayerKind.VIEWERS, SceneLayerKind.STATUS -> { }
             }
             if (zOrder < 0) return null
             if (marginPx < 0) return null

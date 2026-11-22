@@ -457,7 +457,10 @@ class SceneConfigTest {
 
     @Test
     fun widgetValidationForcesEmptyContent() {
-        for (kind in listOf(SceneLayerKind.CLOCK, SceneLayerKind.TIMER)) {
+        for (kind in listOf(
+            SceneLayerKind.CLOCK, SceneLayerKind.TIMER,
+            SceneLayerKind.VIEWERS, SceneLayerKind.STATUS
+        )) {
             // Stored text/URI are ignored, never rendered or kept.
             val spec = SceneOverlaySpec.of(
                 "w", "ignored", SceneOverlayAnchor.TOP_LEFT, 1, 8, 500, 1f, true,

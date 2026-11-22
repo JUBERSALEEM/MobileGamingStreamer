@@ -45,6 +45,8 @@ internal object SourcePickerPolicy {
         SceneLayerKind.VIDEO -> "Video"
         SceneLayerKind.CLOCK -> "Clock"
         SceneLayerKind.TIMER -> "Timer"
+        SceneLayerKind.VIEWERS -> "Viewers"
+        SceneLayerKind.STATUS -> "Status"
     }
 
     /**

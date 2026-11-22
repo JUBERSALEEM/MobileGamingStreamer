@@ -57,6 +57,8 @@ internal object InspectorPolicy {
     fun staticNote(kind: SceneLayerKind): String? = when (kind) {
         SceneLayerKind.CLOCK -> "Shows the current time (HH:MM)."
         SceneLayerKind.TIMER -> "Counts up from stream start (HH:MM:SS)."
+        SceneLayerKind.VIEWERS -> "Shows the live viewer count when a provider reports it."
+        SceneLayerKind.STATUS -> "Shows LIVE while broadcasting, OFF AIR otherwise."
         SceneLayerKind.TEXT, SceneLayerKind.IMAGE, SceneLayerKind.VIDEO -> null
     }
 

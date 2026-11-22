@@ -49,6 +49,7 @@ import com.jubersaleem.mobilegamingstreamer.scene.SceneImageLoader
 import com.jubersaleem.mobilegamingstreamer.scene.SceneInspector
 import com.jubersaleem.mobilegamingstreamer.scene.SceneLayerKind
 import com.jubersaleem.mobilegamingstreamer.scene.SceneLayerTransform
+import com.jubersaleem.mobilegamingstreamer.scene.SceneLiveWidgets
 import com.jubersaleem.mobilegamingstreamer.scene.SceneOverlayLayerInput
 import com.jubersaleem.mobilegamingstreamer.scene.ScenePreviewBoxes
 import com.jubersaleem.mobilegamingstreamer.scene.SceneScaleMode
@@ -56,6 +57,7 @@ import com.jubersaleem.mobilegamingstreamer.scene.SceneSnapGuides
 import com.jubersaleem.mobilegamingstreamer.scene.SceneTransformResolve
 import com.jubersaleem.mobilegamingstreamer.scene.SceneVideoProbe
 import com.jubersaleem.mobilegamingstreamer.scene.StreamScene
+import com.jubersaleem.mobilegamingstreamer.scene.WidgetMetricsBus
 import com.jubersaleem.mobilegamingstreamer.scene.orientationMismatchHint
 import java.time.ZoneId
 import kotlin.math.roundToInt
@@ -85,7 +87,8 @@ fun ScenePreviewCanvas(
     // counts from preview start as a live demo (labeled PREVIEW).
     val hasDynamicWidgets = remember(measured) {
         measured.any {
-            it.first.kind == SceneLayerKind.CLOCK || it.first.kind == SceneLayerKind.TIMER
+            it.first.kind == SceneLayerKind.CLOCK || it.first.kind == SceneLayerKind.TIMER ||
+                it.first.kind == SceneLayerKind.VIEWERS || it.first.kind == SceneLayerKind.STATUS
         }
     }
     var tickWallMs by remember(hasDynamicWidgets) { mutableStateOf(System.currentTimeMillis()) }
@@ -152,6 +155,10 @@ fun ScenePreviewCanvas(
             it.first.id to when (it.first.kind) {
                 SceneLayerKind.CLOCK -> SceneClockWidgets.formatWallClock(tickWallMs, previewZone)
                 SceneLayerKind.TIMER -> SceneClockWidgets.formatElapsed(previewStartElapsedMs, tickElapsedMs)
+                // K9: preview reads the same bus as the renderer (last-known
+                // metrics; PREVIEW-labeled tick keeps it honest offline).
+                SceneLayerKind.VIEWERS -> SceneLiveWidgets.renderViewers(WidgetMetricsBus.current)
+                SceneLayerKind.STATUS -> SceneLiveWidgets.renderStatus(WidgetMetricsBus.current)
                 else -> it.third
             }
         }

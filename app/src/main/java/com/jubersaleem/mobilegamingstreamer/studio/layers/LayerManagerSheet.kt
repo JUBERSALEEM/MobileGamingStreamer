@@ -62,7 +62,7 @@ import kotlin.math.roundToInt
  * callbacks) replaced by a bottom sheet over the shared
  * [LayerManagerPolicy] core. Front-first order, drag-to-reorder
  * plus stepper arrows, visibility/lock toggles, tap-to-select,
- * duplicate/delete for the selection, and the five add actions.
+ * duplicate/delete for the selection, and the seven add actions.
  * Every mutation rides the existing activity funnels (K5
  * normalizedZ + persist); the sheet holds no layer state beyond
  * the transient drag id. Row detail editing (text, style,
@@ -79,6 +79,8 @@ fun LayerManagerSheet(
     onAddVideoLayer: (String) -> Unit,
     onAddClockLayer: (String) -> Unit,
     onAddTimerLayer: (String) -> Unit,
+    onAddViewersLayer: (String) -> Unit,
+    onAddStatusLayer: (String) -> Unit,
     onRemoveLayer: (String, String) -> Unit,
     onMoveLayer: (String, String, Boolean) -> Unit,
     onMoveLayerToIndex: (String, String, Int) -> Unit,
@@ -151,6 +153,22 @@ fun LayerManagerSheet(
                 ClayButton(
                     label = "ADD TIMER",
                     onClick = { onAddTimerLayer(scene.id) },
+                    enabled = !atCap,
+                    style = ClayButtonStyle.Raised,
+                    icon = Icons.Rounded.Add
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ClayButton(
+                    label = "ADD VIEWERS",
+                    onClick = { onAddViewersLayer(scene.id) },
+                    enabled = !atCap,
+                    style = ClayButtonStyle.Raised,
+                    icon = Icons.Rounded.Add
+                )
+                ClayButton(
+                    label = "ADD STATUS",
+                    onClick = { onAddStatusLayer(scene.id) },
                     enabled = !atCap,
                     style = ClayButtonStyle.Raised,
                     icon = Icons.Rounded.Add

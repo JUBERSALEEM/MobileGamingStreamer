@@ -46,7 +46,11 @@ enum class SceneLayerKind {
     /** H9 session-uptime widget: time is rendered, never stored. */
     TIMER,
     /** J2 real video: decoded frames reach the GL renderer. */
-    VIDEO
+    VIDEO,
+    /** K9 viewer-count widget: metrics are rendered, never stored. */
+    VIEWERS,
+    /** K9 on-air widget: live truth is rendered, never stored. */
+    STATUS
 }
 
 /**
@@ -495,7 +499,10 @@ internal object SceneConfigCodec {
                 if (!isValidImageUri(imageUri)) return null
             }
             // H9 widgets: stored text/URI ignored (time is rendered).
-            SceneLayerKind.CLOCK, SceneLayerKind.TIMER -> { }
+            // K9 data widgets: stored text/URI ignored (metrics/live
+            // truth are rendered).
+            SceneLayerKind.CLOCK, SceneLayerKind.TIMER,
+            SceneLayerKind.VIEWERS, SceneLayerKind.STATUS -> { }
         }
         val anchor = SceneOverlayAnchor.values().firstOrNull { it.name == fields[2] } ?: return null
         val z = fields[3].toIntOrNull() ?: return null

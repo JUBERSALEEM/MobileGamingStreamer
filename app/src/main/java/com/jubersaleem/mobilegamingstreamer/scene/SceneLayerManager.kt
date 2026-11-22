@@ -53,6 +53,8 @@ internal object LayerManagerPolicy {
         SceneLayerKind.VIDEO -> "Video layer"
         SceneLayerKind.CLOCK -> "Clock widget"
         SceneLayerKind.TIMER -> "Stream timer"
+        SceneLayerKind.VIEWERS -> "Viewer count"
+        SceneLayerKind.STATUS -> "On-air status"
         SceneLayerKind.TEXT -> if (layer.text.isBlank()) "(empty text)" else layer.text
     }
 
@@ -63,6 +65,8 @@ internal object LayerManagerPolicy {
         SceneLayerKind.VIDEO -> "VIDEO"
         SceneLayerKind.CLOCK -> "CLOCK"
         SceneLayerKind.TIMER -> "TIMER"
+        SceneLayerKind.VIEWERS -> "VIEWERS"
+        SceneLayerKind.STATUS -> "STATUS"
     }
 
     /** Visibility/lock suffix appended to the row subtitle. */

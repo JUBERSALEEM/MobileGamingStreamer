@@ -10,6 +10,7 @@ import com.jubersaleem.mobilegamingstreamer.scene.SceneImageLayer
 import com.jubersaleem.mobilegamingstreamer.scene.SceneImageLoader
 import com.jubersaleem.mobilegamingstreamer.scene.SceneLayerKind
 import com.jubersaleem.mobilegamingstreamer.scene.SceneLayerStyle
+import com.jubersaleem.mobilegamingstreamer.scene.SceneLiveWidgets
 import com.jubersaleem.mobilegamingstreamer.scene.SceneOverlaySpec
 import com.jubersaleem.mobilegamingstreamer.scene.SceneScaleMode
 import com.jubersaleem.mobilegamingstreamer.scene.SceneSizePx
@@ -80,6 +81,8 @@ internal fun rememberMeasuredSceneInputs(scene: StreamScene): MeasuredSceneInput
                 val measureContent = when (spec.kind) {
                     SceneLayerKind.CLOCK -> SceneClockWidgets.WALL_CLOCK_WORST_CASE
                     SceneLayerKind.TIMER -> SceneClockWidgets.TIMER_WORST_CASE
+                    SceneLayerKind.VIEWERS -> SceneLiveWidgets.VIEWERS_WORST_CASE
+                    SceneLayerKind.STATUS -> SceneLiveWidgets.STATUS_WORST_CASE
                     else -> layer.text
                 }
                 val bounds = android.graphics.Rect()

@@ -39,6 +39,7 @@ import com.jubersaleem.mobilegamingstreamer.scene.SceneSource
 import com.jubersaleem.mobilegamingstreamer.scene.SceneSwitchPlanner
 import com.jubersaleem.mobilegamingstreamer.scene.SceneTransitions
 import com.jubersaleem.mobilegamingstreamer.scene.SwitchAction
+import com.jubersaleem.mobilegamingstreamer.scene.WidgetMetricsBus
 import com.jubersaleem.mobilegamingstreamer.scene.SwitchCurrent
 import com.pedro.encoder.input.sources.video.ScreenSource
 import com.pedro.encoder.input.sources.video.VideoSource
@@ -1178,6 +1179,11 @@ class RtmpBroadcastService : Service() {
         val captureRunning = activeAudioSource?.isRunning() == true
         val streamMuted = getSharedPreferences(STATE_PREFS, Context.MODE_PRIVATE)
             .getBoolean(KEY_STREAM_AUDIO_MUTED, false)
+        // K9: the service owns the live bit (same truth as the status
+        // broadcast); the provider half persists so a recreated UI shows
+        // the last-known count instead of UNAVAILABLE. Live itself is
+        // never restored from disk (decode forces live=false).
+        WidgetMetricsBus.markLive(active)
         getSharedPreferences(STATE_PREFS, Context.MODE_PRIVATE).edit()
             .putBoolean(KEY_ACTIVE, active)
             .putString(KEY_MESSAGE, message)
@@ -1185,6 +1191,7 @@ class RtmpBroadcastService : Service() {
             .putString(KEY_HEALTH, healthMonitor.state.name)
             .putString(KEY_CAPTURE_STATE, captureState.phase.name)
             .putLong(KEY_HEARTBEAT, System.currentTimeMillis())
+            .putString(KEY_WIDGET_METRICS, WidgetMetricsBus.encodeSnapshot(WidgetMetricsBus.current))
             .apply()
         sendBroadcast(Intent(ACTION_STATUS).setPackage(packageName).apply {
             putExtra(EXTRA_STATUS_ACTIVE, active)
@@ -1394,6 +1401,8 @@ class RtmpBroadcastService : Service() {
         const val KEY_HEALTH = "health"
         const val KEY_CAPTURE_STATE = "capture_state"
         const val KEY_HEARTBEAT = "service_heartbeat"
+        /** K9: persisted provider half of the widget metrics snapshot. */
+        const val KEY_WIDGET_METRICS = "widget_metrics"
         private const val STREAM_HEALTH_CHECK_INTERVAL_MS = 5_000L
         private const val STARTUP_TIMEOUT_MS = 25_000L
         private const val TAG = "MGS-RTMP"

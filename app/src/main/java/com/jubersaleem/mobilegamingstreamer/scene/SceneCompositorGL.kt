@@ -950,6 +950,8 @@ internal class SceneCompositorGL(
                     val measureContent = when (spec.kind) {
                         SceneLayerKind.CLOCK -> SceneClockWidgets.WALL_CLOCK_WORST_CASE
                         SceneLayerKind.TIMER -> SceneClockWidgets.TIMER_WORST_CASE
+                        SceneLayerKind.VIEWERS -> SceneLiveWidgets.VIEWERS_WORST_CASE
+                        SceneLayerKind.STATUS -> SceneLiveWidgets.STATUS_WORST_CASE
                         else -> spec.text
                     }
                     paint.getTextBounds(measureContent, 0, measureContent.length, bounds)
@@ -1023,10 +1025,13 @@ internal class SceneCompositorGL(
                 GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, bitmap, 0)
                 checkGl("overlay texture upload")
                 // J5: static slots never re-read their bitmap (only
-                // CLOCK/TIMER refresh) — free the CPU copy now that the
-                // GPU owns the texels. Release stays null-safe.
+                // CLOCK/TIMER — and K9 VIEWERS/STATUS — refresh) — free
+                // the CPU copy now that the GPU owns the texels. Release
+                // stays null-safe.
                 if (layer.spec.kind != SceneLayerKind.CLOCK &&
-                    layer.spec.kind != SceneLayerKind.TIMER
+                    layer.spec.kind != SceneLayerKind.TIMER &&
+                    layer.spec.kind != SceneLayerKind.VIEWERS &&
+                    layer.spec.kind != SceneLayerKind.STATUS
                 ) {
                     try {
                         bitmap.recycle()
@@ -1080,6 +1085,11 @@ internal class SceneCompositorGL(
         when (kind) {
             SceneLayerKind.CLOCK -> SceneClockWidgets.formatWallClock(wallMs, zoneId)
             SceneLayerKind.TIMER -> SceneClockWidgets.formatElapsed(sessionStartElapsedMs, elapsedMs)
+            // K9: metrics come from the process-wide bus (service
+            // connection truth + provider counts); the lastContent
+            // guard in refreshTextSlotLocked skips no-op re-uploads.
+            SceneLayerKind.VIEWERS -> SceneLiveWidgets.renderViewers(WidgetMetricsBus.current)
+            SceneLayerKind.STATUS -> SceneLiveWidgets.renderStatus(WidgetMetricsBus.current)
             else -> null
         }
 
@@ -1098,6 +1108,13 @@ internal class SceneCompositorGL(
         for (index in 0 until overlaySlotCount) {
             when (overlaySlots[index].spec?.kind) {
                 SceneLayerKind.TIMER -> {
+                    periodMs = SceneClockWidgets.TIMER_TICK_PERIOD_MS
+                    break
+                }
+                // K9: data widgets refresh on the 1s cadence (a provider
+                // push lands on stream within one tick; unchanged values
+                // skip re-upload via the lastContent guard).
+                SceneLayerKind.VIEWERS, SceneLayerKind.STATUS -> {
                     periodMs = SceneClockWidgets.TIMER_TICK_PERIOD_MS
                     break
                 }

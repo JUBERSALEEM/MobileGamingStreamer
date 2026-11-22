@@ -53,7 +53,8 @@ fun MiniScenePreview(scene: StreamScene, modifier: Modifier = Modifier) {
         for (box in boxes) {
             val base = when (kindById[box.id]) {
                 SceneLayerKind.IMAGE, SceneLayerKind.VIDEO -> p.accent
-                SceneLayerKind.CLOCK, SceneLayerKind.TIMER -> p.success
+                SceneLayerKind.CLOCK, SceneLayerKind.TIMER,
+                SceneLayerKind.VIEWERS, SceneLayerKind.STATUS -> p.success
                 else -> p.primary
             }
             val alpha = (box.drawAlpha * (if (box.enabled) 1f else 0.35f)).coerceIn(0f, 1f)

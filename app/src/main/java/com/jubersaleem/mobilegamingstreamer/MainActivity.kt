@@ -64,6 +64,7 @@ import com.jubersaleem.mobilegamingstreamer.scene.SceneOverlayAnchor
 import com.jubersaleem.mobilegamingstreamer.scene.SceneScaleMode
 import com.jubersaleem.mobilegamingstreamer.scene.SceneTextLayerLayout
 import com.jubersaleem.mobilegamingstreamer.scene.StreamScene
+import com.jubersaleem.mobilegamingstreamer.scene.WidgetMetricsBus
 import com.jubersaleem.mobilegamingstreamer.scene.StreamSceneCollection
 import com.jubersaleem.mobilegamingstreamer.scene.StreamSceneSource
 import com.jubersaleem.mobilegamingstreamer.scene.StreamSceneTheme
@@ -354,6 +355,19 @@ class MainActivity : ComponentActivity() {
         sceneSources = stored.sources
         // K7: user themes ride the same persisted store.
         sceneThemes = stored.themes
+        // K9: seed the widget bus with the last-known provider half
+        // (decode forces live=false — connection truth arrives from
+        // the service's status broadcast, never from disk).
+        try {
+            WidgetMetricsBus.update(
+                WidgetMetricsBus.decodeSnapshot(
+                    getSharedPreferences(
+                        RtmpBroadcastService.STATE_PREFS, MODE_PRIVATE
+                    ).getString(RtmpBroadcastService.KEY_WIDGET_METRICS, null)
+                )
+            )
+        } catch (_: Exception) {
+        }
         val storedCollections = SceneCollectionStore(
             getSharedPreferences(ScenePrefsStore.PREFS, MODE_PRIVATE)
         ).load(scenes.map { it.id }.toSet())
@@ -589,6 +603,8 @@ class MainActivity : ComponentActivity() {
                         onAddVideoLayer = { id -> launchVideoPicker(id, null) },
                         onAddClockLayer = { id -> addClockLayer(id) },
                         onAddTimerLayer = { id -> addTimerLayer(id) },
+                        onAddViewersLayer = { id -> addViewersLayer(id) },
+                        onAddStatusLayer = { id -> addStatusLayer(id) },
                         onReplaceImageLayer = { sceneId, layerId -> launchImagePicker(sceneId, layerId) },
                         onReplaceVideoLayer = { sceneId, layerId -> launchVideoPicker(sceneId, layerId) },
                         onRemoveLayer = { sceneId, layerId -> removeLayer(sceneId, layerId) },
@@ -1323,6 +1339,14 @@ class MainActivity : ComponentActivity() {
 
     private fun addTimerLayer(sceneId: String) {
         addWidgetLayer(sceneId, SceneLayerKind.TIMER)
+    }
+
+    private fun addViewersLayer(sceneId: String) {
+        addWidgetLayer(sceneId, SceneLayerKind.VIEWERS)
+    }
+
+    private fun addStatusLayer(sceneId: String) {
+        addWidgetLayer(sceneId, SceneLayerKind.STATUS)
     }
 
     private fun addWidgetLayer(sceneId: String, kind: SceneLayerKind) {

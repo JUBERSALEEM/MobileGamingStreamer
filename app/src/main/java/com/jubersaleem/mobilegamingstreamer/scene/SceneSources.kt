@@ -104,7 +104,8 @@ internal object SceneSourceRegistry {
                 if (mediaUri != null && !isValidImageUri(mediaUri)) return null
                 "" to mediaUri
             }
-            SceneLayerKind.CLOCK, SceneLayerKind.TIMER -> "" to null
+            SceneLayerKind.CLOCK, SceneLayerKind.TIMER,
+            SceneLayerKind.VIEWERS, SceneLayerKind.STATUS -> "" to null
         }
         return sources + StreamSceneSource(
             id = freshSourceId(sources),
@@ -209,7 +210,8 @@ internal object SceneSourceRegistry {
                 layer.copy(text = layer.overrideText?.ifBlank { null } ?: source.text)
             SceneLayerKind.IMAGE, SceneLayerKind.VIDEO ->
                 layer.copy(imageUri = layer.overrideUri?.ifBlank { null } ?: source.mediaUri)
-            SceneLayerKind.CLOCK, SceneLayerKind.TIMER -> layer
+            SceneLayerKind.CLOCK, SceneLayerKind.TIMER,
+            SceneLayerKind.VIEWERS, SceneLayerKind.STATUS -> layer
         }
     }
 

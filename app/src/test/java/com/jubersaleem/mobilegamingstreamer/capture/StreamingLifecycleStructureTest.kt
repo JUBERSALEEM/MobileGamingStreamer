@@ -427,11 +427,52 @@ class StreamingLifecycleStructureTest {
     @Test
     fun widgetAddActionsThreaded() {
         // H9: ADD CLOCK / ADD TIMER reach dedicated add fns.
+        // K9: ADD VIEWERS / ADD STATUS join them.
         val act = activity()
         assertTrue(act.contains("fun addClockLayer"))
         assertTrue(act.contains("fun addTimerLayer"))
-        assertTrue(studioUi().contains("ADD CLOCK"))
-        assertTrue(studioUi().contains("ADD TIMER"))
+        assertTrue(act.contains("fun addViewersLayer"))
+        assertTrue(act.contains("fun addStatusLayer"))
+        val ui = studioUi()
+        assertTrue(ui.contains("ADD CLOCK"))
+        assertTrue(ui.contains("ADD TIMER"))
+        assertTrue(ui.contains("ADD VIEWERS"))
+        assertTrue(ui.contains("ADD STATUS"))
+    }
+
+    @Test
+    fun widgetMetricsBusWiredEndToEnd() {
+        // K9: the service publishes live truth + persists the provider
+        // half; the activity seeds the bus on create; the GL renderer
+        // and the editor preview render both data-widget kinds from
+        // the same bus (identical input → identical stream/preview).
+        val publish = functionBody(service(), "fun publishState")
+        assertTrue(publish.contains("WidgetMetricsBus.markLive(active)"))
+        assertTrue(publish.contains("KEY_WIDGET_METRICS"))
+        val create = functionBody(activity(), "override fun onCreate")
+        assertTrue(create.contains("WidgetMetricsBus.decodeSnapshot"))
+        val live = functionBody(compositorGl(), "fun liveWidgetContent")
+        assertTrue(live.contains("SceneLayerKind.VIEWERS"))
+        assertTrue(live.contains("SceneLayerKind.STATUS"))
+        assertTrue(live.contains("WidgetMetricsBus.current"))
+        val ui = studioUi()
+        assertTrue(ui.contains("SceneLiveWidgets.renderViewers(WidgetMetricsBus.current)"))
+        assertTrue(ui.contains("SceneLiveWidgets.renderStatus(WidgetMetricsBus.current)"))
+    }
+
+    @Test
+    fun sessionTimerEpochSetOncePerBroadcast() {
+        // K9: the TIMER epoch latches exactly once per startBroadcast
+        // (a new broadcast) — reconnects, capture reauth, and scene
+        // switches must never reset the session clock. The epoch flows
+        // into SceneSource constructors as a read-only pass-through.
+        val svc = service()
+        val latch = "sessionStartElapsedMs = SystemClock.elapsedRealtime()"
+        assertEquals(1, latch.toRegex().findAll(svc).count())
+        assertTrue(functionBody(svc, "fun startBroadcast").contains(latch))
+        assertFalse(
+            functionBody(svc, "fun attachCapture").contains("sessionStartElapsedMs =")
+        )
     }
 
     @Test
@@ -593,8 +634,9 @@ class StreamingLifecycleStructureTest {
     fun slotBitmapsFreedDeterministically() {
         // J5: (a) pre-prepare resume is a no-op (start() in the wrong
         // state would wrongly fail the slot); (b) static slots recycle
-        // their CPU bitmap right after upload (only CLOCK/TIMER ever
-        // re-read it); video style underlays likewise; (c) a failed
+        // their CPU bitmap right after upload (only CLOCK/TIMER and
+        // K9 VIEWERS/STATUS ever re-read it); video style underlays
+        // likewise; (c) a failed
         // image compose returns src to the build recycle set.
         val resume = functionBody(videoPlayer(), "fun resume")
         assertTrue(resume.contains("if (prepared)"))
