@@ -21,7 +21,7 @@ internal const val MAX_STORED_THEMES = 32
 internal const val MAX_THEME_NAME_CHARS = 40
 internal const val REPAIRED_THEME_NAME = "Untitled theme"
 
-internal data class StreamSceneTheme(
+data class StreamSceneTheme(
     val id: String,
     val name: String,
     val textColor: Int = TEXT_COLOR_DEFAULT,
