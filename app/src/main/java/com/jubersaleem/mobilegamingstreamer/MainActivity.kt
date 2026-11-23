@@ -563,11 +563,17 @@ class MainActivity : ComponentActivity() {
                     getIntent().getBooleanExtra(RtmpBroadcastService.EXTRA_SCENE_SOURCE, false)
                 // R4/K6: bake the GO LIVE output orientation's
                 // placements (AUTO/unknown falls back to the design
-                // list inside the codec).
-                val sceneConfig = SceneConfigCodec.activeSceneEncoding(
-                    scenes, activeSceneId, sceneSources,
-                    designOrientationForOutputToken(orientation)
-                )
+                // list inside the codec). K8: null = the service
+                // keeps its ScreenSource default — a scene failure
+                // aborts the scene, never the GO LIVE.
+                val sceneConfig = try {
+                    SceneConfigCodec.activeSceneEncoding(
+                        scenes, activeSceneId, sceneSources,
+                        designOrientationForOutputToken(orientation)
+                    )
+                } catch (_: Exception) {
+                    null
+                }
                 // P3: explicit means EXPLICIT (the ADB override only).
                 // A delivered scene encoding is not a compositor
                 // request — the service policy decides (edited scene

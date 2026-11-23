@@ -75,6 +75,14 @@ class ActivityWiringStructureTest {
         )
     }
 
+    @Test fun handoffSurvivesSceneFailure() {
+        val activity = src("MainActivity.kt")
+        // The handoff runs on the main thread: a scene-encoding
+        // failure must degrade to null (service keeps ScreenSource),
+        // never crash GO LIVE.
+        assertTrue(activity.contains("val sceneConfig = try {"))
+    }
+
     @Test fun handoffFlagsThePristineDefaultScene() {
         val activity = src("MainActivity.kt")
         assertTrue(activity.contains("EXTRA_SCENE_PRISTINE_DEFAULT"))
