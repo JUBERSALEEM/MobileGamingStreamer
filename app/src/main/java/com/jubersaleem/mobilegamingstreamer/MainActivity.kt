@@ -36,8 +36,8 @@ import com.jubersaleem.mobilegamingstreamer.chat.ChatManagerHolder
 import com.jubersaleem.mobilegamingstreamer.chat.ChatProviderId
 import com.jubersaleem.mobilegamingstreamer.chat.SilentAuth
 import com.jubersaleem.mobilegamingstreamer.chat.UrlConnectionTransport
-import YouTubeChatApi
-import DirectErrors
+import com.jubersaleem.mobilegamingstreamer.chat.YouTubeChatApi
+import com.jubersaleem.mobilegamingstreamer.direct.DirectErrors
 import com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle
 import com.jubersaleem.mobilegamingstreamer.direct.DirectProvisioning
 import com.jubersaleem.mobilegamingstreamer.direct.DirectQuota
