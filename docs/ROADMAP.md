@@ -214,7 +214,7 @@ Defects L-H1…L-H6 from the 2026-11-23 audit:
 | I | Scene canvas (docs/PHASE_I_SCENE_CANVAS_DESIGN.md) | SHIPPED per repo history (not re-audited here) |
 | J | Graphics/video/animation/transitions/hardening (docs/J1–J5) | SHIPPED per repo history (not re-audited here) |
 | K | Scene Studio K1–K10 + R-track (above) | COMPLETE except K10 parity, R5–R8, R10b |
-| L | Chat L1–L4b + OAuth correction (6caaaae) | IMPLEMENTED — NOT device-verified; L-H1…L-H6 + L-device open |
+| L | Chat L1–L4b + OAuth correction (6caaaae) + accounts hub (50e86f9) | IMPLEMENTED — NOT device-verified; L-H2, L-H5, L-H6 + L-device open |
 | M | VIDEO QUALITY (restored original, above) | NOT STARTED |
 | N | PERFORMANCE & COMPATIBILITY (restored original, above) | NOT STARTED |
 | O | FINAL INTEGRATION & RELEASE VALIDATION (restored original, above) | NOT STARTED — release only with explicit approval |
