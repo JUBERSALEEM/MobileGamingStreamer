@@ -10,8 +10,13 @@ import org.junit.Test
  * N2 structural pins: the dual-output engine is device-gated
  * (StreamBase/MediaCodec cannot run on the JVM), so the source-tree
  * contract pins the architecture instead — one shared encoder, two
- * independent RTMP clients, primary-preserving telemetry, and the
- * service migration to the new engine.
+ * fixed independent RTMP clients, primary-preserving telemetry, and
+ * the service migration to the new engine.
+ *
+ * Part E evolution: destinations #3+ register as EXTRA outputs on the
+ * same shared encoder (no second encoder, no fixed third client).
+ * The fixed-client pin still counts exactly two; the registry and
+ * its fan-out carry their own pins below.
  */
 class MultiStreamStructureTest {
     private fun src(path: String): String {
@@ -31,14 +36,36 @@ class MultiStreamStructureTest {
             engine.contains(") : StreamBase(context, videoSource, audioSource)")
         )
         assertEquals(
-            "exactly two RTMP clients (no second encoder, no third output)",
+            "exactly two FIXED RTMP clients (primary + secondary); " +
+                "further outputs register dynamically, never as fixed fields",
             2,
-            "RtmpClient\\(".toRegex().findAll(engine).count()
+            "private val (primaryClient|secondaryClient) = RtmpClient\\("
+                .toRegex().findAll(engine).count()
         )
         assertFalse(
             "the engine must not construct its own video encoder",
             engine.contains("VideoEncoder(")
         )
+    }
+
+    @Test fun extraOutputsRegisterOnTheSharedEncoder() {
+        // Part E: outputs #3+ join the same encoder via a dynamic
+        // registry (thread-safe: attach on main, fan-out on encoder
+        // threads), with per-output handles and lifecycle.
+        val engine = src("capture/MultiRtmpStream.kt")
+        assertTrue(engine.contains("extraClients = CopyOnWriteArrayList<RtmpClient>()"))
+        assertTrue(engine.contains("fun addExtraOutput(checker: ConnectChecker): Int"))
+        assertTrue(engine.contains("fun getExtraStreamClient(index: Int): RtmpStreamClient?"))
+        assertTrue(engine.contains("fun startExtraStream(index: Int, endPoint: String)"))
+        assertTrue(engine.contains("fun stopExtraStream(index: Int)"))
+        assertTrue(engine.contains("client.connect(endPoint)"))
+        // Fan-out covers config + frames + teardown for every extra.
+        assertTrue(engine.contains("extra.setVideoCodec(codec)"))
+        assertTrue(engine.contains("extra.setAudioCodec(codec)"))
+        assertTrue(engine.contains("extra.setVideoInfo(sps, pps, vps)"))
+        assertTrue(engine.contains("extra.sendVideo(videoBuffer, info)"))
+        assertTrue(engine.contains("extra.sendAudio(audioBuffer, info)"))
+        assertTrue(engine.contains("extra.disconnect()"))
     }
 
     @Test fun encodedPacketsFanOutToBothClients() {
