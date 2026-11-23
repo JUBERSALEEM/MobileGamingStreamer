@@ -107,6 +107,22 @@ class YouTubeDirectApiTest {
         assertTrue(transport.lastPostBody.contains("\"privacyStatus\":\"private\""))
     }
 
+    @Test fun insertBroadcastDeclaresNotMadeForKids() {
+        // The API 400s an insert without selfDeclaredMadeForKids;
+        // false keeps live chat enabled on the app's gaming streams.
+        val transport = FakeTransport { method, _ ->
+            if (method == "POST") ok(broadcastJson("b-kids", "ready")) else HttpTransport.Result(404, "{}")
+        }
+        val outcome = YouTubeDirectApi.insertBroadcast(
+            transport, "tok", "T", "D", "public", "2026-11-23T12:00:00Z"
+        )
+        assertTrue(outcome is YouTubeChatApi.ApiOutcome.Ok)
+        assertTrue(
+            "insert must self-declare made-for-kids status or the API 400s",
+            transport.lastPostBody.contains("\"selfDeclaredMadeForKids\":false")
+        )
+    }
+
     @Test fun listStreamsParsesIngestion() {
         val transport = FakeTransport { _, _ ->
             ok(

@@ -107,6 +107,11 @@ object YouTubeDirectApi {
      * by the API (ISO 8601 UTC, e.g. "2026-11-23T12:00:00Z"); the UI
      * supplies the current time for go-live-now flows. Returns null
      * outcome only on transport failure; API errors carry reason.
+     *
+     * `selfDeclaredMadeForKids` is REQUIRED by the API (insert 400s
+     * without it) and is always false here: this app's broadcasts
+     * are interactive gaming streams with live chat, which YouTube
+     * disables on made-for-kids content.
      */
     fun insertBroadcast(
         transport: HttpTransport,
@@ -120,7 +125,8 @@ object YouTubeDirectApi {
         val body = "{\"snippet\":{\"title\":\"${YouTubeChatApi.jsonEscape(title)}\"," +
             "\"description\":\"${YouTubeChatApi.jsonEscape(description)}\"," +
             "\"scheduledStartTime\":\"${YouTubeChatApi.jsonEscape(scheduledStartIso)}\"}," +
-            "\"status\":{\"privacyStatus\":\"$safePrivacy\"}}"
+            "\"status\":{\"privacyStatus\":\"$safePrivacy\"," +
+            "\"selfDeclaredMadeForKids\":false}}"
         val result = transport.postJson(
             YouTubeChatApi.API_BASE + "/liveBroadcasts?part=snippet,status,contentDetails",
             authHeaders(accessToken),
