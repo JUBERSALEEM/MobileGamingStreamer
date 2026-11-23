@@ -10,7 +10,7 @@ import org.junit.Test
  */
 class DiagnosticsReportTest {
     private fun input() = DiagnosticsReport.Input(
-        appVersion = "0.5.25 (32)",
+        appVersion = "0.5.26 (33)",
         buildFingerprint = "29adf77",
         packageName = "com.jubersaleem.mobilegamingstreamer",
         signingSha1 = "FB:37:00",
@@ -36,7 +36,7 @@ class DiagnosticsReportTest {
     @Test fun renderCarriesEverySection() {
         val report = DiagnosticsReport.render(input())
         for (needle in listOf(
-            "0.5.25", "29adf77", "com.jubersaleem.mobilegamingstreamer", "FB:37:00",
+            "0.5.26", "29adf77", "com.jubersaleem.mobilegamingstreamer", "FB:37:00",
             "YouTube", "Twitch", "CONFIGURED", "startup#7", "PROVISIONING",
             "stream_confirmed", "STOP at +12s", "granted", "1080p30",
             "video flowing", "Chat:", "Quota:", "never included"

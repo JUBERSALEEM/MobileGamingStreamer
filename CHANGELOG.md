@@ -1,3 +1,18 @@
+## 0.5.26-dev — Multi-destination GO LIVE gate + custom RTMP account management
+
+### Added
+- Accounts & Integrations: Custom RTMP destinations section with add/edit/delete, encrypted-on-device stream-key storage (vault slots), ready/needs-setup status, and GO LIVE selection toggles.
+- Behavioral JVM regression tests: `SessionLifecycleBehaviorTest` (StartupSessionGate/StopPendingLatch/output isolation) and `QuotaAccountingBehaviorTest` (quota settlement/refund behavior).
+
+### Changed
+- GO LIVE gating/handoff now uses persisted `LiveSelection` over YouTube + custom RTMP destinations, with legacy `StreamDestination` fallback/sync for backward compatibility.
+- `startBroadcastFlow` validates selected multi-destination set via `LiveSelectionPolicy.blockReason` and keeps legacy default manual server/key flow compatible.
+
+### Verification boundary
+- `python3 scripts/check_duplicate_imports.py` and `python3 scripts/verify_release_readiness.py` passed locally in this sandbox.
+- JDK/Gradle/Android SDK not available in this sandbox: unit tests, lint, debug/release APK builds, CI, and emulator/device verification were **NOT RUN** here.
+- No GitHub release/tag/PR created. Physical-device verification on Galaxy S25 Ultra still required.
+
 ## Unreleased — Phase M streaming quality (M2–M8, not device-verified)
 
 ### Added

@@ -73,7 +73,7 @@ class CrashReporterTest {
 
     @Test fun reportCarriesSectionsRedacted() {
         val report = CrashReportFormat.formatCrashReport(
-            appVersion = "0.5.25 (1)",
+            appVersion = "0.5.26 (1)",
             threadName = "main",
             timeIso = "2026-11-23T12:00:00Z",
             throwableClass = "java.lang.SecurityException",
@@ -83,7 +83,7 @@ class CrashReporterTest {
             breadcrumbs = listOf("go-live tapped dest=MANUAL_RTMP", "gate passed")
         )
         assertTrue(report.contains("Mobile Gaming Streamer crash report"))
-        assertTrue(report.contains("version: 0.5.25 (1)"))
+        assertTrue(report.contains("version: 0.5.26 (1)"))
         assertTrue(report.contains("- go-live tapped dest=MANUAL_RTMP"))
         assertTrue(report.contains("SecurityException"))
         assertTrue(report.contains("at com.Foo.bar(Foo.kt:1)"))
