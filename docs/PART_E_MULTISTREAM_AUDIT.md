@@ -189,7 +189,19 @@ because extras are engine-ready but currently unreachable from the UI
 - Harness: `tools/jvm-harness/run.sh` — the reproducible,
   no-device verification path (1473 tests at `fd012f5`).
 
-## 4. Next work (Batch 2e, in recon — not started)
+## 4. Repair batch (after device report: manual OK, chat OK, YouTube GO LIVE fails)
+
+| Commit | Fix |
+|---|---|
+| `1c60701` | P3 bypass: handoff set `EXTRA_SCENE_SOURCE` on every launch, forcing SceneSource always. Now explicit-only; pristine Starter → direct ScreenSource; exception fallback keys off the policy-selected source. |
+| `1c60701` | OAuth `ApiException` 10 named as build-registration mismatch on both sign-in paths; 12501/12500 split out (no-PC discriminator). |
+| `9e03434` | `liveBroadcasts.insert` missing required `status.selfDeclaredMadeForKids` → API 400 on every create (reuse path unaffected). Always `false` (keeps live chat enabled). |
+
+Ruled out by inspection (all sound): OAuth scopes (`youtube` full scope requested), DirectQuota (day-bucketed, self-heals; pre-P4 leaks cannot wedge it), list/bind/transition request shapes, reuse guards, `LIVE` transition trigger (fires on first confirmation), ingestion parsers, encoder/audio/validator parity with the fork point (validator byte-identical). Fork diff: this clone's history is truncated, so the fork-point (`2812eaad`) file diff substitutes for per-commit blame.
+
+Harness at `9e03434`: 1477 passed, 0 failed.
+
+## 5. Next work (Batch 2e, in recon — not started)
 
 Destination management + multi-select GO LIVE UI: the store,
 vault slots, union assembly, and gates from 2a–2d are all laid,
