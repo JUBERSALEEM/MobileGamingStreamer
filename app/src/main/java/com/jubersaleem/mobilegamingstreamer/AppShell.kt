@@ -338,9 +338,13 @@ fun StudioShell(
                 )
                 when (state.page) {
                     "SETTINGS" -> SettingsPage(
+                        onAccounts = { actions.onPageChange(AccountsHub.ROUTE) },
                         onTerms = { actions.onPageChange("TERMS") },
                         onPrivacy = { actions.onPageChange("PRIVACY") },
                         onAbout = { actions.onPageChange("ABOUT") }
+                    )
+                    AccountsHub.ROUTE -> AccountsPage(
+                        onBack = { actions.onPageChange("SETTINGS") }
                     )
                     "ABOUT" -> AboutPage(
                         onTerms = { actions.onPageChange("TERMS") },

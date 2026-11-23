@@ -86,6 +86,16 @@ fun SettingsPage(
         }
 
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            ClaySectionLabel("Accounts & integrations")
+            ClayMenuRow(
+                icon = Icons.Rounded.Person,
+                title = "Accounts & Integrations",
+                subtitle = "Link YouTube and Twitch to read and answer live chat.",
+                onClick = onAccounts
+            )
+        }
+
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             ClaySectionLabel("Legal & privacy")
             ClayMenuRow(
                 icon = Icons.Rounded.Info,
@@ -323,7 +333,8 @@ This policy describes the current development build. It must be reviewed and kep
 • Stream destination and key: the RTMP/RTMPS server address and stream key you enter are used to establish the stream. If “Remember key securely on this device” is enabled, the key is encrypted with an Android Keystore AES-GCM key and its ciphertext is stored only in app-private local storage. If disabled, the key remains in memory for the current app process and is not saved. The key is sent only to the RTMP/RTMPS destination you configure.
 • Optional overlay: if enabled, the floating control displays stream status and controls over other apps.
 • Accessibility service: the service supports microphone capture while a game uses voice chat. It does not retrieve window content, read text on screen, inspect UI nodes, click controls or automate gameplay. It remains enabled until you turn it off in Android Settings, but has no active accessibility event subscriptions and does not read screen content, inspect UI controls or automate gameplay.
-• Optional YouTube chat: if you enter a video ID and open chat, a WebView loads YouTube. YouTube may process information under Google's own terms and privacy policy.
+• Optional YouTube chat: if you link YouTube in Settings → Accounts & Integrations, the app asks Google to authorize the youtube.readonly and youtube scopes so it can read and send live-chat messages on your live broadcasts through the official YouTube Data API. The grant lives in your Google account; access tokens stay in Google Play services' cache and on-device memory only, and nothing token-shaped is stored by the app. Google/YouTube may process information under Google's own terms and privacy policy.
+• Optional Twitch chat: if you link Twitch, the app uses the Twitch device-code flow with the chat:read and chat:edit scopes to read and send chat and to show viewer counts. Tokens are encrypted with an Android Keystore key and stored only in app-private local storage. Twitch may process information under its own terms and privacy policy.
 
 2. How streaming works
 When you start a broadcast, selected screen video and selected audio are sent over your network to the RTMP/RTMPS endpoint you entered. That endpoint and the streaming platform may process, relay, record or make the stream public according to their own settings and policies. Use RTMPS where your provider supports it. Plain RTMP does not encrypt the stream in transit.
@@ -349,7 +360,7 @@ Keep your stream key confidential and use a secure RTMPS endpoint where availabl
 This app is not designed specifically for children. Parents and guardians should supervise minors' streaming, microphone use and sharing of personal information.
 
 8. Your choices
-You can stop capture from the app, floating control or Android notification. You can revoke microphone, notification, overlay or Accessibility permissions in Android settings. Uninstalling the app removes its local app data, subject to Android behaviour.
+You can stop capture from the app, floating control or Android notification. You can revoke microphone, notification, overlay or Accessibility permissions in Android settings. You can unlink YouTube or Twitch in Settings → Accounts & Integrations; unlinking clears the authorization on this device and stops the chat connection. You can also revoke access on the provider side (your Google Account security settings or Twitch Settings → Connections). Uninstalling the app removes its local app data, subject to Android behaviour.
 
 9. Changes to this policy
 This policy will be updated if app functionality, SDKs or data practices change. The Play Store Data safety form must describe the exact release build and every included SDK.

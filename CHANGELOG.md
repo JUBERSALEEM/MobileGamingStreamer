@@ -1,3 +1,20 @@
+## Unreleased — Accounts & Integrations hub
+
+### Added
+- New Settings → Accounts & Integrations page (`ACCOUNTS` route, system-back returns to Settings, restorable across process death): one card per live platform plus a non-functional Coming Soon section.
+- YouTube card reuses the existing Play-services `AuthorizationClient` flow (account picker + consent via `YouTubeAuthActivity`, silent renewal, in-memory tokens only): connect, disconnect, reconnect/authorization-required and error/retry states, and the API quota note. No duplicate OAuth flow, token store, or provider instance.
+- Twitch card preserves the device-code flow: connection status, Client ID field with dev-console instructions (`dev.twitch.tv/console` → Applications → Register Your Application; no secret needed), verification URL + user code, disconnect/unlink, retry and authorization-required states.
+- Coming Soon cards for Kick and Facebook Live, researched against the official docs (`docs/INTEGRATIONS.md`): no buttons, cannot start OAuth. TikTok LIVE and Rumble evaluated and rejected (no public official chat API).
+- Pure account-link status/action model (`studio/accounts/AccountLinkState.kt`): Not connected / Connecting / Connected / Reconnecting / Authorization required / Configuration required / Connection error; Connected only after actual provider authorization.
+- 24 hub tests (status mapping, connect plans, catalog pins, shared-provider delegation, navigation/secrets/Coming-Soon structure).
+
+### Fixed
+- L-H3: rewrote the stale video-ID/WebView chat copy in the in-app Privacy Policy, `docs/privacy-policy.html`, and README to describe the real Google-authorization and Twitch device-code flows.
+- L-H4: the overlay's client-ID hint now points at the real destination (Settings → Accounts & Integrations).
+
+### Verification boundary
+- JVM harness: 1201/1201 (1176 baseline + 25 new), no existing test weakened. Android compilation, unit tests, lint, APK and emulator install verified via GitHub Actions CI on this branch. Physical-device OAuth and live chat round-trips still USER TEST REQUIRED.
+
 ## 0.5.25-dev — Build repair: Studio actions wiring + Play-services token invalidation
 
 ### Fixed

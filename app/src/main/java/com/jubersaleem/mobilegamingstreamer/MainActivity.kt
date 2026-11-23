@@ -116,7 +116,7 @@ class MainActivity : ComponentActivity() {
     /** Dock + legal pages restorable across process death. */
     private val knownStudioPages = setOf(
         "STUDIO", "STREAM", "SCENES", "AUDIO", "TOOLS", "SETTINGS",
-        "ABOUT", "TERMS", "PRIVACY"
+        "ABOUT", "TERMS", "PRIVACY", "ACCOUNTS"
     )
     private var sceneDeleteTargetId by mutableStateOf<String?>(null)
     private var sceneError by mutableStateOf<String?>(null)
@@ -447,7 +447,7 @@ class MainActivity : ComponentActivity() {
                         syncSceneRoute()
                     } else {
                         page = when (page) {
-                            "ABOUT", "TERMS", "PRIVACY" -> "SETTINGS"
+                            "ABOUT", "TERMS", "PRIVACY", "ACCOUNTS" -> "SETTINGS"
                             else -> "STUDIO"
                         }
                         persistNav()

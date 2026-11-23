@@ -19,7 +19,7 @@ An Android-first mobile livestreaming app. The first device-validation target is
 - Optional draggable floating controls; the bubble is launched after outgoing video bitrate is confirmed. Overlay permission is not required to start streaming.
 - Floating controls provide stop, bitrate and separate stream-audio mute controls. The local speaker-volume control remains separate. The stream-audio mute applies to microphone-only and mixed sources, not internal-game-audio-only mode.
 - Android's DEFAULT microphone source is used so platform echo cancellation/noise suppression can attach where supported; a connected headset microphone is selected as the preferred input when Android exposes one. On top of that, an on-device studio voice chain shapes the microphone before mixing: noise gate, automatic gain, soft-knee compressor and presence EQ, with live AEC/NS/voice status shown on the Audio page. Actual effect performance must be tested on the device.
-- YouTube chat currently requires a manually entered video ID; automatic account discovery is not implemented yet.
+- Live chat links real streaming accounts in Settings → Accounts & Integrations: YouTube via Google Play Services sign-in (official Data API v3, quota-ledgered) and Twitch via the device-code flow (tokens encrypted in Android Keystore). The Scenes panel and floating controls share the same provider state. Account OAuth and live chat round-trips require physical-device verification.
 - Internal playback capture and microphone mixing are implemented in the pipeline, but BGMI gunshot audio and teammate voice inclusion still require physical-device verification. Android playback capture policies may exclude some game/voice-chat audio.
 
 ## App identity, appearance and legal

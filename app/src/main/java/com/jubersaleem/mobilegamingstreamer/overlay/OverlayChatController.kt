@@ -217,7 +217,7 @@ class OverlayChatController(
             }
             if (ChatManagerHolder.prefs(service).clientId(id).isBlank()) {
                 codeView(id)?.apply {
-                    text = "Set the ${label(id)} client ID in the app: Settings → Live chat."
+                    text = "Set the ${label(id)} client ID in the app: Settings → Accounts & Integrations."
                     visibility = View.VISIBLE
                 }
                 return
