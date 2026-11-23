@@ -142,12 +142,13 @@ object DirectErrors {
                 false
             )
         }
-        // D2: a refused lifecycle move names the transition problem.
+        // D2: a refused lifecycle move names the transition problem
+        // (the API reason stays in the line — pinned by the taxonomy test).
         if (reason == "invalidTransition") {
             return Failure(
                 Kind.REQUEST,
-                "YouTube refused that broadcast transition (already live, ended, or " +
-                    "never bound). Provision a fresh broadcast and retry.",
+                "YouTube refused that broadcast transition (invalidTransition: " +
+                    "already live, ended, or never bound). Provision a fresh broadcast and retry.",
                 false
             )
         }

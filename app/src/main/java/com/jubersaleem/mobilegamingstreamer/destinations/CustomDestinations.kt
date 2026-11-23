@@ -3,7 +3,6 @@ package com.jubersaleem.mobilegamingstreamer.destinations
 import com.jubersaleem.mobilegamingstreamer.ManualRtmpStatus
 import com.jubersaleem.mobilegamingstreamer.StreamDestination
 import com.jubersaleem.mobilegamingstreamer.StreamDestinationPolicy
-import com.jubersaleem.mobilegamingstreamer.StreamUrlValidator
 
 /**
  * Streamlabs-style custom RTMP destinations (Part A / Part E).

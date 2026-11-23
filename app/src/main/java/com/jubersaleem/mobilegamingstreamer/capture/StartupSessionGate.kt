@@ -44,9 +44,13 @@ class StartupSessionGate {
         cancelled = true
     }
 
-    /** True only for the live generation while it is not cancelled. */
+    /**
+     * True only for the live generation while it is not cancelled.
+     * Tokens are minted from 1 up, so 0 (or negative) is never
+     * current — including on a fresh gate that minted nothing yet.
+     */
     @Synchronized
-    fun isCurrent(token: Long): Boolean = token == generation && !cancelled
+    fun isCurrent(token: Long): Boolean = token > 0L && token == generation && !cancelled
 
     /** True once [begin] has minted at least one generation. */
     @Synchronized
