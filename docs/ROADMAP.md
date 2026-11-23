@@ -157,3 +157,64 @@ Phase K. No Phase K implementation has begun.
 - [x] R9 — Explicit live-apply: STAGED/INVALID/APPLIED/FAILED delivery states with service ack (NOOP acks applied; failures keep last-good and re-arm); RTMP/encoder/capture/audio continuity regression-pinned
 - [x] R10 — Import→studio→live integration: hostile imports leave live bytes/status/flights/selection untouched (pure chain tests); parse never persists, confirm never writes delivery state, delete repoints without pushing (structure-pinned)
 - [ ] R10b — Full UI regression and visual acceptance (needs device/CI: local SDK absent; Roborazzi has no golden assertions)
+
+## Master phases A–O (original plan — restored, NOT replaced)
+
+Provenance (2026-11-23 audit correction): the repo and its reachable
+history (truncated at `e663bf3`) contain no statement of the master
+A–O phase requirements — the M0–M6 entries above are milestone
+checklists, and the H/I/J/K/L/R/P0 entries are engineering tracks.
+The Phase M/N/O requirements below are restored verbatim from the
+original planning direction. A prior audit draft mislabeled chat
+hardening as "Phase M" (report-only, never committed to this file);
+that label is withdrawn. Outstanding chat work lives in the Phase L
+hardening checklist, and Phase M stays VIDEO QUALITY.
+
+### Phase M — VIDEO QUALITY (NOT STARTED)
+- [ ] HD and enhanced video quality.
+- [ ] Resolution and frame-rate controls.
+- [ ] Bitrate configuration.
+- [ ] Encoder and quality configuration.
+- [ ] SDR/HDR support where hardware and Android APIs permit.
+- [ ] Quality stability and recovery.
+
+### Phase N — PERFORMANCE & COMPATIBILITY (NOT STARTED)
+- [ ] CPU/GPU/memory optimization.
+- [ ] Battery consumption.
+- [ ] Thermal management.
+- [ ] Device compatibility.
+- [ ] Background/lifecycle stability.
+- [ ] Long-duration streaming tests.
+
+### Phase O — FINAL INTEGRATION & RELEASE VALIDATION (NOT STARTED)
+- [ ] Complete A–N integration audit.
+- [ ] Full regression testing.
+- [ ] Real-device installation and upgrade validation.
+- [ ] RTMP, game audio, microphone, overlays and Scene Studio validation.
+- [ ] APK signing and integrity verification.
+- [ ] Documentation and release readiness.
+- [ ] Public release only with explicit user approval.
+
+### Phase L hardening / completion checklist (before Phase M)
+Implemented does NOT mean device-verified. Phase L code is complete
+per the 1175-test JVM gate, but none of it has on-device proof.
+Defects L-H1…L-H6 from the 2026-11-23 audit:
+- [ ] L-H1 Twitch sticky-interrupt hot spin: `TwitchChatProvider.sleepInterruptibly` re-sets the flag, so after `beginLink()` wakes the parked worker the device-grant poll loop spins at network speed instead of the server 5s interval. Mirror `6caaaae`'s consumed-interrupt fix; add a poll-count test. (Next task — identified, not started.)
+- [ ] L-H2 YouTube sends have no rate gate (`ChatRateLimiter` is Twitch-only); rapid taps spend 20 units each to the day cap. Add a spacing gate.
+- [ ] L-H3 Stale privacy copy: `ProductPages.kt` still describes WebView video-ID chat (removed in L4b). Rewrite before any store submission.
+- [ ] L-H4 Overlay misdirection: "Settings → Live chat" names a screen that does not exist; the Twitch client-ID field is on the Scenes home panel. Fix the copy or add the entry point.
+- [ ] L-H5 Copy/KDoc nits: "fresh code" prompts on the codeless YouTube flow (both surfaces); `insertMessage` KDoc "(50 units)" vs actual 20; `ChatDeviceAuth` KDoc still claims YouTube uses device flow.
+- [ ] L-H6 `ChatSessionManager.elapsedMs()` returns wall clock, not monotonic; switch to an uptime clock.
+- [ ] L-device gate (K9 track above): full on-device acceptance on the Galaxy S25 Ultra — YouTube link/receive/send/retry/unlink, Twitch link/round-trip, reconnect drill with RTMP continuity, quota/renewal long session. REQUIRED before Phase M.
+
+### A–O status matrix
+| Phase | Scope (source) | Status |
+| A–G | Earlier planning; no statement in repo/history. Foundations present in tree (FEATURE_BASELINE.md, M0–M6). | PRESUMED COMPLETE — user to confirm |
+| H | Scene ownership/architecture/layers/widgets (docs/H1–H10) | SHIPPED per repo history (not re-audited here) |
+| I | Scene canvas (docs/PHASE_I_SCENE_CANVAS_DESIGN.md) | SHIPPED per repo history (not re-audited here) |
+| J | Graphics/video/animation/transitions/hardening (docs/J1–J5) | SHIPPED per repo history (not re-audited here) |
+| K | Scene Studio K1–K10 + R-track (above) | COMPLETE except K10 parity, R5–R8, R10b |
+| L | Chat L1–L4b + OAuth correction (6caaaae) | IMPLEMENTED — NOT device-verified; L-H1…L-H6 + L-device open |
+| M | VIDEO QUALITY (restored original, above) | NOT STARTED |
+| N | PERFORMANCE & COMPATIBILITY (restored original, above) | NOT STARTED |
+| O | FINAL INTEGRATION & RELEASE VALIDATION (restored original, above) | NOT STARTED — release only with explicit approval |
