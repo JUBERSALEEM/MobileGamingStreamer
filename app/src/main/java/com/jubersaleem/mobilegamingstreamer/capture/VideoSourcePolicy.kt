@@ -8,17 +8,20 @@ package com.jubersaleem.mobilegamingstreamer.capture
  * when the user actually requested content that requires it:
  *
  * - an explicit scene-source request (the ADB validation override), or
- * - legacy launch-intent overlay text (the H2/H3/H4 ADB path), or
  * - an editor scene configuration with streamable layers that is NOT
  *   the pristine shipped default (the untouched Starter scene is
  *   capture-only intent, not a compositing request).
  *
- * The pristine-default comparison happens in the activity (which owns
- * the scene list) and travels to the service as one boolean extra, so
- * this policy stays a pure predicate over small inputs. Scene
- * functionality itself is untouched: any user edit (layer add, toggle,
- * text change) leaves pristine-default behind and selects the
- * compositor with the user's content.
+ * Legacy launch-intent overlay text alone (no specs, no explicit
+ * request) stays on the direct pipeline — exactly today's behavior;
+ * this policy changes ONE thing: the pristine default no longer
+ * drags every GO LIVE through the compositor. The pristine-default
+ * comparison happens in the activity (which owns the scene list) and
+ * travels to the service as one boolean extra, so this policy stays a
+ * pure predicate over small inputs. Scene functionality itself is
+ * untouched: any user edit (layer add, toggle, text change) leaves
+ * pristine-default behind and selects the compositor with the user's
+ * content.
  *
  * Pure Kotlin with no Android dependencies.
  */
@@ -30,18 +33,15 @@ object VideoSourcePolicy {
      * @param explicitSceneExtra the ADB `scene_source` override.
      * @param streamableSpecCount validated overlay specs in the
      * delivered scene encoding (0 when no encoding was delivered).
-     * @param legacyTextPresent H2/H3/H4 launch-intent overlay text.
      * @param pristineDefaultScene true when the delivered encoding is
      * exactly the untouched shipped default (capture-only intent).
      */
     fun shouldUseSceneSource(
         explicitSceneExtra: Boolean,
         streamableSpecCount: Int,
-        legacyTextPresent: Boolean,
         pristineDefaultScene: Boolean
     ): Boolean {
         if (explicitSceneExtra) return true
-        if (legacyTextPresent) return true
         if (streamableSpecCount <= 0) return false
         return !pristineDefaultScene
     }

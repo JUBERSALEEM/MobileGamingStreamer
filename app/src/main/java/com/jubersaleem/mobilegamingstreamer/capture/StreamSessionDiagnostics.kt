@@ -25,6 +25,8 @@ object DiagnosticEventId {
     const val AUTH_FAILED = "auth_failed"
     const val STREAM_STOPPED = "stream_stopped"
     const val SERVICE_DESTROYED = "service_destroyed"
+    /** P1/P2: a START that a racing STOP vetoed (or a startup the user cancelled). */
+    const val STARTUP_CANCELLED = "startup_cancelled"
     const val VIDEO_SOURCE_FALLBACK = "video_source_fallback"
     const val PROFILE_FALLBACK = "profile_fallback"
     const val CAPTURE_INTERRUPTED = "capture_interrupted"

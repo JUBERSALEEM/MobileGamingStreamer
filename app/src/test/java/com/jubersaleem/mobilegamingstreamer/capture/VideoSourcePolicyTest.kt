@@ -14,7 +14,6 @@ class VideoSourcePolicyTest {
             VideoSourcePolicy.shouldUseSceneSource(
                 explicitSceneExtra = false,
                 streamableSpecCount = 0,
-                legacyTextPresent = false,
                 pristineDefaultScene = false
             )
         )
@@ -28,8 +27,19 @@ class VideoSourcePolicyTest {
             VideoSourcePolicy.shouldUseSceneSource(
                 explicitSceneExtra = false,
                 streamableSpecCount = 1,
-                legacyTextPresent = false,
                 pristineDefaultScene = true
+            )
+        )
+    }
+
+    @Test fun singleEditedLayerComposites() {
+        // Exactly one NON-pristine layer composites — the pristine
+        // short-circuit keys on the flag, never on the count.
+        assertTrue(
+            VideoSourcePolicy.shouldUseSceneSource(
+                explicitSceneExtra = false,
+                streamableSpecCount = 1,
+                pristineDefaultScene = false
             )
         )
     }
@@ -39,7 +49,6 @@ class VideoSourcePolicyTest {
             VideoSourcePolicy.shouldUseSceneSource(
                 explicitSceneExtra = false,
                 streamableSpecCount = 2,
-                legacyTextPresent = false,
                 pristineDefaultScene = false
             )
         )
@@ -50,19 +59,7 @@ class VideoSourcePolicyTest {
             VideoSourcePolicy.shouldUseSceneSource(
                 explicitSceneExtra = true,
                 streamableSpecCount = 0,
-                legacyTextPresent = false,
                 pristineDefaultScene = true
-            )
-        )
-    }
-
-    @Test fun legacyOverlayTextComposites() {
-        assertTrue(
-            VideoSourcePolicy.shouldUseSceneSource(
-                explicitSceneExtra = false,
-                streamableSpecCount = 0,
-                legacyTextPresent = true,
-                pristineDefaultScene = false
             )
         )
     }

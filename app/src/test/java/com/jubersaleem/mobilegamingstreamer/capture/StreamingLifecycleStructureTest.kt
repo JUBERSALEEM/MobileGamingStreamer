@@ -245,8 +245,13 @@ class StreamingLifecycleStructureTest {
         // SceneSource activates on the explicit ADB extra (legacy) or a
         // non-empty validated spec list — never on a present-but-invalid
         // config, which falls through to the ScreenSource default.
+        // P3: the inline expression moved into the pure policy (same
+        // truth plus the pristine-default short-circuit, behaviorally
+        // pinned by VideoSourcePolicyTest); the call site feeds it the
+        // same inputs.
         val body = functionBody(service(), "private fun startBroadcast(intent: Intent)")
-        assertTrue(body.contains("explicitSceneExtra || sceneSpecs.isNotEmpty()"))
+        assertTrue(body.contains("VideoSourcePolicy.shouldUseSceneSource("))
+        assertTrue(body.contains("streamableSpecCount = sceneSpecs.size"))
         assertTrue(body.contains("scene invalid, defaulting"))
         assertTrue(body.contains("removeExtra(EXTRA_SCENE_CONFIG)"))
         // P0-C: the default-source build moved into the shared helper;

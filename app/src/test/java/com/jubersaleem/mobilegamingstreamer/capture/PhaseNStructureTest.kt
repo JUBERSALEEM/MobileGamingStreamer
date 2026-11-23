@@ -59,15 +59,18 @@ class PhaseNStructureTest {
     @Test
     fun primaryFailoverNeverStopsSilently() {
         val service = src("capture/RtmpBroadcastService.kt")
-        // Every primary-terminal site consults the secondary first.
-        assertTrue(service.contains("if (secondaryKeepsSession()) {"))
+        // Every primary-terminal site consults the surviving outputs
+        // first (Part E: secondary + extras; the secondary check feeds
+        // the combined gate, so dual behavior is unchanged).
+        assertTrue(service.contains("if (anyOutputKeepsSession()) {"))
+        assertTrue(service.contains("secondaryKeepsSession() || extrasKeepSession()"))
         assertTrue(service.contains("failPrimaryOutput("))
         // The EXPIRED-dual zombie socket closes output-scoped.
         assertTrue(service.contains("display?.stopPrimaryStream()"))
         val engine = src("capture/MultiRtmpStream.kt")
         assertTrue(engine.contains("fun stopPrimaryStream()"))
         // ...and its async close is observational while live.
-        assertTrue(service.contains("if (primaryFailed && secondaryKeepsSession()) {"))
+        assertTrue(service.contains("if (primaryFailed && anyOutputKeepsSession()) {"))
         // The live bit is per-output; the aggregate needs either.
         assertTrue(service.contains("secondaryConfirmed && secondaryBitrate > 0L"))
     }

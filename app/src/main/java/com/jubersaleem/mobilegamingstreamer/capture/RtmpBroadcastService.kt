@@ -35,6 +35,7 @@ import com.jubersaleem.mobilegamingstreamer.chat.YouTubeChatApi
 import com.jubersaleem.mobilegamingstreamer.direct.DirectErrors
 import com.jubersaleem.mobilegamingstreamer.direct.DirectQuota
 import com.jubersaleem.mobilegamingstreamer.direct.DirectStats
+import com.jubersaleem.mobilegamingstreamer.direct.QuotaAccounting
 import com.jubersaleem.mobilegamingstreamer.direct.YouTubeDirectApi
 import com.jubersaleem.mobilegamingstreamer.isStartingBroadcastMessage
 import com.jubersaleem.mobilegamingstreamer.scene.SceneLiveWidgets
@@ -115,6 +116,21 @@ class RtmpBroadcastService : Service() {
     private var secondaryStartupDeadlineMs = 0L
     private var secondarySessionToken = -1L
     private val secondaryHealthMonitor = StreamHealthMonitor()
+    // Part E outputs #3+: live slots (order = engine index) plus the
+    // per-slot retry runnables the handler owns. Empty in single/dual
+    // sessions, where every line below reduces to history.
+    private val extraSlots = mutableListOf<ExtraOutputSlot>()
+    private val extraRunnables = mutableMapOf<Int, Runnable>()
+    private var pendingExtraUrls: List<String> = emptyList()
+    private var pendingExtraLabels: List<String> = emptyList()
+    // P2 STOP-before-START latch: a session-less STOP arms a bounded
+    // veto that a racing START consumes instead of launching.
+    private val stopLatch = StopPendingLatch()
+    // P3: the silent-compositor fallback runs at most once per session.
+    private var sceneNoFrameFallbackDone = false
+    // First-confirmed overlay restore fires once per session, on
+    // whichever output confirms first (primary/secondary/extra).
+    private var overlayRestoredOnConfirm = false
     // N6 sustainable-throughput governor: requested = the user's
     // ceiling, applied = the encoder truth, measured = socket-
     // accepted throughput (see SustainableAbrPolicy for the rules).
@@ -155,14 +171,54 @@ class RtmpBroadcastService : Service() {
     private val startupTimeout = Runnable {
         // N4: the startup bound is primary-scoped (single-output
         // identical: primaryConfirmed == streamingConfirmed there).
-        // In dual mode a dead primary fails over, never stops.
+        // In multi-output mode a dead primary fails over, never stops.
         if (display != null && recoveryDriver.isStartupBoundActive(primaryConfirmed)) {
-            if (secondaryKeepsSession()) {
+            // P3: a started-but-silent compositor falls back to the
+            // direct source (once) instead of wedging on starting.
+            if (maybeFallbackSilentSceneSource()) return@Runnable
+            if (anyOutputKeepsSession()) {
                 failPrimaryOutput(BroadcastStatusMessages.STARTUP_TIMEOUT_STOP)
             } else {
                 stopBroadcast(BroadcastStatusMessages.STARTUP_TIMEOUT_STOP)
             }
         }
+    }
+
+    /**
+     * P3 silent-compositor fallback: with a scene source attached,
+     * no confirmed output anywhere, no fallback attempted yet and no
+     * stop in flight, swap live to the direct source and re-arm the
+     * startup bound once. Returns true when it acted.
+     */
+    private fun maybeFallbackSilentSceneSource(): Boolean {
+        val stream = display ?: return false
+        if (!SceneNoFramePolicy.shouldFallbackToDirectSource(
+                activeIsSceneSource = activeVideoSource is SceneSource,
+                anyOutputConfirmed = streamingConfirmed,
+                fallbackAlreadyDone = sceneNoFrameFallbackDone,
+                stopping = stopping,
+                hasDisplay = true
+            )
+        ) {
+            return false
+        }
+        val projection = activeProjection ?: return false
+        sceneNoFrameFallbackDone = true
+        recordDiagnostic(
+            DiagnosticEventId.VIDEO_SOURCE_FALLBACK,
+            "scene source produced no frames; falling back to direct capture"
+        )
+        Log.w(TAG, "SceneSource silent at the startup bound; falling back to ScreenSource")
+        swapVideoSource(stream, ScreenSource(this, projection))
+        handler.removeCallbacks(startupTimeout)
+        handler.postDelayed(startupTimeout, STARTUP_TIMEOUT_MS)
+        // The swap publishes its own ack line; only explain when it
+        // actually landed (a failed swap keeps its FAILED line and the
+        // next bound expiry stops or fails over normally).
+        if (activeVideoSource !is SceneSource) {
+            update("Picture engine stalled — restarted on direct capture…")
+        }
+        return true
     }
     // Socket-only recovery: re-establishes the RTMP connection through
     // RootEncoder's retry API. Capture, encoders, mixer and the
@@ -262,7 +318,7 @@ class RtmpBroadcastService : Service() {
             // below can stop on the critical tick. The decision itself is
             // unchanged and remains the sole termination authority; Phase D
             // only diagnoses the resulting (health, action) pair.
-            when (runWatchdogCycle({ sampleStreamHealth(); sampleSecondaryHealth() }) {
+            when (runWatchdogCycle({ sampleStreamHealth(); sampleSecondaryHealth(); sampleExtraOutputs() }) {
                 val tickNow = SystemClock.elapsedRealtime()
                 // Authoritative decision, evaluated exactly once per tick.
                 // N4: primary-scoped confirmation (single-output
@@ -303,7 +359,7 @@ class RtmpBroadcastService : Service() {
                 action
             }) {
                 WatchdogAction.STOP_STALLED -> {
-                    if (secondaryKeepsSession()) {
+                    if (anyOutputKeepsSession()) {
                         failPrimaryOutput(BroadcastStatusMessages.STALL_STOP)
                     } else {
                         stopBroadcast(BroadcastStatusMessages.STALL_STOP)
@@ -311,7 +367,7 @@ class RtmpBroadcastService : Service() {
                     }
                 }
                 WatchdogAction.STOP_RECONNECT_TIMEOUT -> {
-                    if (secondaryKeepsSession()) {
+                    if (anyOutputKeepsSession()) {
                         failPrimaryOutput(StreamConnectionPolicy.exhaustedMessage())
                     } else {
                         stopBroadcast(StreamConnectionPolicy.exhaustedMessage())
@@ -321,9 +377,16 @@ class RtmpBroadcastService : Service() {
                 WatchdogAction.NONE -> { }
             }
             // N4/N6 per-tick observers (never terminal on their own):
-            // the secondary startup bound and the throughput governor.
+            // the secondary + extra startup bounds and the throughput
+            // governor.
             if (display != null && !stopping) {
                 checkSecondaryStartupBound(SystemClock.elapsedRealtime())
+                for (slot in extraSlots) {
+                    try {
+                        slot.checkStartupBound()
+                    } catch (_: Exception) {
+                    }
+                }
                 tickGovernor(SystemClock.elapsedRealtime())
             }
             handler.postDelayed(this, STREAM_HEALTH_CHECK_INTERVAL_MS)
@@ -635,9 +698,38 @@ class RtmpBroadcastService : Service() {
         return !secondaryStreamUrl.isNullOrBlank() && !secondaryFailed && !stopping
     }
 
-    /** Aggregate confirmation: either output's first frames. */
+    /** True when any extra output can still carry (or join) the session. */
+    private fun extrasKeepSession(): Boolean {
+        if (stopping) return false
+        return extraSlots.any { !it.failed }
+    }
+
+    /** True when any non-primary output keeps the session alive. */
+    private fun anyOutputKeepsSession(): Boolean {
+        return secondaryKeepsSession() || extrasKeepSession()
+    }
+
+    /** Survivor named by failover lines (secondary wins ties). */
+    private fun continuationLabel(): String {
+        if (secondaryKeepsSession()) return secondaryLabel
+        return extraSlots.firstOrNull { !it.failed }?.label ?: primaryLabel
+    }
+
+    /** Aggregate confirmation: any output's first frames. */
     private fun recomputeAggregate() {
-        streamingConfirmed = primaryConfirmed || secondaryConfirmed
+        streamingConfirmed = primaryConfirmed || secondaryConfirmed ||
+            extraSlots.any { it.confirmed }
+    }
+
+    /** Extra output statuses for the N-output aggregate. */
+    private fun extraOutputStatuses(): List<OutputAggregate.OutputStatus> {
+        return extraSlots.map {
+            try {
+                it.status()
+            } catch (_: Exception) {
+                OutputAggregate.OutputStatus(it.label, OutputAggregate.OutputState.FAILED)
+            }
+        }
     }
 
     /** First sentence, capped — long terminal messages stay readable inline. */
@@ -704,12 +796,11 @@ class RtmpBroadcastService : Service() {
     }
 
     /**
-     * Fail the PRIMARY while the secondary keeps the session (dual
-     * mode only — every call site guards with
-     * [secondaryKeepsSession]). Loud, never silent: the aggregate
-     * republishes with the failure named, the budget stays spent
-     * (no zombie retries), and the dead socket is left alone (failed
-     * connects leave no live socket behind).
+     * Fail the PRIMARY while another output keeps the session (every
+     * call site guards with [anyOutputKeepsSession]). Loud, never
+     * silent: the aggregate republishes with the failure named, the
+     * budget stays spent (no zombie retries), and the dead socket is
+     * left alone (failed connects leave no live socket behind).
      */
     private fun failPrimaryOutput(message: String) {
         if (primaryFailed) return
@@ -719,10 +810,11 @@ class RtmpBroadcastService : Service() {
         lastBitrate = 0L
         recomputeAggregate()
         recoveryDriver.onStop()
+        val survivor = continuationLabel()
         recordDiagnostic(DiagnosticEventId.PRIMARY_FAILED, "$primaryLabel: $message")
-        Log.e(TAG, "Primary output failed; continuing on $secondaryLabel: " +
+        Log.e(TAG, "Primary output failed; continuing on $survivor: " +
             sanitizeDiagnosticText(message))
-        update("$primaryLabel output failed (${primaryFailureDetail}). Continuing on $secondaryLabel.")
+        update("$primaryLabel output failed (${primaryFailureDetail}). Continuing on $survivor.")
     }
 
     /**
@@ -743,11 +835,14 @@ class RtmpBroadcastService : Service() {
         handler.removeCallbacks(secondaryReconnectRunnable)
         recordDiagnostic(DiagnosticEventId.SECONDARY_FAILED, "$secondaryLabel: $message")
         Log.e(TAG, "Secondary output failed: " + sanitizeDiagnosticText(message))
-        if (OutputAggregate.sessionExhausted(primaryOutputStatus(), secondaryOutputStatus())) {
+        val extras = listOf(secondaryOutputStatus()) + extraOutputStatuses()
+        if (OutputAggregate.sessionExhaustedAll(primaryOutputStatus(), extras)) {
             stopBroadcast("$secondaryLabel output failed (${secondaryFailureDetail}). " +
                 "No live output remains — tap GO LIVE for a fresh session.")
         } else {
-            update("$secondaryLabel output failed (${secondaryFailureDetail}). Continuing on $primaryLabel.")
+            val survivor = if (!primaryFailed) primaryLabel
+                else extraSlots.firstOrNull { !it.failed }?.label ?: primaryLabel
+            update("$secondaryLabel output failed (${secondaryFailureDetail}). Continuing on $survivor.")
         }
     }
 
@@ -761,18 +856,37 @@ class RtmpBroadcastService : Service() {
         maybeFireLiveTransition()
         recordDiagnostic(DiagnosticEventId.SECONDARY_CONFIRMED, "$secondaryLabel first frames ($how)")
         update(currentMessage)
-        // First CONFIRMED connection while the overlay was dismissed
-        // at GO LIVE time restores it (same rule as the primary path
-        // below — the compact dashboard is the multistream truth).
-        if (streamingConfirmed && Settings.canDrawOverlays(this) &&
-            !getSharedPreferences("mgs_preferences", MODE_PRIVATE).getBoolean(
-                com.jubersaleem.mobilegamingstreamer.overlay.FloatingControlService.KEY_BUBBLE_DISMISSED, false
+        maybeRestoreOverlayOnConfirm()
+    }
+
+    /**
+     * First-confirmed overlay restore (once per session, whichever
+     * output confirms first — primary, secondary, or extra). The
+     * compact dashboard is the multistream truth; a dismissed bubble
+     * stays dismissed, and a denied overlay permission retries on the
+     * next confirmation instead of giving up.
+     */
+    private fun maybeRestoreOverlayOnConfirm() {
+        if (!streamingConfirmed || overlayRestoredOnConfirm) return
+        if (!Settings.canDrawOverlays(this)) return
+        val dismissed = try {
+            getSharedPreferences("mgs_preferences", MODE_PRIVATE).getBoolean(
+                com.jubersaleem.mobilegamingstreamer.overlay.FloatingControlService.KEY_BUBBLE_DISMISSED,
+                false
             )
-        ) {
-            try {
-                startService(Intent(this,
-                    com.jubersaleem.mobilegamingstreamer.overlay.FloatingControlService::class.java))
-            } catch (_: Exception) { }
+        } catch (_: Exception) {
+            false
+        }
+        if (dismissed) return
+        overlayRestoredOnConfirm = true
+        try {
+            startService(
+                Intent(
+                    this,
+                    com.jubersaleem.mobilegamingstreamer.overlay.FloatingControlService::class.java
+                )
+            )
+        } catch (_: Exception) {
         }
     }
 
@@ -1265,6 +1379,15 @@ class RtmpBroadcastService : Service() {
     }
 
     private fun startBroadcast(intent: Intent) {
+        // P2: a session-less STOP that raced this START vetoes it — the
+        // user already cancelled, so no session may launch. Terminal
+        // truth is published and the service leaves.
+        if (stopLatch.consumeStart(SystemClock.elapsedRealtime())) {
+            recordDiagnostic(DiagnosticEventId.STARTUP_CANCELLED, "START vetoed by a racing STOP")
+            publishState(false, BroadcastStatusMessages.STOPPED, 0L)
+            stopSelf()
+            return
+        }
         // Invalidate old ownership BEFORE releasing previous resources:
         // release() itself triggers an async library onDisconnect that must
         // not touch the session built below (both outputs).
@@ -1284,6 +1407,11 @@ class RtmpBroadcastService : Service() {
         handler.removeCallbacks(sessionHeartbeat)
         handler.removeCallbacks(reauthTimeout)
         handler.removeCallbacks(secondaryReconnectRunnable)
+        stopExtraSlots()
+        pendingExtraUrls = emptyList()
+        pendingExtraLabels = emptyList()
+        sceneNoFrameFallbackDone = false
+        overlayRestoredOnConfirm = false
         recoveryDriver.startSession()
         secondaryRecoveryDriver.startSession()
         healthMonitor.startSession(SystemClock.elapsedRealtime())
@@ -1351,6 +1479,18 @@ class RtmpBroadcastService : Service() {
             return
         }
         secondaryStreamUrl = secondaryUrl.ifBlank { null }
+        // Part E: outputs #3+ validate under the same loud rule — a
+        // configured-but-invalid URL refuses the whole start (a
+        // session must never silently degrade to fewer outputs).
+        pendingExtraUrls = intent.getStringArrayListExtra(EXTRA_EXTRA_STREAM_URLS)?.toList()
+            ?: emptyList()
+        pendingExtraLabels = intent.getStringArrayListExtra(EXTRA_EXTRA_LABELS)?.toList()
+            ?: emptyList()
+        if (pendingExtraUrls.any { !StreamUrlValidator.isValidRtmpServerUrl(it) }) {
+            publishState(false, BroadcastStatusMessages.INVALID_SETUP, 0L)
+            stopSelf()
+            return
+        }
         primaryLabel = intent.getStringExtra(EXTRA_PRIMARY_LABEL)?.ifBlank { null } ?: "Stream"
         secondaryLabel = intent.getStringExtra(EXTRA_SECONDARY_LABEL)?.ifBlank { null } ?: "Stream 2"
         abrEnabled = intent.getBooleanExtra(EXTRA_ABR_ENABLED, true)
@@ -1409,7 +1549,7 @@ class RtmpBroadcastService : Service() {
                         SuccessOutcome.EXPIRED -> {
                             recordDiagnostic(DiagnosticEventId.RECOVERY_EXPIRED,
                                 "success arrived after the deadline")
-                            if (secondaryKeepsSession()) {
+                            if (anyOutputKeepsSession()) {
                                 try {
                                     display?.stopPrimaryStream()
                                 } catch (_: Exception) { }
@@ -1444,7 +1584,7 @@ class RtmpBroadcastService : Service() {
                                 "attempt $attempt of ${StreamConnectionPolicy.MAX_ATTEMPTS} " +
                                     "in ${StreamConnectionPolicy.retryDelayMs(attempt)}ms")
                         }
-                        is RecoveryEffect.Stop -> if (secondaryKeepsSession()) {
+                        is RecoveryEffect.Stop -> if (anyOutputKeepsSession()) {
                             failPrimaryOutput(effect.message)
                         } else {
                             stopBroadcast(effect.message)
@@ -1455,9 +1595,9 @@ class RtmpBroadcastService : Service() {
                 override fun onDisconnect() {
                     if (!callbackRouter.onDisconnect(sessionToken, stopping)) return
                     // N4: the async close of a zombie primary socket
-                    // (EXPIRED-dual teardown) is observational while
-                    // the secondary keeps the session alive.
-                    if (primaryFailed && secondaryKeepsSession()) {
+                    // (EXPIRED teardown) is observational while
+                    // another output keeps the session alive.
+                    if (primaryFailed && anyOutputKeepsSession()) {
                         recordDiagnostic(DiagnosticEventId.SECONDARY_OUTPUT,
                             "zombie primary socket closed; session continues")
                         update(currentMessage)
@@ -1495,7 +1635,15 @@ class RtmpBroadcastService : Service() {
                 override fun onAuthError() {
                     if (!callbackRouter.onAuthError(sessionToken)) return
                     recordDiagnostic(DiagnosticEventId.AUTH_FAILED, "server rejected the stream key")
-                    stopBroadcast(BroadcastStatusMessages.AUTH_FAILED)
+                    // Part E isolation: a refused primary key fails the
+                    // output over when another output keeps the session
+                    // (every other primary Stop path already does);
+                    // single-output sessions still stop.
+                    if (anyOutputKeepsSession()) {
+                        failPrimaryOutput(BroadcastStatusMessages.AUTH_FAILED)
+                    } else {
+                        stopBroadcast(BroadcastStatusMessages.AUTH_FAILED)
+                    }
                 }
                 override fun onAuthSuccess() {
                     if (!callbackRouter.onAuthSuccess(sessionToken, stopping)) return
@@ -1547,10 +1695,7 @@ class RtmpBroadcastService : Service() {
                             if (!CaptureSessionPolicy.isInterrupted(captureState.phase)) {
                                 update("LIVE • ${routing.bitrate / 1000} kbps", routing.bitrate)
                             }
-                            if (firstConfirmation && Settings.canDrawOverlays(this@RtmpBroadcastService) &&
-                                !getSharedPreferences("mgs_preferences", MODE_PRIVATE).getBoolean(com.jubersaleem.mobilegamingstreamer.overlay.FloatingControlService.KEY_BUBBLE_DISMISSED, false)) {
-                                startService(Intent(this@RtmpBroadcastService, com.jubersaleem.mobilegamingstreamer.overlay.FloatingControlService::class.java))
-                            }
+                            if (firstConfirmation) maybeRestoreOverlayOnConfirm()
                         }
                     }
                 }
@@ -1626,7 +1771,14 @@ class RtmpBroadcastService : Service() {
             val explicitSceneExtra = intent.getBooleanExtra(EXTRA_SCENE_SOURCE, false)
             val sceneConfigPresent = intent.hasExtra(EXTRA_SCENE_CONFIG)
             val sceneSpecs = SceneConfigCodec.streamableSpecs(intent.getStringExtra(EXTRA_SCENE_CONFIG))
-            val useSceneSource = explicitSceneExtra || sceneSpecs.isNotEmpty()
+            // P3: the compositor runs for explicit requests and real
+            // scene content — the pristine shipped default is
+            // capture-only intent and stays on the direct pipeline.
+            val useSceneSource = VideoSourcePolicy.shouldUseSceneSource(
+                explicitSceneExtra = explicitSceneExtra,
+                streamableSpecCount = sceneSpecs.size,
+                pristineDefaultScene = intent.getBooleanExtra(EXTRA_SCENE_PRISTINE_DEFAULT, false)
+            )
             val sceneFallbackDone = intent.getBooleanExtra(EXTRA_SCENE_FALLBACK_DONE, false)
             // Sanitized: counts and text lengths only, never content.
             val sceneText = intent.getStringExtra(EXTRA_SCENE_TEXT)
@@ -1782,6 +1934,7 @@ class RtmpBroadcastService : Service() {
             // stats) starts its worker. Both are isolated: their
             // failures warn but never stop the primary.
             startSecondaryIfConfigured(stream)
+            startExtrasIfConfigured(stream)
             startDirectControlPlane()
             handler.postDelayed(startupTimeout, STARTUP_TIMEOUT_MS)
             Log.i(TAG, "RTMP broadcast requested: $activeProfileLabel, orientation=${if (portrait) "PORTRAIT" else "LANDSCAPE"}, audio=$audioMode, dpi=$dpi")
@@ -1841,6 +1994,262 @@ class RtmpBroadcastService : Service() {
         } catch (error: Exception) {
             Log.w(TAG, "secondary start failed", error)
             failSecondaryOutput("start failed")
+        }
+    }
+
+    /**
+     * Part E: attach outputs #3+ to the running encoder. Every URL was
+     * validated before the start (an invalid one refuses the whole
+     * session, same as the secondary rule); every slot owns its
+     * checker, retry budget, driver, and confirmation. A slot failure
+     * is loud and output-scoped (see [failExtraOutput]).
+     */
+    private fun startExtrasIfConfigured(stream: MultiRtmpStream) {
+        stopExtraSlots()
+        val urls = pendingExtraUrls
+        pendingExtraUrls = emptyList()
+        val labels = pendingExtraLabels
+        pendingExtraLabels = emptyList()
+        urls.forEachIndexed { position, url ->
+            val label = labels.getOrNull(position)?.ifBlank { null } ?: "Stream ${position + 3}"
+            // The checker needs the slot and the slot needs the engine
+            // index: the box breaks the cycle (no callback can fire
+            // before the socket connects, so the null window is safe).
+            val slotRef = arrayOfNulls<ExtraOutputSlot>(1)
+            val index = try {
+                stream.addExtraOutput(extraChecker(slotRef))
+            } catch (_: Exception) {
+                recordDiagnostic(DiagnosticEventId.SECONDARY_FAILED, "$label: engine refused the output")
+                return@forEachIndexed
+            }
+            val slot = ExtraOutputSlot(
+                label = label,
+                index = index,
+                socket = extraSocket(stream, index),
+                timer = extraTimer(index, slotRef),
+                clockMs = { SystemClock.elapsedRealtime() },
+                stopping = { stopping },
+                listener = extraListener()
+            )
+            slotRef[0] = slot
+            extraSlots.add(slot)
+            slot.start(url)
+        }
+    }
+
+    /** Thin library adapter: forwards one slot's callbacks into its `onXxx` methods. */
+    private fun extraChecker(slotRef: Array<ExtraOutputSlot?>): ConnectChecker {
+        return object : ConnectChecker {
+            override fun onConnectionStarted(url: String) {
+                try {
+                    slotRef[0]?.onConnectionStarted()
+                } catch (_: Exception) {
+                }
+            }
+
+            override fun onConnectionSuccess() {
+                try {
+                    slotRef[0]?.onConnectionSuccess()
+                } catch (_: Exception) {
+                }
+            }
+
+            override fun onConnectionFailed(reason: String) {
+                try {
+                    slotRef[0]?.onConnectionFailed(reason, display != null)
+                } catch (_: Exception) {
+                }
+            }
+
+            override fun onDisconnect() {
+                try {
+                    slotRef[0]?.onDisconnect()
+                } catch (_: Exception) {
+                }
+            }
+
+            override fun onAuthError() {
+                try {
+                    slotRef[0]?.onAuthError()
+                } catch (_: Exception) {
+                }
+            }
+
+            override fun onAuthSuccess() {
+                try {
+                    slotRef[0]?.onAuthSuccess()
+                } catch (_: Exception) {
+                }
+            }
+
+            override fun onNewBitrate(bitrate: Long) {
+                try {
+                    slotRef[0]?.onNewBitrate(bitrate)
+                } catch (_: Exception) {
+                }
+            }
+        }
+    }
+
+    /** Socket seam behind one extra engine output. */
+    private fun extraSocket(stream: MultiRtmpStream, index: Int): ExtraOutputSocket {
+        return object : ExtraOutputSocket {
+            override fun connect(url: String) = stream.startExtraStream(index, url)
+
+            override fun disconnect() {
+                try {
+                    stream.stopExtraStream(index)
+                } catch (_: Exception) {
+                }
+            }
+
+            override fun setReTries(count: Int) {
+                try {
+                    stream.getExtraStreamClient(index)?.setReTries(count)
+                } catch (_: Exception) {
+                }
+            }
+
+            override fun reTry(reason: String): Boolean {
+                return try {
+                    stream.getExtraStreamClient(index)?.reTry(0L, reason) == true
+                } catch (_: Exception) {
+                    false
+                }
+            }
+        }
+    }
+
+    /** Retry-timer seam behind one extra output (one runnable per slot). */
+    private fun extraTimer(index: Int, slotRef: Array<ExtraOutputSlot?>): RecoveryTimer {
+        return object : RecoveryTimer {
+            override fun schedule(delayMs: Long) {
+                val runnable = extraRunnables.getOrPut(index) {
+                    Runnable {
+                        try {
+                            slotRef[0]?.onRetryTimerFired(display != null)
+                        } catch (_: Exception) {
+                        }
+                    }
+                }
+                handler.removeCallbacks(runnable)
+                handler.postDelayed(runnable, delayMs)
+            }
+
+            override fun cancel() {
+                extraRunnables[index]?.let { handler.removeCallbacks(it) }
+            }
+        }
+    }
+
+    /** Slot listener: aggregate truth, loud failure, diagnostics, keyframes. */
+    private fun extraListener(): ExtraOutputSlot.Listener {
+        return object : ExtraOutputSlot.Listener {
+            override fun onStatusChanged(slot: ExtraOutputSlot) {
+                recomputeAggregate()
+                maybeFireLiveTransition()
+                maybeRestoreOverlayOnConfirm()
+                update(currentMessage)
+            }
+
+            override fun onFailed(slot: ExtraOutputSlot, message: String) {
+                failExtraOutput(slot, message)
+            }
+
+            override fun onDiagnostic(slot: ExtraOutputSlot, id: String, detail: String) {
+                recordDiagnostic(id, detail)
+            }
+
+            override fun onRequestKeyframe() {
+                try {
+                    display?.requestKeyframe()
+                } catch (_: Exception) {
+                }
+            }
+        }
+    }
+
+    /**
+     * Fail one extra output (any terminal slot event). Loud: the
+     * aggregate republishes with the failure named. Ends the session
+     * only when nothing live-capable remains anywhere.
+     */
+    private fun failExtraOutput(slot: ExtraOutputSlot, message: String) {
+        recomputeAggregate()
+        recordDiagnostic(DiagnosticEventId.SECONDARY_FAILED, "${slot.label}: $message")
+        Log.e(TAG, "Extra output failed: " + sanitizeDiagnosticText(message))
+        val extras = listOf(secondaryOutputStatus()) + extraOutputStatuses()
+        if (OutputAggregate.sessionExhaustedAll(primaryOutputStatus(), extras)) {
+            stopBroadcast(
+                "${slot.label} output failed (${slot.failureDetail}). " +
+                    "No live output remains — tap GO LIVE for a fresh session."
+            )
+        } else {
+            val survivor = when {
+                !primaryFailed -> primaryLabel
+                secondaryKeepsSession() -> secondaryLabel
+                else -> extraSlots.firstOrNull { !it.failed }?.label ?: primaryLabel
+            }
+            update("${slot.label} output failed (${slot.failureDetail}). Continuing on $survivor.")
+        }
+    }
+
+    /**
+     * Extra-output observational sampling (same tick, same monitor
+     * math as the primary/secondary) with the same honest backstop:
+     * bytes advancing on the slot's socket prove delivery.
+     */
+    private fun sampleExtraOutputs() {
+        val stream = display ?: return
+        for (slot in extraSlots) {
+            val client = try {
+                stream.getExtraStreamClient(slot.index)
+            } catch (_: Exception) {
+                null
+            } ?: continue
+            val telemetry = object : ExtraOutputTelemetry {
+                override fun bytesSend(): Long = client.getBytesSend()
+                override fun sentVideo(): Long = client.getSentVideoFrames()
+                override fun sentAudio(): Long = client.getSentAudioFrames()
+                override fun droppedVideo(): Long = client.getDroppedVideoFrames()
+                override fun droppedAudio(): Long = client.getDroppedAudioFrames()
+                override fun queueItems(): Int = client.getItemsInCache()
+                override fun queueBytesOut(): Long = client.getQueueBytesOut()
+                override fun congested(): Boolean = client.hasCongestion()
+            }
+            try {
+                slot.sample(telemetry, lastPositiveFpsAt)
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    /** Detach every extra output (teardown + session reset). Never throws. */
+    private fun stopExtraSlots() {
+        for ((_, runnable) in extraRunnables) {
+            try {
+                handler.removeCallbacks(runnable)
+            } catch (_: Exception) {
+            }
+        }
+        extraRunnables.clear()
+        for (slot in extraSlots) {
+            try {
+                slot.stop()
+            } catch (_: Exception) {
+            }
+        }
+        extraSlots.clear()
+    }
+
+    /** Short tails for outputs #3+ ("Kick live • Backup retry 1/5"). */
+    private fun extrasCompactLine(): String {
+        return extraSlots.joinToString(" • ") { slot ->
+            try {
+                slot.compact()
+            } catch (_: Exception) {
+                "${slot.label} unknown"
+            }
         }
     }
 
@@ -1927,9 +2336,11 @@ class RtmpBroadcastService : Service() {
                     is YouTubeChatApi.ApiOutcome.Ok ->
                         recordDiagnostic(DiagnosticEventId.DIRECT_TRANSITION,
                             "$target → ${outcome.value ?: "unanswered"}")
-                    is YouTubeChatApi.ApiOutcome.Error ->
+                    is YouTubeChatApi.ApiOutcome.Error -> {
+                        settleDirectRefund(outcome, YouTubeDirectApi.COST_TRANSITION)
                         recordDiagnostic(DiagnosticEventId.DIRECT_TRANSITION,
                             "$target failed: ${DirectErrors.fromApi(outcome.error).message}")
+                    }
                     YouTubeChatApi.ApiOutcome.TransportFailed ->
                         recordDiagnostic(DiagnosticEventId.DIRECT_TRANSITION,
                             "$target failed: network unreachable")
@@ -1959,7 +2370,10 @@ class RtmpBroadcastService : Service() {
                 return
             }
         }
-        when (val outcome = DirectStats.fetch(UrlConnectionTransport(), token, videoId, spend = ::directSpend)) {
+        when (val outcome = DirectStats.fetch(
+            UrlConnectionTransport(), token, videoId,
+            refund = ::directRefund, spend = ::directSpend
+        )) {
             is DirectStats.Outcome.Ok -> {
                 directStatsConcurrent = outcome.stats.concurrentViewers
                 directStatsTotal = outcome.stats.totalViews
@@ -2000,6 +2414,31 @@ class RtmpBroadcastService : Service() {
         } catch (_: Exception) {
             false
         }
+    }
+
+    /** P4 refund: return provably unprocessed units to the Direct ledger. */
+    private fun directRefund(cost: Int) {
+        try {
+            val prefs = getSharedPreferences(DirectQuota.PREFS, MODE_PRIVATE)
+            prefs.edit().putString(
+                DirectQuota.KEY_LEDGER,
+                DirectQuota.refund(
+                    prefs.getString(DirectQuota.KEY_LEDGER, null),
+                    System.currentTimeMillis(), cost
+                )
+            ).apply()
+        } catch (_: Exception) {
+        }
+    }
+
+    /**
+     * P4 settlement for control-plane calls the service spends
+     * directly: refund the reservation when the API provably never
+     * processed the call, keep the charge otherwise.
+     */
+    private fun settleDirectRefund(outcome: YouTubeChatApi.ApiOutcome<*>, cost: Int) {
+        if (QuotaAccounting.settle(outcome) != QuotaAccounting.Settlement.REFUND) return
+        directRefund(cost)
     }
 
     /**
@@ -2051,11 +2490,19 @@ class RtmpBroadcastService : Service() {
 
     private fun stopBroadcast(message: String = BroadcastStatusMessages.STOPPED) {
         if (stopping) return
+        // P2: a STOP with no live session arms the latch so a racing
+        // START aborts instead of launching a cancelled session. A
+        // STOP that tears down a REAL session never arms: a later GO
+        // LIVE is an explicit new request, not a race.
+        if (display == null) {
+            stopLatch.markStopped(SystemClock.elapsedRealtime())
+        }
         stopping = true
         handler.removeCallbacks(startupTimeout)
         handler.removeCallbacks(streamHealthWatchdog)
         handler.removeCallbacks(sessionHeartbeat)
         handler.removeCallbacks(secondaryReconnectRunnable)
+        stopExtraSlots()
         recoveryDriver.onStop()
         secondaryRecoveryDriver.onStop()
         // N3: best-effort complete-transition for the provisioned
@@ -2203,22 +2650,32 @@ class RtmpBroadcastService : Service() {
             secondaryRecoveryDriver.state.phase != StreamPhase.RECONNECTING
         val primaryLive = primarySettled && primaryConfirmed && lastBitrate > 0L
         val secondaryLive = secondarySettled && secondaryConfirmed && secondaryBitrate > 0L
-        val live = primaryLive || secondaryLive ||
+        // Part E: an extra is live on its own confirmation flag (the
+        // slot confirms only on genuine delivery proof: tick or
+        // bytes). Empty in single/dual sessions — the formula below
+        // reduces exactly to history there.
+        val extrasLive = extraSlots.any { it.confirmed }
+        val live = primaryLive || secondaryLive || extrasLive ||
             (captureInterrupted && primarySettled && secondarySettled)
         var text = message
-        if (!secondaryStreamUrl.isNullOrBlank()) {
-            // Dual sessions name the second output on every line, and
-            // a starting line flips to the LIVE aggregate the moment
-            // either output confirms (e.g. the secondary wins the race
-            // while the primary still handshakes).
+        if (!secondaryStreamUrl.isNullOrBlank() || extraSlots.isNotEmpty()) {
+            // Multi-output sessions name every extra output on each
+            // line, and a starting line flips to the LIVE aggregate
+            // the moment any output confirms (e.g. an extra wins the
+            // race while the primary still handshakes).
             if (live && isStartingBroadcastMessage(text)) {
-                text = "LIVE • " + OutputAggregate.combine(
-                    primaryOutputStatus(), secondaryOutputStatus()
+                text = "LIVE • " + OutputAggregate.combineAll(
+                    primaryOutputStatus(),
+                    listOf(secondaryOutputStatus()) + extraOutputStatuses()
                 ).outputsLine
             } else {
                 val compact = secondaryCompact()
                 if (compact != null && !text.contains(secondaryLabel)) {
                     text = "$text • $compact"
+                }
+                val extrasLine = extrasCompactLine()
+                if (extrasLine.isNotBlank()) {
+                    text = "$text • $extrasLine"
                 }
             }
         }
@@ -2246,7 +2703,9 @@ class RtmpBroadcastService : Service() {
         // N4/N6 dashboard truth, computed once per publish.
         val primary = primaryOutputStatus()
         val secondary = secondaryOutputStatus()
-        val aggregate = OutputAggregate.combine(primary, secondary)
+        val aggregate = OutputAggregate.combineAll(
+            primary, listOf(secondary) + extraOutputStatuses()
+        )
         val measuredBps = abrPolicy.measuredBps.toLong().coerceAtLeast(0L)
         // K9: the service owns the live bit (same truth as the status
         // broadcast); the provider half persists so a recreated UI shows
@@ -2277,6 +2736,7 @@ class RtmpBroadcastService : Service() {
             .putLong(KEY_SECONDARY_DROPPED_AUDIO, secondaryHealthMonitor.sessionDroppedAudio)
             .putInt(KEY_RECONNECTS_PRIMARY, primary.reconnects)
             .putInt(KEY_RECONNECTS_SECONDARY, secondary.reconnects)
+            .putString(KEY_EXTRA_OUTPUTS_LINE, extrasCompactLine())
             .putInt(KEY_REQUESTED_BITRATE, requestedBitrateBps)
             .putInt(KEY_APPLIED_BITRATE, appliedBitrateBps)
             .putLong(KEY_MEASURED_BITRATE, measuredBps)
@@ -2324,6 +2784,7 @@ class RtmpBroadcastService : Service() {
             putExtra(EXTRA_STATUS_SECONDARY_DROPPED_AUDIO, secondaryHealthMonitor.sessionDroppedAudio)
             putExtra(EXTRA_STATUS_RECONNECTS_PRIMARY, primary.reconnects)
             putExtra(EXTRA_STATUS_RECONNECTS_SECONDARY, secondary.reconnects)
+            putExtra(EXTRA_STATUS_EXTRA_OUTPUTS, extrasCompactLine())
             putExtra(EXTRA_STATUS_REQUESTED_BITRATE, requestedBitrateBps)
             putExtra(EXTRA_STATUS_APPLIED_BITRATE, appliedBitrateBps)
             putExtra(EXTRA_STATUS_MEASURED_BITRATE, measuredBps)
@@ -2355,12 +2816,14 @@ class RtmpBroadcastService : Service() {
         // N6: elapsed-time chronometer from the session wall epoch
         // (set once per session — reconnects never reset it) plus an
         // expanded view with the actual destinations and status.
-        val aggregate = OutputAggregate.combine(primaryOutputStatus(), secondaryOutputStatus())
-        val destinations = if (secondaryStreamUrl.isNullOrBlank()) {
-            primaryLabel
-        } else {
-            "$primaryLabel + $secondaryLabel"
-        }
+        val aggregate = OutputAggregate.combineAll(
+            primaryOutputStatus(), listOf(secondaryOutputStatus()) + extraOutputStatuses()
+        )
+        val destinations = buildString {
+            append(primaryLabel)
+            if (!secondaryStreamUrl.isNullOrBlank()) append(" + $secondaryLabel")
+            for (slot in extraSlots) append(" + ${slot.label}")
+        }.toString()
         val expanded = message + "\n" + aggregate.outputsLine + "\nDestinations: $destinations"
         return Notification.Builder(this, CHANNEL_ID)
             .setSmallIcon(com.jubersaleem.mobilegamingstreamer.R.drawable.ic_stat_mgs)
@@ -2411,6 +2874,7 @@ class RtmpBroadcastService : Service() {
         handler.removeCallbacksAndMessages(null)
         recoveryDriver.onDestroyed()
         secondaryRecoveryDriver.onDestroyed()
+        stopExtraSlots()
         stopDirectWorker()
         if (commandReceiverRegistered) {
             try { unregisterReceiver(commandReceiver) } catch (_: IllegalArgumentException) { }
@@ -2530,6 +2994,11 @@ class RtmpBroadcastService : Service() {
         const val EXTRA_SECONDARY_STREAM_URL = "secondary_stream_url"
         const val EXTRA_PRIMARY_LABEL = "primary_label"
         const val EXTRA_SECONDARY_LABEL = "secondary_label"
+        // Part E outputs #3+: parallel string-array lists (urls[i] <>
+        // labels[i]); absent/empty = single/dual session, historical
+        // behavior. A configured-but-invalid URL refuses the start.
+        const val EXTRA_EXTRA_STREAM_URLS = "extra_stream_urls"
+        const val EXTRA_EXTRA_LABELS = "extra_labels"
         // N6 governor switch (default true) + N3 provisioned ids.
         const val EXTRA_ABR_ENABLED = "abr_enabled"
         const val EXTRA_DIRECT_BROADCAST_ID = "direct_broadcast_id"
@@ -2544,6 +3013,10 @@ class RtmpBroadcastService : Service() {
         const val EXTRA_ORIENTATION = "orientation"
         const val EXTRA_AUDIO_MODE = "audio_mode"
         const val EXTRA_SCENE_SOURCE = "scene_source"
+        // P3: true when the delivered scene encoding is exactly the
+        // untouched shipped default (capture-only intent — the direct
+        // pipeline serves it; the compositor runs for real content).
+        const val EXTRA_SCENE_PRISTINE_DEFAULT = "scene_pristine_default"
         const val EXTRA_SCENE_FALLBACK_DONE = "scene_fallback_done"
         const val EXTRA_SCENE_FALLBACK_REASON = "scene_fallback_reason"
         const val EXTRA_SCENE_TEXT = "scene_text"
@@ -2587,6 +3060,8 @@ class RtmpBroadcastService : Service() {
         const val EXTRA_STATUS_SECONDARY_DROPPED_AUDIO = "status_secondary_dropped_audio"
         const val EXTRA_STATUS_RECONNECTS_PRIMARY = "status_reconnects_primary"
         const val EXTRA_STATUS_RECONNECTS_SECONDARY = "status_reconnects_secondary"
+        // Part E outputs #3+ compact line ("Kick live • Backup retrying…").
+        const val EXTRA_STATUS_EXTRA_OUTPUTS = "status_extra_outputs"
         const val EXTRA_STATUS_REQUESTED_BITRATE = "status_requested_bitrate"
         const val EXTRA_STATUS_APPLIED_BITRATE = "status_applied_bitrate"
         const val EXTRA_STATUS_MEASURED_BITRATE = "status_measured_bitrate"
@@ -2626,6 +3101,7 @@ class RtmpBroadcastService : Service() {
         const val KEY_SECONDARY_DROPPED_AUDIO = "secondary_dropped_audio"
         const val KEY_RECONNECTS_PRIMARY = "reconnects_primary"
         const val KEY_RECONNECTS_SECONDARY = "reconnects_secondary"
+        const val KEY_EXTRA_OUTPUTS_LINE = "extra_outputs_line"
         const val KEY_REQUESTED_BITRATE = "requested_bitrate"
         const val KEY_APPLIED_BITRATE = "applied_bitrate"
         const val KEY_MEASURED_BITRATE = "measured_bitrate"
