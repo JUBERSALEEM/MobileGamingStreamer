@@ -199,7 +199,7 @@ hardening checklist, and Phase M stays VIDEO QUALITY.
 Implemented does NOT mean device-verified. Phase L code is complete
 per the 1175-test JVM gate, but none of it has on-device proof.
 Defects L-H1…L-H6 from the 2026-11-23 audit:
-- [ ] L-H1 Twitch sticky-interrupt hot spin: `TwitchChatProvider.sleepInterruptibly` re-sets the flag, so after `beginLink()` wakes the parked worker the device-grant poll loop spins at network speed instead of the server 5s interval. Mirror `6caaaae`'s consumed-interrupt fix; add a poll-count test. (Next task — identified, not started.)
+- [x] L-H1 Twitch sticky-interrupt hot spin: fixed in `56a515a` (consumed interrupt, mirrored from `6caaaae`); `pendingPollsRespectServerIntervalAfterLinkWake` proves 1 poll per 5s server interval after the link wake (fails 3976-vs-1 without the fix); harness 1176/0.
 - [ ] L-H2 YouTube sends have no rate gate (`ChatRateLimiter` is Twitch-only); rapid taps spend 20 units each to the day cap. Add a spacing gate.
 - [ ] L-H3 Stale privacy copy: `ProductPages.kt` still describes WebView video-ID chat (removed in L4b). Rewrite before any store submission.
 - [ ] L-H4 Overlay misdirection: "Settings → Live chat" names a screen that does not exist; the Twitch client-ID field is on the Scenes home panel. Fix the copy or add the entry point.
