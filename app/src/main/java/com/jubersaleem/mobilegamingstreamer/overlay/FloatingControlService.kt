@@ -183,6 +183,7 @@ class FloatingControlService : Service() {
         } catch (_: Exception) {
         }
         chatController?.start()
+        chatCards?.start()
         adoptSpeakerMuteOwnership()
         streamAudioMuted = getSharedPreferences(RtmpBroadcastService.STATE_PREFS, MODE_PRIVATE).getBoolean(RtmpBroadcastService.KEY_STREAM_AUDIO_MUTED, false)
         micMuted = getSharedPreferences(RtmpBroadcastService.STATE_PREFS, MODE_PRIVATE).getBoolean(RtmpBroadcastService.KEY_MIC_MUTED, false)
@@ -236,6 +237,12 @@ class FloatingControlService : Service() {
         // N5: created once alongside the bubble/panel (visibility
         // toggles only — never duplicated, never stale).
         if (compact == null) createCompact(type, secureFlags)
+        // Layer-2 chat cards: their own window (created once with
+        // the rest, shown only while cards are alive).
+        if (chatCards == null) {
+            chatCards = OverlayChatCardsController(this, wm, type, secureFlags)
+            chatCards?.start()
+        }
         icon.setOnTouchListener(object : View.OnTouchListener {
             private var downX = 0f
             private var downY = 0f
