@@ -92,6 +92,7 @@ class FloatingControlService : Service() {
     private var compactStatusLabel: TextView? = null
     private var compactOutputsLabel: TextView? = null
     private var compactBitrateLabel: TextView? = null
+    private var compactStatsLabel: TextView? = null
     private var sessOutputsLabel: TextView? = null
     private var sessBitrateLabel: TextView? = null
     private var sessHealthLabel: TextView? = null
@@ -124,6 +125,7 @@ class FloatingControlService : Service() {
             statsConcurrent = intent.getLongExtra(RtmpBroadcastService.EXTRA_STATUS_STATS_CONCURRENT, -1L)
             statsTotal = intent.getLongExtra(RtmpBroadcastService.EXTRA_STATUS_STATS_TOTAL, -1L)
             statsAt = intent.getLongExtra(RtmpBroadcastService.EXTRA_STATUS_STATS_AT, 0L)
+            sessionWallStart = intent.getLongExtra(RtmpBroadcastService.EXTRA_STATUS_SESSION_WALL_START, 0L)
             renderBroadcastState()
             renderMicState()
             renderDash()
