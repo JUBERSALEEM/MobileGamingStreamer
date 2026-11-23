@@ -170,13 +170,24 @@ hardening as "Phase M" (report-only, never committed to this file);
 that label is withdrawn. Outstanding chat work lives in the Phase L
 hardening checklist, and Phase M stays VIDEO QUALITY.
 
-### Phase M — VIDEO QUALITY (NOT STARTED)
+### Phase M — VIDEO QUALITY (IMPLEMENTED — NOT device-verified)
 - [ ] HD and enhanced video quality.
 - [ ] Resolution and frame-rate controls.
 - [ ] Bitrate configuration.
 - [ ] Encoder and quality configuration.
 - [ ] SDR/HDR support where hardware and Android APIs permit.
 - [ ] Quality stability and recovery.
+
+#### Phase M engineering track (M1–M8) — implemented, device gates open
+- [x] M1 audit (prior report): pipeline, ladder, recovery, and gaps baselined.
+- [x] M2 pre-flight gating: `EncoderCapabilityProbe` (hardware AVC + surface + `areSizeAndRateSupported`) drives per-axis UI gating via `VideoCapabilityGate`; fail-open; 1440p ceiling; prepare-and-fallback ladder unchanged as the mandatory backstop.
+- [x] M3 bitrate safety: `BitratePolicy` per-profile min/default/max, prepare + on-the-fly clamps (service is the authority), guidance lines, manual step-down suggestion. No ABR (structure-pinned).
+- [x] M4 encoder config: I-frame interval 1–4s (2s default) verified against RootEncoder 2.8.1 sources (`KEY_I_FRAME_INTERVAL`); profile/level deliberately stay at the library default (-1, documented in `EncoderConfig`); hardware H.264 mandatory; init failure keeps the "Try 720p30" guidance and fallback is now messaged + diagnosed.
+- [x] M5 HDR: documented NO-GO — SDR only, nothing advertised (structure-pinned: no HDR string in any source).
+- [x] M6 telemetry/recovery: measured sender drops + encoder/sender/network flags surfaced in the workspace health card; encoder-side drops do not exist in the library and are never fabricated; `changeVideoSource` seam analyzed (reauth keeps using it) with recommendation-only `SurfaceRecoveryPolicy` (no auto trigger).
+- [x] M7 UI: extended video-profile card (gated resolution/FPS, manual bitrate + guidance, I-frame selector, health card, fallback messaging). No redesign; accounts/chat/scenes/overlays untouched.
+- [x] M8 tests: 39 new JVM tests (harness 1239/0), repo scripts green. CI NOT RUN (awaiting authorization).
+- [ ] M-device gate: on-device acceptance on the Galaxy S25 Ultra — per-profile matrix incl. fallback provocation, bitrate/I-frame selection, 2-hour stability, A/V sync, thermal behavior. REQUIRED; nothing above claims device verification.
 
 ### Phase N — PERFORMANCE & COMPATIBILITY (NOT STARTED)
 - [ ] CPU/GPU/memory optimization.
@@ -217,6 +228,6 @@ Defects L-H1…L-H6 from the 2026-11-23 audit:
 | J | Graphics/video/animation/transitions/hardening (docs/J1–J5) | SHIPPED per repo history (not re-audited here) |
 | K | Scene Studio K1–K10 + R-track (above) | COMPLETE except K10 parity, R5–R8, R10b |
 | L | Chat L1–L4b + OAuth correction (6caaaae) + accounts hub (50e86f9) | IMPLEMENTED — NOT device-verified; L-H2, L-H5, L-H6 + L-device open |
-| M | VIDEO QUALITY (restored original, above) | NOT STARTED |
+| M | VIDEO QUALITY (restored original, above) + M1–M8 engineering track | IMPLEMENTED — NOT device-verified; M-device gate open |
 | N | PERFORMANCE & COMPATIBILITY (restored original, above) | NOT STARTED |
 | O | FINAL INTEGRATION & RELEASE VALIDATION (restored original, above) | NOT STARTED — release only with explicit approval |

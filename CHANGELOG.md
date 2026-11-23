@@ -1,3 +1,16 @@
+## Unreleased — Phase M streaming quality (M2–M8, not device-verified)
+
+### Added
+- M2 pre-flight encoder gating: background `MediaCodecList` probe (hardware AVC + surface input + `areSizeAndRateSupported`) dims unsupported resolution/FPS options before streaming; fail-open; 1440p ceiling preserved; prepare-and-fallback ladder unchanged as the mandatory backstop.
+- M3 bitrate safety: per-profile min/default/max ranges, prepare-time and on-the-fly clamping (service is the authority; overlay presets unchanged), per-profile guidance, and a manual step-down suggestion under network pressure. No automatic switching, no ABR claim.
+- M4 encoder configuration: I-frame interval 1–4s (2s default), verified against RootEncoder 2.8.1 sources; H.264 profile/level deliberately stay at the library default (documented); hardware encoding mandatory; encoder init failure keeps "Try 720p30" guidance; profile fallbacks are now messaged in status and recorded in diagnostics.
+- M6 streaming telemetry: measured sender drops (labeled as network backpressure — encoder-side drops don't exist in the library and are never shown), encoder/sender/network progress flags, and a recommendation-only surface-recreation hint in the workspace health card. No automatic recovery trigger; capture reauthorization untouched.
+- M7 workspace: extended video-profile card (gated resolution/FPS, manual bitrate selector, I-frame selector, live health card). No redesign; accounts, chat, scenes, overlays, and floating controls untouched.
+
+### Verification boundary
+- M5 HDR documented no-go: SDR only, nothing advertised.
+- JVM harness: 1239/1239 (1200 baseline + 39 new), no existing test weakened; release-readiness audit and duplicate-import check pass. CI NOT RUN (no authorization — no push yet). Two-hour stream, per-profile matrix, thermal, and A/V sync require USER physical-device testing.
+
 ## Unreleased — Accounts & Integrations hub
 
 ### Added
