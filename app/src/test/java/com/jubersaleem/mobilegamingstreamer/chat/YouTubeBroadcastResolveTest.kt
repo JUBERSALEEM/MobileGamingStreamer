@@ -1,0 +1,225 @@
+package com.jubersaleem.mobilegamingstreamer.chat
+
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * OAuth-repair regression: the live `incompatibleParameters` outage was
+ * a request-shape bug (`mine=true` combined with `broadcastStatus=` —
+ * YouTube's list filters are alternatives), not an auth failure. These
+ * pin the single-filter resolve, the client-side liveness pick, the
+ * channel identity fetch, the honest params-error line, and the
+ * failed-grant retry path. No network, no Play services.
+ */
+class YouTubeBroadcastResolveTest {
+
+    private class FakeTransport(
+        var handler: (method: String, url: String) -> HttpTransport.Result? = { _, _ -> null }
+    ) : HttpTransport {
+        val calls = mutableListOf<String>()
+        override fun wallMs(): Long = System.currentTimeMillis()
+        override fun get(url: String, headers: Map<String, String>): HttpTransport.Result? {
+            calls.add("GET $url")
+            return handler("GET", url)
+        }
+
+        override fun postForm(url: String, fields: Map<String, String>): HttpTransport.Result? {
+            calls.add("POST $url")
+            return handler("POST", url)
+        }
+
+        override fun postJson(
+            url: String,
+            headers: Map<String, String>,
+            body: String
+        ): HttpTransport.Result? {
+            calls.add("POST $url")
+            return handler("POST", url)
+        }
+    }
+
+    private class FakeSupplier(var auth: SilentAuth = SilentAuth.Granted("tok")) : YouTubeTokenSupplier {
+        var drops = 0
+        override fun authorizeSilently(): SilentAuth = auth
+        override fun dropCached(accessToken: String) {
+            drops++
+        }
+    }
+
+    private class FakeHost : ChatSessionHost {
+        val events = LinkedBlockingQueue<Pair<ChatConnectionState, String?>>()
+        val notes = LinkedBlockingQueue<Triple<ChatProviderId, String, String>>()
+        override fun wallMs(): Long = System.currentTimeMillis()
+        override fun elapsedMs(): Long = System.currentTimeMillis()
+        override fun postMessage(message: ChatMessage) {}
+        override fun postSend(send: ChatSend) {}
+        override fun postState(provider: ChatProviderId, state: ChatConnectionState, reason: String?) {
+            events.offer(state to (reason ?: ""))
+        }
+
+        override fun postNote(provider: ChatProviderId, key: String, value: String) {
+            notes.offer(Triple(provider, key, value))
+        }
+    }
+
+    private fun ok(body: String) = HttpTransport.Result(200, body)
+
+    private fun paramsError() = HttpTransport.Result(
+        400,
+        "{\"error\":{\"code\":400,\"message\":\"p\",\"errors\":[{\"reason\":\"incompatibleParameters\"}]}}"
+    )
+
+    @Test
+    fun resolveUsesExactlyOneFilter() {
+        val transport = FakeTransport(handler = { _, _ -> ok("{\"items\":[]}") })
+        YouTubeChatApi.resolveLiveChatId(transport, "tok")
+        assertEquals(1, transport.calls.size)
+        val url = transport.calls.single()
+        assertTrue("must filter by mine", url.contains("mine=true"))
+        assertFalse("must not combine broadcastStatus (400 incompatibleParameters)", url.contains("broadcastStatus"))
+        assertTrue("needs status for the liveness pick", url.contains("part=snippet,status"))
+    }
+
+    @Test
+    fun resolvePrefersLiveThenLiveStartingThenAnyChatId() {
+        val body = "{\"items\":[" +
+            "{\"snippet\":{\"liveChatId\":\"chat-ready\"},\"status\":{\"lifeCycleStatus\":\"ready\"}}," +
+            "{\"snippet\":{\"liveChatId\":\"chat-live\"},\"status\":{\"lifeCycleStatus\":\"live\"}}," +
+            "{\"snippet\":{\"liveChatId\":\"chat-starting\"},\"status\":{\"lifeCycleStatus\":\"liveStarting\"}}" +
+            "]}"
+        val transport = FakeTransport(handler = { _, _ -> ok(body) })
+        val live = YouTubeChatApi.resolveLiveChatId(transport, "tok") as YouTubeChatApi.ApiOutcome.Ok
+        assertEquals("chat-live", live.value)
+
+        val noLive = "{\"items\":[" +
+            "{\"snippet\":{\"liveChatId\":\"chat-ready\"},\"status\":{\"lifeCycleStatus\":\"ready\"}}," +
+            "{\"snippet\":{\"liveChatId\":\"chat-starting\"},\"status\":{\"lifeCycleStatus\":\"liveStarting\"}}" +
+            "]}"
+        transport.handler = { _, _ -> ok(noLive) }
+        val starting = YouTubeChatApi.resolveLiveChatId(transport, "tok") as YouTubeChatApi.ApiOutcome.Ok
+        assertEquals("chat-starting", starting.value)
+    }
+
+    @Test
+    fun resolveAcceptsChatIdWithoutStatusAndEmptyAsNone() {
+        // Older payloads/mocks omit status: the id alone is enough
+        // (YouTube only attaches it to active broadcasts).
+        val transport = FakeTransport(handler = { _, _ ->
+            ok("{\"items\":[{\"snippet\":{\"liveChatId\":\"chat9\"}}]}")
+        })
+        val found = YouTubeChatApi.resolveLiveChatId(transport, "tok") as YouTubeChatApi.ApiOutcome.Ok
+        assertEquals("chat9", found.value)
+        transport.handler = { _, _ -> ok("{\"items\":[]}") }
+        val none = YouTubeChatApi.resolveLiveChatId(transport, "tok") as YouTubeChatApi.ApiOutcome.Ok
+        assertNull(none.value)
+        transport.handler = { _, _ ->
+            ok("{\"items\":[{\"snippet\":{},\"status\":{\"lifeCycleStatus\":\"complete\"}}]}")
+        }
+        val unusable = YouTubeChatApi.resolveLiveChatId(transport, "tok") as YouTubeChatApi.ApiOutcome.Ok
+        assertNull(unusable.value)
+    }
+
+    @Test
+    fun paramsErrorsAreRecognizedAndNeverAuth() {
+        val transport = FakeTransport(handler = { _, _ -> paramsError() })
+        val error = (YouTubeChatApi.resolveLiveChatId(transport, "tok")
+            as YouTubeChatApi.ApiOutcome.Error).error
+        assertTrue(error.isParams())
+        assertFalse("a param rejection must never trigger re-auth", error.isAuth())
+        assertFalse(error.isQuota())
+    }
+
+    @Test
+    fun providerNamesParamsErrorsAndKeepsRetrying() {
+        val transport = FakeTransport(handler = { _, url ->
+            when {
+                url.contains("channels?") -> ok("{\"items\":[{\"snippet\":{\"title\":\"Gamer\"}}]}")
+                url.contains("liveBroadcasts") -> paramsError()
+                else -> HttpTransport.Result(404, "{}")
+            }
+        })
+        val provider = YouTubeChatProvider(transport, FakeSupplier())
+        val host = FakeHost()
+        try {
+            provider.start(host)
+            val event = host.events.poll(5, TimeUnit.SECONDS)
+                ?: throw AssertionError("worker never posted")
+            // First post is CONNECTING; the params error follows it.
+            var reason = event.second ?: ""
+            if (!reason.contains("parameter error")) {
+                val second = host.events.poll(5, TimeUnit.SECONDS)
+                    ?: throw AssertionError("no params-error post")
+                assertEquals(ChatConnectionState.RECONNECTING, second.first)
+                reason = second.second ?: ""
+            }
+            assertTrue("must name the request-shape problem, got: $reason", reason.contains("parameter error"))
+            assertFalse("must not ask for a re-link", reason.contains("relink", ignoreCase = true))
+        } finally {
+            provider.stop()
+        }
+    }
+
+    @Test
+    fun failedGrantPostsReasonAndAllowsRetry() {
+        val provider = YouTubeChatProvider(FakeTransport(), FakeSupplier())
+        try {
+            provider.onInteractiveFailed("Google sign-in failed — tap LINK to retry.")
+            val failed = provider.authState as ChatDeviceAuth.State.Failed
+            assertTrue(failed.reason.contains("tap LINK"))
+            // A fresh attempt re-arms from Failed (no stuck state).
+            provider.beginLink()
+            assertTrue(provider.authState is ChatDeviceAuth.State.Idle)
+        } finally {
+            provider.stop()
+        }
+    }
+
+    @Test
+    fun identityFetchReadsOwnChannelTitle() {
+        val transport = FakeTransport(handler = { _, url ->
+            assertTrue("identity must use the mine filter", url.contains("channels?") && url.contains("mine=true"))
+            ok("{\"items\":[{\"snippet\":{\"title\":\"Gamer One\"}}]}")
+        })
+        val title = YouTubeChatApi.fetchOwnChannelTitle(transport, "tok") as YouTubeChatApi.ApiOutcome.Ok
+        assertEquals("Gamer One", title.value)
+        transport.handler = { _, _ -> ok("{\"items\":[]}") }
+        val none = YouTubeChatApi.fetchOwnChannelTitle(transport, "tok") as YouTubeChatApi.ApiOutcome.Ok
+        assertNull(none.value)
+        transport.handler = { _, _ -> null }
+        assertTrue(
+            YouTubeChatApi.fetchOwnChannelTitle(transport, "tok")
+                is YouTubeChatApi.ApiOutcome.TransportFailed
+        )
+    }
+
+    @Test
+    fun workerPostsChannelTitleNote() {
+        val transport = FakeTransport(handler = { _, url ->
+            when {
+                url.contains("channels?") -> ok("{\"items\":[{\"snippet\":{\"title\":\"Gamer One\"}}]}")
+                url.contains("liveBroadcasts") ->
+                    ok("{\"items\":[{\"snippet\":{\"liveChatId\":\"chat9\"},\"status\":{\"lifeCycleStatus\":\"live\"}}]}")
+                url.contains("liveChatMessages") ->
+                    ok("{\"pollingIntervalMillis\":60000,\"items\":[]}")
+                else -> HttpTransport.Result(404, "{}")
+            }
+        })
+        val provider = YouTubeChatProvider(transport, FakeSupplier())
+        val host = FakeHost()
+        try {
+            provider.start(host)
+            val note = host.notes.poll(5, TimeUnit.SECONDS)
+                ?: throw AssertionError("no channel_title note posted")
+            assertEquals(ChatProviderId.YOUTUBE, note.first)
+            assertEquals("channel_title", note.second)
+            assertEquals("Gamer One", note.third)
+        } finally {
+            provider.stop()
+        }
+    }
+}

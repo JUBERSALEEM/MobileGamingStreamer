@@ -51,6 +51,14 @@ class YouTubeChatProvider(
     private var linkArmed = false
 
     /**
+     * Cached own-channel title (memory only). Nulled on every fresh
+     * grant and on unlink so an account switch can never show a stale
+     * name; the worker refetches it once per grant.
+     */
+    @Volatile
+    private var identityTitle: String? = null
+
+    /**
      * Guards the (authState, linkArmed) pair: mutators write both
      * under it, the worker snapshots both under it. Two separate
      * volatiles would tear (worker observing cleared-armed with
@@ -194,6 +202,7 @@ class YouTubeChatProvider(
             }
             synchronized(linkLock) {
                 linkArmed = false
+                identityTitle = null
                 authState = ChatDeviceAuth.State.Authorized(
                     ChatDeviceAuth.Tokens(
                         accessToken = accessToken,
@@ -257,6 +266,7 @@ class YouTubeChatProvider(
             val stale = synchronized(linkLock) {
                 val current = (authState as? ChatDeviceAuth.State.Authorized)?.tokens?.accessToken
                 linkArmed = false
+                identityTitle = null
                 authState = ChatDeviceAuth.State.Idle
                 current
             }
@@ -286,6 +296,11 @@ class YouTubeChatProvider(
                 // 1. Authorization (silent re-authorize; UI only
                 // for the very first grant, via YouTubeAuthActivity).
                 val tokens = ensureAuthorized(host) ?: continue
+                // 1b. Channel identity for the "connected as" line
+                // (once per grant; failures retry quietly next loop).
+                if (identityTitle == null) {
+                    tryIdentity(host, tokens)?.let { identityTitle = it }
+                }
                 // 2. Live-chat resolve (retried: the YT broadcast may
                 // start after our RTMP session does).
                 if (liveChatId == null) {
@@ -330,7 +345,7 @@ class YouTubeChatProvider(
                         }
                         host.postState(
                             id, ChatConnectionState.RECONNECTING,
-                            "YouTube error: ${page.error.reason}"
+                            apiErrorLine(page.error)
                         )
                         if (page.error.isAuth()) {
                             // Renewal failed: the Failed state carries
@@ -454,6 +469,30 @@ class YouTubeChatProvider(
         }
     }
 
+    /**
+     * Best-effort identity fetch (1 quota unit): posts the
+     * `channel_title` bus note the account surfaces read. Null on any
+     * failure or quota exhaustion — the UI shows a nameless Connected.
+     */
+    private fun tryIdentity(host: ChatSessionHost, tokens: ChatDeviceAuth.Tokens): String? {
+        if (spendQuota(YouTubeChatApi.COST_CHANNEL_LIST) == null) return null
+        return when (val fetched = YouTubeChatApi.fetchOwnChannelTitle(transport, tokens.accessToken)) {
+            is YouTubeChatApi.ApiOutcome.Ok -> {
+                val title = fetched.value
+                if (title.isNullOrBlank()) {
+                    null
+                } else {
+                    try {
+                        host.postNote(id, "channel_title", title)
+                    } catch (_: Exception) {
+                    }
+                    title
+                }
+            }
+            else -> null
+        }
+    }
+
     private fun ensureLiveChatId(host: ChatSessionHost, tokens: ChatDeviceAuth.Tokens): String? {
         val spend = spendQuota(YouTubeChatApi.COST_BROADCAST_LIST)
         if (spend == null) {
@@ -486,7 +525,7 @@ class YouTubeChatProvider(
                 } else {
                     host.postState(
                         id, ChatConnectionState.RECONNECTING,
-                        "YouTube error: ${resolved.error.reason}"
+                        apiErrorLine(resolved.error)
                     )
                     null
                 }
@@ -535,6 +574,19 @@ class YouTubeChatProvider(
                     failSend(host, entry, "Network error — tap to retry.")
                 }
             }
+        }
+    }
+
+    /**
+     * Honest one-line API error: parameter rejections are named as
+     * request-shape problems (never auth), everything else keeps the
+     * legacy "YouTube error: <reason>" wording the UI already shows.
+     */
+    private fun apiErrorLine(error: YouTubeChatApi.ApiError): String {
+        return if (error.isParams()) {
+            "YouTube rejected the chat request (parameter error)."
+        } else {
+            "YouTube error: ${error.reason}"
         }
     }
 

@@ -38,6 +38,7 @@ object YouTubeChatApi {
     const val COST_BROADCAST_LIST = 1
     const val COST_CHAT_LIST = 5
     const val COST_CHAT_INSERT = 20
+    const val COST_CHANNEL_LIST = 1
     const val DEFAULT_DAY_CAP = 10_000
 
     /** Poll floor: the server interval is honored, never undercut below this. */
@@ -46,16 +47,61 @@ object YouTubeChatApi {
     /** YouTube wire cap for one chat message. */
     const val MAX_TEXT_CHARS = 200
 
-    /** Resolve the active broadcast's liveChatId (1 unit). Null = none/error. */
+    /**
+     * Resolve the active broadcast's liveChatId (1 unit). Null = none/error.
+     *
+     * Exactly ONE list filter: `mine=true`. Combining it with
+     * `broadcastStatus=` makes YouTube answer 400 `incompatibleParameters`
+     * (the filters are alternatives) — that combination was the live
+     * "YouTube error: incompatibleParameters" outage. Liveness is picked
+     * client-side instead: prefer a `live` broadcast, then `liveStarting`,
+     * then anything carrying a liveChatId (the id only exists on active
+     * broadcasts, and older mocks omit `status` entirely).
+     */
     fun resolveLiveChatId(transport: HttpTransport, accessToken: String): ApiOutcome<String?> {
         val result = transport.get(
-            "$API_BASE/liveBroadcasts?part=snippet&mine=true&broadcastStatus=active&maxResults=1",
+            "$API_BASE/liveBroadcasts?part=snippet,status&mine=true&maxResults=10",
+            mapOf("Authorization" to "Bearer $accessToken")
+        ) ?: return ApiOutcome.TransportFailed
+        if (result.code != 200) return ApiOutcome.Error(parseApiError(result.body, result.code))
+        return ApiOutcome.Ok(pickLiveChatId(JsonLite.parse(result.body)))
+    }
+
+    /** Client-side liveness pick over a broadcasts.list payload (null = no usable broadcast). */
+    fun pickLiveChatId(root: JsonLite.Value?): String? {
+        val items = root?.arr("items") ?: return null
+        fun chatOf(item: JsonLite.Value): String? {
+            return item.obj("snippet")?.str("liveChatId")?.ifBlank { null }
+        }
+        for (stage in listOf("live", "liveStarting")) {
+            for (item in items) {
+                if (item.obj("status")?.str("lifeCycleStatus") != stage) continue
+                val chat = chatOf(item)
+                if (chat != null) return chat
+            }
+        }
+        for (item in items) {
+            val chat = chatOf(item)
+            if (chat != null) return chat
+        }
+        return null
+    }
+
+    /**
+     * Own channel title for the "connected as" line (1 unit). Needs no
+     * new scope (`youtube.readonly` covers `channels.list&mine=true`);
+     * the title is display-only, kept in memory, never persisted.
+     * Null = none/error (the UI falls back to a nameless Connected).
+     */
+    fun fetchOwnChannelTitle(transport: HttpTransport, accessToken: String): ApiOutcome<String?> {
+        val result = transport.get(
+            "$API_BASE/channels?part=snippet&mine=true&maxResults=1",
             mapOf("Authorization" to "Bearer $accessToken")
         ) ?: return ApiOutcome.TransportFailed
         if (result.code != 200) return ApiOutcome.Error(parseApiError(result.body, result.code))
         val items = JsonLite.parse(result.body)?.arr("items") ?: return ApiOutcome.Ok(null)
         val first = items.firstOrNull() ?: return ApiOutcome.Ok(null)
-        return ApiOutcome.Ok(first.obj("snippet")?.str("liveChatId"))
+        return ApiOutcome.Ok(first.obj("snippet")?.str("title")?.ifBlank { null })
     }
 
     /** One chat page. */
@@ -128,6 +174,9 @@ object YouTubeChatApi {
         /** Auth errors need a re-link (revoked/expired grant). */
         fun isAuth(): Boolean =
             reason == "authError" || reason == "invalidCredentials" || code == 401
+
+        /** The API rejected the request shape itself (never an auth problem). */
+        fun isParams(): Boolean = reason == "incompatibleParameters" || reason == "invalidParameter"
     }
 
     sealed interface ApiOutcome<out T> {
