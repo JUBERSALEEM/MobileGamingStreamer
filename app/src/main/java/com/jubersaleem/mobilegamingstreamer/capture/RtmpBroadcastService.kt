@@ -29,6 +29,7 @@ import com.jubersaleem.mobilegamingstreamer.BroadcastStatusMessages
 import com.jubersaleem.mobilegamingstreamer.MainActivity
 import com.jubersaleem.mobilegamingstreamer.StreamUrlValidator
 import com.jubersaleem.mobilegamingstreamer.chat.ChatManagerHolder
+import com.jubersaleem.mobilegamingstreamer.chat.ChatSessionMode
 import com.jubersaleem.mobilegamingstreamer.chat.SilentAuth
 import com.jubersaleem.mobilegamingstreamer.chat.UrlConnectionTransport
 import com.jubersaleem.mobilegamingstreamer.chat.YouTubeChatApi
@@ -1496,6 +1497,24 @@ class RtmpBroadcastService : Service() {
         abrEnabled = intent.getBooleanExtra(EXTRA_ABR_ENABLED, true)
         directBroadcastId = intent.getStringExtra(EXTRA_DIRECT_BROADCAST_ID)?.ifBlank { null }
         directVideoId = intent.getStringExtra(EXTRA_DIRECT_VIDEO_ID)?.ifBlank { null }
+        // Batch 2d: bind the chat session window — the YouTube
+        // provider resolves a broadcast only when the session
+        // actually feeds YouTube (Direct leg or a YouTube ingest
+        // URL); custom-only windows park it (zero quota) while
+        // Twitch keeps resolving its own channel. Bound after all
+        // validation: a refused start binds nothing.
+        try {
+            ChatManagerHolder.bindChatSessionIfPresent(
+                ChatSessionMode.forSession(
+                    directLeg = !directBroadcastId.isNullOrBlank() ||
+                        !directVideoId.isNullOrBlank(),
+                    outputUrls = listOf(streamUrl) +
+                        listOfNotNull(secondaryStreamUrl?.ifBlank { null }) +
+                        pendingExtraUrls,
+                    startedWallMs = sessionWallStartMs
+                )
+            )
+        } catch (_: Exception) { }
         micMuted = getSharedPreferences(STATE_PREFS, MODE_PRIVATE).getBoolean(KEY_MIC_MUTED, false)
         val audioMode = intent.getStringExtra(EXTRA_AUDIO_MODE) ?: AUDIO_MODE_BALANCED
         activeAudioMode = audioMode
@@ -2516,6 +2535,12 @@ class RtmpBroadcastService : Service() {
         }
         directBroadcastId = null
         directVideoId = null
+        // Batch 2d: the session window ends — chat resolution
+        // unparks (idempotent; onDestroy repeats it for teardown
+        // paths that never entered a session).
+        try {
+            ChatManagerHolder.bindChatSessionIfPresent(null)
+        } catch (_: Exception) { }
         directStatsConcurrent = null
         directStatsTotal = null
         directStatsAtMs = 0L
@@ -2876,6 +2901,9 @@ class RtmpBroadcastService : Service() {
         secondaryRecoveryDriver.onDestroyed()
         stopExtraSlots()
         stopDirectWorker()
+        try {
+            ChatManagerHolder.bindChatSessionIfPresent(null)
+        } catch (_: Exception) { }
         if (commandReceiverRegistered) {
             try { unregisterReceiver(commandReceiver) } catch (_: IllegalArgumentException) { }
             commandReceiverRegistered = false

@@ -43,6 +43,24 @@ class ChatSessionManager(
         sessionCounts.values.forEach { it.set(0L) }
     }
 
+    /**
+     * Batch 2d: bind the RTMP session window (null = no session).
+     * Forwards to [SessionAwareChatProvider]s only — Twitch never
+     * sees the mode (it resolves its own channel either way).
+     * Never throws; runs on the manager executor like every other
+     * provider call.
+     */
+    fun bindSessionMode(mode: ChatSessionMode?) {
+        submit {
+            for ((_, provider) in providers) {
+                try {
+                    (provider as? SessionAwareChatProvider)?.bindSessionMode(mode)
+                } catch (_: Exception) {
+                }
+            }
+        }
+    }
+
     private val host = object : ChatSessionHost {
         override fun wallMs(): Long = System.currentTimeMillis()
 
@@ -277,6 +295,16 @@ interface LinkableChatProvider : ChatProvider {
     val authState: ChatDeviceAuth.State
     fun beginLink()
     fun unlink()
+}
+
+/**
+ * Batch 2d: a provider that gates on the RTMP session window
+ * (YouTube only — Twitch implements [LinkableChatProvider] alone
+ * and resolves its own channel in every session shape).
+ */
+interface SessionAwareChatProvider : ChatProvider {
+    /** Bind the live session window (null = no session info). */
+    fun bindSessionMode(mode: ChatSessionMode?)
 }
 
 /** Persisted chat prefs (enablement; client IDs live here too). */

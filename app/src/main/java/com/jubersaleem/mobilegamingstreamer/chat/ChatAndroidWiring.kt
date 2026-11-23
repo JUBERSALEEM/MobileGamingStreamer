@@ -202,6 +202,14 @@ object ChatManagerHolder {
         }
     }
 
+    /** Batch 2d: bind the chat session window without building the manager. */
+    fun bindChatSessionIfPresent(mode: ChatSessionMode?) {
+        try {
+            manager?.bindSessionMode(mode)
+        } catch (_: Exception) {
+        }
+    }
+
     /** Process-wide manager (built once; providers constructed once). */
     fun get(context: Context): ChatSessionManager {
         manager?.let { return it }

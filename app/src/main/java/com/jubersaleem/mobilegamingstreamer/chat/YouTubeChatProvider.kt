@@ -31,6 +31,15 @@ import java.util.concurrent.atomic.AtomicLong
  * (Settings, Stream, overlay, Scenes) falls back to an honest
  * AUTH REQUIRED with a retry. A late grant still wins (the grant
  * callbacks overwrite Failed unconditionally).
+ *
+ * Batch 2d session window: [bindSessionMode] tells the worker what
+ * the live RTMP session feeds. A custom-only window parks
+ * broadcast resolution with an honest state and zero quota (no
+ * `mine=true` spin for a session that cannot carry YouTube chat);
+ * the park gates resolution only — a live chat keeps polling, and
+ * stop/start cycles preserve the mode so a revive mid-session
+ * re-parks instead of resolving. Null (or never bound) is legacy
+ * behavior: resolve unconditionally.
  */
 class YouTubeChatProvider(
     private val transport: HttpTransport,
@@ -38,7 +47,7 @@ class YouTubeChatProvider(
     private val quotaStore: ChatQuotaStore? = null,
     private val dayCap: Int = YouTubeChatApi.DEFAULT_DAY_CAP,
     private val linkTimeoutMs: Long = LINK_TIMEOUT_MS
-) : LinkableChatProvider {
+) : LinkableChatProvider, SessionAwareChatProvider {
     override val id: ChatProviderId = ChatProviderId.YOUTUBE
     override val maxTextChars: Int = YouTubeChatApi.MAX_TEXT_CHARS
 
@@ -93,6 +102,29 @@ class YouTubeChatProvider(
     @Volatile
     private var ledger: ChatQuotaLedger = ChatQuotaLedger()
 
+    /**
+     * Batch 2d session window (null = no session info = resolve
+     * unconditionally). Written from the manager executor, read by
+     * the worker; deliberately NOT cleared by [stop] — the mode
+     * belongs to the RTMP session (the service clears it at
+     * session stop), so a revive mid-session re-parks.
+     */
+    @Volatile
+    private var sessionMode: ChatSessionMode? = null
+
+    /** Worker-thread-only: the park line posts once per episode. */
+    private var parkPosted = false
+
+    /**
+     * Bind the live session window. The worker picks it up on its
+     * next resolve tick — no interrupt (interrupting a backoff or
+     * poll sleep would kill the worker, and bind has no revive
+     * path; the 60s backoff cap bounds the lag).
+     */
+    override fun bindSessionMode(mode: ChatSessionMode?) {
+        sessionMode = mode
+    }
+
     override fun start(host: ChatSessionHost) {
         try {
             hostRef = host
@@ -125,6 +157,11 @@ class YouTubeChatProvider(
             val host = hostRef ?: return
             if (!running) return
             if (worker?.isAlive == true) return
+            // A new worker run is a new park episode: the latch
+            // resets so a revive mid-session re-posts the park
+            // line (without this, surfaces would stick on the
+            // CONNECTING that start() posted).
+            parkPosted = false
             val thread = Thread({ runLoop(host) }, "mgs-yt-chat")
             thread.isDaemon = true
             worker = thread
@@ -536,6 +573,20 @@ class YouTubeChatProvider(
     }
 
     private fun ensureLiveChatId(host: ChatSessionHost, tokens: ChatDeviceAuth.Tokens): String? {
+        val mode = sessionMode
+        if (mode != null && mode.isCustomOnly) {
+            // Batch 2d: this session feeds no YouTube leg — park
+            // with an honest state (once per episode) and zero
+            // quota. Re-checks ride the caller's capped backoff;
+            // a live chat never reaches here (a resolved
+            // liveChatId skips resolution entirely).
+            if (!parkPosted) {
+                parkPosted = true
+                host.postState(id, ChatConnectionState.RECONNECTING, PARKED_NO_YOUTUBE_LEG)
+            }
+            return null
+        }
+        parkPosted = false
         val spend = spendQuota(YouTubeChatApi.COST_BROADCAST_LIST)
         if (spend == null) {
             haltQuota(host, "YouTube quota spent for today.")
@@ -777,6 +828,12 @@ class YouTubeChatProvider(
 
         /** Failed reason when [linkWaitExpired] trips (link-oriented: maps to AUTH REQUIRED). */
         const val LINK_TIMEOUT_REASON = "Google sign-in timed out — tap CONNECT to retry."
+
+        /**
+         * Batch 2d park line: posted (once per park episode) when
+         * the bound session window feeds no YouTube leg.
+         */
+        const val PARKED_NO_YOUTUBE_LEG = "No YouTube destination in this session."
 
         /**
          * Pure stuck-guard: true once an armed attempt ([armedAtMs],

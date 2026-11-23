@@ -213,4 +213,37 @@ class ChatSessionManagerTest {
         val failed = mgr.send(ChatProviderId.YOUTUBE, "hi")
         assertEquals(ChatSendState.FAILED, ChatBus.current.outbox[failed]!!.state)
     }
+
+    private class FakeSessionProvider(
+        override val id: ChatProviderId
+    ) : SessionAwareChatProvider {
+        val bound = mutableListOf<ChatSessionMode?>()
+        override val maxTextChars: Int = 100
+        override fun start(host: ChatSessionHost) {}
+        override fun stop() {}
+        override fun queueSend(text: String): String = "s-1"
+        override fun retrySend(localId: String) {}
+        override fun bindSessionMode(mode: ChatSessionMode?) {
+            bound += mode
+        }
+    }
+
+    @Test
+    fun bindSessionModeReachesSessionAwareProvidersOnly() {
+        val session = FakeSessionProvider(ChatProviderId.YOUTUBE)
+        val plain = FakeProvider(ChatProviderId.TWITCH)
+        val mgr = ChatSessionManager(
+            mapOf(session.id to session, plain.id to plain),
+            MapChatManagerPrefs(), direct
+        )
+        val mode = ChatSessionMode(
+            hasYouTubeLeg = false, customOutputCount = 2, startedWallMs = 9L
+        )
+        mgr.bindSessionMode(mode)
+        mgr.bindSessionMode(null)
+        assertEquals(listOf(mode, null), session.bound)
+        // Binding is lifecycle-neutral: nothing starts or stops.
+        assertEquals(0, plain.starts)
+        assertEquals(0, plain.stops)
+    }
 }
