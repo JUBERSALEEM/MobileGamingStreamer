@@ -227,6 +227,19 @@ Harness at `663a18a`: 1490 passed, 0 failed. CI green on
 APK, reproduce the GO LIVE crash, relaunch, COPY REPORT, and send
 the report text — it names the crashing frame.
 
+### 4c. Versioned publish (maintainer-authorized 2026-11-23)
+
+The standing no-tags/no-releases rule was explicitly overridden
+for this publish. `4a45134` adds a `publish_release` manual-dispatch
+flag (default off; push/PR behavior unchanged). Dispatched run
+`45250960760`: release-build + publish + emulator install/launch
+all green. Published pre-release `v0.5.25-release.588`
+(`releases/tag/v0.5.25-release.588`): `MobileGamingStreamer-0.5.25-release.apk`
+(57,967,378 bytes ≈ the 55 MB on-device size) + support bundle zip.
+Release variant, versionCode 32, pinned-key signed — installs as an
+update over prior 0.5.2x builds from this lineage.
+This is the build to reproduce the GO LIVE crash on and COPY REPORT from.
+
 ## 5. Fix status table (Fixed-tested / Fixed-needs-device / Unresolved)
 
 | ID | Item | Status | Evidence |
