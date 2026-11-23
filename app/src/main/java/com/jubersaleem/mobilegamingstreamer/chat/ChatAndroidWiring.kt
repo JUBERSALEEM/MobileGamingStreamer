@@ -1,8 +1,8 @@
 package com.jubersaleem.mobilegamingstreamer.chat
 
 import android.content.Context
+import com.google.android.gms.auth.GoogleAuthUtil
 import com.google.android.gms.auth.api.identity.AuthorizationRequest
-import com.google.android.gms.auth.api.identity.ClearTokenRequest
 import com.google.android.gms.auth.api.identity.Identity
 import com.google.android.gms.common.api.ApiException
 import com.google.android.gms.common.api.Scope
@@ -65,8 +65,9 @@ class PrefsChatQuotaStore(context: Context) : ChatQuotaStore {
 
 /** OAuth token bundles in the Keystore vault (never plain prefs). */
 class VaultChatTokenStore(private val appContext: Context) : ChatTokenStore {
-    override fun load(slot: String): String? =
-        StreamKeyVault.loadSecret(appContext, vaultSlot(slot) ?: return null)
+    override fun load(slot: String): String? {
+        return StreamKeyVault.loadSecret(appContext, vaultSlot(slot) ?: return null)
+    }
 
     override fun save(slot: String, raw: String) {
         StreamKeyVault.saveSecret(appContext, vaultSlot(slot) ?: return, raw)
@@ -126,12 +127,10 @@ class PlayServicesYouTubeTokens(appContext: Context) : YouTubeTokenSupplier {
     override fun dropCached(accessToken: String) {
         try {
             if (accessToken.isBlank()) return
-            Tasks.await(
-                Identity.getAuthorizationClient(app).clearToken(
-                    ClearTokenRequest.builder().setToken(accessToken).build()
-                ),
-                DROP_TIMEOUT_MS, TimeUnit.MILLISECONDS
-            )
+            // Classic GMS cache invalidation (AuthorizationClient
+            // exposes no token-clear API): the next authorize()
+            // re-mints. Blocking — worker thread only.
+            GoogleAuthUtil.clearToken(app, accessToken)
         } catch (_: Exception) {
         }
     }
@@ -147,7 +146,6 @@ class PlayServicesYouTubeTokens(appContext: Context) : YouTubeTokenSupplier {
 
     companion object {
         private const val AUTHORIZE_TIMEOUT_MS = 30_000L
-        private const val DROP_TIMEOUT_MS = 10_000L
     }
 }
 

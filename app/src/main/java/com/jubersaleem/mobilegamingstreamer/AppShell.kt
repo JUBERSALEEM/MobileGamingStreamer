@@ -178,6 +178,8 @@ data class StudioActions(
     val onAddVideoLayer: (String) -> Unit = {},
     val onAddClockLayer: (String) -> Unit = {},
     val onAddTimerLayer: (String) -> Unit = {},
+    val onAddViewersLayer: (String) -> Unit = {},
+    val onAddStatusLayer: (String) -> Unit = {},
     val onReplaceImageLayer: (String, String) -> Unit = { _, _ -> },
     val onReplaceVideoLayer: (String, String) -> Unit = { _, _ -> },
     val onRemoveLayer: (String, String) -> Unit = { _, _ -> },

@@ -213,6 +213,8 @@ fun SceneEditorScreen(
                 onAddVideoLayer = actions.onAddVideoLayer,
                 onAddClockLayer = actions.onAddClockLayer,
                 onAddTimerLayer = actions.onAddTimerLayer,
+                onAddViewersLayer = actions.onAddViewersLayer,
+                onAddStatusLayer = actions.onAddStatusLayer,
                 onRemoveLayer = actions.onRemoveLayer,
                 onMoveLayer = actions.onMoveLayer,
                 onMoveLayerToIndex = actions.onMoveLayerToIndex,
