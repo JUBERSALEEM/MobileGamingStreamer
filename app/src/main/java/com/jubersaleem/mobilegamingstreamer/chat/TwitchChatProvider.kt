@@ -483,7 +483,13 @@ class TwitchChatProvider(
             Thread.sleep(ms.coerceAtLeast(0L))
             running
         } catch (_: InterruptedException) {
-            Thread.currentThread().interrupt()
+            // Consumed, never re-set: beginLink() uses interrupt()
+            // to wake a parked worker (idle wait → device-grant
+            // polling), and stop() is observed via running=false at
+            // the loop head (plus socket close). A sticky flag would
+            // make every poll-interval sleep throw at once, spinning
+            // the pending loop at network speed and ignoring the
+            // server's interval.
             false
         }
     }

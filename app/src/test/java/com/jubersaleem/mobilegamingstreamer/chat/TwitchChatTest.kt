@@ -2,6 +2,7 @@ package com.jubersaleem.mobilegamingstreamer.chat
 
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -316,6 +317,75 @@ class TwitchChatTest {
             val terminal = generateSequence { host.states.poll(5, TimeUnit.SECONDS) }
                 .first { it == ChatConnectionState.LIVE || it == ChatConnectionState.ERROR }
             assertEquals(ChatConnectionState.ERROR, terminal)
+        } finally {
+            provider.stop()
+        }
+    }
+
+    /**
+     * L-H1: device-code issue (5s server interval) with a grant
+     * that stays pending forever. Token polls are counted
+     * atomically; the wall clock is real so the issued code never
+     * reads as lapsed mid-test.
+     */
+    private class PendingTransport : HttpTransport {
+        val tokenPolls = AtomicInteger(0)
+
+        override fun get(url: String, headers: Map<String, String>): HttpTransport.Result? =
+            HttpTransport.Result(404, "{}")
+
+        override fun postForm(url: String, fields: Map<String, String>): HttpTransport.Result? {
+            return when {
+                url.contains("oauth2/device") -> HttpTransport.Result(
+                    200,
+                    "{\"device_code\":\"d9\",\"user_code\":\"U9\"," +
+                        "\"verification_uri\":\"https://id.twitch.tv/activate\"," +
+                        "\"expires_in\":300,\"interval\":5}"
+                )
+                url.contains("oauth2/token") -> {
+                    tokenPolls.incrementAndGet()
+                    HttpTransport.Result(400, "{\"message\":\"authorization pending\"}")
+                }
+                else -> HttpTransport.Result(404, "{}")
+            }
+        }
+
+        override fun postJson(url: String, headers: Map<String, String>, body: String): HttpTransport.Result? =
+            HttpTransport.Result(404, "{}")
+
+        override fun wallMs(): Long = System.currentTimeMillis()
+    }
+
+    @Test
+    fun pendingPollsRespectServerIntervalAfterLinkWake() {
+        val transport = PendingTransport()
+        val host = FakeHost()
+        val provider = TwitchChatProvider(
+            transport, LoopFactory(LoopSocket(emptyList())), MemStore(), { "client" },
+            idleTimeoutMs = 60_000L
+        )
+        provider.start(host)
+        try {
+            // Worker reaches the idle park (ERROR precedes the 30s sleep).
+            val idle = generateSequence { host.states.poll(5, TimeUnit.SECONDS) }
+                .first { it == ChatConnectionState.ERROR }
+            assertEquals(ChatConnectionState.ERROR, idle)
+            // beginLink() issues the code on this thread, then
+            // interrupts the parked worker to start polling.
+            provider.beginLink()
+            assertTrue(provider.authState is ChatDeviceAuth.State.CodeIssued)
+            // Liveness: the first poll must land (worker is awake).
+            val deadline = System.currentTimeMillis() + 5_000L
+            while (transport.tokenPolls.get() < 1 && System.currentTimeMillis() < deadline) {
+                Thread.sleep(50L)
+            }
+            assertEquals(1, transport.tokenPolls.get())
+            // The server said 5s: 3s later exactly one poll exists.
+            // (A sticky interrupt flag hot-spins here — thousands of
+            // polls in the same window — so the margin is enormous,
+            // and scheduling stalls can only delay poll #2 further.)
+            Thread.sleep(3_000L)
+            assertEquals(1, transport.tokenPolls.get())
         } finally {
             provider.stop()
         }
