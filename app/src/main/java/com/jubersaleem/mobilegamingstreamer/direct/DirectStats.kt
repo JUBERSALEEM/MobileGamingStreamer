@@ -53,12 +53,18 @@ object DirectStats {
         data class Unavailable(val failure: DirectErrors.Failure) : Outcome
     }
 
+    /**
+     * @param refund P4 settlement (see [DirectProvisioning.provision]):
+     * returns the unit when the API provably never processed the
+     * poll. Sits before [spend] so the guardrail keeps the
+     * trailing-lambda slot.
+     */
     fun fetch(
         transport: HttpTransport,
         accessToken: String,
         videoId: String,
-        spend: (cost: Int) -> Boolean,
-        refund: (cost: Int) -> Unit = {}
+        refund: (cost: Int) -> Unit = {},
+        spend: (cost: Int) -> Boolean
     ): Outcome {
         if (videoId.isBlank()) {
             return Outcome.Unavailable(DirectErrors.transport())

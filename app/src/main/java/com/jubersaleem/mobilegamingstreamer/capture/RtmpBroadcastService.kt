@@ -1959,7 +1959,7 @@ class RtmpBroadcastService : Service() {
                 return
             }
         }
-        when (val outcome = DirectStats.fetch(UrlConnectionTransport(), token, videoId, ::directSpend)) {
+        when (val outcome = DirectStats.fetch(UrlConnectionTransport(), token, videoId, spend = ::directSpend)) {
             is DirectStats.Outcome.Ok -> {
                 directStatsConcurrent = outcome.stats.concurrentViewers
                 directStatsTotal = outcome.stats.totalViews

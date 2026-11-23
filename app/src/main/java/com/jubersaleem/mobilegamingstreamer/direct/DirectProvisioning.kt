@@ -72,13 +72,14 @@ object DirectProvisioning {
     /**
      * Provision one bound endpoint.
      *
-     * @param spend guardrail: return true to authorize spending
-     * [cost] units (persist the ledger first); false aborts BEFORE
-     * the matching network call.
      * @param refund P4 settlement: returns [cost] units of a
      * reservation the API provably never processed (see
      * [QuotaAccounting.settle]); transport-ambiguous and processed
-     * failures keep their charge.
+     * failures keep their charge. Sits BEFORE [spend] so the
+     * required guardrail keeps the trailing-lambda slot.
+     * @param spend guardrail: return true to authorize spending
+     * [cost] units (persist the ledger first); false aborts BEFORE
+     * the matching network call.
      */
     fun provision(
         transport: HttpTransport,
@@ -86,8 +87,8 @@ object DirectProvisioning {
         title: String,
         privacy: String,
         scheduledStartIso: String,
-        spend: (cost: Int) -> Boolean,
-        refund: (cost: Int) -> Unit = {}
+        refund: (cost: Int) -> Unit = {},
+        spend: (cost: Int) -> Boolean
     ): Outcome {
         var spent = 0
         val sessionTitle = title.ifBlank { "Mobile Gaming Streamer" }

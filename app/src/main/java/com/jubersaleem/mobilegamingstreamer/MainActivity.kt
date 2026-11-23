@@ -1180,7 +1180,7 @@ class MainActivity : ComponentActivity() {
                 runOnUiThread { if (!provisionCancelled) status = "Reserving your YouTube broadcast…" }
                 val outcome = DirectProvisioning.provision(
                     UrlConnectionTransport(), token, title, privacy,
-                    provisioningNowIso(), ::directSpend
+                    provisioningNowIso(), spend = ::directSpend
                 )
                 if (provisionCancelled) return@Thread
                 when (outcome) {
