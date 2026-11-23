@@ -95,6 +95,10 @@ android {
 dependencies {
     implementation(platform("androidx.compose:compose-bom:2025.10.01"))
     implementation("androidx.activity:activity-compose:1.11.0")
+    // Lint gate (InvalidFragmentVersionForActivityResult): pin fragment
+    // above the 1.3.0 floor the Activity-Result APIs require. Runtime-inert
+    // (the app uses no fragments); present for the GMS/auth graph + lint.
+    implementation("androidx.fragment:fragment:1.8.0")
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.material3:material3")
