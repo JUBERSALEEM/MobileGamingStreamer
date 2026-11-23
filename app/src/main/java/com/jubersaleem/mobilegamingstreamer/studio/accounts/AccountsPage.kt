@@ -703,7 +703,7 @@ private fun CustomRtmpDestinationsSection(
                                 label = if (selected) "SELECTED" else "SELECT",
                                 onClick = { onToggle(destination.id, !selected) },
                                 enabled = ready || selected,
-                                style = if (selected) ClayButtonStyle.Primary else ClayButtonStyle.Raised,
+                                style = if (selected) ClayButtonStyle.Filled else ClayButtonStyle.Raised,
                                 modifier = Modifier.weight(1f)
                             )
                             ClayButton(

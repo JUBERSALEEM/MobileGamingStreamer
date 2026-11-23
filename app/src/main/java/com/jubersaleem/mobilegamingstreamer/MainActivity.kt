@@ -1537,7 +1537,7 @@ class MainActivity : ComponentActivity() {
         val legacyId = CustomDestinationPolicy.LEGACY_ID
             .takeIf { id -> customDestinations.any { it.id == id } }
         val legacy = LiveSelectionPolicy.fromLegacy(destination, legacyId)
-        if (liveSelection.isNotEmpty()) {
+        if (!liveSelection.isEmpty()) {
             // Keep legacy enum in sync for old UI surfaces, but trust
             // the explicit multi-select for the actual GO LIVE handoff.
             return liveSelection
@@ -1670,8 +1670,8 @@ class MainActivity : ComponentActivity() {
                 return
             }
             if (id == CustomDestinationPolicy.LEGACY_ID) {
-                key = trimmedKey
-                server = trimmedServer
+                this.key = trimmedKey
+                this.server = trimmedServer
             }
         }
         val updated = existing.copy(
@@ -1681,7 +1681,7 @@ class MainActivity : ComponentActivity() {
         )
         persistCustomDestinations(CustomDestinationPolicy.upsert(customDestinations, updated))
         if (id == CustomDestinationPolicy.LEGACY_ID) {
-            server = trimmedServer
+            this.server = trimmedServer
             getSharedPreferences(StreamDestinationPolicy.PREFS_NAME, MODE_PRIVATE).edit()
                 .putString(StreamDestinationPolicy.KEY_SAVED_SERVER, trimmedServer)
                 .apply()
