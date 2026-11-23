@@ -201,7 +201,48 @@ Ruled out by inspection (all sound): OAuth scopes (`youtube` full scope requeste
 
 Harness at `9e03434`: 1477 passed, 0 failed.
 
-## 5. Next work (Batch 2e, in recon — not started)
+### 4b. Crash hunt on the fixed build (device report: GO LIVE crashes on all three destinations)
+
+Ground-truth correction: the ~18 MB CI artifact is the *zipped*
+APK; it extracts to the ~55 MB APK on the device. The tester IS on
+the fixed build — the crash is real on fixed code, not a stale
+install. (An earlier reply disputed provenance; that diagnosis was
+wrong and is withdrawn.)
+
+| Commit | Fix |
+|---|---|
+| `ac55136` | Handoff scene-encoding wrapped in try/catch: a scenes-config encode failure can no longer crash GO LIVE; falls back to null (direct ScreenSource). |
+| `663a18a` | No-PC crash reporter: global handler persists a REDACTED report (exception class/message, top app frames, last-30 breadcrumbs; rtmp URLs / bearer tokens / key assignments stripped), shown on next launch with COPY REPORT / CLOSE. Breadcrumb call sites mark every go-live stage (tap → gate → provisioning → consent → handoff → service start/stop). |
+
+Main-thread GO LIVE path re-audited at `ac55136` and sound:
+handoff assembly, ordered-outputs fan-out, vault/slot reads,
+`buildVideoSource`/`swapVideoSource`, `stopBroadcast`, receiver
+mapping, projection release, three `as?` casts (all nullable-safe),
+`!!` (one, provably non-null), `check/require` (none on the path).
+Only scene encoding was unguarded — fixed above.
+
+Harness at `663a18a`: 1490 passed, 0 failed. CI green on
+`663a18a` (Development `45247949083`, Android/APK
+`45247959942`). Next step needs the device: install the `663a18a`
+APK, reproduce the GO LIVE crash, relaunch, COPY REPORT, and send
+the report text — it names the crashing frame.
+
+## 5. Fix status table (Fixed-tested / Fixed-needs-device / Unresolved)
+
+| ID | Item | Status | Evidence |
+|---|---|---|---|
+| P1 | STOP-before-service / racing STOP veto | Fixed-tested | Pins + harness; device STOP behavior still needs one-tap confirm |
+| P2 | State-machine / stuck-transition guards | Fixed-tested | Pins + harness |
+| P3 | SceneSource bypass (explicit-only) | Fixed-tested | `1c60701` pins + harness; needs device GO LIVE to confirm end-to-end |
+| P4 | Direct quota / analyzer seam | Fixed-tested | Pins + harness |
+| P5-stats | Stats/quality plumbing | Fixed-tested | Pins + harness |
+| P5-chat | Chat on secondary outputs | Unresolved | ChatBus gap OPEN (engine seam laid, session window `fd012f5`, no live verification) |
+| OAuth-10 | `ApiException` 10 named (build-registration mismatch) | Fixed-tested | `1c60701`, no-PC discriminator |
+| YT-create | `selfDeclaredMadeForKids` 400 on create | Fixed-needs-device | `9e03434` + pin; device create/reuse not yet re-run |
+| GO LIVE crash | Crash on all three destinations (fixed build) | Unresolved | Crash reporter `663a18a` built to capture it; needs device report text |
+| 11 caps | Eleven preserved capabilities | Fixed-tested | Pins + harness (no feature deleted) |
+
+## 6. Next work (Batch 2e, in recon — not started)
 
 Destination management + multi-select GO LIVE UI: the store,
 vault slots, union assembly, and gates from 2a–2d are all laid,
