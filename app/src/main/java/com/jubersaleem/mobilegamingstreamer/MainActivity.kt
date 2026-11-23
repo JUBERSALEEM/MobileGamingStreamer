@@ -829,18 +829,13 @@ class MainActivity : ComponentActivity() {
                         fps = fps,
                         orientation = orientation,
                         destination = destination,
+                        customDestinations = customDestinations,
+                        liveSelection = currentLiveSelection(),
+                        customDestinationKeys = customDestinations.associate { it.id to hasCustomKey(it.id) },
                         visualMode = visualMode,
                         visualCustom = visualCustom,
-                        canGoLive = StreamDestinationPolicy.goLiveBlockReason(
-                            destination,
-                            StreamDestinationPolicy.manualStatus(server, key.isNotBlank()),
-                            isYouTubeLinked()
-                        ) == null,
-                        goLiveBlockReason = StreamDestinationPolicy.goLiveBlockReason(
-                            destination,
-                            StreamDestinationPolicy.manualStatus(server, key.isNotBlank()),
-                            isYouTubeLinked()
-                        ),
+                        canGoLive = computeGoLiveBlockReason() == null,
+                        goLiveBlockReason = computeGoLiveBlockReason(),
                         streamQuality = StreamQualityUiState(
                             profileSupport = profileSupport,
                             bitrateMbps = streamBitrateMbps,
@@ -1001,13 +996,19 @@ class MainActivity : ComponentActivity() {
                         onMicMuteChange = {
                             RtmpBroadcastService.requestMicMuted(this@MainActivity, it)
                         },
-                        onDestinationChange = {
-                            destination = it
-                            getSharedPreferences(StreamDestinationPolicy.PREFS_NAME, MODE_PRIVATE).edit()
-                                .putString(StreamDestinationPolicy.KEY_SELECTED, it.name)
-                                .apply()
-                        },
+                        onDestinationChange = { setLegacyDestination(it) },
                         onSaveDestination = { saveDestination() },
+                        onAddCustomDestination = { name, server, key ->
+                            addCustomDestination(name, server, key)
+                        },
+                        onUpdateCustomDestination = { id, name, server, key ->
+                            updateCustomDestination(id, name, server, key)
+                        },
+                        onDeleteCustomDestination = { id -> deleteCustomDestination(id) },
+                        onToggleCustomDestination = { id, selected ->
+                            toggleCustomDestinationSelection(id, selected)
+                        },
+                        onToggleYouTubeSelection = { selected -> toggleYouTubeSelection(selected) },
                         onVisualModeChange = {
                             visualMode = it
                             pushVisualQuality()
@@ -1223,19 +1224,19 @@ class MainActivity : ComponentActivity() {
         CrashCapture.crumb(this, "go-live tapped dest=" + destination.name)
         // Destination gate (defense in depth: the GO LIVE button already
         // disables, but the flow must never start on a bad selection).
+        val selection = currentLiveSelection()
         val youTubeLinked = isYouTubeLinked()
-        val gate = StreamDestinationPolicy.goLiveBlockReason(
-            destination,
-            StreamDestinationPolicy.manualStatus(server, key.isNotBlank()),
-            youTubeLinked
+        val gate = LiveSelectionPolicy.blockReason(
+            selection = selection,
+            customs = customDestinations,
+            hasKey = { hasCustomKey(it) },
+            youTubeLinked = youTubeLinked
         )
         if (gate != null) {
             CrashCapture.crumb(this, "go-live blocked")
-            if ((destination == StreamDestination.MANUAL_RTMP || destination == StreamDestination.DUAL) &&
-                key.isBlank() &&
-                StreamDestinationPolicy.manualStatus(server, key.isNotBlank()) == ManualRtmpStatus.MISSING_KEY
-            ) {
-                // Original missing-key behavior (dialog + short status).
+            val legacyDefault = selection.customIds.contains(CustomDestinationPolicy.LEGACY_ID)
+            val legacyNeedsKey = legacyDefault && !hasCustomKey(CustomDestinationPolicy.LEGACY_ID)
+            if (legacyNeedsKey) {
                 showStreamKeyDialog = true
                 status = "Stream key required"
             } else {
@@ -1244,8 +1245,11 @@ class MainActivity : ComponentActivity() {
             return
         }
         CrashCapture.crumb(this, "gate passed")
-        // Manual leg (manual-only + dual): validate + vault, exactly as before.
-        if (StreamDestinationPolicy.usesManual(destination)) {
+
+        // Keep the legacy Stream-page fields in sync for the default
+        // manual destination. The default destination continues to use
+        // the Stream-page server/key for backward compatibility.
+        if (selection.customIds.contains(CustomDestinationPolicy.LEGACY_ID)) {
             val normalizedServer = server.trim()
             if (key.isBlank()) { showStreamKeyDialog = true; status = "Stream key required"; return }
             if (!StreamUrlValidator.isValidRtmpServerUrl(normalizedServer)) {
@@ -1264,9 +1268,10 @@ class MainActivity : ComponentActivity() {
                 StreamKeyVault.clear(this)
             }
         }
-        // YouTube leg (YouTube-only + dual): provision the bound
-        // broadcast + stream first; projection follows on success.
-        if (StreamDestinationPolicy.usesYouTube(destination)) {
+
+        // YouTube leg (when selected): provision the bound broadcast +
+        // stream first; projection follows on success.
+        if (selection.youtube) {
             startProvisioning(startupToken)
             return
         }
@@ -1523,15 +1528,186 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * GO LIVE selection truth. Until the multi-select UI lands, the
-     * legacy destination maps forward (legacy-identical sessions);
-     * the handoff below already resolves it generically, so flipping
-     * this to the persisted [liveSelection] is a one-line change.
+     * GO LIVE selection truth. Prefer the persisted multi-select
+     * selection when it names at least one output; fall back to the
+     * legacy destination mapping so existing single-manual/dual users
+     * keep working without reconfiguration.
      */
     private fun currentLiveSelection(): LiveSelection {
         val legacyId = CustomDestinationPolicy.LEGACY_ID
             .takeIf { id -> customDestinations.any { it.id == id } }
-        return LiveSelectionPolicy.fromLegacy(destination, legacyId)
+        val legacy = LiveSelectionPolicy.fromLegacy(destination, legacyId)
+        if (liveSelection.isNotEmpty()) {
+            // Keep legacy enum in sync for old UI surfaces, but trust
+            // the explicit multi-select for the actual GO LIVE handoff.
+            return liveSelection
+        }
+        return legacy
+    }
+
+    /** Sync legacy destination enum and the multi-select selection. */
+    private fun setLegacyDestination(next: StreamDestination) {
+        destination = next
+        getSharedPreferences(StreamDestinationPolicy.PREFS_NAME, MODE_PRIVATE).edit()
+            .putString(StreamDestinationPolicy.KEY_SELECTED, next.name)
+            .apply()
+        val legacyId = CustomDestinationPolicy.LEGACY_ID
+            .takeIf { id -> customDestinations.any { it.id == id } }
+        persistLiveSelection(LiveSelectionPolicy.fromLegacy(next, legacyId))
+    }
+
+    /** Toggle one custom destination in the GO LIVE multi-select. */
+    private fun toggleCustomDestinationSelection(id: String, selected: Boolean) {
+        val ids = liveSelection.customIds.toMutableList()
+        if (selected) {
+            if (id !in ids) ids.add(id)
+        } else {
+            ids.remove(id)
+        }
+        val next = liveSelection.copy(customIds = ids)
+        persistLiveSelection(next)
+        destination = LiveSelectionPolicy.toLegacy(next)
+        getSharedPreferences(StreamDestinationPolicy.PREFS_NAME, MODE_PRIVATE).edit()
+            .putString(StreamDestinationPolicy.KEY_SELECTED, destination.name)
+            .apply()
+    }
+
+    /** Toggle the YouTube leg in the GO LIVE multi-select. */
+    private fun toggleYouTubeSelection(selected: Boolean) {
+        val next = liveSelection.copy(youtube = selected)
+        persistLiveSelection(next)
+        destination = LiveSelectionPolicy.toLegacy(next)
+        getSharedPreferences(StreamDestinationPolicy.PREFS_NAME, MODE_PRIVATE).edit()
+            .putString(StreamDestinationPolicy.KEY_SELECTED, destination.name)
+            .apply()
+    }
+
+    private fun hasCustomKey(id: String): Boolean {
+        return try {
+            readCustomKey(id)?.isNotBlank() == true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun computeGoLiveBlockReason(): String? {
+        val selection = currentLiveSelection()
+        return LiveSelectionPolicy.blockReason(
+            selection = selection,
+            customs = customDestinations,
+            hasKey = { hasCustomKey(it) },
+            youTubeLinked = isYouTubeLinked()
+        )
+    }
+
+    private fun addCustomDestination(name: String, server: String, streamKey: String) {
+        val trimmedName = name.trim()
+        val trimmedServer = server.trim()
+        val trimmedKey = streamKey.trim()
+        if (!CustomDestinationPolicy.isValidName(trimmedName)) {
+            status = "Enter a platform name (1–48 characters)."
+            return
+        }
+        if (!StreamUrlValidator.isValidRtmpServerUrl(trimmedServer)) {
+            status = "Enter a valid RTMP server URL, such as rtmp://server.example/live"
+            return
+        }
+        if (trimmedKey.isBlank()) {
+            status = "Enter the stream key for this destination."
+            return
+        }
+        if (customDestinations.size >= CustomDestinationPolicy.MAX_DESTINATIONS) {
+            status = "You can save up to ${CustomDestinationPolicy.MAX_DESTINATIONS} custom destinations."
+            return
+        }
+        val now = System.currentTimeMillis()
+        val id = CustomDestinationPolicy.newId(now, (now xor trimmedName.hashCode().toLong()).toInt())
+        val entry = CustomRtmpDestination(
+            id = id,
+            name = trimmedName,
+            serverUrl = trimmedServer,
+            createdAtMs = now,
+            updatedAtMs = now
+        )
+        try {
+            StreamKeyVault.saveSecret(this, customKeySlot(id), trimmedKey)
+        } catch (error: Exception) {
+            status = "Could not securely save the stream key: " + (error.message ?: "Android Keystore unavailable")
+            return
+        }
+        persistCustomDestinations(CustomDestinationPolicy.upsert(customDestinations, entry))
+        status = "Destination saved"
+    }
+
+    private fun updateCustomDestination(id: String, name: String, server: String, streamKey: String?) {
+        val existing = customDestinations.firstOrNull { it.id == id } ?: run {
+            status = "Destination no longer exists."
+            return
+        }
+        val trimmedName = name.trim()
+        val trimmedServer = server.trim()
+        if (!CustomDestinationPolicy.isValidName(trimmedName)) {
+            status = "Enter a platform name (1–48 characters)."
+            return
+        }
+        if (!StreamUrlValidator.isValidRtmpServerUrl(trimmedServer)) {
+            status = "Enter a valid RTMP server URL, such as rtmp://server.example/live"
+            return
+        }
+        val trimmedKey = streamKey?.trim()
+        if (trimmedKey != null) {
+            if (trimmedKey.isEmpty()) {
+                status = "Enter the stream key for this destination."
+                return
+            }
+            try {
+                if (id == CustomDestinationPolicy.LEGACY_ID) {
+                    StreamKeyVault.save(this, trimmedKey)
+                }
+                StreamKeyVault.saveSecret(this, customKeySlot(id), trimmedKey)
+            } catch (error: Exception) {
+                status = "Could not securely save the stream key: " + (error.message ?: "Android Keystore unavailable")
+                return
+            }
+            if (id == CustomDestinationPolicy.LEGACY_ID) {
+                key = trimmedKey
+                server = trimmedServer
+            }
+        }
+        val updated = existing.copy(
+            name = trimmedName,
+            serverUrl = trimmedServer,
+            updatedAtMs = System.currentTimeMillis()
+        )
+        persistCustomDestinations(CustomDestinationPolicy.upsert(customDestinations, updated))
+        if (id == CustomDestinationPolicy.LEGACY_ID) {
+            server = trimmedServer
+            getSharedPreferences(StreamDestinationPolicy.PREFS_NAME, MODE_PRIVATE).edit()
+                .putString(StreamDestinationPolicy.KEY_SAVED_SERVER, trimmedServer)
+                .apply()
+        }
+        status = "Destination updated"
+    }
+
+    private fun deleteCustomDestination(id: String) {
+        val existed = customDestinations.any { it.id == id }
+        if (!existed) return
+        try {
+            StreamKeyVault.clearSecret(this, customKeySlot(id))
+        } catch (_: Exception) { }
+        if (id == CustomDestinationPolicy.LEGACY_ID) {
+            try { StreamKeyVault.clear(this) } catch (_: Exception) { }
+            key = ""
+        }
+        val nextCustoms = CustomDestinationPolicy.remove(customDestinations, id)
+        persistCustomDestinations(nextCustoms)
+        val nextSelection = liveSelection.copy(customIds = liveSelection.customIds.filter { it != id })
+        persistLiveSelection(nextSelection)
+        destination = LiveSelectionPolicy.toLegacy(nextSelection)
+        getSharedPreferences(StreamDestinationPolicy.PREFS_NAME, MODE_PRIVATE).edit()
+            .putString(StreamDestinationPolicy.KEY_SELECTED, destination.name)
+            .apply()
+        status = "Destination deleted"
     }
 
     /** Full publish URL for one resolved custom output (null when keyless). */

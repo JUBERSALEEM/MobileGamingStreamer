@@ -8,6 +8,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -55,7 +58,17 @@ import kotlinx.coroutines.delay
  * token-shaped is ever rendered (see the hub structure test).
  */
 @Composable
-fun AccountsPage(onBack: () -> Unit) {
+fun AccountsPage(
+    onBack: () -> Unit,
+    customDestinations: List<com.jubersaleem.mobilegamingstreamer.destinations.CustomRtmpDestination> = emptyList(),
+    liveSelection: com.jubersaleem.mobilegamingstreamer.destinations.LiveSelection = com.jubersaleem.mobilegamingstreamer.destinations.LiveSelection(),
+    customDestinationKeys: Map<String, Boolean> = emptyMap(),
+    onAddCustomDestination: (String, String, String) -> Unit = { _, _, _ -> },
+    onUpdateCustomDestination: (String, String, String, String?) -> Unit = { _, _, _, _ -> },
+    onDeleteCustomDestination: (String) -> Unit = {},
+    onToggleCustomDestination: (String, Boolean) -> Unit = { _, _ -> },
+    onToggleYouTubeSelection: (Boolean) -> Unit = {}
+) {
     val context = LocalContext.current
     val manager = remember { ChatManagerHolder.get(context) }
     val prefs = remember { ChatManagerHolder.prefs(context) }
@@ -67,6 +80,11 @@ fun AccountsPage(onBack: () -> Unit) {
     var twClient by remember { mutableStateOf(prefs.clientId(ChatProviderId.TWITCH)) }
     var ytError by remember { mutableStateOf<String?>(null) }
     var twHelp by remember { mutableStateOf(false) }
+    var showAddDestination by remember { mutableStateOf(false) }
+    var editDestinationId by remember { mutableStateOf<String?>(null) }
+    var destName by remember { mutableStateOf("") }
+    var destServer by remember { mutableStateOf("") }
+    var destKey by remember { mutableStateOf("") }
     LaunchedEffect(Unit) {
         try {
             manager.startAll()
@@ -168,6 +186,72 @@ fun AccountsPage(onBack: () -> Unit) {
                 }
             }
         )
+        CustomRtmpDestinationsSection(
+            destinations = customDestinations,
+            liveSelection = liveSelection,
+            keyPresence = customDestinationKeys,
+            onAdd = {
+                editDestinationId = null
+                destName = ""
+                destServer = ""
+                destKey = ""
+                showAddDestination = true
+            },
+            onEdit = { destination ->
+                editDestinationId = destination.id
+                destName = destination.name
+                destServer = destination.serverUrl
+                destKey = ""
+                showAddDestination = true
+            },
+            onDelete = onDeleteCustomDestination,
+            onToggle = onToggleCustomDestination
+        )
+
+        if (showAddDestination) {
+            val editing = editDestinationId?.let { id -> customDestinations.firstOrNull { it.id == id } }
+            com.jubersaleem.mobilegamingstreamer.ClayDialog(
+                title = if (editing != null) "Edit destination" else "Add custom RTMP destination",
+                onDismiss = { showAddDestination = false },
+                confirmLabel = if (editing != null) "SAVE" else "ADD",
+                onConfirm = {
+                    val id = editDestinationId
+                    if (id == null) {
+                        onAddCustomDestination(destName, destServer, destKey)
+                    } else {
+                        onUpdateCustomDestination(id, destName, destServer, destKey.ifBlank { null })
+                    }
+                    showAddDestination = false
+                }
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    ClayTextField(
+                        value = destName,
+                        onValueChange = { destName = it },
+                        label = "Platform name"
+                    )
+                    ClayTextField(
+                        value = destServer,
+                        onValueChange = { destServer = it },
+                        label = "Server URL (rtmp:// or rtmps://)",
+                        mono = true
+                    )
+                    ClayTextField(
+                        value = destKey,
+                        onValueChange = { destKey = it },
+                        label = if (editing != null) "Stream key (leave blank to keep current)" else "Stream key",
+                        mono = true
+                    )
+                    Text(
+                        text = "Stream keys are stored encrypted on this device and never shown after saving.",
+                        color = LocalMgsPalette.current.muted,
+                        fontSize = 11.sp,
+                        lineHeight = 16.sp
+                    )
+                }
+            }
+        }
+
         ComingSoonSection()
         Text(
             text = "Authorization lives with each provider. Disconnect clears it on this device " +
@@ -530,4 +614,114 @@ private fun capabilityLine(platform: ComingSoonPlatform): String {
     fun mark(ok: Boolean) = if (ok) "yes" else "no"
     return "Reads chat: ${mark(platform.chatRead)} • Sends chat: ${mark(platform.chatSend)} • " +
         "Viewers: ${mark(platform.viewers)} • Stream tools: ${mark(platform.streamMgmt)}"
+}
+
+@Composable
+private fun CustomRtmpDestinationsSection(
+    destinations: List<com.jubersaleem.mobilegamingstreamer.destinations.CustomRtmpDestination>,
+    liveSelection: com.jubersaleem.mobilegamingstreamer.destinations.LiveSelection,
+    keyPresence: Map<String, Boolean>,
+    onAdd: () -> Unit,
+    onEdit: (com.jubersaleem.mobilegamingstreamer.destinations.CustomRtmpDestination) -> Unit,
+    onDelete: (String) -> Unit,
+    onToggle: (String, Boolean) -> Unit
+) {
+    val p = LocalMgsPalette.current
+    ClaySurface(shape = RoundedCornerShape(28.dp)) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    ClaySectionLabel("Custom RTMP destinations")
+                    Text(
+                        text = "Add multiple platforms or servers. Select which destinations go live.",
+                        color = p.muted,
+                        fontSize = 12.sp,
+                        lineHeight = 18.sp
+                    )
+                }
+                ClayButton(
+                    label = "ADD",
+                    onClick = onAdd,
+                    style = ClayButtonStyle.Raised,
+                    icon = Icons.Rounded.Add
+                )
+            }
+
+            if (destinations.isEmpty()) {
+                Text(
+                    text = "No custom RTMP destinations yet. Add Twitch, Kick, a custom server, or another RTMP endpoint.",
+                    color = p.muted,
+                    fontSize = 12.sp,
+                    lineHeight = 18.sp
+                )
+            }
+
+            destinations.forEach { destination ->
+                val hasKey = keyPresence[destination.id] == true
+                val ready = com.jubersaleem.mobilegamingstreamer.destinations.CustomDestinationPolicy
+                    .isReady(destination, hasKey)
+                val selected = destination.id in liveSelection.customIds
+                ClaySurface(shape = RoundedCornerShape(20.dp)) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = destination.displayName(),
+                                    color = p.text,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Black
+                                )
+                                Text(
+                                    text = destination.serverUrl,
+                                    color = p.muted,
+                                    fontSize = 11.sp,
+                                    fontFamily = FontFamily.Monospace
+                                )
+                            }
+                            ClayStatusPill(
+                                label = if (ready) "READY" else "NEEDS SETUP",
+                                tone = if (ready) ClayTone.Active else ClayTone.Warning
+                            )
+                        }
+                        Text(
+                            text = if (hasKey) "Stream key: saved securely on this device" else "Stream key: missing",
+                            color = if (hasKey) p.muted else p.danger,
+                            fontSize = 11.sp
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            ClayButton(
+                                label = if (selected) "SELECTED" else "SELECT",
+                                onClick = { onToggle(destination.id, !selected) },
+                                enabled = ready || selected,
+                                style = if (selected) ClayButtonStyle.Primary else ClayButtonStyle.Raised,
+                                modifier = Modifier.weight(1f)
+                            )
+                            ClayButton(
+                                label = "EDIT",
+                                onClick = { onEdit(destination) },
+                                style = ClayButtonStyle.Raised,
+                                icon = Icons.Rounded.Edit
+                            )
+                            ClayButton(
+                                label = "DELETE",
+                                onClick = { onDelete(destination.id) },
+                                style = ClayButtonStyle.Raised,
+                                icon = Icons.Rounded.Delete
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
 }

@@ -94,6 +94,9 @@ data class StudioUiState(
     val orientation: String = "LANDSCAPE",
     val streamQuality: StreamQualityUiState = StreamQualityUiState(),
     val destination: StreamDestination = StreamDestination.NONE,
+    val customDestinations: List<com.jubersaleem.mobilegamingstreamer.destinations.CustomRtmpDestination> = emptyList(),
+    val liveSelection: com.jubersaleem.mobilegamingstreamer.destinations.LiveSelection = com.jubersaleem.mobilegamingstreamer.destinations.LiveSelection(),
+    val customDestinationKeys: Map<String, Boolean> = emptyMap(),
     val visualMode: VisualQualityMode = VisualQualityMode.STANDARD,
     val visualCustom: VisualQualitySettings = VisualQualitySettings(),
     val canGoLive: Boolean = false,
@@ -154,6 +157,11 @@ data class StudioActions(
     val onMicMuteChange: (Boolean) -> Unit = {},
     val onDestinationChange: (StreamDestination) -> Unit = {},
     val onSaveDestination: () -> Unit = {},
+    val onAddCustomDestination: (String, String, String) -> Unit = { _, _, _ -> },
+    val onUpdateCustomDestination: (String, String, String, String?) -> Unit = { _, _, _, _ -> },
+    val onDeleteCustomDestination: (String) -> Unit = { _ -> },
+    val onToggleCustomDestination: (String, Boolean) -> Unit = { _, _ -> },
+    val onToggleYouTubeSelection: (Boolean) -> Unit = { _ -> },
     val onVisualModeChange: (VisualQualityMode) -> Unit = {},
     val onVisualCustomChange: (VisualQualitySettings) -> Unit = {},
     val onVisualReset: () -> Unit = {},
@@ -397,7 +405,15 @@ fun StudioShell(
                         onAbout = { actions.onPageChange("ABOUT") }
                     )
                     AccountsHub.ROUTE -> AccountsPage(
-                        onBack = { actions.onPageChange("SETTINGS") }
+                        onBack = { actions.onPageChange("SETTINGS") },
+                        customDestinations = state.customDestinations,
+                        liveSelection = state.liveSelection,
+                        customDestinationKeys = state.customDestinationKeys,
+                        onAddCustomDestination = actions.onAddCustomDestination,
+                        onUpdateCustomDestination = actions.onUpdateCustomDestination,
+                        onDeleteCustomDestination = actions.onDeleteCustomDestination,
+                        onToggleCustomDestination = actions.onToggleCustomDestination,
+                        onToggleYouTubeSelection = actions.onToggleYouTubeSelection
                     )
                     "ABOUT" -> AboutPage(
                         onTerms = { actions.onPageChange("TERMS") },
