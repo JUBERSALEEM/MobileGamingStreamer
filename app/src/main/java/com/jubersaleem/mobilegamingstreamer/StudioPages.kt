@@ -343,7 +343,30 @@ data class StreamQualityUiState(
     val networkOk: Boolean = false,
     val droppedVideo: Long = 0L,
     val droppedAudio: Long = 0L,
-    val surfaceHint: Boolean = false
+    val surfaceHint: Boolean = false,
+    // N4/N6 dashboard truth (defaults = idle card).
+    val outputsLine: String = "",
+    val primaryState: String = "IDLE",
+    val secondaryState: String = "IDLE",
+    val secondaryBitrate: Long = 0L,
+    val secondaryHealth: String = StreamHealth.UNKNOWN.name,
+    val secondaryDroppedVideo: Long = 0L,
+    val secondaryDroppedAudio: Long = 0L,
+    val reconnectsPrimary: Int = 0,
+    val reconnectsSecondary: Int = 0,
+    val requestedBitrate: Int = 0,
+    val appliedBitrate: Int = 0,
+    val measuredBitrate: Long = 0L,
+    val abrEnabled: Boolean = true,
+    val abrProof: String = "",
+    val micMuted: Boolean = false,
+    val outputFps: Int = 0,
+    val statsConcurrent: Long = -1L,
+    val statsTotal: Long = -1L,
+    val statsAt: Long = 0L,
+    val provisioning: Boolean = false,
+    val directTitle: String = "Mobile Gaming Streamer",
+    val directPrivacy: String = "unlisted"
 )
 
 /** Broadcast workspace: destination, video profile and transport controls. */
@@ -380,7 +403,11 @@ fun StreamWorkspacePage(
     visualCustom: VisualQualitySettings = VisualQualitySettings(),
     onVisualMode: (VisualQualityMode) -> Unit = {},
     onVisualCustom: (VisualQualitySettings) -> Unit = {},
-    onVisualReset: () -> Unit = {}
+    onVisualReset: () -> Unit = {},
+    onAbr: (Boolean) -> Unit = {},
+    onDirectTitle: (String) -> Unit = {},
+    onDirectPrivacy: (String) -> Unit = {},
+    onMicMuted: (Boolean) -> Unit = {}
 ) {
     val p = LocalMgsPalette.current
     val fpsInt = fps.toIntOrNull() ?: 30
@@ -395,7 +422,12 @@ fun StreamWorkspacePage(
         StreamDestinationSection(
             destination = destination,
             onDestination = onDestination,
-            manualStatus = manualStatus
+            manualStatus = manualStatus,
+            provisioning = qualityUi.provisioning,
+            directTitle = qualityUi.directTitle,
+            onDirectTitle = onDirectTitle,
+            directPrivacy = qualityUi.directPrivacy,
+            onDirectPrivacy = onDirectPrivacy
         )
 
         var keyVisible by remember { mutableStateOf(false) }
@@ -540,6 +572,33 @@ fun StreamWorkspacePage(
                     fontSize = 10.sp,
                     lineHeight = 14.sp
                 )
+                // N6: the manual bitrate is the governor ceiling; the
+                // toggle locks it (governor off) or lets measured
+                // throughput hunt below it (governor on).
+                ClayToggleRow(
+                    title = "Auto-adjust bitrate to the network",
+                    description = if (qualityUi.abrEnabled) {
+                        "Follows measured throughput below your setting: steps down " +
+                            "after ~15s of pressure, back up after ~60s of stability. " +
+                            "Every change is shown below with its reason."
+                    } else {
+                        "Locked: the encoder keeps your manual bitrate whatever " +
+                            "the network does."
+                    },
+                    checked = qualityUi.abrEnabled,
+                    onCheckedChange = onAbr
+                )
+                if (broadcastActive || broadcastStarting) {
+                    Text(
+                        text = "Requested ${mbps1(qualityUi.requestedBitrate)} Mbps ceiling • " +
+                            "applied ${mbps1(qualityUi.appliedBitrate)} • " +
+                            "measured ${mbps1(qualityUi.measuredBitrate)} Mbps out" +
+                            (if (qualityUi.abrProof.isNotBlank()) "\nLast change: ${qualityUi.abrProof}" else ""),
+                        color = p.muted,
+                        fontSize = 10.sp,
+                        lineHeight = 14.sp
+                    )
+                }
                 ClayOptionGroup(
                     "I-frame interval",
                     listOf("1", "2", "3", "4"),
@@ -613,6 +672,46 @@ fun StreamWorkspacePage(
                             lineHeight = 16.sp
                         )
                     }
+                    // N4/N6 session dashboard (measured per-output truth).
+                    if (qualityUi.outputsLine.isNotBlank()) {
+                        Text(
+                            text = "Outputs: ${qualityUi.outputsLine}",
+                            color = p.muted,
+                            fontSize = 11.sp,
+                            lineHeight = 16.sp
+                        )
+                    }
+                    Text(
+                        text = "Reconnects: primary ${qualityUi.reconnectsPrimary} • " +
+                            "secondary ${qualityUi.reconnectsSecondary}" +
+                            (if (qualityUi.outputFps > 0) " • ${qualityUi.outputFps} fps out" else "") +
+                            (if (qualityUi.secondaryState != "IDLE") {
+                                "\nSecond output (${qualityUi.secondaryHealth.lowercase()}): " +
+                                    "drops ${qualityUi.secondaryDroppedVideo}V/" +
+                                    "${qualityUi.secondaryDroppedAudio}A"
+                            } else {
+                                ""
+                            }),
+                        color = p.muted,
+                        fontSize = 11.sp,
+                        lineHeight = 16.sp
+                    )
+                    Text(
+                        text = statsDashboardLine(
+                            qualityUi.statsConcurrent, qualityUi.statsTotal, qualityUi.statsAt
+                        ),
+                        color = p.muted,
+                        fontSize = 11.sp,
+                        lineHeight = 16.sp
+                    )
+                    Text(
+                        text = "YouTube ingest and viewer-side health aren't visible to the app — " +
+                            "confirm them in YouTube Studio. Watching your own stream from the " +
+                            "same account doesn't reliably count as a viewer.",
+                        color = p.muted,
+                        fontSize = 10.sp,
+                        lineHeight = 14.sp
+                    )
                     if (telemetry.surfaceHint) {
                         Text(
                             text = SurfaceRecoveryPolicy.GUIDANCE,
@@ -742,18 +841,24 @@ fun StreamWorkspacePage(
 }
 
 /**
- * Streaming Destination: a YouTube chat-link card plus the Manual RTMP
- * selector, sharing the same auth flow ([ChatManagerHolder] +
- * [YouTubeAuthActivity.open]) and [StreamDestination] model as the
- * Settings → Accounts & Integrations page. YouTube is chat-only here:
- * broadcasting to YouTube is not supported, so the card links the
- * account but is never offered as a stream target.
+ * Streaming Destination: a YouTube account card (chat + broadcast
+ * provisioning share the same auth flow — [ChatManagerHolder] +
+ * [YouTubeAuthActivity.open]) plus the Manual RTMP and dual
+ * selectors, on the [StreamDestination] model shared with Settings.
+ * N3/N4: a linked YouTube account provisions a bound broadcast +
+ * stream at GO LIVE (no backend); DUAL multistreams to YouTube
+ * (primary) and Manual RTMP (secondary) from one encoder.
  */
 @Composable
 private fun StreamDestinationSection(
     destination: StreamDestination,
     onDestination: (StreamDestination) -> Unit,
-    manualStatus: ManualRtmpStatus
+    manualStatus: ManualRtmpStatus,
+    provisioning: Boolean = false,
+    directTitle: String = "Mobile Gaming Streamer",
+    onDirectTitle: (String) -> Unit = {},
+    directPrivacy: String = "unlisted",
+    onDirectPrivacy: (String) -> Unit = {}
 ) {
     val p = LocalMgsPalette.current
     val context = LocalContext.current
@@ -800,9 +905,9 @@ private fun StreamDestinationSection(
             ClaySectionLabel("Streaming destination")
             DestinationAccountRow(
                 title = "YouTube",
-                detail = "Link YouTube for live chat during the stream. " +
-                    "Broadcasting to YouTube from this app is not supported yet — " +
-                    "the stream itself goes to Manual RTMP.",
+                detail = "Link YouTube for live chat and direct broadcasts: GO LIVE " +
+                    "provisions a broadcast on your channel over the YouTube API " +
+                    "(no backend). Manual RTMP below always works without Google.",
                 identity = channelTitle?.let { "Chat identity: $it" },
                 pillLabel = statusLabel(youTubeStatus),
                 pillTone = statusTone(youTubeStatus),
@@ -841,6 +946,16 @@ private fun StreamDestinationSection(
                 error = ytError
             )
             DestinationSelectRow(
+                title = "YouTube",
+                detail = if (youTubeStatus == AccountLinkStatus.CONNECTED) {
+                    "Stream to your channel (broadcast auto-provisioned)."
+                } else {
+                    "Link the account above, then stream to your channel."
+                },
+                selected = destination == StreamDestination.YOUTUBE,
+                onSelect = { onDestination(StreamDestination.YOUTUBE) }
+            )
+            DestinationSelectRow(
                 title = "Manual RTMP",
                 detail = when (manualStatus) {
                     ManualRtmpStatus.CONFIGURED ->
@@ -850,6 +965,34 @@ private fun StreamDestinationSection(
                 selected = destination == StreamDestination.MANUAL_RTMP,
                 onSelect = { onDestination(StreamDestination.MANUAL_RTMP) }
             )
+            DestinationSelectRow(
+                title = "YouTube + Manual (dual)",
+                detail = "One Start, one encoder, two independent RTMP outputs.",
+                selected = destination == StreamDestination.DUAL,
+                onSelect = { onDestination(StreamDestination.DUAL) }
+            )
+            if (StreamDestinationPolicy.usesYouTube(destination)) {
+                ClayTextField(
+                    value = directTitle,
+                    onValueChange = onDirectTitle,
+                    label = "YouTube broadcast title",
+                    mono = false
+                )
+                ClayOptionGroup(
+                    "Broadcast privacy",
+                    listOf("private", "unlisted", "public"),
+                    directPrivacy,
+                    onDirectPrivacy
+                )
+                if (provisioning) {
+                    Text(
+                        text = "Preparing your YouTube broadcast…",
+                        color = p.accentDeep,
+                        fontSize = 11.sp,
+                        lineHeight = 16.sp
+                    )
+                }
+            }
             Text(
                 text = StreamDestinationPolicy.describeSelection(
                     destination,
@@ -862,6 +1005,32 @@ private fun StreamDestinationSection(
             )
         }
     }
+}
+
+/** One-decimal Mbps for bits/sec values (0 when unknown). */
+private fun mbps1(bps: Long): String {
+    if (bps <= 0L) return "—"
+    return String.format(java.util.Locale.US, "%.1f", bps / 1_000_000.0)
+}
+
+private fun mbps1(bps: Int): String = mbps1(bps.toLong())
+
+/**
+ * N6 honest stats line: concurrent (delayed, null-safe) vs
+ * cumulative views, with the poll age. Absent stats read as
+ * unavailable — never zero.
+ */
+private fun statsDashboardLine(concurrent: Long, total: Long, polledAt: Long): String {
+    if (concurrent < 0L && total < 0L) return "Watching now: unavailable (YouTube reports this ~1 min in)"
+    val watching = if (concurrent >= 0L) concurrent.toString() else "counting…"
+    val views = if (total >= 0L) " • $total views total" else ""
+    val age = if (polledAt > 0L) {
+        val secs = ((System.currentTimeMillis() - polledAt) / 1000L).coerceAtLeast(0L)
+        " (delayed ~${secs}s)"
+    } else {
+        ""
+    }
+    return "Watching now: $watching$views$age"
 }
 
 /** YouTube chat-link card inside [StreamDestinationSection]. */
@@ -1163,7 +1332,9 @@ fun AudioMixerPage(
     headsetConnected: Boolean,
     streamAudioMuted: Boolean,
     audioCaptureActive: Boolean,
-    onEnableAccessibility: () -> Unit
+    onEnableAccessibility: () -> Unit,
+    micMuted: Boolean = false,
+    onMicMuted: (Boolean) -> Unit = {}
 ) {
     val p = LocalMgsPalette.current
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -1290,8 +1461,18 @@ fun AudioMixerPage(
                     ClayKeyValueRow("Microphone source", AudioRouteLabels.micSourceLabel(micSource), audioCaptureActive && micSource != AudioRouteLabels.SOURCE_NONE)
                     ClayKeyValueRow("External input", if (headsetConnected) "DETECTED" else "NONE", headsetConnected)
                     ClayKeyValueRow("Stream audio", if (streamAudioMuted) "MUTED" else "LIVE", !streamAudioMuted && audioCaptureActive)
+                    ClayKeyValueRow("Microphone", if (micMuted) "MUTED" else "LIVE", !micMuted && audioCaptureActive)
                     ClayKeyValueRow("Audio capture", if (audioCaptureActive) "ACTIVE" else "IDLE", audioCaptureActive)
                 }
+                // N6 independent mic mute: the mic leg only — game
+                // audio keeps streaming. GAME mode carries no mic, so
+                // the service honestly refuses the toggle there.
+                ClayToggleRow(
+                    title = "Mute microphone only",
+                    description = "Game audio keeps streaming. Unavailable in GAME mode (no mic in that mix).",
+                    checked = micMuted,
+                    onCheckedChange = onMicMuted
+                )
                 Text(
                     text = "Values report the running broadcast session. The stream-audio mute silences microphone and game together; the local speaker button on the floating panel never affects the stream.",
                     color = p.muted,

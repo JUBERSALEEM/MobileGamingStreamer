@@ -32,8 +32,10 @@ import com.jubersaleem.mobilegamingstreamer.capture.RtmpBroadcastService
 import com.jubersaleem.mobilegamingstreamer.chat.ChatManagerHolder
 import com.jubersaleem.mobilegamingstreamer.classifyBroadcastStatus
 import com.jubersaleem.mobilegamingstreamer.isStartingBroadcastMessage
+import com.jubersaleem.mobilegamingstreamer.capture.DeviceVitals
 import com.jubersaleem.mobilegamingstreamer.capture.SpeakerMutePolicy
 import com.jubersaleem.mobilegamingstreamer.capture.SpeakerMuteState
+import com.jubersaleem.mobilegamingstreamer.capture.VitalFormats
 import kotlin.math.abs
 
 /** Compact recorder-style bubble. The expanded controls are shown only on user tap. */
@@ -42,11 +44,13 @@ class FloatingControlService : Service() {
     private val handler = Handler(Looper.getMainLooper())
     private var bubble: ImageView? = null
     private var panel: View? = null
+    private var compact: View? = null
     private var chatController: OverlayChatController? = null
     private var bubbleParams: WindowManager.LayoutParams? = null
     private var dismissTarget: TextView? = null
     private var dismissingBubble = false
     private var panelParams: WindowManager.LayoutParams? = null
+    private var compactParams: WindowManager.LayoutParams? = null
     private val dimRunnable = Runnable { bubble?.alpha = 0.38f }
     private var statusReceiverRegistered = false
     private var stopButton: Button? = null
@@ -60,6 +64,39 @@ class FloatingControlService : Service() {
     private var speakerMuteState = SpeakerMuteState()
     private var streamAudioMuted = false
     private var streamAudioButton: Button? = null
+    private var micButton: Button? = null
+    // N5/N6 dashboard truth (every status publish carries these).
+    private var outputsLine = ""
+    private var requestedBitrate = 0
+    private var appliedBitrate = 0
+    private var measuredBitrate = 0L
+    private var abrProof = ""
+    private var micMuted = false
+    private var lastFps = 0
+    private var reconnectsPrimary = 0
+    private var reconnectsSecondary = 0
+    private var droppedVideo = 0L
+    private var droppedAudio = 0L
+    private var secondaryDroppedVideo = 0L
+    private var secondaryDroppedAudio = 0L
+    private var statsConcurrent = -1L
+    private var statsTotal = -1L
+    private var statsAt = 0L
+    // N5 compact-dashboard session flags: auto-opened once per live
+    // session, never against an explicit user hide.
+    private var dashAutoShown = false
+    private var dashUserHidden = false
+    private var compactStatusLabel: TextView? = null
+    private var compactOutputsLabel: TextView? = null
+    private var compactBitrateLabel: TextView? = null
+    private var sessOutputsLabel: TextView? = null
+    private var sessBitrateLabel: TextView? = null
+    private var sessHealthLabel: TextView? = null
+    private var sessStatsLabel: TextView? = null
+    private var sessVitalsLabel: TextView? = null
+    private var lastVitalsMs = 0L
+    private var cpuBaseline: DeviceVitals.CpuBaseline? = null
+    private var vitalsText = ""
 
     private val broadcastReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -68,10 +105,50 @@ class FloatingControlService : Service() {
             broadcastMessage = intent.getStringExtra(RtmpBroadcastService.EXTRA_STATUS_MESSAGE) ?: "Broadcast status updated"
             micSource = intent.getIntExtra(RtmpBroadcastService.EXTRA_STATUS_MIC_SOURCE, AudioRouteLabels.SOURCE_NONE)
             broadcastStarting = !broadcastActive && isStartingBroadcastMessage(broadcastMessage)
+            outputsLine = intent.getStringExtra(RtmpBroadcastService.EXTRA_STATUS_OUTPUTS_LINE) ?: outputsLine
+            requestedBitrate = intent.getIntExtra(RtmpBroadcastService.EXTRA_STATUS_REQUESTED_BITRATE, 0)
+            appliedBitrate = intent.getIntExtra(RtmpBroadcastService.EXTRA_STATUS_APPLIED_BITRATE, 0)
+            measuredBitrate = intent.getLongExtra(RtmpBroadcastService.EXTRA_STATUS_MEASURED_BITRATE, 0L)
+            abrProof = intent.getStringExtra(RtmpBroadcastService.EXTRA_STATUS_ABR_PROOF) ?: abrProof
+            micMuted = intent.getBooleanExtra(RtmpBroadcastService.EXTRA_STATUS_MIC_MUTED, false)
+            lastFps = intent.getIntExtra(RtmpBroadcastService.EXTRA_STATUS_FPS, 0)
+            reconnectsPrimary = intent.getIntExtra(RtmpBroadcastService.EXTRA_STATUS_RECONNECTS_PRIMARY, 0)
+            reconnectsSecondary = intent.getIntExtra(RtmpBroadcastService.EXTRA_STATUS_RECONNECTS_SECONDARY, 0)
+            droppedVideo = intent.getLongExtra(RtmpBroadcastService.EXTRA_STATUS_DROPPED_VIDEO, 0L)
+            droppedAudio = intent.getLongExtra(RtmpBroadcastService.EXTRA_STATUS_DROPPED_AUDIO, 0L)
+            secondaryDroppedVideo = intent.getLongExtra(RtmpBroadcastService.EXTRA_STATUS_SECONDARY_DROPPED_VIDEO, 0L)
+            secondaryDroppedAudio = intent.getLongExtra(RtmpBroadcastService.EXTRA_STATUS_SECONDARY_DROPPED_AUDIO, 0L)
+            statsConcurrent = intent.getLongExtra(RtmpBroadcastService.EXTRA_STATUS_STATS_CONCURRENT, -1L)
+            statsTotal = intent.getLongExtra(RtmpBroadcastService.EXTRA_STATUS_STATS_TOTAL, -1L)
+            statsAt = intent.getLongExtra(RtmpBroadcastService.EXTRA_STATUS_STATS_AT, 0L)
             renderBroadcastState()
+            renderMicState()
+            renderDash()
+            renderSession()
             renderFooter()
-            if (!broadcastActive && !broadcastStarting && bubble == null) stopSelf()
+            maybeAutoShowDash()
+            if (!broadcastActive && !broadcastStarting) {
+                // Session end re-arms the auto-open for the next one.
+                dashAutoShown = false
+                dashUserHidden = false
+                if (bubble == null) stopSelf()
+            }
         }
+    }
+
+    /**
+     * N5 auto-open: the first confirmed connection of a session
+     * raises the compact dashboard over the bubble (once per
+     * session, never against an explicit user hide, never over the
+     * open full panel). Closing it never touches the stream — the
+     * RTMP service owns the session.
+     */
+    private fun maybeAutoShowDash() {
+        if (!broadcastActive || dashAutoShown || dashUserHidden) return
+        if (panel?.visibility == View.VISIBLE || compact?.visibility == View.VISIBLE) return
+        if (bubble == null) return
+        dashAutoShown = true
+        showCompact()
     }
 
     @Suppress("UnspecifiedRegisterReceiverFlag")
@@ -103,11 +180,23 @@ class FloatingControlService : Service() {
         chatController?.start()
         adoptSpeakerMuteOwnership()
         streamAudioMuted = getSharedPreferences(RtmpBroadcastService.STATE_PREFS, MODE_PRIVATE).getBoolean(RtmpBroadcastService.KEY_STREAM_AUDIO_MUTED, false)
+        micMuted = getSharedPreferences(RtmpBroadcastService.STATE_PREFS, MODE_PRIVATE).getBoolean(RtmpBroadcastService.KEY_MIC_MUTED, false)
         renderBroadcastState()
         renderSpeakerState()
         renderStreamAudioState()
+        renderMicState()
+        renderDash()
+        renderSession()
         renderFooter()
-        scheduleDim()
+        // Restored live session (service restart / overlay rebirth):
+        // the compact dashboard is the reopened truth, not the bare
+        // bubble — unless the user hid it (dismiss-safe either way).
+        if ((broadcastActive || broadcastStarting) && !dashUserHidden && compact?.visibility != View.VISIBLE) {
+            dashAutoShown = true
+            showCompact()
+        } else {
+            scheduleDim()
+        }
         return START_NOT_STICKY
     }
 
@@ -139,6 +228,9 @@ class FloatingControlService : Service() {
         bubble = icon
         wm.addView(icon, lp)
         createDismissTarget(type)
+        // N5: created once alongside the bubble/panel (visibility
+        // toggles only — never duplicated, never stale).
+        if (compact == null) createCompact(type, secureFlags)
         icon.setOnTouchListener(object : View.OnTouchListener {
             private var downX = 0f
             private var downY = 0f
@@ -241,6 +333,21 @@ class FloatingControlService : Service() {
         }
         content.addView(bitrateRow)
 
+        // N5/N6 session dashboard (measured truth, refreshed per publish).
+        val sessTitle = TextView(this).apply {
+            text = "SESSION"
+            setTextColor(0xFF9C97B3.toInt())
+            textSize = 10f
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(0, dp(6), 0, 0)
+        }
+        content.addView(sessTitle)
+        sessOutputsLabel = sessLine(content)
+        sessBitrateLabel = sessLine(content)
+        sessHealthLabel = sessLine(content)
+        sessStatsLabel = sessLine(content)
+        sessVitalsLabel = sessLine(content)
+
         // L4b native chat (account linking + live messages + send).
         // Replaces the old video-ID WebView popout.
         val controller = OverlayChatController(this, ChatManagerHolder.get(this))
@@ -260,6 +367,16 @@ class FloatingControlService : Service() {
         }
         streamAudioButton = streamAudio
         content.addView(streamAudio)
+        // N6 independent mic mute (mic leg only; game keeps flowing).
+        val mic = clayOverlayButton("", 11f).apply {
+            setOnClickListener {
+                micMuted = !micMuted
+                RtmpBroadcastService.requestMicMuted(this@FloatingControlService, micMuted)
+                renderMicState()
+            }
+        }
+        micButton = mic
+        content.addView(mic)
 
         val stop = clayOverlayButton("", 12f).apply {
             setTextColor(0xFFFFFFFF.toInt())
@@ -317,6 +434,110 @@ class FloatingControlService : Service() {
     }
 
 
+    /**
+     * N5 compact dashboard: status + outputs + bitrate triple + stop
+     * + expand, in the same WindowManager popup architecture as the
+     * full panel (same service, same secure flags, same styling —
+     * just a second visibility-toggled view, never a replacement).
+     */
+    private fun createCompact(type: Int, flags: Int) {
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+        }
+        val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val title = TextView(this).apply {
+            text = "MGS  LIVE"
+            setTextColor(0xFFE9E7F5.toInt())
+            textSize = 12f
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        header.addView(title, LinearLayout.LayoutParams(0, dp(40), 1f))
+        header.addView(clayOverlayButton("⤢", 12f).apply {
+            contentDescription = "Expand full stream controls"
+            setOnClickListener { showPanel() }
+        }, LinearLayout.LayoutParams(dp(48), dp(48)))
+        header.addView(clayOverlayButton("—", 14f).apply {
+            contentDescription = "Minimize to bubble"
+            setOnClickListener { dashUserHidden = true; showBubble() }
+        }, LinearLayout.LayoutParams(dp(48), dp(48)))
+        content.addView(header)
+        val status = TextView(this).apply {
+            setTextColor(0xFF6FD8E3.toInt())
+            textSize = 11f
+            typeface = Typeface.MONOSPACE
+        }
+        compactStatusLabel = status
+        content.addView(status)
+        val outputs = TextView(this).apply {
+            setTextColor(0xFFB9B4CC.toInt())
+            textSize = 10f
+            typeface = Typeface.MONOSPACE
+        }
+        compactOutputsLabel = outputs
+        content.addView(outputs)
+        val bitrates = TextView(this).apply {
+            setTextColor(0xFFB9B4CC.toInt())
+            textSize = 10f
+            typeface = Typeface.MONOSPACE
+            setPadding(0, 0, 0, dp(6))
+        }
+        compactBitrateLabel = bitrates
+        content.addView(bitrates)
+        val stop = clayOverlayButton("■  STOP", 12f).apply {
+            setTextColor(0xFFFFFFFF.toInt())
+            background = overlayButtonBackground(0xFFD1344C.toInt())
+            setOnClickListener {
+                isEnabled = false
+                text = "STOPPING…"
+                RtmpBroadcastService.requestStop(this@FloatingControlService)
+            }
+        }
+        content.addView(stop)
+        val root = ScrollView(this).apply {
+            background = panelSurfaceBackground()
+            elevation = dp(18).toFloat()
+            clipToOutline = true
+            addView(content)
+        }
+        val lp = WindowManager.LayoutParams(dp(300), dp(300), type, flags, PixelFormat.TRANSLUCENT).apply {
+            gravity = Gravity.TOP or Gravity.END
+            x = dp(12)
+            y = dp(250)
+        }
+        compactParams = lp
+        compact = root
+        root.visibility = View.GONE
+        wm.addView(root, lp)
+    }
+
+    /** Show exactly one surface (bubble / compact / full panel). */
+    private fun showBubble() {
+        handler.removeCallbacks(dimRunnable)
+        compact?.visibility = View.GONE
+        panel?.visibility = View.GONE
+        bubble?.visibility = View.VISIBLE
+        bubble?.alpha = 1f
+        scheduleDim()
+    }
+
+    private fun showCompact() {
+        handler.removeCallbacks(dimRunnable)
+        panel?.visibility = View.GONE
+        bubble?.visibility = View.GONE
+        renderDash()
+        compact?.visibility = View.VISIBLE
+    }
+
+    private fun showPanel() {
+        handler.removeCallbacks(dimRunnable)
+        compact?.visibility = View.GONE
+        bubble?.visibility = View.GONE
+        renderSpeakerState()
+        renderSession()
+        panel?.visibility = View.VISIBLE
+    }
+
     private fun createDismissTarget(type: Int) {
         val target = TextView(this).apply {
             text = "DROP TO CLOSE"
@@ -357,8 +578,13 @@ class FloatingControlService : Service() {
         chatController = null
         dismissTarget?.let { try { wm.removeView(it) } catch (_: Exception) { } }; dismissTarget = null
         panel?.let { try { wm.removeView(it) } catch (_: Exception) { } }; panel = null
+        compact?.let { try { wm.removeView(it) } catch (_: Exception) { } }; compact = null
         bubble?.let { try { wm.removeView(it) } catch (_: Exception) { } }; bubble = null
-        stopButton = null; speakerButton = null; streamAudioButton = null; statusLabel = null; footerLabel = null
+        stopButton = null; speakerButton = null; streamAudioButton = null; micButton = null
+        statusLabel = null; footerLabel = null
+        compactStatusLabel = null; compactOutputsLabel = null; compactBitrateLabel = null
+        sessOutputsLabel = null; sessBitrateLabel = null; sessHealthLabel = null
+        sessStatsLabel = null; sessVitalsLabel = null
     }
 
     // Removing the app task must not stop an active broadcast. The RTMP
@@ -386,7 +612,25 @@ class FloatingControlService : Service() {
             broadcastMessage = "Broadcast setup ready"
         }
         broadcastStarting = !broadcastActive && isStartingBroadcastMessage(broadcastMessage)
+        // N5/N6: last-known dashboard truth while the overlay recreates.
+        outputsLine = prefs.getString(RtmpBroadcastService.KEY_OUTPUTS_LINE, "").orEmpty()
+        requestedBitrate = prefs.getInt(RtmpBroadcastService.KEY_REQUESTED_BITRATE, 0)
+        appliedBitrate = prefs.getInt(RtmpBroadcastService.KEY_APPLIED_BITRATE, 0)
+        measuredBitrate = prefs.getLong(RtmpBroadcastService.KEY_MEASURED_BITRATE, 0L)
+        abrProof = prefs.getString(RtmpBroadcastService.KEY_ABR_PROOF, "").orEmpty()
+        lastFps = prefs.getInt(RtmpBroadcastService.KEY_OUTPUT_FPS, 0)
+        reconnectsPrimary = prefs.getInt(RtmpBroadcastService.KEY_RECONNECTS_PRIMARY, 0)
+        reconnectsSecondary = prefs.getInt(RtmpBroadcastService.KEY_RECONNECTS_SECONDARY, 0)
+        droppedVideo = prefs.getLong(RtmpBroadcastService.KEY_DROPPED_VIDEO, 0L)
+        droppedAudio = prefs.getLong(RtmpBroadcastService.KEY_DROPPED_AUDIO, 0L)
+        secondaryDroppedVideo = prefs.getLong(RtmpBroadcastService.KEY_SECONDARY_DROPPED_VIDEO, 0L)
+        secondaryDroppedAudio = prefs.getLong(RtmpBroadcastService.KEY_SECONDARY_DROPPED_AUDIO, 0L)
+        statsConcurrent = prefs.getLong(RtmpBroadcastService.KEY_STATS_CONCURRENT, -1L)
+        statsTotal = prefs.getLong(RtmpBroadcastService.KEY_STATS_TOTAL, -1L)
+        statsAt = prefs.getLong(RtmpBroadcastService.KEY_STATS_AT, 0L)
         renderBroadcastState()
+        renderDash()
+        renderSession()
     }
 
     private fun renderBroadcastState() {
@@ -473,13 +717,122 @@ class FloatingControlService : Service() {
     }
 
     /**
+     * N6 independent mic mute: the mic leg only (game audio keeps
+     * flowing). The service answers honestly when the audio mode
+     * carries no mic.
+     */
+    private fun renderMicState() {
+        micButton?.apply {
+            text = if (micMuted) "MIC MUTED • GAME AUDIO CONTINUES • TAP TO UNMUTE" else "MIC LIVE • TAP TO MUTE (GAME KEEPS FLOWING)"
+            contentDescription = if (micMuted) {
+                "Microphone is muted. Game audio still streams. Tap to unmute the microphone."
+            } else {
+                "Microphone is live. Tap to mute only the microphone."
+            }
+            background = overlayButtonBackground(if (micMuted) 0xFFD1344C.toInt() else 0xFF0097A7.toInt())
+            setTextColor(0xFFFFFFFF.toInt())
+        }
+    }
+
+    /** N5 compact lines: status + outputs + the bitrate triple. */
+    private fun renderDash() {
+        compactStatusLabel?.text = when {
+            broadcastActive -> "● LIVE"
+            broadcastStarting -> "◌ CONNECTING"
+            else -> "○ " + broadcastMessage.take(40)
+        }
+        compactOutputsLabel?.text = outputsLine.ifBlank { "Single output" }
+        compactBitrateLabel?.text = if (appliedBitrate > 0) {
+            "Video ${appliedBitrate / 1000} kbps" +
+                (if (measuredBitrate > 0L) " • out ${measuredBitrate / 1000} kbps" else "") +
+                (if (lastFps > 0) " • $lastFps fps" else "")
+        } else {
+            broadcastMessage.take(60)
+        }
+    }
+
+    /**
+     * N5/N6 full-panel session section. Every line states measured
+     * truth or names its absence: drops are sender backpressure,
+     * stats carry their poll time, vitals tag estimates, and
+     * ingest/viewer-side health stays honestly out of reach.
+     */
+    private fun renderSession() {
+        sessOutputsLabel?.text = "Outputs: " + outputsLine.ifBlank { "—" } +
+            " • retries $reconnectsPrimary/$reconnectsSecondary"
+        sessBitrateLabel?.text = if (appliedBitrate > 0 || requestedBitrate > 0) {
+            "Bitrate req ${requestedBitrate / 1000} • applied ${appliedBitrate / 1000}" +
+                (if (measuredBitrate > 0L) " • measured ${measuredBitrate / 1000} kbps" else " kbps") +
+                (if (abrProof.isNotBlank()) "\nLast change: $abrProof" else "")
+        } else {
+            "Bitrate: —"
+        }
+        sessHealthLabel?.text = "Drops V/A $droppedVideo/$droppedAudio" +
+            " • 2nd $secondaryDroppedVideo/$secondaryDroppedAudio" +
+            (if (lastFps > 0) " • $lastFps fps" else "")
+        sessStatsLabel?.text = "Watching: " + statsLine() + " • Chat: " + chatCountsLine()
+        sessVitalsLabel?.text = "Device: " + vitalsLine()
+    }
+
+    private fun statsLine(): String {
+        if (statsConcurrent < 0L && statsTotal < 0L) return "—"
+        val watching = if (statsConcurrent >= 0L) statsConcurrent.toString() else "counting…"
+        val total = if (statsTotal >= 0L) " • ${statsTotal} views" else ""
+        val age = if (statsAt > 0L) {
+            val secs = ((System.currentTimeMillis() - statsAt) / 1000L).coerceAtLeast(0L)
+            " (${secs}s ago)"
+        } else {
+            ""
+        }
+        return "$watching now$total$age"
+    }
+
+    private fun chatCountsLine(): String {
+        return try {
+            val counts = ChatManagerHolder.get(this).sessionMessageCounts()
+            if (counts.isEmpty()) "0" else counts.entries.joinToString(" ") {
+                "${it.key.name.take(2)}:${it.value}"
+            }
+        } catch (_: Exception) {
+            "—"
+        }
+    }
+
+    /** Device vitals, refreshed at most every 10s (PSS reads cost). */
+    private fun vitalsLine(): String {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now - lastVitalsMs < 10_000L && vitalsText.isNotBlank()) return vitalsText
+        lastVitalsMs = now
+        vitalsText = try {
+            val (pss, avail, _) = DeviceVitals.readMemory(this)
+            val (level, temp) = DeviceVitals.readBattery(this)
+            val thermal = DeviceVitals.readThermal(this)
+            val baseline = cpuBaseline ?: DeviceVitals.cpuBaseline().also { cpuBaseline = it }
+            val cpu = DeviceVitals.cpuPercentSince(baseline)
+            if (cpu != null) cpuBaseline = DeviceVitals.cpuBaseline()
+            "mem " + (if (pss != null && avail != null) {
+                "${VitalFormats.bytesLabel(pss)} app / ${VitalFormats.bytesLabel(avail)} free"
+            } else {
+                VitalFormats.UNAVAILABLE
+            }) + " • batt " + VitalFormats.batteryLevelLabel(level) +
+                " " + VitalFormats.batteryTempLabel(temp) +
+                " • thermal " + (if (thermal != null) VitalFormats.thermalLabel(thermal) else VitalFormats.UNAVAILABLE) +
+                " • cpu " + VitalFormats.cpuLabel(cpu)
+        } catch (_: Exception) {
+            VitalFormats.UNAVAILABLE
+        }
+        return vitalsText
+    }
+
+    /**
      * One-line session footer. It only repeats facts this service actually
-     * knows: the local stream-audio toggle and the microphone route the
-     * broadcast service published for the running session.
+     * knows: the local stream-audio toggle, the mic mute, and the
+     * microphone route the broadcast service published.
      */
     private fun renderFooter() {
         val audio = if (streamAudioMuted) "STREAM AUDIO OFF" else "STREAM AUDIO ON"
-        footerLabel?.text = "$audio • MIC ${AudioRouteLabels.micSourceLabel(micSource)}"
+        val mic = if (micMuted) "MIC OFF" else "MIC ON"
+        footerLabel?.text = "$audio • $mic • MIC ${AudioRouteLabels.micSourceLabel(micSource)}"
     }
 
     private fun toggleSpeakerMute() {
@@ -492,13 +845,18 @@ class FloatingControlService : Service() {
     }
 
     private fun togglePanel() {
-        val expanded = panel?.visibility == View.VISIBLE
-        panel?.visibility = if (expanded) View.GONE else View.VISIBLE
-        bubble?.visibility = if (expanded) View.VISIBLE else View.GONE
-        // The volume may have moved via hardware buttons while the panel was
-        // closed; re-read it so the speaker button never shows a stale state.
-        if (!expanded) renderSpeakerState()
-        if (expanded) scheduleDim()
+        // N5: the bubble reopens the surface that fits the session —
+        // the compact dashboard while live/starting (with EXPAND to
+        // the full controls), the full panel while idle. Tapping the
+        // bubble with anything open minimizes back to the bubble.
+        val anythingOpen = panel?.visibility == View.VISIBLE || compact?.visibility == View.VISIBLE
+        if (anythingOpen) {
+            dashUserHidden = true
+            showBubble()
+            return
+        }
+        dashUserHidden = false
+        if (broadcastActive || broadcastStarting) showCompact() else showPanel()
     }
 
     private fun brighten() {
@@ -530,6 +888,18 @@ class FloatingControlService : Service() {
             setColor(color)
             setStroke(dp(1), 0xFF4A4A5E.toInt())
         }
+
+    /** Small monospace dashboard line inside the session section. */
+    private fun sessLine(content: LinearLayout): TextView {
+        val line = TextView(this).apply {
+            setTextColor(0xFFB9B4CC.toInt())
+            textSize = 10f
+            typeface = Typeface.MONOSPACE
+            setPadding(0, dp(1), 0, dp(1))
+        }
+        content.addView(line)
+        return line
+    }
 
     /** Dark clay platform button used by the overlay controls. */
     private fun clayOverlayButton(label: String, textSize: Float = 11f): Button =
@@ -588,14 +958,25 @@ class FloatingControlService : Service() {
         dismissTarget?.let { try { wm.removeView(it) } catch (_: Exception) { } }
         dismissTarget = null
         panel?.let { try { wm.removeView(it) } catch (_: Exception) { } }
+        compact?.let { try { wm.removeView(it) } catch (_: Exception) { } }
         bubble?.let { try { wm.removeView(it) } catch (_: Exception) { } }
         panel = null
+        compact = null
         bubble = null
         stopButton = null
         speakerButton = null
         streamAudioButton = null
+        micButton = null
         statusLabel = null
         footerLabel = null
+        compactStatusLabel = null
+        compactOutputsLabel = null
+        compactBitrateLabel = null
+        sessOutputsLabel = null
+        sessBitrateLabel = null
+        sessHealthLabel = null
+        sessStatsLabel = null
+        sessVitalsLabel = null
         super.onDestroy()
     }
 }

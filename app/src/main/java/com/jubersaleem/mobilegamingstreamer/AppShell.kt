@@ -144,6 +144,10 @@ data class StudioActions(
     val onOrientationChange: (String) -> Unit = {},
     val onBitrateChange: (String) -> Unit = {},
     val onIframeChange: (String) -> Unit = {},
+    val onAbrChange: (Boolean) -> Unit = {},
+    val onDirectTitleChange: (String) -> Unit = {},
+    val onDirectPrivacyChange: (String) -> Unit = {},
+    val onMicMuteChange: (Boolean) -> Unit = {},
     val onDestinationChange: (StreamDestination) -> Unit = {},
     val onSaveDestination: () -> Unit = {},
     val onVisualModeChange: (VisualQualityMode) -> Unit = {},
@@ -409,7 +413,11 @@ fun StudioShell(
                         visualCustom = state.visualCustom,
                         onVisualMode = actions.onVisualModeChange,
                         onVisualCustom = actions.onVisualCustomChange,
-                        onVisualReset = actions.onVisualReset
+                        onVisualReset = actions.onVisualReset,
+                        onAbr = actions.onAbrChange,
+                        onDirectTitle = actions.onDirectTitleChange,
+                        onDirectPrivacy = actions.onDirectPrivacyChange,
+                        onMicMuted = actions.onMicMuteChange
                     )
                     "AUDIO" -> AudioMixerPage(
                         audioMode = state.audioMode,
@@ -422,7 +430,9 @@ fun StudioShell(
                         headsetConnected = state.headsetConnected,
                         streamAudioMuted = state.streamAudioMuted,
                         audioCaptureActive = state.audioCaptureActive,
-                        onEnableAccessibility = actions.onEnableAccessibility
+                        onEnableAccessibility = actions.onEnableAccessibility,
+                        micMuted = state.streamQuality.micMuted,
+                        onMicMuted = actions.onMicMuteChange
                     )
                     "SCENES" -> {
                         // R1: Scenes Home <-> Scene Editor routing. A

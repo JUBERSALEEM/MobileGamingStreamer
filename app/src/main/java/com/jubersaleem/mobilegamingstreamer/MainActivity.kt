@@ -31,6 +31,17 @@ import com.jubersaleem.mobilegamingstreamer.capture.VisualQualityPolicy
 import com.jubersaleem.mobilegamingstreamer.capture.VisualQualitySettings
 import com.jubersaleem.mobilegamingstreamer.capture.StreamHealth
 import com.jubersaleem.mobilegamingstreamer.capture.VideoCapabilityGate
+import com.jubersaleem.mobilegamingstreamer.chat.ChatDeviceAuth
+import com.jubersaleem.mobilegamingstreamer.chat.ChatManagerHolder
+import com.jubersaleem.mobilegamingstreamer.chat.ChatProviderId
+import com.jubersaleem.mobilegamingstreamer.chat.SilentAuth
+import com.jubersaleem.mobilegamingstreamer.chat.UrlConnectionTransport
+import YouTubeChatApi
+import DirectErrors
+import com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle
+import com.jubersaleem.mobilegamingstreamer.direct.DirectProvisioning
+import com.jubersaleem.mobilegamingstreamer.direct.DirectQuota
+import com.jubersaleem.mobilegamingstreamer.direct.YouTubeDirectApi
 import com.jubersaleem.mobilegamingstreamer.overlay.FloatingControlService
 import com.jubersaleem.mobilegamingstreamer.scene.ALL_SCENES_COLLECTION_ID
 import com.jubersaleem.mobilegamingstreamer.scene.MAX_COLLECTION_NAME_CHARS
@@ -122,6 +133,35 @@ class MainActivity : ComponentActivity() {
     private var telemetryDroppedVideo by mutableStateOf(0L)
     private var telemetryDroppedAudio by mutableStateOf(0L)
     private var telemetrySurfaceHint by mutableStateOf(false)
+    // N4/N6 session dashboard state (every publish carries these).
+    private var outputsLine by mutableStateOf("")
+    private var primaryState by mutableStateOf("IDLE")
+    private var secondaryState by mutableStateOf("IDLE")
+    private var secondaryBitrate by mutableStateOf(0L)
+    private var secondaryHealth by mutableStateOf(StreamHealth.UNKNOWN.name)
+    private var secondaryDroppedVideo by mutableStateOf(0L)
+    private var secondaryDroppedAudio by mutableStateOf(0L)
+    private var reconnectsPrimary by mutableStateOf(0)
+    private var reconnectsSecondary by mutableStateOf(0)
+    private var requestedBitrate by mutableStateOf(0)
+    private var appliedBitrate by mutableStateOf(0)
+    private var measuredBitrate by mutableStateOf(0L)
+    private var abrEnabled by mutableStateOf(true)
+    private var abrProof by mutableStateOf("")
+    private var micMuted by mutableStateOf(false)
+    private var outputFps by mutableStateOf(0)
+    private var sessionWallStart by mutableStateOf(0L)
+    private var statsConcurrent by mutableStateOf(-1L)
+    private var statsTotal by mutableStateOf(-1L)
+    private var statsAt by mutableStateOf(0L)
+    // N3 provisioning state (per GO LIVE; the RTMP key inside
+    // [provisioned] is memory-only and cleared after handoff).
+    private var provisioning by mutableStateOf(false)
+    private var directTitle by mutableStateOf("Mobile Gaming Streamer")
+    private var directPrivacy by mutableStateOf("unlisted")
+    private var provisionThread: Thread? = null
+    @Volatile private var provisionCancelled = false
+    private var provisioned: DirectProvisioning.Provisioned? = null
     private var audioMode by mutableStateOf("BALANCED")
     private var pendingLive by mutableStateOf(false)
     private var pendingReauth by mutableStateOf(false)
@@ -213,6 +253,26 @@ class MainActivity : ComponentActivity() {
             telemetryDroppedVideo = intent.getLongExtra(RtmpBroadcastService.EXTRA_STATUS_DROPPED_VIDEO, 0L)
             telemetryDroppedAudio = intent.getLongExtra(RtmpBroadcastService.EXTRA_STATUS_DROPPED_AUDIO, 0L)
             telemetrySurfaceHint = intent.getBooleanExtra(RtmpBroadcastService.EXTRA_STATUS_SURFACE_HINT, false)
+            // N4/N6 dashboard truth (every publish carries them).
+            outputsLine = intent.getStringExtra(RtmpBroadcastService.EXTRA_STATUS_OUTPUTS_LINE) ?: outputsLine
+            primaryState = intent.getStringExtra(RtmpBroadcastService.EXTRA_STATUS_PRIMARY_STATE) ?: primaryState
+            secondaryState = intent.getStringExtra(RtmpBroadcastService.EXTRA_STATUS_SECONDARY_STATE) ?: secondaryState
+            secondaryBitrate = intent.getLongExtra(RtmpBroadcastService.EXTRA_STATUS_SECONDARY_BITRATE, 0L)
+            secondaryHealth = intent.getStringExtra(RtmpBroadcastService.EXTRA_STATUS_SECONDARY_HEALTH) ?: secondaryHealth
+            secondaryDroppedVideo = intent.getLongExtra(RtmpBroadcastService.EXTRA_STATUS_SECONDARY_DROPPED_VIDEO, 0L)
+            secondaryDroppedAudio = intent.getLongExtra(RtmpBroadcastService.EXTRA_STATUS_SECONDARY_DROPPED_AUDIO, 0L)
+            reconnectsPrimary = intent.getIntExtra(RtmpBroadcastService.EXTRA_STATUS_RECONNECTS_PRIMARY, 0)
+            reconnectsSecondary = intent.getIntExtra(RtmpBroadcastService.EXTRA_STATUS_RECONNECTS_SECONDARY, 0)
+            requestedBitrate = intent.getIntExtra(RtmpBroadcastService.EXTRA_STATUS_REQUESTED_BITRATE, 0)
+            appliedBitrate = intent.getIntExtra(RtmpBroadcastService.EXTRA_STATUS_APPLIED_BITRATE, 0)
+            measuredBitrate = intent.getLongExtra(RtmpBroadcastService.EXTRA_STATUS_MEASURED_BITRATE, 0L)
+            abrProof = intent.getStringExtra(RtmpBroadcastService.EXTRA_STATUS_ABR_PROOF) ?: abrProof
+            micMuted = intent.getBooleanExtra(RtmpBroadcastService.EXTRA_STATUS_MIC_MUTED, false)
+            outputFps = intent.getIntExtra(RtmpBroadcastService.EXTRA_STATUS_FPS, 0)
+            sessionWallStart = intent.getLongExtra(RtmpBroadcastService.EXTRA_STATUS_SESSION_WALL_START, 0L)
+            statsConcurrent = intent.getLongExtra(RtmpBroadcastService.EXTRA_STATUS_STATS_CONCURRENT, -1L)
+            statsTotal = intent.getLongExtra(RtmpBroadcastService.EXTRA_STATUS_STATS_TOTAL, -1L)
+            statsAt = intent.getLongExtra(RtmpBroadcastService.EXTRA_STATUS_STATS_AT, 0L)
             broadcastStarting = !broadcastActive && isStartingBroadcastMessage(status)
             // K8: a fully stopped session drops the last-pushed
             // encoding (kept while starting — the GO LIVE handoff
@@ -283,6 +343,27 @@ class MainActivity : ComponentActivity() {
         telemetryDroppedVideo = if (broadcastActive) prefs.getLong(RtmpBroadcastService.KEY_DROPPED_VIDEO, 0L) else 0L
         telemetryDroppedAudio = if (broadcastActive) prefs.getLong(RtmpBroadcastService.KEY_DROPPED_AUDIO, 0L) else 0L
         telemetrySurfaceHint = broadcastActive && prefs.getBoolean(RtmpBroadcastService.KEY_SURFACE_HINT, false)
+        // N4/N6: last-known dashboard truth while the UI recreates.
+        outputsLine = if (broadcastActive) prefs.getString(RtmpBroadcastService.KEY_OUTPUTS_LINE, "").orEmpty() else ""
+        primaryState = prefs.getString(RtmpBroadcastService.KEY_PRIMARY_STATE, "IDLE") ?: "IDLE"
+        secondaryState = prefs.getString(RtmpBroadcastService.KEY_SECONDARY_STATE, "IDLE") ?: "IDLE"
+        secondaryBitrate = if (broadcastActive) prefs.getLong(RtmpBroadcastService.KEY_SECONDARY_BITRATE, 0L) else 0L
+        secondaryHealth = prefs.getString(RtmpBroadcastService.KEY_SECONDARY_HEALTH, StreamHealth.UNKNOWN.name)
+            ?: StreamHealth.UNKNOWN.name
+        secondaryDroppedVideo = if (broadcastActive) prefs.getLong(RtmpBroadcastService.KEY_SECONDARY_DROPPED_VIDEO, 0L) else 0L
+        secondaryDroppedAudio = if (broadcastActive) prefs.getLong(RtmpBroadcastService.KEY_SECONDARY_DROPPED_AUDIO, 0L) else 0L
+        reconnectsPrimary = if (broadcastActive) prefs.getInt(RtmpBroadcastService.KEY_RECONNECTS_PRIMARY, 0) else 0
+        reconnectsSecondary = if (broadcastActive) prefs.getInt(RtmpBroadcastService.KEY_RECONNECTS_SECONDARY, 0) else 0
+        requestedBitrate = if (broadcastActive) prefs.getInt(RtmpBroadcastService.KEY_REQUESTED_BITRATE, 0) else 0
+        appliedBitrate = if (broadcastActive) prefs.getInt(RtmpBroadcastService.KEY_APPLIED_BITRATE, 0) else 0
+        measuredBitrate = if (broadcastActive) prefs.getLong(RtmpBroadcastService.KEY_MEASURED_BITRATE, 0L) else 0L
+        abrProof = if (broadcastActive) prefs.getString(RtmpBroadcastService.KEY_ABR_PROOF, "").orEmpty() else ""
+        micMuted = broadcastActive && prefs.getBoolean(RtmpBroadcastService.KEY_MIC_MUTED, false)
+        outputFps = if (broadcastActive) prefs.getInt(RtmpBroadcastService.KEY_OUTPUT_FPS, 0) else 0
+        sessionWallStart = if (broadcastActive) prefs.getLong(RtmpBroadcastService.KEY_SESSION_WALL_START, 0L) else 0L
+        statsConcurrent = if (broadcastActive) prefs.getLong(RtmpBroadcastService.KEY_STATS_CONCURRENT, -1L) else -1L
+        statsTotal = if (broadcastActive) prefs.getLong(RtmpBroadcastService.KEY_STATS_TOTAL, -1L) else -1L
+        statsAt = if (broadcastActive) prefs.getLong(RtmpBroadcastService.KEY_STATS_AT, 0L) else 0L
         // Seed the announcement tracker silently so a cold start never speaks.
         lastAnnouncedKind = classifyBroadcastStatus(status, broadcastActive, broadcastStarting)
     }
@@ -299,6 +380,17 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         try { unregisterReceiver(broadcastStatusReceiver) } catch (_: IllegalArgumentException) { }
         super.onStop()
+    }
+
+    override fun onDestroy() {
+        // A provisioning round must never outlive the activity: cancel
+        // it so no stale handoff can fire after recreation.
+        provisionCancelled = true
+        try {
+            provisionThread?.interrupt()
+        } catch (_: Exception) { }
+        provisionThread = null
+        super.onDestroy()
     }
 
     override fun onResume() {
@@ -342,6 +434,10 @@ class MainActivity : ComponentActivity() {
                 status = "Screen sharing permission was not granted"
                 pendingLive = false
                 broadcastStarting = false
+                // A denied consent sinks the provisioned endpoint with
+                // it (a fresh GO LIVE provisions fresh — no stale keys
+                // linger in memory).
+                provisioned = null
             }
             return@registerForActivityResult
         }
@@ -354,11 +450,19 @@ class MainActivity : ComponentActivity() {
             status = CaptureSessionPolicy.CAPTURE_RECOVERING_MESSAGE
             RtmpBroadcastService.requestCaptureReauth(this, result.resultCode, data)
         } else if (pendingLive) {
+            // N3/N4 handoff: the YouTube leg (when selected) travels on
+            // the provisioned endpoint (memory-only; the field clears
+            // the moment the intent is built), the manual leg on the
+            // server/key fields. Dual = YouTube primary + manual
+            // secondary, one Start, one encoder.
+            val direct = if (StreamDestinationPolicy.usesYouTube(destination)) provisioned else null
+            val manualUrl = server.trimEnd('/') + "/" + key.trim()
+            val primaryUrl = direct?.rtmpUrl ?: manualUrl
             val liveIntent = Intent(this, RtmpBroadcastService::class.java).apply {
                 action = RtmpBroadcastService.ACTION_START
                 putExtra(RtmpBroadcastService.EXTRA_RESULT_CODE, result.resultCode)
                 putExtra(RtmpBroadcastService.EXTRA_RESULT_DATA, data)
-                putExtra(RtmpBroadcastService.EXTRA_STREAM_URL, server.trimEnd('/') + "/" + key.trim())
+                putExtra(RtmpBroadcastService.EXTRA_STREAM_URL, primaryUrl)
                 putExtra(RtmpBroadcastService.EXTRA_QUALITY, quality)
                 putExtra(RtmpBroadcastService.EXTRA_FPS, fps.toInt())
                 // M3/M4: manual workspace selections (service clamps both).
@@ -407,7 +511,25 @@ class MainActivity : ComponentActivity() {
                 // K8: the handoff is the delivery truth going forward
                 // (null = the service keeps its ScreenSource default).
                 liveSceneEncoding = sceneConfig
+                // N3/N4/N6 handoff: dual URL + labels, governor
+                // switch, provisioned ids (broadcast id doubles as
+                // the stats video id when no explicit one exists).
+                if (destination == StreamDestination.DUAL) {
+                    putExtra(RtmpBroadcastService.EXTRA_SECONDARY_STREAM_URL, manualUrl)
+                    putExtra(RtmpBroadcastService.EXTRA_SECONDARY_LABEL, "Manual RTMP")
+                }
+                putExtra(
+                    RtmpBroadcastService.EXTRA_PRIMARY_LABEL,
+                    if (direct != null) "YouTube" else "Manual RTMP"
+                )
+                putExtra(RtmpBroadcastService.EXTRA_ABR_ENABLED, abrEnabled)
+                if (direct != null) {
+                    putExtra(RtmpBroadcastService.EXTRA_DIRECT_BROADCAST_ID, direct.broadcastId)
+                }
             }
+            // The provisioned key material leaves memory with the
+            // handoff (the running session owns its copy now).
+            provisioned = null
             try {
                 startForegroundService(liveIntent)
                 // A user-initiated GO LIVE must always restore the floating controls,
@@ -507,6 +629,13 @@ class MainActivity : ComponentActivity() {
         destination = StreamDestinationPolicy.parseSelection(
             appPreferences.getString(StreamDestinationPolicy.KEY_SELECTED, null)
         ) ?: StreamDestinationPolicy.defaultSelection(manualOk)
+        // N3/N6: governor switch + Direct broadcast metadata (validated).
+        abrEnabled = appPreferences.getBoolean("abr_enabled", true)
+        directTitle = appPreferences.getString("direct_title", "Mobile Gaming Streamer")
+            ?.ifBlank { "Mobile Gaming Streamer" } ?: "Mobile Gaming Streamer"
+        directPrivacy = appPreferences.getString("direct_privacy", "unlisted")
+            ?.takeIf { YouTubeDirectApi.Privacy.isValid(it) }
+            ?: "unlisted"
         // M2: pre-flight encoder support (background; UI fail-open).
         refreshEncoderSupport()
         setContent {
@@ -555,11 +684,13 @@ class MainActivity : ComponentActivity() {
                         visualCustom = visualCustom,
                         canGoLive = StreamDestinationPolicy.goLiveBlockReason(
                             destination,
-                            StreamDestinationPolicy.manualStatus(server, key.isNotBlank())
+                            StreamDestinationPolicy.manualStatus(server, key.isNotBlank()),
+                            isYouTubeLinked()
                         ) == null,
                         goLiveBlockReason = StreamDestinationPolicy.goLiveBlockReason(
                             destination,
-                            StreamDestinationPolicy.manualStatus(server, key.isNotBlank())
+                            StreamDestinationPolicy.manualStatus(server, key.isNotBlank()),
+                            isYouTubeLinked()
                         ),
                         streamQuality = StreamQualityUiState(
                             profileSupport = profileSupport,
@@ -571,7 +702,29 @@ class MainActivity : ComponentActivity() {
                             networkOk = telemetryNetworkOk,
                             droppedVideo = telemetryDroppedVideo,
                             droppedAudio = telemetryDroppedAudio,
-                            surfaceHint = telemetrySurfaceHint
+                            surfaceHint = telemetrySurfaceHint,
+                            outputsLine = outputsLine,
+                            primaryState = primaryState,
+                            secondaryState = secondaryState,
+                            secondaryBitrate = secondaryBitrate,
+                            secondaryHealth = secondaryHealth,
+                            secondaryDroppedVideo = secondaryDroppedVideo,
+                            secondaryDroppedAudio = secondaryDroppedAudio,
+                            reconnectsPrimary = reconnectsPrimary,
+                            reconnectsSecondary = reconnectsSecondary,
+                            requestedBitrate = requestedBitrate,
+                            appliedBitrate = appliedBitrate,
+                            measuredBitrate = measuredBitrate,
+                            abrEnabled = abrEnabled,
+                            abrProof = abrProof,
+                            micMuted = micMuted,
+                            outputFps = outputFps,
+                            statsConcurrent = statsConcurrent,
+                            statsTotal = statsTotal,
+                            statsAt = statsAt,
+                            provisioning = provisioning,
+                            directTitle = directTitle,
+                            directPrivacy = directPrivacy
                         ),
                         audioMode = audioMode,
                         showStreamKeyDialog = showStreamKeyDialog,
@@ -673,6 +826,23 @@ class MainActivity : ComponentActivity() {
                         },
                         onBitrateChange = { streamBitrateMbps = it },
                         onIframeChange = { iframeSeconds = it },
+                        // N3/N6: governor + Direct metadata (persisted) +
+                        // the independent mic mute (service-owned).
+                        onAbrChange = {
+                            abrEnabled = it
+                            appPreferences.edit().putBoolean("abr_enabled", it).apply()
+                        },
+                        onDirectTitleChange = {
+                            directTitle = it
+                            appPreferences.edit().putString("direct_title", it).apply()
+                        },
+                        onDirectPrivacyChange = {
+                            directPrivacy = it
+                            appPreferences.edit().putString("direct_privacy", it).apply()
+                        },
+                        onMicMuteChange = {
+                            RtmpBroadcastService.requestMicMuted(this@MainActivity, it)
+                        },
                         onDestinationChange = {
                             destination = it
                             getSharedPreferences(StreamDestinationPolicy.PREFS_NAME, MODE_PRIVATE).edit()
@@ -888,14 +1058,20 @@ class MainActivity : ComponentActivity() {
 
     private fun startBroadcastFlow() {
         if (broadcastActive || broadcastStarting) { status = "Broadcast is already running or starting"; return }
+        if (provisioning) { status = "Preparing your YouTube broadcast…"; return }
         // Destination gate (defense in depth: the GO LIVE button already
         // disables, but the flow must never start on a bad selection).
+        val youTubeLinked = isYouTubeLinked()
         val gate = StreamDestinationPolicy.goLiveBlockReason(
             destination,
-            StreamDestinationPolicy.manualStatus(server, key.isNotBlank())
+            StreamDestinationPolicy.manualStatus(server, key.isNotBlank()),
+            youTubeLinked
         )
         if (gate != null) {
-            if (destination == StreamDestination.MANUAL_RTMP && key.isBlank()) {
+            if ((destination == StreamDestination.MANUAL_RTMP || destination == StreamDestination.DUAL) &&
+                key.isBlank() &&
+                StreamDestinationPolicy.manualStatus(server, key.isNotBlank()) == ManualRtmpStatus.MISSING_KEY
+            ) {
                 // Original missing-key behavior (dialog + short status).
                 showStreamKeyDialog = true
                 status = "Stream key required"
@@ -904,27 +1080,167 @@ class MainActivity : ComponentActivity() {
             }
             return
         }
-        val normalizedServer = server.trim()
-        if (key.isBlank()) { showStreamKeyDialog = true; status = "Stream key required"; return }
-        if (!StreamUrlValidator.isValidRtmpServerUrl(normalizedServer)) {
-            status = "Enter a valid RTMP server URL, such as rtmp://server.example/live"; return
-        }
-        server = normalizedServer
-        key = key.trim()
-        if (rememberStreamKey) {
-            try {
-                StreamKeyVault.save(this, key)
-            } catch (error: Exception) {
-                status = "Could not securely save the stream key: " + (error.message ?: "Android Keystore unavailable")
-                return
+        // Manual leg (manual-only + dual): validate + vault, exactly as before.
+        if (StreamDestinationPolicy.usesManual(destination)) {
+            val normalizedServer = server.trim()
+            if (key.isBlank()) { showStreamKeyDialog = true; status = "Stream key required"; return }
+            if (!StreamUrlValidator.isValidRtmpServerUrl(normalizedServer)) {
+                status = "Enter a valid RTMP server URL, such as rtmp://server.example/live"; return
             }
-        } else {
-            StreamKeyVault.clear(this)
+            server = normalizedServer
+            key = key.trim()
+            if (rememberStreamKey) {
+                try {
+                    StreamKeyVault.save(this, key)
+                } catch (error: Exception) {
+                    status = "Could not securely save the stream key: " + (error.message ?: "Android Keystore unavailable")
+                    return
+                }
+            } else {
+                StreamKeyVault.clear(this)
+            }
+        }
+        // YouTube leg (YouTube-only + dual): provision the bound
+        // broadcast + stream first; projection follows on success.
+        if (StreamDestinationPolicy.usesYouTube(destination)) {
+            startProvisioning()
+            return
         }
         pendingLive = true
         broadcastStarting = true
         status = "Requesting screen/app selection permission…"
         requestProjection()
+    }
+
+    /** Linked = the chat grant the Direct control plane reuses (no second OAuth). */
+    private fun isYouTubeLinked(): Boolean {
+        return try {
+            ChatManagerHolder.get(this).authState(ChatProviderId.YOUTUBE) is ChatDeviceAuth.State.Authorized
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    /**
+     * N3 provision-on-GO-LIVE: silent token + reuse-or-create broadcast
+     * + stream + bind on a worker thread. Success stores the bound
+     * endpoint (memory only) and continues to projection; failure
+     * reports the honest reason and never requests projection.
+     */
+    private fun startProvisioning() {
+        provisioning = true
+        provisionCancelled = false
+        broadcastStarting = true
+        status = "Preparing your YouTube broadcast…"
+        val title = directTitle.ifBlank { "Mobile Gaming Streamer" }
+        val privacy = directPrivacy
+        var session = DirectLifecycle.reduce(DirectLifecycle.Session(), DirectLifecycle.Event.StartProvision)
+        provisionThread = Thread({
+            try {
+                val token = when (val auth =
+                    ChatManagerHolder.directTokens(this).authorizeSilently()) {
+                    is SilentAuth.Granted -> auth.accessToken
+                    is SilentAuth.NeedsInteraction -> {
+                        finishProvisioning(
+                            null,
+                            DirectErrors.needsInteraction()
+                        )
+                        return@Thread
+                    }
+                    is SilentAuth.Failed -> {
+                        finishProvisioning(
+                            null,
+                            DirectErrors.fromApi(
+                                YouTubeChatApi.ApiError(
+                                    0, "token_failed", auth.reason
+                                )
+                            )
+                        )
+                        return@Thread
+                    }
+                }
+                if (provisionCancelled) return@Thread
+                runOnUiThread { if (!provisionCancelled) status = "Reserving your YouTube broadcast…" }
+                val outcome = DirectProvisioning.provision(
+                    UrlConnectionTransport(), token, title, privacy,
+                    provisioningNowIso(), ::directSpend
+                )
+                if (provisionCancelled) return@Thread
+                when (outcome) {
+                    is DirectProvisioning.Outcome.Ok -> {
+                        session = DirectLifecycle.reduce(
+                            session,
+                            DirectLifecycle.Event.Provisioned(
+                                outcome.provisioned.broadcastId, null,
+                                outcome.provisioned.broadcastTitle, outcome.provisioned.quotaSpent
+                            )
+                        )
+                        finishProvisioning(outcome.provisioned, null)
+                    }
+                    is DirectProvisioning.Outcome.Failed -> {
+                        session = DirectLifecycle.reduce(session, DirectLifecycle.Event.Fail(outcome.failure))
+                        finishProvisioning(null, outcome.failure)
+                    }
+                }
+            } catch (error: Exception) {
+                finishProvisioning(
+                    null,
+                    DirectErrors.fromApi(
+                        YouTubeChatApi.ApiError(
+                            0, "unexpected", error.javaClass.simpleName
+                        )
+                    )
+                )
+            }
+        }, "MGS-Provision").also { it.isDaemon = true; it.start() }
+    }
+
+    private fun finishProvisioning(
+        provisioned: DirectProvisioning.Provisioned?,
+        failure: DirectErrors.Failure?
+    ) {
+        runOnUiThread {
+            if (provisionCancelled) {
+                provisioning = false
+                return@runOnUiThread
+            }
+            provisioning = false
+            if (failure != null || provisioned == null) {
+                broadcastStarting = false
+                status = failure?.message ?: "YouTube provisioning failed."
+                return@runOnUiThread
+            }
+            this.provisioned = provisioned
+            pendingLive = true
+            broadcastStarting = true
+            status = "YouTube broadcast ready • Requesting screen/app selection permission…"
+            requestProjection()
+        }
+    }
+
+    /** Direct guardrail spend (activity side; the service shares the slot). */
+    private fun directSpend(cost: Int): Boolean {
+        return try {
+            val prefs = getSharedPreferences(DirectQuota.PREFS, MODE_PRIVATE)
+            val spent = DirectQuota.spend(
+                prefs.getString(DirectQuota.KEY_LEDGER, null),
+                System.currentTimeMillis(), cost
+            ) ?: return false
+            prefs.edit().putString(DirectQuota.KEY_LEDGER, spent.second).apply()
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun provisioningNowIso(): String {
+        return try {
+            val format = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", java.util.Locale.US)
+            format.timeZone = java.util.TimeZone.getTimeZone("UTC")
+            format.format(java.util.Date())
+        } catch (_: Exception) {
+            "2026-11-23T00:00:00Z"
+        }
     }
 
     /** Explicit destination save: validated server to prefs, key per the remember toggle. */
