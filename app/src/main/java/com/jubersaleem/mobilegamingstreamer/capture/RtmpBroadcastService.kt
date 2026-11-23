@@ -541,7 +541,11 @@ class RtmpBroadcastService : Service() {
             val settings = VisualQualityPolicy.effective(mode, custom)
             val filter = visualFilter ?: EnhancedSdrFilterRender().also { visualFilter = it }
             filter.apply(settings)
-            gl.setFilter(0, filter)
+            if (visualFilterInstalled) {
+                gl.setFilter(0, filter)
+            } else {
+                gl.addFilter(filter)
+            }
             visualFilterInstalled = true
             recordDiagnostic(DiagnosticEventId.VISUAL_QUALITY_APPLIED, mode.name)
         } catch (error: Exception) {
