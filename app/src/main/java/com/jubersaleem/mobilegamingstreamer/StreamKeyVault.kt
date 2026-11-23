@@ -33,7 +33,6 @@ internal object StreamKeyVault {
      * historical pref key — existing installs unaffected).
      */
     const val SECRET_STREAM_KEY = "encrypted_stream_key"
-    const val SECRET_YOUTUBE_TOKENS = "oauth_youtube_tokens_v1"
     const val SECRET_TWITCH_TOKENS = "oauth_twitch_tokens_v1"
 
     fun saveSecret(context: Context, slot: String, value: String) {

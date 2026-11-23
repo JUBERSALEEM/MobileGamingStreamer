@@ -101,6 +101,9 @@ dependencies {
     implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.9.4")
     implementation("com.github.pedroSG94.RootEncoder:library:2.8.1")
+    // YouTube chat: Play-services authorization (AuthorizationClient).
+    // No secret — the Android OAuth client binds package + SHA-1.
+    implementation("com.google.android.gms:play-services-auth:20.7.0")
 
     testImplementation("junit:junit:4.13.2")
     // R1-R3 Scene Studio UI tests (JVM via Robolectric; screenshots

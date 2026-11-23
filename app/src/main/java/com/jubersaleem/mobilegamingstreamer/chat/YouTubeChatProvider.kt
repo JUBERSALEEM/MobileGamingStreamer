@@ -4,26 +4,30 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 
 /**
- * L2 YouTube live-chat provider (official Data API v3, device-flow
- * OAuth, quota-ledgered polling). One daemon worker owns the wire;
- * callers ([start]/[stop]/[queueSend]/[retrySend]) are non-blocking
- * and never throw. All HTTP goes through the injected [transport]
- * (fakes in tests); tokens persist via [tokenStore]; quota spend
- * persists via [quotaStore] when supplied.
+ * L2 YouTube live-chat provider (official Data API v3, Play-services
+ * authorization, quota-ledgered polling). One daemon worker owns the
+ * wire; callers ([start]/[stop]/[queueSend]/[retrySend]) are
+ * non-blocking and never throw. All HTTP goes through the injected
+ * [transport] (fakes in tests); access tokens come from [tokens]
+ * (Play services silently re-mints after the first grant — nothing
+ * token-shaped is persisted anywhere); quota spend persists via
+ * [quotaStore] when supplied.
  *
- * Lifecycle: [beginLink] issues a device code (the UI shows
- * [authState] + opens the browser) → approval grants tokens →
- * [start] resolves the active broadcast's liveChatId and polls
- * (honoring pollingIntervalMillis over a 5s floor). Quota errors
+ * Lifecycle: [beginLink] arms a link attempt (the UI opens
+ * [YouTubeAuthActivity]: account picker + consent, first grant
+ * only) → [onInteractiveGrant] authorizes → [start] resolves the
+ * active broadcast's liveChatId and polls (honoring
+ * pollingIntervalMillis over a 5s floor). Hourly renewal is a
+ * silent re-authorize (no UI, no stream interruption). Quota errors
  * are terminal-for-the-day (ERROR + halt); transport blips and a
  * missing broadcast reconnect with [ChatBackoff]; an ended stream
  * (offlineAt) halts as ERROR. [stop] fails the outbox as stopped
- * and reports DISCONNECTED.
+ * and reports DISCONNECTED. A halted worker is resurrectable: a
+ * fresh grant restarts the loop ([ensureWorker]).
  */
 class YouTubeChatProvider(
     private val transport: HttpTransport,
-    private val tokenStore: ChatTokenStore,
-    private val clientId: () -> String,
+    private val tokens: YouTubeTokenSupplier,
     private val quotaStore: ChatQuotaStore? = null,
     private val dayCap: Int = YouTubeChatApi.DEFAULT_DAY_CAP
 ) : LinkableChatProvider {
@@ -43,6 +47,19 @@ class YouTubeChatProvider(
     @Volatile
     private var hostRef: ChatSessionHost? = null
 
+    @Volatile
+    private var linkArmed = false
+
+    /**
+     * Guards the (authState, linkArmed) pair: mutators write both
+     * under it, the worker snapshots both under it. Two separate
+     * volatiles would tear (worker observing cleared-armed with
+     * pre-grant Idle → a bogus "link your account" error mid-link).
+     * UI reads of authState stay lock-free (a tick-stale read is
+     * harmless there).
+     */
+    private val linkLock = Any()
+
     private val sendSeq = AtomicLong(0L)
     private val outbox = ConcurrentHashMap<String, ChatSend>()
 
@@ -51,26 +68,41 @@ class YouTubeChatProvider(
 
     override fun start(host: ChatSessionHost) {
         try {
-            if (running) return
-            // Resume persisted tokens (a linked account survives restarts).
-            if (authState is ChatDeviceAuth.State.Idle) {
-                ChatTokenBundle.decode(tokenStore.load(TOKEN_SLOT))?.let { tokens ->
-                    authState = ChatDeviceAuth.State.Authorized(tokens)
-                }
-            }
-            running = true
             hostRef = host
+            if (running) {
+                // Resurrect a halted worker (quota/auth/ended
+                // halts stop the loop but keep running=true).
+                ensureWorker()
+                return
+            }
+            // No token resume: the grant lives in the user's Google
+            // account, and the worker silently re-authorizes.
+            running = true
             host.postState(id, ChatConnectionState.CONNECTING)
-            val thread = Thread({ runLoop(host) }, "mgs-yt-chat")
-            thread.isDaemon = true
-            worker = thread
-            thread.start()
+            ensureWorker()
         } catch (_: Exception) {
             running = false
             try {
                 host.postState(id, ChatConnectionState.ERROR, "Couldn't start YouTube chat.")
             } catch (_: Exception) {
             }
+        }
+    }
+
+    /**
+     * Spawn the worker loop unless one is alive (idempotent —
+     * safe from start(), beginLink(), and grant callbacks).
+     */
+    private fun ensureWorker() {
+        try {
+            val host = hostRef ?: return
+            if (!running) return
+            if (worker?.isAlive == true) return
+            val thread = Thread({ runLoop(host) }, "mgs-yt-chat")
+            thread.isDaemon = true
+            worker = thread
+            thread.start()
+        } catch (_: Exception) {
         }
     }
 
@@ -128,36 +160,120 @@ class YouTubeChatProvider(
         }
     }
 
-    /** Issue a device code (no-op while linked or one pends). Wakes a parked worker. */
+    /**
+     * Arm a link attempt (no-op while linked or one pends). The UI
+     * opens [YouTubeAuthActivity] next; the grant lands in
+     * [onInteractiveGrant]. Safe on any thread (never blocks).
+     */
     override fun beginLink() {
         try {
-            if (authState is ChatDeviceAuth.State.CodeIssued) return
-            if (authState is ChatDeviceAuth.State.Authorized) return
-            val code = YouTubeChatApi.requestDeviceCode(transport, clientId())
-                ?: run {
-                    authState = ChatDeviceAuth.State.Failed("Couldn't reach Google. Check the network.")
-                    return
-                }
-            authState = ChatDeviceAuth.next(
-                ChatDeviceAuth.State.Idle,
-                ChatDeviceAuth.Event.CodeReceived(code)
-            )
+            synchronized(linkLock) {
+                if (authState is ChatDeviceAuth.State.Authorized) return
+                if (linkArmed) return
+                authState = ChatDeviceAuth.State.Idle
+                linkArmed = true
+            }
+            ensureWorker()
             try {
                 worker?.interrupt()
             } catch (_: Exception) {
             }
         } catch (_: Exception) {
-            authState = ChatDeviceAuth.State.Failed("Couldn't start linking.")
+            synchronized(linkLock) {
+                authState = ChatDeviceAuth.State.Failed("Couldn't start linking.")
+            }
         }
     }
 
-    /** Forget the grant (tokens wiped, state idle). */
-    override fun unlink() {
+    /** Interactive grant completed (account picker + consent UI). */
+    fun onInteractiveGrant(accessToken: String) {
         try {
-            tokenStore.clear(TOKEN_SLOT)
+            if (accessToken.isBlank()) {
+                onInteractiveFailed("Google sign-in returned no token.")
+                return
+            }
+            synchronized(linkLock) {
+                linkArmed = false
+                authState = ChatDeviceAuth.State.Authorized(
+                    ChatDeviceAuth.Tokens(
+                        accessToken = accessToken,
+                        // Null refresh is the convention for
+                        // Play-services-managed grants: renewal is a
+                        // silent re-authorize, never a token call.
+                        refreshToken = null,
+                        accessExpiresAtMs = transport.wallMs() + TOKEN_SOFT_TTL_MS
+                    )
+                )
+            }
+            ensureWorker()
+            try {
+                worker?.interrupt()
+            } catch (_: Exception) {
+            }
+        } catch (_: Exception) {
+            synchronized(linkLock) {
+                authState = ChatDeviceAuth.State.Failed("Couldn't complete sign-in.")
+            }
+        }
+    }
+
+    /** User cancelled or denied in the Google consent UI. */
+    fun onInteractiveDenied(reason: String) {
+        try {
+            synchronized(linkLock) {
+                linkArmed = false
+                authState = ChatDeviceAuth.State.Denied(
+                    if (reason.isBlank()) "Sign-in was cancelled." else reason
+                )
+            }
+            try {
+                worker?.interrupt()
+            } catch (_: Exception) {
+            }
         } catch (_: Exception) {
         }
-        authState = ChatDeviceAuth.State.Idle
+    }
+
+    /** Interactive grant failed (no Play services, network, …). */
+    fun onInteractiveFailed(reason: String) {
+        try {
+            synchronized(linkLock) {
+                linkArmed = false
+                authState = ChatDeviceAuth.State.Failed(
+                    if (reason.isBlank()) "Google sign-in failed — tap LINK to retry." else reason
+                )
+            }
+            try {
+                worker?.interrupt()
+            } catch (_: Exception) {
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    /** Forget the grant (in-memory token dropped, state idle). */
+    override fun unlink() {
+        try {
+            val stale = synchronized(linkLock) {
+                val current = (authState as? ChatDeviceAuth.State.Authorized)?.tokens?.accessToken
+                linkArmed = false
+                authState = ChatDeviceAuth.State.Idle
+                current
+            }
+            // Best-effort cache drop off-thread (Binder call).
+            if (!stale.isNullOrBlank()) {
+                Thread({
+                    try {
+                        tokens.dropCached(stale)
+                    } catch (_: Exception) {
+                    }
+                }, "mgs-yt-unlink").apply { isDaemon = true; start() }
+            }
+        } catch (_: Exception) {
+            synchronized(linkLock) {
+                authState = ChatDeviceAuth.State.Idle
+            }
+        }
     }
 
     private fun runLoop(host: ChatSessionHost) {
@@ -167,7 +283,8 @@ class YouTubeChatProvider(
         loadLedger()
         while (running) {
             try {
-                // 1. Authorization (device poll while a code pends).
+                // 1. Authorization (silent re-authorize; UI only
+                // for the very first grant, via YouTubeAuthActivity).
                 val tokens = ensureAuthorized(host) ?: continue
                 // 2. Live-chat resolve (retried: the YT broadcast may
                 // start after our RTMP session does).
@@ -207,7 +324,7 @@ class YouTubeChatProvider(
                             haltQuota(host, "YouTube quota exceeded for today.")
                             return
                         }
-                        if (page.error.isAuth() && tryRefresh(host)) {
+                        if (page.error.isAuth() && silentRenew(host)) {
                             failures = 0
                             continue
                         }
@@ -216,8 +333,12 @@ class YouTubeChatProvider(
                             "YouTube error: ${page.error.reason}"
                         )
                         if (page.error.isAuth()) {
-                            // Refresh failed or no refresh token: re-link.
-                            host.postState(id, ChatConnectionState.ERROR, "YouTube sign-in expired — relink.")
+                            // Renewal failed: the Failed state carries
+                            // the specific reason (revoked grant vs
+                            // unreachable Play services).
+                            val reason = (authState as? ChatDeviceAuth.State.Failed)?.reason
+                                ?: "YouTube sign-in expired — relink."
+                            host.postState(id, ChatConnectionState.ERROR, reason)
                             return
                         }
                         if (!sleepBackoff(host, ++failures)) return
@@ -242,74 +363,94 @@ class YouTubeChatProvider(
     }
 
     private fun ensureAuthorized(host: ChatSessionHost): ChatDeviceAuth.Tokens? {
-        when (val state = authState) {
+        // Atomic snapshot: the grant callbacks rewrite the pair
+        // together, so a torn read (fresh linkArmed=false with a
+        // stale Idle) can't post a bogus "link your account" error.
+        val state = synchronized(linkLock) { authState to linkArmed }
+        when (val auth = state.first) {
             is ChatDeviceAuth.State.Authorized -> {
-                if (ChatDeviceAuth.needsRefresh(state.tokens, host.wallMs())) {
-                    return if (tryRefresh(host)) {
+                if (ChatDeviceAuth.needsRefresh(auth.tokens, host.wallMs())) {
+                    // Hourly silent renewal (no UI after first grant).
+                    return if (silentRenew(host)) {
                         (authState as? ChatDeviceAuth.State.Authorized)?.tokens
                     } else {
                         null
                     }
                 }
-                return state.tokens
+                return auth.tokens
             }
             is ChatDeviceAuth.State.CodeIssued -> {
-                if (host.wallMs() >= state.code.expiresAtMs) {
-                    authState = ChatDeviceAuth.next(state, ChatDeviceAuth.Event.CodeLapsed)
-                    host.postState(id, ChatConnectionState.ERROR, "The link code expired.")
-                    return null
+                // Unreachable: this provider never issues device
+                // codes (Twitch owns that state). Fail loud, not stuck.
+                synchronized(linkLock) {
+                    authState = ChatDeviceAuth.State.Failed("Restart linking (tap LINK).")
                 }
-                when (val poll = YouTubeChatApi.pollDeviceGrant(
-                    transport, clientId(), state.code.deviceCode
-                )) {
-                    is YouTubeChatApi.DevicePoll.Granted -> {
-                        authState = ChatDeviceAuth.next(
-                            state, ChatDeviceAuth.Event.PollGranted, poll.tokens
-                        )
-                        ChatTokenBundle.encode(poll.tokens)?.let { tokenStore.save(TOKEN_SLOT, it) }
-                        return poll.tokens
-                    }
-                    is YouTubeChatApi.DevicePoll.Pending -> {
-                        host.postState(id, ChatConnectionState.CONNECTING, "Waiting for browser approval…")
-                        sleepInterruptibly(state.code.pollIntervalMs)
-                        return null
-                    }
-                    is YouTubeChatApi.DevicePoll.SlowDown -> {
-                        authState = ChatDeviceAuth.next(
-                            state, ChatDeviceAuth.Event.PollSlowDown(poll.extraDelayMs)
-                        )
-                        sleepInterruptibly(state.code.pollIntervalMs + poll.extraDelayMs)
-                        return null
-                    }
-                    is YouTubeChatApi.DevicePoll.Denied -> {
-                        authState = ChatDeviceAuth.next(
-                            state, ChatDeviceAuth.Event.PollDenied(poll.reason)
-                        )
-                        host.postState(id, ChatConnectionState.ERROR, poll.reason)
-                        return null
-                    }
-                    is YouTubeChatApi.DevicePoll.Lapsed -> {
-                        authState = ChatDeviceAuth.next(state, ChatDeviceAuth.Event.CodeLapsed)
-                        host.postState(id, ChatConnectionState.ERROR, "The link code expired.")
-                        return null
-                    }
-                    is YouTubeChatApi.DevicePoll.Failed -> {
-                        host.postState(id, ChatConnectionState.CONNECTING, poll.reason)
-                        sleepInterruptibly(state.code.pollIntervalMs)
-                        return null
-                    }
-                }
-            }
-            // Idle/terminal: nothing to do until the user (re)links.
-            // Park as ERROR with guidance (start() while unlinked).
-            is ChatDeviceAuth.State.Idle,
-            is ChatDeviceAuth.State.Denied,
-            is ChatDeviceAuth.State.Expired,
-            is ChatDeviceAuth.State.Failed -> {
-                host.postState(id, ChatConnectionState.ERROR, "Link your YouTube account to read chat.")
+                host.postState(id, ChatConnectionState.ERROR, "Restart linking (tap LINK).")
                 sleepInterruptibly(IDLE_PARK_MS)
                 return null
             }
+            is ChatDeviceAuth.State.Idle -> {
+                if (!state.second) {
+                    // Cold start with a prior grant: one silent
+                    // authorize (the grant survives restarts in the
+                    // user's Google account — nothing stored here).
+                    when (val silent = safeSilentAuth()) {
+                        is SilentAuth.Granted -> {
+                            val fresh = ChatDeviceAuth.Tokens(
+                                silent.accessToken, null,
+                                host.wallMs() + TOKEN_SOFT_TTL_MS
+                            )
+                            synchronized(linkLock) {
+                                authState = ChatDeviceAuth.State.Authorized(fresh)
+                            }
+                            return fresh
+                        }
+                        is SilentAuth.NeedsInteraction -> {
+                            host.postState(
+                                id, ChatConnectionState.ERROR,
+                                "Link your YouTube account to read chat."
+                            )
+                            sleepInterruptibly(IDLE_PARK_MS)
+                            return null
+                        }
+                        is SilentAuth.Failed -> {
+                            host.postState(id, ChatConnectionState.RECONNECTING, silent.reason)
+                            sleepInterruptibly(RETRY_PARK_MS)
+                            return null
+                        }
+                    }
+                }
+                host.postState(id, ChatConnectionState.CONNECTING, "Waiting for Google sign-in…")
+                sleepInterruptibly(LINK_WAIT_MS)
+                return null
+            }
+            is ChatDeviceAuth.State.Denied -> {
+                host.postState(id, ChatConnectionState.ERROR, auth.reason)
+                sleepInterruptibly(IDLE_PARK_MS)
+                return null
+            }
+            is ChatDeviceAuth.State.Expired,
+            is ChatDeviceAuth.State.Failed -> {
+                val reason = (auth as? ChatDeviceAuth.State.Failed)?.reason
+                host.postState(
+                    id, ChatConnectionState.ERROR,
+                    if (reason.isNullOrBlank()) {
+                        "Link your YouTube account to read chat."
+                    } else {
+                        reason
+                    }
+                )
+                sleepInterruptibly(IDLE_PARK_MS)
+                return null
+            }
+        }
+    }
+
+    private fun safeSilentAuth(): SilentAuth {
+        return try {
+            tokens.authorizeSilently()
+        } catch (_: Exception) {
+            SilentAuth.Failed("Couldn't reach Google Play services.")
         }
     }
 
@@ -335,10 +476,12 @@ class YouTubeChatProvider(
                 if (resolved.error.isQuota()) {
                     haltQuota(host, "YouTube quota exceeded for today.")
                     null
-                } else if (resolved.error.isAuth() && tryRefresh(host)) {
+                } else if (resolved.error.isAuth() && silentRenew(host)) {
                     null // Retry next loop with fresh tokens.
                 } else if (resolved.error.isAuth()) {
-                    host.postState(id, ChatConnectionState.ERROR, "YouTube sign-in expired — relink.")
+                    val reason = (authState as? ChatDeviceAuth.State.Failed)?.reason
+                        ?: "YouTube sign-in expired — relink."
+                    host.postState(id, ChatConnectionState.ERROR, reason)
                     null
                 } else {
                     host.postState(
@@ -412,19 +555,62 @@ class YouTubeChatProvider(
         }
     }
 
-    private fun tryRefresh(host: ChatSessionHost): Boolean {
-        val current = (authState as? ChatDeviceAuth.State.Authorized)?.tokens ?: return false
-        val refresh = current.refreshToken
-        if (refresh.isNullOrBlank()) return false
-        val fresh = YouTubeChatApi.refreshAccessToken(transport, clientId(), refresh) ?: return false
-        authState = ChatDeviceAuth.State.Authorized(fresh)
-        ChatTokenBundle.encode(fresh)?.let {
+    /**
+     * Silent renewal (hourly schedule or post-401): drop the stale
+     * token, re-authorize with no UI. True = fresh tokens in
+     * [authState]; false = the user must (re)link (grant revoked
+     * or consent needed) — callers halt with guidance. A transient
+     * failure parks and retries once inside, so a blip never kills
+     * a stream (and never hot-loops: every exit sleeps or halts).
+     */
+    private fun silentRenew(host: ChatSessionHost): Boolean {
+        val current = (authState as? ChatDeviceAuth.State.Authorized)?.tokens
+        if (current != null) {
             try {
-                tokenStore.save(TOKEN_SLOT, it)
+                tokens.dropCached(current.accessToken)
             } catch (_: Exception) {
             }
         }
-        return true
+        repeat(2) { attempt ->
+            when (val silent = safeSilentAuth()) {
+                is SilentAuth.Granted -> {
+                    synchronized(linkLock) {
+                        authState = ChatDeviceAuth.State.Authorized(
+                            ChatDeviceAuth.Tokens(
+                                silent.accessToken, null,
+                                host.wallMs() + TOKEN_SOFT_TTL_MS
+                            )
+                        )
+                    }
+                    return true
+                }
+                is SilentAuth.NeedsInteraction -> {
+                    synchronized(linkLock) {
+                        authState = ChatDeviceAuth.State.Failed(
+                            "YouTube sign-in needs attention — tap LINK."
+                        )
+                    }
+                    return false
+                }
+                is SilentAuth.Failed -> {
+                    if (attempt == 0) {
+                        try {
+                            host.postState(id, ChatConnectionState.RECONNECTING, silent.reason)
+                        } catch (_: Exception) {
+                        }
+                        sleepInterruptibly(RETRY_PARK_MS)
+                    } else {
+                        synchronized(linkLock) {
+                            authState = ChatDeviceAuth.State.Failed(
+                                "Couldn't reach Google Play services — tap LINK to retry."
+                            )
+                        }
+                        return false
+                    }
+                }
+            }
+        }
+        return false
     }
 
     private fun loadLedger() {
@@ -468,14 +654,22 @@ class YouTubeChatProvider(
             Thread.sleep(ms.coerceAtLeast(0L))
             running
         } catch (_: InterruptedException) {
-            Thread.currentThread().interrupt()
+            // Consumed, never re-set: beginLink() and the grant
+            // callbacks use interrupt() as a wake-and-recheck
+            // signal, and stop() is observed via running=false at
+            // the loop head. A sticky flag would hot-spin the auth
+            // waits (every sleep throwing at once) and kill a
+            // freshly-linked worker at its first poll-delay sleep.
             false
         }
     }
 
     companion object {
-        const val TOKEN_SLOT = "youtube"
+        /** Soft access-token TTL (server tokens live ~1h; renew early, silently). */
+        const val TOKEN_SOFT_TTL_MS = 50 * 60_000L
         private const val IDLE_PARK_MS = 30_000L
+        private const val LINK_WAIT_MS = 5_000L
+        private const val RETRY_PARK_MS = 15_000L
     }
 }
 

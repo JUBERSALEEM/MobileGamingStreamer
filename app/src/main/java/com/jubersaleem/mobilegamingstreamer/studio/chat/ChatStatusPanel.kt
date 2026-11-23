@@ -33,6 +33,7 @@ import com.jubersaleem.mobilegamingstreamer.chat.ChatConnectionState
 import com.jubersaleem.mobilegamingstreamer.chat.ChatDeviceAuth
 import com.jubersaleem.mobilegamingstreamer.chat.ChatManagerHolder
 import com.jubersaleem.mobilegamingstreamer.chat.ChatProviderId
+import com.jubersaleem.mobilegamingstreamer.chat.YouTubeAuthActivity
 import kotlinx.coroutines.delay
 
 /**
@@ -53,7 +54,6 @@ fun ChatStatusPanel() {
     var twAuth by remember { mutableStateOf(manager.authState(ChatProviderId.TWITCH)) }
     var ytEnabled by remember { mutableStateOf(manager.isEnabled(ChatProviderId.YOUTUBE)) }
     var twEnabled by remember { mutableStateOf(manager.isEnabled(ChatProviderId.TWITCH)) }
-    var ytClient by remember { mutableStateOf(prefs.clientId(ChatProviderId.YOUTUBE)) }
     var twClient by remember { mutableStateOf(prefs.clientId(ChatProviderId.TWITCH)) }
     LaunchedEffect(Unit) {
         try {
@@ -92,16 +92,18 @@ fun ChatStatusPanel() {
                 snap = snap,
                 auth = ytAuth,
                 enabled = ytEnabled,
-                clientId = ytClient,
+                // YouTube needs no pasted secret: Play services
+                // binds the registered Android client by package.
+                clientId = null,
                 onEnabled = {
                     ytEnabled = it
                     manager.setEnabled(ChatProviderId.YOUTUBE, it)
                 },
-                onClientId = {
-                    ytClient = it
-                    prefs.setClientId(ChatProviderId.YOUTUBE, it)
+                onClientId = null,
+                onLink = {
+                    manager.beginLink(ChatProviderId.YOUTUBE)
+                    YouTubeAuthActivity.open(context)
                 },
-                onLink = { manager.beginLink(ChatProviderId.YOUTUBE) },
                 onUnlink = { manager.unlink(ChatProviderId.YOUTUBE) }
             )
             ProviderCard(
@@ -144,9 +146,9 @@ private fun ProviderCard(
     snap: ChatBus.Snapshot,
     auth: ChatDeviceAuth.State?,
     enabled: Boolean,
-    clientId: String,
+    clientId: String?,
     onEnabled: (Boolean) -> Unit,
-    onClientId: (String) -> Unit,
+    onClientId: ((String) -> Unit)?,
     onLink: () -> Unit,
     onUnlink: () -> Unit
 ) {
@@ -239,12 +241,24 @@ private fun ProviderCard(
             note?.let {
                 Text(text = it, color = p.muted, fontSize = 12.sp)
             }
-            ClayTextField(
-                value = clientId,
-                onValueChange = onClientId,
-                label = "$name OAuth client ID",
-                mono = true
-            )
+            if (id == ChatProviderId.YOUTUBE &&
+                (auth == null || auth is ChatDeviceAuth.State.Idle)
+            ) {
+                Text(
+                    text = "Uses your device's Google accounts — tap LINK, pick one, grant access.",
+                    color = p.muted,
+                    fontSize = 12.sp,
+                    lineHeight = 18.sp
+                )
+            }
+            if (clientId != null && onClientId != null) {
+                ClayTextField(
+                    value = clientId,
+                    onValueChange = onClientId,
+                    label = "$name OAuth client ID",
+                    mono = true
+                )
+            }
         }
     }
 }

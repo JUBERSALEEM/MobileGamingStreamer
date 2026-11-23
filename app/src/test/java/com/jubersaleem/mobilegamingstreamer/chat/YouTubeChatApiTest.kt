@@ -7,9 +7,10 @@ import org.junit.Test
 
 /**
  * L2 YouTube API surface: request/response contracts against a fake
- * transport — device flow, token refresh, liveChatId resolve, page
- * parsing (with non-text events skipped), send, and error taxonomy.
- * No network, no sleeps, fully deterministic.
+ * transport — liveChatId resolve, page parsing (with non-text events
+ * skipped), send, and error taxonomy. Auth is Play-services-side
+ * ([YouTubeAuthFlowTest] covers the provider flow). No network, no
+ * sleeps, fully deterministic.
  */
 class YouTubeChatApiTest {
 
@@ -39,83 +40,20 @@ class YouTubeChatApiTest {
         }
     }
 
+    private class FakeSupplier : YouTubeTokenSupplier {
+        override fun authorizeSilently(): SilentAuth = SilentAuth.NeedsInteraction
+        override fun dropCached(accessToken: String) {}
+    }
+
     private fun ok(body: String) = HttpTransport.Result(200, body)
 
     @Test
-    fun deviceCodeIssueParses() {
-        val transport = FakeTransport(handler = { _, _ ->
-            ok(
-                "{\"device_code\":\"d1\",\"user_code\":\"ABCD-EFGH\"," +
-                    "\"verification_url\":\"https://google.com/device\"," +
-                    "\"expires_in\":1800,\"interval\":5}"
-            )
-        })
-        val code = YouTubeChatApi.requestDeviceCode(transport, "client")!!
-        assertEquals("d1", code.deviceCode)
-        assertEquals("ABCD-EFGH", code.userCode)
-        assertEquals("https://google.com/device", code.verificationUri)
-        assertEquals(transport.nowMs + 1_800_000L, code.expiresAtMs)
-        assertEquals(5_000L, code.pollIntervalMs)
-        assertNull(YouTubeChatApi.requestDeviceCode(transport, "  "))
-    }
-
-    @Test
-    fun deviceCodeIssueRejectsBadResponses() {
-        val transport = FakeTransport(handler = { _, _ -> HttpTransport.Result(400, "{}") })
-        assertNull(YouTubeChatApi.requestDeviceCode(transport, "client"))
-        transport.handler = { _, _ -> null }
-        assertNull(YouTubeChatApi.requestDeviceCode(transport, "client"))
-        transport.handler = { _, _ -> ok("{\"device_code\":\"only\"}") }
-        assertNull(YouTubeChatApi.requestDeviceCode(transport, "client"))
-    }
-
-    @Test
-    fun devicePollOutcomes() {
-        val transport = FakeTransport()
-        transport.handler = { _, _ ->
-            ok("{\"access_token\":\"a1\",\"expires_in\":3600,\"refresh_token\":\"r1\"}")
-        }
-        val granted = YouTubeChatApi.pollDeviceGrant(transport, "c", "d")
-            as YouTubeChatApi.DevicePoll.Granted
-        assertEquals("a1", granted.tokens.accessToken)
-        assertEquals("r1", granted.tokens.refreshToken)
-        assertEquals(transport.nowMs + 3_600_000L, granted.tokens.accessExpiresAtMs)
-        transport.handler = { _, _ -> HttpTransport.Result(400, "{\"error\":\"authorization_pending\"}") }
-        assertTrue(
-            YouTubeChatApi.pollDeviceGrant(transport, "c", "d") is YouTubeChatApi.DevicePoll.Pending
-        )
-        transport.handler = { _, _ -> HttpTransport.Result(400, "{\"error\":\"slow_down\"}") }
-        val slow = YouTubeChatApi.pollDeviceGrant(transport, "c", "d")
-            as YouTubeChatApi.DevicePoll.SlowDown
-        assertTrue(slow.extraDelayMs > 0)
-        transport.handler = { _, _ -> HttpTransport.Result(400, "{\"error\":\"access_denied\"}") }
-        assertTrue(
-            YouTubeChatApi.pollDeviceGrant(transport, "c", "d") is YouTubeChatApi.DevicePoll.Denied
-        )
-        transport.handler = { _, _ -> HttpTransport.Result(400, "{\"error\":\"expired_token\"}") }
-        assertTrue(
-            YouTubeChatApi.pollDeviceGrant(transport, "c", "d") is YouTubeChatApi.DevicePoll.Lapsed
-        )
-        transport.handler = { _, _ -> null }
-        assertTrue(
-            YouTubeChatApi.pollDeviceGrant(transport, "c", "d") is YouTubeChatApi.DevicePoll.Failed
-        )
-    }
-
-    @Test
-    fun refreshKeepsOldTokenWhenNotRotated() {
-        val transport = FakeTransport(handler = { _, _ ->
-            ok("{\"access_token\":\"a2\",\"expires_in\":100}")
-        })
-        val kept = YouTubeChatApi.refreshAccessToken(transport, "c", "old")!!
-        assertEquals("a2", kept.accessToken)
-        assertEquals("old", kept.refreshToken)
-        transport.handler = { _, _ ->
-            ok("{\"access_token\":\"a3\",\"refresh_token\":\"new\",\"expires_in\":100}")
-        }
-        assertEquals("new", YouTubeChatApi.refreshAccessToken(transport, "c", "old")!!.refreshToken)
-        transport.handler = { _, _ -> HttpTransport.Result(400, "{}") }
-        assertNull(YouTubeChatApi.refreshAccessToken(transport, "c", "old"))
+    fun quotaCostsMatchDocs() {
+        // Pinned by audit against the Live Streaming API reference:
+        // list=5, insert=20, broadcasts.list=1.
+        assertEquals(5, YouTubeChatApi.COST_CHAT_LIST)
+        assertEquals(20, YouTubeChatApi.COST_CHAT_INSERT)
+        assertEquals(1, YouTubeChatApi.COST_BROADCAST_LIST)
     }
 
     @Test
@@ -241,27 +179,20 @@ class YouTubeChatApiTest {
 
     @Test
     fun providerLinkAndStopSmoke() {
-        val transport = FakeTransport(handler = { _, _ ->
-            ok(
-                "{\"device_code\":\"d1\",\"user_code\":\"U1\"," +
-                    "\"verification_url\":\"https://v\",\"expires_in\":99,\"interval\":1}"
-            )
-        })
-        val store = object : ChatTokenStore {
-            val map = mutableMapOf<String, String>()
-            override fun load(slot: String): String? = map[slot]
-            override fun save(slot: String, raw: String) {
-                map[slot] = raw
-            }
-
-            override fun clear(slot: String) {
-                map.remove(slot)
-            }
-        }
-        val provider = YouTubeChatProvider(transport, store, { "client" })
+        val transport = FakeTransport(handler = { _, _ -> ok("{}") })
+        val provider = YouTubeChatProvider(transport, FakeSupplier())
+        // beginLink arms (stays Idle: the activity completes it).
         provider.beginLink()
-        val issued = provider.authState as ChatDeviceAuth.State.CodeIssued
-        assertEquals("U1", issued.code.userCode)
+        assertTrue(provider.authState is ChatDeviceAuth.State.Idle)
+        provider.onInteractiveGrant("tok1")
+        val granted = provider.authState as ChatDeviceAuth.State.Authorized
+        assertEquals("tok1", granted.tokens.accessToken)
+        assertNull(granted.tokens.refreshToken)
+        provider.onInteractiveDenied("  ")
+        assertTrue(provider.authState is ChatDeviceAuth.State.Denied)
+        provider.onInteractiveFailed("boom")
+        val failed = provider.authState as ChatDeviceAuth.State.Failed
+        assertEquals("boom", failed.reason)
         provider.unlink()
         assertTrue(provider.authState is ChatDeviceAuth.State.Idle)
         // Start/stop smoke: CONNECTING posts synchronously, stop always

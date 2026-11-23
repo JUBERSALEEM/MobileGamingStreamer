@@ -35,4 +35,27 @@ class ChatIsolationStructureTest {
             xml.contains("android:process")
         )
     }
+
+    @Test
+    fun youTubeAuthActivityStaysPrivate() {
+        // The OAuth activity takes explicit intents only (not
+        // exported, no intent-filter): no other app can inject a
+        // grant or harvest the consent result.
+        val xml = manifest().readText()
+        val start = xml.indexOf("YouTubeAuthActivity")
+        assertTrue("manifest must declare YouTubeAuthActivity", start >= 0)
+        val openTag = xml.lastIndexOf("<activity", start)
+        assertTrue("YouTubeAuthActivity must sit in an <activity> entry", openTag >= 0)
+        val closeTag = xml.indexOf("</activity>", start)
+        val selfClose = xml.indexOf("/>", start)
+        val end = if (closeTag >= 0 && closeTag < selfClose) {
+            closeTag
+        } else {
+            selfClose
+        }
+        assertTrue("YouTubeAuthActivity entry must terminate", end > start)
+        val entry = xml.substring(openTag, end)
+        assertTrue("YouTubeAuthActivity must not be exported", entry.contains("android:exported=\"false\""))
+        assertFalse("YouTubeAuthActivity must have no intent-filter", entry.contains("intent-filter"))
+    }
 }

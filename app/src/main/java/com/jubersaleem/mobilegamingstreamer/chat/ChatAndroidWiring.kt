@@ -1,7 +1,14 @@
 package com.jubersaleem.mobilegamingstreamer.chat
 
 import android.content.Context
+import com.google.android.gms.auth.api.identity.AuthorizationRequest
+import com.google.android.gms.auth.api.identity.ClearTokenRequest
+import com.google.android.gms.auth.api.identity.Identity
+import com.google.android.gms.common.api.ApiException
+import com.google.android.gms.common.api.Scope
+import com.google.android.gms.tasks.Tasks
 import com.jubersaleem.mobilegamingstreamer.StreamKeyVault
+import java.util.concurrent.TimeUnit
 
 /**
  * L4b Android wiring: SharedPreferences prefs/quota, vault-backed
@@ -70,9 +77,77 @@ class VaultChatTokenStore(private val appContext: Context) : ChatTokenStore {
     }
 
     private fun vaultSlot(slot: String): String? = when (slot) {
-        YouTubeChatProvider.TOKEN_SLOT -> StreamKeyVault.SECRET_YOUTUBE_TOKENS
+        // YouTube holds no tokens (Play services mints access
+        // tokens silently); only Twitch persists a bundle here.
         TwitchChatProvider.TOKEN_SLOT -> StreamKeyVault.SECRET_TWITCH_TOKENS
         else -> null
+    }
+}
+
+/**
+ * YouTube tokens via Play services (`AuthorizationClient`): silent
+ * after the first grant, blocking with timeouts, never throws.
+ * Runs on the provider's worker thread only. No client ID or
+ * secret anywhere — the app's package + SHA-1 identify the
+ * registered Android OAuth client to Play services.
+ */
+class PlayServicesYouTubeTokens(appContext: Context) : YouTubeTokenSupplier {
+    private val app = appContext.applicationContext
+    private val request = AuthorizationRequest.builder()
+        .setRequestedScopes(
+            listOf(
+                Scope(YouTubeChatApi.SCOPE_READ),
+                Scope(YouTubeChatApi.SCOPE_SEND)
+            )
+        )
+        .build()
+
+    override fun authorizeSilently(): SilentAuth {
+        return try {
+            val result = Tasks.await(
+                Identity.getAuthorizationClient(app).authorize(request),
+                AUTHORIZE_TIMEOUT_MS, TimeUnit.MILLISECONDS
+            )
+            if (result.hasResolution()) {
+                SilentAuth.NeedsInteraction
+            } else {
+                val token = result.accessToken
+                if (token.isNullOrBlank()) {
+                    SilentAuth.Failed("Google sign-in returned no token.")
+                } else {
+                    SilentAuth.Granted(token)
+                }
+            }
+        } catch (e: Exception) {
+            SilentAuth.Failed(friendly(e))
+        }
+    }
+
+    override fun dropCached(accessToken: String) {
+        try {
+            if (accessToken.isBlank()) return
+            Tasks.await(
+                Identity.getAuthorizationClient(app).clearToken(
+                    ClearTokenRequest.builder().setToken(accessToken).build()
+                ),
+                DROP_TIMEOUT_MS, TimeUnit.MILLISECONDS
+            )
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun friendly(e: Exception): String = when (e) {
+        is ApiException -> when (e.statusCode) {
+            7 -> "Network error reaching Google — retrying."
+            else -> "Google Play services error (${e.statusCode})."
+        }
+        is java.util.concurrent.TimeoutException -> "Timed out talking to Google Play services."
+        else -> "Couldn't reach Google Play services."
+    }
+
+    companion object {
+        private const val AUTHORIZE_TIMEOUT_MS = 30_000L
+        private const val DROP_TIMEOUT_MS = 10_000L
     }
 }
 
@@ -114,8 +189,7 @@ object ChatManagerHolder {
                 mapOf(
                     ChatProviderId.YOUTUBE to YouTubeChatProvider(
                         transport = transport,
-                        tokenStore = tokens,
-                        clientId = { chatPrefs.clientId(ChatProviderId.YOUTUBE) },
+                        tokens = PlayServicesYouTubeTokens(app),
                         quotaStore = PrefsChatQuotaStore(app)
                     ),
                     ChatProviderId.TWITCH to TwitchChatProvider(

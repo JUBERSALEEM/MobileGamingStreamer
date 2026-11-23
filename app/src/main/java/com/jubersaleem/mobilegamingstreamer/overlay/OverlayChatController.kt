@@ -23,6 +23,7 @@ import com.jubersaleem.mobilegamingstreamer.chat.ChatMessage
 import com.jubersaleem.mobilegamingstreamer.chat.ChatProviderId
 import com.jubersaleem.mobilegamingstreamer.chat.ChatSendState
 import com.jubersaleem.mobilegamingstreamer.chat.ChatSessionManager
+import com.jubersaleem.mobilegamingstreamer.chat.YouTubeAuthActivity
 
 /**
  * L4b native chat section inside the floating panel. Replaces the old
@@ -198,6 +199,20 @@ class OverlayChatController(
             val state = manager.authState(id)
             if (state is ChatDeviceAuth.State.Authorized) {
                 manager.unlink(id)
+                return
+            }
+            if (id == ChatProviderId.YOUTUBE) {
+                // Play-services authorization: account picker +
+                // consent, no code to type, nothing to paste.
+                manager.setEnabled(id, true)
+                manager.beginLink(id)
+                if (!YouTubeAuthActivity.open(service)) {
+                    codeView(id)?.apply {
+                        text = "Couldn't open Google sign-in."
+                        visibility = View.VISIBLE
+                    }
+                }
+                refresh()
                 return
             }
             if (ChatManagerHolder.prefs(service).clientId(id).isBlank()) {

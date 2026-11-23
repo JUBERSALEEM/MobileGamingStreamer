@@ -152,7 +152,7 @@ class ChatSessionManager(
         }
     }
 
-    /** Current device code for the link UI (null unless one pends). */
+    /** Current device code for the link UI (Twitch only; null unless one pends). */
     fun linkCode(id: ChatProviderId): ChatDeviceAuth.IssuedCode? {
         return try {
             ((providers[id] as? LinkableChatProvider)?.authState
@@ -166,6 +166,15 @@ class ChatSessionManager(
     fun authState(id: ChatProviderId): ChatDeviceAuth.State? {
         return try {
             (providers[id] as? LinkableChatProvider)?.authState
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /** Raw provider access (the OAuth activity completes grants here). */
+    fun provider(id: ChatProviderId): ChatProvider? {
+        return try {
+            providers[id]
         } catch (_: Exception) {
             null
         }

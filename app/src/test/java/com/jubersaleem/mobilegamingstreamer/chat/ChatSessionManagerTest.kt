@@ -181,6 +181,15 @@ class ChatSessionManagerTest {
     }
 
     @Test
+    fun providerAccessor() {
+        resetBus()
+        val yt = FakeProvider(ChatProviderId.YOUTUBE)
+        val (mgr, _) = manager(yt)
+        assertEquals(yt, mgr.provider(ChatProviderId.YOUTUBE))
+        assertNull(mgr.provider(ChatProviderId.TWITCH))
+    }
+
+    @Test
     fun managerNeverThrowsOnHostileProviders() {
         resetBus()
         val hostile = object : ChatProvider {

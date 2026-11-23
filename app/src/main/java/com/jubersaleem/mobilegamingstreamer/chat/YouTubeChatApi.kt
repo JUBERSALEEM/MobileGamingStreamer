@@ -14,29 +14,30 @@ import com.jubersaleem.mobilegamingstreamer.chat.JsonLite.str
  * Quota (default project bucket: 10,000 units/day, midnight PT):
  * - liveBroadcasts.list = 1 unit (liveChatId resolve, once per link)
  * - liveChatMessages.list = 5 units per poll
- * - liveChatMessages.insert = 50 units per send
+ * - liveChatMessages.insert = 20 units per send
  * Polling honors the server's pollingIntervalMillis with a [MIN_POLL_MS]
  * floor; every spend goes through the caller's [ChatQuotaLedger], and a
  * quotaExceeded error is terminal-for-the-day (the API is authoritative
  * over the ledger). Sustained 24/7 chat needs a quota extension from
  * Google — documented, not hidden.
  *
- * Auth: OAuth 2.0 device flow (TV / limited-input client type —
- * no SDK, plain HTTPS). Read needs the youtube.readonly scope;
- * sending needs the youtube scope. Tokens live in [StreamKeyVault].
+ * Auth: Google's Android authorization guide (`AuthorizationClient`,
+ * Play services) — a backendless app never holds a refresh token;
+ * it re-authorizes silently whenever it needs a token, and Play
+ * services mints a fresh one with no UI after the first grant. No
+ * client secret exists anywhere (Android clients are public). Read
+ * needs the youtube.readonly scope; sending needs the youtube
+ * scope. Nothing token-shaped is persisted: the grant lives in the
+ * user's Google account, access tokens in Play services' cache.
  */
 object YouTubeChatApi {
-    const val DEVICE_CODE_URL = "https://oauth2.googleapis.com/device/code"
-    const val TOKEN_URL = "https://oauth2.googleapis.com/token"
     const val SCOPE_READ = "https://www.googleapis.com/auth/youtube.readonly"
     const val SCOPE_SEND = "https://www.googleapis.com/auth/youtube"
-    const val GRANT_DEVICE_CODE = "urn:ietf:params:oauth:grant-type:device_code"
-    const val GRANT_REFRESH = "refresh_token"
 
     const val API_BASE = "https://www.googleapis.com/youtube/v3"
     const val COST_BROADCAST_LIST = 1
     const val COST_CHAT_LIST = 5
-    const val COST_CHAT_INSERT = 50
+    const val COST_CHAT_INSERT = 20
     const val DEFAULT_DAY_CAP = 10_000
 
     /** Poll floor: the server interval is honored, never undercut below this. */
@@ -44,106 +45,6 @@ object YouTubeChatApi {
 
     /** YouTube wire cap for one chat message. */
     const val MAX_TEXT_CHARS = 200
-
-    /** Device-code issue (form POST). Null fields → null (transport failure). */
-    fun requestDeviceCode(
-        transport: HttpTransport,
-        clientId: String
-    ): ChatDeviceAuth.IssuedCode? {
-        if (clientId.isBlank()) return null
-        val result = transport.postForm(
-            DEVICE_CODE_URL,
-            mapOf("client_id" to clientId, "scope" to "$SCOPE_READ $SCOPE_SEND")
-        ) ?: return null
-        if (result.code != 200) return null
-        val root = JsonLite.parse(result.body) ?: return null
-        val deviceCode = root.str("device_code") ?: return null
-        val userCode = root.str("user_code") ?: return null
-        val verificationUri = root.str("verification_url") ?: return null
-        val expiresIn = root.num("expires_in")?.asLong() ?: return null
-        val interval = root.num("interval")?.asLong() ?: 5L
-        if (deviceCode.isBlank() || userCode.isBlank() || verificationUri.isBlank()) return null
-        return ChatDeviceAuth.IssuedCode(
-            deviceCode = deviceCode,
-            userCode = userCode,
-            verificationUri = verificationUri,
-            expiresAtMs = transport.wallMs() + expiresIn * 1_000L,
-            pollIntervalMs = (interval * 1_000L).coerceAtLeast(1_000L)
-        )
-    }
-
-    /** One device-poll round: grant, pending/slow-down, denied, or lapsed. */
-    sealed interface DevicePoll {
-        data class Granted(val tokens: ChatDeviceAuth.Tokens) : DevicePoll
-        data object Pending : DevicePoll
-        data class SlowDown(val extraDelayMs: Long) : DevicePoll
-        data class Denied(val reason: String) : DevicePoll
-        data object Lapsed : DevicePoll
-        data class Failed(val reason: String) : DevicePoll
-    }
-
-    fun pollDeviceGrant(
-        transport: HttpTransport,
-        clientId: String,
-        deviceCode: String
-    ): DevicePoll {
-        val result = transport.postForm(
-            TOKEN_URL,
-            mapOf(
-                "client_id" to clientId,
-                "device_code" to deviceCode,
-                "grant_type" to GRANT_DEVICE_CODE
-            )
-        ) ?: return DevicePoll.Failed("Network error while waiting for approval.")
-        if (result.code == 200) {
-            val root = JsonLite.parse(result.body)
-            val access = root?.str("access_token")
-            if (access.isNullOrBlank()) return DevicePoll.Failed("Approval returned no token.")
-            val expiresIn = root.num("expires_in")?.asLong() ?: 3_600L
-            return DevicePoll.Granted(
-                ChatDeviceAuth.Tokens(
-                    accessToken = access,
-                    refreshToken = root.str("refresh_token"),
-                    accessExpiresAtMs = transport.wallMs() + expiresIn * 1_000L
-                )
-            )
-        }
-        return when (JsonLite.parse(result.body)?.str("error")) {
-            "authorization_pending" -> DevicePoll.Pending
-            "slow_down" -> DevicePoll.SlowDown(5_000L)
-            "access_denied" -> DevicePoll.Denied("Approval was denied in the browser.")
-            "expired_token" -> DevicePoll.Lapsed
-            else -> DevicePoll.Failed("Approval failed (HTTP ${result.code}).")
-        }
-    }
-
-    /** Refresh-token grant. Null = re-link required (or transport failure). */
-    fun refreshAccessToken(
-        transport: HttpTransport,
-        clientId: String,
-        refreshToken: String
-    ): ChatDeviceAuth.Tokens? {
-        val result = transport.postForm(
-            TOKEN_URL,
-            mapOf(
-                "client_id" to clientId,
-                "refresh_token" to refreshToken,
-                "grant_type" to GRANT_REFRESH
-            )
-        ) ?: return null
-        if (result.code != 200) return null
-        val root = JsonLite.parse(result.body) ?: return null
-        val access = root.str("access_token")
-        if (access.isNullOrBlank()) return null
-        val expiresIn = root.num("expires_in")?.asLong() ?: 3_600L
-        // Refresh responses may omit a new refresh token (keep the old).
-        val rotated = root.str("refresh_token")
-        return ChatDeviceAuth.Tokens(
-            accessToken = access,
-            refreshToken = if (rotated.isNullOrBlank()) refreshToken else rotated,
-            accessExpiresAtMs = transport.wallMs() + expiresIn * 1_000L
-        )
-    }
 
     /** Resolve the active broadcast's liveChatId (1 unit). Null = none/error. */
     fun resolveLiveChatId(transport: HttpTransport, accessToken: String): ApiOutcome<String?> {
