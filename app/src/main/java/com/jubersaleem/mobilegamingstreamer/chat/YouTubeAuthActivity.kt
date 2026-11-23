@@ -233,6 +233,15 @@ class YouTubeAuthActivity : ComponentActivity() {
         return when (error) {
             is ApiException -> when (error.statusCode) {
                 7 -> "Network error during Google sign-in — tap LINK to retry."
+                // S1 discriminator: DEVELOPER_ERROR means this build
+                // isn't in the OAuth client's registration
+                // (package/certificate mismatch) — no retry or
+                // re-link can fix it; it needs console action.
+                10 -> "This build isn't registered for Google sign-in (error 10). " +
+                    "Report this to the developer with the app version."
+                12501 -> "Google sign-in was cancelled — tap LINK to try again."
+                12500 -> "Google sign-in failed (12500). If it keeps happening, " +
+                    "report it to the developer."
                 else -> "Google sign-in failed (${error.statusCode}) — tap LINK to retry."
             }
             else -> "Google sign-in failed — tap LINK to retry."

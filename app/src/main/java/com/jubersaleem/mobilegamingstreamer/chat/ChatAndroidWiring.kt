@@ -138,6 +138,10 @@ class PlayServicesYouTubeTokens(appContext: Context) : YouTubeTokenSupplier {
     private fun friendly(e: Exception): String = when (e) {
         is ApiException -> when (e.statusCode) {
             7 -> "Network error reaching Google — retrying."
+            // S1 discriminator (silent path — provisioning and the
+            // chat worker surface this): error 10 means the OAuth
+            // registration doesn't match this build.
+            10 -> "Google sign-in misconfigured for this build (error 10) — report it."
             else -> "Google Play services error (${e.statusCode})."
         }
         is java.util.concurrent.TimeoutException -> "Timed out talking to Google Play services."

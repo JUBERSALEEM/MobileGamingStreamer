@@ -124,6 +124,19 @@ class YouTubeConnectingStructureTest {
     }
 
     @Test
+    fun signInErrorsNameTheConsoleMismatch() {
+        // S1 discriminator (no-PC debugging): ApiException 10
+        // (DEVELOPER_ERROR = OAuth registration mismatch) must read
+        // as a build/config problem on BOTH sign-in paths, never as
+        // a generic failure — the user reports the line from the phone.
+        val activity = src("chat/YouTubeAuthActivity.kt")
+        assertTrue(activity.contains("isn't registered for Google sign-in (error 10)"))
+        assertTrue(activity.contains("12501 -> \"Google sign-in was cancelled"))
+        val silent = src("chat/ChatAndroidWiring.kt")
+        assertTrue(silent.contains("misconfigured for this build (error 10)"))
+    }
+
+    @Test
     fun streamPageMatchesSettingsStatusBehavior() {
         val stream = src("StudioPages.kt")
         assertTrue(

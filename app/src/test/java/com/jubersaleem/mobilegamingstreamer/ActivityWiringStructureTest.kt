@@ -1,6 +1,7 @@
 package com.jubersaleem.mobilegamingstreamer
 
 import java.io.File
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -54,6 +55,24 @@ class ActivityWiringStructureTest {
         // The provisioned video id still travels explicitly (PhaseN
         // pins the exact shape; this asserts the same call survives).
         assertTrue(activity.contains("EXTRA_DIRECT_VIDEO_ID, direct.videoId"))
+    }
+
+    @Test fun sceneSourceExtraMeansExplicitOnly() {
+        val activity = src("MainActivity.kt")
+        // The handoff must pass ONLY the ADB override. The old
+        // `|| sceneConfig != null` conflation forced SceneSource on
+        // every GO LIVE (the policy's explicit branch always fired)
+        // and bypassed the P3 pristine-default short-circuit.
+        assertTrue(
+            activity.contains(
+                "RtmpBroadcastService.EXTRA_SCENE_SOURCE,\n" +
+                    "                    adbSceneSource\n"
+            )
+        )
+        assertFalse(
+            "scene delivery must never imply an explicit compositor request",
+            activity.contains("adbSceneSource || sceneConfig")
+        )
     }
 
     @Test fun handoffFlagsThePristineDefaultScene() {

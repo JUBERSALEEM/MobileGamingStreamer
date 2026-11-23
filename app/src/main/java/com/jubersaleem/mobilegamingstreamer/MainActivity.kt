@@ -568,9 +568,15 @@ class MainActivity : ComponentActivity() {
                     scenes, activeSceneId, sceneSources,
                     designOrientationForOutputToken(orientation)
                 )
+                // P3: explicit means EXPLICIT (the ADB override only).
+                // A delivered scene encoding is not a compositor
+                // request — the service policy decides (edited scene
+                // → compositor, pristine Starter → direct). The old
+                // `|| sceneConfig != null` forced SceneSource on
+                // every GO LIVE and bypassed the policy entirely.
                 putExtra(
                     RtmpBroadcastService.EXTRA_SCENE_SOURCE,
-                    adbSceneSource || sceneConfig != null
+                    adbSceneSource
                 )
                 // H3 text layer: forwarded content (absent/null = no overlay).
                 putExtra(RtmpBroadcastService.EXTRA_SCENE_TEXT,

@@ -1519,6 +1519,11 @@ class RtmpBroadcastService : Service() {
         val audioMode = intent.getStringExtra(EXTRA_AUDIO_MODE) ?: AUDIO_MODE_BALANCED
         activeAudioMode = audioMode
         val usesMicrophone = audioMode != AUDIO_MODE_GAME
+        // P3: the catch below must know which source was SELECTED
+        // (policy decision), not merely which was explicit — the
+        // exception fallback stays available to scene sessions now
+        // that the extra means explicit-only.
+        var sceneSourceSelected = false
         publishState(false, BroadcastStatusMessages.PREPARING_ENCODER, 0L)
         try {
             startForeground(
@@ -1798,6 +1803,7 @@ class RtmpBroadcastService : Service() {
                 streamableSpecCount = sceneSpecs.size,
                 pristineDefaultScene = intent.getBooleanExtra(EXTRA_SCENE_PRISTINE_DEFAULT, false)
             )
+            sceneSourceSelected = useSceneSource
             val sceneFallbackDone = intent.getBooleanExtra(EXTRA_SCENE_FALLBACK_DONE, false)
             // Sanitized: counts and text lengths only, never content.
             val sceneText = intent.getStringExtra(EXTRA_SCENE_TEXT)
@@ -1959,7 +1965,7 @@ class RtmpBroadcastService : Service() {
             Log.i(TAG, "RTMP broadcast requested: $activeProfileLabel, orientation=${if (portrait) "PORTRAIT" else "LANDSCAPE"}, audio=$audioMode, dpi=$dpi")
         } catch (error: Exception) {
             val fallback = VideoSourceFallbackPolicy.shouldFallbackToScreenSource(
-                requestedSceneSource = intent.getBooleanExtra(EXTRA_SCENE_SOURCE, false),
+                requestedSceneSource = sceneSourceSelected,
                 fallbackAlreadyAttempted = intent.getBooleanExtra(EXTRA_SCENE_FALLBACK_DONE, false),
                 streamingConfirmed = streamingConfirmed
             )

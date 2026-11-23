@@ -86,4 +86,14 @@ class ServiceWiringStructureTest {
         assertTrue(service.contains("private fun maybeRestoreOverlayOnConfirm()"))
         assertTrue(service.contains("overlayRestoredOnConfirm = true"))
     }
+
+    @Test fun sceneExceptionFallbackKeysOffTheSelectedSource() {
+        val service = src("capture/RtmpBroadcastService.kt")
+        // The extra means explicit-only now, so the catch must ask
+        // which source the POLICY selected — otherwise a scene
+        // session that throws would lose its direct fallback.
+        assertTrue(service.contains("var sceneSourceSelected = false"))
+        assertTrue(service.contains("sceneSourceSelected = useSceneSource"))
+        assertTrue(service.contains("requestedSceneSource = sceneSourceSelected,"))
+    }
 }
