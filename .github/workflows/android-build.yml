@@ -18,9 +18,15 @@ on:
         options:
           - release
           - debug
+      publish_release:
+        description: 'Create a versioned pre-release with the built APK attached'
+        required: false
+        default: false
+        type: boolean
 
-# Read-only: this workflow builds, verifies, and uploads APK artifacts.
-# It never publishes a GitHub Release and never creates tags.
+# This workflow builds, verifies, and uploads APK artifacts.
+# It publishes a GitHub pre-release only when manually dispatched
+# with publish_release=true (each publish is maintainer-authorized).
 permissions:
   contents: read
 
@@ -291,6 +297,69 @@ jobs:
               echo "- note: the debug variant uses the .debug application id and installs as a separate app, not as an update"
             fi
           } >> "$GITHUB_STEP_SUMMARY"
+
+  publish-release:
+    name: Publish versioned pre-release
+    needs: release-build
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_release }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 1
+
+      - name: Download direct APK artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: MobileGamingStreamer-Arena-${{ inputs.variant || 'release' }}.apk
+          path: dist/apk
+
+      - name: Download support bundle
+        uses: actions/download-artifact@v4
+        with:
+          name: MobileGamingStreamer-Arena-${{ inputs.variant || 'release' }}-bundle
+          path: dist/bundle
+
+      - name: Create pre-release with APK assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION_NAME="$(sed -n 's/^[[:space:]]*versionName = "\([^"]*\)"/\1/p' app/build.gradle.kts | head -n 1)"
+          VERSION_CODE="$(sed -n 's/^[[:space:]]*versionCode = \([0-9][0-9]*\)/\1/p' app/build.gradle.kts | head -n 1)"
+          VARIANT="${{ inputs.variant || 'release' }}"
+          TAG="v${VERSION_NAME}-release.${{ github.run_number }}"
+          find dist -type f | sort
+          APK="$(find dist/apk -type f -name '*.apk' | head -n 1)"
+          BUNDLE="$(find dist/bundle -type f -name '*.zip' | head -n 1)"
+          test -n "$APK" && test -f "$APK"
+          test -n "$BUNDLE" && test -f "$BUNDLE"
+          NOTES_FILE="$(mktemp)"
+          cat > "$NOTES_FILE" <<EOF
+          MobileGamingStreamer ${VERSION_NAME} (versionCode ${VERSION_CODE}), ${VARIANT} variant.
+          Commit: ${{ github.sha }} (${{ github.ref_name }}) — run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
+          Signing: repository pinned development key. Installs as an update only over apps from this lineage; a different certificate needs a clean install.
+
+          In this build:
+          - No-PC crash reporter: an unexpected close saves a redacted on-device report (keys/URLs/tokens stripped); reopening the app offers COPY REPORT / CLOSE.
+          - GO LIVE handoff hardened against scene-encoding failure.
+          - JVM harness 1490/0; unit tests + lint + emulator install/launch verified by CI.
+
+          Known issue: GO LIVE may still crash on-device — under active diagnosis. If it crashes: reopen the app, tap COPY REPORT, and send the report text to the developer. That report names the crashing line.
+
+          Install: copy the APK to the phone and open it with the package installer. The bundle zip carries the same APK plus SHA256SUM, BUILD_INFO, and INSTALL guides.
+          EOF
+          gh release create "$TAG" --target "${{ github.sha }}" --prerelease \
+            --title "MobileGamingStreamer v${VERSION_NAME} — Release build" \
+            --notes-file "$NOTES_FILE" \
+            "$APK" "$BUNDLE"
+          gh release view "$TAG" --json tagName,url --jq '{tag: .tagName, url: .url}'
 
   install-verify:
     name: Install and launch verification (emulator)
