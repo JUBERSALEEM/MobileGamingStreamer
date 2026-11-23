@@ -82,7 +82,15 @@ class MultiStreamStructureTest {
         )
     }
 
-    @Test fun secondaryCheckerRecordsOnly() {
+    @Test fun secondaryCheckerDrivesOnlySecondarySeams() {
+        // N4 supersedes the N2 "records only" contract by explicit
+        // requirement: the secondary branch is live now (own
+        // recovery driver + aggregate status contribution), but the
+        // isolation teeth stay — it never drives PRIMARY recovery,
+        // and its callbacks never compose message text:
+        // non-terminal events republish the current aggregate
+        // message unchanged, and only the terminal seam names the
+        // failure (fail the output, never the session).
         val service = src("capture/RtmpBroadcastService.kt")
         val start = service.indexOf("private fun secondaryChecker()")
         assertTrue("secondaryChecker must exist", start >= 0)
@@ -93,9 +101,19 @@ class MultiStreamStructureTest {
             "secondary callbacks must never drive primary recovery",
             body.contains("callbackRouter")
         )
+        val checkerEnd = service.indexOf("private fun handleSecondaryRecoveryEffect(", start)
+        val checker = service.substring(start, if (checkerEnd > start) checkerEnd else end)
+        assertTrue(
+            "secondary callbacks republish the aggregate message unchanged",
+            checker.contains("update(currentMessage)")
+        )
         assertFalse(
-            "secondary callbacks must never rewrite status",
-            body.contains("update(") || body.contains("publishState(")
+            "secondary callbacks must never compose message text",
+            checker.contains("update(\"")
+        )
+        assertTrue(
+            "secondary terminal failures fail the output, never the session",
+            body.contains("failSecondaryOutput(")
         )
     }
 

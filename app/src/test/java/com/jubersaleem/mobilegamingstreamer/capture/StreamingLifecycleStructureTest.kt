@@ -136,8 +136,19 @@ class StreamingLifecycleStructureTest {
 
     @Test
     fun activityStopNeverStopsStream() {
-        // No onDestroy at all: destruction cannot reach the session.
-        assertFalse(activity().contains("override fun onDestroy"))
+        // Destruction cannot reach the session: no stop signal in
+        // onDestroy. The N3 provision cancel is the sole exception —
+        // it only aborts the pre-projection worker (which never
+        // touched a running session) and drops its key material.
+        if (activity().contains("override fun onDestroy")) {
+            val onDestroy = functionBody(activity(), "override fun onDestroy")
+            assertTrue(onDestroy.contains("provisionCancelled = true"))
+            assertFalse(onDestroy.contains("ACTION_STOP"))
+            assertFalse(onDestroy.contains("stopBroadcast"))
+            assertFalse(onDestroy.contains("stopService"))
+            assertFalse(onDestroy.contains("STOP_RTMP"))
+            assertFalse(onDestroy.contains("requestStop"))
+        }
         val onStop = functionBody(activity(), "override fun onStop()")
         assertTrue(onStop.contains("unregisterReceiver"))
         assertFalse(onStop.contains("ACTION_STOP"))

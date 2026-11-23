@@ -1,0 +1,225 @@
+package com.jubersaleem.mobilegamingstreamer.capture
+
+import java.io.File
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * N8 Phase N structural pins: the dual-output, dashboard, governor,
+ * Direct-control-plane, and telemetry wiring the JVM cannot execute
+ * is pinned by source-tree contract — output independence, the
+ * keyframe-on-attach fix, failover that never stops silently, the
+ * full extras chain, mic-mute genuineness, the notification
+ * chronometer, best-effort transitions, and the compact dashboard's
+ * dismiss-safe session ownership.
+ */
+class PhaseNStructureTest {
+    private fun src(path: String): String {
+        val candidates = listOf(
+            File("app/src/main/java/com/jubersaleem/mobilegamingstreamer/$path"),
+            File("src/main/java/com/jubersaleem/mobilegamingstreamer/$path")
+        )
+        val file = candidates.firstOrNull { it.isFile }
+            ?: throw AssertionError("missing source: $path")
+        return file.readText()
+    }
+
+    @Test
+    fun secondaryOutputIsFullyIndependent() {
+        val service = src("capture/RtmpBroadcastService.kt")
+        // Own router, driver, budget seam, health, and token.
+        assertTrue(service.contains("secondaryCallbackRouter = StreamCallbackRouter(secondaryRecoveryDriver)"))
+        assertTrue(service.contains("getSecondaryStreamClient()?.reTry(0L, reason)"))
+        assertTrue(service.contains("secondaryHealthMonitor.onSample(sample)"))
+        assertTrue(service.contains("secondarySessionToken = secondaryCallbackRouter.beginSession()"))
+        // A secondary Stop fails the OUTPUT — the handler that maps
+        // secondary effects must never stop the session.
+        val handler = service.substringAfter("fun handleSecondaryRecoveryEffect(")
+            .substringBefore("fun secondaryKeepsSession(")
+        assertTrue(handler.contains("failSecondaryOutput("))
+        assertFalse("secondary effects must never stop the session", handler.contains("stopBroadcast("))
+        // The secondary retry runnable fails over, never stops.
+        val retry = service.substringAfter("secondaryReconnectRunnable: Runnable")
+            .substringBefore("private val secondaryRecoveryTimer")
+        assertTrue(retry.contains("failSecondaryOutput("))
+        assertFalse(retry.contains("stopBroadcast("))
+    }
+
+    @Test
+    fun secondaryAttachRequestsAKeyframe() {
+        // N4 audit fix: the library requests no keyframe on an
+        // initial connect, so the service hurries the first picture.
+        val service = src("capture/RtmpBroadcastService.kt")
+        val checker = service.substringAfter("private fun secondaryChecker(): ConnectChecker")
+            .substringBefore("fun handleSecondaryRecoveryEffect(")
+        assertTrue(checker.contains("display?.requestKeyframe()"))
+    }
+
+    @Test
+    fun primaryFailoverNeverStopsSilently() {
+        val service = src("capture/RtmpBroadcastService.kt")
+        // Every primary-terminal site consults the secondary first.
+        assertTrue(service.contains("if (secondaryKeepsSession()) {"))
+        assertTrue(service.contains("failPrimaryOutput("))
+        // The EXPIRED-dual zombie socket closes output-scoped.
+        assertTrue(service.contains("display?.stopPrimaryStream()"))
+        val engine = src("capture/MultiRtmpStream.kt")
+        assertTrue(engine.contains("fun stopPrimaryStream()"))
+        // ...and its async close is observational while live.
+        assertTrue(service.contains("if (primaryFailed && secondaryKeepsSession()) {"))
+        // The live bit is per-output; the aggregate needs either.
+        assertTrue(service.contains("secondaryConfirmed && secondaryBitrate > 0L"))
+    }
+
+    @Test
+    fun dashboardExtrasFlowEndToEnd() {
+        val service = src("capture/RtmpBroadcastService.kt")
+        for (extra in listOf(
+            "EXTRA_STATUS_OUTPUTS_LINE",
+            "EXTRA_STATUS_SECONDARY_BITRATE",
+            "EXTRA_STATUS_SECONDARY_HEALTH",
+            "EXTRA_STATUS_SECONDARY_DROPPED_VIDEO",
+            "EXTRA_STATUS_SECONDARY_DROPPED_AUDIO",
+            "EXTRA_STATUS_RECONNECTS_PRIMARY",
+            "EXTRA_STATUS_RECONNECTS_SECONDARY",
+            "EXTRA_STATUS_REQUESTED_BITRATE",
+            "EXTRA_STATUS_APPLIED_BITRATE",
+            "EXTRA_STATUS_MEASURED_BITRATE",
+            "EXTRA_STATUS_ABR_ENABLED",
+            "EXTRA_STATUS_ABR_PROOF",
+            "EXTRA_STATUS_MIC_MUTED",
+            "EXTRA_STATUS_FPS",
+            "EXTRA_STATUS_STATS_CONCURRENT",
+            "EXTRA_STATUS_STATS_TOTAL",
+            "EXTRA_STATUS_STATS_AT"
+        )) {
+            assertTrue("service must publish $extra", service.contains("putExtra($extra,"))
+        }
+        val activity = src("MainActivity.kt")
+        for (extra in listOf(
+            "EXTRA_STATUS_OUTPUTS_LINE", "EXTRA_STATUS_APPLIED_BITRATE",
+            "EXTRA_STATUS_MEASURED_BITRATE", "EXTRA_STATUS_ABR_PROOF",
+            "EXTRA_STATUS_MIC_MUTED", "EXTRA_STATUS_STATS_CONCURRENT"
+        )) {
+            assertTrue("activity must read $extra", activity.contains(extra))
+        }
+        val overlay = src("overlay/FloatingControlService.kt")
+        for (extra in listOf(
+            "EXTRA_STATUS_OUTPUTS_LINE", "EXTRA_STATUS_APPLIED_BITRATE",
+            "EXTRA_STATUS_MEASURED_BITRATE", "EXTRA_STATUS_MIC_MUTED",
+            "EXTRA_STATUS_FPS", "EXTRA_STATUS_STATS_CONCURRENT"
+        )) {
+            assertTrue("overlay must read $extra", overlay.contains(extra))
+        }
+    }
+
+    @Test
+    fun micMuteIsGenuinelyIndependent() {
+        val source = src("capture/ProcessedMixAudioSource.kt")
+        // The mic leg zeroes; the game leg keeps its own gain — both
+        // output paths (mic-only direct + mixer loop) honor it.
+        assertTrue(source.contains("fun setMicMuted("))
+        val legs = "effectiveMicGain\\(\\)".toRegex().findAll(source).count()
+        assertTrue("both mix paths must use the mic gate (found $legs)", legs == 3)
+        assertTrue(source.contains("Pcm16AudioMixer.mix(mic.buffer,game?.buffer,effectiveMicGain(),gameGain)"))
+        val service = src("capture/RtmpBroadcastService.kt")
+        assertTrue(service.contains("ACTION_SET_MIC_MUTED"))
+        assertTrue(service.contains("fun requestMicMuted("))
+        assertTrue(service.contains("setAudioSourceMicMuted(activeAudioSource, muted)"))
+        // GAME mode (no mic leg) is refused honestly, not faked.
+        assertTrue(service.contains("Mic mute needs a mic in the mix"))
+    }
+
+    @Test
+    fun notificationCarriesElapsedTimeAndDestinations() {
+        val service = src("capture/RtmpBroadcastService.kt")
+        val note = service.substringAfter("private fun notification(")
+            .substringBefore("private fun ensureChannel()")
+        assertTrue(note.contains("setUsesChronometer("))
+        assertTrue(note.contains("setWhen("))
+        assertTrue(note.contains("BigTextStyle"))
+        assertTrue(note.contains("Destinations: "))
+        assertTrue(note.contains("\"Stop broadcast\""))
+        // The epoch sets once per session (reconnect-preserved).
+        assertTrue(service.contains("sessionWallStartMs = System.currentTimeMillis()"))
+    }
+
+    @Test
+    fun provisioningRunsOffMainAndClearsKeys() {
+        val activity = src("MainActivity.kt")
+        assertTrue(activity.contains("DirectProvisioning.provision("))
+        assertTrue(activity.contains("provisionCancelled = true"))
+        assertTrue(activity.contains("Thread({"))
+        // Key material leaves memory with the handoff AND on denial.
+        val handoffs = "provisioned = null".toRegex().findAll(activity).count()
+        assertTrue("provisioned must clear after handoff and denial (found $handoffs)", handoffs == 2)
+        assertFalse("never log the provisioned endpoint", activity.contains("provisioned.toString()"))
+        // The gate consults linkage now (default preserves old calls).
+        assertTrue(activity.contains("isYouTubeLinked()"))
+    }
+
+    @Test
+    fun transitionsAndStatsAreBestEffort() {
+        val service = src("capture/RtmpBroadcastService.kt")
+        assertTrue(service.contains("fun fireDirectTransition("))
+        assertTrue(service.contains("fun pollDirectStatsOnce("))
+        val transitions = service.substringAfter("fun fireDirectTransition(")
+            .substringBefore("fun pollDirectStatsOnce(")
+        assertFalse("transitions must never stop the session", transitions.contains("stopBroadcast("))
+        assertTrue(transitions.contains("DIRECT_TRANSITION"))
+        val stats = service.substringAfter("fun pollDirectStatsOnce(")
+            .substringBefore("fun directSpend(")
+        assertFalse("stats must never stop the session", stats.contains("stopBroadcast("))
+        // Quota guardrail gates every control-plane call.
+        assertTrue(service.contains("directSpend(YouTubeDirectApi.COST_TRANSITION)"))
+        assertTrue(stats.contains("::directSpend"))
+    }
+
+    @Test
+    fun compactDashboardIsDismissSafeAndServiceOwned() {
+        val overlay = src("overlay/FloatingControlService.kt")
+        // One creation site per surface; visibility toggles only.
+        assertTrue(overlay.contains("fun createCompact("))
+        assertTrue(overlay.contains("fun showCompact()"))
+        assertTrue(overlay.contains("fun showPanel()"))
+        assertTrue(overlay.contains("fun showBubble()"))
+        val creates = "if \\(compact == null\\) createCompact".toRegex().findAll(overlay).count()
+        assertTrue("compact created exactly once (found $creates)", creates == 1)
+        // Auto-open is once-per-session and respects user hides.
+        assertTrue(overlay.contains("fun maybeAutoShowDash()"))
+        assertTrue(overlay.contains("dashUserHidden = true"))
+        // Hiding/dismissing never stops the stream.
+        val dismiss = overlay.substringAfter("fun dismissBubbleByDrag()")
+            .substringBefore("fun removeOverlayViews()")
+        assertFalse("dismiss must never stop the stream", dismiss.contains("requestStop("))
+        // The bubble still reopens something (compact live, panel idle).
+        assertTrue(overlay.contains("if (broadcastActive || broadcastStarting) showCompact() else showPanel()"))
+    }
+
+    @Test
+    fun governorTicksOnTheWatchdogAndNothingElse() {
+        val service = src("capture/RtmpBroadcastService.kt")
+        val ticks = "tickGovernor\\(".toRegex().findAll(service).count()
+        // One definition + one watchdog call site.
+        assertTrue("governor ticks only on the watchdog (found $ticks)", ticks == 2)
+        assertTrue(service.contains("checkSecondaryStartupBound(SystemClock.elapsedRealtime())"))
+        // Proof travels via extras + diagnostics.
+        assertTrue(service.contains("abrLastProof = \"auto "))
+        assertTrue(service.contains("DiagnosticEventId.ABR_ADJUSTED"))
+    }
+
+    @Test
+    fun directReusesTransportAndAuth() {
+        val service = src("capture/RtmpBroadcastService.kt")
+        val activity = src("MainActivity.kt")
+        // No new HTTP stack for the control plane.
+        assertTrue(service.contains("UrlConnectionTransport()"))
+        assertTrue(activity.contains("UrlConnectionTransport()"))
+        assertFalse(service.contains("OkHttpClient"))
+        assertFalse(activity.contains("OkHttpClient"))
+        // One token source (the shared Play-services supplier).
+        assertTrue(service.contains("ChatManagerHolder.directTokens(this).authorizeSilently()"))
+        assertTrue(activity.contains("ChatManagerHolder.directTokens(this).authorizeSilently()"))
+    }
+}

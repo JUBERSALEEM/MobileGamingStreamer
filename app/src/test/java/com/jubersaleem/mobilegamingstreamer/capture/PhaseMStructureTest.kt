@@ -9,7 +9,10 @@ import org.junit.Test
  * M8 Phase M structural pins: the service/UI wiring the JVM cannot
  * execute (Android/Compose files) is pinned by source-tree contract
  * instead — prepare args, clamp authority, telemetry plumbing, the
- * no-ABR rule, and the advisory-only gate.
+ * gated-ABR rule (N6 supersedes the Phase M no-ABR rule by explicit
+ * requirement: automatic moves exist, but ONLY through the
+ * margin/hysteresis/cooldown governor and the single shared
+ * applier), and the advisory-only gate.
  */
 class PhaseMStructureTest {
     private fun src(path: String): String {
@@ -70,14 +73,32 @@ class PhaseMStructureTest {
     }
 
     @Test
-    fun noAutomaticBitrateSwitching() {
+    fun automaticBitrateIsGovernorGated() {
+        // N6 supersedes the Phase M no-ABR rule by explicit
+        // requirement -- but the replacement is narrow: automatic
+        // moves exist ONLY through the sustainable-throughput
+        // governor (margin + hysteresis + cooldown, measured
+        // delivery only) and the single shared applier. Ungated
+        // auto-switching stays banned.
         val service = src("capture/RtmpBroadcastService.kt")
-        for (banned in listOf("autoBitrate", "AutoBitrate", "ABR", "abrEnabled", "adaptiveBitrate")) {
-            assertFalse("no automatic bitrate control may exist: $banned", service.contains(banned))
+        for (banned in listOf("autoBitrate", "AutoBitrate", "adaptiveBitrate", "autoAdjust(")) {
+            assertFalse("no ungated automatic bitrate control may exist: $banned", service.contains(banned))
         }
-        // On-the-fly changes flow only through the manual handler.
+        assertTrue(
+            "governor-gated ABR only",
+            service.contains("SustainableAbrPolicy") && service.contains("tickGovernor(")
+        )
+        // On-the-fly changes (manual AND governor) flow only through
+        // the single shared applier.
         val calls = "setVideoBitrateOnFly\\(".toRegex().findAll(service).count()
-        assertTrue("exactly one on-the-fly call site (the manual handler)", calls == 1)
+        assertTrue("exactly one on-the-fly call site (the shared applier)", calls == 1)
+        assertTrue(service.contains("fun applyEncoderBitrate("))
+        // The adjust path never re-prepares or restarts the encoder.
+        val applier = service.substringAfter("fun applyEncoderBitrate(").substringBefore("\n    }")
+        assertFalse("no re-prepare in the adjust path", applier.contains("prepareVideo"))
+        assertFalse("no release in the adjust path", applier.contains("release()"))
+        // The manual choice stays the clamp authority AND the ceiling.
+        assertTrue(service.contains("requestedBitrateBps = requested"))
     }
 
     @Test

@@ -326,16 +326,26 @@ class StreamContinuityTest {
 
     /** Interruption never un-lives the broadcast and never publishes a
      * healthy-video line: periodic bitrate/fps lines are suppressed
-     * while the phase is interrupted. */
+     * while the phase is interrupted, and the N6 governor validity
+     * freezes too (a capture stall can neither force a step-down nor
+     * fake relief). */
     @Test fun interruptionStaysLiveWithoutHealthyVideo() {
         val body = service()
         assertTrue(body.contains("CaptureSessionPolicy.isInterrupted(captureState.phase)"))
         assertTrue(body.contains("captureInterrupted"))
-        // Both periodic publishers are capture-gated.
+        // All three consumers of "healthy delivery" are
+        // capture-gated: the confirmation bitrate line, the
+        // watchdog fps line, and the governor validity.
         assertEquals(
-            2,
+            3,
             "!CaptureSessionPolicy\\.isInterrupted\\(captureState\\.phase\\)"
                 .toRegex().findAll(body).count()
+        )
+        val governorGate = body.substringAfter("val valid = streamingConfirmed")
+            .substringBefore("signalValid = valid")
+        assertTrue(
+            "governor validity must freeze while capture is interrupted",
+            governorGate.contains("!CaptureSessionPolicy.isInterrupted(captureState.phase)")
         )
     }
 
