@@ -22,12 +22,12 @@ class TwitchChatProvider(
     private val tokenStore: ChatTokenStore,
     private val clientId: () -> String,
     private val idleTimeoutMs: Long = 600_000L
-) : ChatProvider {
+) : LinkableChatProvider {
     override val id: ChatProviderId = ChatProviderId.TWITCH
     override val maxTextChars: Int = TwitchChatApi.MAX_TEXT_CHARS
 
     @Volatile
-    var authState: ChatDeviceAuth.State = ChatDeviceAuth.State.Idle
+    override var authState: ChatDeviceAuth.State = ChatDeviceAuth.State.Idle
         private set
 
     @Volatile
@@ -132,7 +132,7 @@ class TwitchChatProvider(
     }
 
     /** Issue a device code (no-op while linked or one pends). Wakes a parked worker. */
-    fun beginLink() {
+    override fun beginLink() {
         try {
             if (authState is ChatDeviceAuth.State.CodeIssued) return
             if (authState is ChatDeviceAuth.State.Authorized) return
@@ -155,7 +155,7 @@ class TwitchChatProvider(
     }
 
     /** Forget the grant (tokens wiped, state idle). */
-    fun unlink() {
+    override fun unlink() {
         try {
             tokenStore.clear(TOKEN_SLOT)
         } catch (_: Exception) {

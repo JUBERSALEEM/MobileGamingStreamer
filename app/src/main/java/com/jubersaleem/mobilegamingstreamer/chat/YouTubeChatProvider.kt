@@ -26,12 +26,12 @@ class YouTubeChatProvider(
     private val clientId: () -> String,
     private val quotaStore: ChatQuotaStore? = null,
     private val dayCap: Int = YouTubeChatApi.DEFAULT_DAY_CAP
-) : ChatProvider {
+) : LinkableChatProvider {
     override val id: ChatProviderId = ChatProviderId.YOUTUBE
     override val maxTextChars: Int = YouTubeChatApi.MAX_TEXT_CHARS
 
     @Volatile
-    var authState: ChatDeviceAuth.State = ChatDeviceAuth.State.Idle
+    override var authState: ChatDeviceAuth.State = ChatDeviceAuth.State.Idle
         private set
 
     @Volatile
@@ -129,7 +129,7 @@ class YouTubeChatProvider(
     }
 
     /** Issue a device code (no-op while linked or one pends). Wakes a parked worker. */
-    fun beginLink() {
+    override fun beginLink() {
         try {
             if (authState is ChatDeviceAuth.State.CodeIssued) return
             if (authState is ChatDeviceAuth.State.Authorized) return
@@ -152,7 +152,7 @@ class YouTubeChatProvider(
     }
 
     /** Forget the grant (tokens wiped, state idle). */
-    fun unlink() {
+    override fun unlink() {
         try {
             tokenStore.clear(TOKEN_SLOT)
         } catch (_: Exception) {

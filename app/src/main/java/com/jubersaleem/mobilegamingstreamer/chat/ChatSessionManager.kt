@@ -1,0 +1,216 @@
+package com.jubersaleem.mobilegamingstreamer.chat
+
+import java.util.concurrent.Executor
+import java.util.concurrent.Executors
+
+/**
+ * L4a chat session manager: owns every provider, routes all host
+ * callbacks into [ChatBus], and serializes start/stop/link/send on
+ * one executor. Pure JVM (no Android) — the floating service and the
+ * Compose status panel both talk to this, never to providers.
+ *
+ * Threading: public calls enqueue on [executor] (a daemon single
+ * thread in production, direct in tests) and never throw. Host
+ * callbacks arrive on provider threads and post straight to the bus
+ * (volatile snapshots — always whole, never torn).
+ */
+class ChatSessionManager(
+    providers: Map<ChatProviderId, ChatProvider>,
+    private val prefs: ChatManagerPrefs,
+    executor: Executor? = null
+) {
+    private val providers: Map<ChatProviderId, ChatProvider> = providers.toMap()
+    private val run: Executor = executor ?: Executors.newSingleThreadExecutor { task ->
+        Thread(task, "mgs-chat-mgr").apply { isDaemon = true }
+    }
+
+    private val host = object : ChatSessionHost {
+        override fun wallMs(): Long = System.currentTimeMillis()
+
+        override fun elapsedMs(): Long = System.currentTimeMillis()
+
+        override fun postMessage(message: ChatMessage) {
+            ChatBus.postMessage(message)
+        }
+
+        override fun postState(
+            provider: ChatProviderId,
+            state: ChatConnectionState,
+            reason: String?
+        ) {
+            ChatBus.postState(provider, state, reason)
+        }
+
+        override fun postSend(send: ChatSend) {
+            ChatBus.postSend(send)
+        }
+
+        override fun postNote(provider: ChatProviderId, key: String, value: String) {
+            ChatBus.postNote(provider, key, value)
+        }
+    }
+
+    /** Exposed for tests (a fake provider drives callbacks through it). */
+    fun testHost(): ChatSessionHost = host
+
+    /** Start every enabled provider (idempotent per provider). */
+    fun startAll() {
+        submit {
+            for ((id, provider) in providers) {
+                if (!prefs.isEnabled(id)) continue
+                provider.start(host)
+            }
+        }
+    }
+
+    /** Stop every provider (started or not — safe to call blind). */
+    fun stopAll() {
+        submit {
+            for ((_, provider) in providers) {
+                provider.stop()
+            }
+        }
+    }
+
+    /** Enable/disable one provider (persisted; stopping wins immediately). */
+    fun setEnabled(id: ChatProviderId, enabled: Boolean) {
+        submit {
+            prefs.setEnabled(id, enabled)
+            val provider = providers[id] ?: return@submit
+            if (enabled) provider.start(host) else provider.stop()
+        }
+    }
+
+    fun isEnabled(id: ChatProviderId): Boolean {
+        return try {
+            prefs.isEnabled(id)
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    /**
+     * Queue one message; returns the provider-local id. Runs inline:
+     * [ChatProvider.queueSend] never blocks by contract, and the id
+     * must be the provider's own — its SENDING/SENT/FAILED updates
+     * overwrite this QUEUED placeholder by local id.
+     */
+    fun send(id: ChatProviderId, text: String): String {
+        val provider = providers[id]
+        if (provider == null) {
+            ChatBus.postSend(
+                ChatSend("mgr-missing", id, "", ChatSendState.FAILED, error = "No provider.")
+            )
+            return "mgr-missing"
+        }
+        return try {
+            val queued = provider.queueSend(text)
+            ChatBus.postSend(
+                ChatSend(
+                    queued, id,
+                    text.trim().take(provider.maxTextChars),
+                    ChatSendState.QUEUED
+                )
+            )
+            queued
+        } catch (_: Exception) {
+            ChatBus.postSend(
+                ChatSend("mgr-failed", id, "", ChatSendState.FAILED, error = "Couldn't queue.")
+            )
+            "mgr-failed"
+        }
+    }
+
+    /** Retry a failed send (provider-local id). */
+    fun retry(id: ChatProviderId, localId: String) {
+        submit {
+            try {
+                providers[id]?.retrySend(localId)
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    /** Begin device-link for one provider (no-op unless linkable). */
+    fun beginLink(id: ChatProviderId) {
+        submit {
+            try {
+                (providers[id] as? LinkableChatProvider)?.beginLink()
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    /** Forget one provider's grant (tokens wiped, state idle). */
+    fun unlink(id: ChatProviderId) {
+        submit {
+            try {
+                (providers[id] as? LinkableChatProvider)?.unlink()
+                ChatBus.postState(id, ChatConnectionState.DISCONNECTED)
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    /** Current device code for the link UI (null unless one pends). */
+    fun linkCode(id: ChatProviderId): ChatDeviceAuth.IssuedCode? {
+        return try {
+            ((providers[id] as? LinkableChatProvider)?.authState
+                as? ChatDeviceAuth.State.CodeIssued)?.code
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /** Current auth state for the status panel (null unless linkable). */
+    fun authState(id: ChatProviderId): ChatDeviceAuth.State? {
+        return try {
+            (providers[id] as? LinkableChatProvider)?.authState
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun submit(block: () -> Unit) {
+        try {
+            run.execute { try {
+                block()
+            } catch (_: Exception) {
+            } }
+        } catch (_: Exception) {
+        }
+    }
+}
+
+/** A provider with a user-linkable OAuth grant (YouTube, Twitch). */
+interface LinkableChatProvider : ChatProvider {
+    val authState: ChatDeviceAuth.State
+    fun beginLink()
+    fun unlink()
+}
+
+/** Persisted chat prefs (enablement; client IDs live here too). */
+interface ChatManagerPrefs {
+    fun isEnabled(id: ChatProviderId): Boolean
+    fun setEnabled(id: ChatProviderId, enabled: Boolean)
+    fun clientId(id: ChatProviderId): String
+    fun setClientId(id: ChatProviderId, value: String)
+}
+
+/** In-memory prefs (tests + previews). */
+class MapChatManagerPrefs : ChatManagerPrefs {
+    private val enabled = mutableMapOf<ChatProviderId, Boolean>()
+    private val clients = mutableMapOf<ChatProviderId, String>()
+
+    override fun isEnabled(id: ChatProviderId): Boolean = enabled[id] ?: false
+
+    override fun setEnabled(id: ChatProviderId, enabled: Boolean) {
+        this.enabled[id] = enabled
+    }
+
+    override fun clientId(id: ChatProviderId): String = clients[id] ?: ""
+
+    override fun setClientId(id: ChatProviderId, value: String) {
+        clients[id] = value
+    }
+}
