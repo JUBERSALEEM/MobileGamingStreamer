@@ -124,7 +124,8 @@ Phase K. No Phase K implementation has begun.
 
 ### K9 — Widgets and stream interactions
 - [x] Widget/source architecture: VIEWERS/STATUS data widgets beside clock/timer; provider-independent metrics bus (loading/unavailable/disconnected/zero viewer states); session timer latched once per broadcast; provider half persisted, live truth never from disk; no per-tick allocs (lastContent guard)
-- [ ] Chat → Phase L (provider-independent architecture + YouTube/Twitch providers); budgets unchanged
+- [x] Chat → Phase L SHIPPED (L1 core contracts/bus/backoff/quota/limiter/device-auth; L2 YouTube Data API v3 provider: device OAuth, quota ledger, reconnect; L3 Twitch provider: TLS IRC, device OAuth, Helix viewers→K9 bus; L4a session manager; L4b native overlay chat + Compose status panel + vault/prefs wiring, WebView popout removed); budgets unchanged
+- [ ] L-device — On-device chat acceptance: real device-code link + live message round-trip on YouTube and Twitch, overlay send/retry, quota-exhaustion + reconnect drills (needs device/CI: local SDK absent, CI trigger unauthorized)
 
 ### K10 — Persistence, import/export and regression
 - [x] Import/export round-trips (mgs-exchange:v1 envelope; strict envelope, tolerant sections, unsafe-URI strip, id remap + ref rewrite, caps with counted overflow, confirm-before-merge preview); corrupt-data recovery
