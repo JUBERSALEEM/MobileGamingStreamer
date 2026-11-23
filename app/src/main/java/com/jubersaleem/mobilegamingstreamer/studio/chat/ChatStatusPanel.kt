@@ -102,7 +102,12 @@ fun ChatStatusPanel() {
                 onClientId = null,
                 onLink = {
                     manager.beginLink(ChatProviderId.YOUTUBE)
-                    YouTubeAuthActivity.open(context)
+                    if (!YouTubeAuthActivity.open(context)) {
+                        // No sign-in UI, no pending attempt: disarm
+                        // so the row falls back instead of idling on
+                        // CONNECTING with nothing to wait for.
+                        manager.unlink(ChatProviderId.YOUTUBE)
+                    }
                 },
                 onUnlink = { manager.unlink(ChatProviderId.YOUTUBE) }
             )

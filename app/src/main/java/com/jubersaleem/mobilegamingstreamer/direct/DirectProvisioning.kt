@@ -44,6 +44,14 @@ object DirectProvisioning {
         /** Stream key (SECRET — memory only, redacted). */
         val streamKey: String,
         val broadcastId: String,
+        /**
+         * Watch-page video id for the session's stats poll. The Live
+         * Streaming API defines the liveBroadcast and its video as
+         * one resource sharing one ID, so this is the broadcast id
+         * by construction (pinned) — an explicit, quotable source
+         * rather than a downstream guess.
+         */
+        val videoId: String,
         val broadcastTitle: String,
         /** True when an existing broadcast/stream pair was reused. */
         val reused: Boolean,
@@ -202,6 +210,9 @@ object DirectProvisioning {
                 rtmpUrl = address + "/" + key,
                 streamKey = key,
                 broadcastId = broadcast.id,
+                // Shared-ID by API definition (liveBroadcast IS its
+                // video): the stats poll's explicit video source.
+                videoId = broadcast.id,
                 broadcastTitle = broadcast.title.ifBlank { sessionTitle },
                 reused = reused,
                 quotaSpent = spent

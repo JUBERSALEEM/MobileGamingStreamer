@@ -169,6 +169,59 @@ class ChatSessionManager(
         }
     }
 
+    /**
+     * Complete an interactive YouTube grant (the
+     * [YouTubeAuthActivity] success path): forwards the token to the
+     * provider, then revives it when enabled — a stop that raced the
+     * Google UI (or a link armed while stopped) must not strand an
+     * Authorized grant with no worker (that pair renders as a stuck
+     * CONNECTING on every surface).
+     */
+    fun interactiveGrant(id: ChatProviderId, accessToken: String) {
+        submit {
+            try {
+                (providers[id] as? YouTubeChatProvider)?.onInteractiveGrant(accessToken)
+                reviveIfEnabled(id)
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    /** Complete an interactive YouTube denial (revives when enabled, same as [interactiveGrant]). */
+    fun interactiveDenied(id: ChatProviderId, reason: String) {
+        submit {
+            try {
+                (providers[id] as? YouTubeChatProvider)?.onInteractiveDenied(reason)
+                reviveIfEnabled(id)
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    /** Complete an interactive YouTube failure (revives when enabled, same as [interactiveGrant]). */
+    fun interactiveFailed(id: ChatProviderId, reason: String) {
+        submit {
+            try {
+                (providers[id] as? YouTubeChatProvider)?.onInteractiveFailed(reason)
+                reviveIfEnabled(id)
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    /**
+     * Start an enabled provider (idempotent: a live worker is kept,
+     * a halted one resurrected, a stopped one started). Disabled
+     * providers stay stopped — the recorded grant waits for enable.
+     */
+    private fun reviveIfEnabled(id: ChatProviderId) {
+        try {
+            if (!prefs.isEnabled(id)) return
+            providers[id]?.start(host)
+        } catch (_: Exception) {
+        }
+    }
+
     /** Forget one provider's grant (tokens wiped, state idle). */
     fun unlink(id: ChatProviderId) {
         submit {

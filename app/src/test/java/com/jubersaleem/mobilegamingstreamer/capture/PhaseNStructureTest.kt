@@ -222,4 +222,56 @@ class PhaseNStructureTest {
         assertTrue(service.contains("ChatManagerHolder.directTokens(this).authorizeSilently()"))
         assertTrue(activity.contains("ChatManagerHolder.directTokens(this).authorizeSilently()"))
     }
+
+    @Test
+    fun statsVideoIdTravelsFromProvisioningToThePoll() {
+        // The explicit video source: provisioned with the endpoint,
+        // handed to the service, preferred by the stats poll (the
+        // broadcast id stays as the documented shared-ID fallback).
+        val provisioning = src("direct/DirectProvisioning.kt")
+        assertTrue(provisioning.contains("videoId = broadcast.id"))
+        val activity = src("MainActivity.kt")
+        assertTrue(
+            activity.contains("EXTRA_DIRECT_VIDEO_ID, direct.videoId")
+        )
+        val service = src("capture/RtmpBroadcastService.kt")
+        assertTrue(
+            service.contains("directVideoId = intent.getStringExtra(EXTRA_DIRECT_VIDEO_ID)")
+        )
+        assertTrue(
+            service.contains("val videoId = directVideoId?.ifBlank { null } ?: broadcastId")
+        )
+    }
+
+    @Test
+    fun layer2ChatCardsAreWiredBesideStreamControls() {
+        // Layer 2 lives next to (never inside) the MGS Stream
+        // Controls: own window, policy-driven queue, persisted
+        // position, panel handoff on tap, service-owned lifecycle.
+        val overlay = src("overlay/FloatingControlService.kt")
+        assertTrue(overlay.contains("OverlayChatCardsController(this, wm, type, secureFlags)"))
+        assertTrue(overlay.contains("chatCards?.start()"))
+        assertTrue(overlay.contains("chatCards?.destroy()"))
+        assertTrue(overlay.contains("fun isPanelVisible()"))
+        assertTrue(overlay.contains("fun openPanelFromCards()"))
+        val cards = src("overlay/OverlayChatCardsController.kt")
+        assertTrue(cards.contains("ChatCardPolicy.visible(cards)"))
+        assertTrue(cards.contains("ChatCardPolicy.prune(cards"))
+        assertTrue(cards.contains("KEY_X") && cards.contains("KEY_Y"))
+        assertTrue(cards.contains("service.openPanelFromCards()"))
+    }
+
+    @Test
+    fun dashboardCarriesElapsedAndChatBesideStats() {
+        // Independent clock + chat lines next to the viewer stats on
+        // both dashboard surfaces (Stream page, overlay compact).
+        val pages = src("StudioPages.kt")
+        assertTrue(pages.contains("formatSessionElapsed(qualityUi.sessionWallStart"))
+        assertTrue(
+            pages.contains("sessionChatLine(qualityUi.sessionChatYt, qualityUi.sessionChatTw)")
+        )
+        val overlay = src("overlay/FloatingControlService.kt")
+        assertTrue(overlay.contains("compactStatsLabel"))
+        assertTrue(overlay.contains("sessionMiniLine()"))
+    }
 }

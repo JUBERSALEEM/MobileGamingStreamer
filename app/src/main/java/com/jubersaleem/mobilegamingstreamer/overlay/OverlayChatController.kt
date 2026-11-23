@@ -207,6 +207,11 @@ class OverlayChatController(
                 manager.setEnabled(id, true)
                 manager.beginLink(id)
                 if (!YouTubeAuthActivity.open(service)) {
+                    // No sign-in UI, no pending attempt: disarm so
+                    // the row falls back instead of idling on
+                    // CONNECTING with nothing to wait for (a retry
+                    // re-arms cleanly).
+                    manager.unlink(id)
                     codeView(id)?.apply {
                         text = "Couldn't open Google sign-in."
                         visibility = View.VISIBLE

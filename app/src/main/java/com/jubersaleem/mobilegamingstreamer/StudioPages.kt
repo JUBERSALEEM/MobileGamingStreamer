@@ -364,6 +364,10 @@ data class StreamQualityUiState(
     val statsConcurrent: Long = -1L,
     val statsTotal: Long = -1L,
     val statsAt: Long = 0L,
+    // Session clock + chat counters (independent lines below).
+    val sessionWallStart: Long = 0L,
+    val sessionChatYt: Long = 0L,
+    val sessionChatTw: Long = 0L,
     val provisioning: Boolean = false,
     val directTitle: String = "Mobile Gaming Streamer",
     val directPrivacy: String = "unlisted"
@@ -704,6 +708,28 @@ fun StreamWorkspacePage(
                         fontSize = 11.sp,
                         lineHeight = 16.sp
                     )
+                    // Session clock (ticks locally) + chat counters
+                    // (exact per-provider session counts) — each
+                    // independent of the viewer stats above.
+                    var dashNow by remember { mutableStateOf(System.currentTimeMillis()) }
+                    LaunchedEffect(Unit) {
+                        while (true) {
+                            delay(1_000L)
+                            dashNow = System.currentTimeMillis()
+                        }
+                    }
+                    Text(
+                        text = "Live for " + formatSessionElapsed(qualityUi.sessionWallStart, dashNow),
+                        color = p.muted,
+                        fontSize = 11.sp,
+                        lineHeight = 16.sp
+                    )
+                    Text(
+                        text = sessionChatLine(qualityUi.sessionChatYt, qualityUi.sessionChatTw),
+                        color = p.muted,
+                        fontSize = 11.sp,
+                        lineHeight = 16.sp
+                    )
                     Text(
                         text = "YouTube ingest and viewer-side health aren't visible to the app — " +
                             "confirm them in YouTube Studio. Watching your own stream from the " +
@@ -868,6 +894,13 @@ private fun StreamDestinationSection(
     var ytEnabled by remember { mutableStateOf(manager.isEnabled(ChatProviderId.YOUTUBE)) }
     var ytError by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) {
+        // Parity with Settings/Scenes: starting here (idempotent)
+        // heals a stale bus state (e.g. a grant that raced a stop)
+        // instead of rendering it forever.
+        try {
+            manager.startAll()
+        } catch (_: Exception) {
+        }
         while (true) {
             delay(2_000L)
             try {
@@ -887,6 +920,10 @@ private fun StreamDestinationSection(
         auth = ytAuth,
         conn = youTubeConn
     )
+    // Precise status text (parity with Settings): the bus reason
+    // under the pill — hidden once connected, like the hub.
+    val youTubeReason = snap.providers[ChatProviderId.YOUTUBE]?.reason
+        ?.takeUnless { youTubeStatus == AccountLinkStatus.CONNECTED }
     // Identity only on a genuine grant: the bus note is memory-only
     // and can linger past an unlink, so the auth state — not the
     // note — decides whether the channel name may be shown.
@@ -911,6 +948,7 @@ private fun StreamDestinationSection(
                 identity = channelTitle?.let { "Chat identity: $it" },
                 pillLabel = statusLabel(youTubeStatus),
                 pillTone = statusTone(youTubeStatus),
+                reason = youTubeReason,
                 actionLabel = when {
                     primaryAccountAction(youTubeStatus) == AccountAction.DISCONNECT -> "DISCONNECT"
                     youTubeStatus == AccountLinkStatus.CONNECTION_ERROR -> "TRY AGAIN"
@@ -936,6 +974,9 @@ private fun StreamDestinationSection(
                             ytEnabled = true
                             manager.beginLink(ChatProviderId.YOUTUBE)
                             if (!YouTubeAuthActivity.open(context)) {
+                                // No sign-in UI, no pending attempt:
+                                // disarm (parity with Settings).
+                                manager.unlink(ChatProviderId.YOUTUBE)
                                 ytError = "Couldn't open Google sign-in — try again."
                             }
                         } catch (_: Exception) {
@@ -1041,6 +1082,7 @@ private fun DestinationAccountRow(
     identity: String?,
     pillLabel: String,
     pillTone: ClayTone,
+    reason: String?,
     actionLabel: String,
     actionTag: String,
     onAction: () -> Unit,
@@ -1076,6 +1118,14 @@ private fun DestinationAccountRow(
                     color = p.text,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold
+                )
+            }
+            reason?.let {
+                Text(
+                    text = it,
+                    color = p.muted,
+                    fontSize = 11.sp,
+                    lineHeight = 15.sp
                 )
             }
             error?.let {

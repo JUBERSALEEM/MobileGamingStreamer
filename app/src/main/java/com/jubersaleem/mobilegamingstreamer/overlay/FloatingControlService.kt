@@ -28,6 +28,7 @@ import android.widget.Toast
 import com.jubersaleem.mobilegamingstreamer.R
 import com.jubersaleem.mobilegamingstreamer.AudioRouteLabels
 import com.jubersaleem.mobilegamingstreamer.BroadcastStatusKind
+import com.jubersaleem.mobilegamingstreamer.formatSessionElapsed
 import com.jubersaleem.mobilegamingstreamer.capture.RtmpBroadcastService
 import com.jubersaleem.mobilegamingstreamer.chat.ChatManagerHolder
 import com.jubersaleem.mobilegamingstreamer.classifyBroadcastStatus
@@ -46,6 +47,7 @@ class FloatingControlService : Service() {
     private var panel: View? = null
     private var compact: View? = null
     private var chatController: OverlayChatController? = null
+    private var chatCards: OverlayChatCardsController? = null
     private var bubbleParams: WindowManager.LayoutParams? = null
     private var dismissTarget: TextView? = null
     private var dismissingBubble = false
@@ -82,6 +84,7 @@ class FloatingControlService : Service() {
     private var statsConcurrent = -1L
     private var statsTotal = -1L
     private var statsAt = 0L
+    private var sessionWallStart = 0L
     // N5 compact-dashboard session flags: auto-opened once per live
     // session, never against an explicit user hide.
     private var dashAutoShown = false
@@ -480,10 +483,17 @@ class FloatingControlService : Service() {
             setTextColor(0xFFB9B4CC.toInt())
             textSize = 10f
             typeface = Typeface.MONOSPACE
-            setPadding(0, 0, 0, dp(6))
         }
         compactBitrateLabel = bitrates
         content.addView(bitrates)
+        val mini = TextView(this).apply {
+            setTextColor(0xFFB9B4CC.toInt())
+            textSize = 10f
+            typeface = Typeface.MONOSPACE
+            setPadding(0, 0, 0, dp(6))
+        }
+        compactStatsLabel = mini
+        content.addView(mini)
         val stop = clayOverlayButton("■  STOP", 12f).apply {
             setTextColor(0xFFFFFFFF.toInt())
             background = overlayButtonBackground(0xFFD1344C.toInt())
@@ -509,6 +519,17 @@ class FloatingControlService : Service() {
         compact = root
         root.visibility = View.GONE
         wm.addView(root, lp)
+    }
+
+    /** Layer-2 cards ask before showing (the open panel already holds the log). */
+    fun isPanelVisible(): Boolean = panel?.visibility == View.VISIBLE
+
+    /** Layer-2 card tap: raise the full Stream Controls panel. */
+    fun openPanelFromCards() {
+        try {
+            showPanel()
+        } catch (_: Exception) {
+        }
     }
 
     /** Show exactly one surface (bubble / compact / full panel). */
@@ -628,6 +649,7 @@ class FloatingControlService : Service() {
         statsConcurrent = prefs.getLong(RtmpBroadcastService.KEY_STATS_CONCURRENT, -1L)
         statsTotal = prefs.getLong(RtmpBroadcastService.KEY_STATS_TOTAL, -1L)
         statsAt = prefs.getLong(RtmpBroadcastService.KEY_STATS_AT, 0L)
+        sessionWallStart = prefs.getLong(RtmpBroadcastService.KEY_SESSION_WALL_START, 0L)
         renderBroadcastState()
         renderDash()
         renderSession()
@@ -734,7 +756,7 @@ class FloatingControlService : Service() {
         }
     }
 
-    /** N5 compact lines: status + outputs + the bitrate triple. */
+    /** N5 compact lines: status + outputs + the bitrate triple + the session mini-line. */
     private fun renderDash() {
         compactStatusLabel?.text = when {
             broadcastActive -> "● LIVE"
@@ -748,6 +770,35 @@ class FloatingControlService : Service() {
                 (if (lastFps > 0) " • $lastFps fps" else "")
         } else {
             broadcastMessage.take(60)
+        }
+        compactStatsLabel?.text = if (broadcastActive || broadcastStarting) {
+            sessionMiniLine()
+        } else {
+            ""
+        }
+    }
+
+    /**
+     * Compact session mini-line: watching now, chat this session,
+     * elapsed — each honest about absence (same "—"/"counting…"
+     * vocabulary as the full session panel). Refreshes on every
+     * status tick, like the rest of the compact.
+     */
+    private fun sessionMiniLine(): String {
+        val watching = when {
+            statsConcurrent >= 0L -> statsConcurrent.toString()
+            statsTotal >= 0L -> "counting…"
+            else -> "—"
+        }
+        val elapsed = formatSessionElapsed(sessionWallStart, System.currentTimeMillis())
+        return "$watching watching • ${chatTotalCount()} chat • live $elapsed"
+    }
+
+    private fun chatTotalCount(): Long {
+        return try {
+            ChatManagerHolder.get(this).sessionMessageCounts().values.sum()
+        } catch (_: Exception) {
+            0L
         }
     }
 
@@ -954,6 +1005,8 @@ class FloatingControlService : Service() {
         handler.removeCallbacksAndMessages(null)
         chatController?.stop()
         chatController = null
+        chatCards?.destroy()
+        chatCards = null
         ChatManagerHolder.stopAllIfPresent()
         dismissTarget?.let { try { wm.removeView(it) } catch (_: Exception) { } }
         dismissTarget = null

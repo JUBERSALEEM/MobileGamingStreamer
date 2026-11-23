@@ -24,12 +24,20 @@ import java.util.concurrent.atomic.AtomicLong
  * (offlineAt) halts as ERROR. [stop] fails the outbox as stopped
  * and reports DISCONNECTED. A halted worker is resurrectable: a
  * fresh grant restarts the loop ([ensureWorker]).
+ *
+ * Stuck-guard: an armed link that no grant/denial/failure completes
+ * within [LINK_TIMEOUT_MS] fails itself ([linkWaitExpired]) so the
+ * worker can never post CONNECTING forever — every surface
+ * (Settings, Stream, overlay, Scenes) falls back to an honest
+ * AUTH REQUIRED with a retry. A late grant still wins (the grant
+ * callbacks overwrite Failed unconditionally).
  */
 class YouTubeChatProvider(
     private val transport: HttpTransport,
     private val tokens: YouTubeTokenSupplier,
     private val quotaStore: ChatQuotaStore? = null,
-    private val dayCap: Int = YouTubeChatApi.DEFAULT_DAY_CAP
+    private val dayCap: Int = YouTubeChatApi.DEFAULT_DAY_CAP,
+    private val linkTimeoutMs: Long = LINK_TIMEOUT_MS
 ) : LinkableChatProvider {
     override val id: ChatProviderId = ChatProviderId.YOUTUBE
     override val maxTextChars: Int = YouTubeChatApi.MAX_TEXT_CHARS
@@ -49,6 +57,14 @@ class YouTubeChatProvider(
 
     @Volatile
     private var linkArmed = false
+
+    /**
+     * Wall-ms when the current link armed (0 = none). Written with
+     * [linkArmed] under [linkLock]; the worker reads it for the
+     * [linkWaitExpired] stuck-guard.
+     */
+    @Volatile
+    private var linkArmedAtMs = 0L
 
     /** Send spacing + burst guard (quota protection; worker thread only). */
     private var limiter: ChatRateLimiter = ChatRateLimiter.youtube()
@@ -174,7 +190,10 @@ class YouTubeChatProvider(
     /**
      * Arm a link attempt (no-op while linked or one pends). The UI
      * opens [YouTubeAuthActivity] next; the grant lands in
-     * [onInteractiveGrant]. Safe on any thread (never blocks).
+     * [onInteractiveGrant]. Safe on any thread (never blocks). The
+     * arm carries a timestamp: an attempt nobody completes within
+     * [linkTimeoutMs] fails itself (see [linkWaitExpired]) instead
+     * of posting CONNECTING forever.
      */
     override fun beginLink() {
         try {
@@ -183,6 +202,7 @@ class YouTubeChatProvider(
                 if (linkArmed) return
                 authState = ChatDeviceAuth.State.Idle
                 linkArmed = true
+                linkArmedAtMs = transport.wallMs()
             }
             ensureWorker()
             try {
@@ -205,6 +225,7 @@ class YouTubeChatProvider(
             }
             synchronized(linkLock) {
                 linkArmed = false
+                linkArmedAtMs = 0L
                 identityTitle = null
                 authState = ChatDeviceAuth.State.Authorized(
                     ChatDeviceAuth.Tokens(
@@ -234,6 +255,7 @@ class YouTubeChatProvider(
         try {
             synchronized(linkLock) {
                 linkArmed = false
+                linkArmedAtMs = 0L
                 authState = ChatDeviceAuth.State.Denied(
                     if (reason.isBlank()) "Sign-in was cancelled." else reason
                 )
@@ -251,6 +273,7 @@ class YouTubeChatProvider(
         try {
             synchronized(linkLock) {
                 linkArmed = false
+                linkArmedAtMs = 0L
                 authState = ChatDeviceAuth.State.Failed(
                     if (reason.isBlank()) "Google sign-in failed — tap LINK to retry." else reason
                 )
@@ -269,6 +292,7 @@ class YouTubeChatProvider(
             val stale = synchronized(linkLock) {
                 val current = (authState as? ChatDeviceAuth.State.Authorized)?.tokens?.accessToken
                 linkArmed = false
+                linkArmedAtMs = 0L
                 identityTitle = null
                 authState = ChatDeviceAuth.State.Idle
                 current
@@ -437,6 +461,21 @@ class YouTubeChatProvider(
                             return null
                         }
                     }
+                }
+                if (linkWaitExpired(linkArmedAtMs, host.wallMs(), linkTimeoutMs)) {
+                    // Nobody completed the attempt (sign-in UI lost,
+                    // stalled, or never opened): fail it so every
+                    // surface falls back to AUTH REQUIRED with a
+                    // retry instead of CONNECTING forever. A grant
+                    // landing later still wins (it overwrites Failed).
+                    synchronized(linkLock) {
+                        linkArmed = false
+                        linkArmedAtMs = 0L
+                        authState = ChatDeviceAuth.State.Failed(LINK_TIMEOUT_REASON)
+                    }
+                    host.postState(id, ChatConnectionState.ERROR, LINK_TIMEOUT_REASON)
+                    sleepInterruptibly(IDLE_PARK_MS)
+                    return null
                 }
                 host.postState(id, ChatConnectionState.CONNECTING, "Waiting for Google sign-in…")
                 sleepInterruptibly(LINK_WAIT_MS)
@@ -728,6 +767,27 @@ class YouTubeChatProvider(
     companion object {
         /** Soft access-token TTL (server tokens live ~1h; renew early, silently). */
         const val TOKEN_SOFT_TTL_MS = 50 * 60_000L
+
+        /**
+         * Bound on one armed link attempt (3 min — generous for a
+         * slow account picker + consent round-trip, finite so a lost
+         * sign-in UI can never wedge the status on CONNECTING).
+         */
+        const val LINK_TIMEOUT_MS = 180_000L
+
+        /** Failed reason when [linkWaitExpired] trips (link-oriented: maps to AUTH REQUIRED). */
+        const val LINK_TIMEOUT_REASON = "Google sign-in timed out — tap CONNECT to retry."
+
+        /**
+         * Pure stuck-guard: true once an armed attempt ([armedAtMs],
+         * 0 = none) has waited [timeoutMs] with no completion. A
+         * negative timeout disables the guard (never expires).
+         */
+        fun linkWaitExpired(armedAtMs: Long, nowMs: Long, timeoutMs: Long): Boolean {
+            if (timeoutMs < 0L || armedAtMs <= 0L) return false
+            return nowMs - armedAtMs >= timeoutMs
+        }
+
         private const val IDLE_PARK_MS = 30_000L
         private const val LINK_WAIT_MS = 5_000L
         private const val RETRY_PARK_MS = 15_000L

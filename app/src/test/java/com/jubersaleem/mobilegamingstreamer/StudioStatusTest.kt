@@ -207,4 +207,26 @@ class StudioStatusTest {
         assertEquals("—", AudioRouteLabels.micSourceLabel(-1))
         assertEquals("—", AudioRouteLabels.micSourceLabel(999))
     }
+
+    @Test
+    fun sessionElapsedFormatsClockHonestly() {
+        assertEquals("—", formatSessionElapsed(0L, 1_000L))
+        assertEquals("—", formatSessionElapsed(-5L, 1_000L))
+        assertEquals("00:00", formatSessionElapsed(1_000L, 1_000L))
+        assertEquals("00:07", formatSessionElapsed(1_000L, 8_000L))
+        assertEquals("04:37", formatSessionElapsed(0L + 1_000L, 1_000L + 277_000L))
+        assertEquals("59:59", formatSessionElapsed(1_000L, 1_000L + 3_599_000L))
+        assertEquals("1:00:00", formatSessionElapsed(1_000L, 1_000L + 3_600_000L))
+        assertEquals("2:05:09", formatSessionElapsed(1_000L, 1_000L + 7_509_000L))
+        // Clock skew never renders negative.
+        assertEquals("00:00", formatSessionElapsed(5_000L, 1_000L))
+    }
+
+    @Test
+    fun sessionChatLineCountsProvidersIndependently() {
+        assertEquals("Chat this session: 0", sessionChatLine(0L, 0L))
+        assertEquals("Chat this session: 0", sessionChatLine(-2L, -3L))
+        assertEquals("Chat this session: 3 (YT 3 • TW 0)", sessionChatLine(3L, 0L))
+        assertEquals("Chat this session: 5 (YT 2 • TW 3)", sessionChatLine(2L, 3L))
+    }
 }

@@ -122,6 +122,34 @@ fun classifyBroadcastStatus(message: String, active: Boolean, starting: Boolean)
     }
 
 /**
+ * Session elapsed label from the service-published wall start
+ * (mm:ss under an hour, h:mm:ss past it; "—" when the session
+ * never started). Pure — the dashboards tick `nowMs` themselves.
+ */
+fun formatSessionElapsed(wallStartMs: Long, nowMs: Long): String {
+    if (wallStartMs <= 0L) return "—"
+    val secs = ((nowMs - wallStartMs) / 1000L).coerceAtLeast(0L)
+    val hours = secs / 3600L
+    val mins = (secs % 3600L) / 60L
+    val rest = secs % 60L
+    fun two(value: Long) = value.toString().padStart(2, '0')
+    return if (hours > 0L) "$hours:${two(mins)}:${two(rest)}" else "${two(mins)}:${two(rest)}"
+}
+
+/**
+ * Chat-this-session dashboard line from the exact per-provider
+ * session counters (independent of the bounded bus ring, the
+ * viewer stats, and the clock). Negative inputs coerce to zero.
+ */
+fun sessionChatLine(yt: Long, tw: Long): String {
+    val youTube = yt.coerceAtLeast(0L)
+    val twitch = tw.coerceAtLeast(0L)
+    val total = youTube + twitch
+    if (total <= 0L) return "Chat this session: 0"
+    return "Chat this session: $total (YT $youTube • TW $twitch)"
+}
+
+/**
  * Microphone-source labels for the Audio diagnostics card.
  *
  * Values mirror android.media.MediaRecorder.AudioSource and are verified

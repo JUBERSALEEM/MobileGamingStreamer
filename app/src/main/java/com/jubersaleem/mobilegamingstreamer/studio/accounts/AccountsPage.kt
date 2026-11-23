@@ -112,6 +112,11 @@ fun AccountsPage(onBack: () -> Unit) {
                     ytEnabled = true
                     manager.beginLink(ChatProviderId.YOUTUBE)
                     if (!YouTubeAuthActivity.open(context)) {
+                        // No sign-in UI, no pending attempt: disarm
+                        // so the card falls back to AUTH REQUIRED
+                        // instead of CONNECTING with nothing to wait
+                        // for (a retry re-arms cleanly).
+                        manager.unlink(ChatProviderId.YOUTUBE)
                         ytError = "Couldn't open Google sign-in — try again."
                     }
                 } catch (_: Exception) {

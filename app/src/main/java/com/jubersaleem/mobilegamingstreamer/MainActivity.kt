@@ -154,6 +154,8 @@ class MainActivity : ComponentActivity() {
     private var statsConcurrent by mutableStateOf(-1L)
     private var statsTotal by mutableStateOf(-1L)
     private var statsAt by mutableStateOf(0L)
+    private var sessionChatYt by mutableStateOf(0L)
+    private var sessionChatTw by mutableStateOf(0L)
     // N3 provisioning state (per GO LIVE; the RTMP key inside
     // [provisioned] is memory-only and cleared after handoff).
     private var provisioning by mutableStateOf(false)
@@ -273,6 +275,14 @@ class MainActivity : ComponentActivity() {
             statsConcurrent = intent.getLongExtra(RtmpBroadcastService.EXTRA_STATUS_STATS_CONCURRENT, -1L)
             statsTotal = intent.getLongExtra(RtmpBroadcastService.EXTRA_STATUS_STATS_TOTAL, -1L)
             statsAt = intent.getLongExtra(RtmpBroadcastService.EXTRA_STATUS_STATS_AT, 0L)
+            // Exact per-provider chat counts (same process, same
+            // manager the overlay reads — refreshed each tick).
+            try {
+                val counts = ChatManagerHolder.get(this@MainActivity).sessionMessageCounts()
+                sessionChatYt = counts[ChatProviderId.YOUTUBE] ?: 0L
+                sessionChatTw = counts[ChatProviderId.TWITCH] ?: 0L
+            } catch (_: Exception) {
+            }
             broadcastStarting = !broadcastActive && isStartingBroadcastMessage(status)
             // K8: a fully stopped session drops the last-pushed
             // encoding (kept while starting — the GO LIVE handoff
@@ -525,6 +535,10 @@ class MainActivity : ComponentActivity() {
                 putExtra(RtmpBroadcastService.EXTRA_ABR_ENABLED, abrEnabled)
                 if (direct != null) {
                     putExtra(RtmpBroadcastService.EXTRA_DIRECT_BROADCAST_ID, direct.broadcastId)
+                    // Explicit stats video source (shared-ID with the
+                    // broadcast by API definition; the service keeps
+                    // the broadcast id as the documented fallback).
+                    putExtra(RtmpBroadcastService.EXTRA_DIRECT_VIDEO_ID, direct.videoId)
                 }
             }
             // The provisioned key material leaves memory with the
@@ -722,6 +736,9 @@ class MainActivity : ComponentActivity() {
                             statsConcurrent = statsConcurrent,
                             statsTotal = statsTotal,
                             statsAt = statsAt,
+                            sessionWallStart = sessionWallStart,
+                            sessionChatYt = sessionChatYt,
+                            sessionChatTw = sessionChatTw,
                             provisioning = provisioning,
                             directTitle = directTitle,
                             directPrivacy = directPrivacy
@@ -1171,7 +1188,7 @@ class MainActivity : ComponentActivity() {
                         session = DirectLifecycle.reduce(
                             session,
                             DirectLifecycle.Event.Provisioned(
-                                outcome.provisioned.broadcastId, null,
+                                outcome.provisioned.broadcastId, outcome.provisioned.videoId,
                                 outcome.provisioned.broadcastTitle, outcome.provisioned.quotaSpent
                             )
                         )

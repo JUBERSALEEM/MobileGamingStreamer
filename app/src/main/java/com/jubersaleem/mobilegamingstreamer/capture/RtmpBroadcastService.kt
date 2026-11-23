@@ -1945,9 +1945,10 @@ class RtmpBroadcastService : Service() {
 
     /** One low-quota stats poll (worker thread only). */
     private fun pollDirectStatsOnce(broadcastId: String) {
-        // The live broadcast id doubles as the watch-page video id
-        // (documented Data API behavior for live content); an
-        // explicit id wins when provisioning supplied one.
+        // Explicit video id wins (provisioning supplies it); the
+        // broadcast id is the documented fallback — the Live
+        // Streaming API defines the liveBroadcast and its video as
+        // one resource sharing one ID, so the two are equal.
         val videoId = directVideoId?.ifBlank { null } ?: broadcastId
         val token = when (val auth = ChatManagerHolder.directTokens(this).authorizeSilently()) {
             is SilentAuth.Granted -> auth.accessToken

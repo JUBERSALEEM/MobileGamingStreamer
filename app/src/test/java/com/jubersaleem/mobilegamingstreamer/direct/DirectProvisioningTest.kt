@@ -174,4 +174,28 @@ class DirectProvisioningTest {
         assertEquals(DirectErrors.Kind.NETWORK, failed.failure.kind)
         assertTrue(failed.failure.retryable)
     }
+
+    @Test fun provisionedVideoIdSharesTheBroadcastId() {
+        // The Live Streaming API defines the liveBroadcast and its
+        // video as one resource sharing one ID: provisioning records
+        // that shared id as the session's explicit stats source.
+        val t = FakeTransport { method, url ->
+            when {
+                method == "GET" && url.contains("/liveStreams") -> ok("{\"items\":[]}")
+                method == "GET" && url.contains("/liveBroadcasts") -> ok("{\"items\":[]}")
+                method == "POST" && url.contains("/liveStreams") -> ok(streamJson("s-new"))
+                method == "POST" && url.contains("/liveBroadcasts/bind") ->
+                    ok(broadcastJson("b-new", "ready", "s-new"))
+                method == "POST" && url.contains("/liveBroadcasts") ->
+                    ok(broadcastJson("b-new", "ready"))
+                else -> null
+            }
+        }
+        val outcome = DirectProvisioning.provision(
+            t, "tok", "Title", "unlisted", "2026-11-23T12:00:00Z"
+        ) { _ -> true }
+        val provisioned = (outcome as DirectProvisioning.Outcome.Ok).provisioned
+        assertEquals("b-new", provisioned.broadcastId)
+        assertEquals(provisioned.broadcastId, provisioned.videoId)
+    }
 }

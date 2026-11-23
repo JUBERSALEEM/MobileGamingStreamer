@@ -101,4 +101,30 @@ class DirectLifecycleTest {
         assertEquals(DirectLifecycle.Phase.IDLE, cleared.phase)
         assertNull(cleared.broadcastId)
     }
+
+    @Test fun confirmLiveBeforeHandoffNeverGoesLive() {
+        // Provisioning alone can never reach LIVE: only a frames
+        // confirmation after the handoff moves the session there.
+        val provisioning = DirectLifecycle.Session(phase = DirectLifecycle.Phase.PROVISIONING)
+        assertEquals(
+            provisioning,
+            DirectLifecycle.reduce(provisioning, DirectLifecycle.Event.ConfirmLive)
+        )
+        val failed = DirectLifecycle.Session(
+            phase = DirectLifecycle.Phase.FAILED,
+            failure = netFail
+        )
+        assertEquals(
+            failed,
+            DirectLifecycle.reduce(failed, DirectLifecycle.Event.ConfirmLive)
+        )
+        val completing = DirectLifecycle.Session(
+            phase = DirectLifecycle.Phase.COMPLETING,
+            broadcastId = "b1"
+        )
+        assertEquals(
+            completing,
+            DirectLifecycle.reduce(completing, DirectLifecycle.Event.ConfirmLive)
+        )
+    }
 }

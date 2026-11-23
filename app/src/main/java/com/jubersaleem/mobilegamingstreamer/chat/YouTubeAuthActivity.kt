@@ -3,6 +3,8 @@ package com.jubersaleem.mobilegamingstreamer.chat
 import android.app.Activity
 import android.content.Intent
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.result.IntentSenderRequest
@@ -23,13 +25,34 @@ import com.google.android.gms.common.api.Scope
  *
  * Every path completes the provider exactly once (grant / denied /
  * failed) and finishes — there is no stuck state, including when
- * the user backs out or Play services is missing.
+ * the user backs out or Play services is missing. Completions route
+ * through [ChatSessionManager.interactiveGrant] (and siblings) so a
+ * stop that raced this UI still leaves a running worker behind the
+ * fresh grant. A watchdog ([AUTH_TIMEOUT_MS]) bounds the initial
+ * `authorize()` call itself — a stalled Play services answer fails
+ * the attempt instead of wedging every surface on CONNECTING — but
+ * never fires once the account picker is in front of the user.
  */
 class YouTubeAuthActivity : ComponentActivity() {
+    private val watchdogHandler = Handler(Looper.getMainLooper())
+
+    /** True once a completion reached the manager (exactly-once guard for the watchdog). */
+    private var completionDelivered = false
+
+    /** True once the account picker left this activity (the watchdog must not fire past here). */
+    private var resolutionLaunched = false
+
+    private val authorizeWatchdog = Runnable {
+        if (!completionDelivered && !resolutionLaunched) {
+            completeFailed(AUTH_TIMEOUT_REASON)
+            toast(AUTH_TIMEOUT_REASON)
+            finish()
+        }
+    }
+
     private val resolutionLauncher =
         registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
             try {
-                val provider = youTubeProvider()
                 if (result.resultCode == Activity.RESULT_OK) {
                     val token = try {
                         Identity.getAuthorizationClient(this)
@@ -38,14 +61,14 @@ class YouTubeAuthActivity : ComponentActivity() {
                         null
                     }
                     if (token.isNullOrBlank()) {
-                        provider?.onInteractiveFailed("Google sign-in returned no token.")
+                        completeFailed("Google sign-in returned no token.")
                         toast("Google sign-in returned no token.")
                     } else {
-                        provider?.onInteractiveGrant(token)
+                        completeGrant(token)
                         toast("YouTube chat linked.")
                     }
                 } else {
-                    provider?.onInteractiveDenied("Sign-in was cancelled.")
+                    completeDenied("Sign-in was cancelled.")
                 }
             } catch (_: Exception) {
             } finally {
@@ -64,6 +87,7 @@ class YouTubeAuthActivity : ComponentActivity() {
             finish()
             return
         }
+        watchdogHandler.postDelayed(authorizeWatchdog, AUTH_TIMEOUT_MS)
         val request = AuthorizationRequest.builder()
             .setRequestedScopes(
                 listOf(
@@ -80,10 +104,14 @@ class YouTubeAuthActivity : ComponentActivity() {
                         if (result.hasResolution()) {
                             val pending = result.pendingIntent
                             if (pending == null) {
-                                provider.onInteractiveFailed("Google sign-in unavailable.")
+                                completeFailed("Google sign-in unavailable.")
                                 toast("Google sign-in unavailable.")
                                 finish()
                             } else {
+                                // The picker owns the wait from here:
+                                // the watchdog stands down.
+                                resolutionLaunched = true
+                                watchdogHandler.removeCallbacks(authorizeWatchdog)
                                 resolutionLauncher.launch(
                                     IntentSenderRequest.Builder(pending.intentSender).build()
                                 )
@@ -91,17 +119,17 @@ class YouTubeAuthActivity : ComponentActivity() {
                         } else {
                             val token = result.accessToken
                             if (token.isNullOrBlank()) {
-                                provider.onInteractiveFailed("Google sign-in returned no token.")
+                                completeFailed("Google sign-in returned no token.")
                                 toast("Google sign-in returned no token.")
                             } else {
-                                provider.onInteractiveGrant(token)
+                                completeGrant(token)
                                 toast("YouTube chat linked.")
                             }
                             finish()
                         }
                     } catch (_: Exception) {
                         try {
-                            provider.onInteractiveFailed("Google sign-in failed — tap LINK to retry.")
+                            completeFailed("Google sign-in failed — tap LINK to retry.")
                         } catch (_: Exception) {
                         }
                         finish()
@@ -109,7 +137,7 @@ class YouTubeAuthActivity : ComponentActivity() {
                 }
                 .addOnFailureListener { error ->
                     try {
-                        provider.onInteractiveFailed(friendlyError(error))
+                        completeFailed(friendlyError(error))
                         toast(friendlyError(error))
                     } catch (_: Exception) {
                     } finally {
@@ -118,11 +146,71 @@ class YouTubeAuthActivity : ComponentActivity() {
                 }
         } catch (_: Exception) {
             try {
-                provider.onInteractiveFailed("Google Play services unavailable.")
+                completeFailed("Google Play services unavailable.")
                 toast("Google Play services unavailable.")
             } catch (_: Exception) {
             }
             finish()
+        }
+    }
+
+    override fun onDestroy() {
+        try {
+            watchdogHandler.removeCallbacks(authorizeWatchdog)
+        } catch (_: Exception) {
+        }
+        super.onDestroy()
+    }
+
+    /**
+     * Manager-routed completions (exactly once each: the watchdog
+     * and the result paths share [completionDelivered], and a late
+     * watchdog tick after [finish] is a no-op via the same flag).
+     */
+    private fun completeGrant(accessToken: String) {
+        if (completionDelivered) return
+        completionDelivered = true
+        try {
+            watchdogHandler.removeCallbacks(authorizeWatchdog)
+        } catch (_: Exception) {
+        }
+        try {
+            chatManager()?.interactiveGrant(ChatProviderId.YOUTUBE, accessToken)
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun completeDenied(reason: String) {
+        if (completionDelivered) return
+        completionDelivered = true
+        try {
+            watchdogHandler.removeCallbacks(authorizeWatchdog)
+        } catch (_: Exception) {
+        }
+        try {
+            chatManager()?.interactiveDenied(ChatProviderId.YOUTUBE, reason)
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun completeFailed(reason: String) {
+        if (completionDelivered) return
+        completionDelivered = true
+        try {
+            watchdogHandler.removeCallbacks(authorizeWatchdog)
+        } catch (_: Exception) {
+        }
+        try {
+            chatManager()?.interactiveFailed(ChatProviderId.YOUTUBE, reason)
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun chatManager(): ChatSessionManager? {
+        return try {
+            ChatManagerHolder.get(this)
+        } catch (_: Exception) {
+            null
         }
     }
 
@@ -152,6 +240,16 @@ class YouTubeAuthActivity : ComponentActivity() {
     }
 
     companion object {
+        /**
+         * Bound on the initial `authorize()` answer (60s — the call
+         * itself, not the user's picker time: the watchdog stands
+         * down the moment the resolution intent launches).
+         */
+        const val AUTH_TIMEOUT_MS = 60_000L
+
+        /** Failed reason when the authorize watchdog trips (link-oriented: maps to AUTH REQUIRED). */
+        const val AUTH_TIMEOUT_REASON = "Google sign-in timed out — tap CONNECT to retry."
+
         /** Explicit launch (service-safe: NEW_TASK for non-activity callers). */
         fun open(context: android.content.Context): Boolean {
             return try {
