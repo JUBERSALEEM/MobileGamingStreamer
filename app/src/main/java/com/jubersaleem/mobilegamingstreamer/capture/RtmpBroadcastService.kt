@@ -81,6 +81,11 @@ class RtmpBroadcastService : Service() {
     private var lastPositiveFpsAt = 0L
     private var stopping = false
     private val healthMonitor = StreamHealthMonitor()
+    // M3/M6: live profile for on-the-fly bitrate clamps + the latest
+    // surface-recovery recommendation (recomputed on the health tick).
+    private var activeProfileQuality = "1080p"
+    private var activeProfileFps = 30
+    private var lastSurfaceHint = false
     private var lastWatchdogDiagnosisId: String? = null
     private val handler = Handler(Looper.getMainLooper())
     private val startupTimeout = Runnable {
@@ -256,7 +261,11 @@ class RtmpBroadcastService : Service() {
     }
 
     private fun setBitrate(intent: Intent) {
-        val requested = intent.getIntExtra(EXTRA_BITRATE, 4_000_000).coerceIn(500_000, 18_000_000)
+        // M3: manual on-the-fly choices clamp into the ACTIVE profile's
+        // safe range (then the global rails). The overlay presets keep
+        // sending raw values; the service is the clamp authority.
+        val raw = intent.getIntExtra(EXTRA_BITRATE, 4_000_000)
+        val requested = BitratePolicy.clampBitrate(activeProfileQuality, activeProfileFps, raw)
         val active = display
         if (active != null) {
             active.setVideoBitrateOnFly(requested)
@@ -861,6 +870,11 @@ class RtmpBroadcastService : Service() {
                 else -> screenHeight > screenWidth
             }
             val profileCandidates = VideoProfileSelector.build(quality, fps, portrait)
+            // M3/M4: manual workspace selections. A non-positive bitrate
+            // means "profile default"; the I-frame interval coerces to
+            // the supported 1–4s window (2s default).
+            val customBitrateBps = intent.getIntExtra(EXTRA_STREAM_BITRATE, 0)
+            val iframeSeconds = EncoderConfig.iframeOrDefault(intent.getIntExtra(EXTRA_IFRAME_SECONDS, 0))
 
             // RtmpDisplay.prepareAudio() captures ONLY the microphone. It never configures
             // AudioPlaybackCapture, which is why BGMI gunshots/game effects were absent.
@@ -947,9 +961,21 @@ class RtmpBroadcastService : Service() {
             stream.forceCodecType(CodecUtil.CodecType.HARDWARE, CodecUtil.CodecType.FIRST_COMPATIBLE_FOUND)
 
             var selectedProfile: VideoProfile? = null
-            for (candidate in profileCandidates) {
+            for ((index, candidate) in profileCandidates.withIndex()) {
+                // M3: the manual bitrate applies to the requested
+                // profile only (clamped into its safe range);
+                // fallbacks keep their table defaults so a step-down
+                // never carries an oversized bitrate with it.
+                val attemptBitrate = if (index == 0 && customBitrateBps > 0) {
+                    BitratePolicy.clampBitrate(candidate.quality, candidate.fps, customBitrateBps)
+                } else {
+                    candidate.bitrate
+                }
                 val prepared = try {
-                    stream.prepareVideo(candidate.width, candidate.height, candidate.bitrate, candidate.fps, 2, 0)
+                    stream.prepareVideo(
+                        candidate.width, candidate.height, attemptBitrate, candidate.fps,
+                        iframeSeconds, 0
+                    )
                 } catch (error: Exception) {
                     Log.w(TAG, "Encoder rejected ${candidate.label}; trying next profile", error)
                     false
@@ -963,6 +989,8 @@ class RtmpBroadcastService : Service() {
             val activeProfile = selectedProfile
                 ?: throw IllegalStateException("No supported hardware H.264 profile found. Try 720p30 or check device encoder support.")
             activeProfileLabel = activeProfile.label
+            activeProfileQuality = activeProfile.quality
+            activeProfileFps = activeProfile.fps
             val echoCancellation = audioMode != AUDIO_MODE_GAME
             val noiseSuppression = audioMode != AUDIO_MODE_GAME
             Log.i(TAG, "Audio effects requested: AEC=$echoCancellation, NS=$noiseSuppression; microphone source=$micSource; accessibility=$accessibilityMicConnected")
@@ -1009,8 +1037,18 @@ class RtmpBroadcastService : Service() {
             }
             handler.removeCallbacks(sessionHeartbeat)
             handler.post(sessionHeartbeat)
-            publishState(false, BroadcastStatusMessages.encoderReadyMessage(activeProfileLabel), 0L)
-            update(BroadcastStatusMessages.encoderReadyMessage(activeProfileLabel))
+            // M4/M7: name the fallback when the ladder stepped down
+            // from the requested profile; the plain line is unchanged.
+            val requestedLabel = profileCandidates.first().label
+            val readyMessage = if (activeProfileLabel != requestedLabel) {
+                recordDiagnostic(DiagnosticEventId.PROFILE_FALLBACK,
+                    "$requestedLabel -> $activeProfileLabel")
+                BroadcastStatusMessages.encoderFallbackMessage(activeProfileLabel, requestedLabel)
+            } else {
+                BroadcastStatusMessages.encoderReadyMessage(activeProfileLabel)
+            }
+            publishState(false, readyMessage, 0L)
+            update(readyMessage)
             // Library-level backstop for the policy above: RootEncoder refuses
             // further reTry calls once this counter is consumed, so the two
             // bounds always agree even if a callback arrives unexpectedly.
@@ -1087,6 +1125,16 @@ class RtmpBroadcastService : Service() {
             Log.i(TAG, "Stream health: $previous -> $next")
             recordDiagnostic(DiagnosticEventId.HEALTH_TRANSITION, "$previous -> $next")
         }
+        // M6: recommendation-only surface hint (the engine never acts
+        // on it; the UI offers the existing manual Reconnect capture).
+        lastSurfaceHint = SurfaceRecoveryPolicy.recommendRecreation(
+            sessionActive = !stopping,
+            encoderProducedOnce = lastPositiveFpsAt > 0L,
+            encoderQuietPastWindow = lastPositiveFpsAt > 0L &&
+                sample.nowMs - lastPositiveFpsAt >= StreamHealthThresholds.STALL_NO_PROGRESS_MS,
+            captureInterruptedOrRecovering = CaptureSessionPolicy.isInterrupted(captureState.phase) ||
+                captureState.phase == CapturePhase.RECOVERING
+        )
     }
 
     private fun stopBroadcast(message: String = BroadcastStatusMessages.STOPPED) {
@@ -1195,6 +1243,12 @@ class RtmpBroadcastService : Service() {
             .putLong(KEY_BITRATE, bitrate)
             .putString(KEY_HEALTH, healthMonitor.state.name)
             .putString(KEY_CAPTURE_STATE, captureState.phase.name)
+            .putLong(KEY_DROPPED_VIDEO, healthMonitor.sessionDroppedVideo)
+            .putLong(KEY_DROPPED_AUDIO, healthMonitor.sessionDroppedAudio)
+            .putBoolean(KEY_ENCODER_OK, healthMonitor.encoderProgressing)
+            .putBoolean(KEY_SENDER_OK, healthMonitor.senderProgressing)
+            .putBoolean(KEY_NETWORK_OK, healthMonitor.transmissionProgressing)
+            .putBoolean(KEY_SURFACE_HINT, lastSurfaceHint)
             .putLong(KEY_HEARTBEAT, System.currentTimeMillis())
             .putString(KEY_WIDGET_METRICS, WidgetMetricsBus.encodeSnapshot(WidgetMetricsBus.current))
             .apply()
@@ -1212,6 +1266,14 @@ class RtmpBroadcastService : Service() {
             putExtra(EXTRA_STATUS_CAPTURE, captureRunning)
             putExtra(EXTRA_STATUS_VIDEO_PAUSED, (activeVideoSource as? SceneSource)?.isVideoPaused == true)
             putExtra(EXTRA_STATUS_CAPTURE_STATE, captureState.phase.name)
+            // M6: measured telemetry (sender drops are network
+            // backpressure; the encoder exposes no drop counter).
+            putExtra(EXTRA_STATUS_DROPPED_VIDEO, healthMonitor.sessionDroppedVideo)
+            putExtra(EXTRA_STATUS_DROPPED_AUDIO, healthMonitor.sessionDroppedAudio)
+            putExtra(EXTRA_STATUS_ENCODER_OK, healthMonitor.encoderProgressing)
+            putExtra(EXTRA_STATUS_SENDER_OK, healthMonitor.senderProgressing)
+            putExtra(EXTRA_STATUS_NETWORK_OK, healthMonitor.transmissionProgressing)
+            putExtra(EXTRA_STATUS_SURFACE_HINT, lastSurfaceHint)
             // R9 delivery ack: present ONLY on scene-delivery outcomes
             // (every other publish omits it, so the activity resolves
             // exactly one pending push per ack).
@@ -1375,6 +1437,11 @@ class RtmpBroadcastService : Service() {
         const val EXTRA_STREAM_URL = "stream_url"
         const val EXTRA_QUALITY = "quality"
         const val EXTRA_FPS = "fps"
+        // M3/M4 workspace selections: bits/sec for the requested
+        // profile (<= 0 = profile default) and I-frame interval in
+        // seconds (coerced to 1–4, 2 default).
+        const val EXTRA_STREAM_BITRATE = "stream_bitrate_bps"
+        const val EXTRA_IFRAME_SECONDS = "iframe_seconds"
         const val EXTRA_ORIENTATION = "orientation"
         const val EXTRA_AUDIO_MODE = "audio_mode"
         const val EXTRA_SCENE_SOURCE = "scene_source"
@@ -1403,6 +1470,14 @@ class RtmpBroadcastService : Service() {
         const val EXTRA_STATUS_VIDEO_PAUSED = "status_video_paused"
         const val EXTRA_STATUS_CAPTURE_STATE = "status_capture_state"
         const val EXTRA_STATUS_HEALTH = "status_health"
+        // M6 telemetry extras (measured values only; drops are sender
+        // queue-full counts, i.e. network backpressure evidence).
+        const val EXTRA_STATUS_DROPPED_VIDEO = "status_dropped_video"
+        const val EXTRA_STATUS_DROPPED_AUDIO = "status_dropped_audio"
+        const val EXTRA_STATUS_ENCODER_OK = "status_encoder_ok"
+        const val EXTRA_STATUS_SENDER_OK = "status_sender_ok"
+        const val EXTRA_STATUS_NETWORK_OK = "status_network_ok"
+        const val EXTRA_STATUS_SURFACE_HINT = "status_surface_hint"
         /** R9: scene-delivery ack ([DELIVERY_APPLIED]/[DELIVERY_FAILED]); absent on all other publishes. */
         const val EXTRA_STATUS_DELIVERY = "status_delivery"
         const val DELIVERY_APPLIED = "applied"
@@ -1413,6 +1488,13 @@ class RtmpBroadcastService : Service() {
         const val KEY_BITRATE = "bitrate"
         const val KEY_HEALTH = "health"
         const val KEY_CAPTURE_STATE = "capture_state"
+        // M6 persisted telemetry (last-known while the UI recreates).
+        const val KEY_DROPPED_VIDEO = "dropped_video"
+        const val KEY_DROPPED_AUDIO = "dropped_audio"
+        const val KEY_ENCODER_OK = "encoder_ok"
+        const val KEY_SENDER_OK = "sender_ok"
+        const val KEY_NETWORK_OK = "network_ok"
+        const val KEY_SURFACE_HINT = "surface_hint"
         const val KEY_HEARTBEAT = "service_heartbeat"
         /** K9: persisted provider half of the widget metrics snapshot. */
         const val KEY_WIDGET_METRICS = "widget_metrics"

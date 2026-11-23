@@ -75,6 +75,14 @@ object BroadcastStatusMessages {
     fun encoderReadyMessage(profileLabel: String): String =
         "Encoder ready • $profileLabel • Connecting…"
 
+    /**
+     * M4/M7 variant when the prepare-and-fallback ladder stepped down
+     * from the requested profile. Keeps the "encoder ready" and
+     * "connecting" keywords so STARTING classification is unchanged.
+     */
+    fun encoderFallbackMessage(actualLabel: String, requestedLabel: String): String =
+        "Encoder ready • $actualLabel (fell back from $requestedLabel) • Connecting…"
+
     /** Loud single-shot notice when the scene path fails over to the default source. */
     fun sceneFallbackMessage(reason: String): String =
         "Scene source failed ($reason). Using ScreenSource fallback."
