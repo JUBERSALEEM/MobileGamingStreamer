@@ -2,7 +2,6 @@ package com.jubersaleem.mobilegamingstreamer.capture
 
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
-import android.media.MediaCodecList
 import android.media.MediaFormat
 import android.util.Log
 import android.view.Surface
@@ -125,14 +124,9 @@ class H264SurfaceEncoder(
     }
 
     private fun selectEncoder(width: Int, height: Int): Pair<String, Int> {
-        val candidates = MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos
-            .filter { info ->
-                info.isEncoder &&
-                    info.isHardwareAccelerated &&
-                    info.supportedTypes.any { it.equals(MediaFormat.MIMETYPE_VIDEO_AVC, true) } &&
-                    info.getCapabilitiesForType(MediaFormat.MIMETYPE_VIDEO_AVC)
-                        .colorFormats.contains(MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
-            }
+        // M2: candidate listing shared with the pre-flight probe
+        // (identical filter — behavior unchanged).
+        val candidates = EncoderCapabilityProbe.listSurfaceAvcEncoders()
 
         for (fps in listOf(60, 30)) {
             for (info in candidates) {

@@ -31,19 +31,12 @@ internal object VideoProfileSelector {
             // and only then reduce FPS at each supported resolution.
             fpsOrder.forEach { candidateFps ->
                 qualityOrder.forEach { candidateQuality ->
-                    val longEdge = when (candidateQuality) {
-                        "720p" -> 1280
-                        "1440p" -> 2560
-                        else -> 1920
-                    }
-                    val shortEdge = ((longEdge * 9f / 16f).toInt() / 2) * 2
-                    val width = if (portrait) shortEdge else longEdge
-                    val height = if (portrait) longEdge else shortEdge
-                    val bitrate = when (candidateQuality) {
-                        "720p" -> if (candidateFps == 60) 6_000_000 else 4_000_000
-                        "1440p" -> if (candidateFps == 60) 18_000_000 else 14_000_000
-                        else -> if (candidateFps == 60) 12_000_000 else 8_000_000
-                    }
+                    // M2/M3: dimensions and default bitrates come from
+                    // the shared gate/policy tables so the pre-flight
+                    // probe, the UI guidance, and the fallback ladder
+                    // can never disagree. Values unchanged.
+                    val (width, height) = profileDimensions(candidateQuality, portrait)
+                    val bitrate = BitratePolicy.defaultBitrate(candidateQuality, candidateFps)
                     add(VideoProfile(candidateQuality, candidateFps, width, height, bitrate))
                 }
             }

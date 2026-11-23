@@ -17,3 +17,43 @@ class MediaRecorder {
         const val VOICE_COMMUNICATION = 7
     }
 }
+
+/**
+ * Codec-query surface for the M2 pre-flight probe. Structural only
+ * (the harness never executes device queries): signatures mirror
+ * the framework, constants are the real values.
+ */
+class MediaCodecList(val kind: Int) {
+    companion object {
+        const val REGULAR_CODECS = 0
+        const val ALL_CODECS = 1
+    }
+
+    val codecInfos: Array<MediaCodecInfo> get() = emptyArray()
+}
+
+class MediaCodecInfo {
+    val isEncoder: Boolean get() = false
+    val isHardwareAccelerated: Boolean get() = false
+    val supportedTypes: Array<String> get() = emptyArray()
+    fun getCapabilitiesForType(type: String): CodecCapabilities = CodecCapabilities()
+
+    class CodecCapabilities {
+        companion object {
+            const val COLOR_FormatSurface = 0x7F000789
+        }
+
+        val colorFormats: IntArray get() = IntArray(0)
+        val videoCapabilities: VideoCapabilities? get() = null
+    }
+
+    class VideoCapabilities {
+        fun areSizeAndRateSupported(width: Int, height: Int, fps: Double): Boolean = false
+    }
+}
+
+class MediaFormat {
+    companion object {
+        const val MIMETYPE_VIDEO_AVC = "video/avc"
+    }
+}
