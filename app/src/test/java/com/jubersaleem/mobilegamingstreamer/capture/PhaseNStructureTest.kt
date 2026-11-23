@@ -154,9 +154,16 @@ class PhaseNStructureTest {
         assertTrue(activity.contains("DirectProvisioning.provision("))
         assertTrue(activity.contains("provisionCancelled = true"))
         assertTrue(activity.contains("Thread({"))
-        // Key material leaves memory with the handoff AND on denial.
+        // Key material leaves memory on EVERY startup exit: the
+        // handoff, consent denial, mic denial, STOP, and stale
+        // completions (P1 sinks the last three; all five sites assign
+        // the same field, counted here).
         val handoffs = "provisioned = null".toRegex().findAll(activity).count()
-        assertTrue("provisioned must clear after handoff and denial (found $handoffs)", handoffs == 2)
+        assertTrue(
+            "provisioned must clear after handoff, denials, STOP and stale completions " +
+                "(found $handoffs)",
+            handoffs == 5
+        )
         assertFalse("never log the provisioned endpoint", activity.contains("provisioned.toString()"))
         // The gate consults linkage now (default preserves old calls).
         assertTrue(activity.contains("isYouTubeLinked()"))

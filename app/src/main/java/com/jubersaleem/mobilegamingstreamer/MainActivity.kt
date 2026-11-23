@@ -26,6 +26,8 @@ import com.jubersaleem.mobilegamingstreamer.capture.EncoderCapabilityProbe
 import com.jubersaleem.mobilegamingstreamer.capture.MgsMicAccessibilityService
 import com.jubersaleem.mobilegamingstreamer.capture.RtmpBroadcastService
 import com.jubersaleem.mobilegamingstreamer.capture.ScreenCaptureService
+import com.jubersaleem.mobilegamingstreamer.capture.StartupSessionGate
+import com.jubersaleem.mobilegamingstreamer.capture.VideoSourcePolicy
 import com.jubersaleem.mobilegamingstreamer.capture.VisualQualityMode
 import com.jubersaleem.mobilegamingstreamer.capture.VisualQualityPolicy
 import com.jubersaleem.mobilegamingstreamer.capture.VisualQualitySettings
@@ -42,8 +44,16 @@ import com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle
 import com.jubersaleem.mobilegamingstreamer.direct.DirectProvisioning
 import com.jubersaleem.mobilegamingstreamer.direct.DirectQuota
 import com.jubersaleem.mobilegamingstreamer.direct.YouTubeDirectApi
+import com.jubersaleem.mobilegamingstreamer.destinations.CustomDestinationCodec
+import com.jubersaleem.mobilegamingstreamer.destinations.CustomDestinationPolicy
+import com.jubersaleem.mobilegamingstreamer.destinations.CustomRtmpDestination
+import com.jubersaleem.mobilegamingstreamer.destinations.LiveSelection
+import com.jubersaleem.mobilegamingstreamer.destinations.LiveSelectionCodec
+import com.jubersaleem.mobilegamingstreamer.destinations.LiveSelectionPolicy
+import com.jubersaleem.mobilegamingstreamer.destinations.OutputRef
 import com.jubersaleem.mobilegamingstreamer.overlay.FloatingControlService
 import com.jubersaleem.mobilegamingstreamer.scene.ALL_SCENES_COLLECTION_ID
+import com.jubersaleem.mobilegamingstreamer.scene.DEFAULT_SCENE_ID
 import com.jubersaleem.mobilegamingstreamer.scene.MAX_COLLECTION_NAME_CHARS
 import com.jubersaleem.mobilegamingstreamer.scene.MAX_SCENE_NAME_CHARS
 import com.jubersaleem.mobilegamingstreamer.scene.MAX_STATIC_OVERLAY_LAYERS
@@ -164,6 +174,16 @@ class MainActivity : ComponentActivity() {
     private var provisionThread: Thread? = null
     @Volatile private var provisionCancelled = false
     private var provisioned: DirectProvisioning.Provisioned? = null
+    // P1 startup-session gate: every GO LIVE mints a generation; STOP
+    // cancels it so late provisioning/consent completions are ignored
+    // instead of launching a session the user already stopped.
+    private val startupGate = StartupSessionGate()
+    private var startupToken = 0L
+    // Part A/E destination store: custom RTMP records (keys in vault
+    // slots) plus the multi-select GO LIVE selection, migrated once
+    // from the legacy single server/key setup.
+    private var customDestinations by mutableStateOf(listOf<CustomRtmpDestination>())
+    private var liveSelection by mutableStateOf(LiveSelection())
     private var audioMode by mutableStateOf("BALANCED")
     private var pendingLive by mutableStateOf(false)
     private var pendingReauth by mutableStateOf(false)
@@ -395,12 +415,34 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         // A provisioning round must never outlive the activity: cancel
         // it so no stale handoff can fire after recreation.
+        startupGate.cancel()
         provisionCancelled = true
         try {
             provisionThread?.interrupt()
         } catch (_: Exception) { }
         provisionThread = null
         super.onDestroy()
+    }
+
+    /**
+     * P1 STOP-before-service: cancel the startup generation FIRST so
+     * late provisioning/consent completions are ignored, sink the
+     * startup state, then stop any live session. Works while
+     * provisioning, while the consent picker is open, and mid-session.
+     */
+    private fun onStopLive() {
+        startupGate.cancel()
+        provisionCancelled = true
+        try {
+            provisionThread?.interrupt()
+        } catch (_: Exception) { }
+        provisionThread = null
+        provisioned = null
+        provisioning = false
+        pendingLive = false
+        broadcastStarting = false
+        RtmpBroadcastService.requestStop(this)
+        status = BroadcastStatusMessages.STOPPED
     }
 
     override fun onResume() {
@@ -424,8 +466,10 @@ class MainActivity : ComponentActivity() {
     private val microphonePermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) launchProjectionConsent()
         else {
+            startupGate.cancel()
             pendingLive = false
             broadcastStarting = false
+            provisioned = null
             status = "Audio permission is required for microphone or eligible game-audio capture"
         }
     }
@@ -442,6 +486,7 @@ class MainActivity : ComponentActivity() {
                 RtmpBroadcastService.notifyCaptureReauthDenied(this)
             } else {
                 status = "Screen sharing permission was not granted"
+                startupGate.cancel()
                 pendingLive = false
                 broadcastStarting = false
                 // A denied consent sinks the provisioned endpoint with
@@ -460,14 +505,36 @@ class MainActivity : ComponentActivity() {
             status = CaptureSessionPolicy.CAPTURE_RECOVERING_MESSAGE
             RtmpBroadcastService.requestCaptureReauth(this, result.resultCode, data)
         } else if (pendingLive) {
-            // N3/N4 handoff: the YouTube leg (when selected) travels on
-            // the provisioned endpoint (memory-only; the field clears
-            // the moment the intent is built), the manual leg on the
-            // server/key fields. Dual = YouTube primary + manual
-            // secondary, one Start, one encoder.
-            val direct = if (StreamDestinationPolicy.usesYouTube(destination)) provisioned else null
+            // P1: a STOP that raced consent sinks this completion —
+            // no session may launch after the user cancelled.
+            if (!startupGate.isCurrent(startupToken)) {
+                pendingLive = false
+                broadcastStarting = false
+                provisioned = null
+                status = BroadcastStatusMessages.STOPPED
+                return@registerForActivityResult
+            }
+            // N3/N4/Part E handoff: the YouTube leg (when selected)
+            // travels on the provisioned endpoint (memory-only; the
+            // field clears the moment the intent is built), custom
+            // legs on their server + vault key. Ordered outputs map
+            // to primary/secondary/extras; single/dual selections
+            // reproduce the historical handoff exactly.
+            val selection = currentLiveSelection()
+            val outputs = LiveSelectionPolicy.orderedOutputs(selection, customDestinations)
+            val direct = if (selection.youtube) provisioned else null
             val manualUrl = server.trimEnd('/') + "/" + key.trim()
-            val primaryUrl = direct?.rtmpUrl ?: manualUrl
+            val primaryOutput = outputs.firstOrNull()
+            val primaryUrl = when {
+                direct != null && primaryOutput?.isYouTube == true -> direct.rtmpUrl
+                primaryOutput != null -> customOutputUrl(primaryOutput) ?: manualUrl
+                else -> manualUrl
+            }
+            val secondOutput = outputs.getOrNull(1)?.takeIf { !it.isYouTube }
+            val secondUrl = secondOutput?.let { customOutputUrl(it) }
+            val extraPairs = outputs.drop(2).filter { !it.isYouTube }.mapNotNull { output ->
+                customOutputUrl(output)?.let { it to output.label }
+            }
             val liveIntent = Intent(this, RtmpBroadcastService::class.java).apply {
                 action = RtmpBroadcastService.ACTION_START
                 putExtra(RtmpBroadcastService.EXTRA_RESULT_CODE, result.resultCode)
@@ -521,16 +588,43 @@ class MainActivity : ComponentActivity() {
                 // K8: the handoff is the delivery truth going forward
                 // (null = the service keeps its ScreenSource default).
                 liveSceneEncoding = sceneConfig
-                // N3/N4/N6 handoff: dual URL + labels, governor
-                // switch, provisioned ids (broadcast id doubles as
-                // the stats video id when no explicit one exists).
-                if (destination == StreamDestination.DUAL) {
-                    putExtra(RtmpBroadcastService.EXTRA_SECONDARY_STREAM_URL, manualUrl)
-                    putExtra(RtmpBroadcastService.EXTRA_SECONDARY_LABEL, "Manual RTMP")
+                // P3: the pristine-default flag travels with the scene
+                // encoding (untouched Starter = capture-only intent).
+                val defaultSceneEncoding = try {
+                    SceneConfigCodec.activeSceneEncoding(
+                        listOf(SceneConfigCodec.defaultScene()),
+                        DEFAULT_SCENE_ID,
+                        sceneSources,
+                        designOrientationForOutputToken(orientation)
+                    )
+                } catch (_: Exception) {
+                    null
+                }
+                putExtra(
+                    RtmpBroadcastService.EXTRA_SCENE_PRISTINE_DEFAULT,
+                    VideoSourcePolicy.isPristineDefaultEncoding(sceneConfig, defaultSceneEncoding)
+                )
+                // N3/N4/N6/Part E handoff: secondary URL + labels,
+                // extra outputs, governor switch, provisioned ids
+                // (broadcast id doubles as the stats video id when no
+                // explicit one exists).
+                if (secondOutput != null && secondUrl != null) {
+                    putExtra(RtmpBroadcastService.EXTRA_SECONDARY_STREAM_URL, secondUrl)
+                    putExtra(RtmpBroadcastService.EXTRA_SECONDARY_LABEL, secondOutput.label)
+                }
+                if (extraPairs.isNotEmpty()) {
+                    putStringArrayListExtra(
+                        RtmpBroadcastService.EXTRA_EXTRA_STREAM_URLS,
+                        ArrayList(extraPairs.map { it.first })
+                    )
+                    putStringArrayListExtra(
+                        RtmpBroadcastService.EXTRA_EXTRA_LABELS,
+                        ArrayList(extraPairs.map { it.second })
+                    )
                 }
                 putExtra(
                     RtmpBroadcastService.EXTRA_PRIMARY_LABEL,
-                    if (direct != null) "YouTube" else "Manual RTMP"
+                    primaryOutput?.label ?: if (direct != null) "YouTube" else "Manual RTMP"
                 )
                 putExtra(RtmpBroadcastService.EXTRA_ABR_ENABLED, abrEnabled)
                 if (direct != null) {
@@ -643,6 +737,10 @@ class MainActivity : ComponentActivity() {
         destination = StreamDestinationPolicy.parseSelection(
             appPreferences.getString(StreamDestinationPolicy.KEY_SELECTED, null)
         ) ?: StreamDestinationPolicy.defaultSelection(manualOk)
+        // Part A/E: load the destination store (one-time legacy
+        // migration inside); the legacy fields above stay authoritative
+        // for the Stream page until the multi-select UI lands.
+        loadCustomDestinations()
         // N3/N6: governor switch + Direct broadcast metadata (validated).
         abrEnabled = appPreferences.getBoolean("abr_enabled", true)
         directTitle = appPreferences.getString("direct_title", "Mobile Gaming Streamer")
@@ -783,7 +881,7 @@ class MainActivity : ComponentActivity() {
                     actions = StudioActions(
                         onPageChange = { target -> page = target; persistNav() },
                         onGoLive = { startBroadcastFlow() },
-                        onStopLive = { RtmpBroadcastService.requestStop(this@MainActivity) },
+                        onStopLive = { onStopLive() },
                         onReconnectCapture = { reconnectCapture() },
                         onAllowNotifications = {
                             if (Build.VERSION.SDK_INT >= 33) {
@@ -1076,6 +1174,9 @@ class MainActivity : ComponentActivity() {
     private fun startBroadcastFlow() {
         if (broadcastActive || broadcastStarting) { status = "Broadcast is already running or starting"; return }
         if (provisioning) { status = "Preparing your YouTube broadcast…"; return }
+        // P1: every GO LIVE mints a startup generation; STOP cancels
+        // it so late completions below are ignored, never launched.
+        startupToken = startupGate.begin()
         // Destination gate (defense in depth: the GO LIVE button already
         // disables, but the flow must never start on a bad selection).
         val youTubeLinked = isYouTubeLinked()
@@ -1120,7 +1221,7 @@ class MainActivity : ComponentActivity() {
         // YouTube leg (YouTube-only + dual): provision the bound
         // broadcast + stream first; projection follows on success.
         if (StreamDestinationPolicy.usesYouTube(destination)) {
-            startProvisioning()
+            startProvisioning(startupToken)
             return
         }
         pendingLive = true
@@ -1143,8 +1244,10 @@ class MainActivity : ComponentActivity() {
      * + stream + bind on a worker thread. Success stores the bound
      * endpoint (memory only) and continues to projection; failure
      * reports the honest reason and never requests projection.
+     * P1: every continuation re-checks the startup generation — a
+     * STOP (or a newer GO LIVE) sinks this round's completion.
      */
-    private fun startProvisioning() {
+    private fun startProvisioning(generation: Long) {
         provisioning = true
         provisionCancelled = false
         broadcastStarting = true
@@ -1159,6 +1262,7 @@ class MainActivity : ComponentActivity() {
                     is SilentAuth.Granted -> auth.accessToken
                     is SilentAuth.NeedsInteraction -> {
                         finishProvisioning(
+                            generation,
                             null,
                             DirectErrors.needsInteraction()
                         )
@@ -1166,6 +1270,7 @@ class MainActivity : ComponentActivity() {
                     }
                     is SilentAuth.Failed -> {
                         finishProvisioning(
+                            generation,
                             null,
                             DirectErrors.fromApi(
                                 YouTubeChatApi.ApiError(
@@ -1176,13 +1281,17 @@ class MainActivity : ComponentActivity() {
                         return@Thread
                     }
                 }
-                if (provisionCancelled) return@Thread
-                runOnUiThread { if (!provisionCancelled) status = "Reserving your YouTube broadcast…" }
+                if (provisionCancelled || !startupGate.isCurrent(generation)) return@Thread
+                runOnUiThread {
+                    if (!provisionCancelled && startupGate.isCurrent(generation)) {
+                        status = "Reserving your YouTube broadcast…"
+                    }
+                }
                 val outcome = DirectProvisioning.provision(
                     UrlConnectionTransport(), token, title, privacy,
-                    provisioningNowIso(), spend = ::directSpend
+                    provisioningNowIso(), refund = ::directRefund, spend = ::directSpend
                 )
-                if (provisionCancelled) return@Thread
+                if (provisionCancelled || !startupGate.isCurrent(generation)) return@Thread
                 when (outcome) {
                     is DirectProvisioning.Outcome.Ok -> {
                         session = DirectLifecycle.reduce(
@@ -1192,15 +1301,16 @@ class MainActivity : ComponentActivity() {
                                 outcome.provisioned.broadcastTitle, outcome.provisioned.quotaSpent
                             )
                         )
-                        finishProvisioning(outcome.provisioned, null)
+                        finishProvisioning(generation, outcome.provisioned, null)
                     }
                     is DirectProvisioning.Outcome.Failed -> {
                         session = DirectLifecycle.reduce(session, DirectLifecycle.Event.Fail(outcome.failure))
-                        finishProvisioning(null, outcome.failure)
+                        finishProvisioning(generation, null, outcome.failure)
                     }
                 }
             } catch (error: Exception) {
                 finishProvisioning(
+                    generation,
                     null,
                     DirectErrors.fromApi(
                         YouTubeChatApi.ApiError(
@@ -1213,11 +1323,12 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun finishProvisioning(
+        generation: Long,
         provisioned: DirectProvisioning.Provisioned?,
         failure: DirectErrors.Failure?
     ) {
         runOnUiThread {
-            if (provisionCancelled) {
+            if (provisionCancelled || !startupGate.isCurrent(generation)) {
                 provisioning = false
                 return@runOnUiThread
             }
@@ -1250,6 +1361,21 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** P4 refund (activity side; provisioning settles through this). */
+    private fun directRefund(cost: Int) {
+        try {
+            val prefs = getSharedPreferences(DirectQuota.PREFS, MODE_PRIVATE)
+            prefs.edit().putString(
+                DirectQuota.KEY_LEDGER,
+                DirectQuota.refund(
+                    prefs.getString(DirectQuota.KEY_LEDGER, null),
+                    System.currentTimeMillis(), cost
+                )
+            ).apply()
+        } catch (_: Exception) {
+        }
+    }
+
     private fun provisioningNowIso(): String {
         return try {
             val format = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", java.util.Locale.US)
@@ -1258,6 +1384,114 @@ class MainActivity : ComponentActivity() {
         } catch (_: Exception) {
             "2026-11-23T00:00:00Z"
         }
+    }
+
+    /**
+     * Part A/E destination store: load records + selection, migrating
+     * the legacy single server/key setup once (the legacy server
+     * becomes the `default` record; its key keeps living in the
+     * legacy vault slot, which the default record reads until the
+     * user re-saves it from the new UI).
+     */
+    private fun loadCustomDestinations() {
+        val prefs = getSharedPreferences(StreamDestinationPolicy.PREFS_NAME, MODE_PRIVATE)
+        var customs = try {
+            CustomDestinationCodec.decode(prefs.getString(CustomDestinationCodec.PREFS_KEY, null))
+        } catch (_: Exception) {
+            emptyList()
+        }
+        liveSelection = try {
+            LiveSelectionCodec.decode(prefs.getString(LiveSelectionCodec.PREFS_KEY, null))
+        } catch (_: Exception) {
+            LiveSelection()
+        }
+        if (customs.isEmpty() && StreamUrlValidator.isValidRtmpServerUrl(server.trim())) {
+            CustomDestinationPolicy.migrateLegacy(server.trim())?.let {
+                customs = listOf(it)
+                persistCustomDestinations(customs)
+            }
+        }
+        // Clamp the selection to records that still exist; a fresh
+        // store with a legacy non-NONE destination maps forward.
+        val known = customs.map { it.id }.toSet()
+        val legacyId = CustomDestinationPolicy.LEGACY_ID.takeIf { it in known }
+        liveSelection = if (liveSelection.isEmpty() && destination != StreamDestination.NONE) {
+            LiveSelectionPolicy.fromLegacy(destination, legacyId)
+        } else {
+            liveSelection.copy(customIds = liveSelection.customIds.filter { it in known })
+        }
+        customDestinations = customs
+    }
+
+    /** Persist the destination records (key-free; keys live in vault slots). */
+    private fun persistCustomDestinations(customs: List<CustomRtmpDestination>) {
+        try {
+            getSharedPreferences(StreamDestinationPolicy.PREFS_NAME, MODE_PRIVATE).edit()
+                .putString(CustomDestinationCodec.PREFS_KEY, CustomDestinationCodec.encode(customs))
+                .apply()
+        } catch (_: Exception) {
+        }
+        customDestinations = customs
+    }
+
+    /** Persist the multi-select GO LIVE selection. */
+    private fun persistLiveSelection(selection: LiveSelection) {
+        try {
+            getSharedPreferences(StreamDestinationPolicy.PREFS_NAME, MODE_PRIVATE).edit()
+                .putString(LiveSelectionCodec.PREFS_KEY, LiveSelectionCodec.encode(selection))
+                .apply()
+        } catch (_: Exception) {
+        }
+        liveSelection = selection
+    }
+
+    /** Vault slot for one custom destination's stream key. */
+    private fun customKeySlot(id: String) = "custom_rtmp_key_$id"
+
+    /**
+     * Read one custom destination's key (memory only, never logged).
+     * The migrated `default` record prefers the legacy vault slot
+     * (the Stream page writes there), falling back to its own slot;
+     * every other record reads its own slot only.
+     */
+    private fun readCustomKey(id: String): String? {
+        return try {
+            if (id == CustomDestinationPolicy.LEGACY_ID) {
+                StreamKeyVault.load(this)?.ifBlank { null }
+                    ?: StreamKeyVault.loadSecret(this, customKeySlot(id))?.ifBlank { null }
+            } else {
+                StreamKeyVault.loadSecret(this, customKeySlot(id))?.ifBlank { null }
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /**
+     * GO LIVE selection truth. Until the multi-select UI lands, the
+     * legacy destination maps forward (legacy-identical sessions);
+     * the handoff below already resolves it generically, so flipping
+     * this to the persisted [liveSelection] is a one-line change.
+     */
+    private fun currentLiveSelection(): LiveSelection {
+        val legacyId = CustomDestinationPolicy.LEGACY_ID
+            .takeIf { id -> customDestinations.any { it.id == id } }
+        return LiveSelectionPolicy.fromLegacy(destination, legacyId)
+    }
+
+    /** Full publish URL for one resolved custom output (null when keyless). */
+    private fun customOutputUrl(output: OutputRef): String? {
+        if (output.isYouTube) return null
+        // The legacy default rides the LIVE Stream-page fields (which
+        // GO LIVE just validated + vaulted); every other record rides
+        // its stored server + vault slot.
+        if (output.id == CustomDestinationPolicy.LEGACY_ID) {
+            if (key.isBlank()) return null
+            return server.trimEnd('/') + "/" + key.trim()
+        }
+        val key = readCustomKey(output.id)?.trim().orEmpty()
+        if (key.isEmpty()) return null
+        return output.serverUrl.trimEnd('/') + "/" + key
     }
 
     /** Explicit destination save: validated server to prefs, key per the remember toggle. */
