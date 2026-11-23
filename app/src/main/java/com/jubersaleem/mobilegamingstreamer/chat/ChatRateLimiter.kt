@@ -33,5 +33,17 @@ data class ChatRateLimiter(
             refillOnePerMs = 30_000L / 18,
             minSpacingMs = 1_100L
         )
+
+        /**
+         * YouTube send discipline. YouTube publishes no chat-send
+         * rate, so this is quota protection (20 units per insert)
+         * plus a flood guard — deliberately conservative, and never
+         * presented as a YouTube-documented limit.
+         */
+        fun youtube(): ChatRateLimiter = ChatRateLimiter(
+            capacity = 5,
+            refillOnePerMs = 10_000L,
+            minSpacingMs = 1_500L
+        )
     }
 }

@@ -27,7 +27,10 @@ class ChatSessionManager(
     private val host = object : ChatSessionHost {
         override fun wallMs(): Long = System.currentTimeMillis()
 
-        override fun elapsedMs(): Long = System.currentTimeMillis()
+        // Monotonic per the ChatSessionHost contract (wall clock
+        // would jump on timezone/NTP changes and corrupt backoff +
+        // rate-limit intervals). nanoTime is JVM-safe (no Android).
+        override fun elapsedMs(): Long = System.nanoTime() / 1_000_000L
 
         override fun postMessage(message: ChatMessage) {
             ChatBus.postMessage(message)

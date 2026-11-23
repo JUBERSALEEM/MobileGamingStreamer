@@ -1,9 +1,12 @@
 package com.jubersaleem.mobilegamingstreamer.chat
 
 /**
- * L1 OAuth device-flow state machine, shared by YouTube and Twitch
- * (both speak RFC 8628-style device authorization: code issue →
- * user approves in a browser → client polls for tokens). Pure:
+ * L1 OAuth auth-state model, shared by YouTube and Twitch. Only
+ * Twitch speaks RFC 8628-style device authorization (code issue →
+ * user approves in a browser → client polls for tokens); YouTube
+ * authorizes through Google Play services (account picker + consent,
+ * then silent renewal) and only ever uses the Idle / Authorized /
+ * Denied / Expired / Failed states — never CodeIssued. Pure:
  * transitions in, states out — transports and timers live in the
  * providers. Secrets (device codes, tokens) pass through opaquely;
  * only their presence/expiry shapes transitions.

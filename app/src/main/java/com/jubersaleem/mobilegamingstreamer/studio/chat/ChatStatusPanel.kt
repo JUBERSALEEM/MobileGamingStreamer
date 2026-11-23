@@ -210,14 +210,24 @@ private fun ProviderCard(
                 }
                 is ChatDeviceAuth.State.Denied -> {
                     Text(
-                        text = "${auth.reason} Tap LINK for a fresh code.",
+                        // YouTube has no device code (Play-services
+                        // sign-in); only Twitch offers a fresh one.
+                        text = if (id == ChatProviderId.YOUTUBE) {
+                            "${auth.reason} Tap LINK to sign in again."
+                        } else {
+                            "${auth.reason} Tap LINK for a fresh code."
+                        },
                         color = p.danger,
                         fontSize = 12.sp
                     )
                 }
                 is ChatDeviceAuth.State.Expired -> {
                     Text(
-                        text = "${auth.reason} Tap LINK for a fresh code.",
+                        text = if (id == ChatProviderId.YOUTUBE) {
+                            "${auth.reason} Tap LINK to sign in again."
+                        } else {
+                            "${auth.reason} Tap LINK for a fresh code."
+                        },
                         color = p.danger,
                         fontSize = 12.sp
                     )

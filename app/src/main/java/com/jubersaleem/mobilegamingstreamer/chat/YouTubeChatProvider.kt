@@ -50,6 +50,9 @@ class YouTubeChatProvider(
     @Volatile
     private var linkArmed = false
 
+    /** Send spacing + burst guard (quota protection; worker thread only). */
+    private var limiter: ChatRateLimiter = ChatRateLimiter.youtube()
+
     /**
      * Cached own-channel title (memory only). Nulled on every fresh
      * grant and on unlink so an account switch can never show a stale
@@ -545,6 +548,12 @@ class YouTubeChatProvider(
         for (entry in ordered) {
             if (!running) return
             if (entry.state != ChatSendState.QUEUED) continue
+            val take = try {
+                limiter.tryTake(host.elapsedMs())
+            } catch (_: Exception) {
+                null
+            } ?: return // Rate-limited: stays QUEUED, retry on a later tick.
+            limiter = take
             val sending = entry.copy(state = ChatSendState.SENDING, attempts = entry.attempts + 1)
             outbox[entry.localId] = sending
             host.postSend(sending)

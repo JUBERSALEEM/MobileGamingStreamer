@@ -316,7 +316,13 @@ class OverlayChatController(
                     is ChatDeviceAuth.State.Failed -> auth.reason
                     else -> ""
                 }
-                code.text = "$reason Tap LINK for a fresh code."
+                // YouTube has no device code (Play-services sign-in);
+                // only Twitch can offer a fresh one.
+                code.text = if (id == ChatProviderId.YOUTUBE) {
+                    "$reason Tap LINK to sign in again."
+                } else {
+                    "$reason Tap LINK for a fresh code."
+                }
                 code.visibility = View.VISIBLE
             }
             else -> {

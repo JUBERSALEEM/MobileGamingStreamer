@@ -143,7 +143,7 @@ object YouTubeChatApi {
         )
     }
 
-    /** Send one message (50 units). Ok(messageId) on success. */
+    /** Send one message (20 units). Ok(messageId) on success. */
     fun insertMessage(
         transport: HttpTransport,
         accessToken: String,
