@@ -22,6 +22,11 @@ This checklist is intentionally conservative. A passing CI build is not a substi
 - [ ] Verify mic/game synchronization over a 30-minute stream; listen for gaps, repeats and drift.
 - [ ] App backgrounding/task dismissal, screen lock, notification Stop, projection revocation.
 - [ ] Rotation, selected-app capture, 30/60 FPS, thermal behaviour and sustained sessions.
+- [ ] Chat (L-device): YouTube Play-services link (account picker + consent), live message receive + reply round-trip, Twitch device-code link + round-trip, overlay send/retry, unlink clears everywhere, quota-exhaustion + reconnect drills with RTMP continuity.
+- [ ] Destinations: Manual RTMP save/persist/select/GO LIVE gate messages; YouTube card link/unlink/status agreement between Stream and Settings; no token/key material visible anywhere.
+- [ ] Enhanced SDR (M5/M6): preview screenshots per mode (Standard/Enhanced/Custom) on one fixed fixture; three short unlisted streams for VOD comparison; score color/contrast/shadow/highlight/sharpness/text/UI-readability/artifacts/consistency; 30-min runs per mode (GPU/CPU/memory/frame-drops/battery/temperature/A-V sync); overlay readability; fallback drill (report check).
+- [ ] YouTube Direct (N): create broadcast + stream, bind, go live, verify on YouTube; select-existing flow; transition to complete; quota/eligibility error surfacing.
+- [ ] Multistream (N): YouTube + Manual RTMP simultaneously; kill one output and prove the other survives; independent retry; floating dashboard per-output truth, real-or-unavailable viewer count, chat round-trip, dismiss/reopen safety; 2-hour dual-stream stability/thermal/battery.
 
 ## Privacy, security and platform review
 - [ ] Verify the exact APK manifest and every bundled SDK/data flow.

@@ -129,7 +129,8 @@ Phase K. No Phase K implementation has begun.
 
 ### K10 — Persistence, import/export and regression
 - [x] Import/export round-trips (mgs-exchange:v1 envelope; strict envelope, tolerant sections, unsafe-URI strip, id remap + ref rewrite, caps with counted overflow, confirm-before-merge preview); corrupt-data recovery
-- [ ] Parity on all encoder profiles; full suite + perf pins green
+- [x] Full suite green (harness 1285/0 + CI unit/lint/release green — see below)
+- [ ] Parity on all encoder profiles (device-gated: preview↔GL ≤1px pinned on JVM; encoder-output parity needs the S25 matrix)
 
 ## Phase 4 — Release-readiness engineering (0.5.17-dev)
 - [x] Add JVM tests for RTMP/RTMPS URL validation and malformed/unsupported destination rejection.
@@ -150,10 +151,10 @@ Phase K. No Phase K implementation has begun.
 - [x] R2 — Scenes Home (COMPLETE — same doc)
 - [x] R3 — Scene Editor shell (COMPLETE — same doc)
 - [x] R4 — Independent orientation layouts (COMPLETE — audit: docs/SCENE_STUDIO_R4_ORIENTATION_AUDIT.md, doc: docs/R4_PER_ORIENTATION_PLACEMENTS.md)
-- [ ] R5 — Canvas manipulation completion
-- [ ] R6 — Layer Manager
-- [ ] R7 — Source Picker and configuration
-- [ ] R8 — Contextual Property Inspector
+- [x] R5 — Canvas manipulation completion (COMPLETE — `studio/canvas/SceneCanvasGestures.kt`: K4 handle hit/move/rotate gestures wired to `SceneInspector`; 34 `SceneInspectorTest` + editor/interaction tests green)
+- [x] R6 — Layer Manager (COMPLETE — `studio/layers/LayerManagerSheet.kt`, wired in `SceneEditorScreen`; interim panels removed)
+- [x] R7 — Source Picker and configuration (COMPLETE — `studio/sources/SourcePickerSheet.kt`, wired in `SceneEditorScreen`; interim panel removed)
+- [x] R8 — Contextual Property Inspector (COMPLETE — `studio/inspector/LayerInspectorSheet.kt`, wired in `SceneEditorScreen`; interim panel removed)
 - [x] R9 — Explicit live-apply: STAGED/INVALID/APPLIED/FAILED delivery states with service ack (NOOP acks applied; failures keep last-good and re-arm); RTMP/encoder/capture/audio continuity regression-pinned
 - [x] R10 — Import→studio→live integration: hostile imports leave live bytes/status/flights/selection untouched (pure chain tests); parse never persists, confirm never writes delivery state, delete repoints without pushing (structure-pinned)
 - [ ] R10b — Full UI regression and visual acceptance (needs device/CI: local SDK absent; Roborazzi has no golden assertions)
@@ -169,6 +170,16 @@ original planning direction. A prior audit draft mislabeled chat
 hardening as "Phase M" (report-only, never committed to this file);
 that label is withdrawn. Outstanding chat work lives in the Phase L
 hardening checklist, and Phase M stays VIDEO QUALITY.
+
+Reconciliation (2026-11-23 master-plan slice): R5–R8 verified
+implemented against source + wiring + tests (roadmap ticks were
+stale, not the code); K10 split (suite green, encoder parity
+device-gated); L-H2/H5/H6 fixed with tests; Phase M extended with
+the M9–M14 visual track (original M1–M8 + restored requirements
+preserved verbatim); Phase N extended with the multistream track
+(original performance scope preserved verbatim above it). A–G
+remain PRESUMED COMPLETE (foundations present; user to confirm).
+No CHANGELOG file exists in the repo (checked 2026-11-23).
 
 ### Phase M — VIDEO QUALITY (IMPLEMENTED — NOT device-verified)
 - [ ] HD and enhanced video quality.
@@ -189,13 +200,33 @@ hardening checklist, and Phase M stays VIDEO QUALITY.
 - [x] M8 tests: 39 new JVM tests (harness 1239/0), repo scripts green. CI NOT RUN (awaiting authorization).
 - [ ] M-device gate: on-device acceptance on the Galaxy S25 Ultra — per-profile matrix incl. fallback provocation, bitrate/I-frame selection, 2-hour stability, A/V sync, thermal behavior. REQUIRED; nothing above claims device verification.
 
-### Phase N — PERFORMANCE & COMPATIBILITY (NOT STARTED)
+#### Phase M visual track (M9–M14) — implemented, device gates open (doc: docs/M_VISUAL_QUALITY.md)
+Reopened per the master-plan correction: bitrate/resolution controls
+do not by themselves complete the video-quality objective.
+- [x] M9 pipeline audit + placement: MediaProjection → ScreenSource/SceneSource(EGL compositor) → RootEncoder GL chain → H264 → RTMP; enhancement at filter-chain position 0 (one GPU pass, no CPU path, no capture-arch change). Post-composite trade-off documented with mitigation + readability gate.
+- [x] M10 filter + modes + UI: `EnhancedSdrFilterRender` (single combined GLSL pass: brightness/contrast/saturation/vibrance/gamma/luminance micro-sharpness, BT.709 luma, halo clamp, neutral no-op); Standard/Enhanced/Custom selector + sliders + reset on the Stream page; persisted; live-switchable without re-consent; `VisualQualityTest` (8 tests) pins ranges/mapping/persistence.
+- [x] M11 color audit + HDR verdict: SDR in/out, no color-space conversion; HDR NO-GO stands (no HDR source, 8-bit encoder, SDR ingest path); Enhanced SDR never advertised as HDR (structure-pinned: no `HDR` string in Kotlin sources). Noise reduction deliberately NOT implemented (no device evidence either way).
+- [x] M12 M5 methodology + M13 M6 plan/fallback: fixed-fixture screenshot + unlisted-VOD comparisons with 9-criterion scoring; 30-min perf runs; GL-failure fallback clears to Standard with a recorded reason, never silently (service `applyVisualQuality`, structure-pinned).
+- [ ] M14 M7 acceptance: Standard functional, demonstrable Enhanced difference, Custom persist, correct color, readable overlays, no new drops/A-V issues, profiles working, device verification documented. OPEN — automated CI cannot prove visual quality.
+
+### Phase N — PERFORMANCE & COMPATIBILITY (original scope preserved below; multistreaming added per master plan)
+
+Original N scope (still open — measurement + long-run validation):
 - [ ] CPU/GPU/memory optimization.
 - [ ] Battery consumption.
 - [ ] Thermal management.
 - [ ] Device compatibility.
 - [ ] Background/lifecycle stability.
 - [ ] Long-duration streaming tests.
+
+#### Phase N multistream track — N1 API + N2 engine implemented, N3–N6 pending (doc: docs/N_MULTISTREAM.md)
+- [x] N1 YouTube Direct control plane: `direct/YouTubeDirectApi` (list/insert broadcasts + streams, bind, transition, get; single `mine=true` filter; client-side eligibility; reused Play-services auth + existing `youtube` scope; documented quota 1/50/50/50; redacted stream keys); 10 lifecycle tests. Session + UI pending.
+- [x] N2 engine: library audit proves `GenericStream` is single-output; `capture/MultiRtmpStream : StreamBase` fans one shared encoder to two independent `RtmpClient`s (audited `BaseSender` isolation: disconnected = no-op sends, stalled = bounded per-client drops); `DualRtmpStreamClient` (config fan-out, primary telemetry, independent retry); service migrated (single-output behavior identical); `MultiStreamStructureTest` (7 pins).
+- [ ] N3 independent destination lifecycle (state model + service commands + independent retries).
+- [ ] N4 destination UI (multi-select YouTube Direct + Manual RTMP cards, pre-start summary, incomplete-config blocking).
+- [ ] N5 floating live dashboard (per-output status, elapsed time, real-or-unavailable viewer count, chat + replies, dismiss-safe).
+- [ ] N6 bandwidth/recovery/thermal (measured warnings, failure-isolation + reconnect drills, long runs).
+- [ ] N-device gates: real broadcast create/select/bind/stream, dual-output failure isolation, dashboard truth, 2-hour dual stability. OPEN — nothing claims a working multistream yet.
 
 ### Phase O — FINAL INTEGRATION & RELEASE VALIDATION (NOT STARTED)
 - [ ] Complete A–N integration audit.
@@ -211,13 +242,13 @@ Implemented does NOT mean device-verified. Phase L code is complete
 per the 1175-test JVM gate, but none of it has on-device proof.
 Defects L-H1…L-H6 from the 2026-11-23 audit:
 - [x] L-H1 Twitch sticky-interrupt hot spin: fixed in `56a515a` (consumed interrupt, mirrored from `6caaaae`); `pendingPollsRespectServerIntervalAfterLinkWake` proves 1 poll per 5s server interval after the link wake (fails 3976-vs-1 without the fix); harness 1176/0.
-- [ ] L-H2 YouTube sends have no rate gate (`ChatRateLimiter` is Twitch-only); rapid taps spend 20 units each to the day cap. Add a spacing gate.
+- [x] L-H2 YouTube sends have no rate gate (`ChatRateLimiter` is Twitch-only); rapid taps spend 20 units each to the day cap. FIXED — `ChatRateLimiter.youtube()` (5-burst, 1/10s refill, 1.5s spacing; quota protection, not a YouTube-published limit) wired into `YouTubeChatProvider.drainOutbox` (limited entries stay QUEUED for a later tick); `YouTubeSendRateTest` (3 tests) pins spacing + lossless cross-tick drain.
 - [x] L-H3 Stale privacy copy: fixed in `50e86f9` — in-app `PrivacyText`, `docs/privacy-policy.html`, and README now describe the real Google-authorization and Twitch device-code flows.
 - [x] L-H4 Overlay misdirection: fixed in `50e86f9` — added the entry point (Settings → Accounts & Integrations) and repointed the overlay hint at it.
 - [x] L-accounts hub (`50e86f9`): Settings → Accounts & Integrations page reusing the shared `ChatSessionManager` (no duplicate OAuth/token store/provider); YouTube connect/disconnect/reconnect + quota note, Twitch status + Client ID instructions + device code + disconnect, Coming Soon cards for Kick/Facebook Live that cannot start OAuth; 24 hub tests, harness 1200/0. Device OAuth still USER TEST REQUIRED.
 - [x] L-research (`50e86f9`, `docs/INTEGRATIONS.md`): Kick (send yes, backendless read no — webhooks only) and Facebook Live (comments API, reviewed-app + Page tokens) documented as coming soon; TikTok LIVE and Rumble rejected (no public official chat API).
-- [ ] L-H5 Copy/KDoc nits: "fresh code" prompts on the codeless YouTube flow (both surfaces); `insertMessage` KDoc "(50 units)" vs actual 20; `ChatDeviceAuth` KDoc still claims YouTube uses device flow.
-- [ ] L-H6 `ChatSessionManager.elapsedMs()` returns wall clock, not monotonic; switch to an uptime clock.
+- [x] L-H5 Copy/KDoc nits: FIXED — overlay + status-panel retry copy branches per provider ("sign in again" for YouTube, "fresh code" for Twitch); `insertMessage` KDoc corrected to 20 units; `ChatDeviceAuth` KDoc now states only Twitch uses RFC 8628 (YouTube is Play-services, never CodeIssued).
+- [x] L-H6 `ChatSessionManager.elapsedMs()` returns wall clock, not monotonic. FIXED — now `System.nanoTime()/1_000_000` per the `ChatSessionHost` contract (JVM-safe, no Android); pinned by `managerElapsedClockIsMonotonic`.
 - [ ] L-device gate (K9 track above): full on-device acceptance on the Galaxy S25 Ultra — YouTube link/receive/send/retry/unlink, Twitch link/round-trip, reconnect drill with RTMP continuity, quota/renewal long session. REQUIRED before Phase M.
 
 ### A–O status matrix
@@ -226,8 +257,8 @@ Defects L-H1…L-H6 from the 2026-11-23 audit:
 | H | Scene ownership/architecture/layers/widgets (docs/H1–H10) | SHIPPED per repo history (not re-audited here) |
 | I | Scene canvas (docs/PHASE_I_SCENE_CANVAS_DESIGN.md) | SHIPPED per repo history (not re-audited here) |
 | J | Graphics/video/animation/transitions/hardening (docs/J1–J5) | SHIPPED per repo history (not re-audited here) |
-| K | Scene Studio K1–K10 + R-track (above) | COMPLETE except K10 parity, R5–R8, R10b |
-| L | Chat L1–L4b + OAuth correction (6caaaae) + accounts hub (50e86f9) | IMPLEMENTED — NOT device-verified; L-H2, L-H5, L-H6 + L-device open |
-| M | VIDEO QUALITY (restored original, above) + M1–M8 engineering track | IMPLEMENTED — NOT device-verified; M-device gate open |
-| N | PERFORMANCE & COMPATIBILITY (restored original, above) | NOT STARTED |
+| K | Scene Studio K1–K10 + R-track (above) | COMPLETE except K10 encoder parity + R10b (both device-gated); R5–R8 verified complete |
+| L | Chat L1–L4b + OAuth correction (6caaaae) + accounts hub (50e86f9) + OAuth repair + destination system + L-H2/H5/H6 fixes | IMPLEMENTED — NOT device-verified; L-device gate open |
+| M | VIDEO QUALITY (restored original, above) + M1–M8 engineering track + M9–M14 visual track | IMPLEMENTED — NOT device-verified; M-device + M14 gates open |
+| N | PERFORMANCE & COMPATIBILITY (original, above) + multistream track (N1 API + N2 engine done; N3–N6 pending) | IN PROGRESS — NOT device-verified; N-device gates open |
 | O | FINAL INTEGRATION & RELEASE VALIDATION (restored original, above) | NOT STARTED — release only with explicit approval |
