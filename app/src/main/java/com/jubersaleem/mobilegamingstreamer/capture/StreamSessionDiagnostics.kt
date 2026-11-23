@@ -31,6 +31,9 @@ object DiagnosticEventId {
     const val CAPTURE_REAUTHORIZING = "capture_reauthorizing"
     const val CAPTURE_RECOVERED = "capture_recovered"
     const val CAPTURE_REAUTH_FAILED = "capture_reauth_failed"
+    const val VISUAL_QUALITY_APPLIED = "visual_quality_applied"
+    const val VISUAL_QUALITY_FALLBACK = "visual_quality_fallback"
+    const val SECONDARY_OUTPUT = "secondary_output"
 }
 
 private val RtmpUrlPattern = Regex("(?i)rtmps?://\\S+")

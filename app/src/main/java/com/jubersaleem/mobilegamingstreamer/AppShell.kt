@@ -33,6 +33,8 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.jubersaleem.mobilegamingstreamer.capture.VisualQualityMode
+import com.jubersaleem.mobilegamingstreamer.capture.VisualQualitySettings
 import com.jubersaleem.mobilegamingstreamer.scene.SceneExchange
 import com.jubersaleem.mobilegamingstreamer.scene.SceneOverlayAnchor
 import com.jubersaleem.mobilegamingstreamer.scene.SceneLayerAnimation
@@ -91,6 +93,8 @@ data class StudioUiState(
     val orientation: String = "LANDSCAPE",
     val streamQuality: StreamQualityUiState = StreamQualityUiState(),
     val destination: StreamDestination = StreamDestination.NONE,
+    val visualMode: VisualQualityMode = VisualQualityMode.STANDARD,
+    val visualCustom: VisualQualitySettings = VisualQualitySettings(),
     val canGoLive: Boolean = false,
     val goLiveBlockReason: String? = null,
     val audioMode: String = "BALANCED",
@@ -142,6 +146,9 @@ data class StudioActions(
     val onIframeChange: (String) -> Unit = {},
     val onDestinationChange: (StreamDestination) -> Unit = {},
     val onSaveDestination: () -> Unit = {},
+    val onVisualModeChange: (VisualQualityMode) -> Unit = {},
+    val onVisualCustomChange: (VisualQualitySettings) -> Unit = {},
+    val onVisualReset: () -> Unit = {},
     val onAudioModeChange: (String) -> Unit = {},
     val onCreateScene: () -> Unit = {},
     val onPushLive: (String) -> Unit = { _ -> },
@@ -397,7 +404,12 @@ fun StudioShell(
                         onDestination = actions.onDestinationChange,
                         onSaveDestination = actions.onSaveDestination,
                         canGoLive = state.canGoLive,
-                        goLiveBlockReason = state.goLiveBlockReason
+                        goLiveBlockReason = state.goLiveBlockReason,
+                        visualMode = state.visualMode,
+                        visualCustom = state.visualCustom,
+                        onVisualMode = actions.onVisualModeChange,
+                        onVisualCustom = actions.onVisualCustomChange,
+                        onVisualReset = actions.onVisualReset
                     )
                     "AUDIO" -> AudioMixerPage(
                         audioMode = state.audioMode,

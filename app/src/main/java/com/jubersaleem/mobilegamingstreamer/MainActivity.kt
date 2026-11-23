@@ -26,6 +26,9 @@ import com.jubersaleem.mobilegamingstreamer.capture.EncoderCapabilityProbe
 import com.jubersaleem.mobilegamingstreamer.capture.MgsMicAccessibilityService
 import com.jubersaleem.mobilegamingstreamer.capture.RtmpBroadcastService
 import com.jubersaleem.mobilegamingstreamer.capture.ScreenCaptureService
+import com.jubersaleem.mobilegamingstreamer.capture.VisualQualityMode
+import com.jubersaleem.mobilegamingstreamer.capture.VisualQualityPolicy
+import com.jubersaleem.mobilegamingstreamer.capture.VisualQualitySettings
 import com.jubersaleem.mobilegamingstreamer.capture.StreamHealth
 import com.jubersaleem.mobilegamingstreamer.capture.VideoCapabilityGate
 import com.jubersaleem.mobilegamingstreamer.overlay.FloatingControlService
@@ -101,6 +104,8 @@ class MainActivity : ComponentActivity() {
     private var key by mutableStateOf("")
     private var rememberStreamKey by mutableStateOf(true)
     private var destination by mutableStateOf(StreamDestination.NONE)
+    private var visualMode by mutableStateOf(VisualQualityMode.STANDARD)
+    private var visualCustom by mutableStateOf(VisualQualitySettings())
     private var quality by mutableStateOf("1080p")
     private var fps by mutableStateOf("30")
     private var orientation by mutableStateOf("LANDSCAPE")
@@ -491,6 +496,12 @@ class MainActivity : ComponentActivity() {
         appPreferences.getString(StreamDestinationPolicy.KEY_SAVED_SERVER, null)
             ?.takeIf { StreamUrlValidator.isValidRtmpServerUrl(it) }
             ?.let { server = it }
+        visualMode = VisualQualityPolicy.parseMode(
+            appPreferences.getString(VisualQualityPolicy.KEY_MODE, null)
+        ) ?: VisualQualityMode.STANDARD
+        visualCustom = VisualQualityPolicy.decode(
+            appPreferences.getString(VisualQualityPolicy.KEY_CUSTOM, null)
+        )
         val manualOk = StreamDestinationPolicy.manualStatus(server, key.isNotBlank()) ==
             ManualRtmpStatus.CONFIGURED
         destination = StreamDestinationPolicy.parseSelection(
@@ -540,6 +551,8 @@ class MainActivity : ComponentActivity() {
                         fps = fps,
                         orientation = orientation,
                         destination = destination,
+                        visualMode = visualMode,
+                        visualCustom = visualCustom,
                         canGoLive = StreamDestinationPolicy.goLiveBlockReason(
                             destination,
                             StreamDestinationPolicy.manualStatus(server, key.isNotBlank())
@@ -667,6 +680,18 @@ class MainActivity : ComponentActivity() {
                                 .apply()
                         },
                         onSaveDestination = { saveDestination() },
+                        onVisualModeChange = {
+                            visualMode = it
+                            pushVisualQuality()
+                        },
+                        onVisualCustomChange = {
+                            visualCustom = VisualQualityPolicy.clamp(it)
+                            pushVisualQuality()
+                        },
+                        onVisualReset = {
+                            visualCustom = VisualQualitySettings()
+                            pushVisualQuality()
+                        },
                         onAudioModeChange = { audioMode = it },
                         onCreateScene = { createScene() },
                         onCreateSceneFromTemplate = { templateId ->
@@ -931,6 +956,30 @@ class MainActivity : ComponentActivity() {
             "Server saved — add your stream key to go live"
         } else {
             "Destination saved"
+        }
+    }
+
+    /** Persist the picture mode; live-switch the running stream without re-consent. */
+    private fun pushVisualQuality() {
+        getSharedPreferences(VisualQualityPolicy.PREFS_NAME, MODE_PRIVATE).edit()
+            .putString(VisualQualityPolicy.KEY_MODE, visualMode.name)
+            .putString(VisualQualityPolicy.KEY_CUSTOM, VisualQualityPolicy.encode(visualCustom))
+            .apply()
+        // Only a running broadcast gets the live command (prepare-time
+        // application covers the next start; never wake an idle service).
+        if (broadcastActive || broadcastStarting) {
+            try {
+                startService(
+                    Intent(this, RtmpBroadcastService::class.java)
+                        .setAction(RtmpBroadcastService.ACTION_SET_VISUAL_QUALITY)
+                        .putExtra(RtmpBroadcastService.EXTRA_VISUAL_MODE, visualMode.name)
+                        .putExtra(
+                            RtmpBroadcastService.EXTRA_VISUAL_CUSTOM,
+                            VisualQualityPolicy.encode(visualCustom)
+                        )
+                )
+            } catch (_: Exception) {
+            }
         }
     }
 

@@ -23,6 +23,8 @@ import androidx.compose.material.icons.rounded.ScreenRotation
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -58,6 +60,9 @@ import kotlinx.coroutines.delay
 import com.jubersaleem.mobilegamingstreamer.capture.StreamHealth
 import com.jubersaleem.mobilegamingstreamer.capture.StreamTelemetry
 import com.jubersaleem.mobilegamingstreamer.capture.SurfaceRecoveryPolicy
+import com.jubersaleem.mobilegamingstreamer.capture.VisualQualityMode
+import com.jubersaleem.mobilegamingstreamer.capture.VisualQualityPolicy
+import com.jubersaleem.mobilegamingstreamer.capture.VisualQualitySettings
 import com.jubersaleem.mobilegamingstreamer.capture.VideoCapabilityGate
 
 private fun audioModeLabel(mode: String): String = when (mode) {
@@ -370,7 +375,12 @@ fun StreamWorkspacePage(
     onDestination: (StreamDestination) -> Unit = {},
     onSaveDestination: () -> Unit = {},
     canGoLive: Boolean = false,
-    goLiveBlockReason: String? = null
+    goLiveBlockReason: String? = null,
+    visualMode: VisualQualityMode = VisualQualityMode.STANDARD,
+    visualCustom: VisualQualitySettings = VisualQualitySettings(),
+    onVisualMode: (VisualQualityMode) -> Unit = {},
+    onVisualCustom: (VisualQualitySettings) -> Unit = {},
+    onVisualReset: () -> Unit = {}
 ) {
     val p = LocalMgsPalette.current
     val fpsInt = fps.toIntOrNull() ?: 30
@@ -546,6 +556,14 @@ fun StreamWorkspacePage(
                 )
             }
         }
+
+        VisualQualityCard(
+            mode = visualMode,
+            custom = visualCustom,
+            onMode = onVisualMode,
+            onCustom = onVisualCustom,
+            onReset = onVisualReset
+        )
 
         val telemetry = StreamTelemetry(
             health = try {
@@ -990,6 +1008,146 @@ private fun DestinationGateLine(reason: String?) {
         lineHeight = 16.sp,
         fontWeight = FontWeight.Bold
     )
+}
+
+/**
+ * Picture quality: Standard / Enhanced / Custom SDR grade selector.
+ * Standard installs no filter (legacy path); Enhanced and Custom
+ * drive the single GPU grade pass. Plain words only — no shader
+ * parameters are exposed.
+ */
+@Composable
+private fun VisualQualityCard(
+    mode: VisualQualityMode,
+    custom: VisualQualitySettings,
+    onMode: (VisualQualityMode) -> Unit,
+    onCustom: (VisualQualitySettings) -> Unit,
+    onReset: () -> Unit
+) {
+    val p = LocalMgsPalette.current
+    ClaySurface(shape = RoundedCornerShape(30.dp)) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            ClaySectionLabel("Picture quality")
+            Text(
+                text = "How the game image is graded",
+                color = p.text,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Black
+            )
+            ClayOptionGroup(
+                "Mode",
+                VisualQualityMode.values().map { it.name },
+                mode.name,
+                { onMode(VisualQualityPolicy.parseMode(it) ?: VisualQualityMode.STANDARD) },
+                modifier = Modifier.testTag("visual_mode")
+            )
+            Text(
+                text = VisualQualityPolicy.describe(mode),
+                color = p.muted,
+                fontSize = 11.sp,
+                lineHeight = 16.sp
+            )
+            if (mode == VisualQualityMode.CUSTOM) {
+                GradeSliderRow(
+                    label = "Brightness",
+                    value = custom.brightness,
+                    range = VisualQualityPolicy.BRIGHTNESS_MIN..VisualQualityPolicy.BRIGHTNESS_MAX,
+                    tag = "visual_slider_brightness",
+                    onChange = { onCustom(custom.copy(brightness = it)) }
+                )
+                GradeSliderRow(
+                    label = "Contrast",
+                    value = custom.contrast,
+                    range = VisualQualityPolicy.CONTRAST_MIN..VisualQualityPolicy.CONTRAST_MAX,
+                    tag = "visual_slider_contrast",
+                    onChange = { onCustom(custom.copy(contrast = it)) }
+                )
+                GradeSliderRow(
+                    label = "Saturation",
+                    value = custom.saturation,
+                    range = VisualQualityPolicy.SATURATION_MIN..VisualQualityPolicy.SATURATION_MAX,
+                    tag = "visual_slider_saturation",
+                    onChange = { onCustom(custom.copy(saturation = it)) }
+                )
+                GradeSliderRow(
+                    label = "Vibrance",
+                    value = custom.vibrance,
+                    range = VisualQualityPolicy.VIBRANCE_MIN..VisualQualityPolicy.VIBRANCE_MAX,
+                    tag = "visual_slider_vibrance",
+                    onChange = { onCustom(custom.copy(vibrance = it)) }
+                )
+                GradeSliderRow(
+                    label = "Gamma",
+                    value = custom.gamma,
+                    range = VisualQualityPolicy.GAMMA_MIN..VisualQualityPolicy.GAMMA_MAX,
+                    tag = "visual_slider_gamma",
+                    onChange = { onCustom(custom.copy(gamma = it)) }
+                )
+                GradeSliderRow(
+                    label = "Sharpness",
+                    value = custom.sharpness,
+                    range = VisualQualityPolicy.SHARPNESS_MIN..VisualQualityPolicy.SHARPNESS_MAX,
+                    tag = "visual_slider_sharpness",
+                    onChange = { onCustom(custom.copy(sharpness = it)) }
+                )
+                ClayButton(
+                    label = "RESET TO DEFAULTS",
+                    onClick = onReset,
+                    style = ClayButtonStyle.Raised,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("visual_reset")
+                )
+            }
+        }
+    }
+}
+
+/** One labeled grade slider inside [VisualQualityCard]. */
+@Composable
+private fun GradeSliderRow(
+    label: String,
+    value: Float,
+    range: ClosedFloatingPointRange<Float>,
+    tag: String,
+    onChange: (Float) -> Unit
+) {
+    val p = LocalMgsPalette.current
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = label,
+                color = p.text,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.weight(1f)
+            )
+            Text(
+                text = String.format(java.util.Locale.US, "%.2f", value),
+                color = p.muted,
+                fontSize = 12.sp,
+                fontFamily = FontFamily.Monospace
+            )
+        }
+        Slider(
+            value = value.coerceIn(range.start, range.endInclusive),
+            onValueChange = onChange,
+            valueRange = range,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag(tag),
+            colors = SliderDefaults.colors(
+                thumbColor = p.primary,
+                activeTrackColor = p.primary,
+                inactiveTrackColor = p.primarySoft
+            )
+        )
+    }
 }
 
 /** Audio mixer page: source selection and the microphone compatibility bridge. */

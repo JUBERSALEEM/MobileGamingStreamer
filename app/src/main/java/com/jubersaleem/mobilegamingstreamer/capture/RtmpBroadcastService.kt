@@ -43,11 +43,13 @@ import com.jubersaleem.mobilegamingstreamer.scene.WidgetMetricsBus
 import com.jubersaleem.mobilegamingstreamer.scene.SwitchCurrent
 import com.pedro.encoder.input.sources.video.ScreenSource
 import com.pedro.encoder.input.sources.video.VideoSource
-import com.pedro.library.generic.GenericStream
 
 /** RTMP broadcast service with microphone audio and screen video. */
 class RtmpBroadcastService : Service() {
-    private var display: GenericStream? = null
+    private var display: MultiRtmpStream? = null
+    /** Single Enhanced SDR filter (GL program dies with the display — never reused across sessions). */
+    private var visualFilter: EnhancedSdrFilterRender? = null
+    private var visualFilterInstalled = false
     private var activeVideoSource: VideoSource? = null
     private var sessionStartElapsedMs = 0L
     private var activeAudioSource: AudioSource? = null
@@ -212,6 +214,7 @@ class RtmpBroadcastService : Service() {
                 ACTION_START -> startBroadcast(intent)
                 ACTION_STOP -> stopBroadcast()
                 ACTION_SET_BITRATE -> setBitrate(intent)
+                ACTION_SET_VISUAL_QUALITY -> intent?.let { setVisualQuality(it) }
                 ACTION_SET_STREAM_AUDIO_MUTED -> setStreamAudioMuted(intent.getBooleanExtra(EXTRA_STREAM_AUDIO_MUTED, false))
                 ACTION_UPDATE_SCENE -> updateScene(
                     intent?.getStringExtra(EXTRA_SCENE_CONFIG),
@@ -233,6 +236,7 @@ class RtmpBroadcastService : Service() {
         val filter = IntentFilter().apply {
             addAction(ACTION_STOP)
             addAction(ACTION_SET_BITRATE)
+            addAction(ACTION_SET_VISUAL_QUALITY)
             addAction(ACTION_SET_STREAM_AUDIO_MUTED)
             addAction(ACTION_UPDATE_SCENE)
             addAction(ACTION_REAUTHORIZE_CAPTURE)
@@ -250,6 +254,7 @@ class RtmpBroadcastService : Service() {
             ACTION_START -> intent?.let { startBroadcast(it) }
             ACTION_STOP -> stopBroadcast()
             ACTION_SET_BITRATE -> intent?.let { setBitrate(it) }
+            ACTION_SET_VISUAL_QUALITY -> intent?.let { setVisualQuality(it) }
             ACTION_SET_STREAM_AUDIO_MUTED -> intent?.let { setStreamAudioMuted(it.getBooleanExtra(EXTRA_STREAM_AUDIO_MUTED, false)) }
             ACTION_UPDATE_SCENE -> updateScene(
                 intent?.getStringExtra(EXTRA_SCENE_CONFIG),
@@ -272,6 +277,106 @@ class RtmpBroadcastService : Service() {
             update("LIVE • Target bitrate " + (requested / 1000) + " kbps")
         } else {
             publishState(false, BroadcastStatusMessages.NO_ACTIVE_STREAM, 0L)
+        }
+    }
+
+    /**
+     * Enhanced SDR runtime switch (no re-consent, no re-prepare: the
+     * library filter chain is runtime-settable). Persists the choice,
+     * then applies it to the live display if one runs.
+     */
+    private fun setVisualQuality(intent: Intent) {
+        val modeRaw = intent.getStringExtra(EXTRA_VISUAL_MODE)
+        val customRaw = intent.getStringExtra(EXTRA_VISUAL_CUSTOM)
+        try {
+            getSharedPreferences(VisualQualityPolicy.PREFS_NAME, MODE_PRIVATE).edit()
+                .putString(VisualQualityPolicy.KEY_MODE, modeRaw ?: VisualQualityMode.STANDARD.name)
+                .putString(VisualQualityPolicy.KEY_CUSTOM, customRaw ?: "")
+                .apply()
+        } catch (_: Exception) {
+        }
+        applyVisualQuality(modeRaw, customRaw)
+    }
+
+    /**
+     * Install/update/remove the single grade filter on the running
+     * display. Fail-safe: any GL failure clears the chain (back to
+     * the byte-identical Standard path) and records a diagnostic —
+     * enhancement must never break the stream, and the fallback is
+     * always reported, never silent.
+     */
+    private fun applyVisualQuality(modeRaw: String?, customRaw: String?) {
+        val active = display
+        val mode = VisualQualityPolicy.parseMode(modeRaw) ?: VisualQualityMode.STANDARD
+        val custom = VisualQualityPolicy.decode(customRaw)
+        if (active == null) {
+            visualFilterInstalled = false
+            return
+        }
+        try {
+            val gl = active.getGlInterface()
+            if (!VisualQualityPolicy.usesFilter(mode, custom)) {
+                if (visualFilterInstalled) {
+                    try {
+                        gl.removeFilter(0)
+                    } catch (_: Exception) {
+                    }
+                    visualFilterInstalled = false
+                    recordDiagnostic(DiagnosticEventId.VISUAL_QUALITY_APPLIED, "Standard (filter removed)")
+                }
+                return
+            }
+            val settings = VisualQualityPolicy.effective(mode, custom)
+            val filter = visualFilter ?: EnhancedSdrFilterRender().also { visualFilter = it }
+            filter.apply(settings)
+            gl.setFilter(0, filter)
+            visualFilterInstalled = true
+            recordDiagnostic(DiagnosticEventId.VISUAL_QUALITY_APPLIED, mode.name)
+        } catch (error: Exception) {
+            visualFilterInstalled = false
+            try {
+                active.getGlInterface().clearFilters()
+            } catch (_: Exception) {
+            }
+            recordDiagnostic(
+                DiagnosticEventId.VISUAL_QUALITY_FALLBACK,
+                "Standard fallback: " + (error.message ?: error.javaClass.simpleName)
+            )
+        }
+    }
+
+    /**
+     * Secondary-output recorder (N2): parked until the N4 destination
+     * UI can select a second destination. Records diagnostics only —
+     * it never touches the primary recovery driver, status line, or
+     * retry budget, so a secondary event can never disturb the
+     * primary output even if one fires early.
+     */
+    private fun secondaryChecker(): ConnectChecker {
+        return object : ConnectChecker {
+            override fun onConnectionStarted(url: String) {
+                recordDiagnostic(DiagnosticEventId.SECONDARY_OUTPUT, "connecting")
+            }
+
+            override fun onConnectionSuccess() {
+                recordDiagnostic(DiagnosticEventId.SECONDARY_OUTPUT, "connected")
+            }
+
+            override fun onConnectionFailed(reason: String) {
+                recordDiagnostic(DiagnosticEventId.SECONDARY_OUTPUT, "failed: $reason")
+            }
+
+            override fun onDisconnect() {
+                recordDiagnostic(DiagnosticEventId.SECONDARY_OUTPUT, "disconnected")
+            }
+
+            override fun onAuthError() {
+                recordDiagnostic(DiagnosticEventId.SECONDARY_OUTPUT, "auth error")
+            }
+
+            override fun onAuthSuccess() {
+                recordDiagnostic(DiagnosticEventId.SECONDARY_OUTPUT, "auth ok")
+            }
         }
     }
 
@@ -354,7 +459,7 @@ class RtmpBroadcastService : Service() {
      * the unused replacement is released and the retained source stays
      * untouched. Never throws outward.
      */
-    private fun swapVideoSource(active: GenericStream, replacement: VideoSource) {
+    private fun swapVideoSource(active: MultiRtmpStream, replacement: VideoSource) {
         try {
             active.changeVideoSource(replacement)
             activeVideoSource = replacement
@@ -445,7 +550,7 @@ class RtmpBroadcastService : Service() {
      * (closed single-app task, "Stop sharing", or genuine revocation —
      * Android reports no reason code). Releases ONLY the dead session's
      * capture resources (service callback + projection handle); the
-     * GenericStream, encoder, RTMP socket, and audio pipeline are never
+     * MultiRtmpStream, encoder, RTMP socket, and audio pipeline are never
      * touched, `stopping` is never set, and no new session begins. The
      * video source is deliberately retained, not released: the library
      * releases it on the recovery swap, and releasing it here would drop
@@ -952,9 +1057,14 @@ class RtmpBroadcastService : Service() {
                 sceneText = sceneText,
                 sceneText2 = sceneText2
             )
-            val stream = GenericStream(
+            // N2: the dual-output engine. Only the primary connects
+            // (behavior-identical to the previous GenericStream); the
+            // secondary output stays parked until the N4 destination
+            // UI can select it.
+            val stream = MultiRtmpStream(
                 this,
                 checker,
+                secondaryChecker(),
                 videoSource,
                 audioSource
             )
@@ -1006,6 +1116,16 @@ class RtmpBroadcastService : Service() {
             stream.getGlInterface().setForceRender(true, activeProfile.fps)
             display = stream
             activeVideoSource = videoSource
+            // Enhanced SDR: apply the persisted picture mode (Standard =
+            // no filter, byte-identical legacy path). Fail-safe inside.
+            try {
+                val prefs = getSharedPreferences(VisualQualityPolicy.PREFS_NAME, MODE_PRIVATE)
+                applyVisualQuality(
+                    prefs.getString(VisualQualityPolicy.KEY_MODE, null),
+                    prefs.getString(VisualQualityPolicy.KEY_CUSTOM, null)
+                )
+            } catch (_: Exception) {
+            }
             stream.setFpsListener { outputFps ->
                 handler.post {
                     // Encoder-output cadence for health sampling, tracked in
@@ -1150,6 +1270,8 @@ class RtmpBroadcastService : Service() {
         lastBitrate = 0L
         val active = display
         display = null
+        visualFilter = null
+        visualFilterInstalled = false
         activeVideoSource = null
         activeAudioSource = null
         activeMicSource = AudioRouteLabels.SOURCE_NONE
@@ -1343,6 +1465,8 @@ class RtmpBroadcastService : Service() {
         lastBitrate = 0L
         try { display?.release() } catch (_: Exception) { }
         display = null
+        visualFilter = null
+        visualFilterInstalled = false
         activeVideoSource = null
         activeAudioSource = null
         activeMicSource = AudioRouteLabels.SOURCE_NONE
@@ -1395,6 +1519,9 @@ class RtmpBroadcastService : Service() {
         const val ACTION_START = "com.jubersaleem.mobilegamingstreamer.action.START_RTMP"
         const val ACTION_STOP = "com.jubersaleem.mobilegamingstreamer.action.STOP_RTMP"
         const val ACTION_SET_BITRATE = "com.jubersaleem.mobilegamingstreamer.action.SET_BITRATE"
+        const val ACTION_SET_VISUAL_QUALITY = "com.jubersaleem.mobilegamingstreamer.action.SET_VISUAL_QUALITY"
+        const val EXTRA_VISUAL_MODE = "visual_quality_mode"
+        const val EXTRA_VISUAL_CUSTOM = "visual_quality_custom"
         const val ACTION_SET_STREAM_AUDIO_MUTED = "com.jubersaleem.mobilegamingstreamer.action.SET_STREAM_AUDIO_MUTED"
         const val ACTION_UPDATE_SCENE = "com.jubersaleem.mobilegamingstreamer.action.UPDATE_SCENE"
         const val ACTION_REAUTHORIZE_CAPTURE = "com.jubersaleem.mobilegamingstreamer.action.REAUTHORIZE_CAPTURE"
