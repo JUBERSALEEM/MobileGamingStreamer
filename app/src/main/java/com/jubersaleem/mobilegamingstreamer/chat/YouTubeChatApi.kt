@@ -177,6 +177,40 @@ object YouTubeChatApi {
 
         /** The API rejected the request shape itself (never an auth problem). */
         fun isParams(): Boolean = reason == "incompatibleParameters" || reason == "invalidParameter"
+
+        /** D2: channel/grant cannot run live streaming (Studio or re-link fixes it). */
+        fun isLiveStreamingNotEnabled(): Boolean = reason == "liveStreamingNotEnabled"
+
+        /** D2: the grant/channel lacks live-broadcast rights. */
+        fun isInsufficientLivePermissions(): Boolean = reason == "insufficientLivePermissions"
+
+        /** D2: live permission blocked on the channel/grant. */
+        fun isLivePermissionBlocked(): Boolean = reason == "livePermissionBlocked"
+
+        /** D2: the polled chat ended with its broadcast (terminal for the session). */
+        fun isChatEnded(): Boolean = reason == "liveChatEnded"
+
+        /** D2: live chat is disabled on the broadcast (terminal until re-enabled). */
+        fun isChatDisabled(): Boolean = reason == "liveChatDisabled"
+
+        /** D2: the chat id is unknown (wrong/rotated id — re-resolve). */
+        fun isChatNotFound(): Boolean = reason == "liveChatNotFound"
+
+        /** D2: broadcast/stream/resource ids that no longer exist. */
+        fun isNotFound(): Boolean =
+            code == 404 || reason == "notFound" || reason == "broadcastNotFound" ||
+                reason == "streamNotFound"
+
+        /** D2: rate limiting (bounded retry; the request was refused unprocessed). */
+        fun isRateLimited(): Boolean =
+            code == 429 || reason == "rateLimitExceeded" || reason == "userRateLimitExceeded"
+
+        /** D2: YouTube-side failures (bounded retry). */
+        fun isServerError(): Boolean = code >= 500
+
+        /** D2: the API project is not enabled/configured (developer setup). */
+        fun isAccessNotConfigured(): Boolean =
+            reason == "accessNotConfigured" || reason == "apiNotEnabled"
     }
 
     sealed interface ApiOutcome<out T> {

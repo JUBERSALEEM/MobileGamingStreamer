@@ -29,6 +29,8 @@ object DirectErrors {
         NETWORK,
         /** The API rejected the request itself (bad id, bad state). */
         REQUEST,
+        /** The app's API project is misconfigured (developer setup). */
+        SETUP,
         /** Anything else, with the API reason attached. */
         UNKNOWN
     }
@@ -88,9 +90,19 @@ object DirectErrors {
                 false
             )
         }
+        // D2: project/API misconfiguration is developer setup — never
+        // presented as a broken user grant.
+        if (error.isAccessNotConfigured()) {
+            return Failure(
+                Kind.SETUP,
+                "The app's YouTube API project isn't enabled correctly. " +
+                    "Report this to the developer (reason: ${shortReason(error.reason)}).",
+                false
+            )
+        }
         val reason = error.reason
         val detail = error.message
-        if (reason == "liveStreamingNotEnabled" ||
+        if (error.isLiveStreamingNotEnabled() ||
             detail.contains("live streaming", ignoreCase = true) &&
             (detail.contains("not enabled", ignoreCase = true) ||
                 detail.contains("enable", ignoreCase = true))
@@ -99,6 +111,43 @@ object DirectErrors {
                 Kind.ELIGIBILITY,
                 "This YouTube channel isn't enabled for live streaming. Enable it " +
                     "in YouTube Studio (verification can take up to 24 hours), then retry.",
+                false
+            )
+        }
+        // D2: live-permission rejections name the channel/grant (a 403
+        // here is NOT a generic auth failure).
+        if (error.isInsufficientLivePermissions() || error.isLivePermissionBlocked()) {
+            return Failure(
+                Kind.ELIGIBILITY,
+                "This YouTube channel or grant can't create live broadcasts " +
+                    "(${shortReason(reason)}). Check live-streaming eligibility in " +
+                    "YouTube Studio, then disconnect and re-link accepting all permissions.",
+                false
+            )
+        }
+        // D2: chat-scoped rejections on the control plane (wrong chat
+        // association or a disabled/ended chat) are request truth.
+        if (error.isChatEnded()) {
+            return Failure(
+                Kind.REQUEST,
+                "That broadcast already ended. Provision a fresh one.",
+                false
+            )
+        }
+        if (error.isChatDisabled() || error.isChatNotFound()) {
+            return Failure(
+                Kind.REQUEST,
+                "Live chat isn't available on that broadcast (${shortReason(reason)}). " +
+                    "Provision a fresh one.",
+                false
+            )
+        }
+        // D2: a refused lifecycle move names the transition problem.
+        if (reason == "invalidTransition") {
+            return Failure(
+                Kind.REQUEST,
+                "YouTube refused that broadcast transition (already live, ended, or " +
+                    "never bound). Provision a fresh broadcast and retry.",
                 false
             )
         }

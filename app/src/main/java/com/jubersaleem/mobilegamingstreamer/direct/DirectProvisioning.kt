@@ -75,6 +75,10 @@ object DirectProvisioning {
      * @param spend guardrail: return true to authorize spending
      * [cost] units (persist the ledger first); false aborts BEFORE
      * the matching network call.
+     * @param refund P4 settlement: returns [cost] units of a
+     * reservation the API provably never processed (see
+     * [QuotaAccounting.settle]); transport-ambiguous and processed
+     * failures keep their charge.
      */
     fun provision(
         transport: HttpTransport,
@@ -82,7 +86,8 @@ object DirectProvisioning {
         title: String,
         privacy: String,
         scheduledStartIso: String,
-        spend: (cost: Int) -> Boolean
+        spend: (cost: Int) -> Boolean,
+        refund: (cost: Int) -> Unit = {}
     ): Outcome {
         var spent = 0
         val sessionTitle = title.ifBlank { "Mobile Gaming Streamer" }
@@ -94,10 +99,16 @@ object DirectProvisioning {
         spent += YouTubeDirectApi.COST_LIST
         val streams = when (val listed = YouTubeDirectApi.listStreams(transport, accessToken)) {
             is YouTubeChatApi.ApiOutcome.Ok -> listed.value
-            is YouTubeChatApi.ApiOutcome.Error ->
+            is YouTubeChatApi.ApiOutcome.Error -> {
+                if (settleRefund(listed, YouTubeDirectApi.COST_LIST, refund)) {
+                    spent -= YouTubeDirectApi.COST_LIST
+                }
                 return Outcome.Failed(DirectErrors.fromApi(listed.error), spent)
-            YouTubeChatApi.ApiOutcome.TransportFailed ->
+            }
+            YouTubeChatApi.ApiOutcome.TransportFailed -> {
+                settleRefund(YouTubeChatApi.ApiOutcome.TransportFailed, YouTubeDirectApi.COST_LIST, refund)
                 return Outcome.Failed(DirectErrors.transport(), spent)
+            }
         }
         var reused = false
         val stream = streams.firstOrNull { isReusableStream(it) }?.also { reused = true }
@@ -119,10 +130,19 @@ object DirectProvisioning {
                             ),
                             spent
                         )
-                    is YouTubeChatApi.ApiOutcome.Error ->
+                    is YouTubeChatApi.ApiOutcome.Error -> {
+                        if (settleRefund(created, YouTubeDirectApi.COST_INSERT, refund)) {
+                            spent -= YouTubeDirectApi.COST_INSERT
+                        }
                         return Outcome.Failed(DirectErrors.fromApi(created.error), spent)
-                    YouTubeChatApi.ApiOutcome.TransportFailed ->
+                    }
+                    YouTubeChatApi.ApiOutcome.TransportFailed -> {
+                        settleRefund(
+                            YouTubeChatApi.ApiOutcome.TransportFailed,
+                            YouTubeDirectApi.COST_INSERT, refund
+                        )
                         return Outcome.Failed(DirectErrors.transport(), spent)
+                    }
                 }
             }
 
@@ -137,10 +157,16 @@ object DirectProvisioning {
             )
         ) {
             is YouTubeChatApi.ApiOutcome.Ok -> listed.value
-            is YouTubeChatApi.ApiOutcome.Error ->
+            is YouTubeChatApi.ApiOutcome.Error -> {
+                if (settleRefund(listed, YouTubeDirectApi.COST_LIST, refund)) {
+                    spent -= YouTubeDirectApi.COST_LIST
+                }
                 return Outcome.Failed(DirectErrors.fromApi(listed.error), spent)
-            YouTubeChatApi.ApiOutcome.TransportFailed ->
+            }
+            YouTubeChatApi.ApiOutcome.TransportFailed -> {
+                settleRefund(YouTubeChatApi.ApiOutcome.TransportFailed, YouTubeDirectApi.COST_LIST, refund)
                 return Outcome.Failed(DirectErrors.transport(), spent)
+            }
         }
         val broadcast = broadcasts.firstOrNull { isReusableBroadcast(it) }?.also { reused = true }
             ?: run {
@@ -166,10 +192,19 @@ object DirectProvisioning {
                             ),
                             spent
                         )
-                    is YouTubeChatApi.ApiOutcome.Error ->
+                    is YouTubeChatApi.ApiOutcome.Error -> {
+                        if (settleRefund(created, YouTubeDirectApi.COST_INSERT, refund)) {
+                            spent -= YouTubeDirectApi.COST_INSERT
+                        }
                         return Outcome.Failed(DirectErrors.fromApi(created.error), spent)
-                    YouTubeChatApi.ApiOutcome.TransportFailed ->
+                    }
+                    YouTubeChatApi.ApiOutcome.TransportFailed -> {
+                        settleRefund(
+                            YouTubeChatApi.ApiOutcome.TransportFailed,
+                            YouTubeDirectApi.COST_INSERT, refund
+                        )
                         return Outcome.Failed(DirectErrors.transport(), spent)
+                    }
                 }
             }
 
@@ -185,10 +220,19 @@ object DirectProvisioning {
             val bound = YouTubeDirectApi.bindBroadcast(transport, accessToken, broadcast.id, stream.id)
             when (bound) {
                 is YouTubeChatApi.ApiOutcome.Ok -> Unit
-                is YouTubeChatApi.ApiOutcome.Error ->
+                is YouTubeChatApi.ApiOutcome.Error -> {
+                    if (settleRefund(bound, YouTubeDirectApi.COST_BIND, refund)) {
+                        spent -= YouTubeDirectApi.COST_BIND
+                    }
                     return Outcome.Failed(DirectErrors.fromApi(bound.error), spent)
-                YouTubeChatApi.ApiOutcome.TransportFailed ->
+                }
+                YouTubeChatApi.ApiOutcome.TransportFailed -> {
+                    settleRefund(
+                        YouTubeChatApi.ApiOutcome.TransportFailed,
+                        YouTubeDirectApi.COST_BIND, refund
+                    )
                     return Outcome.Failed(DirectErrors.transport(), spent)
+                }
             }
         }
 
@@ -218,6 +262,25 @@ object DirectProvisioning {
                 quotaSpent = spent
             )
         )
+    }
+
+    /**
+     * P4 settle one failed call: refund the reservation when the API
+     * provably never processed it. Returns true when a refund was
+     * issued (the caller nets it out of the reported spend).
+     */
+    private fun settleRefund(
+        outcome: YouTubeChatApi.ApiOutcome<*>,
+        cost: Int,
+        refund: (cost: Int) -> Unit
+    ): Boolean {
+        if (QuotaAccounting.settle(outcome) != QuotaAccounting.Settlement.REFUND) return false
+        return try {
+            refund(cost)
+            true
+        } catch (_: Exception) {
+            false
+        }
     }
 
     /**

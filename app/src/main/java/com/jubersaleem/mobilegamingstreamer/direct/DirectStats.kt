@@ -57,7 +57,8 @@ object DirectStats {
         transport: HttpTransport,
         accessToken: String,
         videoId: String,
-        spend: (cost: Int) -> Boolean
+        spend: (cost: Int) -> Boolean,
+        refund: (cost: Int) -> Unit = {}
     ): Outcome {
         if (videoId.isBlank()) {
             return Outcome.Unavailable(DirectErrors.transport())
@@ -72,9 +73,16 @@ object DirectStats {
             mapOf("Authorization" to "Bearer $accessToken")
         ) ?: return Outcome.Unavailable(DirectErrors.transport())
         if (result.code != 200) {
-            return Outcome.Unavailable(
-                DirectErrors.fromApi(YouTubeChatApi.parseApiError(result.body, result.code))
-            )
+            val error = YouTubeChatApi.parseApiError(result.body, result.code)
+            if (QuotaAccounting.settle(YouTubeChatApi.ApiOutcome.Error(error)) ==
+                QuotaAccounting.Settlement.REFUND
+            ) {
+                try {
+                    refund(COST)
+                } catch (_: Exception) {
+                }
+            }
+            return Outcome.Unavailable(DirectErrors.fromApi(error))
         }
         val item = JsonLite.parse(result.body)?.arr("items")?.firstOrNull()
             ?: return Outcome.Unavailable(

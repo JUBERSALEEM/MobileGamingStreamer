@@ -39,6 +39,8 @@ object YouTubeDirectApi {
     const val COST_INSERT = 50
     const val COST_BIND = 50
     const val COST_TRANSITION = 50
+    /** Single-broadcast read / session chat resolve (list-by-id = 1 unit). */
+    const val COST_BROADCAST_GET = 1
 
     /** Broadcast privacy values accepted by liveBroadcasts.insert. */
     object Privacy {
@@ -252,6 +254,12 @@ object YouTubeDirectApi {
     /**
      * Read one broadcast's current lifecycle + bound stream (1 unit):
      * the ingestion-state monitor.
+     *
+     * Correctness fix: `liveBroadcasts.list` ALWAYS answers a list
+     * envelope (`{items:[…]}`) — even filtered to one id — so the
+     * broadcast is `items[0]`. A bare single resource still parses
+     * (liberal acceptance for fakes), and an empty `items` reads as
+     * null (gone), never as an error.
      */
     fun getBroadcast(
         transport: HttpTransport,
@@ -269,10 +277,57 @@ object YouTubeDirectApi {
                 YouTubeChatApi.parseApiError(result.body, result.code)
             )
         }
-        // get-by-id returns a single resource (not a list envelope).
-        return YouTubeChatApi.ApiOutcome.Ok(
-            parseBroadcast(JsonLite.parse(result.body))
-        )
+        return YouTubeChatApi.ApiOutcome.Ok(parseSingleBroadcast(JsonLite.parse(result.body)))
+    }
+
+    /**
+     * P5 session chat binding (1 unit): the liveChatId + lifecycle of
+     * the EXACT broadcast this session provisioned — never an
+     * independent pick over the channel's broadcast history. Null
+     * value = the broadcast is gone (empty `items`); null liveChatId
+     * inside a value = chat not attached yet (pre-ingest/testing).
+     */
+    fun fetchBroadcastChat(
+        transport: HttpTransport,
+        accessToken: String,
+        broadcastId: String
+    ): YouTubeChatApi.ApiOutcome<BroadcastChat?> {
+        if (broadcastId.isBlank()) {
+            return YouTubeChatApi.ApiOutcome.Error(
+                YouTubeChatApi.ApiError(0, "invalid_parameter", "Broadcast id is blank.")
+            )
+        }
+        val result = transport.get(
+            YouTubeChatApi.API_BASE + "/liveBroadcasts" +
+                "?part=snippet,status" +
+                "&id=${YouTubeChatApi.urlEncode(broadcastId)}" +
+                "&maxResults=1",
+            authHeaders(accessToken)
+        ) ?: return YouTubeChatApi.ApiOutcome.TransportFailed
+        if (result.code != 200) {
+            return YouTubeChatApi.ApiOutcome.Error(
+                YouTubeChatApi.parseApiError(result.body, result.code)
+            )
+        }
+        val root = JsonLite.parse(result.body)
+        val item = root?.arr("items")?.firstOrNull() ?: root
+        val chatId = item?.obj("snippet")?.str("liveChatId")?.ifBlank { null }
+        val lifecycle = item?.obj("status")?.str("lifeCycleStatus")?.ifBlank { null }
+        if (item == null || (root?.arr("items") != null && root.arr("items").isNullOrEmpty())) {
+            return YouTubeChatApi.ApiOutcome.Ok(null)
+        }
+        return YouTubeChatApi.ApiOutcome.Ok(BroadcastChat(chatId, lifecycle))
+    }
+
+    /** One envelope-or-resource parse (null = absent id or empty list). */
+    fun parseSingleBroadcast(root: JsonLite.Value?): DirectBroadcast? {
+        if (root == null) return null
+        val items = root.arr("items")
+        if (items != null) {
+            val first = items.firstOrNull() ?: return null
+            return parseBroadcast(first)
+        }
+        return parseBroadcast(root)
     }
 
     /** Parse a liveBroadcast resource (null when the id is missing). */
@@ -310,6 +365,16 @@ object YouTubeDirectApi {
         )
     }
 }
+
+/**
+ * P5 session chat truth: the liveChatId + lifecycle of the exact
+ * provisioned broadcast. Null chat id = chat not attached yet
+ * (pre-ingest/testing — keep waiting, never guess another chat).
+ */
+data class BroadcastChat(
+    val liveChatId: String?,
+    val lifeCycleStatus: String?
+)
 
 /** One liveBroadcast resource (selection/creation/binding truth). */
 data class DirectBroadcast(

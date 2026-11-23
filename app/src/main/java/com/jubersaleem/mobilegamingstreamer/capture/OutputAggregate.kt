@@ -76,6 +76,32 @@ object OutputAggregate {
         return !combine(primary, secondary).alive
     }
 
+    /**
+     * N-output combine: the primary plus any number of extra outputs
+     * (the secondary is `extras[0]` when present). Same questions as
+     * [combine]: is ANYTHING live, and can anything still go live.
+     * IDLE extras (unconfigured slots) never join the line.
+     */
+    fun combineAll(primary: OutputStatus, extras: List<OutputStatus>): Aggregate {
+        val outputs = listOf(primary) + extras.filter { it.state != OutputState.IDLE }
+        val live = outputs.any { it.state == OutputState.LIVE }
+        val alive = outputs.any {
+            it.state == OutputState.CONNECTING ||
+                it.state == OutputState.LIVE ||
+                it.state == OutputState.RECONNECTING
+        }
+        return Aggregate(
+            live = live,
+            alive = alive,
+            outputsLine = outputs.joinToString("  •  ") { describe(it) }
+        )
+    }
+
+    /** N-output exhaustion: no live-capable output remains anywhere. */
+    fun sessionExhaustedAll(primary: OutputStatus, extras: List<OutputStatus>): Boolean {
+        return !combineAll(primary, extras).alive
+    }
+
     private fun describe(output: OutputStatus): String {
         val head = output.label + " " + when (output.state) {
             OutputState.IDLE -> "idle"

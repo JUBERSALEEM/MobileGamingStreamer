@@ -37,6 +37,27 @@ object DirectQuota {
         return next to next.encode()
     }
 
+    /**
+     * P4 refund: return [cost] units of a reservation the API provably
+     * never processed (see [QuotaAccounting.settle]). Same-day only
+     * (a rolled-over ledger is already zero), floored at zero, never
+     * throws. Returns the encoding the caller must persist.
+     */
+    fun refund(stored: String?, wallMs: Long, cost: Int): String {
+        return try {
+            val ledger = ChatQuotaLedger.decode(stored) ?: return ChatQuotaLedger().encode()
+            val bucket = wallMs / ChatQuotaLedger.DAY_MS
+            if (bucket != ledger.dayBucket || cost <= 0) return ledger.encode()
+            ledger.copy(spentUnits = (ledger.spentUnits - cost).coerceAtLeast(0)).encode()
+        } catch (_: Exception) {
+            try {
+                ChatQuotaLedger.decode(stored)?.encode() ?: ChatQuotaLedger().encode()
+            } catch (_: Exception) {
+                ChatQuotaLedger().encode()
+            }
+        }
+    }
+
     /** Units spent today (for the dashboard's quota line). */
     fun spentToday(stored: String?, wallMs: Long): Int {
         return (ChatQuotaLedger.decode(stored) ?: ChatQuotaLedger()).spentAt(wallMs)
