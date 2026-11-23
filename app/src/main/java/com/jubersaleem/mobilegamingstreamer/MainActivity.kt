@@ -100,6 +100,7 @@ class MainActivity : ComponentActivity() {
     private var server by mutableStateOf("rtmp://a.rtmp.youtube.com/live2")
     private var key by mutableStateOf("")
     private var rememberStreamKey by mutableStateOf(true)
+    private var destination by mutableStateOf(StreamDestination.NONE)
     private var quality by mutableStateOf("1080p")
     private var fps by mutableStateOf("30")
     private var orientation by mutableStateOf("LANDSCAPE")
@@ -482,9 +483,19 @@ class MainActivity : ComponentActivity() {
         if (Build.VERSION.SDK_INT >= 33 && !notificationsAllowed) {
             notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
-        val appPreferences = getSharedPreferences("mgs_preferences", MODE_PRIVATE)
+        val appPreferences = getSharedPreferences(StreamDestinationPolicy.PREFS_NAME, MODE_PRIVATE)
         rememberStreamKey = appPreferences.getBoolean("remember_stream_key", true)
         key = if (rememberStreamKey) StreamKeyVault.load(this).orEmpty() else ""
+        // Saved manual destination (validated; corrupt values fall back
+        // to the default server rather than breaking the setup).
+        appPreferences.getString(StreamDestinationPolicy.KEY_SAVED_SERVER, null)
+            ?.takeIf { StreamUrlValidator.isValidRtmpServerUrl(it) }
+            ?.let { server = it }
+        val manualOk = StreamDestinationPolicy.manualStatus(server, key.isNotBlank()) ==
+            ManualRtmpStatus.CONFIGURED
+        destination = StreamDestinationPolicy.parseSelection(
+            appPreferences.getString(StreamDestinationPolicy.KEY_SELECTED, null)
+        ) ?: StreamDestinationPolicy.defaultSelection(manualOk)
         // M2: pre-flight encoder support (background; UI fail-open).
         refreshEncoderSupport()
         setContent {
@@ -528,6 +539,15 @@ class MainActivity : ComponentActivity() {
                         quality = quality,
                         fps = fps,
                         orientation = orientation,
+                        destination = destination,
+                        canGoLive = StreamDestinationPolicy.goLiveBlockReason(
+                            destination,
+                            StreamDestinationPolicy.manualStatus(server, key.isNotBlank())
+                        ) == null,
+                        goLiveBlockReason = StreamDestinationPolicy.goLiveBlockReason(
+                            destination,
+                            StreamDestinationPolicy.manualStatus(server, key.isNotBlank())
+                        ),
                         streamQuality = StreamQualityUiState(
                             profileSupport = profileSupport,
                             bitrateMbps = streamBitrateMbps,
@@ -640,6 +660,13 @@ class MainActivity : ComponentActivity() {
                         },
                         onBitrateChange = { streamBitrateMbps = it },
                         onIframeChange = { iframeSeconds = it },
+                        onDestinationChange = {
+                            destination = it
+                            getSharedPreferences(StreamDestinationPolicy.PREFS_NAME, MODE_PRIVATE).edit()
+                                .putString(StreamDestinationPolicy.KEY_SELECTED, it.name)
+                                .apply()
+                        },
+                        onSaveDestination = { saveDestination() },
                         onAudioModeChange = { audioMode = it },
                         onCreateScene = { createScene() },
                         onCreateSceneFromTemplate = { templateId ->
@@ -836,8 +863,23 @@ class MainActivity : ComponentActivity() {
 
     private fun startBroadcastFlow() {
         if (broadcastActive || broadcastStarting) { status = "Broadcast is already running or starting"; return }
+        // Destination gate (defense in depth: the GO LIVE button already
+        // disables, but the flow must never start on a bad selection).
+        val gate = StreamDestinationPolicy.goLiveBlockReason(
+            destination,
+            StreamDestinationPolicy.manualStatus(server, key.isNotBlank())
+        )
+        if (gate != null) {
+            if (destination == StreamDestination.MANUAL_RTMP && key.isBlank()) {
+                // Original missing-key behavior (dialog + short status).
+                showStreamKeyDialog = true
+                status = "Stream key required"
+            } else {
+                status = gate
+            }
+            return
+        }
         val normalizedServer = server.trim()
-        if (normalizedServer.isBlank()) { status = "Enter your RTMP server URL before going live"; return }
         if (key.isBlank()) { showStreamKeyDialog = true; status = "Stream key required"; return }
         if (!StreamUrlValidator.isValidRtmpServerUrl(normalizedServer)) {
             status = "Enter a valid RTMP server URL, such as rtmp://server.example/live"; return
@@ -858,6 +900,38 @@ class MainActivity : ComponentActivity() {
         broadcastStarting = true
         status = "Requesting screen/app selection permission…"
         requestProjection()
+    }
+
+    /** Explicit destination save: validated server to prefs, key per the remember toggle. */
+    private fun saveDestination() {
+        val normalizedServer = server.trim()
+        val manual = StreamDestinationPolicy.manualStatus(normalizedServer, key.isNotBlank())
+        if (manual == ManualRtmpStatus.MISSING_SERVER || manual == ManualRtmpStatus.INVALID_SERVER) {
+            status = StreamDestinationPolicy.goLiveBlockReason(
+                StreamDestination.MANUAL_RTMP, manual
+            ) ?: "Enter a valid RTMP server URL"
+            return
+        }
+        server = normalizedServer
+        key = key.trim()
+        getSharedPreferences(StreamDestinationPolicy.PREFS_NAME, MODE_PRIVATE).edit()
+            .putString(StreamDestinationPolicy.KEY_SAVED_SERVER, normalizedServer)
+            .apply()
+        if (rememberStreamKey && key.isNotBlank()) {
+            try {
+                StreamKeyVault.save(this, key)
+            } catch (error: Exception) {
+                status = "Could not securely save the stream key: " + (error.message ?: "Android Keystore unavailable")
+                return
+            }
+        } else if (!rememberStreamKey) {
+            StreamKeyVault.clear(this)
+        }
+        status = if (key.isBlank()) {
+            "Server saved — add your stream key to go live"
+        } else {
+            "Destination saved"
+        }
     }
 
     // ---- H5 scene editor mutations (write-through to prefs) ----

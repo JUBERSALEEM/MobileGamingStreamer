@@ -30,12 +30,23 @@ in-house example).
   user's Google account; access tokens live in Play services' cache
   plus provider memory. Disconnect drops the in-memory token, clears
   the Play services cache entry, and stops the provider.
-- Identity: the app never fetches the channel/user identity, so the
-  UI reports "Connected" without naming an account. Showing a channel
-  name would need a new API call — not added.
+- Identity: one `channels.list(mine=true)` call (1 quota unit) fetches
+  the own-channel title after a grant; it lives in provider memory plus
+  a memory-only bus note and is shown on the Stream destination card
+  only while the grant is genuinely authorized (the note can linger
+  past an unlink, so auth state — not the note — gates display).
+- OAuth repair (2026-11-23): chat resolve used to fail with
+  `400 incompatibleParameters` because `liveBroadcasts.list` combined
+  `mine=true` with `broadcastStatus=active` — YouTube's filters are
+  alternatives, not combinable. The fix resolves with the single
+  `mine=true` filter and picks the live chat client-side (live, then
+  liveStarting, then any item with an id). Request-shape errors are
+  surfaced as request problems, never as re-auth prompts.
 - Entry points: Settings → Accounts & Integrations, the Scenes home
-  live-chat panel, and the floating overlay. All three drive the one
-  process-wide `ChatSessionManager`, so they always agree.
+  live-chat panel, the floating overlay, and the Stream page's
+  destination card. All four drive the one process-wide
+  `ChatSessionManager` through the same link/unlink calls, so they
+  always agree. No second OAuth flow, no second token store.
 
 ### Twitch — live chat (read + send) + viewer count
 
@@ -134,6 +145,36 @@ to TikTok via a stream key is a separate, unaffected path.)
 No public chat API was found (RTMP ingest only; chat lives on Rumble
 pages with no documented third-party read/send surface). Revisit only
 if Rumble publishes one.
+
+## Stream destinations (unified model)
+
+The Stream page and Settings share one `StreamDestination` model
+(`NONE`, `YOUTUBE`, `MANUAL_RTMP`) with one pure policy object
+(`StreamDestinationPolicy`): manual validation, first-run default
+(existing working setups stay on Manual RTMP — never a silent
+switch), persisted selection + server, and the GO LIVE gate. The
+gate blocks `NONE` (pick first), always blocks `YOUTUBE` (see the
+verdict below), and blocks Manual RTMP until the server URL and key
+are valid — with the exact reason shown above a disabled GO LIVE.
+The flow re-checks the gate before starting (defense in depth), and
+no error path ever changes the selection. Chat authorization lives
+in the chat stack, not the destination store, so unlinking chat can
+never erase the manual RTMP setup.
+
+### YouTube broadcast verdict — NOT supported (audited 2026-11-23)
+
+The app has no YouTube broadcast creation or selection: no
+`liveBroadcasts.insert`/`liveStreams` wiring, no bound-stream
+lifecycle, and no UI for picking a broadcast — the YouTube grant
+covers live chat only. The Stream YouTube card therefore links the
+account for chat but is never offered as a stream target, and the
+Settings card is labelled chat-only. To stream to YouTube today,
+select Manual RTMP and paste the server URL + stream key from
+YouTube Studio (RTMP ingest is the supported path and needs no
+extra API scopes, no backend, and no paid service). Real in-app
+YouTube broadcasting would additionally need broadcast/stream
+lifecycle UI plus the already-held `youtube` scope used against the
+insert/bind endpoints — not implemented, not claimed.
 
 ## Privacy note
 

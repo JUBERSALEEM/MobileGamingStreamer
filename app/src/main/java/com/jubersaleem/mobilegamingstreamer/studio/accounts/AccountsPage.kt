@@ -198,10 +198,11 @@ private fun YouTubeAccountCard(
         cardTag = AccountsHub.TAG_YOUTUBE_CARD,
         statusTag = AccountsHub.TAG_YOUTUBE_STATUS,
         name = "YouTube",
-        subtitle = "Live chat on your broadcasts",
+        subtitle = "Live chat only — broadcasts use Manual RTMP",
         explainer = "Connect with your device's Google accounts to read and answer YouTube " +
-            "live chat from the floating controls. Access stays on this device — no password " +
-            "is ever stored.",
+            "live chat from the floating controls. This link is chat-only: broadcasting " +
+            "to YouTube from this app is not supported yet. Access stays on this device — " +
+            "no password is ever stored.",
         status = status,
         reason = reason,
         action = primaryAccountAction(status),
@@ -423,7 +424,11 @@ private fun AuthDetailLine(auth: ChatDeviceAuth.State?, codeHint: String?) {
     }
 }
 
-private fun statusLabel(status: AccountLinkStatus): String {
+/**
+ * Pill text for a link status. Public so the Stream page's
+ * destination card renders the identical status wording.
+ */
+fun statusLabel(status: AccountLinkStatus): String {
     return when (status) {
         AccountLinkStatus.NOT_CONNECTED -> "NOT CONNECTED"
         AccountLinkStatus.CONNECTING -> "CONNECTING"
@@ -436,7 +441,11 @@ private fun statusLabel(status: AccountLinkStatus): String {
     }
 }
 
-private fun statusTone(status: AccountLinkStatus): ClayTone {
+/**
+ * Pill tone for a link status. Public so the Stream page's
+ * destination card renders the identical status tone.
+ */
+fun statusTone(status: AccountLinkStatus): ClayTone {
     return when (status) {
         AccountLinkStatus.CONNECTED -> ClayTone.Active
         AccountLinkStatus.CONNECTING,

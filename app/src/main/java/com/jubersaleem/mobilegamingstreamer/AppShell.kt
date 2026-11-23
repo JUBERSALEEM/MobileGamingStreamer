@@ -90,6 +90,9 @@ data class StudioUiState(
     val fps: String = "30",
     val orientation: String = "LANDSCAPE",
     val streamQuality: StreamQualityUiState = StreamQualityUiState(),
+    val destination: StreamDestination = StreamDestination.NONE,
+    val canGoLive: Boolean = false,
+    val goLiveBlockReason: String? = null,
     val audioMode: String = "BALANCED",
     val showStreamKeyDialog: Boolean = false,
     val showAccessibilityDisclosure: Boolean = false,
@@ -137,6 +140,8 @@ data class StudioActions(
     val onOrientationChange: (String) -> Unit = {},
     val onBitrateChange: (String) -> Unit = {},
     val onIframeChange: (String) -> Unit = {},
+    val onDestinationChange: (StreamDestination) -> Unit = {},
+    val onSaveDestination: () -> Unit = {},
     val onAudioModeChange: (String) -> Unit = {},
     val onCreateScene: () -> Unit = {},
     val onPushLive: (String) -> Unit = { _ -> },
@@ -387,7 +392,12 @@ fun StudioShell(
                         onReconnectCapture = actions.onReconnectCapture,
                         qualityUi = state.streamQuality,
                         onBitrate = actions.onBitrateChange,
-                        onIframe = actions.onIframeChange
+                        onIframe = actions.onIframeChange,
+                        destination = state.destination,
+                        onDestination = actions.onDestinationChange,
+                        onSaveDestination = actions.onSaveDestination,
+                        canGoLive = state.canGoLive,
+                        goLiveBlockReason = state.goLiveBlockReason
                     )
                     "AUDIO" -> AudioMixerPage(
                         audioMode = state.audioMode,

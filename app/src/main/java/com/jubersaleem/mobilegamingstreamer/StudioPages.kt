@@ -25,8 +25,15 @@ import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -35,6 +42,19 @@ import androidx.compose.ui.unit.sp
 import com.jubersaleem.mobilegamingstreamer.capture.BitratePolicy
 import com.jubersaleem.mobilegamingstreamer.capture.CapturePhase
 import com.jubersaleem.mobilegamingstreamer.capture.CaptureSessionPolicy
+import com.jubersaleem.mobilegamingstreamer.chat.ChatBus
+import com.jubersaleem.mobilegamingstreamer.chat.ChatConnectionState
+import com.jubersaleem.mobilegamingstreamer.chat.ChatDeviceAuth
+import com.jubersaleem.mobilegamingstreamer.chat.ChatManagerHolder
+import com.jubersaleem.mobilegamingstreamer.chat.ChatProviderId
+import com.jubersaleem.mobilegamingstreamer.chat.YouTubeAuthActivity
+import com.jubersaleem.mobilegamingstreamer.studio.accounts.AccountAction
+import com.jubersaleem.mobilegamingstreamer.studio.accounts.AccountLinkStatus
+import com.jubersaleem.mobilegamingstreamer.studio.accounts.accountLinkStatus
+import com.jubersaleem.mobilegamingstreamer.studio.accounts.primaryAccountAction
+import com.jubersaleem.mobilegamingstreamer.studio.accounts.statusLabel
+import com.jubersaleem.mobilegamingstreamer.studio.accounts.statusTone
+import kotlinx.coroutines.delay
 import com.jubersaleem.mobilegamingstreamer.capture.StreamHealth
 import com.jubersaleem.mobilegamingstreamer.capture.StreamTelemetry
 import com.jubersaleem.mobilegamingstreamer.capture.SurfaceRecoveryPolicy
@@ -345,7 +365,12 @@ fun StreamWorkspacePage(
     onReconnectCapture: () -> Unit,
     qualityUi: StreamQualityUiState = StreamQualityUiState(),
     onBitrate: (String) -> Unit = {},
-    onIframe: (String) -> Unit = {}
+    onIframe: (String) -> Unit = {},
+    destination: StreamDestination = StreamDestination.NONE,
+    onDestination: (StreamDestination) -> Unit = {},
+    onSaveDestination: () -> Unit = {},
+    canGoLive: Boolean = false,
+    goLiveBlockReason: String? = null
 ) {
     val p = LocalMgsPalette.current
     val fpsInt = fps.toIntOrNull() ?: 30
@@ -356,6 +381,14 @@ fun StreamWorkspacePage(
             subtitle = "Set the destination, pick a video profile and go live."
         )
 
+        val manualStatus = StreamDestinationPolicy.manualStatus(server, key.isNotBlank())
+        StreamDestinationSection(
+            destination = destination,
+            onDestination = onDestination,
+            manualStatus = manualStatus
+        )
+
+        var keyVisible by remember { mutableStateOf(false) }
         ClaySurface(shape = RoundedCornerShape(30.dp)) {
             Column(
                 modifier = Modifier
@@ -368,9 +401,9 @@ fun StreamWorkspacePage(
                         modifier = Modifier.weight(1f),
                         verticalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
-                        ClaySectionLabel("Destination")
+                        ClaySectionLabel("Manual RTMP setup")
                         Text(
-                            text = "Where the stream goes",
+                            text = "Your server URL and stream key",
                             color = p.text,
                             fontSize = 18.sp,
                             fontWeight = FontWeight.Black
@@ -392,10 +425,29 @@ fun StreamWorkspacePage(
                     value = key,
                     onValueChange = onKey,
                     label = "Private stream key",
-                    password = true,
+                    password = !keyVisible,
                     mono = true,
                     leadingIcon = Icons.Rounded.Lock
                 )
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    ClayButton(
+                        label = if (keyVisible) "HIDE KEY" else "SHOW KEY",
+                        onClick = { keyVisible = !keyVisible },
+                        style = ClayButtonStyle.Raised,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("destination_show_key")
+                    )
+                    ClayButton(
+                        label = "SAVE DESTINATION",
+                        onClick = onSaveDestination,
+                        style = ClayButtonStyle.Raised,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("destination_save")
+                    )
+                }
+                ManualStatusLine(status = manualStatus)
                 ClayToggleRow(
                     title = "Remember key securely on this device",
                     description = if (rememberStreamKey) {
@@ -646,11 +698,14 @@ fun StreamWorkspacePage(
                         onReconnectCapture = onReconnectCapture
                     )
                 }
+                DestinationGateLine(
+                    reason = goLiveBlockReason?.takeIf { !canGoLive && !broadcastActive && !broadcastStarting }
+                )
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     ClayButton(
                         label = "GO LIVE",
                         onClick = onGoLive,
-                        enabled = !broadcastActive && !broadcastStarting,
+                        enabled = !broadcastActive && !broadcastStarting && canGoLive,
                         icon = Icons.Rounded.PlayArrow,
                         modifier = Modifier.weight(1f)
                     )
@@ -666,6 +721,275 @@ fun StreamWorkspacePage(
             }
         }
     }
+}
+
+/**
+ * Streaming Destination: a YouTube chat-link card plus the Manual RTMP
+ * selector, sharing the same auth flow ([ChatManagerHolder] +
+ * [YouTubeAuthActivity.open]) and [StreamDestination] model as the
+ * Settings → Accounts & Integrations page. YouTube is chat-only here:
+ * broadcasting to YouTube is not supported, so the card links the
+ * account but is never offered as a stream target.
+ */
+@Composable
+private fun StreamDestinationSection(
+    destination: StreamDestination,
+    onDestination: (StreamDestination) -> Unit,
+    manualStatus: ManualRtmpStatus
+) {
+    val p = LocalMgsPalette.current
+    val context = LocalContext.current
+    val manager = remember { ChatManagerHolder.get(context) }
+    var snap by remember { mutableStateOf(ChatBus.current) }
+    var ytAuth by remember { mutableStateOf(manager.authState(ChatProviderId.YOUTUBE)) }
+    var ytEnabled by remember { mutableStateOf(manager.isEnabled(ChatProviderId.YOUTUBE)) }
+    var ytError by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(2_000L)
+            try {
+                snap = ChatBus.current
+                ytAuth = manager.authState(ChatProviderId.YOUTUBE)
+                ytEnabled = manager.isEnabled(ChatProviderId.YOUTUBE)
+            } catch (_: Exception) {
+            }
+        }
+    }
+    val youTubeConn = snap.providers[ChatProviderId.YOUTUBE]?.state
+        ?: ChatConnectionState.DISCONNECTED
+    val youTubeStatus = accountLinkStatus(
+        id = ChatProviderId.YOUTUBE,
+        enabled = ytEnabled,
+        clientIdBlank = false,
+        auth = ytAuth,
+        conn = youTubeConn
+    )
+    // Identity only on a genuine grant: the bus note is memory-only
+    // and can linger past an unlink, so the auth state — not the
+    // note — decides whether the channel name may be shown.
+    val authed = ytAuth is ChatDeviceAuth.State.Authorized
+    val channelTitle = snap.notes["YOUTUBE:channel_title"]
+        ?.takeUnless { it.isBlank() }
+        ?.takeIf { authed }
+
+    ClaySurface(shape = RoundedCornerShape(30.dp)) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            ClaySectionLabel("Streaming destination")
+            DestinationAccountRow(
+                title = "YouTube",
+                detail = "Link YouTube for live chat during the stream. " +
+                    "Broadcasting to YouTube from this app is not supported yet — " +
+                    "the stream itself goes to Manual RTMP.",
+                identity = channelTitle?.let { "Chat identity: $it" },
+                pillLabel = statusLabel(youTubeStatus),
+                pillTone = statusTone(youTubeStatus),
+                actionLabel = when {
+                    primaryAccountAction(youTubeStatus) == AccountAction.DISCONNECT -> "DISCONNECT"
+                    youTubeStatus == AccountLinkStatus.CONNECTION_ERROR -> "TRY AGAIN"
+                    else -> "CONNECT"
+                },
+                actionTag = if (primaryAccountAction(youTubeStatus) == AccountAction.DISCONNECT) {
+                    "destination_youtube_disconnect"
+                } else {
+                    "destination_youtube_connect"
+                },
+                onAction = {
+                    ytError = null
+                    if (primaryAccountAction(youTubeStatus) == AccountAction.DISCONNECT) {
+                        try {
+                            manager.unlink(ChatProviderId.YOUTUBE)
+                            manager.setEnabled(ChatProviderId.YOUTUBE, false)
+                            ytEnabled = false
+                        } catch (_: Exception) {
+                        }
+                    } else {
+                        try {
+                            manager.setEnabled(ChatProviderId.YOUTUBE, true)
+                            ytEnabled = true
+                            manager.beginLink(ChatProviderId.YOUTUBE)
+                            if (!YouTubeAuthActivity.open(context)) {
+                                ytError = "Couldn't open Google sign-in — try again."
+                            }
+                        } catch (_: Exception) {
+                            ytError = "Couldn't start Google sign-in — try again."
+                        }
+                    }
+                },
+                error = ytError
+            )
+            DestinationSelectRow(
+                title = "Manual RTMP",
+                detail = when (manualStatus) {
+                    ManualRtmpStatus.CONFIGURED ->
+                        "Your RTMP destination is configured below."
+                    else -> "Add an RTMP server URL and stream key below."
+                },
+                selected = destination == StreamDestination.MANUAL_RTMP,
+                onSelect = { onDestination(StreamDestination.MANUAL_RTMP) }
+            )
+            Text(
+                text = StreamDestinationPolicy.describeSelection(
+                    destination,
+                    manualStatus,
+                    youTubeStatus == AccountLinkStatus.CONNECTED
+                ),
+                color = p.muted,
+                fontSize = 11.sp,
+                lineHeight = 16.sp
+            )
+        }
+    }
+}
+
+/** YouTube chat-link card inside [StreamDestinationSection]. */
+@Composable
+private fun DestinationAccountRow(
+    title: String,
+    detail: String,
+    identity: String?,
+    pillLabel: String,
+    pillTone: ClayTone,
+    actionLabel: String,
+    actionTag: String,
+    onAction: () -> Unit,
+    error: String?
+) {
+    val p = LocalMgsPalette.current
+    ClaySurface(shape = RoundedCornerShape(24.dp)) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = title,
+                    color = p.text,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Black,
+                    modifier = Modifier.weight(1f)
+                )
+                ClayStatusPill(label = pillLabel, tone = pillTone)
+            }
+            Text(
+                text = detail,
+                color = p.muted,
+                fontSize = 11.sp,
+                lineHeight = 15.sp
+            )
+            identity?.let {
+                Text(
+                    text = it,
+                    color = p.text,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            error?.let {
+                Text(
+                    text = it,
+                    color = p.danger,
+                    fontSize = 12.sp
+                )
+            }
+            ClayButton(
+                label = actionLabel,
+                onClick = onAction,
+                style = ClayButtonStyle.Raised,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag(actionTag)
+            )
+        }
+    }
+}
+
+/** Manual RTMP selector card inside [StreamDestinationSection]. */
+@Composable
+private fun DestinationSelectRow(
+    title: String,
+    detail: String,
+    selected: Boolean,
+    onSelect: () -> Unit
+) {
+    val p = LocalMgsPalette.current
+    ClaySurface(shape = RoundedCornerShape(24.dp)) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = title,
+                    color = p.text,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Black,
+                    modifier = Modifier.weight(1f)
+                )
+                ClayStatusPill(
+                    label = if (selected) "SELECTED" else "NOT SELECTED",
+                    tone = if (selected) ClayTone.Active else ClayTone.Idle
+                )
+            }
+            Text(
+                text = detail,
+                color = p.muted,
+                fontSize = 11.sp,
+                lineHeight = 15.sp
+            )
+            if (!selected) {
+                ClayButton(
+                    label = "SELECT MANUAL RTMP",
+                    onClick = onSelect,
+                    style = ClayButtonStyle.Raised,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("destination_manual_select")
+                )
+            }
+        }
+    }
+}
+
+/** Honest Manual RTMP validation feedback under the URL/key inputs. */
+@Composable
+private fun ManualStatusLine(status: ManualRtmpStatus) {
+    val text = when (status) {
+        ManualRtmpStatus.CONFIGURED -> "Manual RTMP is configured and ready."
+        ManualRtmpStatus.MISSING_SERVER -> "Enter an RTMP server URL before going live."
+        ManualRtmpStatus.INVALID_SERVER ->
+            "That server URL is not a valid RTMP URL. It must start with rtmp:// or rtmps://."
+        ManualRtmpStatus.MISSING_KEY -> "Add your private stream key before going live."
+    }
+    val p = LocalMgsPalette.current
+    Text(
+        text = text,
+        color = if (status == ManualRtmpStatus.CONFIGURED) p.text else p.muted,
+        fontSize = 11.sp,
+        lineHeight = 15.sp
+    )
+}
+
+/** Honest gate line above GO LIVE: why the selection cannot start yet. */
+@Composable
+private fun DestinationGateLine(reason: String?) {
+    if (reason == null) return
+    val p = LocalMgsPalette.current
+    Text(
+        text = reason,
+        color = p.muted,
+        fontSize = 11.sp,
+        lineHeight = 16.sp,
+        fontWeight = FontWeight.Bold
+    )
 }
 
 /** Audio mixer page: source selection and the microphone compatibility bridge. */
