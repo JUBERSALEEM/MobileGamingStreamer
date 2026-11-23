@@ -8,7 +8,7 @@ package com.jubersaleem.mobilegamingstreamer.chat
  * providers. Secrets (device codes, tokens) pass through opaquely;
  * only their presence/expiry shapes transitions.
  */
-internal object ChatDeviceAuth {
+object ChatDeviceAuth {
     /** Issued code the user must approve (expires at [expiresAtMs]). */
     data class IssuedCode(
         val deviceCode: String,

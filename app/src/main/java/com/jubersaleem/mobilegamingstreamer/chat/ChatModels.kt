@@ -70,7 +70,7 @@ data class ChatSend(
     val error: String? = null
 )
 
-internal object ChatModelLimits {
+object ChatModelLimits {
     /** Ring capacity per provider (oldest drops — memory-bounded). */
     const val MAX_MESSAGES_PER_PROVIDER = 100
 

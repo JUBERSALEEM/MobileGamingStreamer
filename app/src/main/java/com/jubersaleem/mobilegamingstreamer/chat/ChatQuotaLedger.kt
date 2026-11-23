@@ -19,7 +19,7 @@ package com.jubersaleem.mobilegamingstreamer.chat
  * the ledger (ERROR state + reason), so the ledger is a guardrail,
  * not the authority. The authority is always the API error.
  */
-internal data class ChatQuotaLedger(
+data class ChatQuotaLedger(
     /** UTC-midnight bucket this spend belongs to (wallMs / DAY). */
     val dayBucket: Long = -1L,
     val spentUnits: Int = 0

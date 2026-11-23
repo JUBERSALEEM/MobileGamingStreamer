@@ -7,7 +7,7 @@ package com.jubersaleem.mobilegamingstreamer.chat
  * with caller-supplied jitter (deterministic in tests, random on
  * device) so a fleet of reconnects never thunders.
  */
-internal object ChatBackoff {
+object ChatBackoff {
     const val BASE_DELAY_MS = 2_000L
     const val MAX_DELAY_MS = 60_000L
 

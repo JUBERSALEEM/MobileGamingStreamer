@@ -14,42 +14,64 @@ import javax.crypto.spec.GCMParameterSpec
 internal object StreamKeyVault {
     private const val KEY_ALIAS = "glip_stream_key_aes_gcm_v1"
     private const val PREFS_NAME = "mgs_secure_storage"
-    private const val PREF_STREAM_KEY = "encrypted_stream_key"
     private const val GCM_TAG_BITS = 128
 
     fun save(context: Context, value: String) {
         require(value.isNotBlank()) { "Stream key cannot be blank" }
+        saveSecret(context, SECRET_STREAM_KEY, value)
+    }
+
+    fun load(context: Context): String? = loadSecret(context, SECRET_STREAM_KEY)
+
+    fun clear(context: Context) {
+        clearSecret(context, SECRET_STREAM_KEY)
+    }
+
+    /**
+     * L2 keyed secret slots: OAuth token bundles ride the same
+     * Keystore key + framing as the stream key (which keeps its
+     * historical pref key — existing installs unaffected).
+     */
+    const val SECRET_STREAM_KEY = "encrypted_stream_key"
+    const val SECRET_YOUTUBE_TOKENS = "oauth_youtube_tokens_v1"
+    const val SECRET_TWITCH_TOKENS = "oauth_twitch_tokens_v1"
+
+    fun saveSecret(context: Context, slot: String, value: String) {
+        require(slot.isNotBlank()) { "Secret slot cannot be blank" }
+        require(value.isNotBlank()) { "Secret cannot be blank" }
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey())
         val encrypted = cipher.doFinal(value.toByteArray(Charsets.UTF_8))
         val payload = packVaultPayload(cipher.iv, encrypted)
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
-            .putString(PREF_STREAM_KEY, Base64.encodeToString(payload, Base64.NO_WRAP))
+            .putString(slot, Base64.encodeToString(payload, Base64.NO_WRAP))
             .apply()
     }
 
-    fun load(context: Context): String? {
+    fun loadSecret(context: Context, slot: String): String? {
+        if (slot.isBlank()) return null
         val encoded = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .getString(PREF_STREAM_KEY, null) ?: return null
+            .getString(slot, null) ?: return null
         return try {
             val payload = Base64.decode(encoded, Base64.NO_WRAP)
             val (iv, encrypted) = requireNotNull(unpackVaultPayload(payload)) {
-                "Stored stream key payload is invalid"
+                "Stored secret payload is invalid"
             }
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(Cipher.DECRYPT_MODE, getOrCreateKey(), GCMParameterSpec(GCM_TAG_BITS, iv))
             cipher.doFinal(encrypted).toString(Charsets.UTF_8).takeIf { it.isNotBlank() }
         } catch (_: Exception) {
-            clear(context)
+            clearSecret(context, slot)
             null
         }
     }
 
-    fun clear(context: Context) {
+    fun clearSecret(context: Context, slot: String) {
+        if (slot.isBlank()) return
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
-            .remove(PREF_STREAM_KEY)
+            .remove(slot)
             .apply()
     }
 

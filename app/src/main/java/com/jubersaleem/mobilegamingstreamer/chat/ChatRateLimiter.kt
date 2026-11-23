@@ -7,7 +7,7 @@ package com.jubersaleem.mobilegamingstreamer.chat
  * enforces at least [minSpacingMs] between sends (Twitch: 1100ms).
  * Time is a parameter; tests drive it deterministically.
  */
-internal data class ChatRateLimiter(
+data class ChatRateLimiter(
     val capacity: Int,
     val refillOnePerMs: Long,
     val minSpacingMs: Long,
