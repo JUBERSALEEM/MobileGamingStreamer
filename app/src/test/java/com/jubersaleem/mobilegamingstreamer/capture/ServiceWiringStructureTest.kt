@@ -87,6 +87,14 @@ class ServiceWiringStructureTest {
         assertTrue(service.contains("overlayRestoredOnConfirm = true"))
     }
 
+    @Test fun serviceBreadcrumbsMarkStartStop() {
+        val service = src("capture/RtmpBroadcastService.kt")
+        assertTrue(service.contains("\"service start received\""))
+        assertTrue(service.contains("\"service validation passed\""))
+        assertTrue(service.contains("\"start vetoed by racing stop\""))
+        assertTrue(service.contains("\"service stop\""))
+    }
+
     @Test fun sceneExceptionFallbackKeysOffTheSelectedSource() {
         val service = src("capture/RtmpBroadcastService.kt")
         // The extra means explicit-only now, so the catch must ask

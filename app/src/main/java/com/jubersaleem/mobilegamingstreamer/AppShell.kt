@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
@@ -100,6 +101,7 @@ data class StudioUiState(
     val audioMode: String = "BALANCED",
     val showStreamKeyDialog: Boolean = false,
     val showAccessibilityDisclosure: Boolean = false,
+    val crashReport: String? = null,
     val scenes: List<StreamScene> = emptyList(),
     val activeSceneId: String? = null,
     val sceneRoute: SceneStudioRoute = SceneStudioRoute.Home,
@@ -136,6 +138,8 @@ data class StudioActions(
     val onConfirmAccessibility: () -> Unit = {},
     val onDismissStreamKey: () -> Unit = {},
     val onConfirmStreamKey: () -> Unit = {},
+    val onCopyCrashReport: () -> Unit = {},
+    val onDismissCrashReport: () -> Unit = {},
     val onServerChange: (String) -> Unit = {},
     val onKeyChange: (String) -> Unit = {},
     val onRememberStreamKeyChange: (Boolean) -> Unit = {},
@@ -251,6 +255,34 @@ fun StudioShell(
                 color = palette.muted,
                 fontSize = 12.sp,
                 lineHeight = 18.sp
+            )
+        }
+    }
+    if (state.crashReport != null) {
+        ClayDialog(
+            title = "The app closed unexpectedly",
+            onDismiss = actions.onDismissCrashReport,
+            confirmLabel = "COPY REPORT",
+            onConfirm = actions.onCopyCrashReport,
+            dismissLabel = "CLOSE"
+        ) {
+            Text(
+                text = "Copy this report and send it to the developer. It names " +
+                    "what failed and where — stream keys, URLs, and tokens are removed.",
+                color = palette.muted,
+                fontSize = 12.sp,
+                lineHeight = 18.sp
+            )
+            Text(
+                text = state.crashReport,
+                color = palette.text,
+                fontSize = 11.sp,
+                lineHeight = 15.sp,
+                fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 320.dp)
+                    .verticalScroll(rememberScrollState())
             )
         }
     }

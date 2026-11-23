@@ -45,6 +45,7 @@ import com.jubersaleem.mobilegamingstreamer.direct.DirectProvisioning
 import com.jubersaleem.mobilegamingstreamer.direct.DirectQuota
 import com.jubersaleem.mobilegamingstreamer.direct.YouTubeDirectApi
 import com.jubersaleem.mobilegamingstreamer.destinations.CustomDestinationCodec
+import com.jubersaleem.mobilegamingstreamer.diagnostics.CrashCapture
 import com.jubersaleem.mobilegamingstreamer.destinations.CustomDestinationPolicy
 import com.jubersaleem.mobilegamingstreamer.destinations.CustomRtmpDestination
 import com.jubersaleem.mobilegamingstreamer.destinations.LiveSelection
@@ -104,6 +105,8 @@ import com.jubersaleem.mobilegamingstreamer.scene.designOrientationForOutputToke
 import com.jubersaleem.mobilegamingstreamer.scene.switchDesignOrientation
 
 class MainActivity : ComponentActivity() {
+    // Next-launch crash report (null = none): shown once with COPY.
+    private var pendingCrashReport by mutableStateOf<String?>(null)
     private var status by mutableStateOf("Ready to stream")
     private var liveBitrate by mutableStateOf(0L)
     private var page by mutableStateOf("STUDIO")
@@ -424,6 +427,20 @@ class MainActivity : ComponentActivity() {
         super.onDestroy()
     }
 
+    /** Copy the pending crash report (writing the clipboard needs no permission). */
+    private fun copyCrashReport() {
+        val report = pendingCrashReport ?: return
+        try {
+            val clipboard = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
+            clipboard.setPrimaryClip(
+                android.content.ClipData.newPlainText("MGS crash report", report)
+            )
+            status = "Crash report copied — paste it to the developer"
+        } catch (_: Exception) {
+            status = "Couldn't copy the crash report"
+        }
+    }
+
     /**
      * P1 STOP-before-service: cancel the startup generation FIRST so
      * late provisioning/consent completions are ignored, sink the
@@ -431,6 +448,7 @@ class MainActivity : ComponentActivity() {
      * provisioning, while the consent picker is open, and mid-session.
      */
     private fun onStopLive() {
+        CrashCapture.crumb(this, "stop requested")
         startupGate.cancel()
         provisionCancelled = true
         try {
@@ -486,6 +504,7 @@ class MainActivity : ComponentActivity() {
                 RtmpBroadcastService.notifyCaptureReauthDenied(this)
             } else {
                 status = "Screen sharing permission was not granted"
+                CrashCapture.crumb(this, "consent denied")
                 startupGate.cancel()
                 pendingLive = false
                 broadcastStarting = false
@@ -512,8 +531,10 @@ class MainActivity : ComponentActivity() {
                 broadcastStarting = false
                 provisioned = null
                 status = BroadcastStatusMessages.STOPPED
+                CrashCapture.crumb(this, "stale consent ignored")
                 return@registerForActivityResult
             }
+            CrashCapture.crumb(this, "consent granted")
             // N3/N4/Part E handoff: the YouTube leg (when selected)
             // travels on the provisioned endpoint (memory-only; the
             // field clears the moment the intent is built), custom
@@ -650,6 +671,7 @@ class MainActivity : ComponentActivity() {
             // The provisioned key material leaves memory with the
             // handoff (the running session owns its copy now).
             provisioned = null
+            CrashCapture.crumb(this, "handoff built outputs=" + outputs.size)
             try {
                 startForegroundService(liveIntent)
                 // A user-initiated GO LIVE must always restore the floating controls,
@@ -683,6 +705,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // A crash report left by the previous process shows once (COPY
+        // lets it leave the phone with no PC involved).
+        pendingCrashReport = CrashCapture.pendingReport(this)
         // H5 scenes: persisted source of truth, reloaded on every create
         // (including Activity recreation); mutations write through.
         val stored = ScenePrefsStore.load(this)
@@ -855,6 +880,7 @@ class MainActivity : ComponentActivity() {
                         ),
                         audioMode = audioMode,
                         showStreamKeyDialog = showStreamKeyDialog,
+                        crashReport = pendingCrashReport,
                         showAccessibilityDisclosure = showAccessibilityDisclosure,
                         scenes = scenes,
                         activeSceneId = activeSceneId,
@@ -920,6 +946,11 @@ class MainActivity : ComponentActivity() {
                             startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
                         },
                         onDismissStreamKey = { showStreamKeyDialog = false },
+                        onCopyCrashReport = { copyCrashReport() },
+                        onDismissCrashReport = {
+                            CrashCapture.clearReport(this@MainActivity)
+                            pendingCrashReport = null
+                        },
                         onConfirmStreamKey = {
                             showStreamKeyDialog = false
                             startBroadcastFlow()
@@ -1189,6 +1220,7 @@ class MainActivity : ComponentActivity() {
         // P1: every GO LIVE mints a startup generation; STOP cancels
         // it so late completions below are ignored, never launched.
         startupToken = startupGate.begin()
+        CrashCapture.crumb(this, "go-live tapped dest=" + destination.name)
         // Destination gate (defense in depth: the GO LIVE button already
         // disables, but the flow must never start on a bad selection).
         val youTubeLinked = isYouTubeLinked()
@@ -1198,6 +1230,7 @@ class MainActivity : ComponentActivity() {
             youTubeLinked
         )
         if (gate != null) {
+            CrashCapture.crumb(this, "go-live blocked")
             if ((destination == StreamDestination.MANUAL_RTMP || destination == StreamDestination.DUAL) &&
                 key.isBlank() &&
                 StreamDestinationPolicy.manualStatus(server, key.isNotBlank()) == ManualRtmpStatus.MISSING_KEY
@@ -1210,6 +1243,7 @@ class MainActivity : ComponentActivity() {
             }
             return
         }
+        CrashCapture.crumb(this, "gate passed")
         // Manual leg (manual-only + dual): validate + vault, exactly as before.
         if (StreamDestinationPolicy.usesManual(destination)) {
             val normalizedServer = server.trim()
@@ -1264,6 +1298,7 @@ class MainActivity : ComponentActivity() {
         provisionCancelled = false
         broadcastStarting = true
         status = "Preparing your YouTube broadcast…"
+        CrashCapture.crumb(this, "provisioning started")
         val title = directTitle.ifBlank { "Mobile Gaming Streamer" }
         val privacy = directPrivacy
         var session = DirectLifecycle.reduce(DirectLifecycle.Session(), DirectLifecycle.Event.StartProvision)
@@ -1348,8 +1383,16 @@ class MainActivity : ComponentActivity() {
             if (failure != null || provisioned == null) {
                 broadcastStarting = false
                 status = failure?.message ?: "YouTube provisioning failed."
+                CrashCapture.crumb(
+                    this@MainActivity,
+                    "provisioning failed kind=" + (failure?.kind?.name ?: "empty")
+                )
                 return@runOnUiThread
             }
+            CrashCapture.crumb(
+                this@MainActivity,
+                "provisioning ok reused=" + (provisioned?.reused == true)
+            )
             this.provisioned = provisioned
             pendingLive = true
             broadcastStarting = true

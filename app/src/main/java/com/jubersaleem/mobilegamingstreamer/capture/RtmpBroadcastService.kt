@@ -30,6 +30,7 @@ import com.jubersaleem.mobilegamingstreamer.MainActivity
 import com.jubersaleem.mobilegamingstreamer.StreamUrlValidator
 import com.jubersaleem.mobilegamingstreamer.chat.ChatManagerHolder
 import com.jubersaleem.mobilegamingstreamer.chat.ChatSessionMode
+import com.jubersaleem.mobilegamingstreamer.diagnostics.CrashCapture
 import com.jubersaleem.mobilegamingstreamer.chat.SilentAuth
 import com.jubersaleem.mobilegamingstreamer.chat.UrlConnectionTransport
 import com.jubersaleem.mobilegamingstreamer.chat.YouTubeChatApi
@@ -1385,10 +1386,12 @@ class RtmpBroadcastService : Service() {
         // truth is published and the service leaves.
         if (stopLatch.consumeStart(SystemClock.elapsedRealtime())) {
             recordDiagnostic(DiagnosticEventId.STARTUP_CANCELLED, "START vetoed by a racing STOP")
+            CrashCapture.crumb(this, "start vetoed by racing stop")
             publishState(false, BroadcastStatusMessages.STOPPED, 0L)
             stopSelf()
             return
         }
+        CrashCapture.crumb(this, "service start received")
         // Invalidate old ownership BEFORE releasing previous resources:
         // release() itself triggers an async library onDisconnect that must
         // not touch the session built below (both outputs).
@@ -1515,6 +1518,7 @@ class RtmpBroadcastService : Service() {
                 )
             )
         } catch (_: Exception) { }
+        CrashCapture.crumb(this, "service validation passed")
         micMuted = getSharedPreferences(STATE_PREFS, MODE_PRIVATE).getBoolean(KEY_MIC_MUTED, false)
         val audioMode = intent.getStringExtra(EXTRA_AUDIO_MODE) ?: AUDIO_MODE_BALANCED
         activeAudioMode = audioMode
@@ -2523,6 +2527,7 @@ class RtmpBroadcastService : Service() {
             stopLatch.markStopped(SystemClock.elapsedRealtime())
         }
         stopping = true
+        CrashCapture.crumb(this, "service stop")
         handler.removeCallbacks(startupTimeout)
         handler.removeCallbacks(streamHealthWatchdog)
         handler.removeCallbacks(sessionHeartbeat)

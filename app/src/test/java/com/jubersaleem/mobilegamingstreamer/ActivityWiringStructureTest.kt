@@ -21,6 +21,16 @@ class ActivityWiringStructureTest {
         return file.readText()
     }
 
+    private fun manifest(): String {
+        val candidates = listOf(
+            File("app/src/main/AndroidManifest.xml"),
+            File("src/main/AndroidManifest.xml")
+        )
+        val file = candidates.firstOrNull { it.isFile }
+            ?: throw AssertionError("missing manifest")
+        return file.readText()
+    }
+
     @Test fun goLiveMintsAStartupGeneration() {
         val activity = src("MainActivity.kt")
         assertTrue(activity.contains("private val startupGate = StartupSessionGate()"))
@@ -88,6 +98,34 @@ class ActivityWiringStructureTest {
         assertTrue(activity.contains("EXTRA_SCENE_PRISTINE_DEFAULT"))
         assertTrue(activity.contains("VideoSourcePolicy.isPristineDefaultEncoding(sceneConfig, defaultSceneEncoding)"))
         assertTrue(activity.contains("SceneConfigCodec.defaultScene()"))
+    }
+
+    @Test fun crashReporterIsInstalledAndSurfaced() {
+        // No-PC debugging: the Application installs the capture, the
+        // manifest registers it, and the activity surfaces the pending
+        // report with copy + dismiss.
+        assertTrue(manifest().contains("android:name=\".MgsApplication\""))
+        assertTrue(src("MgsApplication.kt").contains("CrashCapture.install(this)"))
+        val activity = src("MainActivity.kt")
+        assertTrue(activity.contains("pendingCrashReport = CrashCapture.pendingReport(this)"))
+        assertTrue(activity.contains("crashReport = pendingCrashReport,"))
+        assertTrue(activity.contains("onCopyCrashReport = { copyCrashReport() }"))
+        assertTrue(activity.contains("CrashCapture.clearReport(this@MainActivity)"))
+        val shell = src("AppShell.kt")
+        assertTrue(shell.contains("val crashReport: String? = null"))
+        assertTrue(shell.contains("COPY REPORT"))
+    }
+
+    @Test fun goLiveBreadcrumbsMarkEveryStage() {
+        val activity = src("MainActivity.kt")
+        assertTrue(activity.contains("\"go-live tapped dest=\" + destination.name"))
+        assertTrue(activity.contains("\"provisioning started\""))
+        assertTrue(activity.contains("\"provisioning failed kind=\""))
+        assertTrue(activity.contains("\"consent granted\""))
+        assertTrue(activity.contains("\"consent denied\""))
+        assertTrue(activity.contains("\"handoff built outputs=\""))
+        // Breadcrumb calls never carry key material (URLs/keys/tokens).
+        assertFalse(activity.contains("crumb(this, \"handoff built outputs=\" + primaryUrl"))
     }
 
     @Test fun destinationStoreMigratesLegacyOnce() {
