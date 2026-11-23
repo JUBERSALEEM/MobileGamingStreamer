@@ -1,3 +1,13 @@
+## 0.5.25-dev — Build repair: Studio actions wiring + Play-services token invalidation
+
+### Fixed
+- Restore `:app:compileDebugKotlin`: add the missing `onAddViewersLayer`/`onAddStatusLayer` actions to `StudioActions` (with the convention's no-op defaults) and forward them through `SceneEditorScreen` to `LayerManagerSheet`, matching the `MainActivity` call site. Viewers and status scene layers are preserved; no call-site behaviour changes.
+- Replace the non-existent `AuthorizationClient.clearToken`/`ClearTokenRequest` API with `GoogleAuthUtil.clearToken` for YouTube token-cache invalidation in `PlayServicesYouTubeTokens.dropCached`. Silent authorization, hourly renewal, unlink and reauthorization flows are unchanged; play-services-auth stays at 20.7.0.
+- Fix `VaultChatTokenStore.load` using `return` inside an expression-body function (block body, same semantics).
+
+### Verification boundary
+- JVM harness: 1176/1176, no existing test weakened. Android compilation, unit tests, lint, APK packaging/signing and emulator install verified via GitHub Actions CI on this branch. Physical-device testing on the Galaxy S25 Ultra still required.
+
 ## 0.5.24-dev — Throwable-total capture reauthorization (RTMP survives restart)
 
 ### Fixed
