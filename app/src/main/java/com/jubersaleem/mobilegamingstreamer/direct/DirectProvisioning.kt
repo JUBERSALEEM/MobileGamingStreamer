@@ -1,0 +1,232 @@
+package com.jubersaleem.mobilegamingstreamer.direct
+
+import com.jubersaleem.mobilegamingstreamer.chat.HttpTransport
+import com.jubersaleem.mobilegamingstreamer.chat.YouTubeChatApi
+
+/**
+ * N3 reuse-or-create provisioning (network over an injected
+ * [HttpTransport]; JVM-testable with fakes).
+ *
+ * One GO LIVE with a YouTube destination provisions exactly one
+ * bound broadcast + stream, spending as little quota as possible:
+ *
+ * 1. `liveStreams.list` (1 unit) → reuse an idle stream when one
+ *    exists, else `liveStreams.insert` (50).
+ * 2. `liveBroadcasts.list` (1 unit) → reuse an unbound streamable
+ *    broadcast when one exists, else `liveBroadcasts.insert` (50).
+ * 3. `liveBroadcasts.bind` (50) → the pair that receives this
+ *    session's RTMP.
+ *
+ * Best case 52 units, worst case 152. Every call spends from the
+ * caller's guardrail FIRST ([spend] returns false → stop before the
+ * network, no partial state leaks). The API remains authoritative:
+ * a `quotaExceeded` answer fails honestly even when the guardrail
+ * had room.
+ *
+ * Reuse rules are conservative: a stream reuses only when nothing
+ * is transmitting on it (`streamStatus` absent or anything but
+ * `active`/`error`); a broadcast reuses only when it is streamable
+ * AND has no bound stream yet (rebinding a bound broadcast would
+ * steal another session's ingest). Fresh inserts carry the session
+ * title so the channel's Studio list stays readable.
+ *
+ * Secrets: the returned [Provisioned.streamKey] is key material —
+ * memory only, handed straight to the service intent, never logged
+ * (toString redacted), never persisted.
+ *
+ * Blocking (network); callers run it on a worker thread.
+ */
+object DirectProvisioning {
+    /** A bound, stream-ready YouTube endpoint (key = memory only). */
+    class Provisioned(
+        /** Full RTMP publish URL (ingestion address + key). */
+        val rtmpUrl: String,
+        /** Stream key (SECRET — memory only, redacted). */
+        val streamKey: String,
+        val broadcastId: String,
+        val broadcastTitle: String,
+        /** True when an existing broadcast/stream pair was reused. */
+        val reused: Boolean,
+        /** Quota units this provisioning spent. */
+        val quotaSpent: Int
+    ) {
+        override fun toString(): String {
+            return "Provisioned(broadcastId=$broadcastId, title=$broadcastTitle, " +
+                "reused=$reused, quotaSpent=$quotaSpent, rtmpUrl=<redacted>, streamKey=<redacted>)"
+        }
+    }
+
+    sealed interface Outcome {
+        data class Ok(val provisioned: Provisioned) : Outcome
+        data class Failed(val failure: DirectErrors.Failure, val quotaSpent: Int) : Outcome
+    }
+
+    /**
+     * Provision one bound endpoint.
+     *
+     * @param spend guardrail: return true to authorize spending
+     * [cost] units (persist the ledger first); false aborts BEFORE
+     * the matching network call.
+     */
+    fun provision(
+        transport: HttpTransport,
+        accessToken: String,
+        title: String,
+        privacy: String,
+        scheduledStartIso: String,
+        spend: (cost: Int) -> Boolean
+    ): Outcome {
+        var spent = 0
+        val sessionTitle = title.ifBlank { "Mobile Gaming Streamer" }
+
+        // 1. Stream: reuse an idle one, else mint.
+        if (!spend(YouTubeDirectApi.COST_LIST)) {
+            return Outcome.Failed(DirectErrors.quotaGuardrail(), spent)
+        }
+        spent += YouTubeDirectApi.COST_LIST
+        val streams = when (val listed = YouTubeDirectApi.listStreams(transport, accessToken)) {
+            is YouTubeChatApi.ApiOutcome.Ok -> listed.value
+            is YouTubeChatApi.ApiOutcome.Error ->
+                return Outcome.Failed(DirectErrors.fromApi(listed.error), spent)
+            YouTubeChatApi.ApiOutcome.TransportFailed ->
+                return Outcome.Failed(DirectErrors.transport(), spent)
+        }
+        var reused = false
+        val stream = streams.firstOrNull { isReusableStream(it) }?.also { reused = true }
+            ?: run {
+                if (!spend(YouTubeDirectApi.COST_INSERT)) {
+                    return Outcome.Failed(DirectErrors.quotaGuardrail(), spent)
+                }
+                spent += YouTubeDirectApi.COST_INSERT
+                when (val created =
+                    YouTubeDirectApi.insertStream(transport, accessToken, sessionTitle)) {
+                    is YouTubeChatApi.ApiOutcome.Ok -> created.value
+                        ?: return Outcome.Failed(
+                            DirectErrors.fromApi(
+                                YouTubeChatApi.ApiError(
+                                    200,
+                                    "empty_response",
+                                    "YouTube answered without a stream."
+                                )
+                            ),
+                            spent
+                        )
+                    is YouTubeChatApi.ApiOutcome.Error ->
+                        return Outcome.Failed(DirectErrors.fromApi(created.error), spent)
+                    YouTubeChatApi.ApiOutcome.TransportFailed ->
+                        return Outcome.Failed(DirectErrors.transport(), spent)
+                }
+            }
+
+        // 2. Broadcast: reuse an unbound streamable one, else create.
+        if (!spend(YouTubeDirectApi.COST_LIST)) {
+            return Outcome.Failed(DirectErrors.quotaGuardrail(), spent)
+        }
+        spent += YouTubeDirectApi.COST_LIST
+        val broadcasts = when (
+            val listed = YouTubeDirectApi.listBroadcasts(
+                transport, accessToken, streamableOnly = false
+            )
+        ) {
+            is YouTubeChatApi.ApiOutcome.Ok -> listed.value
+            is YouTubeChatApi.ApiOutcome.Error ->
+                return Outcome.Failed(DirectErrors.fromApi(listed.error), spent)
+            YouTubeChatApi.ApiOutcome.TransportFailed ->
+                return Outcome.Failed(DirectErrors.transport(), spent)
+        }
+        val broadcast = broadcasts.firstOrNull { isReusableBroadcast(it) }?.also { reused = true }
+            ?: run {
+                if (!spend(YouTubeDirectApi.COST_INSERT)) {
+                    return Outcome.Failed(DirectErrors.quotaGuardrail(), spent)
+                }
+                spent += YouTubeDirectApi.COST_INSERT
+                when (
+                    val created = YouTubeDirectApi.insertBroadcast(
+                        transport, accessToken, sessionTitle,
+                        "Streamed live from Mobile Gaming Streamer.",
+                        privacy, scheduledStartIso
+                    )
+                ) {
+                    is YouTubeChatApi.ApiOutcome.Ok -> created.value
+                        ?: return Outcome.Failed(
+                            DirectErrors.fromApi(
+                                YouTubeChatApi.ApiError(
+                                    200,
+                                    "empty_response",
+                                    "YouTube answered without a broadcast."
+                                )
+                            ),
+                            spent
+                        )
+                    is YouTubeChatApi.ApiOutcome.Error ->
+                        return Outcome.Failed(DirectErrors.fromApi(created.error), spent)
+                    YouTubeChatApi.ApiOutcome.TransportFailed ->
+                        return Outcome.Failed(DirectErrors.transport(), spent)
+                }
+            }
+
+        // 3. Bind (idempotent for an already-correct pair: binding the
+        // reused broadcast to its reused stream is a no-op server-side,
+        // but the call still costs quota, so skip it only when the
+        // pair is already exactly bound).
+        if (broadcast.boundStreamId != stream.id) {
+            if (!spend(YouTubeDirectApi.COST_BIND)) {
+                return Outcome.Failed(DirectErrors.quotaGuardrail(), spent)
+            }
+            spent += YouTubeDirectApi.COST_BIND
+            val bound = YouTubeDirectApi.bindBroadcast(transport, accessToken, broadcast.id, stream.id)
+            when (bound) {
+                is YouTubeChatApi.ApiOutcome.Ok -> Unit
+                is YouTubeChatApi.ApiOutcome.Error ->
+                    return Outcome.Failed(DirectErrors.fromApi(bound.error), spent)
+                YouTubeChatApi.ApiOutcome.TransportFailed ->
+                    return Outcome.Failed(DirectErrors.transport(), spent)
+            }
+        }
+
+        val address = stream.ingestionAddress.trimEnd('/')
+        val key = stream.streamKey.trim()
+        if (!address.startsWith("rtmp://", ignoreCase = true) || key.isEmpty()) {
+            return Outcome.Failed(
+                DirectErrors.fromApi(
+                    YouTubeChatApi.ApiError(
+                        200, "bad_ingestion",
+                        "YouTube answered without a usable RTMP endpoint."
+                    )
+                ),
+                spent
+            )
+        }
+        return Outcome.Ok(
+            Provisioned(
+                rtmpUrl = address + "/" + key,
+                streamKey = key,
+                broadcastId = broadcast.id,
+                broadcastTitle = broadcast.title.ifBlank { sessionTitle },
+                reused = reused,
+                quotaSpent = spent
+            )
+        )
+    }
+
+    /**
+     * A stream reuses only when nothing is transmitting on it. The
+     * Data API reports `active` while ingest flows; `error` means the
+     * endpoint is broken server-side. Anything else (including an
+     * absent status on a freshly minted stream) is safe to take.
+     */
+    fun isReusableStream(stream: DirectStream): Boolean {
+        if (stream.streamKey.isBlank()) return false
+        if (!stream.ingestionAddress.startsWith("rtmp://", ignoreCase = true)) return false
+        return stream.streamStatus != "active" && stream.streamStatus != "error"
+    }
+
+    /**
+     * A broadcast reuses only when a stream can still attach to it
+     * AND it has no bound stream (never steal another session's
+     * ingest by rebinding).
+     */
+    fun isReusableBroadcast(broadcast: DirectBroadcast): Boolean {
+        return broadcast.streamable && broadcast.boundStreamId == null
+    }
+}

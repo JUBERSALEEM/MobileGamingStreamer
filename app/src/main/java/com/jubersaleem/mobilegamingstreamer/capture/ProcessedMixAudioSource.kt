@@ -27,6 +27,7 @@ class ProcessedMixAudioSource(
  @Volatile private var output:GetMicrophoneData?=null
  @Volatile private var running=false
  @Volatile private var muted=false
+ @Volatile private var micMuted=false
  @Volatile private var micGain=1f
  @Volatile private var gameGain=1f
  private var mixerThread:Thread?=null
@@ -37,7 +38,7 @@ class ProcessedMixAudioSource(
    val data=voiceChain?.process(frame.buffer,frame.offset,frame.size)?:frame.buffer.copyOfRange(frame.offset,frame.offset+frame.size)
    val clean=Frame(data,0,data.size,frame.timeStamp)
    if(includeGamePlayback)offerLatest(micFrames,clean)
-   else output?.inputPCMData(Frame(if(muted)ByteArray(clean.size)else Pcm16AudioMixer.mix(clean.buffer,null,micGain,0f),0,clean.size,clean.timeStamp))
+   else output?.inputPCMData(Frame(if(muted)ByteArray(clean.size)else Pcm16AudioMixer.mix(clean.buffer,null,effectiveMicGain(),0f),0,clean.size,clean.timeStamp))
   }
  }
  private val gameManager=SafeMicrophoneManager(object:GetMicrophoneData{
@@ -90,6 +91,14 @@ class ProcessedMixAudioSource(
   preferredInput=device
   return micManager?.setPreferredDevice(device) ?: true
  }
+ /**
+  * N6 independent mic mute: zeroes the microphone leg only (the
+  * game leg keeps its gain). Genuine because the two legs mix from
+  * independent recorders — muting one cannot touch the other.
+  */
+ fun setMicMuted(muted: Boolean) { micMuted = muted }
+ val isMicMuted: Boolean get() = micMuted
+ private fun effectiveMicGain(): Float = if (micMuted) 0f else micGain
  fun setMicrophoneGain(value:Float){micGain=value.coerceIn(0f,2f)}
  fun setPlaybackGain(value:Float){gameGain=value.coerceIn(0f,2f)}
  fun mute(){muted=true}
@@ -112,7 +121,7 @@ class ProcessedMixAudioSource(
   */
  private fun mixLoop(){while(running&&!Thread.currentThread().isInterrupted)try{
   val mic=micFrames.poll(250,TimeUnit.MILLISECONDS)?:continue;val game=gameFrames.poll(12,TimeUnit.MILLISECONDS)
-  val data=if(muted)ByteArray(mic.size)else Pcm16AudioMixer.mix(mic.buffer,game?.buffer,micGain,gameGain)
+  val data=if(muted)ByteArray(mic.size)else Pcm16AudioMixer.mix(mic.buffer,game?.buffer,effectiveMicGain(),gameGain)
   output?.inputPCMData(Frame(data,0,data.size,maxOf(mic.timeStamp,game?.timeStamp?:mic.timeStamp)))
  }catch(_:InterruptedException){Thread.currentThread().interrupt();break}catch(e:Exception){Log.e(TAG,"Mixer error",e)}}
  private fun offerLatest(q:ArrayBlockingQueue<Frame>,f:Frame){if(!q.offer(f)){q.poll();q.offer(f)}}

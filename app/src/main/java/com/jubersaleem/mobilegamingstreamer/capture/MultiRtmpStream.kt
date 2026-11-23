@@ -103,6 +103,21 @@ class MultiRtmpStream(
         }
     }
 
+    /**
+     * N4 zombie-primary teardown: disconnect the primary output only
+     * (a success that arrived after the episode deadline while the
+     * secondary keeps the session alive). Fires the primary
+     * `onDisconnect` asynchronously — the service treats it as
+     * observational while the secondary is live-capable. The
+     * secondary, the encoder, and capture are untouched.
+     */
+    fun stopPrimaryStream() {
+        try {
+            primaryClient.disconnect()
+        } catch (_: Exception) {
+        }
+    }
+
     override fun setVideoCodecImp(codec: VideoCodec) {
         if (codec != VideoCodec.H264 && codec != VideoCodec.H265) {
             throw IllegalArgumentException(

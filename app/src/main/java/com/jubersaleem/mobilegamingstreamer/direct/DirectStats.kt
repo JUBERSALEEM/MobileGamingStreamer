@@ -1,0 +1,95 @@
+package com.jubersaleem.mobilegamingstreamer.direct
+
+import com.jubersaleem.mobilegamingstreamer.chat.HttpTransport
+import com.jubersaleem.mobilegamingstreamer.chat.JsonLite
+import com.jubersaleem.mobilegamingstreamer.chat.JsonLite.arr
+import com.jubersaleem.mobilegamingstreamer.chat.JsonLite.obj
+import com.jubersaleem.mobilegamingstreamer.chat.JsonLite.str
+import com.jubersaleem.mobilegamingstreamer.chat.YouTubeChatApi
+
+/**
+ * N6 genuine YouTube live stats (1 quota unit per poll).
+ *
+ * Reads `videos.list(part=liveStreamingDetails,statistics)` for the
+ * session's video id and reports the two numbers YouTube actually
+ * distinguishes:
+ *
+ * - [Stats.concurrentViewers]: people watching RIGHT NOW (null =
+ *   YouTube hasn't published one yet — typical for the first
+ *   ~30-60s of a broadcast, and during ingest gaps; rendered as
+ *   "counting…", never as zero).
+ * - [Stats.totalViews]: cumulative views across the whole video
+ *   (null only when the API omits statistics).
+ *
+ * Honesty rules the callers must keep: concurrent is DELAYED
+ * server-side (tens of seconds) and deliberately excludes some
+ * views — including, per YouTube's documented behavior, views the
+ * platform discounts (repeated refreshes; watching your own stream
+ * from the same account does not reliably count). The UI therefore
+ * labels the number "watching now (delayed)" with the poll time,
+ * and the total "views (cumulative)".
+ *
+ * Blocking (network); callers poll on a worker at
+ * [POLL_INTERVAL_MS] while a YouTube Direct session is live, and
+ * spend from the Direct guardrail before every call.
+ */
+object DirectStats {
+    /** Crawl pace: 1 unit/minute keeps a 2h session under 130 units. */
+    const val POLL_INTERVAL_MS = 60_000L
+    const val COST = 1
+
+    data class Stats(
+        /** Live watchers now (null = not published yet — show "counting…"). */
+        val concurrentViewers: Long?,
+        /** Cumulative views (null = omitted — show "—"). */
+        val totalViews: Long?,
+        /** Wall ms of the poll that produced this reading. */
+        val polledAtMs: Long
+    )
+
+    sealed interface Outcome {
+        data class Ok(val stats: Stats) : Outcome
+        /** Soft: keep the last reading, show the stale age. */
+        data class Unavailable(val failure: DirectErrors.Failure) : Outcome
+    }
+
+    fun fetch(
+        transport: HttpTransport,
+        accessToken: String,
+        videoId: String,
+        spend: (cost: Int) -> Boolean
+    ): Outcome {
+        if (videoId.isBlank()) {
+            return Outcome.Unavailable(DirectErrors.transport())
+        }
+        if (!spend(COST)) {
+            return Outcome.Unavailable(DirectErrors.quotaGuardrail())
+        }
+        val result = transport.get(
+            YouTubeChatApi.API_BASE + "/videos" +
+                "?part=liveStreamingDetails,statistics" +
+                "&id=" + YouTubeChatApi.urlEncode(videoId),
+            mapOf("Authorization" to "Bearer $accessToken")
+        ) ?: return Outcome.Unavailable(DirectErrors.transport())
+        if (result.code != 200) {
+            return Outcome.Unavailable(
+                DirectErrors.fromApi(YouTubeChatApi.parseApiError(result.body, result.code))
+            )
+        }
+        val item = JsonLite.parse(result.body)?.arr("items")?.firstOrNull()
+            ?: return Outcome.Unavailable(
+                DirectErrors.fromApi(
+                    YouTubeChatApi.ApiError(result.code, "empty_response", "No video in the answer.")
+                )
+            )
+        return Outcome.Ok(
+            Stats(
+                concurrentViewers = item.obj("liveStreamingDetails")
+                    ?.str("concurrentViewers")?.toLongOrNull()?.coerceAtLeast(0L),
+                totalViews = item.obj("statistics")
+                    ?.str("viewCount")?.toLongOrNull()?.coerceAtLeast(0L),
+                polledAtMs = transport.wallMs()
+            )
+        )
+    }
+}

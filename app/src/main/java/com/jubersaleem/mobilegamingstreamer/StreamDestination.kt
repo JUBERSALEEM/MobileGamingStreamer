@@ -7,17 +7,21 @@ package com.jubersaleem.mobilegamingstreamer
  * authorization behind the YouTube card lives separately in the chat
  * stack, so unlinking chat never erases the manual RTMP setup.
  *
- * YOUTUBE is selectable as an *intended* destination, but GO LIVE
- * stays blocked while it is selected: in-app YouTube broadcast
- * creation/selection is not implemented (see docs/INTEGRATIONS.md),
- * and the UI says so instead of faking a start.
+ * N3/N4: YOUTUBE streams through the linked Google account (the app
+ * provisions a bound broadcast + stream over the Data API, then
+ * hands the RTMP endpoint to the broadcast service — no backend).
+ * DUAL multistreams to YouTube AND Manual RTMP from the single
+ * shared encoder (independent outputs, one Start). Manual RTMP
+ * needs no Google account and works exactly as before.
  *
  * Pure Kotlin with no Android dependencies.
  */
 enum class StreamDestination {
     NONE,
     YOUTUBE,
-    MANUAL_RTMP
+    MANUAL_RTMP,
+    /** YouTube Direct (primary) + Manual RTMP (secondary) in one session. */
+    DUAL
 }
 
 /** Manual RTMP configuration state (key presence only — never the key). */
@@ -70,7 +74,7 @@ object StreamDestinationPolicy {
         return when (selection) {
             StreamDestination.NONE -> "No destination selected"
             StreamDestination.YOUTUBE -> if (youTubeConnected) {
-                "YouTube — Connected (chat only; streaming not available)"
+                "YouTube — Linked (streams to your channel)"
             } else {
                 "YouTube — Not connected"
             }
@@ -79,25 +83,37 @@ object StreamDestinationPolicy {
             } else {
                 "Manual RTMP — Needs setup"
             }
+            StreamDestination.DUAL -> when {
+                !youTubeConnected && manual != ManualRtmpStatus.CONFIGURED ->
+                    "YouTube + Manual — Link YouTube and configure RTMP"
+                !youTubeConnected -> "YouTube + Manual — Link YouTube to arm both"
+                manual != ManualRtmpStatus.CONFIGURED -> "YouTube + Manual — RTMP needs setup"
+                else -> "YouTube + Manual — Both armed"
+            }
         }
     }
 
     /**
      * GO LIVE gate: null = allowed, otherwise the exact message to
-     * show. YouTube is always blocked (chat link only — no broadcast
-     * support, so linkage never unblocks a start); manual needs
-     * valid fields. Errors never change the selection.
+     * show. YouTube needs a linked account (the grant behind the
+     * chat card — provisioning spends Data API quota); manual needs
+     * valid fields; dual needs both. Errors never change the
+     * selection.
      */
     fun goLiveBlockReason(
         selection: StreamDestination,
-        manual: ManualRtmpStatus
+        manual: ManualRtmpStatus,
+        youTubeConnected: Boolean = false
     ): String? {
         return when (selection) {
             StreamDestination.NONE ->
                 "Select a streaming destination first."
-            StreamDestination.YOUTUBE ->
-                "YouTube broadcast streaming isn't available in the app yet — " +
-                    "switch to Manual RTMP and use your YouTube Studio stream key."
+            StreamDestination.YOUTUBE -> if (youTubeConnected) {
+                null
+            } else {
+                "Link your YouTube account first — GO LIVE provisions the " +
+                    "broadcast on your channel."
+            }
             StreamDestination.MANUAL_RTMP -> when (manual) {
                 ManualRtmpStatus.CONFIGURED -> null
                 ManualRtmpStatus.MISSING_SERVER -> "Enter your RTMP server URL before going live."
@@ -105,7 +121,26 @@ object StreamDestinationPolicy {
                     "Enter a valid RTMP server URL, such as rtmp://server.example/live"
                 ManualRtmpStatus.MISSING_KEY -> "Enter your stream key before going live."
             }
+            StreamDestination.DUAL -> when {
+                !youTubeConnected && manual != ManualRtmpStatus.CONFIGURED ->
+                    "Link YouTube and configure Manual RTMP before going live to both."
+                !youTubeConnected ->
+                    "Link your YouTube account first — dual streaming needs it."
+                manual != ManualRtmpStatus.CONFIGURED ->
+                    goLiveBlockReason(StreamDestination.MANUAL_RTMP, manual)
+                else -> null
+            }
         }
+    }
+
+    /** True when the selection provisions a YouTube endpoint. */
+    fun usesYouTube(selection: StreamDestination): Boolean {
+        return selection == StreamDestination.YOUTUBE || selection == StreamDestination.DUAL
+    }
+
+    /** True when the selection publishes to the manual RTMP fields. */
+    fun usesManual(selection: StreamDestination): Boolean {
+        return selection == StreamDestination.MANUAL_RTMP || selection == StreamDestination.DUAL
     }
 }
 

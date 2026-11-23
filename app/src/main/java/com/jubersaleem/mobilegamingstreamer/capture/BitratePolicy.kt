@@ -3,11 +3,13 @@ package com.jubersaleem.mobilegamingstreamer.capture
 /**
  * M3 bitrate safety and guidance (pure).
  *
- * Manual selection stays the only control: this policy clamps manual
- * choices (prepare-time and on-the-fly) into a per-profile safe range
- * and words the guidance lines the UI shows. There is deliberately no
- * automatic switching — no call path adjusts the bitrate on its own,
- * and nothing here may be presented as ABR.
+ * Manual selection stays the clamp authority and the ceiling: this
+ * policy clamps manual choices (prepare-time and on-the-fly) into a
+ * per-profile safe range and words the guidance lines the UI shows.
+ * N6 adds ONE narrow automatic control — the
+ * [SustainableAbrPolicy] governor, which hunts at or below the
+ * manual setting from measured delivery only (margin + hysteresis
+ * + cooldown). Nothing here adjusts anything on its own.
  *
  * Ranges are conservative starting points for H.264 screen content
  * over RTMP (gameplay needs headroom over talking heads; 60 FPS

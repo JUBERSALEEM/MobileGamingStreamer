@@ -9,8 +9,11 @@ import org.junit.Test
 /**
  * Unified-destination regression: one shared [StreamDestination] model,
  * an honest GO LIVE gate, and selection persistence that never touches
- * chat authorization. YouTube stays unstreamable (chat-only link) so
- * the gate must block it even when the account is connected.
+ * chat authorization. N3/N4: YouTube streams through the linked
+ * account (provisioned broadcast + stream), and DUAL multistreams to
+ * both outputs — so the gate allows linked YouTube and blocks
+ * unlinked YouTube with the link action, while manual rules stay
+ * byte-identical.
  */
 class StreamDestinationTest {
 
@@ -43,15 +46,55 @@ class StreamDestinationTest {
         )
     }
 
-    @Test fun gateAlwaysBlocksYouTubeEvenWhenConnected() {
-        // The gate takes no linkage flag at all: a linked YouTube
-        // account is a chat grant, never a broadcast capability.
+    @Test fun gateAllowsLinkedYouTubeAndBlocksUnlinked() {
+        // N3: the linked grant provisions the broadcast, so linkage
+        // is the capability now — unlinked keeps an honest block.
+        assertNull(
+            StreamDestinationPolicy.goLiveBlockReason(
+                StreamDestination.YOUTUBE,
+                ManualRtmpStatus.CONFIGURED,
+                youTubeConnected = true
+            )
+        )
         val reason = StreamDestinationPolicy.goLiveBlockReason(
             StreamDestination.YOUTUBE,
-            ManualRtmpStatus.CONFIGURED
+            ManualRtmpStatus.CONFIGURED,
+            youTubeConnected = false
         )
         assertNotNull(reason)
-        assertTrue(reason!!.contains("Manual RTMP"))
+        assertTrue(reason!!.contains("Link your YouTube account"))
+    }
+
+    @Test fun gateDualNeedsBothSides() {
+        assertNull(
+            StreamDestinationPolicy.goLiveBlockReason(
+                StreamDestination.DUAL,
+                ManualRtmpStatus.CONFIGURED,
+                youTubeConnected = true
+            )
+        )
+        assertTrue(
+            StreamDestinationPolicy.goLiveBlockReason(
+                StreamDestination.DUAL,
+                ManualRtmpStatus.CONFIGURED,
+                youTubeConnected = false
+            )!!.contains("Link your YouTube account")
+        )
+        assertEquals(
+            "Enter your stream key before going live.",
+            StreamDestinationPolicy.goLiveBlockReason(
+                StreamDestination.DUAL,
+                ManualRtmpStatus.MISSING_KEY,
+                youTubeConnected = true
+            )
+        )
+        assertNotNull(
+            StreamDestinationPolicy.goLiveBlockReason(
+                StreamDestination.DUAL,
+                ManualRtmpStatus.MISSING_SERVER,
+                youTubeConnected = false
+            )
+        )
     }
 
     @Test fun gateBlocksIncompleteManualWithHonestReasons() {
@@ -133,11 +176,27 @@ class StreamDestinationTest {
             )
         )
         assertEquals(
-            "YouTube — Connected (chat only; streaming not available)",
+            "YouTube — Linked (streams to your channel)",
             StreamDestinationPolicy.describeSelection(
                 StreamDestination.YOUTUBE,
                 ManualRtmpStatus.CONFIGURED,
                 youTubeConnected = true
+            )
+        )
+        assertEquals(
+            "YouTube + Manual — Both armed",
+            StreamDestinationPolicy.describeSelection(
+                StreamDestination.DUAL,
+                ManualRtmpStatus.CONFIGURED,
+                youTubeConnected = true
+            )
+        )
+        assertEquals(
+            "YouTube + Manual — Link YouTube to arm both",
+            StreamDestinationPolicy.describeSelection(
+                StreamDestination.DUAL,
+                ManualRtmpStatus.CONFIGURED,
+                youTubeConnected = false
             )
         )
         assertEquals(
@@ -163,6 +222,19 @@ class StreamDestinationTest {
                 ManualRtmpStatus.MISSING_SERVER,
                 youTubeConnected = false
             )
+        )
+    }
+
+    @Test fun destinationHelpersRouteEachMode() {
+        assertTrue(StreamDestinationPolicy.usesYouTube(StreamDestination.YOUTUBE))
+        assertTrue(StreamDestinationPolicy.usesYouTube(StreamDestination.DUAL))
+        assertTrue(StreamDestinationPolicy.usesManual(StreamDestination.MANUAL_RTMP))
+        assertTrue(StreamDestinationPolicy.usesManual(StreamDestination.DUAL))
+        assertTrue(!StreamDestinationPolicy.usesYouTube(StreamDestination.MANUAL_RTMP))
+        assertTrue(!StreamDestinationPolicy.usesManual(StreamDestination.YOUTUBE))
+        assertEquals(
+            StreamDestination.DUAL,
+            StreamDestinationPolicy.parseSelection("DUAL")
         )
     }
 

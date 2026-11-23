@@ -174,6 +174,34 @@ object ChatManagerHolder {
         }
     }
 
+    /**
+     * N3 shared YouTube token supplier for the Direct control plane.
+     * The SAME Play-services grant and scopes as the chat provider
+     * (one OAuth flow, one `authorize()` source of truth — this only
+     * hands out the stateless minting wrapper the provider already
+     * uses). Worker threads only; never throws.
+     */
+    @Volatile
+    private var directTokens: PlayServicesYouTubeTokens? = null
+
+    fun directTokens(context: Context): YouTubeTokenSupplier {
+        directTokens?.let { return it }
+        synchronized(this) {
+            directTokens?.let { return it }
+            val created = PlayServicesYouTubeTokens(context.applicationContext)
+            directTokens = created
+            return created
+        }
+    }
+
+    /** Zero chat session counts without building the manager. */
+    fun resetChatCountsIfPresent() {
+        try {
+            manager?.resetSessionMessageCounts()
+        } catch (_: Exception) {
+        }
+    }
+
     /** Process-wide manager (built once; providers constructed once). */
     fun get(context: Context): ChatSessionManager {
         manager?.let { return it }

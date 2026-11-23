@@ -24,6 +24,25 @@ class ChatSessionManager(
         Thread(task, "mgs-chat-mgr").apply { isDaemon = true }
     }
 
+    /**
+     * N6 session chat counts: every provider message delivered
+     * through the host increments its provider's counter (atomic —
+     * callbacks arrive on provider threads). The broadcast service
+     * resets them at session start, so the dashboard's "chat this
+     * session" line is exact, unlike the bounded bus ring.
+     */
+    private val sessionCounts = java.util.concurrent.ConcurrentHashMap<ChatProviderId, java.util.concurrent.atomic.AtomicLong>()
+
+    /** Exact per-provider message counts since the last reset. */
+    fun sessionMessageCounts(): Map<ChatProviderId, Long> {
+        return sessionCounts.entries.associate { it.key to it.value.get() }
+    }
+
+    /** Zero every session counter (broadcast-service session start). */
+    fun resetSessionMessageCounts() {
+        sessionCounts.values.forEach { it.set(0L) }
+    }
+
     private val host = object : ChatSessionHost {
         override fun wallMs(): Long = System.currentTimeMillis()
 
@@ -33,6 +52,12 @@ class ChatSessionManager(
         override fun elapsedMs(): Long = System.nanoTime() / 1_000_000L
 
         override fun postMessage(message: ChatMessage) {
+            try {
+                sessionCounts
+                    .computeIfAbsent(message.provider) { java.util.concurrent.atomic.AtomicLong() }
+                    .incrementAndGet()
+            } catch (_: Exception) {
+            }
             ChatBus.postMessage(message)
         }
 

@@ -34,6 +34,12 @@ object DiagnosticEventId {
     const val VISUAL_QUALITY_APPLIED = "visual_quality_applied"
     const val VISUAL_QUALITY_FALLBACK = "visual_quality_fallback"
     const val SECONDARY_OUTPUT = "secondary_output"
+    const val SECONDARY_CONFIRMED = "secondary_confirmed"
+    const val SECONDARY_FAILED = "secondary_failed"
+    const val PRIMARY_FAILED = "primary_failed"
+    const val ABR_ADJUSTED = "abr_adjusted"
+    const val DIRECT_TRANSITION = "direct_transition"
+    const val DIRECT_STATS = "direct_stats"
 }
 
 private val RtmpUrlPattern = Regex("(?i)rtmps?://\\S+")
