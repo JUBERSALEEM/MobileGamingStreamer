@@ -152,3 +152,26 @@ re-consent.
 | No new drops / A/V issues | M6 measurements pending (device) |
 | Profiles keep working | Ladder untouched; matrix gate open |
 | Physical-device verification documented | OPEN — required |
+
+## N-cycle validation (no redesign)
+
+The N multistream implementation did not redesign Enhanced SDR:
+
+- `git diff c737124..abf9800` touches no visual/filter/render
+  sources: no changes to the Enhanced SDR filter, visual-quality
+  policy/settings, encoder-config path, GLSL, or Standard legacy
+  wiring. Standard remains the no-filter legacy path.
+- `VisualQualityTest` still passes in the 1332/0 harness: mode
+  mapping, neutral behavior, clamping, persistence, and mode
+  parsing remain pinned.
+- `PhaseMStructureTest.sdrStaysTheOnlyAdvertisedMode` still passes:
+  no `HDR` string occurs in shipped Kotlin sources, resources, or
+  the manifest. HDR remains NO-GO; Enhanced SDR is not HDR.
+- The visual service/UI seams remain present
+  (`applyVisualQuality`, `EnhancedSdrFilterRender`), and N only
+  added neighboring session/dashboard state around them.
+
+This validates preservation and policy, not visual quality. M14
+remains open: only device comparison and documented S25 acceptance
+can prove Standard function, Enhanced difference, color
+correctness, overlay readability, and performance.

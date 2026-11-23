@@ -181,6 +181,13 @@ preserved verbatim); Phase N extended with the multistream track
 remain PRESUMED COMPLETE (foundations present; user to confirm).
 No CHANGELOG file exists in the repo (checked 2026-11-23).
 
+Reconciliation (N multistream completion): N1–N6 are implemented
+in `01f2514` (pure layer), `06e769f` (Android layer), and
+`abf9800` (structure pins); harness 1332/0 across 93 classes.
+Implemented still does NOT mean device-verified: the N-device
+gates below remain open, including the Direct stats video-id
+fallback check.
+
 ### Phase M — VIDEO QUALITY (IMPLEMENTED — NOT device-verified)
 - [ ] HD and enhanced video quality.
 - [ ] Resolution and frame-rate controls.
@@ -192,7 +199,7 @@ No CHANGELOG file exists in the repo (checked 2026-11-23).
 #### Phase M engineering track (M1–M8) — implemented, device gates open
 - [x] M1 audit (prior report): pipeline, ladder, recovery, and gaps baselined.
 - [x] M2 pre-flight gating: `EncoderCapabilityProbe` (hardware AVC + surface + `areSizeAndRateSupported`) drives per-axis UI gating via `VideoCapabilityGate`; fail-open; 1440p ceiling; prepare-and-fallback ladder unchanged as the mandatory backstop.
-- [x] M3 bitrate safety: `BitratePolicy` per-profile min/default/max, prepare + on-the-fly clamps (service is the authority), guidance lines, manual step-down suggestion. No ABR (structure-pinned).
+- [x] M3 bitrate safety: `BitratePolicy` per-profile min/default/max, prepare + on-the-fly clamps (service is the authority), guidance lines, manual step-down suggestion. No ungated ABR: N6 adds governor-gated ABR only, below the manual ceiling, through the single shared applier (structure-pinned).
 - [x] M4 encoder config: I-frame interval 1–4s (2s default) verified against RootEncoder 2.8.1 sources (`KEY_I_FRAME_INTERVAL`); profile/level deliberately stay at the library default (-1, documented in `EncoderConfig`); hardware H.264 mandatory; init failure keeps the "Try 720p30" guidance and fallback is now messaged + diagnosed.
 - [x] M5 HDR: documented NO-GO — SDR only, nothing advertised (structure-pinned: no HDR string in any source).
 - [x] M6 telemetry/recovery: measured sender drops + encoder/sender/network flags surfaced in the workspace health card; encoder-side drops do not exist in the library and are never fabricated; `changeVideoSource` seam analyzed (reauth keeps using it) with recommendation-only `SurfaceRecoveryPolicy` (no auto trigger).
@@ -219,14 +226,14 @@ Original N scope (still open — measurement + long-run validation):
 - [ ] Background/lifecycle stability.
 - [ ] Long-duration streaming tests.
 
-#### Phase N multistream track — N1 API + N2 engine implemented, N3–N6 pending (doc: docs/N_MULTISTREAM.md)
-- [x] N1 YouTube Direct control plane: `direct/YouTubeDirectApi` (list/insert broadcasts + streams, bind, transition, get; single `mine=true` filter; client-side eligibility; reused Play-services auth + existing `youtube` scope; documented quota 1/50/50/50; redacted stream keys); 10 lifecycle tests. Session + UI pending.
-- [x] N2 engine: library audit proves `GenericStream` is single-output; `capture/MultiRtmpStream : StreamBase` fans one shared encoder to two independent `RtmpClient`s (audited `BaseSender` isolation: disconnected = no-op sends, stalled = bounded per-client drops); `DualRtmpStreamClient` (config fan-out, primary telemetry, independent retry); service migrated (single-output behavior identical); `MultiStreamStructureTest` (7 pins).
-- [ ] N3 independent destination lifecycle (state model + service commands + independent retries).
-- [ ] N4 destination UI (multi-select YouTube Direct + Manual RTMP cards, pre-start summary, incomplete-config blocking).
-- [ ] N5 floating live dashboard (per-output status, elapsed time, real-or-unavailable viewer count, chat + replies, dismiss-safe).
-- [ ] N6 bandwidth/recovery/thermal (measured warnings, failure-isolation + reconnect drills, long runs).
-- [ ] N-device gates: real broadcast create/select/bind/stream, dual-output failure isolation, dashboard truth, 2-hour dual stability. OPEN — nothing claims a working multistream yet.
+#### Phase N multistream track — N1–N6 implemented, device gates open (doc: docs/N_MULTISTREAM.md)
+- [x] N1 YouTube Direct control plane: `direct/YouTubeDirectApi` (list/insert broadcasts + streams, bind, transition, get; single `mine=true` filter; client-side eligibility; reused Play-services auth + existing `youtube` scope; documented quota 1/50/50/50; redacted stream keys); 10 lifecycle tests. Session + UI are implemented under N3/N4.
+- [x] N2 engine: library audit proves `GenericStream` is single-output; `capture/MultiRtmpStream : StreamBase` fans one shared encoder to two independent `RtmpClient`s (audited `BaseSender` isolation: disconnected = no-op sends, stalled = bounded per-client drops); `DualRtmpStreamClient` (config fan-out, primary telemetry, independent retry); service migrated (single-output behavior identical); `MultiStreamStructureTest` pins, with the recorder-only pin retargeted for the live N4 secondary.
+- [x] N3 independent destination lifecycle: `DirectLifecycle` reducer, conservative reuse-or-create provisioning, 1,000-unit/day control quota, low-quota stats, auth/quota/eligibility error taxonomy, off-main worker, key-memory handling, best-effort transitions/stats, independent Manual RTMP.
+- [x] N4 modes + dual outputs: YouTube-only/Manual-only/DUAL modes; one Start; shared capture/encoder; independent RTMP state/retry/stop/health; aggregate session truth; invalid-secondary loud refusal; keyframe-on-attach fix from the 2.8.1 audit.
+- [x] N5 floating dashboard: compact + full-panel surfaces from the existing popup, once-per-session auto-open, dismiss-safe/service-owned session, restore-after-recreation, preserved bitrate/chat/speaker/stream-audio/stop/minimize/close behavior.
+- [x] N6 measurement/governor: requested/applied/measured bitrates, per-output drops/reconnects, fps, encoder/sender/network health, honest stats/vitals with explicit gaps, sustainable-throughput ABR with proof/fallback, independent mic mute, chronometer notification.
+- [ ] N-device gates: real broadcast reuse-or-create/bind/stream, dual-output failure isolation, stats video-id mapping, dashboard truth, 2-hour dual stability. OPEN — nothing claims a working multistream yet.
 
 ### Phase O — FINAL INTEGRATION & RELEASE VALIDATION (NOT STARTED)
 - [ ] Complete A–N integration audit.
@@ -260,5 +267,5 @@ Defects L-H1…L-H6 from the 2026-11-23 audit:
 | K | Scene Studio K1–K10 + R-track (above) | COMPLETE except K10 encoder parity + R10b (both device-gated); R5–R8 verified complete |
 | L | Chat L1–L4b + OAuth correction (6caaaae) + accounts hub (50e86f9) + OAuth repair + destination system + L-H2/H5/H6 fixes | IMPLEMENTED — NOT device-verified; L-device gate open |
 | M | VIDEO QUALITY (restored original, above) + M1–M8 engineering track + M9–M14 visual track | IMPLEMENTED — NOT device-verified; M-device + M14 gates open |
-| N | PERFORMANCE & COMPATIBILITY (original, above) + multistream track (N1 API + N2 engine done; N3–N6 pending) | IN PROGRESS — NOT device-verified; N-device gates open |
+| N | PERFORMANCE & COMPATIBILITY (original, above) + multistream track (N1–N6 implemented) | IMPLEMENTED — NOT device-verified; N-device gates open |
 | O | FINAL INTEGRATION & RELEASE VALIDATION (restored original, above) | NOT STARTED — release only with explicit approval |
