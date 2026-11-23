@@ -201,8 +201,10 @@ per the 1175-test JVM gate, but none of it has on-device proof.
 Defects L-H1…L-H6 from the 2026-11-23 audit:
 - [x] L-H1 Twitch sticky-interrupt hot spin: fixed in `56a515a` (consumed interrupt, mirrored from `6caaaae`); `pendingPollsRespectServerIntervalAfterLinkWake` proves 1 poll per 5s server interval after the link wake (fails 3976-vs-1 without the fix); harness 1176/0.
 - [ ] L-H2 YouTube sends have no rate gate (`ChatRateLimiter` is Twitch-only); rapid taps spend 20 units each to the day cap. Add a spacing gate.
-- [ ] L-H3 Stale privacy copy: `ProductPages.kt` still describes WebView video-ID chat (removed in L4b). Rewrite before any store submission.
-- [ ] L-H4 Overlay misdirection: "Settings → Live chat" names a screen that does not exist; the Twitch client-ID field is on the Scenes home panel. Fix the copy or add the entry point.
+- [x] L-H3 Stale privacy copy: fixed in `50e86f9` — in-app `PrivacyText`, `docs/privacy-policy.html`, and README now describe the real Google-authorization and Twitch device-code flows.
+- [x] L-H4 Overlay misdirection: fixed in `50e86f9` — added the entry point (Settings → Accounts & Integrations) and repointed the overlay hint at it.
+- [x] L-accounts hub (`50e86f9`): Settings → Accounts & Integrations page reusing the shared `ChatSessionManager` (no duplicate OAuth/token store/provider); YouTube connect/disconnect/reconnect + quota note, Twitch status + Client ID instructions + device code + disconnect, Coming Soon cards for Kick/Facebook Live that cannot start OAuth; 24 hub tests, harness 1200/0. Device OAuth still USER TEST REQUIRED.
+- [x] L-research (`50e86f9`, `docs/INTEGRATIONS.md`): Kick (send yes, backendless read no — webhooks only) and Facebook Live (comments API, reviewed-app + Page tokens) documented as coming soon; TikTok LIVE and Rumble rejected (no public official chat API).
 - [ ] L-H5 Copy/KDoc nits: "fresh code" prompts on the codeless YouTube flow (both surfaces); `insertMessage` KDoc "(50 units)" vs actual 20; `ChatDeviceAuth` KDoc still claims YouTube uses device flow.
 - [ ] L-H6 `ChatSessionManager.elapsedMs()` returns wall clock, not monotonic; switch to an uptime clock.
 - [ ] L-device gate (K9 track above): full on-device acceptance on the Galaxy S25 Ultra — YouTube link/receive/send/retry/unlink, Twitch link/round-trip, reconnect drill with RTMP continuity, quota/renewal long session. REQUIRED before Phase M.

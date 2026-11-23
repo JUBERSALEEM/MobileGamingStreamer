@@ -48,6 +48,8 @@ import com.jubersaleem.mobilegamingstreamer.studio.editor.SceneEditorScreen
 import com.jubersaleem.mobilegamingstreamer.studio.editor.SceneEditorState
 import com.jubersaleem.mobilegamingstreamer.studio.home.ImportPreviewDialog
 import com.jubersaleem.mobilegamingstreamer.studio.home.SceneHomeActions
+import com.jubersaleem.mobilegamingstreamer.studio.accounts.AccountsHub
+import com.jubersaleem.mobilegamingstreamer.studio.accounts.AccountsPage
 import com.jubersaleem.mobilegamingstreamer.studio.home.ScenesHomeScreen
 import com.jubersaleem.mobilegamingstreamer.studio.navigation.SceneStudioRoute
 

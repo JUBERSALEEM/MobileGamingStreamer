@@ -13,7 +13,7 @@
 - L-H4: the overlay's client-ID hint now points at the real destination (Settings → Accounts & Integrations).
 
 ### Verification boundary
-- JVM harness: 1201/1201 (1176 baseline + 25 new), no existing test weakened. Android compilation, unit tests, lint, APK and emulator install verified via GitHub Actions CI on this branch. Physical-device OAuth and live chat round-trips still USER TEST REQUIRED.
+- JVM harness: 1200/1200 (1176 baseline + 24 new), no existing test weakened. Android compilation, unit tests, lint, APK and emulator install verified via GitHub Actions CI on this branch. Physical-device OAuth and live chat round-trips still USER TEST REQUIRED.
 
 ## 0.5.25-dev — Build repair: Studio actions wiring + Play-services token invalidation
 

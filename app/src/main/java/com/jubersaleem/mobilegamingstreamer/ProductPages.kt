@@ -13,6 +13,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -23,9 +24,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-/** Settings: the clay appearance system plus the legal and privacy menus. */
+/** Settings: appearance, accounts & integrations, and the legal and privacy menus. */
 @Composable
 fun SettingsPage(
+    onAccounts: () -> Unit,
     onTerms: () -> Unit,
     onPrivacy: () -> Unit,
     onAbout: () -> Unit
@@ -348,7 +350,7 @@ The current development build does not require an account and does not include d
 • Accessibility service: microphone concurrency support during gameplay as described above.
 • Display over other apps: optional floating controls.
 • Notifications: persistent broadcast status and stop control.
-• Internet: connect to your selected RTMP/RTMPS destination and load optional YouTube chat.
+• Internet: connect to your selected RTMP/RTMPS destination and reach the YouTube/Twitch chat APIs when linked.
 
 5. Sharing and retention
 Audiovisual content is sent to the destination you choose. The destination provider's collection, retention, access and deletion practices are controlled by that provider. The app does not operate a separate stream archive or developer-operated analytics backend in this build. Android may retain system diagnostics according to device settings.
