@@ -309,3 +309,40 @@ explicitly supersede their earlier assumptions:
    or unavailable; chat round-trip; dismiss/reopen safety.
 4. Long run: 2-hour dual stream — stability, A/V sync,
    thermal, battery.
+
+## Post-N audit (2026-11-23; code-verified, NOT device-verified)
+
+Implemented on `arena/239daa25-mobilegamingstreamer` (`a3d5902` +
+fixes; harness 1386/0; Android CI `45179644356` green; PR #2 OPEN).
+
+- Connecting stuck (gate-3 setup path): an armed YouTube link
+  nobody completes posted CONNECTING forever on Settings, Stream,
+  overlay, and Scenes. Now bounded everywhere — provider link
+  watchdog (180s), manager-routed completions with
+  stopped-provider revival, a 60s `authorize()` watchdog, and
+  disarm-on-open-failure at all four sign-in entries; a grant
+  landing late still wins.
+- Stats video source (gate 1): the broadcast id IS the video id
+  (official Live Streaming API: one resource, one shared ID —
+  verified against the docs). Provisioning now records it
+  explicitly (`Provisioned.videoId`), the handoff carries it
+  (`EXTRA_DIRECT_VIDEO_ID`), and the poll prefers it; the
+  broadcast id remains as the documented fallback. No extra quota.
+- Dashboard truth (gate 3): concurrent/cumulative unchanged
+  (independent, honest unavailable, poll age); elapsed
+  (`formatSessionElapsed`) and chat-this-session (`sessionChatLine`,
+  exact counters) added to the Stream dashboard, and a
+  watching/chat/elapsed mini-line added to the overlay compact.
+- Overlay layers (gate 3): Layer 1 (compact dashboard) accepted
+  with the mini-line; Layer 2 (automatic translucent incoming-chat
+  cards: 3 visible / 8 queued, 8s auto-dismiss, draggable +
+  persisted, tap opens Stream Controls, hidden while the panel is
+  open) added beside the untouched MGS Stream Controls.
+- Dual/audio (gates 2–4): independence, exhaustion-gated stop,
+  frames-only live transition, mic-leg gain, single-applier ABR,
+  and the notification chronometer re-verified in code; no changes.
+
+Device drills added to the gates: Connecting stuck-drill
+(airplane/cancel mid-link, then retry), stats/elapsed/chat line
+checks, Layer-2 cards during live gameplay, and the dual
+kill-one-leg drill — all on the user's S25 Ultra.

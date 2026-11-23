@@ -269,3 +269,42 @@ Defects L-H1…L-H6 from the 2026-11-23 audit:
 | M | VIDEO QUALITY (restored original, above) + M1–M8 engineering track + M9–M14 visual track | IMPLEMENTED — NOT device-verified; M-device + M14 gates open |
 | N | PERFORMANCE & COMPATIBILITY (original, above) + multistream track (N1–N6 implemented) | IMPLEMENTED — NOT device-verified; N-device gates open |
 | O | FINAL INTEGRATION & RELEASE VALIDATION (restored original, above) | NOT STARTED — release only with explicit approval |
+
+### Post-N audit (2026-11-23): YouTube Connecting + stats + Layer-2 cards
+Evidence-based audit of HEAD `eda131c`, implemented on `arena/239daa25-mobilegamingstreamer`
+(`a3d5902`, fixes `94a9a84`/`8572b24`); harness 1386/0; CI green (Android `45179644356`,
+Dev `45179632339`); PR #2 stays OPEN. Nothing below is device-verified.
+- [x] N-A1 YouTube "Connecting" stuck (Settings + Stream): an armed link nobody completes
+  posted CONNECTING forever (root cause, traced provider→bus→both pages). FIXED — provider
+  link watchdog 180s (pure `linkWaitExpired`, late grant still wins), manager-routed
+  completions (`interactiveGrant/Denied/Failed`) that revive a stopped-but-enabled provider,
+  60s `authorize()` watchdog in `YouTubeAuthActivity` (stands down at the picker,
+  exactly-once), disarm-on-open-failure at all four sign-in entries, Stream `startAll()` +
+  bus-reason parity with Settings.
+- [x] N-A2 OAuth/silent/token/error/reconnect coverage: `YouTubeLinkWatchdogTest` (4),
+  `ChatInteractiveCompletionTest` (3), `YouTubeConnectingStructureTest` (5) added; existing
+  `YouTubeAuthFlowTest` (7) untouched and green.
+- [x] N-B Direct end-to-end VERIFIED (no behavior change): conservative reuse-or-create +
+  bind, memory-only handoff, projection gating with denial cleanup, live transition only
+  on first confirmed frames (never LIVE from provisioning alone — reducer pin added),
+  best-effort stop-complete, keys absent from logs/diagnostics.
+- [x] N-C stats: the broadcast-ID-as-video-ID fallback is CORRECT per the official Live
+  Streaming API (one resource, one shared ID — verified against the docs, not assumed) and
+  is now explicit end to end (`Provisioned.videoId` → handoff extra → poll preference,
+  pinned). Concurrent/cumulative stay independent with honest unavailable + poll age;
+  ADDED independent elapsed + chat-this-session lines on the Stream dashboard and the
+  overlay compact mini-line. Quota unchanged (1 unit/min + guardrail spend-first).
+- [x] N-D overlay: Layer 1 ACCEPTED (compact auto-open/dismiss-safe + new stats mini-line);
+  Layer 2 BUILT (`OverlayChatCardsController` + pure `ChatCardPolicy`: automatic
+  translucent cards, 3 visible / 8 queued, 8s auto-dismiss, draggable + persisted, tap
+  opens Stream Controls, hidden while the panel shows the log). MGS Stream Controls
+  untouched.
+- [x] N-E dual reliability VERIFIED (no code change): independent routers/drivers/budgets,
+  fail-output-never-stop semantics, exhaustion-gated stop, per-output confirmation.
+- [x] N-F audio/bitrate/notification VERIFIED (no code change): independent mic leg
+  (`effectiveMicGain`), watchdog-only governor with single applier, notification carries
+  destinations + outputs + chronometer.
+- [ ] N-device gates (matrix above): unchanged — full on-device acceptance on the Galaxy
+  S25 Ultra still REQUIRED, now extended with: Connecting stuck-drill (airplane/link-cancel
+  mid-flow), stats/elapsed/chat lines, Layer-2 cards during gameplay, dual kill-one-leg
+  drill. Device validation is the user's; nothing here claims it.
