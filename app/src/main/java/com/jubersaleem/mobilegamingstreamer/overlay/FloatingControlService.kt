@@ -19,19 +19,17 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
-import android.webkit.WebChromeClient
-import android.webkit.WebView
-import android.webkit.WebViewClient
 import android.widget.Button
-import android.widget.EditText
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import com.jubersaleem.mobilegamingstreamer.R
 import com.jubersaleem.mobilegamingstreamer.AudioRouteLabels
 import com.jubersaleem.mobilegamingstreamer.BroadcastStatusKind
 import com.jubersaleem.mobilegamingstreamer.capture.RtmpBroadcastService
+import com.jubersaleem.mobilegamingstreamer.chat.ChatManagerHolder
 import com.jubersaleem.mobilegamingstreamer.classifyBroadcastStatus
 import com.jubersaleem.mobilegamingstreamer.isStartingBroadcastMessage
 import com.jubersaleem.mobilegamingstreamer.capture.SpeakerMutePolicy
@@ -44,7 +42,7 @@ class FloatingControlService : Service() {
     private val handler = Handler(Looper.getMainLooper())
     private var bubble: ImageView? = null
     private var panel: View? = null
-    private var chat: WebView? = null
+    private var chatController: OverlayChatController? = null
     private var bubbleParams: WindowManager.LayoutParams? = null
     private var dismissTarget: TextView? = null
     private var dismissingBubble = false
@@ -98,6 +96,11 @@ class FloatingControlService : Service() {
         if (prefs.getBoolean(KEY_BUBBLE_DISMISSED, false)) { stopSelf(); return START_NOT_STICKY }
         refreshBroadcastState()
         if (bubble == null) createBubble()
+        try {
+            ChatManagerHolder.get(this).startAll()
+        } catch (_: Exception) {
+        }
+        chatController?.start()
         adoptSpeakerMuteOwnership()
         streamAudioMuted = getSharedPreferences(RtmpBroadcastService.STATE_PREFS, MODE_PRIVATE).getBoolean(RtmpBroadcastService.KEY_STREAM_AUDIO_MUTED, false)
         renderBroadcastState()
@@ -188,12 +191,9 @@ class FloatingControlService : Service() {
     }
 
     private fun createPanel(type: Int, flags: Int) {
-        val root = LinearLayout(this).apply {
+        val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(12), dp(10), dp(12), dp(12))
-            background = panelSurfaceBackground()
-            elevation = dp(18).toFloat()
-            clipToOutline = true
         }
         val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         val title = TextView(this).apply {
@@ -209,7 +209,7 @@ class FloatingControlService : Service() {
         header.addView(title, LinearLayout.LayoutParams(0, dp(48), 1f))
         header.addView(minimize, LinearLayout.LayoutParams(dp(48), dp(48)))
         header.addView(clayOverlayButton("×", 14f).apply { contentDescription = "Hide floating controls"; setOnClickListener { dismissBubbleByDrag() } }, LinearLayout.LayoutParams(dp(48), dp(48)))
-        root.addView(header)
+        content.addView(header)
 
         val status = TextView(this).apply {
             text = "Broadcast setup ready"
@@ -219,14 +219,14 @@ class FloatingControlService : Service() {
             setPadding(0, dp(3), 0, dp(8))
         }
         statusLabel = status
-        root.addView(status)
+        content.addView(status)
         val label = TextView(this).apply {
             text = "VIDEO BITRATE"
             setTextColor(0xFF9C97B3.toInt())
             textSize = 10f
             typeface = Typeface.DEFAULT_BOLD
         }
-        root.addView(label)
+        content.addView(label)
         val bitrateRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         listOf(4000, 6000, 8000, 12000, 16000, 18000).forEach { kbps ->
             val button = clayOverlayButton("${kbps / 1000}M", 10f).apply {
@@ -239,59 +239,18 @@ class FloatingControlService : Service() {
             }
             bitrateRow.addView(button, LinearLayout.LayoutParams(0, dp(48), 1f))
         }
-        root.addView(bitrateRow)
+        content.addView(bitrateRow)
 
-        val chatLabel = TextView(this).apply {
-            text = "YOUTUBE LIVE CHAT"
-            setTextColor(0xFF9C97B3.toInt())
-            textSize = 10f
-            typeface = Typeface.DEFAULT_BOLD
-            setPadding(0, dp(9), 0, dp(3))
-        }
-        root.addView(chatLabel)
-        val videoId = EditText(this).apply {
-            hint = "Live video ID (until YouTube account linking)"
-            setSingleLine(true)
-            textSize = 11f
-            typeface = Typeface.MONOSPACE
-            setTextColor(0xFFE9E7F5.toInt())
-            setHintTextColor(0xFF8E89A3.toInt())
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = dp(16).toFloat()
-                setColor(0xFF1B1B25.toInt())
-                setStroke(dp(1), 0xFF4A4A5E.toInt())
-            }
-            setPadding(dp(12), 0, dp(12), 0)
-        }
-        root.addView(videoId, LinearLayout.LayoutParams(-1, dp(48)))
-        val chatButton = clayOverlayButton("OPEN LIVE CHAT", 11f).apply {
-            setTextColor(0xFFFFFFFF.toInt())
-            background = overlayButtonBackground(0xFFD95F45.toInt())
-            setOnClickListener {
-                val id = videoId.text.toString().trim()
-                if (!id.matches(Regex("[A-Za-z0-9_-]{6,}"))) {
-                    Toast.makeText(this@FloatingControlService, "Enter a valid YouTube live video ID", Toast.LENGTH_SHORT).show()
-                } else {
-                    val web = chat ?: WebView(this@FloatingControlService).also {
-                        it.settings.javaScriptEnabled = true
-                        it.settings.domStorageEnabled = true
-                        it.webChromeClient = WebChromeClient()
-                        it.webViewClient = WebViewClient()
-                        chat = it
-                        root.addView(it, LinearLayout.LayoutParams(-1, dp(220)))
-                    }
-                    web.visibility = View.VISIBLE
-                    web.loadUrl("https://www.youtube.com/live_chat?v=$id&is_popout=1")
-                }
-            }
-        }
-        root.addView(chatButton)
+        // L4b native chat (account linking + live messages + send).
+        // Replaces the old video-ID WebView popout.
+        val controller = OverlayChatController(this, ChatManagerHolder.get(this))
+        chatController = controller
+        content.addView(controller.buildSection())
         val speaker = clayOverlayButton("", 11f).apply {
             setOnClickListener { toggleSpeakerMute() }
         }
         speakerButton = speaker
-        root.addView(speaker)
+        content.addView(speaker)
         val streamAudio = clayOverlayButton("", 11f).apply {
             setOnClickListener {
                 streamAudioMuted = !streamAudioMuted
@@ -300,7 +259,7 @@ class FloatingControlService : Service() {
             }
         }
         streamAudioButton = streamAudio
-        root.addView(streamAudio)
+        content.addView(streamAudio)
 
         val stop = clayOverlayButton("", 12f).apply {
             setTextColor(0xFFFFFFFF.toInt())
@@ -325,7 +284,7 @@ class FloatingControlService : Service() {
             }
         }
         stopButton = stop
-        root.addView(stop)
+        content.addView(stop)
         val footer = TextView(this).apply {
             setTextColor(0xFF8E89A3.toInt())
             textSize = 9f
@@ -334,7 +293,16 @@ class FloatingControlService : Service() {
             setPadding(0, dp(8), 0, 0)
         }
         footerLabel = footer
-        root.addView(footer)
+        content.addView(footer)
+
+        // The chat section makes the panel taller than one screen on
+        // small devices — scroll instead of clipping controls away.
+        val root = ScrollView(this).apply {
+            background = panelSurfaceBackground()
+            elevation = dp(18).toFloat()
+            clipToOutline = true
+            addView(content)
+        }
 
         val lp = WindowManager.LayoutParams(dp(320), dp(520), type, flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv(), PixelFormat.TRANSLUCENT).apply {
             gravity = Gravity.TOP or Gravity.END
@@ -385,8 +353,8 @@ class FloatingControlService : Service() {
     }
 
     private fun removeOverlayViews() {
-        chat?.apply { stopLoading(); loadUrl("about:blank"); destroy() }
-        chat = null
+        chatController?.stop()
+        chatController = null
         dismissTarget?.let { try { wm.removeView(it) } catch (_: Exception) { } }; dismissTarget = null
         panel?.let { try { wm.removeView(it) } catch (_: Exception) { } }; panel = null
         bubble?.let { try { wm.removeView(it) } catch (_: Exception) { } }; bubble = null
@@ -614,8 +582,9 @@ class FloatingControlService : Service() {
             statusReceiverRegistered = false
         }
         handler.removeCallbacksAndMessages(null)
-        chat?.apply { stopLoading(); loadUrl("about:blank"); destroy() }
-        chat = null
+        chatController?.stop()
+        chatController = null
+        ChatManagerHolder.stopAllIfPresent()
         dismissTarget?.let { try { wm.removeView(it) } catch (_: Exception) { } }
         dismissTarget = null
         panel?.let { try { wm.removeView(it) } catch (_: Exception) { } }

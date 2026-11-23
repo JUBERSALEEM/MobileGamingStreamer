@@ -36,7 +36,24 @@ data class ChatQuotaLedger(
     fun spentAt(wallMs: Long): Int =
         if (wallMs / DAY_MS != dayBucket) 0 else spentUnits
 
+    /** Persisted form (`dayBucket:spentUnits`). Garbage decodes to null. */
+    fun encode(): String = "$dayBucket:$spentUnits"
+
     companion object {
         const val DAY_MS = 86_400_000L
+
+        fun decode(raw: String?): ChatQuotaLedger? {
+            try {
+                if (raw.isNullOrBlank()) return null
+                val parts = raw.trim().split(':')
+                if (parts.size != 2) return null
+                val bucket = parts[0].toLongOrNull() ?: return null
+                val spent = parts[1].toIntOrNull() ?: return null
+                if (spent < 0) return null
+                return ChatQuotaLedger(bucket, spent)
+            } catch (_: Exception) {
+                return null
+            }
+        }
     }
 }

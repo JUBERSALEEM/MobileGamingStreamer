@@ -26,6 +26,7 @@ import com.jubersaleem.mobilegamingstreamer.scene.SceneSourceRegistry
 import com.jubersaleem.mobilegamingstreamer.scene.StreamScene
 import com.jubersaleem.mobilegamingstreamer.scene.StreamSceneCollection
 import com.jubersaleem.mobilegamingstreamer.scene.StreamSceneSource
+import com.jubersaleem.mobilegamingstreamer.studio.chat.ChatStatusPanel
 import com.jubersaleem.mobilegamingstreamer.studio.components.RenameDialog
 import com.jubersaleem.mobilegamingstreamer.studio.components.SceneErrorBanner
 import com.jubersaleem.mobilegamingstreamer.studio.components.StudioEmptyState
@@ -163,5 +164,6 @@ fun ScenesHomeScreen(
                 onDismiss = { pickerOpen = false }
             )
         }
+        ChatStatusPanel()
     }
 }
