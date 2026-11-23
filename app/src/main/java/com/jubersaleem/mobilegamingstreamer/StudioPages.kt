@@ -32,8 +32,13 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.jubersaleem.mobilegamingstreamer.capture.BitratePolicy
 import com.jubersaleem.mobilegamingstreamer.capture.CapturePhase
 import com.jubersaleem.mobilegamingstreamer.capture.CaptureSessionPolicy
+import com.jubersaleem.mobilegamingstreamer.capture.StreamHealth
+import com.jubersaleem.mobilegamingstreamer.capture.StreamTelemetry
+import com.jubersaleem.mobilegamingstreamer.capture.SurfaceRecoveryPolicy
+import com.jubersaleem.mobilegamingstreamer.capture.VideoCapabilityGate
 
 private fun audioModeLabel(mode: String): String = when (mode) {
     "MIC" -> "Microphone only"
@@ -297,6 +302,25 @@ fun StudioHomePage(
     }
 }
 
+/**
+ * M7 Phase M state for the broadcast workspace, assembled by the
+ * activity: pre-flight encoder support, manual bitrate / I-frame
+ * selections, and live measured telemetry. Defaults render the
+ * pre-stream idle card (everything enabled, telemetry unknown).
+ */
+data class StreamQualityUiState(
+    val profileSupport: Map<String, Boolean> = emptyMap(),
+    val bitrateMbps: String = "8",
+    val iframeSeconds: String = "2",
+    val health: String = StreamHealth.UNKNOWN.name,
+    val encoderOk: Boolean = false,
+    val senderOk: Boolean = false,
+    val networkOk: Boolean = false,
+    val droppedVideo: Long = 0L,
+    val droppedAudio: Long = 0L,
+    val surfaceHint: Boolean = false
+)
+
 /** Broadcast workspace: destination, video profile and transport controls. */
 @Composable
 fun StreamWorkspacePage(
@@ -318,9 +342,13 @@ fun StreamWorkspacePage(
     capturePhase: String,
     onGoLive: () -> Unit,
     onStopLive: () -> Unit,
-    onReconnectCapture: () -> Unit
+    onReconnectCapture: () -> Unit,
+    qualityUi: StreamQualityUiState = StreamQualityUiState(),
+    onBitrate: (String) -> Unit = {},
+    onIframe: (String) -> Unit = {}
 ) {
     val p = LocalMgsPalette.current
+    val fpsInt = fps.toIntOrNull() ?: 30
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         ClayPageHeader(
             eyebrow = "Broadcast workspace",
@@ -407,15 +435,135 @@ fun StreamWorkspacePage(
                         contentColor = p.accentDeep
                     )
                 }
-                ClayOptionGroup("Resolution", listOf("720p", "1080p", "1440p"), quality, onQuality)
-                ClayOptionGroup("Frame rate", listOf("30", "60"), fps, onFps, suffix = " FPS")
+                val support = qualityUi.profileSupport
+                val comboOk = VideoCapabilityGate.isSupported(support, quality, fpsInt)
+                ClayOptionGroup(
+                    "Resolution",
+                    listOf("720p", "1080p", "1440p"),
+                    quality,
+                    onQuality,
+                    enabledOptions = VideoCapabilityGate.enabledResolutions(fpsInt, support)
+                )
+                ClayOptionGroup(
+                    "Frame rate",
+                    listOf("30", "60"),
+                    fps,
+                    onFps,
+                    suffix = " FPS",
+                    enabledOptions = VideoCapabilityGate.enabledFps(quality, support)
+                )
                 ClayOptionGroup("Orientation", listOf("AUTO", "LANDSCAPE", "PORTRAIT"), orientation, onOrientation)
+                if (!comboOk) {
+                    Text(
+                        text = "$quality @ ${fpsInt}fps failed this device's encoder pre-check — " +
+                            "pick a lit option, or start anyway and the encoder falls back automatically.",
+                        color = p.warning,
+                        fontSize = 11.sp,
+                        lineHeight = 16.sp
+                    )
+                }
+                val bitrateOptions = BitratePolicy.PRESETS_MBPS.map { it.toString() }
+                val inRange = BitratePolicy.presetsFor(quality, fpsInt).map { it.toString() }.toSet()
+                ClayOptionGroup(
+                    "Bitrate (manual)",
+                    bitrateOptions,
+                    qualityUi.bitrateMbps,
+                    onBitrate,
+                    suffix = " Mbps",
+                    enabledOptions = inRange
+                )
                 Text(
-                    text = "Higher resolutions and 60 FPS depend on encoder support, game orientation, network and device temperature.",
+                    text = BitratePolicy.guidance(quality, fpsInt),
                     color = p.muted,
                     fontSize = 10.sp,
                     lineHeight = 14.sp
                 )
+                ClayOptionGroup(
+                    "I-frame interval",
+                    listOf("1", "2", "3", "4"),
+                    qualityUi.iframeSeconds,
+                    onIframe,
+                    suffix = " s"
+                )
+                Text(
+                    text = "Higher resolutions and 60 FPS depend on encoder support, game orientation, network and device temperature. " +
+                        "Dimmed options failed the pre-check; lit options can still fall back automatically at start if the encoder rejects them.",
+                    color = p.muted,
+                    fontSize = 10.sp,
+                    lineHeight = 14.sp
+                )
+            }
+        }
+
+        val telemetry = StreamTelemetry(
+            health = try {
+                StreamHealth.valueOf(qualityUi.health)
+            } catch (_: Exception) {
+                StreamHealth.UNKNOWN
+            },
+            encoderOk = qualityUi.encoderOk,
+            senderOk = qualityUi.senderOk,
+            networkOk = qualityUi.networkOk,
+            droppedVideo = qualityUi.droppedVideo,
+            droppedAudio = qualityUi.droppedAudio,
+            surfaceHint = qualityUi.surfaceHint
+        )
+        if (broadcastActive || broadcastStarting) {
+            ClaySurface(shape = RoundedCornerShape(30.dp)) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            ClaySectionLabel("Stream health")
+                            Text(
+                                text = telemetry.healthLabel(),
+                                color = p.text,
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.Black
+                            )
+                        }
+                        ClayIconBadge(
+                            icon = Icons.Rounded.Speed,
+                            containerColor = p.accentSoft,
+                            contentColor = p.accentDeep
+                        )
+                    }
+                    telemetry.summaryLines().forEach { line ->
+                        Text(
+                            text = line,
+                            color = p.muted,
+                            fontSize = 11.sp,
+                            lineHeight = 16.sp
+                        )
+                    }
+                    if (telemetry.surfaceHint) {
+                        Text(
+                            text = SurfaceRecoveryPolicy.GUIDANCE,
+                            color = p.warning,
+                            fontSize = 11.sp,
+                            lineHeight = 16.sp
+                        )
+                    }
+                    val suggestion = BitratePolicy.stepDownSuggestion(
+                        quality, fpsInt, ((qualityUi.bitrateMbps.toIntOrNull() ?: 8) * 1_000_000),
+                        broadcastActive && telemetry.hasPressure()
+                    )
+                    suggestion?.let {
+                        Text(
+                            text = it,
+                            color = p.warning,
+                            fontSize = 11.sp,
+                            lineHeight = 16.sp
+                        )
+                    }
+                }
             }
         }
 

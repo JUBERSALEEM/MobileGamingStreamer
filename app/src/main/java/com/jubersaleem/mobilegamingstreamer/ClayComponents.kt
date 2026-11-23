@@ -10,6 +10,7 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.draw.alpha
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -276,7 +277,13 @@ fun ClayOptionGroup(
     selected: String,
     onSelect: (String) -> Unit,
     modifier: Modifier = Modifier,
-    suffix: String = ""
+    suffix: String = "",
+    /**
+     * M2/M3 subset of [options] the user may pick (null = all).
+     * Disabled options render dimmed with no click target; the
+     * pre-flight encoder probe and the bitrate policy supply these.
+     */
+    enabledOptions: Set<String>? = null
 ) {
     val p = LocalMgsPalette.current
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -297,11 +304,13 @@ fun ClayOptionGroup(
         ) {
             options.forEach { option ->
                 val chosen = option == selected
+                val enabled = enabledOptions?.contains(option) ?: true
                 val itemShape = RoundedCornerShape(16.dp)
                 Box(
                     modifier = Modifier
                         .weight(1f)
                         .heightIn(min = 52.dp)
+                        .alpha(if (enabled) 1f else 0.35f)
                         .then(
                             if (chosen) {
                                 Modifier
@@ -337,7 +346,11 @@ fun ClayOptionGroup(
                         .then(
                             if (chosen) Modifier.border(1.dp, p.clayEdge.copy(alpha = 0.7f), itemShape) else Modifier
                         )
-                        .selectable(selected = chosen, role = Role.RadioButton) { onSelect(option) },
+                        .selectable(
+                            selected = chosen,
+                            enabled = enabled,
+                            role = Role.RadioButton
+                        ) { onSelect(option) },
                     contentAlignment = Alignment.Center
                 ) {
                     Text(

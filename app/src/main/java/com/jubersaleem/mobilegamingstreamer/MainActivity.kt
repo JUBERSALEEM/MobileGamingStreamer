@@ -18,12 +18,16 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.jubersaleem.mobilegamingstreamer.capture.BitratePolicy
 import com.jubersaleem.mobilegamingstreamer.capture.CaptureConsent
 import com.jubersaleem.mobilegamingstreamer.capture.CapturePhase
 import com.jubersaleem.mobilegamingstreamer.capture.CaptureSessionPolicy
+import com.jubersaleem.mobilegamingstreamer.capture.EncoderCapabilityProbe
 import com.jubersaleem.mobilegamingstreamer.capture.MgsMicAccessibilityService
 import com.jubersaleem.mobilegamingstreamer.capture.RtmpBroadcastService
 import com.jubersaleem.mobilegamingstreamer.capture.ScreenCaptureService
+import com.jubersaleem.mobilegamingstreamer.capture.StreamHealth
+import com.jubersaleem.mobilegamingstreamer.capture.VideoCapabilityGate
 import com.jubersaleem.mobilegamingstreamer.overlay.FloatingControlService
 import com.jubersaleem.mobilegamingstreamer.scene.ALL_SCENES_COLLECTION_ID
 import com.jubersaleem.mobilegamingstreamer.scene.MAX_COLLECTION_NAME_CHARS
@@ -99,6 +103,19 @@ class MainActivity : ComponentActivity() {
     private var quality by mutableStateOf("1080p")
     private var fps by mutableStateOf("30")
     private var orientation by mutableStateOf("LANDSCAPE")
+    // M2–M7 Phase M workspace state: manual bitrate (profile default
+    // until the user picks), I-frame interval, pre-flight support
+    // (fail-open until the probe reports), and live telemetry.
+    private var streamBitrateMbps by mutableStateOf("8")
+    private var iframeSeconds by mutableStateOf("2")
+    private var profileSupport by mutableStateOf(VideoCapabilityGate.allSupported())
+    private var streamHealth by mutableStateOf(StreamHealth.UNKNOWN.name)
+    private var telemetryEncoderOk by mutableStateOf(false)
+    private var telemetrySenderOk by mutableStateOf(false)
+    private var telemetryNetworkOk by mutableStateOf(false)
+    private var telemetryDroppedVideo by mutableStateOf(0L)
+    private var telemetryDroppedAudio by mutableStateOf(0L)
+    private var telemetrySurfaceHint by mutableStateOf(false)
     private var audioMode by mutableStateOf("BALANCED")
     private var pendingLive by mutableStateOf(false)
     private var pendingReauth by mutableStateOf(false)
@@ -182,6 +199,14 @@ class MainActivity : ComponentActivity() {
             videoPaused = intent.getBooleanExtra(RtmpBroadcastService.EXTRA_STATUS_VIDEO_PAUSED, false)
             audioCaptureActive = intent.getBooleanExtra(RtmpBroadcastService.EXTRA_STATUS_CAPTURE, false)
             capturePhase = intent.getStringExtra(RtmpBroadcastService.EXTRA_STATUS_CAPTURE_STATE) ?: capturePhase
+            // M6 telemetry (measured values; every publish carries them).
+            streamHealth = intent.getStringExtra(RtmpBroadcastService.EXTRA_STATUS_HEALTH) ?: streamHealth
+            telemetryEncoderOk = intent.getBooleanExtra(RtmpBroadcastService.EXTRA_STATUS_ENCODER_OK, false)
+            telemetrySenderOk = intent.getBooleanExtra(RtmpBroadcastService.EXTRA_STATUS_SENDER_OK, false)
+            telemetryNetworkOk = intent.getBooleanExtra(RtmpBroadcastService.EXTRA_STATUS_NETWORK_OK, false)
+            telemetryDroppedVideo = intent.getLongExtra(RtmpBroadcastService.EXTRA_STATUS_DROPPED_VIDEO, 0L)
+            telemetryDroppedAudio = intent.getLongExtra(RtmpBroadcastService.EXTRA_STATUS_DROPPED_AUDIO, 0L)
+            telemetrySurfaceHint = intent.getBooleanExtra(RtmpBroadcastService.EXTRA_STATUS_SURFACE_HINT, false)
             broadcastStarting = !broadcastActive && isStartingBroadcastMessage(status)
             // K8: a fully stopped session drops the last-pushed
             // encoding (kept while starting — the GO LIVE handoff
@@ -239,6 +264,19 @@ class MainActivity : ComponentActivity() {
         } else {
             CapturePhase.NOT_STARTED.name
         }
+        // M6: last-known telemetry while the UI recreates (idle when stopped).
+        streamHealth = if (broadcastActive) {
+            prefs.getString(RtmpBroadcastService.KEY_HEALTH, StreamHealth.UNKNOWN.name)
+                ?: StreamHealth.UNKNOWN.name
+        } else {
+            StreamHealth.UNKNOWN.name
+        }
+        telemetryEncoderOk = broadcastActive && prefs.getBoolean(RtmpBroadcastService.KEY_ENCODER_OK, false)
+        telemetrySenderOk = broadcastActive && prefs.getBoolean(RtmpBroadcastService.KEY_SENDER_OK, false)
+        telemetryNetworkOk = broadcastActive && prefs.getBoolean(RtmpBroadcastService.KEY_NETWORK_OK, false)
+        telemetryDroppedVideo = if (broadcastActive) prefs.getLong(RtmpBroadcastService.KEY_DROPPED_VIDEO, 0L) else 0L
+        telemetryDroppedAudio = if (broadcastActive) prefs.getLong(RtmpBroadcastService.KEY_DROPPED_AUDIO, 0L) else 0L
+        telemetrySurfaceHint = broadcastActive && prefs.getBoolean(RtmpBroadcastService.KEY_SURFACE_HINT, false)
         // Seed the announcement tracker silently so a cold start never speaks.
         lastAnnouncedKind = classifyBroadcastStatus(status, broadcastActive, broadcastStarting)
     }
@@ -317,6 +355,15 @@ class MainActivity : ComponentActivity() {
                 putExtra(RtmpBroadcastService.EXTRA_STREAM_URL, server.trimEnd('/') + "/" + key.trim())
                 putExtra(RtmpBroadcastService.EXTRA_QUALITY, quality)
                 putExtra(RtmpBroadcastService.EXTRA_FPS, fps.toInt())
+                // M3/M4: manual workspace selections (service clamps both).
+                putExtra(
+                    RtmpBroadcastService.EXTRA_STREAM_BITRATE,
+                    (streamBitrateMbps.toIntOrNull() ?: 0) * 1_000_000
+                )
+                putExtra(
+                    RtmpBroadcastService.EXTRA_IFRAME_SECONDS,
+                    iframeSeconds.toIntOrNull() ?: 0
+                )
                 putExtra(RtmpBroadcastService.EXTRA_ORIENTATION, orientation)
                 putExtra(RtmpBroadcastService.EXTRA_AUDIO_MODE, audioMode)
                 // H2 scene seam: an explicit launch-intent extra (default
@@ -438,6 +485,8 @@ class MainActivity : ComponentActivity() {
         val appPreferences = getSharedPreferences("mgs_preferences", MODE_PRIVATE)
         rememberStreamKey = appPreferences.getBoolean("remember_stream_key", true)
         key = if (rememberStreamKey) StreamKeyVault.load(this).orEmpty() else ""
+        // M2: pre-flight encoder support (background; UI fail-open).
+        refreshEncoderSupport()
         setContent {
             MgsTheme {
                 BackHandler(enabled = page != "STUDIO") {
@@ -479,6 +528,18 @@ class MainActivity : ComponentActivity() {
                         quality = quality,
                         fps = fps,
                         orientation = orientation,
+                        streamQuality = StreamQualityUiState(
+                            profileSupport = profileSupport,
+                            bitrateMbps = streamBitrateMbps,
+                            iframeSeconds = iframeSeconds,
+                            health = streamHealth,
+                            encoderOk = telemetryEncoderOk,
+                            senderOk = telemetrySenderOk,
+                            networkOk = telemetryNetworkOk,
+                            droppedVideo = telemetryDroppedVideo,
+                            droppedAudio = telemetryDroppedAudio,
+                            surfaceHint = telemetrySurfaceHint
+                        ),
                         audioMode = audioMode,
                         showStreamKeyDialog = showStreamKeyDialog,
                         showAccessibilityDisclosure = showAccessibilityDisclosure,
@@ -563,9 +624,22 @@ class MainActivity : ComponentActivity() {
                                     .onFailure { status = "Could not securely save the stream key" }
                             }
                         },
-                        onQualityChange = { quality = it },
-                        onFpsChange = { fps = it },
-                        onOrientationChange = { orientation = it },
+                        // M3: the bitrate follows the profile default until
+                        // the user picks a preset for the new profile.
+                        onQualityChange = {
+                            quality = it
+                            streamBitrateMbps = profileDefaultMbps(it, fps)
+                        },
+                        onFpsChange = {
+                            fps = it
+                            streamBitrateMbps = profileDefaultMbps(quality, it)
+                        },
+                        onOrientationChange = {
+                            orientation = it
+                            refreshEncoderSupport()
+                        },
+                        onBitrateChange = { streamBitrateMbps = it },
+                        onIframeChange = { iframeSeconds = it },
                         onAudioModeChange = { audioMode = it },
                         onCreateScene = { createScene() },
                         onCreateSceneFromTemplate = { templateId ->
@@ -1684,6 +1758,35 @@ class MainActivity : ComponentActivity() {
         if (!broadcastActive || pendingReauth) return
         pendingReauth = true
         requestProjection()
+    }
+
+    /** M3: profile-default bitrate in Mbps for a (quality, fps) pair. */
+    private fun profileDefaultMbps(qualityValue: String, fpsValue: String): String {
+        return try {
+            (BitratePolicy.defaultBitrate(qualityValue, fpsValue.toIntOrNull() ?: 30) / 1_000_000).toString()
+        } catch (_: Exception) {
+            "8"
+        }
+    }
+
+    /**
+     * M2: pre-flight encoder probe on a background thread (the
+     * MediaCodecList query can take tens of ms). Fail-open: any error
+     * keeps the current map, and the prepare ladder stays authoritative.
+     */
+    private fun refreshEncoderSupport() {
+        val portrait = orientation == "PORTRAIT"
+        Thread({
+            val result = try {
+                EncoderCapabilityProbe.probe(portrait)
+            } catch (_: Exception) {
+                null
+            } ?: return@Thread
+            try {
+                runOnUiThread { profileSupport = result }
+            } catch (_: Exception) {
+            }
+        }, "MGS-EncoderProbe").apply { isDaemon = true; start() }
     }
 
     private fun launchProjectionConsent() {
