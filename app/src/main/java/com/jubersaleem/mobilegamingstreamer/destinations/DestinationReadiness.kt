@@ -116,6 +116,40 @@ object DestinationReadiness {
         fun claimsConnected(): Boolean = isSelectable()
     }
 
+    /**
+     * Map the app's existing, tested link status onto [Connection].
+     *
+     * Deliberately explicit rather than a boolean conversion: each source
+     * state maps to exactly one [Connection], and the states that are "not
+     * an answer yet" stay that way. Keeping this in one place means the
+     * Settings page and the accounts page cannot disagree about whether
+     * YouTube is connected.
+     */
+    fun connectionFromLinkStatus(status: com.jubersaleem.mobilegamingstreamer.studio.accounts.AccountLinkStatus): Connection =
+        when (status) {
+            com.jubersaleem.mobilegamingstreamer.studio.accounts.AccountLinkStatus.CONNECTED ->
+                Connection.CONNECTED
+            com.jubersaleem.mobilegamingstreamer.studio.accounts.AccountLinkStatus.NOT_CONNECTED ->
+                Connection.DISCONNECTED
+            // Signed in but no channel: the account IS connected, and the
+            // channel problem is reported separately by youTube(hasChannel
+            // = false). Treating it as disconnected would send the user to
+            // sign in again, which would change nothing.
+            com.jubersaleem.mobilegamingstreamer.studio.accounts.AccountLinkStatus.NO_CHANNEL ->
+                Connection.CONNECTED
+            com.jubersaleem.mobilegamingstreamer.studio.accounts.AccountLinkStatus.CONNECTING,
+            com.jubersaleem.mobilegamingstreamer.studio.accounts.AccountLinkStatus.RECONNECTING ->
+                Connection.CHECKING
+            // These need the user to act, but the app does not currently
+            // hold a verified connection: never present them as connected.
+            com.jubersaleem.mobilegamingstreamer.studio.accounts.AccountLinkStatus.AUTH_REQUIRED,
+            com.jubersaleem.mobilegamingstreamer.studio.accounts.AccountLinkStatus.CONFIG_REQUIRED,
+            com.jubersaleem.mobilegamingstreamer.studio.accounts.AccountLinkStatus.CONNECTION_ERROR ->
+                Connection.UNVERIFIED
+            com.jubersaleem.mobilegamingstreamer.studio.accounts.AccountLinkStatus.COMING_SOON ->
+                Connection.DISCONNECTED
+        }
+
     // ---- YouTube ---------------------------------------------------
 
     /**
