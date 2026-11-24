@@ -32,7 +32,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  * never re-uses another pipeline's buffers, and it reports its own real
  * configured size so the transport advertises the truth.
  */
-internal class OutputPipeline(
+class OutputPipeline(
     val id: String,
     val label: String,
     val width: Int,
