@@ -169,6 +169,30 @@ object DirectErrors {
                 false
             )
         }
+        // The API accepted the insert but stored settings this app
+        // cannot stream with (monitor stream kept on, which needs a
+        // testing→live transition we never perform). Not a user error:
+        // retry once (a fresh broadcast usually takes the settings),
+        // and the line says exactly what YouTube changed.
+        if (reason == "ingestConfigRejected") {
+            return Failure(
+                Kind.REQUEST,
+                "YouTube created the broadcast with settings this app can't go live " +
+                    "with (monitor stream still enabled). Tap GO LIVE again to provision " +
+                    "a fresh broadcast.",
+                true
+            )
+        }
+        // An ingestion declaration the API will not accept (bad
+        // resolution/frameRate for this channel).
+        if (reason == "invalidIngestProfile") {
+            return Failure(
+                Kind.REQUEST,
+                "YouTube rejected the requested stream quality. Pick a lower " +
+                    "resolution or frame rate, then tap GO LIVE again.",
+                false
+            )
+        }
         if (reason == "insufficientPermissions" || reason == "forbidden") {
             return Failure(
                 Kind.AUTH,

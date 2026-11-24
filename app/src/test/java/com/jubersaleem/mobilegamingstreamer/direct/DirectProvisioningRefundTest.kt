@@ -38,11 +38,18 @@ class DirectProvisioningRefundTest {
             "\"cdn\":{\"ingestionInfo\":{\"ingestionAddress\":\"rtmp://a.rtmp.youtube.com/live2\"," +
             "\"streamName\":\"key-$id\"}},\"status\":{}}"
 
+    /**
+     * Go-live-now contentDetails (auto-start on, monitor stream off),
+     * matching what the app requests: insertBroadcast rejects a stored
+     * monitor stream because the service only requests the LIVE
+     * transition, so a monitor-enabled broadcast could never go live.
+     */
     private fun broadcastJson(id: String, lifecycle: String, bound: String? = null): String =
         "{\"id\":\"$id\",\"snippet\":{\"title\":\"B\",\"description\":\"D\"}," +
             "\"status\":{\"lifeCycleStatus\":\"$lifecycle\",\"privacyStatus\":\"unlisted\"}," +
-            "\"contentDetails\":{" +
-            (if (bound == null) "" else "\"boundStreamId\":\"$bound\"") + "}}"
+            "\"contentDetails\":{\"enableAutoStart\":true," +
+            "\"monitorStream\":{\"enableMonitorStream\":false}" +
+            (if (bound == null) "" else ",\"boundStreamId\":\"$bound\"") + "}}"
 
     @Test fun quotaRejectionRefundsTheRefusedCall() {
         val transport = FakeTransport { method, url ->

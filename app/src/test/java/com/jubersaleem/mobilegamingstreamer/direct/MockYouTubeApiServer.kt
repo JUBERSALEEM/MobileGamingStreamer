@@ -24,9 +24,26 @@ class MockYouTubeApiServer {
     @Volatile var boundStreamId: String? = null
     @Volatile var lastBroadcastId: String? = null
     @Volatile var lastStreamId: String? = null
+
+    /**
+     * Ingest state of the mock stream. Default false ("idle") so a
+     * freshly minted stream is reusable, matching the real API's
+     * inactive-until-ingest behaviour.
+     */
+    @Volatile var streamActive: Boolean = false
+
+    /** Declaration stored with the last created stream (reported by GET). */
+    @Volatile private var declaredResolution: String = "1080p"
+    @Volatile private var declaredFrameRate: String = "30fps"
     @Volatile var failNextWith: MockError? = null
     @Volatile var tokenExpired: Boolean = false
     @Volatile var chatDisabled: Boolean = false
+
+    /** Last `liveStreams.insert` cdn block, verbatim (null = none yet). */
+    @Volatile var lastStreamCdnBody: String? = null
+
+    /** Count of stream inserts the mock REFUSED for a bad/legacy cdn block. */
+    @Volatile var rejectedStreamInserts: Int = 0
     val chatMessages: MutableList<String> = mutableListOf()
     val sentMessages: MutableList<String> = mutableListOf()
 
@@ -132,9 +149,34 @@ class MockYouTubeApiServer {
                 json(200, """{"items":[${items}]}""")
             }
             "POST" -> {
+                // A real liveStreams.insert validates `cdn`: the
+                // deprecated `format` field and a missing
+                // resolution/frameRate/ingestionType are 400s. The old
+                // mock said 200 to every body, which is exactly why the
+                // deprecated request survived. Behave like the API.
+                val body = req.body.readString(StandardCharsets.UTF_8)
+                lastStreamCdnBody = body
+                val cdn = body.substringAfter("\"cdn\"", "")
+                val hasFormat = cdn.contains("\"format\"")
+                val hasResolution = cdn.contains("\"resolution\"")
+                val hasFrameRate = cdn.contains("\"frameRate\"")
+                val hasIngestion = cdn.contains("\"ingestionType\"")
+                if (hasFormat || !hasResolution || !hasFrameRate || !hasIngestion) {
+                    rejectedStreamInserts += 1
+                    val why = if (hasFormat) {
+                        "cdn.format is deprecated; send cdn.resolution + cdn.frameRate"
+                    } else {
+                        "cdn requires resolution, frameRate and ingestionType"
+                    }
+                    return json(400, errorBody(400, "invalidParameter", why))
+                }
                 val id = "st-${nextId.incrementAndGet()}"
                 lastStreamId = id
-                json(200, streamJson(id))
+                // The declaration this stream was created with is what
+                // later list/get calls must report back.
+                declaredResolution = declaredCdnValue("resolution") ?: "1080p"
+                declaredFrameRate = declaredCdnValue("frameRate") ?: "30fps"
+                json(200, streamJson(id, lastStreamCdnBody))
             }
             else -> json(405, errorBody(405, "methodNotAllowed", ""))
         }
@@ -170,12 +212,35 @@ class MockYouTubeApiServer {
     private fun broadcastJson(id: String): String {
         val bound = boundStreamId?.let { ""","boundStreamId":"${esc(it)}"""" } ?: ""
         val lcid = liveChatId?.let { ""","liveChatId":"${esc(it)}"""" } ?: ""
-        return """{"id":"${esc(id)}","snippet":{"title":"Mock Broadcast","description":"desc","scheduledStartTime":"2026-01-01T00:00:00Z"${lcid}},"status":{"lifeCycleStatus":"${esc(broadcastLifecycle)}","privacyStatus":"private","selfDeclaredMadeForKids":false},"contentDetails":{"monitorStream":{"enableMonitorStream":false}${bound}}}"""
+        return """{"id":"${esc(id)}","snippet":{"title":"Mock Broadcast","description":"desc","scheduledStartTime":"2026-01-01T00:00:00Z"${lcid}},"status":{"lifeCycleStatus":"${esc(broadcastLifecycle)}","privacyStatus":"private","selfDeclaredMadeForKids":false},"contentDetails":{"enableAutoStart":true,"monitorStream":{"enableMonitorStream":false}${bound}}}"""
     }
 
-    private fun streamJson(id: String): String {
-        return """{"id":"${esc(id)}","snippet":{"title":"Mock Stream"},"cdn":{"ingestionType":"rtmp","ingestionInfo":{"ingestionAddress":"rtmp://127.0.0.1/live","streamName":"key123"}},"status":{"streamStatus":"active"}}"""
+    /**
+     * One liveStream resource. [echoBody] (POST only) echoes the cdn
+     * block of the request that just created it; list/get calls report
+     * the stored declaration instead, exactly like the real API.
+     */
+    private fun streamJson(id: String, echoBody: String? = null): String {
+        val resolution = if (echoBody != null) {
+            Regex("\"resolution\"\\s*:\\s*\"([^\"]*)\"")
+                .find(echoBody)?.groupValues?.get(1) ?: "1080p"
+        } else {
+            declaredResolution
+        }
+        val frameRate = if (echoBody != null) {
+            Regex("\"frameRate\"\\s*:\\s*\"([^\"]*)\"")
+                .find(echoBody)?.groupValues?.get(1) ?: "30fps"
+        } else {
+            declaredFrameRate
+        }
+        val status = if (streamActive) "active" else "inactive"
+        return """{"id":"${esc(id)}","snippet":{"title":"Mock Stream"},"cdn":{"resolution":"${esc(resolution)}","frameRate":"${esc(frameRate)}","ingestionType":"rtmp","ingestionInfo":{"ingestionAddress":"rtmp://127.0.0.1/live","streamName":"key123"}},"status":{"streamStatus":"$status"}}"""
     }
+
+    /** Field from the last accepted stream body, or null. */
+    fun declaredCdnValue(field: String): String? =
+        Regex("\"" + Regex.escape(field) + "\"\\s*:\\s*\"([^\"]*)\"")
+            .find(lastStreamCdnBody ?: return null)?.groupValues?.get(1)
 
     private fun query(req: RecordedRequest): Map<String, String> {
         val raw = req.requestUrl?.encodedQuery ?: return emptyMap()

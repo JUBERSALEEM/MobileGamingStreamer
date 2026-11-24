@@ -45,6 +45,15 @@ class YouTubeDirectApiTest {
 
     private fun ok(body: String) = HttpTransport.Result(200, body)
 
+    /**
+     * Broadcast fixture. It carries the go-live-now contentDetails the
+     * app actually requests (auto-start on, monitor stream OFF):
+     * insertBroadcast now REJECTS a stored monitor stream because the
+     * service only ever requests the LIVE transition directly, so a
+     * monitor-enabled broadcast could never go live. A bare
+     * `contentDetails: {}` therefore reads as unstartable and would
+     * make an insert look failed.
+     */
     private fun broadcastJson(
         id: String,
         lifecycle: String,
@@ -54,8 +63,9 @@ class YouTubeDirectApiTest {
         return "{\"id\":\"$id\",\"snippet\":{\"title\":\"T $id\"," +
             "\"description\":\"D\",\"scheduledStartTime\":\"2026-11-23T12:00:00Z\"}," +
             "\"status\":{\"lifeCycleStatus\":\"$lifecycle\",\"privacyStatus\":\"$privacy\"}," +
-            "\"contentDetails\":{" +
-            (if (bound == null) "" else "\"boundStreamId\":\"$bound\"") + "}}"
+            "\"contentDetails\":{\"enableAutoStart\":true," +
+            "\"monitorStream\":{\"enableMonitorStream\":false}" +
+            (if (bound == null) "" else ",\"boundStreamId\":\"$bound\"") + "}}"
     }
 
     @Test fun listUsesSingleFilterAndKeepsStreamable() {

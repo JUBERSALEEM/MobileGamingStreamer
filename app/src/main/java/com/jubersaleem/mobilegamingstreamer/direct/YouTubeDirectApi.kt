@@ -154,9 +154,30 @@ object YouTubeDirectApi {
                 YouTubeChatApi.parseApiError(result.body, result.code, "liveBroadcasts.insert")
             )
         }
-        return YouTubeChatApi.ApiOutcome.Ok(
-            parseBroadcast(JsonLite.parse(result.body))
-        )
+        // Validate what YouTube ACTUALLY stored instead of assuming
+        // every requested setting was applied. The API can accept an
+        // insert yet report different contentDetails (a channel-level
+        // policy, a deprecated field being ignored). A broadcast that
+        // silently kept the monitor stream on can never auto-start,
+        // and that used to surface much later as "stream runs, nothing
+        // is live on YouTube" with no error anywhere.
+        // A stored monitor stream is disqualifying on its own: it
+        // forces a testing→live sequence, and this app only ever
+        // requests LIVE directly (RtmpBroadcastService), so the
+        // transition would be refused and the broadcast would sit
+        // unpublished while the encoder reports healthy ingest.
+        val created = parseBroadcast(JsonLite.parse(result.body))
+        if (created != null && created.monitorStreamEnabled) {
+            return YouTubeChatApi.ApiOutcome.Error(
+                YouTubeChatApi.ApiError(
+                    result.code,
+                    "ingestConfigRejected",
+                    "YouTube kept the monitor stream enabled with auto-start off " +
+                        "for the new broadcast, which cannot go live on ingest."
+                )
+            )
+        }
+        return YouTubeChatApi.ApiOutcome.Ok(created)
     }
 
     /**
@@ -185,18 +206,37 @@ object YouTubeDirectApi {
 
     /**
      * Create a liveStream (50 units): mints a fresh RTMP ingestion
-     * address + stream key. [format] declares the expected rendition
-     * ("1080p", "720p", ...); ingestion accepts the RTMP regardless.
+     * address + stream key.
+     *
+     * The request declares the encoder's REAL rendition through
+     * [CdnProfile] (`cdn.resolution` + `cdn.frameRate` +
+     * `cdn.ingestionType`). The deprecated `cdn.format` field is gone:
+     * it carried no frame rate and accepted any string, so YouTube
+     * could not tell a 1440p60 stream from a 1080p30 one — and a
+     * mismatch between declared and encoded output fails silently and
+     * late. [profile] is captured up front so the declaration and the
+     * encoder ladders cannot drift apart.
      */
     fun insertStream(
         transport: HttpTransport,
         accessToken: String,
         title: String,
-        format: String = "1080p"
+        profile: CdnProfile = CdnProfile.of("1080p", 30)
     ): YouTubeChatApi.ApiOutcome<DirectStream?> {
+        // Refuse to advertise a rendition the API does not document:
+        // a bad declaration is a request error, never something to
+        // discover after the encoder is already running.
+        if (!profile.valid) {
+            return YouTubeChatApi.ApiOutcome.Error(
+                YouTubeChatApi.ApiError(
+                    400, "invalidIngestProfile",
+                    "Refusing to declare an unsupported ingestion profile (" +
+                        profile.resolution + "/" + profile.frameRate + ")."
+                )
+            )
+        }
         val body = "{\"snippet\":{\"title\":\"${YouTubeChatApi.jsonEscape(title)}\"}," +
-            "\"cdn\":{\"format\":\"${YouTubeChatApi.jsonEscape(format)}\"," +
-            "\"ingestionType\":\"rtmp\"}}"
+            "\"cdn\":" + profile.toJson() + "}"
         val result = transport.postJson(
             YouTubeChatApi.API_BASE + "/liveStreams?part=snippet,cdn,status",
             authHeaders(accessToken),
@@ -382,7 +422,10 @@ object YouTubeDirectApi {
     fun parseStream(root: JsonLite.Value?): DirectStream? {
         val id = root?.str("id")?.ifBlank { null } ?: return null
         val snippet = root.obj("snippet")
-        val ingestion = root.obj("cdn")?.obj("ingestionInfo")
+        val cdn = root.obj("cdn")
+        val declaredResolution = cdn?.str("resolution")?.ifBlank { null }
+        val declaredFrameRate = cdn?.str("frameRate")?.ifBlank { null }
+        val ingestion = cdn?.obj("ingestionInfo")
         val address = ingestion?.str("ingestionAddress")?.ifBlank { null } ?: return null
         return DirectStream(
             id = id,
@@ -390,7 +433,9 @@ object YouTubeDirectApi {
             ingestionAddress = address,
             backupAddress = ingestion.str("backupIngestionAddress")?.ifBlank { null },
             streamKey = ingestion.str("streamName").orEmpty(),
-            streamStatus = root.obj("status")?.str("streamStatus")?.ifBlank { null }
+            streamStatus = root.obj("status")?.str("streamStatus")?.ifBlank { null },
+            declaredResolution = declaredResolution,
+            declaredFrameRate = declaredFrameRate
         )
     }
 }
@@ -442,7 +487,17 @@ class DirectStream(
     val ingestionAddress: String,
     val backupAddress: String?,
     val streamKey: String,
-    val streamStatus: String?
+    val streamStatus: String?,
+    /**
+     * `cdn.resolution` this stream was created with ("1440p", unset on
+     * streams minted before the field existed). Reuse compares it with
+     * the session's real profile so a 1080p stream is never silently
+     * reused for a 1440p60 session (declared ≠ encoded is a silent,
+     * late failure).
+     */
+    val declaredResolution: String? = null,
+    /** `cdn.frameRate` this stream was created with ("60fps"). */
+    val declaredFrameRate: String? = null
 ) {
     override fun toString(): String {
         return "DirectStream(id=$id, title=$title, ingestionAddress=$ingestionAddress, " +

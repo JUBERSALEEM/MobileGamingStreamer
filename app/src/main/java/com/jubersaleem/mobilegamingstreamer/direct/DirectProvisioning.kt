@@ -56,7 +56,14 @@ object DirectProvisioning {
         /** True when an existing broadcast/stream pair was reused. */
         val reused: Boolean,
         /** Quota units this provisioning spent. */
-        val quotaSpent: Int
+        val quotaSpent: Int,
+        /**
+         * The CDN declaration sent to YouTube for this session's
+         * stream. Recorded so diagnostics can prove the declared
+         * rendition matches what the encoder sends (and so a reused
+         * stream's declared profile is visible rather than implied).
+         */
+        val declaredProfile: CdnProfile? = null
     ) {
         override fun toString(): String {
             return "Provisioned(broadcastId=$broadcastId, title=$broadcastTitle, " +
@@ -87,6 +94,15 @@ object DirectProvisioning {
         title: String,
         privacy: String,
         scheduledStartIso: String,
+        /**
+         * The encoder profile this session will ACTUALLY send, as the
+         * CDN declaration (resolution + frame rate). Passed in rather
+         * than assumed: only the capture pipeline knows which rung of
+         * the resolution/fps fallback ladder a device really landed
+         * on, and telling YouTube a different rendition is a silent,
+         * late failure. Defaults to the app's stock profile.
+         */
+        profile: CdnProfile = CdnProfile.of("1080p", 30),
         refund: (cost: Int) -> Unit = {},
         spend: (cost: Int) -> Boolean
     ): Outcome {
@@ -112,14 +128,17 @@ object DirectProvisioning {
             }
         }
         var reused = false
-        val stream = streams.firstOrNull { isReusableStream(it) }?.also { reused = true }
+        val stream = streams.firstOrNull { isReusableStream(it, profile) }
+            ?.also { reused = true }
             ?: run {
                 if (!spend(YouTubeDirectApi.COST_INSERT)) {
                     return Outcome.Failed(DirectErrors.quotaGuardrail(), spent)
                 }
                 spent += YouTubeDirectApi.COST_INSERT
                 when (val created =
-                    YouTubeDirectApi.insertStream(transport, accessToken, sessionTitle)) {
+                    YouTubeDirectApi.insertStream(
+                        transport, accessToken, sessionTitle, profile
+                    )) {
                     is YouTubeChatApi.ApiOutcome.Ok -> created.value
                         ?: return Outcome.Failed(
                             DirectErrors.fromApi(
@@ -260,7 +279,10 @@ object DirectProvisioning {
                 videoId = broadcast.id,
                 broadcastTitle = broadcast.title.ifBlank { sessionTitle },
                 reused = reused,
-                quotaSpent = spent
+                quotaSpent = spent,
+                // A reused stream keeps whatever it was created with;
+                // only a freshly minted one carries this declaration.
+                declaredProfile = if (reused) null else profile
             )
         )
     }
@@ -290,10 +312,28 @@ object DirectProvisioning {
      * endpoint is broken server-side. Anything else (including an
      * absent status on a freshly minted stream) is safe to take.
      */
-    fun isReusableStream(stream: DirectStream): Boolean {
+    fun isReusableStream(
+        stream: DirectStream,
+        /** The session's actual outgoing rendition; null skips the check. */
+        profile: CdnProfile? = null
+    ): Boolean {
         if (stream.streamKey.isBlank()) return false
         if (!stream.ingestionAddress.startsWith("rtmp://", ignoreCase = true)) return false
-        return stream.streamStatus != "active" && stream.streamStatus != "error"
+        if (stream.streamStatus == "active" || stream.streamStatus == "error") return false
+        // Declared rendition must be compatible with what this session
+        // will really send. A stream minted for 1080p30 reused by a
+        // 1440p60 session makes YouTube's own declaration a lie, and
+        // the mismatch surfaces late and vaguely (transcode/quality).
+        // An UNSTATED declaration (stream predates the field) is
+        // unknown, not contradictory — it stays reusable rather than
+        // burning 50 quota units to replace it.
+        if (profile != null) {
+            val declaredResolution = stream.declaredResolution
+            val declaredFrameRate = stream.declaredFrameRate
+            if (declaredResolution != null && declaredResolution != profile.resolution) return false
+            if (declaredFrameRate != null && declaredFrameRate != profile.frameRate) return false
+        }
+        return true
     }
 
     /**

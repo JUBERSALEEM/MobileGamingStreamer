@@ -64,6 +64,38 @@ class MockYouTubeIntegrationTest {
         assertOk(complete, "transition COMPLETE")
     }
 
+    /**
+     * Prompt §13.2: full provisioning over the mock API must carry a
+     * CURRENT cdn declaration end-to-end, and the mock must refuse the
+     * deprecated shape instead of faking success (which is how
+     * `cdn.format` survived this long).
+     */
+    @Test
+    fun provisioningDeclaresCurrentCdnAndMockRejectsLegacy() = withMock { mock, transport ->
+        val outcome = DirectProvisioning.provision(
+            transport = transport,
+            accessToken = mock.authorizedToken,
+            title = "1440 session",
+            privacy = "private",
+            scheduledStartIso = "2026-01-01T00:00:00Z",
+            profile = CdnProfile.of("1440p", 60)
+        ) { true }
+        assertTrue("got $outcome", outcome is DirectProvisioning.Outcome.Ok)
+        val provisioned = (outcome as DirectProvisioning.Outcome.Ok).provisioned
+
+        // The wire carried exactly the session's rendition.
+        assertEquals("1440p", mock.declaredCdnValue("resolution"))
+        assertEquals("60fps", mock.declaredCdnValue("frameRate"))
+        assertTrue(
+            "must not send the deprecated field: ${mock.lastStreamCdnBody}",
+            !mock.lastStreamCdnBody.orEmpty().contains("\"format\"")
+        )
+        // And the mock accepted it (never a rejection).
+        assertEquals(0, mock.rejectedStreamInserts)
+        assertEquals("1440p", provisioned.declaredProfile?.resolution)
+        assertEquals("60fps", provisioned.declaredProfile?.frameRate)
+    }
+
     @Test
     fun chatBindsToExactBroadcastAndSendsReceives() = withMock { mock, transport ->
         val chat = assertOk(YouTubeDirectApi.fetchBroadcastChat(transport, mock.authorizedToken, "bc-1"), "fetchBroadcastChat bc-1")

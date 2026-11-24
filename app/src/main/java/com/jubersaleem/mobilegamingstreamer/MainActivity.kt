@@ -41,6 +41,7 @@ import com.jubersaleem.mobilegamingstreamer.chat.ChatProviderId
 import com.jubersaleem.mobilegamingstreamer.chat.SilentAuth
 import com.jubersaleem.mobilegamingstreamer.chat.UrlConnectionTransport
 import com.jubersaleem.mobilegamingstreamer.chat.YouTubeChatApi
+import com.jubersaleem.mobilegamingstreamer.direct.CdnProfile
 import com.jubersaleem.mobilegamingstreamer.direct.DirectErrors
 import com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle
 import com.jubersaleem.mobilegamingstreamer.direct.DirectProvisioning
@@ -1459,6 +1460,13 @@ class MainActivity : ComponentActivity() {
         CrashCapture.crumb(this, "provisioning started")
         val title = directTitle.ifBlank { "Mobile Gaming Streamer" }
         val privacy = directPrivacy
+        // The rendition this session will actually encode, declared to
+        // YouTube with the stream. Captured HERE (UI thread, before the
+        // worker exists) so the same selection drives the encoder intent
+        // and the API declaration — a mid-provisioning change of the
+        // quality picker cannot desynchronize the two.
+        val declaredProfile = CdnProfile.of(quality, fps.toIntOrNull() ?: 30)
+        CrashCapture.crumb(this, "ingest profile=" + declaredProfile.label)
         var session = DirectLifecycle.reduce(DirectLifecycle.Session(), DirectLifecycle.Event.StartProvision)
         provisionThread = Thread({
             try {
@@ -1516,7 +1524,8 @@ class MainActivity : ComponentActivity() {
                 }
                 val outcome = DirectProvisioning.provision(
                     UrlConnectionTransport(), token, title, privacy,
-                    provisioningNowIso(), refund = ::directRefund, spend = ::directSpend
+                    provisioningNowIso(), profile = declaredProfile,
+                    refund = ::directRefund, spend = ::directSpend
                 )
                 if (provisionCancelled || !startupGate.isCurrent(generation)) return@Thread
                 when (outcome) {
