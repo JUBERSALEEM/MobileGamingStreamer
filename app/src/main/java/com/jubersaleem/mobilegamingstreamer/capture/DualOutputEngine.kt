@@ -100,7 +100,8 @@ internal class DualOutputEngine(
 
     private var eglDisplay: EGLDisplay = EGL14.EGL_NO_DISPLAY
     private var eglContext: EGLContext = EGL14.EGL_NO_CONTEXT
-    private var eglConfig: EGLConfig? = null
+    /** Chosen once in [initEgl]; used only while a context exists. */
+    private lateinit var eglConfig: EGLConfig
     private var sharedTextureId = 0
     private var surfaceTexture: SurfaceTexture? = null
     private var captureSurface: Surface? = null
@@ -570,7 +571,8 @@ internal class DualOutputEngine(
         ) {
             return false
         }
-        eglConfig = configs[0]
+        val chosen = configs[0] ?: return false
+        eglConfig = chosen
         eglContext = EGL14.eglCreateContext(
             eglDisplay, eglConfig, EGL14.EGL_NO_CONTEXT,
             intArrayOf(EGL14.EGL_CONTEXT_CLIENT_VERSION, 2, EGL14.EGL_NONE), 0
@@ -703,7 +705,6 @@ internal class DualOutputEngine(
         scratchSurface = EGL14.EGL_NO_SURFACE
         eglDisplay = EGL14.EGL_NO_DISPLAY
         eglContext = EGL14.EGL_NO_CONTEXT
-        eglConfig = null
         state = state.stopAll()
         callbacks.onAllPipelinesEnded()
         Log.i(TAG, "engine released")
