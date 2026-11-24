@@ -51,7 +51,7 @@ jobs:
           gradle-version: '8.13'
 
       - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v3.2.2
 
       - name: Restore pinned signing key
         if: hashFiles('debug-signing/debug.keystore') != ''
