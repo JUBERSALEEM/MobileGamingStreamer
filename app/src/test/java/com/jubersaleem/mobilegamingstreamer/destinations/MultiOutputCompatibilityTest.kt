@@ -85,12 +85,12 @@ class MultiOutputCompatibilityTest {
         // wrong once independent per-destination encoding ships. The
         // diagnosis ("need different X") stays true forever; only the
         // remedy is phase-sensitive.
-        for stale in listOf(
+        for (stale in listOf(
             "encodes all destinations",
             "this build",
             "not supported by this version",
             "cannot encode"
-        ) {
+        )) {
             assertFalse(
                 "refusal message must not pin a build capability: \"$stale\" in $message",
                 message.contains(stale, ignoreCase = true)
