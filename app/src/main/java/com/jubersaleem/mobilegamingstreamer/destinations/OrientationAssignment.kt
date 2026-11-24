@@ -198,6 +198,41 @@ object OrientationAssignment {
             }
         }
 
+    /**
+     * The profiles this assignment set produces, keyed by destination id.
+     *
+     * This is the seam that makes the lanes drive the REAL pipeline: the
+     * returned map is exactly the shape `destinationProfiles` and
+     * `LiveOutputPlan` already consume, so the same values that are shown
+     * on the stream page are the ones encoded. A refused set produces an
+     * empty map, so a refused combination cannot reach the encoder.
+     */
+    fun toProfiles(assignments: List<Assignment>): Map<String, DestinationProfile> {
+        if (!evaluate(assignments).isStartable) return emptyMap()
+        return assignments.associate { it.destinationId to it.toProfile() }
+    }
+
+    /**
+     * The routed shape the service consumes: one entry per destination with
+     * its profile and whether it needs its own encoder.
+     *
+     * Membership of a lane is what decides independence — not the platform
+     * id. A single lane means one shared encode even with several
+     * platforms in it.
+     */
+    fun toRequested(
+        assignments: List<Assignment>,
+        endpointsConfigured: Set<String>
+    ): List<com.jubersaleem.mobilegamingstreamer.capture.DestinationRouting.Requested> =
+        assignments.map { assignment ->
+            com.jubersaleem.mobilegamingstreamer.capture.DestinationRouting.Requested(
+                destinationId = assignment.destinationId,
+                label = assignment.label,
+                profile = assignment.toProfile(),
+                endpointConfigured = assignment.destinationId in endpointsConfigured
+            )
+        }
+
     /** Update the output settings of one lane. */
     fun setLaneOutput(
         assignments: List<Assignment>,

@@ -289,4 +289,99 @@ class OrientationAssignmentTest {
         assertEquals(OutputOrientation.LANDSCAPE, assignments.first().toProfile().orientation)
         assertEquals(ScalingMode.FIT, assignments.first().scaling)
     }
+
+    // ---- the lanes drive the real pipeline -------------------------
+
+    @Test
+    fun aValidAssignmentSetProducesTheProfilesTheEncoderWillUse() {
+        val assignments = listOf(
+            a("youtube", "YouTube", Lane.LANDSCAPE, "1440p", 60),
+            a("default", "Custom RTMP", Lane.PORTRAIT, "1080p", 30)
+        )
+        val profiles = OrientationAssignment.toProfiles(assignments)
+
+        assertEquals(2, profiles.size)
+        assertEquals(
+            OutputOrientation.LANDSCAPE,
+            profiles.getValue("youtube").orientation
+        )
+        assertEquals(
+            OutputOrientation.PORTRAIT,
+            profiles.getValue("default").orientation
+        )
+        // The real dimensions, not a label: 2560x1440 and 1080x1920.
+        assertEquals(2560 to 1440, profiles.getValue("youtube").dimensions())
+        assertEquals(1080 to 1920, profiles.getValue("default").dimensions())
+    }
+
+    @Test
+    fun aReversedAssignmentProducesTheReversedProfiles() {
+        val assignments = listOf(
+            a("youtube", "YouTube", Lane.PORTRAIT, "1080p", 30),
+            a("default", "Custom RTMP", Lane.LANDSCAPE, "1440p", 60)
+        )
+        val profiles = OrientationAssignment.toProfiles(assignments)
+        assertEquals(1080 to 1920, profiles.getValue("youtube").dimensions())
+        assertEquals(2560 to 1440, profiles.getValue("default").dimensions())
+    }
+
+    @Test
+    fun aRefusedAssignmentSetProducesNoProfilesAtAll() {
+        // A refused combination must not be able to reach the encoder.
+        val duplicated = listOf(
+            a("youtube", "YouTube", Lane.LANDSCAPE),
+            a("youtube", "YouTube", Lane.PORTRAIT)
+        )
+        assertTrue(OrientationAssignment.toProfiles(duplicated).isEmpty())
+
+        val clashing = listOf(
+            a("youtube", "YouTube", Lane.LANDSCAPE, "1080p", 30),
+            a("default", "Custom RTMP", Lane.PORTRAIT, "1080p", 30)
+        )
+        assertTrue(OrientationAssignment.toProfiles(clashing).isEmpty())
+
+        assertTrue(OrientationAssignment.toProfiles(emptyList()).isEmpty())
+    }
+
+    @Test
+    fun laneMembershipDecidesIndependenceNotThePlatformId() {
+        // One lane with both platforms: one shared encode.
+        val oneLane = listOf(
+            a("youtube", "YouTube", Lane.LANDSCAPE, "1440p", 60),
+            a("default", "Custom RTMP", Lane.LANDSCAPE, "1440p", 60)
+        )
+        val sharedProfiles = OrientationAssignment.toProfiles(oneLane)
+        assertEquals(
+            sharedProfiles.getValue("youtube"),
+            sharedProfiles.getValue("default")
+        )
+
+        // Two lanes: different profiles.
+        val twoLanes = listOf(
+            a("youtube", "YouTube", Lane.LANDSCAPE, "1440p", 60),
+            a("default", "Custom RTMP", Lane.PORTRAIT, "1080p", 30)
+        )
+        val splitProfiles = OrientationAssignment.toProfiles(twoLanes)
+        assertTrue(
+            splitProfiles.getValue("youtube") != splitProfiles.getValue("default")
+        )
+    }
+
+    @Test
+    fun endpointConfigurationTravelsWithEachAssignment() {
+        val assignments = listOf(
+            a("youtube", "YouTube", Lane.LANDSCAPE, "1440p", 60),
+            a("default", "Custom RTMP", Lane.PORTRAIT, "1080p", 30)
+        )
+        val requested = OrientationAssignment.toRequested(
+            assignments,
+            endpointsConfigured = setOf("youtube")
+        )
+        assertEquals(2, requested.size)
+        assertTrue(requested.first { it.destinationId == "youtube" }.endpointConfigured)
+        assertFalse(
+            "an unconfigured endpoint must not be reported as configured",
+            requested.first { it.destinationId == "default" }.endpointConfigured
+        )
+    }
 }
