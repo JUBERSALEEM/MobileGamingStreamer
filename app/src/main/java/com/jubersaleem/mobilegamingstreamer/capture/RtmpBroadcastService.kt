@@ -159,6 +159,7 @@ class RtmpBroadcastService : Service() {
     private var directLiveConfirmed: Boolean = false
     private var directLiveVerifyWorker: Thread? = null
     @Volatile private var directLiveVerifyStop = false
+    @Volatile private var directExternalCompletionHandled = false
     // N6 independent mic mute (ProcessedMix leg only — GAME mode has
     // no mic in the mix, so the toggle no-ops there, honestly).
     private var micMuted = false
@@ -1509,6 +1510,7 @@ class RtmpBroadcastService : Service() {
         abrEnabled = intent.getBooleanExtra(EXTRA_ABR_ENABLED, true)
         directBroadcastId = intent.getStringExtra(EXTRA_DIRECT_BROADCAST_ID)?.ifBlank { null }
         directVideoId = intent.getStringExtra(EXTRA_DIRECT_VIDEO_ID)?.ifBlank { null }
+        directExternalCompletionHandled = false
         if (!directBroadcastId.isNullOrBlank()) {
             directPhase = com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle.DirectPhase.STARTING
             directPhaseDetail = "Broadcast provisioned; starting encoder…"
@@ -2332,6 +2334,11 @@ class RtmpBroadcastService : Service() {
                     pollDirectStatsOnce(broadcastId)
                 } catch (_: Exception) {
                 }
+                if (directWorkerStop || stopping) break
+                try {
+                    pollDirectLifecycleOnce(broadcastId)
+                } catch (_: Exception) {
+                }
             }
         }, "MGS-DirectStats")
         worker.isDaemon = true
@@ -2626,6 +2633,66 @@ class RtmpBroadcastService : Service() {
         }, "MGS-DirectComplete").apply { isDaemon = true; start() }
     }
 
+    /** Poll exact broadcast lifecycle; detect external end/revocation (worker thread). */
+    private fun pollDirectLifecycleOnce(broadcastId: String) {
+        if (directExternalCompletionHandled || stopping || directWorkerStop) return
+        val token = when (val auth = ChatManagerHolder.directTokens(this).authorizeSilently()) {
+            is SilentAuth.Granted -> auth.accessToken
+            else -> return
+        }
+        if (!directSpend(YouTubeDirectApi.COST_BROADCAST_GET)) return
+        when (val outcome = YouTubeDirectApi.getBroadcast(UrlConnectionTransport(), token, broadcastId)) {
+            is YouTubeChatApi.ApiOutcome.Ok -> {
+                val bc = outcome.value
+                val decision = DirectExternalEndPolicy.decide(
+                    lifecycle = bc?.lifeCycleStatus,
+                    broadcastMissing = bc == null,
+                    stopping = stopping,
+                    alreadyHandled = directExternalCompletionHandled,
+                    apiError = false
+                )
+                if (decision.action == DirectExternalEndPolicy.Action.EXTERNAL_COMPLETED ||
+                    decision.action == DirectExternalEndPolicy.Action.BROADCAST_MISSING
+                ) {
+                    handleDirectExternalCompletion(decision.detail)
+                } else if (bc?.lifeCycleStatus == "live" && !directLiveConfirmed &&
+                    (directPhase == com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle.DirectPhase.STARTING ||
+                        directPhase == com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle.DirectPhase.RECONNECTING)
+                ) {
+                    // If liveVerify worker missed it, lifecycle poll can confirm.
+                    setDirectPhase(
+                        com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle.DirectPhase.LIVE,
+                        "YouTube broadcast is LIVE (confirmed by API).",
+                        liveConfirmed = true
+                    )
+                }
+            }
+            is YouTubeChatApi.ApiOutcome.Error -> {
+                settleDirectRefund(outcome, YouTubeDirectApi.COST_BROADCAST_GET)
+                val decision = DirectExternalEndPolicy.decide(
+                    lifecycle = null, broadcastMissing = false,
+                    stopping = stopping, alreadyHandled = directExternalCompletionHandled, apiError = true
+                )
+                recordDiagnostic(DiagnosticEventId.DIRECT_TRANSITION, "lifecycle poll error: ${outcome.error.reason}")
+                if (decision.action != DirectExternalEndPolicy.Action.NONE) handleDirectExternalCompletion(decision.detail)
+            }
+            YouTubeChatApi.ApiOutcome.TransportFailed -> {
+                recordDiagnostic(DiagnosticEventId.DIRECT_TRANSITION, "lifecycle poll failed: network unreachable")
+                // Transient network failure - do not stop.
+            }
+        }
+    }
+
+    private fun handleDirectExternalCompletion(detail: String) {
+        if (directExternalCompletionHandled || stopping) return
+        directExternalCompletionHandled = true
+        recordDiagnostic(DiagnosticEventId.DIRECT_TRANSITION, "external end detected: $detail")
+        handler.post {
+            if (stopping) return@post
+            stopBroadcast("YouTube broadcast ended on YouTube", skipDirectComplete = true)
+        }
+    }
+
     /** One low-quota stats poll (worker thread only). */
     private fun pollDirectStatsOnce(broadcastId: String) {
         // Explicit video id wins (provisioning supplies it); the
@@ -2760,7 +2827,10 @@ class RtmpBroadcastService : Service() {
         )
     }
 
-    private fun stopBroadcast(message: String = BroadcastStatusMessages.STOPPED) {
+    private fun stopBroadcast(
+        message: String = BroadcastStatusMessages.STOPPED,
+        skipDirectComplete: Boolean = false
+    ) {
         if (stopping) return
         // P2: a STOP with no live session arms the latch so a racing
         // START aborts instead of launching a cancelled session. A
@@ -2778,19 +2848,31 @@ class RtmpBroadcastService : Service() {
         stopExtraSlots()
         recoveryDriver.onStop()
         secondaryRecoveryDriver.onStop()
-        // Direct STOP: request completion reliably (bounded retries),
-        // but never block local teardown.
+        // Direct STOP/EXTERNAL END: request completion reliably (bounded retries)
+        // only when this app is initiating stop. Never block local teardown.
         val completedBroadcast = directBroadcastId
+        val externallyCompleted = skipDirectComplete && !completedBroadcast.isNullOrBlank()
         stopDirectWorker()
         stopDirectLiveVerification()
         if (!completedBroadcast.isNullOrBlank()) {
-            setDirectPhase(
-                com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle.DirectPhase.STOPPING,
-                "Stopping YouTube broadcast…",
-                liveConfirmed = directLiveConfirmed,
-                publish = false
-            )
-            requestDirectCompleteAsync(completedBroadcast)
+            if (externallyCompleted) {
+                directExternalCompletionHandled = true
+                setDirectPhase(
+                    com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle.DirectPhase.COMPLETED,
+                    "YouTube broadcast ended externally; local stream stopped.",
+                    liveConfirmed = false,
+                    publish = false
+                )
+                recordDiagnostic(DiagnosticEventId.DIRECT_TRANSITION, "external complete: $message")
+            } else {
+                setDirectPhase(
+                    com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle.DirectPhase.STOPPING,
+                    "Stopping YouTube broadcast…",
+                    liveConfirmed = directLiveConfirmed,
+                    publish = false
+                )
+                requestDirectCompleteAsync(completedBroadcast)
+            }
             WidgetMetricsBus.markViewerCount(null)
             WidgetMetricsBus.markViewerState(SceneLiveWidgets.ViewerState.UNAVAILABLE)
         } else {

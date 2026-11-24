@@ -175,9 +175,13 @@ class PhaseNStructureTest {
         assertTrue(service.contains("fun fireDirectTransition("))
         assertTrue(service.contains("fun pollDirectStatsOnce("))
         val transitions = service.substringAfter("fun fireDirectTransition(")
-            .substringBefore("fun pollDirectStatsOnce(")
+            .substringBefore("fun pollDirectLifecycleOnce(")
         assertFalse("transitions must never stop the session", transitions.contains("stopBroadcast("))
         assertTrue(transitions.contains("DIRECT_TRANSITION"))
+        // External lifecycle polling may stop on confirmed external end;
+        // stats polling itself must remain best-effort.
+        assertTrue(service.contains("fun pollDirectLifecycleOnce("))
+        assertTrue(service.contains("DirectExternalEndPolicy.decide("))
         val stats = service.substringAfter("fun pollDirectStatsOnce(")
             .substringBefore("fun directSpend(")
         assertFalse("stats must never stop the session", stats.contains("stopBroadcast("))

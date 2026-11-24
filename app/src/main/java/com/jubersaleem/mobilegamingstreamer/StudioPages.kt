@@ -1062,16 +1062,16 @@ private fun mbps1(bps: Int): String = mbps1(bps.toLong())
  * unavailable — never zero.
  */
 private fun statsDashboardLine(concurrent: Long, total: Long, polledAt: Long): String {
-    if (concurrent < 0L && total < 0L) return "Watching now: unavailable (YouTube reports this ~1 min in)"
-    val watching = if (concurrent >= 0L) concurrent.toString() else "counting…"
-    val views = if (total >= 0L) " • $total views total" else ""
-    val age = if (polledAt > 0L) {
-        val secs = ((System.currentTimeMillis() - polledAt) / 1000L).coerceAtLeast(0L)
-        " (delayed ~${secs}s)"
-    } else {
-        ""
+    if (concurrent >= 0L) {
+        val views = if (total >= 0L) " • $total views total" else ""
+        val age = if (polledAt > 0L) {
+            val secs = ((System.currentTimeMillis() - polledAt) / 1000L).coerceAtLeast(0L)
+            " (delayed ~${secs}s)"
+        } else ""
+        return "Watching now: $concurrent$views$age"
     }
-    return "Watching now: $watching$views$age"
+    if (polledAt > 0L) return "Watching now: Unavailable"
+    return "Watching now: Loading"
 }
 
 /** YouTube chat-link card inside [StreamDestinationSection]. */

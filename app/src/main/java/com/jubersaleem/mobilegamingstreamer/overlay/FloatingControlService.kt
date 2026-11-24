@@ -294,6 +294,50 @@ class FloatingControlService : Service() {
         createPanel(type, secureFlags)
     }
 
+    private fun attachWindowDrag(handle: View, windowView: View, lp: WindowManager.LayoutParams, widthDp: Int, heightDp: Int) {
+        handle.setOnTouchListener(object : View.OnTouchListener {
+            private var downRawX = 0f
+            private var downRawY = 0f
+            private var startX = 0
+            private var startY = 0
+            private var dragged = false
+            override fun onTouch(v: View, event: MotionEvent): Boolean {
+                when (event.action) {
+                    MotionEvent.ACTION_DOWN -> {
+                        downRawX = event.rawX
+                        downRawY = event.rawY
+                        startX = lp.x
+                        startY = lp.y
+                        dragged = false
+                        return true
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        val dx = event.rawX - downRawX
+                        val dy = event.rawY - downRawY
+                        if (abs(dx) > dp(6) || abs(dy) > dp(6)) dragged = true
+                        if (!dragged) return true
+                        val bounds = android.graphics.Rect()
+                        wm.defaultDisplay.getRectSize(bounds)
+                        val maxX = (bounds.width() - dp(widthDp)).coerceAtLeast(0)
+                        val maxY = (bounds.height() - dp(heightDp)).coerceAtLeast(0)
+                        lp.x = (startX - dx.toInt()).coerceIn(0, maxX)
+                        lp.y = (startY + dy.toInt()).coerceIn(0, maxY)
+                        try { wm.updateViewLayout(windowView, lp) } catch (_: Exception) {}
+                        return true
+                    }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        if (dragged) {
+                            v.isPressed = false
+                            return true
+                        }
+                        return false
+                    }
+                }
+                return false
+            }
+        })
+    }
+
     private fun createPanel(type: Int, flags: Int) {
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -360,11 +404,6 @@ class FloatingControlService : Service() {
         sessStatsLabel = sessLine(content)
         sessVitalsLabel = sessLine(content)
 
-        // L4b native chat (account linking + live messages + send).
-        // Replaces the old video-ID WebView popout.
-        val controller = OverlayChatController(this, ChatManagerHolder.get(this))
-        chatController = controller
-        content.addView(controller.buildSection())
         val speaker = clayOverlayButton("", 11f).apply {
             setOnClickListener { toggleSpeakerMute() }
         }
@@ -414,6 +453,13 @@ class FloatingControlService : Service() {
         }
         stopButton = stop
         content.addView(stop)
+
+        // L4b native chat (account linking + live messages + send).
+        // Kept below primary live controls so status/viewer/audio/stop
+        // remain visible when the panel is expanded.
+        val controller = OverlayChatController(this, ChatManagerHolder.get(this))
+        chatController = controller
+        content.addView(controller.buildSection())
         val footer = TextView(this).apply {
             setTextColor(0xFF8E89A3.toInt())
             textSize = 9f
@@ -443,6 +489,7 @@ class FloatingControlService : Service() {
         panel = root
         root.visibility = View.GONE
         wm.addView(root, lp)
+        attachWindowDrag(header, root, lp, 320, 520)
     }
 
 
@@ -528,6 +575,7 @@ class FloatingControlService : Service() {
         compact = root
         root.visibility = View.GONE
         wm.addView(root, lp)
+        attachWindowDrag(header, root, lp, 300, 300)
     }
 
     /** Layer-2 cards ask before showing (the open panel already holds the log). */
@@ -795,12 +843,13 @@ class FloatingControlService : Service() {
      */
     private fun sessionMiniLine(): String {
         val watching = when {
-            statsConcurrent >= 0L -> statsConcurrent.toString()
-            statsTotal >= 0L -> "counting…"
-            else -> "—"
+            statsConcurrent >= 0L -> "$statsConcurrent watching"
+            statsAt > 0L -> "Viewers unavailable"
+            broadcastActive || broadcastStarting -> "Viewers loading"
+            else -> "Viewers unavailable"
         }
         val elapsed = formatSessionElapsed(sessionWallStart, System.currentTimeMillis())
-        return "$watching watching • ${chatTotalCount()} chat • live $elapsed"
+        return "$watching • ${chatTotalCount()} chat • live $elapsed"
     }
 
     private fun chatTotalCount(): Long {
@@ -830,21 +879,23 @@ class FloatingControlService : Service() {
         sessHealthLabel?.text = "Drops V/A $droppedVideo/$droppedAudio" +
             " • 2nd $secondaryDroppedVideo/$secondaryDroppedAudio" +
             (if (lastFps > 0) " • $lastFps fps" else "")
-        sessStatsLabel?.text = "Watching: " + statsLine() + " • Chat: " + chatCountsLine()
+        val elapsed = formatSessionElapsed(sessionWallStart, System.currentTimeMillis())
+        sessStatsLabel?.text = "Watching: " + statsLine() + " • Live: " + elapsed + " • Chat: " + chatCountsLine()
         sessVitalsLabel?.text = "Device: " + vitalsLine()
     }
 
     private fun statsLine(): String {
-        if (statsConcurrent < 0L && statsTotal < 0L) return "—"
-        val watching = if (statsConcurrent >= 0L) statsConcurrent.toString() else "counting…"
-        val total = if (statsTotal >= 0L) " • ${statsTotal} views" else ""
-        val age = if (statsAt > 0L) {
-            val secs = ((System.currentTimeMillis() - statsAt) / 1000L).coerceAtLeast(0L)
-            " (${secs}s ago)"
-        } else {
-            ""
+        if (statsConcurrent >= 0L) {
+            val total = if (statsTotal >= 0L) " • ${statsTotal} views total" else ""
+            val age = if (statsAt > 0L) {
+                val secs = ((System.currentTimeMillis() - statsAt) / 1000L).coerceAtLeast(0L)
+                " (${secs}s ago)"
+            } else ""
+            return "$statsConcurrent watching$total$age"
         }
-        return "$watching now$total$age"
+        if (statsAt > 0L) return "Unavailable"
+        if (broadcastActive || broadcastStarting) return "Loading"
+        return "Unavailable"
     }
 
     private fun chatCountsLine(): String {
@@ -935,10 +986,10 @@ class FloatingControlService : Service() {
      * lightened variants that hold contrast on the dark surface.
      */
     private fun panelSurfaceBackground(): GradientDrawable {
-        val colors = intArrayOf(0xFF262633.toInt(), 0xFF1B1B25.toInt())
+        val colors = intArrayOf(0xCC262633.toInt(), 0xCC1B1B25.toInt())
         return GradientDrawable(GradientDrawable.Orientation.TL_BR, colors).apply {
             cornerRadius = dp(26).toFloat()
-            setStroke(dp(1), 0xFF4A4A5E.toInt())
+            setStroke(dp(1), 0x884A4A5E.toInt())
         }
     }
 

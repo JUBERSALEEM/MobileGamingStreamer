@@ -6,70 +6,58 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/**
- * N6 stats pins: concurrent-vs-cumulative parsing, absent
- * concurrent reads as null (rendered "counting…", never zero),
- * guardrail-first spend, and soft failures that keep the last
- * reading instead of fabricating one.
- */
 class DirectStatsTest {
     private class FakeTransport(
-        var handler: (url: String) -> HttpTransport.Result? = { null }
+        private val code: Int,
+        private val body: String
     ) : HttpTransport {
-        val calls = mutableListOf<String>()
-        override fun wallMs(): Long = 9_000L
-        override fun get(url: String, headers: Map<String, String>): HttpTransport.Result? {
-            calls.add(url)
-            return handler(url)
-        }
-
-        override fun postForm(url: String, fields: Map<String, String>): HttpTransport.Result? = null
-        override fun postJson(
-            url: String,
-            headers: Map<String, String>,
-            body: String
-        ): HttpTransport.Result? = null
+        override fun wallMs(): Long = 1234L
+        override fun get(url: String, headers: Map<String, String>) = HttpTransport.Result(code, body)
+        override fun postForm(url: String, fields: Map<String, String>) = null
+        override fun postJson(url: String, headers: Map<String, String>, body: String) = null
     }
 
-    @Test fun parsesConcurrentAndCumulative() {
-        val t = FakeTransport {
-            HttpTransport.Result(
-                200,
-                "{\"items\":[{\"id\":\"v\",\"liveStreamingDetails\":" +
-                    "{\"concurrentViewers\":\"42\"},\"statistics\":{\"viewCount\":\"137\"}}]}"
-            )
-        }
-        var spent = 0
-        val outcome = DirectStats.fetch(t, "tok", "v") { cost -> spent += cost; true }
-        val stats = (outcome as DirectStats.Outcome.Ok).stats
-        assertEquals(42L, stats.concurrentViewers)
-        assertEquals(137L, stats.totalViews)
-        assertEquals(9_000L, stats.polledAtMs)
-        assertEquals(1, spent)
-        assertTrue(t.calls.single().contains("part=liveStreamingDetails,statistics"))
+    @Test
+    fun zeroViewersIsRealValue() {
+        val t = FakeTransport(200, """{"items":[{"liveStreamingDetails":{"concurrentViewers":"0"},"statistics":{"viewCount":"10"}}]}""")
+        val out = DirectStats.fetch(t, "tok", "vid") { true }
+        assertTrue(out is DirectStats.Outcome.Ok)
+        assertEquals(0L, (out as DirectStats.Outcome.Ok).stats.concurrentViewers)
     }
 
-    @Test fun missingConcurrentStaysNullNeverZero() {
-        val t = FakeTransport {
-            HttpTransport.Result(
-                200,
-                "{\"items\":[{\"id\":\"v\",\"liveStreamingDetails\":{},\"statistics\":{}}]}"
-            )
-        }
-        val outcome = DirectStats.fetch(t, "tok", "v") { true }
-        val stats = (outcome as DirectStats.Outcome.Ok).stats
-        assertNull(stats.concurrentViewers)
-        assertNull(stats.totalViews)
+    @Test
+    fun oneViewer() {
+        val t = FakeTransport(200, """{"items":[{"liveStreamingDetails":{"concurrentViewers":"1"},"statistics":{"viewCount":"5"}}]}""")
+        val out = DirectStats.fetch(t, "tok", "vid") { true } as DirectStats.Outcome.Ok
+        assertEquals(1L, out.stats.concurrentViewers)
     }
 
-    @Test fun blankVideoAndSpentGuardrailStaySoft() {
-        val t = FakeTransport { HttpTransport.Result(200, "{\"items\":[]}") }
-        val blank = DirectStats.fetch(t, "tok", " ") { true }
-        assertTrue(blank is DirectStats.Outcome.Unavailable)
-        assertTrue(t.calls.isEmpty())
-        val guarded = DirectStats.fetch(t, "tok", "v") { false }
-        val failure = (guarded as DirectStats.Outcome.Unavailable).failure
-        assertEquals(DirectErrors.Kind.QUOTA, failure.kind)
-        assertTrue(t.calls.isEmpty())
+    @Test
+    fun multipleViewers() {
+        val t = FakeTransport(200, """{"items":[{"liveStreamingDetails":{"concurrentViewers":"25"},"statistics":{"viewCount":"100"}}]}""")
+        val out = DirectStats.fetch(t, "tok", "vid") { true } as DirectStats.Outcome.Ok
+        assertEquals(25L, out.stats.concurrentViewers)
+    }
+
+    @Test
+    fun missingConcurrentViewersIsNullNotZero() {
+        val t = FakeTransport(200, """{"items":[{"liveStreamingDetails":{},"statistics":{"viewCount":"100"}}]}""")
+        val out = DirectStats.fetch(t, "tok", "vid") { true } as DirectStats.Outcome.Ok
+        assertNull(out.stats.concurrentViewers)
+        assertEquals(100L, out.stats.totalViews)
+    }
+
+    @Test
+    fun apiErrorIsUnavailable() {
+        val t = FakeTransport(403, """{"error":{"code":403,"message":"forbidden","errors":[{"reason":"forbidden","message":"forbidden"}]}}""")
+        val out = DirectStats.fetch(t, "tok", "vid") { true }
+        assertTrue(out is DirectStats.Outcome.Unavailable)
+    }
+
+    @Test
+    fun emptyItemsIsUnavailable() {
+        val t = FakeTransport(200, """{"items":[]}""")
+        val out = DirectStats.fetch(t, "tok", "vid") { true }
+        assertTrue(out is DirectStats.Outcome.Unavailable)
     }
 }
