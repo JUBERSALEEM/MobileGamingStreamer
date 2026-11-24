@@ -15,14 +15,14 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
-      - name: Enable KVM
-        run: sudo chmod 666 /dev/kvm || true
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
-      - uses: gradle/actions/setup-gradle@v4
+      - name: Test reactivecircus
+        uses: reactivecircus/android-emulator-runner@v2.38.0
         with:
-          gradle-version: '8.13'
-      - name: Check
-        run: echo ok
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          script: echo ok
