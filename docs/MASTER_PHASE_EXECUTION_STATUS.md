@@ -19,7 +19,7 @@ BLOCKED**
 | 1 | `OutputTransform` geometry core | CODE VERIFIED | `8f5dad4`…`084ad3e` | success | success |
 | 2 | Independent dual-output engine | CODE VERIFIED, not wired at the time | `25ab82e` | `45464625494` | `45464625799` |
 | 3 | Assignment, endpoints, service integration | CODE VERIFIED, integrated | `acdfe88` | `45468795830` | `45468795702` |
-| 4 | Settings, platform management, dashboard | CODE VERIFIED | `379ec57` | success `45483831270` | success `45483831274` |
+| 4 | Settings, platform management, dashboard | CODE VERIFIED · INTEGRATION TESTED (emulator) | `47e44a9` | success `45486381201` | success `45486381164` |
 | 5 | Regression and reliability | not started | — | — | — |
 | 6 | Device acceptance and release readiness | not started | — | — | — |
 
@@ -113,12 +113,29 @@ thermal behaviour, A/V sync.
 - Controls have real minimum sizes and padding, per density, so STOP /
   CHAT / settings are readable and hittable.
 
+### Wired at `47e44a9` (CI `45486381201`, emulator `45486381164`)
+
+`SettingsPage` takes a `destinations` slot and the shell supplies real
+state:
+
+- the YouTube connection is `accountLinkStatus()` over `ChatBus` +
+  `ChatManagerHolder`, the same pair the accounts page uses, so the two
+  pages cannot disagree;
+- the RTMP endpoint state comes from the stored destination plus the
+  vault-backed key map (blank → MISSING, invalid URL → INVALID, no stored
+  key → NO_KEY), so an unvalidated string is never treated as valid;
+- toggles drive the existing `LiveSelection` actions, so Settings changes
+  what the stream page reads;
+- connect/disconnect/edit open the accounts hub instead of duplicating
+  OAuth and key entry.
+
+The emulator job built and installed the APK and passed the instrumented
+suite, so the Compose changes are running code, not just compiling code.
+
 ### Still to do in Phase 4
-- Render the destination section and the two orientation lanes inside the
-  live Composition tree (the components and their bindings are built and
-  tested; the wiring into `AppShell`/`StudioPages` is the remaining step).
-- Feed the lane assignment into GO LIVE so the chosen orientations are the
-  ones the plan encodes.
+- Render the orientation lanes on the stream page and feed the lane
+  assignment into GO LIVE. The model and bindings are built and tested;
+  the stream-page rendering is the remaining step.
 
 
 ---
