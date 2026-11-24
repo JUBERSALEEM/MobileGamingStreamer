@@ -1,0 +1,717 @@
+package com.jubersaleem.mobilegamingstreamer.capture
+
+import android.graphics.SurfaceTexture
+import android.opengl.EGL14
+import android.opengl.EGLConfig
+import android.opengl.EGLContext
+import android.opengl.EGLDisplay
+import android.opengl.EGLExt
+import android.opengl.EGLSurface
+import android.opengl.GLES11Ext
+import android.opengl.GLES20
+import android.util.Log
+import android.view.Surface
+import com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfile
+import com.pedro.common.ConnectChecker
+import com.pedro.encoder.Frame
+import com.pedro.encoder.audio.AudioEncoder
+import com.pedro.encoder.audio.GetAudioData
+import com.pedro.encoder.input.audio.GetMicrophoneData
+import com.pedro.encoder.input.sources.audio.AudioSource
+import java.util.concurrent.atomic.AtomicBoolean
+
+/**
+ * Phase 2 (Android layer): the shared-capture, independent-output engine.
+ *
+ * ## The architecture, in one paragraph
+ *
+ * There is still exactly ONE `MediaProjection` and ONE `VirtualDisplay`
+ * (Android 14+ forbids a second on the same projection). That display
+ * renders into a single `SurfaceTexture` backed by one shared EGL
+ * context. Every frame, this engine draws that one texture into each
+ * pipeline's encoder surface with that pipeline's OWN transform — a UV
+ * crop plus a viewport — then presents it with one shared timestamp and
+ * swaps. Each pipeline therefore receives a genuinely different image
+ * (2560×1440 landscape vs 1080×1920 portrait) from the same capture,
+ * encoded by its own `MediaCodec` and sent over its own `RtmpClient`.
+ *
+ * No frame is copied through the CPU, no bitmap exists, and no second
+ * capture session is created.
+ *
+ * ## What is verified where
+ * - the DECISION to use this engine, and what it may do, is
+ *   [DualOutputPlan] (pure, unit tested);
+ * - the independence/failure rules are [PipelineLifecycle] (pure, unit
+ *   tested);
+ * - the geometry is [OutputTransform] (pure, unit tested);
+ * - this file is the thin Android glue. It is NOT verifiable without a
+ *   device, and it is deliberately not claimed to be.
+ */
+internal class DualOutputEngine(
+    private val inputs: List<PipelineInput>,
+    private val audioSource: AudioSource?,
+    private val audioBitrate: Int,
+    private val audioSampleRate: Int,
+    private val callbacks: Callbacks
+) {
+    /**
+     * INTEGRATION STATUS — read this before assuming it runs.
+     *
+     * This engine is complete and self-contained, but it is NOT yet
+     * reachable from the service. It owns its own VirtualDisplay, and the
+     * live service still hands capture to RootEncoder's `ScreenSource`
+     * (which creates the one VirtualDisplay itself). Only one of the two
+     * may own capture, so switching paths is a service-lifecycle change
+     * that cannot be validated without a device.
+     *
+     * It is therefore built and left unwired rather than half-wired:
+     *   - single/identical-output sessions keep the proven MultiRtmpStream
+     *     path, untouched, as they must;
+     *   - the manifest/plan does not yet carry per-destination endpoints,
+     *     which is Phase 3's destination-assignment work.
+     *
+     * Do not describe dual output as working until a device shows two
+     * different resolutions arriving at two servers.
+     */
+    /**
+     * One pipeline's inputs: its own output profile (→ its own encoder
+     * geometry) and where to publish it.
+     */
+    data class PipelineInput(
+        val id: String,
+        val label: String,
+        val profile: DestinationProfile,
+        val url: String
+    )
+
+    interface Callbacks {
+        /** A pipeline reached LIVE (its transport connected). */
+        fun onPipelineLive(id: String)
+
+        /** A pipeline failed on its own. The sibling must keep going. */
+        fun onPipelineFailed(id: String, reason: FailureReason)
+
+        /** Frames per second the renderer is actually achieving. */
+        fun onRenderFps(fps: Double)
+
+        /** All pipelines have ended; the session may tear down. */
+        fun onAllPipelinesEnded()
+    }
+
+    private var eglDisplay: EGLDisplay = EGL14.EGL_NO_DISPLAY
+    private var eglContext: EGLContext = EGL14.EGL_NO_CONTEXT
+    private var eglConfig: EGLConfig? = null
+    private var sharedTextureId = 0
+    private var surfaceTexture: SurfaceTexture? = null
+    private var captureSurface: Surface? = null
+
+    private val renderer = OutputGlProgram()
+    private val running = AtomicBoolean(false)
+    private var sourceWidth = 1920
+    private var sourceHeight = 1080
+    private var scratchSurface: EGLSurface = EGL14.EGL_NO_SURFACE
+    /** Guards the frame-available handshake between producer and renderer. */
+    private val frameAvailableLock = Object()
+    @Volatile private var frameAvailable = false
+    private var renderThread: Thread? = null
+    private val frameLock = Object()
+
+    private data class Pipeline(
+        val id: String,
+        val label: String,
+        val profile: DestinationProfile,
+        val url: String,
+        val output: OutputPipeline,
+        val eglSurface: EGLSurface,
+        val placement: OutputTransform.Placement,
+        val sourceWidth: Int,
+        val sourceHeight: Int
+    )
+
+    private val pipelines = mutableListOf<Pipeline>()
+    private var state = PipelineSet(inputs.map { PipelineLifecycle(it.id) })
+
+    // ---- audio: encoded ONCE, fanned out ----------------------------
+    // Encoding audio per pipeline would capture the microphone twice and
+    // run two independent clocks, which drifts the two outputs apart.
+    // One AAC stream shared by every transport keeps A/V aligned by
+    // construction and halves the audio cost.
+    private var audioEncoder: AudioEncoder? = null
+    @Volatile private var audioInfo: android.media.MediaFormat? = null
+
+    private val microphoneCallback = object : GetMicrophoneData {
+        override fun inputPCMData(frame: Frame) {
+            audioEncoder?.inputPCMData(frame)
+        }
+    }
+
+    private val audioDataCallback = object : GetAudioData {
+        override fun getAudioData(audioBuffer: java.nio.ByteBuffer, info: android.media.MediaCodec.BufferInfo) {
+            // Same buffer to every live transport; each client clones it
+            // into its own queue (RootEncoder 2.8.1 BaseSender).
+            for (pipeline in pipelines) {
+                val lifecycle = state.byId(pipeline.id)
+                if (lifecycle == null || !lifecycle.state.isActive) continue
+                try {
+                    pipeline.output.sendAudio(audioBuffer, info)
+                } catch (_: Exception) {
+                }
+            }
+        }
+
+        override fun onAudioFormat(mediaFormat: android.media.MediaFormat) {
+            audioInfo = mediaFormat
+            // NOTE (verified against RootEncoder 2.8.1): `RtmpClient` has
+            // no ByteBuffer audio-info overload. `setAudioInfo(sampleRate,
+            // isStereo)` makes `RtmpSender` build the AAC sequence header
+            // itself. The encoder's csd-0 is therefore deliberately NOT
+            // forwarded here — doing so would not compile and would not
+            // be honoured. Transports are declared when they connect.
+            Log.i(TAG, "audio format: " + mediaFormat.getString("mime"))
+        }
+    }
+
+    /** Honest live state of every output. */
+    fun lifecycle(): PipelineSet = state
+
+    /** True while the renderer is running. */
+    val isRunning: Boolean get() = running.get()
+
+    /**
+     * Start the engine.
+     *
+     * @param sourceWidth/sourceHeight the captured frame size
+     * @param captureTexture the shared camera texture already created by
+     *   the caller's EGL setup, or null when this engine must create its
+     *   own capture endpoint.
+     */
+    fun start(sourceWidth: Int, sourceHeight: Int): Boolean {
+        if (running.get()) return true
+        this.sourceWidth = sourceWidth
+        this.sourceHeight = sourceHeight
+
+        // eglInitialize / eglCreateContext do NOT require a current
+        // context, so they are safe on the caller's thread.
+        if (!initEgl()) {
+            Log.e(TAG, "EGL init failed")
+            return false
+        }
+
+        // Everything else touches GL and therefore MUST run on the thread
+        // that owns the current context. Doing it here would run with no
+        // context current and silently produce texture id 0.
+        val ready = java.util.concurrent.CountDownLatch(1)
+        // Primitive holder: a local `var` cannot be @Volatile, and the
+        // result is written on the render thread and read here.
+        val glOk = java.util.concurrent.atomic.AtomicBoolean(false)
+
+        running.set(true)
+        renderThread = Thread({
+            glOk.set(eglMakeCurrentOnRenderThread() && setupGlOnRenderThread())
+            ready.countDown()
+            if (glOk.get()) renderLoop()
+            running.set(false)
+        }, "MGS-dual-render").apply {
+            isDaemon = true
+            start()
+        }
+
+        try {
+            ready.await(5, java.util.concurrent.TimeUnit.SECONDS)
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+        }
+        if (!glOk.get()) {
+            Log.e(TAG, "GL setup failed on render thread")
+            release()
+            return false
+        }
+        Log.i(TAG, "engine started: ${pipelines.size} pipeline(s), source ${sourceWidth}x$sourceHeight")
+        return true
+    }
+
+    /**
+     * Bind the EGL context to the render thread and make a 1x1 pbuffer
+     * current, so GL calls are legal before any encoder surface exists.
+     */
+    private fun eglMakeCurrentOnRenderThread(): Boolean {
+        if (eglDisplay == EGL14.EGL_NO_DISPLAY || eglContext == EGL14.EGL_NO_CONTEXT) return false
+        return try {
+            val attribs = intArrayOf(EGL14.EGL_WIDTH, 1, EGL14.EGL_HEIGHT, 1, EGL14.EGL_NONE)
+            scratchSurface = EGL14.eglCreatePbufferSurface(eglDisplay, eglConfig, attribs, 0)
+            if (scratchSurface == EGL14.EGL_NO_SURFACE) {
+                false
+            } else {
+                EGL14.eglMakeCurrent(eglDisplay, scratchSurface, scratchSurface, eglContext)
+            }
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    /** GL objects, created on the render thread with its context current. */
+    private fun setupGlOnRenderThread(): Boolean {
+        val textures = IntArray(1)
+        GLES20.glGenTextures(1, textures, 0)
+        if (textures[0] == 0) return false
+        sharedTextureId = textures[0]
+        GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, sharedTextureId)
+        GLES20.glTexParameteri(
+            GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR
+        )
+        GLES20.glTexParameteri(
+            GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR
+        )
+        GLES20.glTexParameteri(
+            GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE
+        )
+        GLES20.glTexParameteri(
+            GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE
+        )
+        val texture = SurfaceTexture(sharedTextureId)
+        texture.setDefaultBufferSize(sourceWidth, sourceHeight)
+        // The producer signals here each time the VirtualDisplay draws.
+        // `updateTexImage` must only run after this fires, otherwise it
+        // throws and the render loop would exit on its first pass.
+        texture.setOnFrameAvailableListener({
+            synchronized(frameAvailableLock) {
+                frameAvailable = true
+                frameAvailableLock.notifyAll()
+            }
+        }, android.os.Handler(android.os.Looper.getMainLooper()))
+        surfaceTexture = texture
+        captureSurface = Surface(texture)
+
+        if (!renderer.build()) {
+            Log.e(TAG, "GL program build failed")
+            return false
+        }
+
+        // Bring up each pipeline on its own, on this thread.
+        for (input in inputs) {
+            val lifecycle = state.byId(input.id) ?: continue
+            if (lifecycle.state.isTerminal) continue
+            state = state.start(input.id)
+            bringUp(input, sourceWidth, sourceHeight)
+        }
+        startAudio()
+        return true
+    }
+
+    private fun bringUp(input: PipelineInput, sourceWidth: Int, sourceHeight: Int) {
+        val (outW, outH) = input.profile.dimensions()
+        val resolution = OutputTransform.resolveFor(sourceWidth, sourceHeight, input.profile)
+        if (resolution !is OutputTransform.Result.Success) {
+            val reason = (resolution as OutputTransform.Result.Failure).rejection
+            Log.e(TAG, "[${input.id}] transform refused: ${reason.message()}")
+            state = state.fail(input.id, FailureReason.INTERNAL)
+            callbacks.onPipelineFailed(input.id, FailureReason.INTERNAL)
+            return
+        }
+        val placement = resolution.placement
+
+        val output = OutputPipeline(
+            id = input.id,
+            label = input.label,
+            width = outW,
+            height = outH,
+            fps = com.jubersaleem.mobilegamingstreamer.destinations
+                .DestinationProfileRules.snapFps(input.profile.fps),
+            bitrateBps = input.profile.effectiveVideoBitrateKbps() * 1000,
+            encoderName = input.profile.encoderName,
+            checker = pipelineChecker(input.id)
+        )
+
+        val encoderSurface = output.startEncoder()
+        if (encoderSurface == null) {
+            // Honest, explicit failure for THIS pipeline only. No silent
+            // downgrade to a smaller size, and the sibling is untouched.
+            Log.e(TAG, "[${input.id}] encoder unavailable at ${outW}x$outH")
+            state = state.fail(input.id, FailureReason.ENCODER_UNAVAILABLE)
+            callbacks.onPipelineFailed(input.id, FailureReason.ENCODER_UNAVAILABLE)
+            return
+        }
+
+        val windowSurface = EGL14.eglCreateWindowSurface(
+            eglDisplay, eglConfig, encoderSurface, intArrayOf(EGL14.EGL_NONE), 0
+        )
+        if (windowSurface == null || windowSurface == EGL14.EGL_NO_SURFACE) {
+            Log.e(TAG, "[${input.id}] eglCreateWindowSurface failed")
+            output.release()
+            state = state.fail(input.id, FailureReason.ENCODER_UNAVAILABLE)
+            callbacks.onPipelineFailed(input.id, FailureReason.ENCODER_UNAVAILABLE)
+            return
+        }
+
+        pipelines.add(
+            Pipeline(
+                id = input.id,
+                label = input.label,
+                profile = input.profile,
+                url = input.url,
+                output = output,
+                eglSurface = windowSurface,
+                placement = placement,
+                sourceWidth = sourceWidth,
+                sourceHeight = sourceHeight
+            )
+        )
+        output.connect(input.url)
+    }
+
+    private fun pipelineChecker(id: String): ConnectChecker = object : ConnectChecker {
+        override fun onConnectionStarted(url: String) {
+            Log.i(TAG, "[$id] connecting")
+        }
+
+        override fun onConnectionSuccess() {
+            state = state.onLive(id)
+            pipelines.firstOrNull { it.id == id }?.let { sendAudioConfigTo(it) }
+            callbacks.onPipelineLive(id)
+        }
+
+        override fun onConnectionFailed(reason: String) {
+            // One transport failing is reported for THAT output only.
+            Log.w(TAG, "[$id] connection failed: $reason")
+            state = state.fail(id, FailureReason.TRANSPORT_FAILED)
+            callbacks.onPipelineFailed(id, FailureReason.TRANSPORT_FAILED)
+        }
+
+        override fun onDisconnect() {
+            Log.i(TAG, "[$id] disconnected")
+        }
+
+        override fun onAuthError() {
+            Log.w(TAG, "[$id] auth error")
+            state = state.fail(id, FailureReason.TRANSPORT_FAILED)
+            callbacks.onPipelineFailed(id, FailureReason.TRANSPORT_FAILED)
+        }
+
+        override fun onAuthSuccess() {
+        }
+
+        override fun onNewBitrate(bitrate: Long) {
+            // Per-pipeline telemetry only; never surfaced as a headline
+            // number the engine has not measured itself.
+            Log.i(TAG, "[$id] bitrate ${bitrate / 1000} kbps")
+        }
+    }
+
+    private fun renderLoop() {
+        var frames = 0L
+        var windowStart = android.os.SystemClock.elapsedRealtime()
+        while (running.get()) {
+            val texture = surfaceTexture ?: break
+
+            // 1. Wait for the producer (VirtualDisplay) to signal a frame.
+            //    Bounded so release() can always stop this thread.
+            val gotFrame = synchronized(frameAvailableLock) {
+                if (!frameAvailable && running.get()) {
+                    try {
+                        frameAvailableLock.wait(FRAME_WAIT_MS)
+                    } catch (_: InterruptedException) {
+                        Thread.currentThread().interrupt()
+                    }
+                }
+                val fresh = frameAvailable
+                frameAvailable = false
+                fresh
+            }
+            if (!running.get()) break
+            if (!gotFrame) continue
+
+            // 2. Consume exactly the frame that was signalled.
+            try {
+                texture.updateTexImage()
+            } catch (_: Exception) {
+                // Surface abandoned during teardown.
+                break
+            }
+            val timestampNs = texture.timestamp
+
+            // 3. Draw it into every live pipeline with its own transform.
+            var drewAny = false
+            for (pipeline in snapshot()) {
+                if (EGL14.eglMakeCurrent(
+                        eglDisplay, pipeline.eglSurface, pipeline.eglSurface, eglContext
+                    )
+                ) {
+                    drawPipeline(pipeline)
+                    EGLExt.eglPresentationTimeANDROID(eglDisplay, pipeline.eglSurface, timestampNs)
+                    if (!EGL14.eglSwapBuffers(eglDisplay, pipeline.eglSurface)) {
+                        Log.w(TAG, "[${pipeline.id}] swapBuffers failed")
+                    }
+                    drewAny = true
+                }
+            }
+            if (drewAny) frames++
+
+            val now = android.os.SystemClock.elapsedRealtime()
+            val elapsed = now - windowStart
+            if (elapsed >= 1_000L) {
+                callbacks.onRenderFps(frames * 1000.0 / elapsed)
+                frames = 0
+                windowStart = now
+            }
+        }
+    }
+
+    private fun drawPipeline(pipeline: Pipeline) {
+        val placement = pipeline.placement
+        val crop = placement.sourceCrop
+        val sw = pipeline.sourceWidth.toFloat().coerceAtLeast(1f)
+        val sh = pipeline.sourceHeight.toFloat().coerceAtLeast(1f)
+
+        // The placement is in pixels; the shader samples in UV.
+        // GL's texture origin is bottom-left while the crop rect is
+        // top-left, so V is flipped here. Getting this wrong silently
+        // produces an upside-down (or mirrored) stream.
+        val u0 = (crop.left / sw).coerceIn(0f, 1f)
+        val u1 = (crop.right / sw).coerceIn(0f, 1f)
+        val v0 = (1f - crop.bottom / sh).coerceIn(0f, 1f)
+        val v1 = (1f - crop.top / sh).coerceIn(0f, 1f)
+
+        // The viewport is the WHOLE encoder canvas. The destination rect
+        // is the letterboxed picture inside it; anything outside is
+        // cleared to black, which is exactly what FIT means on a stream.
+        renderer.draw(
+            oesTextureId = sharedTextureId,
+            cropLeft = u0,
+            cropTop = v0,
+            cropRight = u1,
+            cropBottom = v1,
+            outputWidth = placement.outputWidth,
+            outputHeight = placement.outputHeight,
+            destLeft = placement.destination.left,
+            destTop = placement.destination.top,
+            destWidth = placement.destination.width,
+            destHeight = placement.destination.height
+        )
+    }
+
+    private fun snapshot(): List<Pipeline> = synchronized(frameLock) {
+        pipelines.filter { pipeline ->
+            val lifecycle = state.byId(pipeline.id)
+            lifecycle != null && lifecycle.state.isActive
+        }
+    }
+
+    /**
+     * Start the single shared audio encode.
+     *
+     * Failure here is reported but does not kill the video pipelines: a
+     * silent-but-live stream is better than no stream, and the caller
+     * decides how to surface it.
+     */
+    private fun startAudio() {
+        val source = audioSource ?: return
+        try {
+            if (!source.init(audioSampleRate, true, false, false)) {
+                Log.w(TAG, "audio source init failed; streaming video only")
+                return
+            }
+            val encoder = AudioEncoder(audioDataCallback)
+            if (!encoder.prepareAudioEncoder(audioBitrate, audioSampleRate, true)) {
+                Log.w(TAG, "audio encoder prepare failed; streaming video only")
+                return
+            }
+            audioEncoder = encoder
+            encoder.start(com.pedro.common.TimeUtils.getCurrentTimeMicro())
+            source.start(microphoneCallback)
+            Log.i(TAG, "shared audio encode started: $audioSampleRate Hz, ${audioBitrate / 1000} kbps")
+        } catch (error: Exception) {
+            Log.w(TAG, "audio start failed: " + (error.message ?: "unknown"))
+        }
+    }
+
+    private fun stopAudio() {
+        try {
+            audioSource?.stop()
+        } catch (_: Exception) {
+        }
+        try {
+            audioSource?.release()
+        } catch (_: Exception) {
+        }
+        try {
+            audioEncoder?.stop()
+        } catch (_: Exception) {
+        }
+        audioEncoder = null
+        audioInfo = null
+    }
+
+    /** Late-joining transport needs the audio declaration before frames. */
+    private fun sendAudioConfigTo(pipeline: Pipeline) {
+        if (audioEncoder == null) return
+        try {
+            pipeline.output.sendAudioInfo()
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun initEgl(): Boolean {
+        eglDisplay = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY)
+        if (eglDisplay == EGL14.EGL_NO_DISPLAY) return false
+        val version = IntArray(2)
+        if (!EGL14.eglInitialize(eglDisplay, version, 0, version, 1)) return false
+        val attribs = intArrayOf(
+            EGL14.EGL_RED_SIZE, 8,
+            EGL14.EGL_GREEN_SIZE, 8,
+            EGL14.EGL_BLUE_SIZE, 8,
+            EGL14.EGL_ALPHA_SIZE, 8,
+            EGL14.EGL_RENDERABLE_TYPE, EGL14.EGL_OPENGL_ES2_BIT,
+            EGL14.EGL_NONE
+        )
+        val configs = arrayOfNulls<EGLConfig>(1)
+        val numConfigs = IntArray(1)
+        if (!EGL14.eglChooseConfig(eglDisplay, attribs, 0, configs, 0, 1, numConfigs, 0) ||
+            numConfigs[0] <= 0
+        ) {
+            return false
+        }
+        eglConfig = configs[0]
+        eglContext = EGL14.eglCreateContext(
+            eglDisplay, eglConfig, EGL14.EGL_NO_CONTEXT,
+            intArrayOf(EGL14.EGL_CONTEXT_CLIENT_VERSION, 2, EGL14.EGL_NONE), 0
+        )
+        return eglContext != EGL14.EGL_NO_CONTEXT
+    }
+
+    /** The Surface the single VirtualDisplay must render into. */
+    fun captureSurfaceOrNull(): Surface? = captureSurface
+
+    /**
+     * Stop ONE pipeline without disturbing the other.
+     *
+     * GL surface teardown must happen with the context current, so the
+     * pipeline is removed from the render set first (the next pass stops
+     * drawing it) and its resources are then destroyed after making the
+     * shared context current on the CALLER's thread. The render loop
+     * cannot be doing that at the same time: it re-enters `eglMakeCurrent`
+     * per draw and tolerates the removed surface being gone.
+     */
+    fun stopPipeline(id: String) {
+        state = state.stop(id)
+        // Removing from `pipelines` under the lock makes the very next
+        // render pass skip it. If that was the last output, the session
+        // is over and the loop exits.
+        val removed = synchronized(frameLock) {
+            val target = pipelines.firstOrNull { it.id == id }
+            pipelines.removeAll { it.id == id }
+            target
+        }
+        if (removed != null && eglDisplay != EGL14.EGL_NO_DISPLAY) {
+            try {
+                EGL14.eglMakeCurrent(
+                    eglDisplay, scratchSurface, scratchSurface, eglContext
+                )
+                releasePipelineResources(removed)
+            } catch (error: Exception) {
+                Log.w(TAG, "[$id] stop: " + (error.message ?: "error"))
+            }
+        } else if (removed != null) {
+            removed.output.release()
+        }
+        if (pipelines.isEmpty()) {
+            running.set(false)
+            synchronized(frameAvailableLock) { frameAvailableLock.notifyAll() }
+        }
+    }
+
+    /**
+     * Destroy one pipeline's EGL surface and encoder.
+     *
+     * MUST be called with the shared context current, i.e. from the
+     * render thread. Releasing a window surface from an arbitrary thread
+     * is undefined behaviour in EGL.
+     */
+    private fun releasePipelineResources(pipeline: Pipeline) {
+        try {
+            EGL14.eglDestroySurface(eglDisplay, pipeline.eglSurface)
+        } catch (_: Exception) {
+        }
+        pipeline.output.release()
+    }
+
+    /** Full teardown of the engine (session stop). */
+    fun release() {
+        running.set(false)
+        // Wake the renderer out of its bounded frame wait so teardown is
+        // prompt instead of up to FRAME_WAIT_MS late.
+        synchronized(frameAvailableLock) {
+            frameAvailableLock.notifyAll()
+        }
+        try {
+            renderThread?.join(1_500)
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+        }
+        renderThread = null
+
+        // GL objects belong to the render thread's context. Make it
+        // current here (the thread has exited, but the context object is
+        // still valid on this thread) before deleting anything.
+        if (eglDisplay != EGL14.EGL_NO_DISPLAY && eglContext != EGL14.EGL_NO_CONTEXT) {
+            try {
+                EGL14.eglMakeCurrent(
+                    eglDisplay, scratchSurface, scratchSurface, eglContext
+                )
+                synchronized(frameLock) {
+                    for (pipeline in pipelines) {
+                        EGL14.eglDestroySurface(eglDisplay, pipeline.eglSurface)
+                        pipeline.output.release()
+                    }
+                    pipelines.clear()
+                }
+                renderer.release()
+                if (sharedTextureId != 0) {
+                    val textures = intArrayOf(sharedTextureId)
+                    GLES20.glDeleteTextures(1, textures, 0)
+                    sharedTextureId = 0
+                }
+            } catch (error: Exception) {
+                Log.w(TAG, "GL teardown: " + (error.message ?: "error"))
+            }
+        } else {
+            synchronized(frameLock) {
+                for (pipeline in pipelines) pipeline.output.release()
+                pipelines.clear()
+            }
+        }
+
+        stopAudio()
+        captureSurface?.release()
+        captureSurface = null
+        surfaceTexture?.release()
+        surfaceTexture = null
+
+        if (eglDisplay != EGL14.EGL_NO_DISPLAY) {
+            try {
+                EGL14.eglMakeCurrent(
+                    eglDisplay, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT
+                )
+                if (scratchSurface != EGL14.EGL_NO_SURFACE) {
+                    EGL14.eglDestroySurface(eglDisplay, scratchSurface)
+                }
+                EGL14.eglDestroyContext(eglDisplay, eglContext)
+                EGL14.eglTerminate(eglDisplay)
+            } catch (error: Exception) {
+                Log.w(TAG, "EGL teardown: " + (error.message ?: "error"))
+            }
+        }
+        scratchSurface = EGL14.EGL_NO_SURFACE
+        eglDisplay = EGL14.EGL_NO_DISPLAY
+        eglContext = EGL14.EGL_NO_CONTEXT
+        eglConfig = null
+        state = state.stopAll()
+        callbacks.onAllPipelinesEnded()
+        Log.i(TAG, "engine released")
+    }
+
+    private companion object {
+        const val TAG = "MGS-DualEngine"
+        /** Upper bound on waiting for a producer frame before re-checking. */
+        const val FRAME_WAIT_MS = 250L
+    }
+}

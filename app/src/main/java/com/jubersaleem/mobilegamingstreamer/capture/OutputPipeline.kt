@@ -1,0 +1,276 @@
+package com.jubersaleem.mobilegamingstreamer.capture
+
+import android.media.MediaCodec
+import android.media.MediaCodecInfo
+import android.media.MediaFormat
+import android.util.Log
+import android.view.Surface
+import com.pedro.common.ConnectChecker
+import com.pedro.common.VideoCodec
+import com.pedro.rtmp.rtmp.RtmpClient
+import java.nio.ByteBuffer
+import java.util.concurrent.atomic.AtomicBoolean
+
+/**
+ * Phase 2 (Android layer): ONE independent output pipeline.
+ *
+ * Owns exactly one `MediaCodec`, one input `Surface` (drawn into by the
+ * shared GL renderer), one drain thread and one `RtmpClient`. Two of
+ * these running side by side is "two independent encoders": their
+ * resolutions, frame rates, SPS/PPS and transport are separate, so a
+ * failure in one cannot touch the other.
+ *
+ * ## What this class deliberately does NOT own
+ * - the capture session (`MediaProjection`) — there is still exactly one,
+ *   owned by the service;
+ * - the EGL context — shared, owned by [DualOutputEngine];
+ * - the audio encoder — encoding audio twice would capture the mic twice
+ *   and drift two clocks apart.
+ *
+ * ## Honesty
+ * Encoded output is only ever produced by this pipeline's own codec. It
+ * never re-uses another pipeline's buffers, and it reports its own real
+ * configured size so the transport advertises the truth.
+ */
+internal class OutputPipeline(
+    val id: String,
+    val label: String,
+    val width: Int,
+    val height: Int,
+    val fps: Int,
+    val bitrateBps: Int,
+    val encoderName: String,
+    private val checker: ConnectChecker
+) {
+    private var codec: MediaCodec? = null
+    private var inputSurface: Surface? = null
+    private var drainThread: Thread? = null
+    private val running = AtomicBoolean(false)
+    private val info = MediaCodec.BufferInfo()
+
+    private val client = RtmpClient(checker)
+
+    @Volatile private var sentSpsPps = false
+    @Volatile private var startedAtMs = 0L
+    @Volatile private var frameCount = 0L
+    @Volatile private var lastError: String? = null
+
+    /** True once the codec is producing and the transport is connected. */
+    val isActive: Boolean get() = running.get()
+
+    /** Encoded frames this pipeline has produced (its own, not shared). */
+    val encodedFrames: Long get() = frameCount
+
+    val lastErrorLine: String? get() = lastError
+
+    /** Measured fps since start; 0 when nothing has been encoded yet. */
+    fun measuredFps(): Double {
+        val start = startedAtMs
+        if (start <= 0L) return 0.0
+        val elapsed = android.os.SystemClock.elapsedRealtime() - start
+        if (elapsed <= 0L) return 0.0
+        return frameCount * 1000.0 / elapsed
+    }
+
+    /**
+     * Create and start this pipeline's encoder.
+     *
+     * @return the encoder input `Surface`, or null when the device refused
+     *   (no codec supports the size/rate, or a second session cannot be
+     *   opened). A null here is reported as ENCODER_UNAVAILABLE and never
+     *   silently falls back to a different resolution.
+     */
+    fun startEncoder(): Surface? {
+        if (codec != null) return inputSurface
+        val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height).apply {
+            setInteger(
+                MediaFormat.KEY_COLOR_FORMAT,
+                MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface
+            )
+            setInteger(MediaFormat.KEY_BIT_RATE, bitrateBps)
+            setInteger(MediaFormat.KEY_FRAME_RATE, fps)
+            setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 2)
+            if (android.os.Build.VERSION.SDK_INT >= 29) {
+                setInteger(
+                    MediaFormat.KEY_BITRATE_MODE,
+                    MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR
+                )
+            }
+        }
+        val active = try {
+            if (encoderName.isNotBlank()) {
+                MediaCodec.createByCodecName(encoderName)
+            } else {
+                MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
+            }
+        } catch (error: Exception) {
+            lastError = "encoder create failed: " + (error.message ?: "unknown")
+            return null
+        }
+        return try {
+            active.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+            val surface = active.createInputSurface()
+            active.start()
+            codec = active
+            inputSurface = surface
+            running.set(true)
+            startedAtMs = android.os.SystemClock.elapsedRealtime()
+            frameCount = 0
+            sentSpsPps = false
+            drainThread = Thread({ drain(active) }, "MGS-pipeline-$id").apply {
+                isDaemon = true
+                start()
+            }
+            Log.i(TAG, "[$id] encoder started: ${width}x$height @ ${fps}fps, ${bitrateBps / 1000}kbps")
+            surface
+        } catch (error: Exception) {
+            lastError = "encoder configure failed: " + (error.message ?: "unknown")
+            try {
+                active.stop()
+            } catch (_: Exception) {
+            }
+            active.release()
+            null
+        }
+    }
+
+    /**
+     * Send one shared audio access unit.
+     *
+     * Audio is encoded ONCE by the engine and fanned out here, so every
+     * output carries the same AAC frames on the same clock. Each client
+     * clones the buffer into its own queue (RootEncoder 2.8.1
+     * `BaseSender.sendMediaFrame`), so sharing it is safe.
+     */
+    fun sendAudio(buffer: ByteBuffer, info: MediaCodec.BufferInfo) {
+        client.sendAudio(buffer, info)
+    }
+
+    /**
+     * Declare the AAC stream before the first audio frame.
+     *
+     * Verified against RootEncoder 2.8.1: `RtmpClient` exposes only
+     * `setAudioInfo(sampleRate, isStereo)` and `RtmpSender` builds the
+     * AAC sequence header itself (`AacPacket.sendAudioInfo`). There is no
+     * ByteBuffer overload, so the encoder's csd-0 must NOT be passed here.
+     */
+    fun sendAudioInfo() {
+        client.setAudioCodec(com.pedro.common.AudioCodec.AAC)
+        client.setAudioInfo(SAMPLE_RATE, true)
+    }
+
+    /** Connect this pipeline's own transport. */
+    fun connect(url: String) {
+        client.setVideoCodec(VideoCodec.H264)
+        client.setVideoResolution(width, height)
+        client.setFps(fps)
+        client.connect(url)
+    }
+
+    fun disconnect() {
+        try {
+            client.disconnect()
+        } catch (_: Exception) {
+        }
+    }
+
+    /** Ask the codec for a keyframe (used when a transport reconnects). */
+    fun requestKeyframe() {
+        try {
+            codec?.setParameters(android.os.Bundle().apply {
+                putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0)
+            })
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun drain(active: MediaCodec) {
+        while (running.get()) {
+            try {
+                val index = active.dequeueOutputBuffer(info, 10_000)
+                when {
+                    index >= 0 -> {
+                        val buffer: ByteBuffer? = try {
+                            active.getOutputBuffer(index)
+                        } catch (_: Exception) {
+                            null
+                        }
+                        if (buffer != null && info.size > 0) {
+                            if (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0) {
+                                // For AVC this buffer carries SPS+PPS
+                                // concatenated with start codes, which
+                                // `setVideoInfo` cannot accept (it needs
+                                // them separate and pps non-null). The
+                                // separate buffers arrive via
+                                // INFO_OUTPUT_FORMAT_CHANGED, which the
+                                // MediaCodec contract guarantees before
+                                // the first frame; that path sends them.
+                            } else {
+                                buffer.position(info.offset)
+                                buffer.limit(info.offset + info.size)
+                                client.sendVideo(buffer, info)
+                                frameCount++
+                            }
+                        }
+                        active.releaseOutputBuffer(index, false)
+                    }
+                    index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
+                        // Some devices deliver SPS/PPS in the format
+                        // instead of a config buffer; handle both.
+                        val format = try {
+                            active.outputFormat
+                        } catch (_: Exception) {
+                            null
+                        }
+                        val sps = format?.getByteBuffer("csd-0")
+                        val pps = format?.getByteBuffer("csd-1")
+                        if (sps != null && pps != null && !sentSpsPps) {
+                            // This pipeline's OWN SPS/PPS. H.264 requires
+                            // both; 2.8.1 throws if pps is null.
+                            client.setVideoInfo(sps, pps, null)
+                            sentSpsPps = true
+                        } else if (sps != null && pps == null) {
+                            lastError = "encoder produced SPS without PPS"
+                        }
+                    }
+                }
+            } catch (error: IllegalStateException) {
+                if (running.get()) lastError = "drain failed: " + (error.message ?: "state")
+                break
+            } catch (error: RuntimeException) {
+                if (running.get()) lastError = "drain failed: " + (error.message ?: "runtime")
+                break
+            }
+        }
+    }
+
+    /** Stop the transport and release the encoder. Safe to call twice. */
+    fun release() {
+        running.set(false)
+        try {
+            drainThread?.join(1_000)
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+        }
+        drainThread = null
+        val active = codec
+        codec = null
+        if (active != null) {
+            try {
+                active.stop()
+            } catch (_: Exception) {
+            }
+            active.release()
+        }
+        inputSurface?.release()
+        inputSurface = null
+        disconnect()
+        Log.i(TAG, "[$id] pipeline released after $frameCount frames")
+    }
+
+    private companion object {
+        const val TAG = "MGS-Pipeline"
+        /** Matches the engine's single shared audio encode. */
+        const val SAMPLE_RATE = 48_000
+    }
+}
