@@ -116,29 +116,32 @@ object OutputTransform {
 
     /** Why a request cannot be honoured. Never a silent fallback. */
     sealed interface Rejection {
+        /** One user-facing sentence. Every rejection must supply one. */
+        fun message(): String
+
         data class InvalidSource(val width: Int, val height: Int) : Rejection {
-            fun message(): String =
+            override fun message(): String =
                 "Captured frame size ${width}×${height} is not usable."
         }
 
         data class InvalidOutput(val width: Int, val height: Int) : Rejection {
-            fun message(): String =
+            override fun message(): String =
                 "Output size ${width}×${height} is not usable."
         }
 
         data class DimensionTooLarge(val width: Int, val height: Int) : Rejection {
-            fun message(): String =
+            override fun message(): String =
                 "Output size ${width}×${height} exceeds the supported maximum " +
                     "of $MAX_DIMENSION pixels per axis."
         }
 
         data class UnsupportedRotation(val degrees: Int) : Rejection {
-            fun message(): String =
+            override fun message(): String =
                 "Source rotation must be 0, 90, 180 or 270 degrees (requested $degrees)."
         }
 
         data class PanOutOfRange(val pan: Int, val tilt: Int) : Rejection {
-            fun message(): String =
+            override fun message(): String =
                 "Pan and tilt must be between -100 and 100 percent " +
                     "(requested pan $pan, tilt $tilt)."
         }

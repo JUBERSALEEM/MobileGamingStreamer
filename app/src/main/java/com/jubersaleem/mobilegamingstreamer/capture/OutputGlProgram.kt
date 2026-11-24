@@ -175,7 +175,7 @@ internal class OutputGlProgram {
         out[15] = 1f
     }
 
-    private fun floatBufferOf(values: FloatArray): FloatBuffer =
+    private fun floatBufferOf(vararg values: Float): FloatBuffer =
         ByteBuffer.allocateDirect(values.size * 4)
             .order(ByteOrder.nativeOrder())
             .asFloatBuffer()
