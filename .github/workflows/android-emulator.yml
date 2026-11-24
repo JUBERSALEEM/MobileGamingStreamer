@@ -168,6 +168,13 @@ jobs:
           echo "AVD config:" | tee -a artifacts/debug/avd-create.log
           ls -la "$HOME/.android/avd/" 2>&1 | tee -a artifacts/debug/avd-create.log || true
           test -f "$AVD_CFG"
+          avdmanager list avd 2>&1 | tee artifacts/debug/avd-list.txt || true
+          if ! avdmanager list avd 2>&1 | grep -q "Name: ${AVD_NAME}"; then
+            echo "::error::AVD ${AVD_NAME} not recognized by avdmanager list avd"
+            cat artifacts/debug/avd-list.txt || true
+            exit 1
+          fi
+          echo "AVD recognized by avdmanager" | tee -a artifacts/debug/avd-create.log
 
       - name: Start emulator
         run: |
@@ -195,6 +202,11 @@ jobs:
           fi
           adb shell input keyevent 82 || true
           adb devices -l 2>&1 | tee artifacts/debug/adb-devices.txt || true
+          if ! adb devices | awk 'NR>1 && $2=="device" {found=1} END{exit !found}'; then
+            echo "::error::No online emulator device found"
+            adb devices -l || true
+            exit 1
+          fi
 
       - name: Install and launch app
         run: |
@@ -205,9 +217,22 @@ jobs:
           echo $! > artifacts/debug/logcat.pid
           adb install -r app/build/outputs/apk/debug/app-debug.apk 2>&1 | tee artifacts/debug/install.txt
           adb shell pm list packages | grep jubersaleem | tee artifacts/debug/packages.txt
-          adb shell am start -W -n com.jubersaleem.mobilegamingstreamer.debug/com.jubersaleem.mobilegamingstreamer.MainActivity 2>&1 | tee artifacts/debug/launch.txt || true
+          set +e
+          adb shell am start -W -n com.jubersaleem.mobilegamingstreamer.debug/com.jubersaleem.mobilegamingstreamer.MainActivity 2>&1 | tee artifacts/debug/launch.txt
+          LAUNCH_EXIT=${PIPESTATUS[0]}
+          set -e
+          echo "launch_exit=$LAUNCH_EXIT" | tee artifacts/debug/launch-exit.txt
           sleep 12
           adb exec-out screencap -p > artifacts/screenshots/after-launch.png || true
+          adb shell dumpsys activity activities 2>&1 | grep -E "mResumedActivity|topResumedActivity|ResumedActivity|MobileGamingStreamer|jubersaleem" | head -40 | tee artifacts/debug/activity-state.txt || true
+          if [ "$LAUNCH_EXIT" -ne 0 ]; then
+            echo "::error::am start exited with $LAUNCH_EXIT"
+            exit 1
+          fi
+          if ! grep -q "Status: ok" artifacts/debug/launch.txt; then
+            echo "::error::am start did not report Status: ok"
+            exit 1
+          fi
 
       - name: Run instrumented tests
         run: |
