@@ -22,7 +22,13 @@ data class ChatSessionMode(
     /** Outputs that do not target YouTube ingest (descriptive). */
     val customOutputCount: Int,
     /** Session wall start (the window the mode belongs to). */
-    val startedWallMs: Long
+    val startedWallMs: Long,
+    /**
+     * Exact YouTube Direct broadcast this session provisioned. When
+     * present, chat must bind to this broadcast's liveChatId (never
+     * an independent mine=true pick over channel history).
+     */
+    val directBroadcastId: String? = null
 ) {
     /** True when no session leg can carry YouTube chat. */
     val isCustomOnly: Boolean get() = !hasYouTubeLeg
@@ -40,12 +46,14 @@ data class ChatSessionMode(
         fun forSession(
             directLeg: Boolean,
             outputUrls: List<String>,
-            startedWallMs: Long
+            startedWallMs: Long,
+            directBroadcastId: String? = null
         ): ChatSessionMode {
             return ChatSessionMode(
                 hasYouTubeLeg = directLeg || outputUrls.any { isYouTubeIngestUrl(it) },
                 customOutputCount = outputUrls.count { !isYouTubeIngestUrl(it) },
-                startedWallMs = startedWallMs
+                startedWallMs = startedWallMs,
+                directBroadcastId = directBroadcastId?.ifBlank { null }
             )
         }
 

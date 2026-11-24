@@ -287,11 +287,11 @@ private fun YouTubeAccountCard(
         cardTag = AccountsHub.TAG_YOUTUBE_CARD,
         statusTag = AccountsHub.TAG_YOUTUBE_STATUS,
         name = "YouTube",
-        subtitle = "Live chat only — broadcasts use Manual RTMP",
-        explainer = "Connect with your device's Google accounts to read and answer YouTube " +
-            "live chat from the floating controls. This link is chat-only: broadcasting " +
-            "to YouTube from this app is not supported yet. Access stays on this device — " +
-            "no password is ever stored.",
+        subtitle = "Account link for Direct streaming and live chat",
+        explainer = "Connect the Google account used for YouTube. This same on-device grant is used " +
+            "for YouTube Direct broadcast provisioning/control and for live chat. " +
+            "Account authorization alone does not mean a broadcast is live. " +
+            "Access stays on this device — no password is ever stored.",
         status = status,
         reason = reason,
         action = primaryAccountAction(status),

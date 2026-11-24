@@ -1518,7 +1518,8 @@ class RtmpBroadcastService : Service() {
                     outputUrls = listOf(streamUrl) +
                         listOfNotNull(secondaryStreamUrl?.ifBlank { null }) +
                         pendingExtraUrls,
-                    startedWallMs = sessionWallStartMs
+                    startedWallMs = sessionWallStartMs,
+                    directBroadcastId = directBroadcastId
                 )
             )
         } catch (_: Exception) { }

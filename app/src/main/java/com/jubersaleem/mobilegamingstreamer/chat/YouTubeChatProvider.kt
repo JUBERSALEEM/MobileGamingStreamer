@@ -1,5 +1,6 @@
 package com.jubersaleem.mobilegamingstreamer.chat
 
+import com.jubersaleem.mobilegamingstreamer.direct.YouTubeDirectApi
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 
@@ -112,6 +113,17 @@ class YouTubeChatProvider(
     @Volatile
     private var sessionMode: ChatSessionMode? = null
 
+    /**
+     * Exact Direct broadcast the session is bound to. When it
+     * changes the worker drops any cached liveChatId so it cannot
+     * report chat from a different broadcast.
+     */
+    @Volatile
+    private var boundDirectBroadcastId: String? = null
+
+    @Volatile
+    private var chatBindingVersion: Long = 0L
+
     /** Worker-thread-only: the park line posts once per episode. */
     private var parkPosted = false
 
@@ -123,6 +135,11 @@ class YouTubeChatProvider(
      */
     override fun bindSessionMode(mode: ChatSessionMode?) {
         sessionMode = mode
+        val nextBound = mode?.directBroadcastId?.ifBlank { null }
+        if (nextBound != boundDirectBroadcastId) {
+            boundDirectBroadcastId = nextBound
+            chatBindingVersion += 1L
+        }
     }
 
     override fun start(host: ChatSessionHost) {
@@ -354,9 +371,16 @@ class YouTubeChatProvider(
         var failures = 0
         var liveChatId: String? = null
         var pageToken: String? = null
+        var seenBindingVersion = chatBindingVersion
         loadLedger()
         while (running) {
             try {
+                val currentBindingVersion = chatBindingVersion
+                if (currentBindingVersion != seenBindingVersion) {
+                    seenBindingVersion = currentBindingVersion
+                    liveChatId = null
+                    pageToken = null
+                }
                 // 1. Authorization (silent re-authorize; UI only
                 // for the very first grant, via YouTubeAuthActivity).
                 val tokens = ensureAuthorized(host) ?: continue
@@ -587,6 +611,10 @@ class YouTubeChatProvider(
             return null
         }
         parkPosted = false
+        val boundBroadcastId = mode?.directBroadcastId?.ifBlank { null }
+        if (boundBroadcastId != null) {
+            return resolveBoundBroadcastChat(host, tokens, boundBroadcastId)
+        }
         val spend = spendQuota(YouTubeChatApi.COST_BROADCAST_LIST)
         if (spend == null) {
             haltQuota(host, "YouTube quota spent for today.")
@@ -610,6 +638,64 @@ class YouTubeChatProvider(
                     null
                 } else if (resolved.error.isAuth() && silentRenew(host)) {
                     null // Retry next loop with fresh tokens.
+                } else if (resolved.error.isAuth()) {
+                    val reason = (authState as? ChatDeviceAuth.State.Failed)?.reason
+                        ?: "YouTube sign-in expired — relink."
+                    host.postState(id, ChatConnectionState.ERROR, reason)
+                    null
+                } else {
+                    host.postState(
+                        id, ChatConnectionState.RECONNECTING,
+                        apiErrorLine(resolved.error)
+                    )
+                    null
+                }
+            }
+            is YouTubeChatApi.ApiOutcome.TransportFailed -> {
+                host.postState(id, ChatConnectionState.RECONNECTING, "Network blip.")
+                null
+            }
+        }
+    }
+
+    /**
+     * Direct-session chat binding: resolve liveChatId from the exact
+     * provisioned broadcast only. Never fall back to an independent
+     * channel-wide pick — that could attach chat to the wrong
+     * broadcast. A missing/null liveChatId means chat is not attached
+     * to that broadcast yet (pre-ingest/testing); keep waiting.
+     */
+    private fun resolveBoundBroadcastChat(
+        host: ChatSessionHost,
+        tokens: ChatDeviceAuth.Tokens,
+        broadcastId: String
+    ): String? {
+        val spend = spendQuota(YouTubeDirectApi.COST_BROADCAST_GET)
+        if (spend == null) {
+            haltQuota(host, "YouTube quota spent for today.")
+            return null
+        }
+        return when (val resolved = YouTubeDirectApi.fetchBroadcastChat(transport, tokens.accessToken, broadcastId)) {
+            is YouTubeChatApi.ApiOutcome.Ok -> {
+                val chat = resolved.value
+                val liveChatId = chat?.liveChatId?.ifBlank { null }
+                if (liveChatId != null) {
+                    liveChatId
+                } else {
+                    val reason = when {
+                        chat == null -> "Waiting for the session YouTube broadcast…"
+                        else -> "Waiting for session chat to attach to the YouTube broadcast…"
+                    }
+                    host.postState(id, ChatConnectionState.RECONNECTING, reason)
+                    null
+                }
+            }
+            is YouTubeChatApi.ApiOutcome.Error -> {
+                if (resolved.error.isQuota()) {
+                    haltQuota(host, "YouTube quota exceeded for today.")
+                    null
+                } else if (resolved.error.isAuth() && silentRenew(host)) {
+                    null
                 } else if (resolved.error.isAuth()) {
                     val reason = (authState as? ChatDeviceAuth.State.Failed)?.reason
                         ?: "YouTube sign-in expired — relink."
