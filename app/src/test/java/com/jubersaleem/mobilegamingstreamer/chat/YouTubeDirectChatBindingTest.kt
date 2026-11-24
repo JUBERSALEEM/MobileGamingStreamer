@@ -75,8 +75,9 @@ class YouTubeDirectChatBindingTest {
                     ok("""{"items":[{"snippet":{"liveChatId":"CHAT_DIRECT"},"status":{"lifeCycleStatus":"live"}}]}""")
                 url.contains("liveChatMessages?") && url.contains("liveChatId=CHAT_DIRECT") ->
                     ok(
-                        """{"items":[{"id":"m1","snippet":{"displayMessage":"hi","publishedAt":"2026-01-01T00:00:00Z"},"authorDetails":{"displayName":"A"}}],
-                           "pollingIntervalMillis":5000,"nextPageToken":"n1"}"""
+                        """{"items":[{"id":"m1","snippet":{"type":"textMessageEvent","liveChatId":"CHAT_DIRECT",
+                           "textMessageDetails":{"messageText":"hi"},"publishedAt":"2026-01-01T00:00:00Z"},
+                           "authorDetails":{"displayName":"A"}}],"pollingIntervalMillis":5000,"nextPageToken":"n1"}"""
                     )
                 url.contains("liveChatMessages?") -> ok("""{"items":[],"pollingIntervalMillis":5000}""")
                 else -> HttpTransport.Result(404, "{}")

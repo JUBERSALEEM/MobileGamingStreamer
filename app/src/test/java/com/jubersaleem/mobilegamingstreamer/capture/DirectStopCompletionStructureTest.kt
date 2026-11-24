@@ -32,7 +32,7 @@ class DirectStopCompletionStructureTest {
         assertTrue(service.contains("startDirectLiveVerification("))
         assertTrue(service.contains("YouTubeDirectApi.getBroadcast("))
         assertTrue(service.contains("Waiting for YouTube LIVE confirmation"))
-        assertTrue(service.contains("directLiveConfirmed = true"))
+        assertTrue(service.contains("liveConfirmed = true"))
         assertTrue(service.contains("DIRECT_LIVE_VERIFY_TIMEOUT_MS"))
     }
 }
