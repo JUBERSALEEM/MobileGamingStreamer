@@ -119,6 +119,70 @@ object DestinationProfileCodec {
         return stored + (id to seeded)
     }
 
+    /**
+     * Save (or replace) exactly one destination's profile.
+     *
+     * This is what the per-destination editor writes: one destination,
+     * one profile, every other destination untouched. It is the
+     * counterpart to [decode] + [encode] that the UI previously lacked
+     * entirely (nothing in `app/src/main` ever called `encode`).
+     *
+     * An invalid profile is REFUSED here rather than stored: a profile
+     * that the encoder gate would later reject must not survive a
+     * restart looking saved.
+     */
+    fun put(
+        stored: Map<String, DestinationProfile>,
+        id: String,
+        profile: DestinationProfile
+    ): Map<String, DestinationProfile> {
+        if (id.isBlank()) return stored
+        if (!profile.valid) return stored
+        return stored + (id to profile)
+    }
+
+    /**
+     * Remove one destination's saved profile (used when a custom
+     * destination is deleted, so a recycled id cannot inherit a stale
+     * profile). Unknown ids leave the map alone.
+     */
+    fun remove(stored: Map<String, DestinationProfile>, id: String): Map<String, DestinationProfile> {
+        if (!stored.containsKey(id)) return stored
+        return stored - id
+    }
+
+    /**
+     * Drop saved profiles whose destination no longer exists, keeping
+     * YouTube's always. Prevents unbounded growth and stale inheritance.
+     */
+    fun retainOnly(
+        stored: Map<String, DestinationProfile>,
+        liveIds: Set<String>
+    ): Map<String, DestinationProfile> =
+        stored.filterKeys { it in liveIds || it == CustomDestinationPolicy.YOUTUBE_ID }
+
+    /**
+     * The profile a destination will really be edited from: the stored
+     * one when present, else the current global session settings posed
+     * as a starting point. Never mutates `stored`.
+     */
+    fun profileOrDefault(
+        stored: Map<String, DestinationProfile>,
+        id: String,
+        quality: String,
+        fps: Int,
+        landscape: Boolean
+    ): DestinationProfile =
+        stored[id] ?: DestinationProfile(
+            orientation = if (landscape) OutputOrientation.LANDSCAPE else OutputOrientation.PORTRAIT,
+            quality = if (quality in DestinationProfileRules.QUALITIES) {
+                quality
+            } else {
+                DestinationProfileRules.DEFAULT_QUALITY
+            },
+            fps = DestinationProfileRules.snapFps(fps)
+        )
+
     private inline fun <reified T : Enum<T>> enumOr(raw: String, fallback: T): T =
         try {
             enumValueOf<T>(raw.trim())

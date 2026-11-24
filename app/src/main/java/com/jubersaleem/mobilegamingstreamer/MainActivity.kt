@@ -52,6 +52,7 @@ import com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfile
 import com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfileCodec
 import com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfileRules
 import com.jubersaleem.mobilegamingstreamer.destinations.LiveOutputPlan
+import com.jubersaleem.mobilegamingstreamer.destinations.LiveOutputPlanCodec
 import com.jubersaleem.mobilegamingstreamer.destinations.OutputOrientation
 import com.jubersaleem.mobilegamingstreamer.diagnostics.CrashCapture
 import com.jubersaleem.mobilegamingstreamer.destinations.CustomDestinationPolicy
@@ -672,10 +673,14 @@ class MainActivity : ComponentActivity() {
                     iframeSeconds.toIntOrNull() ?: 0
                 )
                 putExtra(RtmpBroadcastService.EXTRA_ORIENTATION, plan.orientationIntent())
-                // Per-destination plan for the service's diagnostics and
-                // for wiring the YouTube CDN declaration to the SAME
-                // profile the encoder is being prepared with.
-                putExtra(RtmpBroadcastService.EXTRA_OUTPUT_PLAN, plan.describe())
+                // Stage 0: the service CONSUMES this (live output plan
+                // codec v1) and derives the encoder input from it, so
+                // there is one authoritative plan instead of a prose
+                // string plus three unverified scalars.
+                putExtra(
+                    RtmpBroadcastService.EXTRA_OUTPUT_PLAN,
+                    LiveOutputPlanCodec.encode(plan)
+                )
                 putExtra(RtmpBroadcastService.EXTRA_AUDIO_MODE, audioMode)
                 // H2 scene seam: an explicit launch-intent extra (default
                 // false) selects the compositor for device validation via
@@ -938,6 +943,11 @@ class MainActivity : ComponentActivity() {
                         customDestinations = customDestinations,
                         liveSelection = currentLiveSelection(),
                         customDestinationKeys = customDestinations.associate { it.id to hasCustomKey(it.id) },
+                        // Stage 0: the per-destination profiles the editor
+                        // edits, and the pre-GO-LIVE compatibility line
+                        // computed from the same plan GO LIVE builds.
+                        destinationProfiles = authGateTick.let { editableDestinationProfiles() },
+                        outputPlanLine = authGateTick.let { outputPlanPreview() },
                         visualMode = visualMode,
                         visualCustom = visualCustom,
                         canGoLive = authGateTick.let { computeGoLiveBlockReason() == null },
@@ -1115,6 +1125,9 @@ class MainActivity : ComponentActivity() {
                             toggleCustomDestinationSelection(id, selected)
                         },
                         onToggleYouTubeSelection = { selected -> toggleYouTubeSelection(selected) },
+                        onSaveDestinationProfile = { id, profile ->
+                            saveDestinationProfile(id, profile)
+                        },
                         onVisualModeChange = {
                             visualMode = it
                             pushVisualQuality()
@@ -1672,20 +1685,17 @@ class MainActivity : ComponentActivity() {
         )
         val landscape = orientation != "PORTRAIT"
         val fpsValue = fps.toIntOrNull() ?: 30
-        // Only seed ids the user can actually publish to right now.
-        val selection = currentLiveSelection()
-        val selected = LiveSelectionPolicy.orderedOutputs(selection, customDestinations)
-        for (output in selected) {
-            val id = if (output.isYouTube) {
-                CustomDestinationPolicy.YOUTUBE_ID
-            } else {
-                output.id
-            }
+        // Seed every destination the user can publish to, from the
+        // legacy global settings, the first time it appears. Stored
+        // profiles are never overwritten by this.
+        val known = customDestinations.map { it.id } +
+            listOf(CustomDestinationPolicy.YOUTUBE_ID)
+        for (id in known) {
             stored = DestinationProfileCodec.migrateLegacySession(
                 stored, id, quality, fpsValue, landscape
             )
         }
-        return stored
+        return DestinationProfileCodec.retainOnly(stored, known.toSet())
     }
 
     /**
@@ -1766,6 +1776,93 @@ class MainActivity : ComponentActivity() {
             liveSelection.copy(customIds = liveSelection.customIds.filter { it in known })
         }
         customDestinations = customs
+    }
+
+    /**
+     * Save ONE destination's output profile (Stage 0 per-destination
+     * editor). Every other destination is untouched.
+     *
+     * The profile is validated before it is stored: a setting the
+     * encoder gate would refuse must not survive a restart looking
+     * saved. The status line reports exactly what happened either way.
+     */
+    private fun saveDestinationProfile(id: String, profile: DestinationProfile) {
+        val problem = DestinationProfileRules.validate(profile)
+        if (problem != null) {
+            status = problem
+            CrashCapture.crumb(this, "destination profile refused: " + id)
+            return
+        }
+        val next = DestinationProfileCodec.put(destinationProfiles(), id, profile)
+        persistDestinationProfiles(next)
+        val (w, h) = profile.dimensions()
+        status = "Saved ${profile.label()} (${w}x$h) for " +
+            (if (id == CustomDestinationPolicy.YOUTUBE_ID) {
+                CustomDestinationPolicy.YOUTUBE_LABEL
+            } else {
+                customDestinations.firstOrNull { it.id == id }?.displayName() ?: id
+            })
+        // The capability banner is per-orientation and per-quality, so a
+        // profile edit can change what this device can actually encode.
+        refreshEncoderSupport()
+    }
+
+    /** Persist the whole per-destination profile map (versioned codec). */
+    private fun persistDestinationProfiles(profiles: Map<String, DestinationProfile>) {
+        try {
+            getSharedPreferences(StreamDestinationPolicy.PREFS_NAME, MODE_PRIVATE).edit()
+                .putString(
+                    DestinationProfileCodec.PREFS_KEY,
+                    DestinationProfileCodec.encode(profiles)
+                )
+                .apply()
+        } catch (_: Exception) {
+        }
+    }
+
+    /**
+     * Profiles for the destinations the user can edit right now, in
+     * stable id order (YouTube first, then customs by creation/order).
+     * This is the editor model: id → the profile that will really be
+     * used, seeded when absent.
+     */
+    private fun editableDestinationProfiles(): Map<String, DestinationProfile> {
+        val profiles = destinationProfiles()
+        val out = linkedMapOf<String, DestinationProfile>()
+        out[CustomDestinationPolicy.YOUTUBE_ID] =
+            profiles[CustomDestinationPolicy.YOUTUBE_ID] ?: DestinationProfile()
+        for (custom in customDestinations) {
+            out[custom.id] = profiles[custom.id] ?: DestinationProfile()
+        }
+        return out
+    }
+
+    /**
+     * The GO LIVE compatibility line for the current selection, or null
+     * when the selection can start.
+     *
+     * Uses the SAME objects GO LIVE uses ([destinationProfiles] →
+     * [LiveOutputPlan.build]), so the card cannot drift from the gate.
+     * A differing profile is reported here *before* the tap, which is
+     * the whole point of saving profiles independently.
+     */
+    private fun outputPlanPreview(): String? {
+        val outputs = LiveSelectionPolicy.orderedOutputs(
+            currentLiveSelection(),
+            customDestinations
+        )
+        if (outputs.isEmpty()) return null
+        val profiles = destinationProfiles()
+        val pairs = outputs.map { output ->
+            val id = if (output.isYouTube) {
+                CustomDestinationPolicy.YOUTUBE_ID
+            } else {
+                output.id
+            }
+            output.label to (profiles[id] ?: DestinationProfile())
+        }
+        val built = LiveOutputPlan.build(pairs)
+        return built.getOrNull()?.describe()
     }
 
     /** Persist the destination records (key-free; keys live in vault slots). */

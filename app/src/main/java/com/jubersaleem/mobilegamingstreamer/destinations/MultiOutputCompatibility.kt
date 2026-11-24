@@ -49,11 +49,21 @@ object MultiOutputCompatibility {
             val bLabel: String,
             val difference: String
         ) : Result {
-            /** User-facing line; names both destinations and the field. */
+            /**
+             * User-facing line; names both destinations and the field.
+             *
+             * Wording contract (Stage 0): this sentence describes what
+             * the currently RUNNING build can do, and is asserted by
+             * test to contain no capability disclaimer. When independent
+             * per-destination encoding ships, the *last* sentence is
+             * replaced with the new remedy — the diagnosis above it
+             * ("need different X") stays correct forever, because that
+             * is a statement about the two profiles, not the engine.
+             */
             fun message(): String =
-                "\"$aLabel\" and \"$bLabel\" need different $difference, but this " +
-                    "build encodes all destinations from one encoder. Give them the " +
-                    "same output settings, or stream them one at a time."
+                "\"$aLabel\" and \"$bLabel\" need different $difference, so they " +
+                    "cannot share one encoder in the same session. Change one of them " +
+                    "so both match, or stream to them one after the other."
         }
     }
 

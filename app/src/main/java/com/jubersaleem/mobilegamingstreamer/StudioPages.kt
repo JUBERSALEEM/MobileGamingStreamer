@@ -3,6 +3,7 @@ package com.jubersaleem.mobilegamingstreamer
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -44,6 +45,11 @@ import androidx.compose.ui.unit.sp
 import com.jubersaleem.mobilegamingstreamer.capture.BitratePolicy
 import com.jubersaleem.mobilegamingstreamer.capture.CapturePhase
 import com.jubersaleem.mobilegamingstreamer.capture.CaptureSessionPolicy
+import com.jubersaleem.mobilegamingstreamer.destinations.CustomDestinationPolicy
+import com.jubersaleem.mobilegamingstreamer.destinations.CustomRtmpDestination
+import com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfile
+import com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfileRules
+import com.jubersaleem.mobilegamingstreamer.destinations.OutputOrientation
 import com.jubersaleem.mobilegamingstreamer.chat.ChatBus
 import com.jubersaleem.mobilegamingstreamer.chat.ChatConnectionState
 import com.jubersaleem.mobilegamingstreamer.chat.ChatDeviceAuth
@@ -401,6 +407,17 @@ fun StreamWorkspacePage(
     destination: StreamDestination = StreamDestination.NONE,
     onDestination: (StreamDestination) -> Unit = {},
     onSaveDestination: () -> Unit = {},
+    /** Stage 0: the user's custom destinations (names for the editor). */
+    customDestinations: List<CustomRtmpDestination> = emptyList(),
+    /** Stage 0: destination id → its own saved output profile. */
+    destinationProfiles: Map<String, DestinationProfile> = emptyMap(),
+    /** Stage 0: persist one destination's profile. */
+    onSaveDestinationProfile: (String, DestinationProfile) -> Unit = { _, _ -> },
+    /**
+     * GO LIVE compatibility line from the real plan (null = can start).
+     * Shown BEFORE the tap so a refused pairing is never a surprise.
+     */
+    outputPlanLine: String? = null,
     canGoLive: Boolean = false,
     goLiveBlockReason: String? = null,
     visualMode: VisualQualityMode = VisualQualityMode.STANDARD,
@@ -433,6 +450,18 @@ fun StreamWorkspacePage(
             directPrivacy = qualityUi.directPrivacy,
             onDirectPrivacy = onDirectPrivacy
         )
+
+        // Stage 0: per-destination output settings. Each destination
+        // owns orientation/resolution/fps/bitrate independently; saving
+        // one never touches another.
+        if (destinationProfiles.isNotEmpty()) {
+            DestinationProfileEditorCard(
+                profiles = destinationProfiles,
+                customNames = customDestinations,
+                planLine = outputPlanLine,
+                onSave = onSaveDestinationProfile
+            )
+        }
 
         var keyVisible by remember { mutableStateOf(false) }
         ClaySurface(shape = RoundedCornerShape(30.dp)) {
@@ -1738,6 +1767,190 @@ fun ToolsPage(
                 )
                 ClayKeyValueRow("Microphone / game audio", "DEVICE DEPENDENT")
             }
+        }
+    }
+}
+
+/**
+ * Stage 0: per-destination output editor.
+ *
+ * Every destination owns its own orientation, resolution, frame rate
+ * and bitrate, saved independently through the versioned
+ * [DestinationProfileCodec]. Selecting a row edits THAT destination;
+ * saving persists only that destination.
+ *
+ * Two honesty rules are enforced here rather than in prose:
+ *
+ * 1. A profile the encoder gate would reject cannot be saved — the row
+ *    shows why, and the button refuses.
+ * 2. Saving profiles is configuration. It does not by itself create two
+ *    simultaneous outputs: the plan line under the card states what the
+ *    current selection can actually run, and it is the same line GO
+ *    LIVE enforces.
+ */
+@Composable
+private fun DestinationProfileEditorCard(
+    profiles: Map<String, DestinationProfile>,
+    customNames: List<CustomRtmpDestination>,
+    planLine: String?,
+    onSave: (String, DestinationProfile) -> Unit
+) {
+    val p = LocalMgsPalette.current
+    // The selected row must survive the editor's own saves (the keys
+    // are stable ids), so this is NOT keyed on the map: a save would
+    // otherwise reset the user's selection. It is modelled as "the user
+    // picked this row, or nothing yet", and the effective row is
+    // DERIVED — never assigned during composition, which would risk a
+    // recomposition loop when a row disappears.
+    var pickedId by remember { mutableStateOf<String?>(null) }
+    val editingId: String = pickedId?.takeIf { it in profiles }
+        ?: profiles.keys.firstOrNull()
+        ?: CustomDestinationPolicy.YOUTUBE_ID
+    val current = profiles[editingId] ?: DestinationProfile()
+    // Draft reset contract: switching rows OR saving (which changes the
+    // SAVED profile) re-seeds the draft. Keying only on editingId would
+    // leave the form dirty after a successful save, so the button would
+    // never return to "SAVED".
+    var orientation by remember(editingId, current) { mutableStateOf(current.orientation) }
+    var quality by remember(editingId, current) { mutableStateOf(current.quality) }
+    var fps by remember(editingId, current) { mutableStateOf(current.fps) }
+    var bitrateKbps by remember(editingId, current) { mutableStateOf(current.videoBitrateKbps) }
+
+    val draft = current.copy(
+        orientation = orientation,
+        quality = quality,
+        fps = fps,
+        videoBitrateKbps = bitrateKbps
+    )
+    val (draftW, draftH) = draft.dimensions()
+    val problem = DestinationProfileRules.validate(draft)
+    val dirty = draft != current
+
+    fun displayName(id: String): String =
+        if (id == CustomDestinationPolicy.YOUTUBE_ID) {
+            CustomDestinationPolicy.YOUTUBE_LABEL
+        } else {
+            customNames.firstOrNull { it.id == id }?.displayName() ?: id
+        }
+
+    ClaySurface(shape = RoundedCornerShape(30.dp)) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            ClaySectionLabel("Output per destination")
+            Text(
+                text = "Each destination keeps its own orientation, resolution, " +
+                    "frame rate and bitrate. Saving one never changes another.",
+                color = p.muted,
+                fontSize = 11.sp,
+                lineHeight = 15.sp
+            )
+
+            for (id in profiles.keys) {
+                val profile = profiles.getValue(id)
+                val (w, h) = profile.dimensions()
+                val selected = id == editingId
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("destination_profile_row_$id")
+                        .clickable { pickedId = id }
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = displayName(id),
+                            color = if (selected) p.accentDeep else p.text,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Black
+                        )
+                        Text(
+                            text = "${profile.label()} • ${w}x$h" +
+                                if (profile.videoBitrateKbps > 0) {
+                                    " • ${profile.videoBitrateKbps} kbps"
+                                } else {
+                                    " • ${profile.effectiveVideoBitrateKbps()} kbps (auto)"
+                                },
+                            color = p.muted,
+                            fontSize = 11.sp,
+                            lineHeight = 15.sp
+                        )
+                    }
+                    ClayStatusPill(
+                        label = if (selected) "EDITING" else "EDIT",
+                        tone = if (selected) ClayTone.Active else ClayTone.Idle
+                    )
+                }
+            }
+
+            ClayGroove()
+
+            Text(
+                text = "Editing " + displayName(editingId),
+                color = p.text,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold
+            )
+            ClayOptionGroup(
+                "Orientation",
+                listOf("LANDSCAPE", "PORTRAIT"),
+                orientation.name,
+                { orientation = OutputOrientation.valueOf(it) }
+            )
+            ClayOptionGroup(
+                "Resolution",
+                DestinationProfileRules.QUALITIES.toList(),
+                quality,
+                { quality = it }
+            )
+            ClayOptionGroup(
+                "Frame rate",
+                listOf("30", "60"),
+                fps.toString(),
+                { fps = it.toIntOrNull() ?: 30 },
+                suffix = " fps"
+            )
+            ClayOptionGroup(
+                "Video bitrate",
+                listOf("0", "3500", "6000", "9000", "12000", "18000"),
+                bitrateKbps.toString(),
+                { bitrateKbps = it.toIntOrNull() ?: 0 },
+                suffix = " kbps"
+            )
+            Text(
+                text = "This destination will encode ${draftW}x$draftH " +
+                    "(${draft.label()}).",
+                color = p.text,
+                fontSize = 11.sp,
+                lineHeight = 15.sp
+            )
+            problem?.let {
+                Text(text = it, color = p.danger, fontSize = 11.sp, lineHeight = 15.sp)
+            }
+            ClayButton(
+                label = if (dirty) "SAVE THIS DESTINATION" else "SAVED",
+                enabled = dirty && problem == null,
+                style = ClayButtonStyle.Raised,
+                onClick = { onSave(editingId, draft) },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("destination_profile_save")
+            )
+
+            ClayGroove()
+
+            // What the SELECTED DESTINATIONS can do right now. This is a
+            // statement about configuration, not a promise of two
+            // simultaneous encoders.
+            Text(
+                text = planLine ?: "Selected outputs can share one encoder.",
+                color = p.muted,
+                fontSize = 11.sp,
+                lineHeight = 15.sp
+            )
         }
     }
 }

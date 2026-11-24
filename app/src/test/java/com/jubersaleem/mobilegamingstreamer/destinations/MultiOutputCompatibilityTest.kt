@@ -1,6 +1,7 @@
 package com.jubersaleem.mobilegamingstreamer.destinations
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -68,8 +69,35 @@ class MultiOutputCompatibilityTest {
         assertTrue(message.contains("different", ignoreCase = true))
         // And it must offer a way forward, not just complain.
         assertTrue(
-            message.contains("same output settings") || message.contains("one at a time")
+            message.contains("both match") || message.contains("one after the other")
         )
+    }
+
+    @Test
+    fun theRefusalDescribesThisBuildAndCannotGoStaleLater() {
+        val message = (MultiOutputCompatibility.check(
+            listOf("YouTube" to youtube1440, "Custom RTMP" to rtmp(portrait = true))
+        ) as MultiOutputCompatibility.Result.Incompatible).message()
+
+        // It must be specific about the actual unsupported configuration.
+        assertTrue(message.contains("orientation"))
+        // It must not carry a capability disclaimer that would become
+        // wrong once independent per-destination encoding ships. The
+        // diagnosis ("need different X") stays true forever; only the
+        // remedy is phase-sensitive.
+        for stale in listOf(
+            "encodes all destinations",
+            "this build",
+            "not supported by this version",
+            "cannot encode"
+        ) {
+            assertFalse(
+                "refusal message must not pin a build capability: \"$stale\" in $message",
+                message.contains(stale, ignoreCase = true)
+            )
+        }
+        // It must still say why the two cannot run together right now.
+        assertTrue(message.contains("one encoder", ignoreCase = true))
     }
 
     @Test

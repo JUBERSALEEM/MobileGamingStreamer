@@ -100,6 +100,14 @@ data class StudioUiState(
     val customDestinations: List<com.jubersaleem.mobilegamingstreamer.destinations.CustomRtmpDestination> = emptyList(),
     val liveSelection: com.jubersaleem.mobilegamingstreamer.destinations.LiveSelection = com.jubersaleem.mobilegamingstreamer.destinations.LiveSelection(),
     val customDestinationKeys: Map<String, Boolean> = emptyMap(),
+    /** Stage 0 editor model: destination id → its own saved profile. */
+    val destinationProfiles: Map<String, com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfile> = emptyMap(),
+    /**
+     * GO LIVE compatibility line for the current selection: null when
+     * the selection can start, else why not. Computed from the same
+     * objects the gate uses.
+     */
+    val outputPlanLine: String? = null,
     val visualMode: VisualQualityMode = VisualQualityMode.STANDARD,
     val visualCustom: VisualQualitySettings = VisualQualitySettings(),
     val canGoLive: Boolean = false,
@@ -165,6 +173,11 @@ data class StudioActions(
     val onDeleteCustomDestination: (String) -> Unit = { _ -> },
     val onToggleCustomDestination: (String, Boolean) -> Unit = { _, _ -> },
     val onToggleYouTubeSelection: (Boolean) -> Unit = { _ -> },
+    /** Stage 0: save ONE destination's own output profile. */
+    val onSaveDestinationProfile: (
+        String,
+        com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfile
+    ) -> Unit = { _, _ -> },
     val onVisualModeChange: (VisualQualityMode) -> Unit = {},
     val onVisualCustomChange: (VisualQualitySettings) -> Unit = {},
     val onVisualReset: () -> Unit = {},
@@ -458,6 +471,10 @@ fun StudioShell(
                         destination = state.destination,
                         onDestination = actions.onDestinationChange,
                         onSaveDestination = actions.onSaveDestination,
+                        customDestinations = state.customDestinations,
+                        destinationProfiles = state.destinationProfiles,
+                        onSaveDestinationProfile = actions.onSaveDestinationProfile,
+                        outputPlanLine = state.outputPlanLine,
                         canGoLive = state.canGoLive,
                         goLiveBlockReason = state.goLiveBlockReason,
                         visualMode = state.visualMode,

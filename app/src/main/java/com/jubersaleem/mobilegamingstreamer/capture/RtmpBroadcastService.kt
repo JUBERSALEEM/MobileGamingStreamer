@@ -34,6 +34,7 @@ import com.jubersaleem.mobilegamingstreamer.diagnostics.CrashCapture
 import com.jubersaleem.mobilegamingstreamer.chat.SilentAuth
 import com.jubersaleem.mobilegamingstreamer.chat.UrlConnectionTransport
 import com.jubersaleem.mobilegamingstreamer.chat.YouTubeChatApi
+import com.jubersaleem.mobilegamingstreamer.destinations.LiveOutputPlanCodec
 import com.jubersaleem.mobilegamingstreamer.direct.DirectErrors
 import com.jubersaleem.mobilegamingstreamer.direct.DirectExternalEndPolicy
 import com.jubersaleem.mobilegamingstreamer.direct.DirectQuota
@@ -1761,9 +1762,27 @@ class RtmpBroadcastService : Service() {
             }
 
             val (screenWidth, screenHeight, dpi) = screenMetrics()
-            val quality = intent.getStringExtra(EXTRA_QUALITY) ?: "1080p"
-            val orientation = intent.getStringExtra(EXTRA_ORIENTATION) ?: "AUTO"
-            val fps = intent.getIntExtra(EXTRA_FPS, 30).coerceIn(30, 60)
+            // Stage 0: the validated plan is the single source of truth
+            // when the caller supplied one. The scalars stay as the
+            // documented fallback, so nothing that runs today changes
+            // when no plan is sent (capture test, adb launches).
+            val plan = LiveOutputPlanCodec.decode(intent.getStringExtra(EXTRA_OUTPUT_PLAN))
+            val planEntry = plan?.encoderEntry()
+            if (plan != null && planEntry != null) {
+                Log.i(
+                    TAG,
+                    "output plan v1: " + plan.entries.size + " output(s), encoder entry=" +
+                        planEntry.destinationId + " " + planEntry.quality +
+                        "@" + planEntry.fps + " " + planEntry.orientation
+                )
+            }
+            val quality = planEntry?.quality
+                ?: intent.getStringExtra(EXTRA_QUALITY)
+                ?: "1080p"
+            val orientation = planEntry?.orientation
+                ?: intent.getStringExtra(EXTRA_ORIENTATION)
+                ?: "AUTO"
+            val fps = (planEntry?.fps ?: intent.getIntExtra(EXTRA_FPS, 30)).coerceIn(30, 60)
             // Portrait is a real vertical canvas, not a rotated landscape resolution.
             val portrait = when (orientation) {
                 "PORTRAIT" -> true
@@ -3415,6 +3434,16 @@ class RtmpBroadcastService : Service() {
         const val EXTRA_ORIENTATION = "orientation"
 
         /** Per-destination output plan description (diagnostics only). */
+        /**
+         * The validated session plan ([com.jubersaleem.mobilegamingstreamer.destinations.LiveOutputPlanCodec],
+         * `v1`). CONSUMED in [startBroadcast]: when present and decodable
+         * it is authoritative for the encoder's resolution, frame rate,
+         * orientation and bitrate. The scalar extras below remain as the
+         * fallback for callers that have no plan (capture test, adb).
+         *
+         * Stage 0: before this, the extra was written by the activity
+         * and never read — two sources of truth, one of them dead.
+         */
         const val EXTRA_OUTPUT_PLAN = "output_plan"
         const val EXTRA_AUDIO_MODE = "audio_mode"
         const val EXTRA_SCENE_SOURCE = "scene_source"
