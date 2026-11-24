@@ -2448,7 +2448,7 @@ class RtmpBroadcastService : Service() {
                                 return@Thread
                             }
                             else -> {
-                                val phase = if (recoveryDriver.isRecovering()) {
+                                val phase = if (recoveryDriver.state.phase == StreamPhase.RECONNECTING) {
                                     com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle.DirectPhase.RECONNECTING
                                 } else {
                                     com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle.DirectPhase.STARTING
