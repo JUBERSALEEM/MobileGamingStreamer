@@ -19,7 +19,7 @@ BLOCKED**
 | 1 | `OutputTransform` geometry core | CODE VERIFIED | `8f5dad4`…`084ad3e` | success | success |
 | 2 | Independent dual-output engine | CODE VERIFIED, not wired at the time | `25ab82e` | `45464625494` | `45464625799` |
 | 3 | Assignment, endpoints, service integration | CODE VERIFIED, integrated | `acdfe88` | `45468795830` | `45468795702` |
-| 4 | Settings, platform management, dashboard | in progress | `32f8151` | success `45480665647` (after rerun) | success `45478848097` |
+| 4 | Settings, platform management, dashboard | CODE VERIFIED | `379ec57` | success `45483831270` | success `45483831274` |
 | 5 | Regression and reliability | not started | — | — | — |
 | 6 | Device acceptance and release readiness | not started | — | — | — |
 
@@ -102,12 +102,23 @@ thermal behaviour, A/V sync.
 4. `describe()` was declared only on `Conflict` subtypes, not the base.
 5. A test aliased an enum class to a `val`, which Kotlin forbids.
 
+### Also verified at `379ec57` (CI `45483831270`, emulator `45483831274`)
+
+- The dashboard now draws the **real launcher icon** (resolved through
+  `PackageManager` so it follows the manifest, including a
+  themed/adaptive icon) instead of a literal "M".
+- The stream-preview thumbnail is gone. It never rendered a real frame on
+  the overlay path, and it made a control surface look like a media
+  widget.
+- Controls have real minimum sizes and padding, per density, so STOP /
+  CHAT / settings are readable and hittable.
+
 ### Still to do in Phase 4
-- Render the destination section inside the real Settings page.
-- Render the two orientation lanes on the stream page and bind them to
-  `DestinationProfile` so the selections drive the actual pipeline.
-- Replace the dashboard's placeholder mark with the real app icon and
-  remove the image-type control.
+- Render the destination section and the two orientation lanes inside the
+  live Composition tree (the components and their bindings are built and
+  tested; the wiring into `AppShell`/`StudioPages` is the remaining step).
+- Feed the lane assignment into GO LIVE so the chosen orientations are the
+  ones the plan encodes.
 
 
 ---
