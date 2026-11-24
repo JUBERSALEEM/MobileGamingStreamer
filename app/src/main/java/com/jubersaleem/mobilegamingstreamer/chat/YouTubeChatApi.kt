@@ -271,7 +271,17 @@ object YouTubeChatApi {
         val err = root?.obj("error")
         val errors = err?.arr("errors")?.firstOrNull()
         val reason = errors?.str("reason") ?: err?.str("status") ?: "unknown"
-        val message = err?.str("message") ?: "YouTube API error (HTTP $code)."
+        val rawMessage = err?.str("message")
+            ?: root?.str("error_description")
+            ?: root?.str("message")
+        val message = when {
+            !rawMessage.isNullOrBlank() -> rawMessage
+            body.isBlank() -> "YouTube API error (HTTP $code) with empty response body."
+            else -> {
+                val snippet = body.replace('\n', ' ').replace('\r', ' ').trim().take(160)
+                "YouTube API error (HTTP $code): $snippet"
+            }
+        }
         return ApiError(code, reason, message)
     }
 

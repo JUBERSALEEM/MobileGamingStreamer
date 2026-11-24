@@ -222,4 +222,93 @@ class YouTubeBroadcastResolveTest {
             provider.stop()
         }
     }
+
+    @Test
+    fun parseApiErrorPreservesHttp404DiagnosticWhenBodyMissing() {
+        val error = YouTubeChatApi.parseApiError("", 404)
+        assertEquals(404, error.code)
+        assertEquals("unknown", error.reason)
+        assertTrue("must include HTTP 404 diagnostic, got: ${error.message}", error.message.contains("404"))
+        assertTrue("must explain empty body, got: ${error.message}", error.message.contains("empty response body"))
+        assertTrue(error.isNotFound())
+    }
+
+    @Test
+    fun poll404LiveChatNotFoundIsTerminalAndDoesNotReconnectForever() {
+        val transport = FakeTransport(handler = { _, url ->
+            when {
+                url.contains("channels?") -> ok("{\"items\":[{\"snippet\":{\"title\":\"Gamer One\"}}]}")
+                url.contains("liveBroadcasts") ->
+                    ok("{\"items\":[{\"snippet\":{\"liveChatId\":\"chat9\"},\"status\":{\"lifeCycleStatus\":\"live\"}}]}")
+                url.contains("liveChatMessages") ->
+                    HttpTransport.Result(
+                        404,
+                        "{\"error\":{\"code\":404,\"message\":\"Live chat not found.\",\"errors\":[{\"reason\":\"liveChatNotFound\",\"domain\":\"youtube.liveChat\"}]}}"
+                    )
+                else -> HttpTransport.Result(404, "{}")
+            }
+        })
+        val provider = YouTubeChatProvider(transport, FakeSupplier())
+        val host = FakeHost()
+        try {
+            provider.start(host)
+            var sawError = false
+            var errorReason = ""
+            val deadline = System.currentTimeMillis() + 5_000L
+            while (System.currentTimeMillis() < deadline) {
+                val event = host.events.poll(200, TimeUnit.MILLISECONDS) ?: continue
+                if (event.first == ChatConnectionState.ERROR) {
+                    sawError = true
+                    errorReason = event.second ?: ""
+                    break
+                }
+            }
+            assertTrue("404 liveChatNotFound should be terminal ERROR, got: $errorReason", sawError)
+            assertTrue("must explain chat not found, got: $errorReason", errorReason.contains("not found", ignoreCase = true))
+            assertFalse("must not ask for relink, got: $errorReason", errorReason.contains("relink", ignoreCase = true))
+            // Give it a moment; it must not post RECONNECTING after terminal ERROR.
+            val after = host.events.poll(800, TimeUnit.MILLISECONDS)
+            if (after != null) {
+                assertFalse(
+                    "must not infinite-reconnect after permanent 404, got: ${after.first} ${after.second}",
+                    after.first == ChatConnectionState.RECONNECTING
+                )
+            }
+        } finally {
+            provider.stop()
+        }
+    }
+
+    @Test
+    fun pollGenericHttp404IsTerminalAndDiagnostic() {
+        val transport = FakeTransport(handler = { _, url ->
+            when {
+                url.contains("channels?") -> ok("{\"items\":[{\"snippet\":{\"title\":\"Gamer One\"}}]}")
+                url.contains("liveBroadcasts") ->
+                    ok("{\"items\":[{\"snippet\":{\"liveChatId\":\"chat9\"},\"status\":{\"lifeCycleStatus\":\"live\"}}]}")
+                url.contains("liveChatMessages") -> HttpTransport.Result(404, "Not Found")
+                else -> HttpTransport.Result(404, "{}")
+            }
+        })
+        val provider = YouTubeChatProvider(transport, FakeSupplier())
+        val host = FakeHost()
+        try {
+            provider.start(host)
+            var sawError = false
+            var errorReason = ""
+            val deadline = System.currentTimeMillis() + 5_000L
+            while (System.currentTimeMillis() < deadline) {
+                val event = host.events.poll(200, TimeUnit.MILLISECONDS) ?: continue
+                if (event.first == ChatConnectionState.ERROR) {
+                    sawError = true
+                    errorReason = event.second ?: ""
+                    break
+                }
+            }
+            assertTrue("generic HTTP 404 should be terminal ERROR, got: $errorReason", sawError)
+            assertTrue("must include HTTP 404 diagnostic, got: $errorReason", errorReason.contains("404"))
+        } finally {
+            provider.stop()
+        }
+    }
 }

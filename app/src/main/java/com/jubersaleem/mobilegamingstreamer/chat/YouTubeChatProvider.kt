@@ -431,19 +431,33 @@ class YouTubeChatProvider(
                             failures = 0
                             continue
                         }
-                        host.postState(
-                            id, ChatConnectionState.RECONNECTING,
-                            apiErrorLine(page.error)
-                        )
                         if (page.error.isAuth()) {
-                            // Renewal failed: the Failed state carries
-                            // the specific reason (revoked grant vs
-                            // unreachable Play services).
+                            host.postState(
+                                id, ChatConnectionState.RECONNECTING,
+                                apiErrorLine(page.error)
+                            )
                             val reason = (authState as? ChatDeviceAuth.State.Failed)?.reason
                                 ?: "YouTube sign-in expired — relink."
                             host.postState(id, ChatConnectionState.ERROR, reason)
                             return
                         }
+                        if (page.error.isChatEnded() || page.error.isChatDisabled() ||
+                            page.error.isChatNotFound() || page.error.isNotFound()
+                        ) {
+                            // Permanent for this chat/broadcast: do not infinite-reconnect.
+                            val reason = when {
+                                page.error.isChatEnded() -> "The YouTube live chat ended."
+                                page.error.isChatDisabled() -> "Live chat is disabled for this YouTube broadcast."
+                                page.error.isChatNotFound() -> "The YouTube live chat was not found. The broadcast may have ended or chat changed."
+                                else -> apiErrorLine(page.error)
+                            }
+                            host.postState(id, ChatConnectionState.ERROR, reason)
+                            return
+                        }
+                        host.postState(
+                            id, ChatConnectionState.RECONNECTING,
+                            apiErrorLine(page.error)
+                        )
                         if (!sleepBackoff(host, ++failures)) return
                     }
                     is YouTubeChatApi.ApiOutcome.TransportFailed -> {
@@ -647,6 +661,17 @@ class YouTubeChatProvider(
                         ?: "YouTube sign-in expired — relink."
                     host.postState(id, ChatConnectionState.ERROR, reason)
                     null
+                } else if (resolved.error.isChatEnded() || resolved.error.isChatDisabled() ||
+                    resolved.error.isChatNotFound() || resolved.error.isNotFound()
+                ) {
+                    val reason = when {
+                        resolved.error.isChatEnded() -> "The YouTube live chat ended."
+                        resolved.error.isChatDisabled() -> "Live chat is disabled for this YouTube broadcast."
+                        resolved.error.isChatNotFound() -> "The YouTube live chat was not found."
+                        else -> apiErrorLine(resolved.error)
+                    }
+                    host.postState(id, ChatConnectionState.ERROR, reason)
+                    null
                 } else {
                     host.postState(
                         id, ChatConnectionState.RECONNECTING,
@@ -703,6 +728,17 @@ class YouTubeChatProvider(
                 } else if (resolved.error.isAuth()) {
                     val reason = (authState as? ChatDeviceAuth.State.Failed)?.reason
                         ?: "YouTube sign-in expired — relink."
+                    host.postState(id, ChatConnectionState.ERROR, reason)
+                    null
+                } else if (resolved.error.isChatEnded() || resolved.error.isChatDisabled() ||
+                    resolved.error.isChatNotFound() || resolved.error.isNotFound()
+                ) {
+                    val reason = when {
+                        resolved.error.isChatEnded() -> "The YouTube live chat ended."
+                        resolved.error.isChatDisabled() -> "Live chat is disabled for this YouTube broadcast."
+                        resolved.error.isChatNotFound() -> "The YouTube live chat was not found for this broadcast."
+                        else -> apiErrorLine(resolved.error)
+                    }
                     host.postState(id, ChatConnectionState.ERROR, reason)
                     null
                 } else {

@@ -994,6 +994,8 @@ private fun StreamDestinationSection(
                     "Link the account above, then stream to your channel."
                 },
                 selected = destination == StreamDestination.YOUTUBE,
+                selectLabel = "SELECT YOUTUBE",
+                selectTag = "destination_youtube_select",
                 onSelect = { onDestination(StreamDestination.YOUTUBE) }
             )
             DestinationSelectRow(
@@ -1004,12 +1006,16 @@ private fun StreamDestinationSection(
                     else -> "Add an RTMP server URL and stream key below."
                 },
                 selected = destination == StreamDestination.MANUAL_RTMP,
+                selectLabel = "SELECT MANUAL RTMP",
+                selectTag = "destination_manual_select",
                 onSelect = { onDestination(StreamDestination.MANUAL_RTMP) }
             )
             DestinationSelectRow(
                 title = "YouTube + Manual (dual)",
                 detail = "One Start, one encoder, two independent RTMP outputs.",
                 selected = destination == StreamDestination.DUAL,
+                selectLabel = "SELECT DUAL",
+                selectTag = "destination_dual_select",
                 onSelect = { onDestination(StreamDestination.DUAL) }
             )
             if (StreamDestinationPolicy.usesYouTube(destination)) {
@@ -1147,16 +1153,18 @@ private fun DestinationAccountRow(
     }
 }
 
-/** Manual RTMP selector card inside [StreamDestinationSection]. */
+/** Destination selector card inside [StreamDestinationSection]. */
 @Composable
 private fun DestinationSelectRow(
     title: String,
     detail: String,
     selected: Boolean,
+    selectLabel: String = "SELECT",
+    selectTag: String = "destination_select",
     onSelect: () -> Unit
 ) {
     val p = LocalMgsPalette.current
-    ClaySurface(shape = RoundedCornerShape(24.dp)) {
+    ClaySurface(shape = RoundedCornerShape(24.dp), depth = if (selected) ClayDepth.Medium else ClayDepth.Subtle) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1184,12 +1192,19 @@ private fun DestinationSelectRow(
             )
             if (!selected) {
                 ClayButton(
-                    label = "SELECT MANUAL RTMP",
+                    label = selectLabel,
                     onClick = onSelect,
                     style = ClayButtonStyle.Raised,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .testTag("destination_manual_select")
+                        .testTag(selectTag)
+                )
+            } else {
+                Text(
+                    text = "This destination will be used for GO LIVE.",
+                    color = p.accentDeep,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold
                 )
             }
         }
