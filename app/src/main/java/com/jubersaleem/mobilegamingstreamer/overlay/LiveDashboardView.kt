@@ -17,7 +17,7 @@ import android.widget.TextView
  * One continuous horizontal pill, exactly as specified:
  *
  * ```
- * (icon) [LIVE · title · channel · started] (preview) | MSGS WATCHING VIEWS TIME  (controls)
+ * (icon) [LIVE · title · channel · started] | MSGS WATCHING VIEWS TIME | (controls)
  * ```
  *
  * Layout discipline (pinned by [LiveDashboardLayoutTest]):
@@ -63,21 +63,6 @@ class LiveDashboardView(
         .apply { setTextColor(metrics.primaryTextColor); maxLines = 1 }
     private val subLabel = text(context, "", metrics.subSp, bold = false)
         .apply { setTextColor(metrics.secondaryTextColor); maxLines = 1 }
-    private val preview: ImageView = ImageView(context).apply {
-        adjustViewBounds = false
-        scaleType = ImageView.ScaleType.CENTER_CROP
-        setBackgroundColor(metrics.previewPlaceholderColor)
-        contentDescription = "Stream preview"
-    }
-    private val previewHolder = LinearLayout(context).apply {
-        orientation = LinearLayout.HORIZONTAL
-        clipToOutline = true
-        background = rounded(metrics.previewRadiusPx, metrics.previewPlaceholderColor)
-        addView(preview, ViewGroup.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.MATCH_PARENT
-        ))
-    }
 
     private val messagesValue = statValue(context)
     private val watchingValue = statValue(context)
@@ -114,11 +99,12 @@ class LiveDashboardView(
         }
         root.addView(info, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         root.addView(space(metrics.gapPx))
-        // ---- 6. preview thumbnail ---------------------------------------
-        root.addView(previewHolder, fixed(metrics.previewWidthPx).also {
-            it.width = metrics.previewWidthPx
-            it.height = metrics.previewHeightPx
-        })
+        // A stream-preview thumbnail used to sit here. It never showed a
+        // real frame on the overlay path (the honest placeholder was the
+        // only state ever rendered), it made the pill look like a media
+        // widget rather than a control surface, and it stole the width the
+        // STOP / CHAT / settings buttons needed to stay readable. Removed;
+        // the freed width goes to the controls below.
         // ---- 7. separator -----------------------------------------------
         root.addView(space(metrics.gapTightPx))
         root.addView(separator(), separatorParams())
@@ -169,27 +155,44 @@ class LiveDashboardView(
             if (controls.canOpenSettings) View.VISIBLE else View.GONE
     }
 
-    /** Attach a real preview frame (or null to show the honest placeholder). */
-    fun setPreview(bitmap: android.graphics.Bitmap?) {
-        if (bitmap != null) {
-            preview.setImageBitmap(bitmap)
-        } else {
-            preview.setImageDrawable(null)
-            previewHolder.background =
-                rounded(metrics.previewRadiusPx, metrics.previewPlaceholderColor)
-        }
-    }
-
     /** Total width the pill wants, used to pick compact mode. */
     fun desiredWidthPx(): Int = metrics.expandedWidthPx
 
     // ---- builders -------------------------------------------------------
 
+    /**
+     * The real launcher icon.
+     *
+     * This used to draw a literal "M" in a rounded box, which is why the
+     * dashboard did not look like the app it controls. Resolving
+     * `applicationInfo.icon` means it follows the manifest — including a
+     * themed/adaptive icon — instead of duplicating brand artwork here.
+     *
+     * Falls back to the previous glyph only if the icon cannot be loaded,
+     * so a packaging problem degrades the look but never crashes the
+     * overlay.
+     */
     private fun buildAppIcon(context: Context): View {
         val holder = LinearLayout(context).apply {
             gravity = Gravity.CENTER
-            background = rounded(metrics.iconPx / 2, metrics.iconBackground)
         }
+        val icon = try {
+            context.packageManager.getApplicationIcon(context.applicationInfo)
+        } catch (_: Exception) {
+            null
+        }
+        if (icon != null) {
+            val size = metrics.iconPx
+            val image = ImageView(context).apply {
+                setImageDrawable(icon)
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                layoutParams = LinearLayout.LayoutParams(size, size)
+                contentDescription = "Mobile Gaming Streamer"
+            }
+            holder.addView(image)
+            return holder
+        }
+        holder.background = rounded(metrics.iconPx / 2, metrics.iconBackground)
         val glyph = text(context, "M", (metrics.titleSp + 2), bold = true).apply {
             setTextColor(metrics.primaryTextColor)
         }
@@ -232,6 +235,12 @@ class LiveDashboardView(
         setTextColor(color)
         gravity = Gravity.CENTER
         isClickable = true
+        // A text-only control is hard to hit on a small overlay window, so
+        // each one gets a real touch target and a little breathing room
+        // instead of being as large as its glyphs.
+        setPadding(metrics.controlPadHPx, metrics.controlPadVPx, metrics.controlPadHPx, metrics.controlPadVPx)
+        minWidth = metrics.controlMinWidthPx
+        minHeight = metrics.controlMinHeightPx
         setOnClickListener { action() }
     }
 

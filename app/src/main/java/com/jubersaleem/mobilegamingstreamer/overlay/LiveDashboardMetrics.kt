@@ -35,6 +35,16 @@ data class LiveDashboardMetrics(
     val statValueSp: Int,
     val statLabelSp: Int,
     val controlSp: Int,
+    /**
+     * Minimum touch target for a control, and the padding that gives its
+     * label breathing room. Text-only buttons previously sized themselves
+     * to their glyphs, which is unreadable and hard to hit in a small
+     * overlay window.
+     */
+    val controlPadHPx: Int,
+    val controlPadVPx: Int,
+    val controlMinWidthPx: Int,
+    val controlMinHeightPx: Int,
     val elevationPx: Int,
     val expanded: Boolean,
     // Colours are resolved by the caller (theme-aware); kept as ARGB.
@@ -105,6 +115,10 @@ data class LiveDashboardMetrics(
                     statValueSp = 13,
                     statLabelSp = 8,
                     controlSp = 9,
+                    controlPadHPx = dp(6f),
+                    controlPadVPx = dp(3f),
+                    controlMinWidthPx = dp(30f),
+                    controlMinHeightPx = dp(22f),
                     elevationPx = dp(6f),
                     expanded = true,
                     surfaceColor = colors.surface,
@@ -138,6 +152,10 @@ data class LiveDashboardMetrics(
                     statValueSp = 11,
                     statLabelSp = 7,
                     controlSp = 8,
+                    controlPadHPx = dp(5f),
+                    controlPadVPx = dp(3f),
+                    controlMinWidthPx = dp(28f),
+                    controlMinHeightPx = dp(20f),
                     elevationPx = dp(4f),
                     expanded = false,
                     surfaceColor = colors.surface,
