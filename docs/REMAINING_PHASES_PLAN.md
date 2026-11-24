@@ -132,8 +132,94 @@ stays **NOT VERIFIED** with its exact evidence requirement.
 
 | Phase | Status | Commit | CI | Emulator |
 |---|---|---|---|---|
-| 2 | in progress | — | — | — |
+| 2 | built, not wired | `25ab82e` | success `45464625494` | success `45464625799` |
 | 3 | not started | — | — | — |
 | 4 | not started | — | — | — |
 | 5 | not started | — | — | — |
 | 6 | not started | — | — | — |
+
+---
+
+# Phase 2 report
+
+**Labels: CODE VERIFIED · UNIT TESTED · CI VERIFIED · EMULATOR VERIFIED
+· dual encoding on hardware NOT VERIFIED**
+
+## What was implemented
+
+Five new files, **no existing file's streaming behaviour changed**:
+
+| File | Role |
+|---|---|
+| `capture/PipelineLifecycle.kt` | pure state machine; independence of two outputs is a testable fact |
+| `capture/DualOutputPlan.kt` | chooses shared-encoder vs dual-pipeline from real profiles; refuses unsupportable requests |
+| `capture/OutputPipeline.kt` | one `MediaCodec` + one `RtmpClient` per destination, own SPS/PPS |
+| `capture/OutputGlProgram.kt` | draws the shared texture into one encoder surface with a UV crop + viewport |
+| `capture/DualOutputEngine.kt` | owns the single texture/EGL context and drives N pipelines |
+| `test/.../DualOutputPipelineTest.kt` | 24 tests over the contract |
+
+### The architecture
+One `MediaProjection` → one `VirtualDisplay` → one `SurfaceTexture` → one
+EGL context. Each frame is drawn once per pipeline into that pipeline's
+own encoder surface, with that pipeline's own `OutputTransform`
+(UV crop + viewport), then presented with one shared timestamp. So a
+2560×1440 landscape frame and a 1080×1920 portrait frame are genuinely
+different images from one capture — **not** one encode fanned out.
+
+Audio is encoded **once** and fanned to every transport. Two AAC
+encoders would sample the mic twice and drift two clocks apart. This is
+documented in the engine rather than hidden, and it does not weaken
+video independence.
+
+### Defects found and fixed during the phase
+Each of these would have shipped a wrong or non-building product:
+1. `kotlin.math.round` ties-to-even → fixed earlier in `084ad3e`; not reintroduced.
+2. `eglConfig` was nullable but EGL surface/context calls require non-null.
+3. `floatBufferOf(FloatArray)` called as varargs — 8 compile errors.
+4. `Rejection.message()` existed only on subtypes, not the interface.
+5. EGL config lacked `EGL_WINDOW_BIT`/`EGL_RECORDABLE_ANDROID`, so
+   `eglCreateWindowSurface` on a codec surface would have failed at runtime.
+6. GL objects were being created on the caller's thread with no context
+   current — would have produced texture id 0. Now created on the render
+   thread; a 1×1 pbuffer is best-effort and its absence is not fatal.
+7. `updateTexImage` was called without waiting for a frame, so the render
+   loop would have exited on its first pass. Now driven by a
+   frame-available handshake with a bounded wait so teardown cannot hang.
+8. `stopPipeline`/`release` destroyed EGL surfaces off the GL thread.
+9. The picture was drawn into the destination rect but the clear covered
+   only that rect, leaving stale bars; the flip on the V axis was missing.
+10. `sameRendering` vs `sameOutput`: two destinations asking for the same
+    size but different framing would have been reported as a "shared
+    encoder", silently discarding one destination's framing. Framing and
+    crop are now part of the comparison.
+
+### Tests executed
+24 unit tests, all passing in CI run `45464625494` (`Run unit tests` +
+`Verify unit tests executed`, so the suite is proven non-empty). They cover:
+engine-mode selection, per-destination real dimensions/orientation, both
+assignment directions, refusal of same-layout/different-output, invalid
+profile naming, the two-layout ceiling, one pipeline failing/stopping/
+reconnecting while the other stays live, session ending only when
+nothing is left, a late callback from a stopped pipeline not being
+reported as a fault, unknown ids, and honest description text.
+
+### What is NOT verified, and why
+The engine is **deliberately not wired into the service**. It must own
+the single `VirtualDisplay`, which RootEncoder's `ScreenSource` owns
+today; only one may own capture. Switching that ownership is a
+service-lifecycle change that cannot be validated without a device, and
+the session plan does not yet carry per-destination endpoints (Phase 3
+work). Leaving it unwired keeps single-destination streaming on the
+proven path — the alternative was a half-switched path that could break
+streaming for everyone.
+
+Outstanding, all **NOT VERIFIED**:
+- two hardware encoders opening and running simultaneously;
+- that `eglCreateWindowSurface` succeeds on both codec surfaces;
+- sustained fps, bitrate and thermal behaviour with two encoders;
+- A/V sync across the shared audio and two transports;
+- actual received resolution at each server (the only real proof of
+  independent output).
+
+Phase 3 (destination assignment + endpoints in the plan) is what makes
+wiring possible; that is the next phase.
