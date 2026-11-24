@@ -238,9 +238,12 @@ class MockYouTubeApiServer {
     }
 
     /** Field from the last accepted stream body, or null. */
-    fun declaredCdnValue(field: String): String? =
-        Regex("\"" + Regex.escape(field) + "\"\\s*:\\s*\"([^\"]*)\"")
-            .find(lastStreamCdnBody ?: return null)?.groupValues?.get(1)
+    fun declaredCdnValue(field: String): String? {
+        // Block body: an early `return` is illegal in an expression body.
+        val body = lastStreamCdnBody ?: return null
+        val pattern = Regex("\"" + Regex.escape(field) + "\"\\s*:\\s*\"([^\"]*)\"")
+        return pattern.find(body)?.groupValues?.get(1)
+    }
 
     private fun query(req: RecordedRequest): Map<String, String> {
         val raw = req.requestUrl?.encodedQuery ?: return emptyMap()
