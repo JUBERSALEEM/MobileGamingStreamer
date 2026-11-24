@@ -1227,6 +1227,17 @@ class RtmpBroadcastService : Service() {
         if (next == captureState) return
         captureState = next
         handler.removeCallbacks(reauthTimeout)
+        // Phase 3: a dual session owns the VirtualDisplay through the
+        // engine, so the dead projection leaves it with nothing to render.
+        // The engine is released here (session retained, exactly as the
+        // shared path retains its broadcast).
+        if (activeDualEngine != null) {
+            recordDiagnostic(
+                DiagnosticEventId.CAPTURE_INTERRUPTED,
+                "screen capture revoked during dual output"
+            )
+            releaseDualEngine()
+        }
         releaseProjection()
         recordDiagnostic(DiagnosticEventId.CAPTURE_INTERRUPTED, "projection session ended; broadcast retained")
         Log.i(TAG, "Capture interrupted; RTMP broadcast retained for reauthorization")
@@ -1823,20 +1834,6 @@ class RtmpBroadcastService : Service() {
                         // The RTMP broadcast, encoder, and audio pipeline stay
                         // alive; the user reauthorizes or explicitly stops.
                         try { // P0-D TOTAL
-                            // Phase 3: in a dual session the engine owns
-                            // the VirtualDisplay, so a revoked projection
-                            // leaves nothing to capture into. There is no
-                            // RootEncoder pipeline to keep alive (P0-C's
-                            // "interrupt video only" assumes one); the
-                            // honest action is to end the session.
-                            if (activeDualEngine != null) {
-                                recordDiagnostic(
-                                    DiagnosticEventId.CAPTURE_INTERRUPTED,
-                                    "screen capture revoked during dual output"
-                                )
-                                stopBroadcast("Screen capture ended")
-                                return@post
-                            }
                             if (callbackRouter.onProjectionStop(sessionToken, display != null)) {
                                 interruptCapture()
                             }

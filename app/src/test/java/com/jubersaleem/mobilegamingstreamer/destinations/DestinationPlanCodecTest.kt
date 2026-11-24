@@ -325,6 +325,14 @@ class DestinationPlanCodecTest {
 
     @Test
     fun buildSnapsTheFrameRateLikeTheEncoderDoes() {
+        // snapFps is ">= 60 means 60, otherwise 30", so 45 snaps DOWN to
+        // 30. Asserting the real ladder rather than assuming half-up.
+        assertEquals(30, DestinationProfileRules.snapFps(45))
+        assertEquals(30, DestinationProfileRules.snapFps(29))
+        assertEquals(30, DestinationProfileRules.snapFps(30))
+        assertEquals(60, DestinationProfileRules.snapFps(60))
+        assertEquals(60, DestinationProfileRules.snapFps(120))
+
         val bound = listOf(
             DestinationPlanCodec.BoundOutput(
                 destinationId = "youtube",
@@ -334,6 +342,6 @@ class DestinationPlanCodecTest {
             )
         )
         val plan = DestinationPlanCodec.build(bound)
-        assertEquals(60, plan.entries.single().fps)
+        assertEquals(30, plan.entries.single().fps)
     }
 }
