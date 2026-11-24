@@ -591,7 +591,50 @@ fun StudioShell(
                         onAbr = actions.onAbrChange,
                         onDirectTitle = actions.onDirectTitleChange,
                         onDirectPrivacy = actions.onDirectPrivacyChange,
-                        onMicMuted = actions.onMicMuteChange
+                        onMicMuted = actions.onMicMuteChange,
+                        orientationLanes = {
+                            // The assignment is DERIVED from the
+                            // destinations the user has actually selected,
+                            // so a platform that is not part of this
+                            // broadcast cannot appear in a group.
+                            val selected = buildList {
+                                if (state.liveSelection.youtube) {
+                                    add(
+                                        "youtube" to
+                                            com.jubersaleem.mobilegamingstreamer.destinations
+                                                .CustomDestinationPolicy.YOUTUBE_LABEL
+                                    )
+                                }
+                                state.liveSelection.customIds.forEach { id ->
+                                    val label = state.customDestinations
+                                        .firstOrNull { it.id == id }?.displayName() ?: id
+                                    add(id to label)
+                                }
+                            }
+                            var assignments by remember(selected) {
+                                mutableStateOf(
+                                    com.jubersaleem.mobilegamingstreamer.destinations
+                                        .OrientationAssignment.defaultAssignment(
+                                            destinationIds = selected,
+                                            quality = state.quality,
+                                            fps = state.fps.toIntOrNull() ?: 30
+                                        )
+                                )
+                            }
+                            val evaluated = com.jubersaleem.mobilegamingstreamer.destinations
+                                .OrientationAssignment.evaluate(assignments)
+                            com.jubersaleem.mobilegamingstreamer.product.OrientationLanesCard(
+                                assignments = assignments,
+                                conflict = evaluated.conflict?.describe(),
+                                usesBothOrientations = evaluated.usesBothOrientations,
+                                onMove = { destinationId, lane ->
+                                    assignments = com.jubersaleem.mobilegamingstreamer.destinations
+                                        .OrientationAssignment.moveTo(
+                                            assignments, destinationId, lane
+                                        )
+                                }
+                            )
+                        }
                     )
                     "AUDIO" -> AudioMixerPage(
                         audioMode = state.audioMode,

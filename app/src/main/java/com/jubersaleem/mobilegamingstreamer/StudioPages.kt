@@ -428,7 +428,16 @@ fun StreamWorkspacePage(
     onAbr: (Boolean) -> Unit = {},
     onDirectTitle: (String) -> Unit = {},
     onDirectPrivacy: (String) -> Unit = {},
-    onMicMuted: (Boolean) -> Unit = {}
+    onMicMuted: (Boolean) -> Unit = {},
+    /**
+     * Phase 4: the two orientation groups.
+     *
+     * A slot so the page does not need to know how assignment state is
+     * stored, and so a caller that passes nothing renders exactly as
+     * before. The shell owns the assignment and hands down the already
+     * derived conflict text, so the page cannot invent a startable plan.
+     */
+    orientationLanes: (@Composable () -> Unit)? = null
 ) {
     val p = LocalMgsPalette.current
     val fpsInt = fps.toIntOrNull() ?: 30
@@ -454,6 +463,11 @@ fun StreamWorkspacePage(
         // Stage 0: per-destination output settings. Each destination
         // owns orientation/resolution/fps/bitrate independently; saving
         // one never touches another.
+        // Two independent orientation groups. Placed before the
+        // per-destination editor because it is the choice that decides
+        // whether the session needs one encoder or two.
+        orientationLanes?.invoke()
+
         if (destinationProfiles.isNotEmpty()) {
             DestinationProfileEditorCard(
                 profiles = destinationProfiles,
