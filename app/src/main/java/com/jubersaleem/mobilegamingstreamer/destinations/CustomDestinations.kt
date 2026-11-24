@@ -252,11 +252,19 @@ object LiveSelectionPolicy {
         selection: LiveSelection,
         customs: List<CustomRtmpDestination>,
         hasKey: (String) -> Boolean,
-        youTubeLinked: Boolean
+        youTubeLinked: Boolean,
+        youTubeChannelMissing: Boolean = false
     ): String? {
         if (selection.isEmpty()) return "Select at least one destination first."
         if (selection.youtube && !youTubeLinked) {
             return "Link your YouTube account first — GO LIVE provisions the broadcast on your channel."
+        }
+        // Signed in, but the account has no channel: GO LIVE cannot
+        // provision anything, and "link your account" would be a lie
+        // (the account IS linked). Name the actual fix.
+        if (selection.youtube && youTubeChannelMissing) {
+            return "Google sign-in worked, but this account has no YouTube channel. " +
+                "Create one at youtube.com/create_channel, then tap GO LIVE again."
         }
         val byId = customs.associateBy { it.id }
         for (id in selection.customIds) {

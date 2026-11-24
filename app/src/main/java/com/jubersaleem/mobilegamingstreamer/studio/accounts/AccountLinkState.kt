@@ -34,9 +34,15 @@ object AccountsHub {
 
 /**
  * One account's link status. CONNECTED is only ever derived from
- * an actual provider authorization ([ChatDeviceAuth.State.Authorized]
- * with a LIVE connection) — never from prefs, config presence, or
- * a past grant.
+ * an actual provider authorization ([ChatDeviceAuth.State.Authorized])
+ * — never from prefs, config presence, or a past grant.
+ *
+ * The connection state is a CHAT nuance, not the link: this page's
+ * question is "can GO LIVE/chat use this account?". Requiring the
+ * chat feed to be LIVE made a perfectly linked account read as
+ * CONNECTING forever whenever there was no broadcast to attach to
+ * (the provider parks at "waiting for your broadcast"), which is
+ * exactly what "sign-in never connects" looked like.
  */
 enum class AccountLinkStatus {
     NOT_CONNECTED,
@@ -46,6 +52,15 @@ enum class AccountLinkStatus {
     AUTH_REQUIRED,
     CONFIG_REQUIRED,
     CONNECTION_ERROR,
+    /**
+     * Google sign-in SUCCEEDED, but the chosen account has no
+     * YouTube channel (`youtubeSignupRequired`). Not an auth
+     * problem: the remedy is creating a channel on YouTube, so this
+     * is deliberately distinct from AUTH_REQUIRED ("sign in again",
+     * which would change nothing) and from CONNECTED (which would
+     * claim live chat works when nothing can attach to a channel).
+     */
+    NO_CHANNEL,
     COMING_SOON
 }
 
@@ -68,7 +83,8 @@ fun accountLinkStatus(
     enabled: Boolean,
     clientIdBlank: Boolean,
     auth: ChatDeviceAuth.State?,
-    conn: ChatConnectionState
+    conn: ChatConnectionState,
+    channelMissing: Boolean = false
 ): AccountLinkStatus {
     if (!enabled) return AccountLinkStatus.NOT_CONNECTED
     // Twitch cannot even request a device code without a client
@@ -77,14 +93,30 @@ fun accountLinkStatus(
     if (id == ChatProviderId.TWITCH && clientIdBlank) {
         return AccountLinkStatus.CONFIG_REQUIRED
     }
+    // A grant with no YouTube channel behind it is signed in but
+    // cannot carry a broadcast or a chat: say exactly that instead
+    // of CONNECTED/AUTH REQUIRED.
+    if (id == ChatProviderId.YOUTUBE && channelMissing &&
+        auth is ChatDeviceAuth.State.Authorized
+    ) {
+        return AccountLinkStatus.NO_CHANNEL
+    }
     return when (auth) {
-        is ChatDeviceAuth.State.Authorized -> when (conn) {
-            ChatConnectionState.LIVE -> AccountLinkStatus.CONNECTED
-            ChatConnectionState.ERROR -> AccountLinkStatus.CONNECTION_ERROR
-            ChatConnectionState.RECONNECTING -> AccountLinkStatus.RECONNECTING
-            // CONNECTING, or a transient DISCONNECTED while the
-            // worker restarts around a live grant.
-            else -> AccountLinkStatus.CONNECTING
+        is ChatDeviceAuth.State.Authorized -> when (id) {
+            // YouTube: a recorded grant IS the link. Provisioning
+            // mints its own token from it, and chat attaches only
+            // once a broadcast exists — so a parked/RECONNECTING
+            // worker (no broadcast yet, network blip, quota) must
+            // not downgrade the account card to "connecting".
+            ChatProviderId.YOUTUBE -> AccountLinkStatus.CONNECTED
+            ChatProviderId.TWITCH -> when (conn) {
+                ChatConnectionState.LIVE -> AccountLinkStatus.CONNECTED
+                ChatConnectionState.ERROR -> AccountLinkStatus.CONNECTION_ERROR
+                ChatConnectionState.RECONNECTING -> AccountLinkStatus.RECONNECTING
+                // CONNECTING, or a transient DISCONNECTED while the
+                // worker restarts around a live grant.
+                else -> AccountLinkStatus.CONNECTING
+            }
         }
         // Device code issued, awaiting the user's browser approval.
         is ChatDeviceAuth.State.CodeIssued -> AccountLinkStatus.CONNECTING
@@ -94,6 +126,10 @@ fun accountLinkStatus(
         // Idle (or unknown): enabled but nothing granted yet. A
         // worker already polling toward a grant reads as its own
         // motion; a parked worker means the user must connect.
+        // DISCONNECTED (what unlink reports) is never "connecting":
+        // it is the state a just-disconnected account lives in, and
+        // reading it as CONNECTING left the card spinning after
+        // disconnect with a DISCONNECT button that looked wrong.
         else -> when (conn) {
             ChatConnectionState.CONNECTING -> AccountLinkStatus.CONNECTING
             ChatConnectionState.RECONNECTING -> AccountLinkStatus.RECONNECTING
@@ -126,6 +162,7 @@ fun primaryAccountAction(status: AccountLinkStatus): AccountAction {
         AccountLinkStatus.AUTH_REQUIRED,
         AccountLinkStatus.CONFIG_REQUIRED,
         AccountLinkStatus.CONNECTION_ERROR,
+        AccountLinkStatus.NO_CHANNEL,
         AccountLinkStatus.COMING_SOON -> AccountAction.CONNECT
     }
 }

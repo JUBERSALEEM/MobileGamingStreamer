@@ -57,11 +57,19 @@ class DirectProvisioningTest {
             "}"
     }
 
+    /**
+     * Broadcast fixture with the go-live-now contentDetails this app
+     * inserts (auto-start on, no monitor stream). A bare
+     * contentDetails={} is YouTube's default shape (auto-start off +
+     * monitor stream on), which cannot reach `live` without a
+     * testing stage — see [DirectProvisioning.isReusableBroadcast].
+     */
     private fun broadcastJson(id: String, lifecycle: String, bound: String? = null): String {
         return "{\"id\":\"$id\",\"snippet\":{\"title\":\"B $id\",\"description\":\"D\"}," +
             "\"status\":{\"lifeCycleStatus\":\"$lifecycle\",\"privacyStatus\":\"unlisted\"}," +
             "\"contentDetails\":{" +
-            (if (bound == null) "" else "\"boundStreamId\":\"$bound\"") + "}}"
+            "\"enableAutoStart\":true,\"monitorStream\":{\"enableMonitorStream\":false}" +
+            (if (bound == null) "" else ",\"boundStreamId\":\"$bound\"") + "}}"
     }
 
     @Test fun fullCreatePathBindsAndBuildsRtmpUrl() {
@@ -132,6 +140,58 @@ class DirectProvisioningTest {
         assertTrue(
             DirectProvisioning.isReusableStream(
                 DirectStream("s", "t", "rtmp://x/live", null, "k", null)
+            )
+        )
+    }
+
+    @Test fun unstartableReadyBroadcastIsNeverReused() {
+        // YouTube's default shape: auto-start off + monitor stream on.
+        // Bound + streamed, it stays `ready` — this session never
+        // enters testing, so reusing it means a stream that never
+        // becomes viewable. Provision a fresh broadcast instead.
+        assertFalse(
+            DirectProvisioning.isReusableBroadcast(
+                DirectBroadcast(
+                    "b", "t", "d", "unlisted", "ready", null, null,
+                    streamable = true,
+                    autoStart = false,
+                    monitorStreamEnabled = true
+                )
+            )
+        )
+        // Unstated contentDetails reads as those same defaults.
+        assertFalse(
+            DirectProvisioning.isReusableBroadcast(
+                DirectBroadcast("b", "t", "d", "unlisted", "ready", null, null, true)
+            )
+        )
+        // Go-live-now shape (what this app inserts): reusable.
+        assertTrue(
+            DirectProvisioning.isReusableBroadcast(
+                DirectBroadcast(
+                    "b", "t", "d", "unlisted", "ready", null, null,
+                    streamable = true,
+                    autoStart = true,
+                    monitorStreamEnabled = false
+                )
+            )
+        )
+        // Odd user-made broadcast that auto-starts despite the
+        // monitor stream: reusable too, YouTube starts it on ingest.
+        assertTrue(
+            DirectProvisioning.isReusableBroadcast(
+                DirectBroadcast(
+                    "b", "t", "d", "unlisted", "ready", null, null,
+                    streamable = true,
+                    autoStart = true,
+                    monitorStreamEnabled = true
+                )
+            )
+        )
+        // Mid-testing broadcasts keep reusing (they are past ready).
+        assertTrue(
+            DirectProvisioning.isReusableBroadcast(
+                DirectBroadcast("b", "t", "d", "unlisted", "testing", null, null, true)
             )
         )
     }

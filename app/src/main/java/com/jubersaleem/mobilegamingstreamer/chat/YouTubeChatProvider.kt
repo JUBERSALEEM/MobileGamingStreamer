@@ -69,6 +69,21 @@ class YouTubeChatProvider(
     private var linkArmed = false
 
     /**
+     * True after an explicit [unlink] until the user arms a new
+     * link. A disconnected account must NOT be silently re-granted:
+     * Play services happily re-mints the same scopes with no prompt,
+     * so without this the worker reconnected itself seconds after
+     * "disconnect" (and the revoke raced it). Cold starts keep the
+     * silent resume; only an intentional disconnect sets this.
+     */
+    @Volatile
+    private var silentAuthSuppressed = false
+
+    /** Once-per-episode latch for the "disconnected" guidance line. */
+    @Volatile
+    private var disconnectedPosted = false
+
+    /**
      * Wall-ms when the current link armed (0 = none). Written with
      * [linkArmed] under [linkLock]; the worker reads it for the
      * [linkWaitExpired] stuck-guard.
@@ -166,14 +181,20 @@ class YouTubeChatProvider(
     }
 
     /**
-     * Spawn the worker loop unless one is alive (idempotent —
-     * safe from start(), beginLink(), and grant callbacks).
+     * Spawn the worker loop unless one is alive (idempotent — safe
+     * from start(), beginLink(), and grant callbacks). A loop that
+     * halted itself on a permanent API error left `running` true
+     * with no worker, so every surface's periodic startAll() heals
+     * it as soon as the cause is fixed.
      */
     private fun ensureWorker() {
         try {
             val host = hostRef ?: return
-            if (!running) return
-            if (worker?.isAlive == true) return
+            // Covers both a resurrectable halt and a self-halting
+            // loop (permanent API error): only a LIVE thread counts
+            // as a worker, so a halted run can never wedge the
+            // revive path on a stale reference.
+            if (worker?.isAlive != true) running = true
             // A new worker run is a new park episode: the latch
             // resets so a revive mid-session re-posts the park
             // line (without this, surfaces would stick on the
@@ -183,6 +204,7 @@ class YouTubeChatProvider(
             thread.isDaemon = true
             worker = thread
             thread.start()
+            crashCrumb("chat worker started")
         } catch (_: Exception) {
         }
     }
@@ -254,6 +276,8 @@ class YouTubeChatProvider(
             synchronized(linkLock) {
                 if (authState is ChatDeviceAuth.State.Authorized) return
                 if (linkArmed) return
+                silentAuthSuppressed = false
+                disconnectedPosted = false
                 authState = ChatDeviceAuth.State.Idle
                 linkArmed = true
                 linkArmedAtMs = transport.wallMs()
@@ -270,6 +294,14 @@ class YouTubeChatProvider(
         }
     }
 
+    /** Track the newest token in the shared supplier (disconnect revokes it). */
+    fun rememberToken(accessToken: String) {
+        try {
+            tokens.rememberToken(accessToken)
+        } catch (_: Exception) {
+        }
+    }
+
     /** Interactive grant completed (account picker + consent UI). */
     fun onInteractiveGrant(accessToken: String) {
         try {
@@ -277,7 +309,10 @@ class YouTubeChatProvider(
                 onInteractiveFailed("Google sign-in returned no token.")
                 return
             }
+            rememberToken(accessToken)
             synchronized(linkLock) {
+                silentAuthSuppressed = false
+                disconnectedPosted = false
                 linkArmed = false
                 linkArmedAtMs = 0L
                 identityTitle = null
@@ -340,26 +375,53 @@ class YouTubeChatProvider(
         }
     }
 
-    /** Forget the grant (in-memory token dropped, state idle). */
+    /**
+     * Forget the grant (in-memory token dropped, state idle) and
+     * WAKE the worker so the new Idle state is observed at once.
+     *
+     * The wake matters: every UI "disconnect" disables the provider
+     * too, but a surface that only unlinks (or a re-link issued while
+     * the worker sat in its 30s idle park) used to keep the old
+     * CONNECTING/reason on screen until the next unrelated tick —
+     * reading as "disconnect/reconnect doesn't work". Interrupt is
+     * the loop's documented wake signal (see [sleepInterruptibly]).
+     */
     override fun unlink() {
         try {
             val stale = synchronized(linkLock) {
                 val current = (authState as? ChatDeviceAuth.State.Authorized)?.tokens?.accessToken
+                silentAuthSuppressed = true
                 linkArmed = false
                 linkArmedAtMs = 0L
                 identityTitle = null
                 authState = ChatDeviceAuth.State.Idle
                 current
             }
-            // Best-effort cache drop off-thread (Binder call).
-            if (!stale.isNullOrBlank()) {
-                Thread({
-                    try {
-                        tokens.dropCached(stale)
-                    } catch (_: Exception) {
-                    }
-                }, "mgs-yt-unlink").apply { isDaemon = true; start() }
+            try {
+                worker?.interrupt()
+            } catch (_: Exception) {
             }
+            // Best-effort REVOKE off-thread: a bare cache drop would
+            // let Play services silently re-mint the same grant on
+            // the next start, so the account reconnected itself
+            // after "disconnect". Revoking keeps the disconnect real.
+            //
+            // Order matters: revokeGrant() reads the supplier's
+            // remembered token, and dropCached() CLEARS that same
+            // slot — dropping first left revoke with nothing to act
+            // on (it re-minted a fresh token just to revoke it).
+            Thread({
+                try {
+                    tokens.revokeGrant()
+                } catch (_: Exception) {
+                }
+                try {
+                    // Suppliers without a revoke implementation still
+                    // get the classic cache drop.
+                    if (!stale.isNullOrBlank()) tokens.dropCached(stale)
+                } catch (_: Exception) {
+                }
+            }, "mgs-yt-unlink").apply { isDaemon = true; start() }
         } catch (_: Exception) {
             synchronized(linkLock) {
                 authState = ChatDeviceAuth.State.Idle
@@ -511,6 +573,21 @@ class YouTubeChatProvider(
                 return null
             }
             is ChatDeviceAuth.State.Idle -> {
+                if (!state.second && silentAuthSuppressed) {
+                    // Explicitly disconnected: do NOT silently
+                    // re-grant (that would reconnect the account the
+                    // user just removed). Wait for a real link. Post
+                    // once per episode, not once per idle park.
+                    if (!disconnectedPosted) {
+                        disconnectedPosted = true
+                        host.postState(
+                            id, ChatConnectionState.ERROR,
+                            "Link your YouTube account to read chat."
+                        )
+                    }
+                    sleepInterruptibly(IDLE_PARK_MS)
+                    return null
+                }
                 if (!state.second) {
                     // Cold start with a prior grant: one silent
                     // authorize (the grant survives restarts in the
@@ -521,6 +598,7 @@ class YouTubeChatProvider(
                                 silent.accessToken, null,
                                 host.wallMs() + TOKEN_SOFT_TTL_MS
                             )
+                            rememberToken(silent.accessToken)
                             synchronized(linkLock) {
                                 authState = ChatDeviceAuth.State.Authorized(fresh)
                             }
@@ -601,16 +679,34 @@ class YouTubeChatProvider(
             is YouTubeChatApi.ApiOutcome.Ok -> {
                 val title = fetched.value
                 if (title.isNullOrBlank()) {
+                    // Signed in but no channel resolves: remember it
+                    // so the account surfaces can say why live chat
+                    // will never attach, instead of a nameless
+                    // "reconnecting".
+                    try {
+                        host.postNote(id, "channel_missing", "1")
+                    } catch (_: Exception) {
+                    }
                     null
                 } else {
                     try {
                         host.postNote(id, "channel_title", title)
+                        host.postNote(id, "channel_missing", "0")
                     } catch (_: Exception) {
                     }
                     title
                 }
             }
-            else -> null
+            is YouTubeChatApi.ApiOutcome.Error -> {
+                if (fetched.error.isChannelMissing()) {
+                    try {
+                        host.postNote(id, "channel_missing", "1")
+                    } catch (_: Exception) {
+                    }
+                }
+                null
+            }
+            YouTubeChatApi.ApiOutcome.TransportFailed -> null
         }
     }
 
@@ -654,6 +750,14 @@ class YouTubeChatProvider(
                 if (resolved.error.isQuota()) {
                     haltQuota(host, "YouTube quota exceeded for today.")
                     null
+                } else if (resolved.error.isChannelMissing()) {
+                    // Signed in, but the Google account has no
+                    // YouTube channel: permanent until the user
+                    // creates one. Stop the loop (re-linking the
+                    // same account changes nothing) and say so.
+                    host.postNote(id, "channel_missing", "1")
+                    haltWithApiError(host, resolved.error)
+                    null
                 } else if (resolved.error.isAuth() && silentRenew(host)) {
                     null // Retry next loop with fresh tokens.
                 } else if (resolved.error.isAuth()) {
@@ -671,6 +775,14 @@ class YouTubeChatProvider(
                         else -> apiErrorLine(resolved.error)
                     }
                     host.postState(id, ChatConnectionState.ERROR, reason)
+                    null
+                } else if (isTerminalClientError(resolved.error)) {
+                    // Permanent 4xx (permission, invalid request,
+                    // disabled API): retrying the same call can never
+                    // heal it, and a hot RECONNECTING loop with the
+                    // same line reads as "connecting forever". Halt
+                    // with the API truth instead.
+                    haltWithApiError(host, resolved.error)
                     null
                 } else {
                     host.postState(
@@ -723,6 +835,10 @@ class YouTubeChatProvider(
                 if (resolved.error.isQuota()) {
                     haltQuota(host, "YouTube quota exceeded for today.")
                     null
+                } else if (resolved.error.isChannelMissing()) {
+                    host.postNote(id, "channel_missing", "1")
+                    haltWithApiError(host, resolved.error)
+                    null
                 } else if (resolved.error.isAuth() && silentRenew(host)) {
                     null
                 } else if (resolved.error.isAuth()) {
@@ -740,6 +856,9 @@ class YouTubeChatProvider(
                         else -> apiErrorLine(resolved.error)
                     }
                     host.postState(id, ChatConnectionState.ERROR, reason)
+                    null
+                } else if (isTerminalClientError(resolved.error)) {
+                    haltWithApiError(host, resolved.error)
                     null
                 } else {
                     host.postState(
@@ -815,13 +934,20 @@ class YouTubeChatProvider(
             .trim()
             .take(140)
             .takeUnless { it.isBlank() }
+        // The machine reason is kept in brackets so the ONE exact
+        // string the account card shows stays short, and the raw
+        // YouTube reason (e.g. `youtubeSignupRequired` or
+        // `insufficientPermissions`) is still always visible — it
+        // used to be dropped when the human message just repeated
+        // or contradicted it.
+        val reasonHint = reason?.let { " [$it]" } ?: ""
         val detail = listOfNotNull(reason, message).distinct().joinToString(" — ")
             .ifBlank { "No diagnostic message was returned." }
         val endpointHint = error.endpoint.takeIf { it.isNotBlank() }?.let { " [$it]" } ?: ""
         return if (error.isParams()) {
-            "YouTube API HTTP ${error.code}: parameter error (invalid request parameters) — $detail$endpointHint"
+            "YouTube API HTTP ${error.code}: parameter error (invalid request parameters) — $detail$reasonHint$endpointHint"
         } else {
-            "YouTube API HTTP ${error.code}: $detail$endpointHint"
+            "YouTube API HTTP ${error.code}: $detail$reasonHint$endpointHint"
         }
     }
 
@@ -835,13 +961,40 @@ class YouTubeChatProvider(
         return error.code in 400..499 &&
             !error.isAuth() &&
             !error.isQuota() &&
-            !error.isRateLimited()
+            !error.isRateLimited() &&
+            // Parameter rejections keep their dedicated retry path
+            // (named as a request problem, never a re-auth ask).
+            !error.isParams() &&
+            !error.isChannelMissing() &&
+            !error.isChatEnded() &&
+            !error.isChatDisabled() &&
+            !error.isChatNotFound() &&
+            !error.isNotFound()
     }
 
+    /**
+     * Halt the loop on a permanent failure. `running` stays true (a
+     * later grant/enable revives the worker via [start] →
+     * [ensureWorker]); only this run ends, so the status line never
+     * spins RECONNECTING forever on an error that cannot heal.
+     */
     private fun haltWithApiError(host: ChatSessionHost, error: YouTubeChatApi.ApiError) {
-        running = false
         try {
             host.postState(id, ChatConnectionState.ERROR, apiErrorLine(error))
+        } catch (_: Exception) {
+        }
+        crashCrumb("chat halted: " + error.reason + " HTTP " + error.code)
+        running = false
+        // This run has ended: drop the reference so ensureWorker()
+        // can spawn a replacement once the cause is fixed.
+        val current = Thread.currentThread()
+        if (worker === current) worker = null
+    }
+
+    /** Diagnostics breadcrumb (never token-shaped). Never throws. */
+    private fun crashCrumb(event: String) {
+        try {
+            com.jubersaleem.mobilegamingstreamer.diagnostics.RuntimeBreadcrumbs.crumb(event)
         } catch (_: Exception) {
         }
     }
@@ -882,6 +1035,7 @@ class YouTubeChatProvider(
         repeat(2) { attempt ->
             when (val silent = safeSilentAuth()) {
                 is SilentAuth.Granted -> {
+                    rememberToken(silent.accessToken)
                     synchronized(linkLock) {
                         authState = ChatDeviceAuth.State.Authorized(
                             ChatDeviceAuth.Tokens(

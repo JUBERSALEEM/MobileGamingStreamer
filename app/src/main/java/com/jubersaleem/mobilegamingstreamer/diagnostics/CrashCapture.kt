@@ -67,6 +67,13 @@ object CrashCapture {
             return
         }
         crumb(app.applicationContext, "app start")
+        // Pure-Kotlin layers (chat worker, direct plane) cannot use
+        // SharedPreferences; they route breadcrumbs through this
+        // seam so sign-in/connect failures still leave a trail.
+        try {
+            RuntimeBreadcrumbs.install { event -> crumb(app.applicationContext, event) }
+        } catch (_: Exception) {
+        }
     }
 
     /**

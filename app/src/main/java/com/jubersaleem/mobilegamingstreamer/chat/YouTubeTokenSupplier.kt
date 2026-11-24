@@ -22,6 +22,22 @@ interface YouTubeTokenSupplier {
 
     /** Best-effort cache drop after a 401 (the next call re-mints). */
     fun dropCached(accessToken: String)
+
+    /** Remember the newest minted token so a disconnect can revoke it. */
+    fun rememberToken(accessToken: String) { }
+
+    /**
+     * Best-effort REVOKE of the app's grant (user tapped disconnect).
+     *
+     * A cache drop alone is not a disconnect: Play services would
+     * silently re-mint the same scopes on the next authorize() with
+     * no prompt, so the account reconnected itself on the next start
+     * and "disconnect" looked broken. Revoking the token removes the
+     * app from the account's third-party access, so the next connect
+     * genuinely asks for consent again. Never throws; failures leave
+     * the cache drop in place.
+     */
+    fun revokeGrant() { }
 }
 
 sealed interface SilentAuth {

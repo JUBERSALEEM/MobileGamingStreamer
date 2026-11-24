@@ -304,7 +304,19 @@ class OverlayChatController(
         when (val auth = manager.authState(id)) {
             is ChatDeviceAuth.State.Authorized -> {
                 link?.text = "UNLINK"
-                code.visibility = View.GONE
+                if (id == ChatProviderId.YOUTUBE &&
+                    snap.notes["YOUTUBE:channel_missing"] == "1"
+                ) {
+                    // Signed in, but no channel behind the Google
+                    // account: chat cannot attach, and UNLINK/LINK
+                    // again just re-grants the same account. Say the
+                    // real fix instead of a bare CONNECTED.
+                    code.text = "No YouTube channel on this account — create one at " +
+                        "youtube.com/create_channel, then LINK again."
+                    code.visibility = View.VISIBLE
+                } else {
+                    code.visibility = View.GONE
+                }
             }
             is ChatDeviceAuth.State.CodeIssued -> {
                 link?.text = "LINK"

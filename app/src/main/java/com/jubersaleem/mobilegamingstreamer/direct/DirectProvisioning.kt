@@ -299,9 +299,25 @@ object DirectProvisioning {
     /**
      * A broadcast reuses only when a stream can still attach to it
      * AND it has no bound stream (never steal another session's
-     * ingest by rebinding).
+     * ingest by rebinding) AND it can actually reach `live`:
+     *
+     * - `ready` with auto-start off is fine (the service explicitly
+     *   transitions it `live` after ingest), and so is `testing`.
+     * - `ready` with the default monitor stream ON would force the
+     *   `testing → live` sequence that this session never enters,
+     *   so YouTube would keep it unpublished forever. Such a reused
+     *   broadcast is the "signed in, stream running, nothing live"
+     *   trap — leave it alone and create a fresh one instead.
      */
     fun isReusableBroadcast(broadcast: DirectBroadcast): Boolean {
-        return broadcast.streamable && broadcast.boundStreamId == null
+        if (!broadcast.streamable) return false
+        if (broadcast.boundStreamId != null) return false
+        if (broadcast.lifeCycleStatus == "ready" &&
+            broadcast.monitorStreamEnabled &&
+            !broadcast.autoStart
+        ) {
+            return false
+        }
+        return true
     }
 }

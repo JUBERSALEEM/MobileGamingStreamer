@@ -57,34 +57,58 @@ class AccountLinkStateTest {
         )
     }
 
+    /**
+     * A recorded grant is the link. Chat's connection state is a
+     * separate nuance: requiring LIVE made a linked account read as
+     * "connecting" forever whenever no broadcast existed yet, which
+     * is exactly the reported "signed in, never connects".
+     */
     @Test
-    fun connectedOnlyFromAuthorizationPlusLive() {
+    fun connectedComesFromAuthorizationAlone() {
         assertEquals(AccountLinkStatus.CONNECTED, status())
-        // Same LIVE wire, no grant: must not read as connected.
+        // Parked waiting for a broadcast, a blip, quota exhausted:
+        // still linked, still able to GO LIVE.
+        assertEquals(
+            AccountLinkStatus.CONNECTED,
+            status(auth = authorized, conn = ChatConnectionState.RECONNECTING)
+        )
+        assertEquals(
+            AccountLinkStatus.CONNECTED,
+            status(auth = authorized, conn = ChatConnectionState.CONNECTING)
+        )
+        assertEquals(
+            AccountLinkStatus.CONNECTED,
+            status(auth = authorized, conn = ChatConnectionState.DISCONNECTED)
+        )
+        // No grant: LIVE wire or not, never connected.
         assertEquals(
             AccountLinkStatus.AUTH_REQUIRED,
             status(auth = ChatDeviceAuth.State.Idle, conn = ChatConnectionState.DISCONNECTED)
         )
+        assertEquals(
+            AccountLinkStatus.AUTH_REQUIRED,
+            status(auth = ChatDeviceAuth.State.Idle, conn = ChatConnectionState.LIVE)
+        )
     }
 
     @Test
-    fun authorizedFollowsConnectionMotion() {
+    fun twitchAuthorizedFollowsConnectionMotion() {
         assertEquals(
             AccountLinkStatus.CONNECTING,
-            status(auth = authorized, conn = ChatConnectionState.CONNECTING)
+            status(id = tw, auth = authorized, conn = ChatConnectionState.CONNECTING)
         )
         assertEquals(
             AccountLinkStatus.RECONNECTING,
-            status(auth = authorized, conn = ChatConnectionState.RECONNECTING)
+            status(id = tw, auth = authorized, conn = ChatConnectionState.RECONNECTING)
         )
         assertEquals(
             AccountLinkStatus.CONNECTION_ERROR,
-            status(auth = authorized, conn = ChatConnectionState.ERROR)
+            status(id = tw, auth = authorized, conn = ChatConnectionState.ERROR)
         )
         // Transient DISCONNECTED around a live grant (worker restart).
         assertEquals(
             AccountLinkStatus.CONNECTING,
-            status(auth = authorized, conn = ChatConnectionState.DISCONNECTED)
+            status(id = tw, auth = authorized, conn = ChatConnectionState.DISCONNECTED)
         )
     }
 

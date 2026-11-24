@@ -25,6 +25,12 @@ object DirectErrors {
         QUOTA,
         /** Channel not enabled for live streaming: fix in YouTube Studio. */
         ELIGIBILITY,
+        /**
+         * Sign-in succeeded but the Google account has no YouTube
+         * channel (`youtubeSignupRequired`): the user must create
+         * one on YouTube — re-linking the same account cannot help.
+         */
+        NO_CHANNEL,
         /** Network/transport/5xx: retry may help. */
         NETWORK,
         /** The API rejected the request itself (bad id, bad state). */
@@ -80,6 +86,17 @@ object DirectErrors {
                 Kind.QUOTA,
                 "YouTube API quota is exhausted for today. Wait for the daily " +
                     "reset, or stream with Manual RTMP and a Studio key instead.",
+                false
+            )
+        }
+        // Sign-in worked but the account has no YouTube channel:
+        // YouTube answers youtubeSignupRequired until one exists.
+        // Re-linking the same Google account can never fix this.
+        if (error.isChannelMissing()) {
+            return Failure(
+                Kind.NO_CHANNEL,
+                "Google sign-in worked, but this account has no YouTube channel yet. " +
+                    "Create one at youtube.com/create_channel, then tap GO LIVE again.",
                 false
             )
         }

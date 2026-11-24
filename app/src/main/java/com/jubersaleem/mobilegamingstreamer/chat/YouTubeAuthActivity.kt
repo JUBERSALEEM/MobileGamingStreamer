@@ -64,7 +64,7 @@ class YouTubeAuthActivity : ComponentActivity() {
                         completeFailed("Google sign-in returned no token.")
                         toast("Google sign-in returned no token.")
                     } else {
-                        completeGrant(token)
+                        deliverGrant(token)
                         toast("YouTube chat linked.")
                     }
                 } else {
@@ -87,6 +87,13 @@ class YouTubeAuthActivity : ComponentActivity() {
             finish()
             return
         }
+        // Breadcrumb the exact OAuth-registration identity BEFORE
+        // Play services answers: if the installed APK's package or
+        // signing certificate is not registered as an Android OAuth
+        // client, authorize() fails with error 10 and no account can
+        // ever connect. Recording package + SHA-1 makes that fixable
+        // from the phone (Tools → diagnostics), never silently stuck.
+        crumb("youtube sign-in " + oauthIdentity())
         watchdogHandler.postDelayed(authorizeWatchdog, AUTH_TIMEOUT_MS)
         val request = AuthorizationRequest.builder()
             .setRequestedScopes(
@@ -100,6 +107,10 @@ class YouTubeAuthActivity : ComponentActivity() {
             Identity.getAuthorizationClient(this)
                 .authorize(request)
                 .addOnSuccessListener { result ->
+                    // After the picker owns the flow the result comes
+                    // back through [resolutionLauncher]; a late
+                    // success callback must not complete a second time.
+                    if (completionDelivered) return@addOnSuccessListener
                     try {
                         if (result.hasResolution()) {
                             val pending = result.pendingIntent
@@ -122,7 +133,7 @@ class YouTubeAuthActivity : ComponentActivity() {
                                 completeFailed("Google sign-in returned no token.")
                                 toast("Google sign-in returned no token.")
                             } else {
-                                completeGrant(token)
+                                deliverGrant(token)
                                 toast("YouTube chat linked.")
                             }
                             finish()
@@ -136,7 +147,9 @@ class YouTubeAuthActivity : ComponentActivity() {
                     }
                 }
                 .addOnFailureListener { error ->
+                    if (completionDelivered) return@addOnFailureListener
                     try {
+                        crumb("youtube sign-in failed: " + friendlyError(error))
                         completeFailed(friendlyError(error))
                         toast(friendlyError(error))
                     } catch (_: Exception) {
@@ -146,6 +159,7 @@ class YouTubeAuthActivity : ComponentActivity() {
                 }
         } catch (_: Exception) {
             try {
+                crumb("youtube sign-in unavailable (Play services)")
                 completeFailed("Google Play services unavailable.")
                 toast("Google Play services unavailable.")
             } catch (_: Exception) {
@@ -163,23 +177,35 @@ class YouTubeAuthActivity : ComponentActivity() {
     }
 
     /**
-     * Manager-routed completions (exactly once each: the watchdog
-     * and the result paths share [completionDelivered], and a late
-     * watchdog tick after [finish] is a no-op via the same flag).
+     * Deliver a REAL grant — this always wins. The exactly-once
+     * guard here is the activity instance only (a second, late
+     * result on the SAME instance must not re-deliver); a grant is
+     * never dropped because a sibling completion already landed.
+     * The watchdog, the silent path, or a lost UI must not be able
+     * to make a successful account picker "not connect": the old
+     * shared guard silently discarded the user's fresh grant in
+     * that race, stranding the card on CONNECTING/AUTH REQUIRED
+     * until they signed in again.
      */
-    private fun completeGrant(accessToken: String) {
+    private fun deliverGrant(accessToken: String) {
         if (completionDelivered) return
         completionDelivered = true
         try {
             watchdogHandler.removeCallbacks(authorizeWatchdog)
         } catch (_: Exception) {
         }
+        crumb("youtube sign-in granted")
         try {
             chatManager()?.interactiveGrant(ChatProviderId.YOUTUBE, accessToken)
         } catch (_: Exception) {
         }
     }
 
+    /**
+     * Non-grant completions (denial/failure): exactly once against
+     * the watchdog and the result paths via [completionDelivered].
+     * Grants use [deliverGrant], which always wins.
+     */
     private fun completeDenied(reason: String) {
         if (completionDelivered) return
         completionDelivered = true
@@ -229,6 +255,23 @@ class YouTubeAuthActivity : ComponentActivity() {
         }
     }
 
+    /** Diagnostics breadcrumb (short line; never token-shaped). Never throws. */
+    private fun crumb(event: String) {
+        try {
+            com.jubersaleem.mobilegamingstreamer.diagnostics.CrashCapture.crumb(this, event)
+        } catch (_: Exception) {
+        }
+    }
+
+    /** The exact package + signing SHA-1 the OAuth Android client must match. */
+    private fun oauthIdentity(): String {
+        return try {
+            SigningIdentity.oauthClientLine(this)
+        } catch (_: Exception) {
+            "package=unknown sha1=unknown"
+        }
+    }
+
     private fun friendlyError(error: Exception): String {
         return when (error) {
             is ApiException -> when (error.statusCode) {
@@ -236,9 +279,12 @@ class YouTubeAuthActivity : ComponentActivity() {
                 // S1 discriminator: DEVELOPER_ERROR means this build
                 // isn't in the OAuth client's registration
                 // (package/certificate mismatch) — no retry or
-                // re-link can fix it; it needs console action.
+                // re-link can fix it; it needs console action. The
+                // exact fingerprint is breadcrumbed by [online] /
+                // the diagnostics report so it CAN be fixed.
                 10 -> "This build isn't registered for Google sign-in (error 10). " +
-                    "Report this to the developer with the app version."
+                    "Package/certificate mismatch — the fix is in Google Cloud Console, " +
+                    "not on this screen. Registration line: " + oauthIdentity() + "."
                 12501 -> "Google sign-in was cancelled — tap LINK to try again."
                 12500 -> "Google sign-in failed (12500). If it keeps happening, " +
                     "report it to the developer."

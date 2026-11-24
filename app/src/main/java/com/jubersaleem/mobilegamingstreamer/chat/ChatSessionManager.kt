@@ -198,6 +198,9 @@ class ChatSessionManager(
     fun interactiveGrant(id: ChatProviderId, accessToken: String) {
         submit {
             try {
+                // Let the shared supplier track the newest token so a
+                // later disconnect can revoke exactly this grant.
+                (providers[id] as? YouTubeChatProvider)?.rememberToken(accessToken)
                 (providers[id] as? YouTubeChatProvider)?.onInteractiveGrant(accessToken)
                 reviveIfEnabled(id)
             } catch (_: Exception) {

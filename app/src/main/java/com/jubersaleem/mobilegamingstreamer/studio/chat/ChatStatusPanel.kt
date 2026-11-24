@@ -266,6 +266,21 @@ private fun ProviderCard(
                     lineHeight = 18.sp
                 )
             }
+            if (id == ChatProviderId.YOUTUBE && auth is ChatDeviceAuth.State.Authorized &&
+                snap.notes["YOUTUBE:channel_missing"] == "1"
+            ) {
+                // Signed in, but no channel behind the Google
+                // account: live chat can never attach, and tapping
+                // LINK again would grant the same channel-less
+                // account. Point at the real fix instead.
+                Text(
+                    text = "This Google account has no YouTube channel. Create one at " +
+                        "youtube.com/create_channel, then tap LINK again.",
+                    color = p.warning,
+                    fontSize = 12.sp,
+                    lineHeight = 18.sp
+                )
+            }
             if (clientId != null && onClientId != null) {
                 ClayTextField(
                     value = clientId,

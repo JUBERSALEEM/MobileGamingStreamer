@@ -94,6 +94,11 @@ class VaultChatTokenStore(private val appContext: Context) : ChatTokenStore {
  */
 class PlayServicesYouTubeTokens(appContext: Context) : YouTubeTokenSupplier {
     private val app = appContext.applicationContext
+
+    /** Last minted access token (memory only) — what revoke acts on. */
+    private var lastAccessToken: String? = null
+    private val cacheLock = Any()
+
     private val request = AuthorizationRequest.builder()
         .setRequestedScopes(
             listOf(
@@ -105,6 +110,7 @@ class PlayServicesYouTubeTokens(appContext: Context) : YouTubeTokenSupplier {
 
     override fun authorizeSilently(): SilentAuth {
         return try {
+            breadcrumbOAuthIdentity()
             val result = Tasks.await(
                 Identity.getAuthorizationClient(app).authorize(request),
                 AUTHORIZE_TIMEOUT_MS, TimeUnit.MILLISECONDS
@@ -116,11 +122,26 @@ class PlayServicesYouTubeTokens(appContext: Context) : YouTubeTokenSupplier {
                 if (token.isNullOrBlank()) {
                     SilentAuth.Failed("Google sign-in returned no token.")
                 } else {
+                    rememberToken(token)
                     SilentAuth.Granted(token)
                 }
             }
         } catch (e: Exception) {
             SilentAuth.Failed(friendly(e))
+        }
+    }
+
+    /**
+     * Remember the latest token so a disconnect can revoke exactly
+     * that grant (a new PlayServicesYouTubeTokens instance would
+     * otherwise have nothing to revoke). Memory only.
+     */
+    override fun rememberToken(accessToken: String) {
+        try {
+            synchronized(cacheLock) {
+                if (accessToken.isNotBlank()) lastAccessToken = accessToken
+            }
+        } catch (_: Exception) {
         }
     }
 
@@ -133,6 +154,107 @@ class PlayServicesYouTubeTokens(appContext: Context) : YouTubeTokenSupplier {
             GoogleAuthUtil.clearToken(app, accessToken)
         } catch (_: Exception) {
         }
+        try {
+            synchronized(cacheLock) {
+                if (lastAccessToken == accessToken) lastAccessToken = null
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    /**
+     * Real disconnect: revoke the app's token server-side (and drop
+     * the local cache). Without the revoke, the grant lives on in the
+     * user's Google account and the very next silent authorize()
+     * hands out a fresh token — the app reconnected itself after
+     * "disconnect". Uses GoogleAuthUtil's blocking contract on a
+     * worker thread; any failure keeps the plain cache drop so the
+     * flow never regresses to worse than before.
+     */
+    override fun revokeGrant() {
+        val context = app
+        // Capture (and claim) the token SYNCHRONOUSLY. The caller's
+        // disconnect path also drops the cache, and a background
+        // reader raced that drop — leaving revoke with nothing to
+        // act on, so the grant survived and the next silent
+        // authorize() reconnected the account.
+        val token = try {
+            synchronized(cacheLock) {
+                val held = lastAccessToken
+                lastAccessToken = null
+                held
+            }
+        } catch (_: Exception) {
+            null
+        }
+        try {
+            Thread({
+                // 1) Revoke server-side so the grant does not
+                //    silently re-mint on the next authorize().
+                //    RFC 7009 needs no OAuth client ID (the app has
+                //    none — it is backendless).
+                if (!token.isNullOrBlank() && revokeAtGoogle(token)) return@Thread
+                // 2) Legacy GMS fallback (older builds/Play services):
+                //    drop the cache, mint one token, revoke that,
+                //    and finally invalidate. Failures are harmless:
+                //    the user can still remove access under
+                //    myaccount.google.com/permissions.
+                try {
+                    if (!token.isNullOrBlank()) {
+                        @Suppress("DEPRECATION")
+                        GoogleAuthUtil.clearToken(context, token)
+                    }
+                } catch (_: Exception) {
+                }
+                try {
+                    val fresh = Tasks.await(
+                        Identity.getAuthorizationClient(context).authorize(request),
+                        AUTHORIZE_TIMEOUT_MS,
+                        TimeUnit.MILLISECONDS
+                    ).accessToken
+                    if (!fresh.isNullOrBlank()) {
+                        @Suppress("DEPRECATION")
+                        GoogleAuthUtil.clearToken(context, fresh)
+                        if (revokeAtGoogle(fresh)) return@Thread
+                        try {
+                            GoogleAuthUtil.invalidateToken(context, fresh)
+                        } catch (_: Exception) {
+                        }
+                    }
+                } catch (_: Exception) {
+                }
+            }, "mgs-yt-revoke").apply { isDaemon = true; start() }
+        } catch (_: Exception) {
+        }
+    }
+
+    /**
+     * RFC 7009 revocation (`auth/revoke?token=…`). Google accepts an
+     * access or refresh token; no client secret is needed for a
+     * public client. Blocking, bounded, never throws.
+     */
+    private fun revokeAtGoogle(token: String): Boolean {
+        return try {
+            val url = java.net.URL("https://oauth2.googleapis.com/revoke")
+            val connection = url.openConnection() as? java.net.HttpURLConnection
+                ?: return false
+            try {
+                connection.connectTimeout = 10_000
+                connection.readTimeout = 10_000
+                connection.requestMethod = "POST"
+                connection.doOutput = true
+                connection.setRequestProperty(
+                    "Content-Type", "application/x-www-form-urlencoded"
+                )
+                val body = "token=" + YouTubeChatApi.urlEncode(token)
+                connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+                connection.responseCode in 200..299
+            } finally {
+                connection.disconnect()
+            }
+        } catch (_: Exception) {
+            false
+        }
     }
 
     private fun friendly(e: Exception): String = when (e) {
@@ -140,12 +262,29 @@ class PlayServicesYouTubeTokens(appContext: Context) : YouTubeTokenSupplier {
             7 -> "Network error reaching Google — retrying."
             // S1 discriminator (silent path — provisioning and the
             // chat worker surface this): error 10 means the OAuth
-            // registration doesn't match this build.
-            10 -> "Google sign-in misconfigured for this build (error 10) — report it."
+            // registration doesn't match this build. The identity
+            // line makes the console fix copy-pasteable.
+            10 -> "Google sign-in misconfigured for this build (error 10): " +
+                SigningIdentity.oauthClientLine(app) + " must be registered."
             else -> "Google Play services error (${e.statusCode})."
         }
         is java.util.concurrent.TimeoutException -> "Timed out talking to Google Play services."
         else -> "Couldn't reach Google Play services."
+    }
+
+    /**
+     * One breadcrumb per authorize attempt with the exact package +
+     * signing SHA-1 Play services matches. Cheap (one Binder read),
+     * never throws, and is the phone-only record of the OAuth
+     * client registration a failing sign-in has to match.
+     */
+    private fun breadcrumbOAuthIdentity() {
+        try {
+            com.jubersaleem.mobilegamingstreamer.diagnostics.CrashCapture.crumb(
+                app, "youtube silent " + SigningIdentity.oauthClientLine(app)
+            )
+        } catch (_: Exception) {
+        }
     }
 
     companion object {

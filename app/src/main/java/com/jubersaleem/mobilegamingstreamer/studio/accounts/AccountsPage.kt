@@ -41,6 +41,7 @@ import com.jubersaleem.mobilegamingstreamer.chat.ChatDeviceAuth
 import com.jubersaleem.mobilegamingstreamer.chat.ChatManagerHolder
 import com.jubersaleem.mobilegamingstreamer.chat.ChatProviderId
 import com.jubersaleem.mobilegamingstreamer.chat.YouTubeAuthActivity
+import com.jubersaleem.mobilegamingstreamer.chat.YouTubeChatApi
 import kotlinx.coroutines.delay
 
 /**
@@ -273,15 +274,18 @@ private fun YouTubeAccountCard(
     onConnect: () -> Unit,
     onDisconnect: () -> Unit
 ) {
+    val context = LocalContext.current
     val conn = snap.providers[ChatProviderId.YOUTUBE]?.state
         ?: ChatConnectionState.DISCONNECTED
     val reason = snap.providers[ChatProviderId.YOUTUBE]?.reason
+    val channelMissing = snap.notes["YOUTUBE:channel_missing"] == "1"
     val status = accountLinkStatus(
         id = ChatProviderId.YOUTUBE,
         enabled = enabled,
         clientIdBlank = false,
         auth = auth,
-        conn = conn
+        conn = conn,
+        channelMissing = channelMissing
     )
     AccountCardShell(
         cardTag = AccountsHub.TAG_YOUTUBE_CARD,
@@ -293,12 +297,17 @@ private fun YouTubeAccountCard(
             "Account authorization alone does not mean a broadcast is live. " +
             "Access stays on this device — no password is ever stored.",
         status = status,
-        reason = reason,
-        action = primaryAccountAction(status),
-        connectLabel = if (status == AccountLinkStatus.CONNECTION_ERROR) {
-            "TRY AGAIN"
+        reason = if (status == AccountLinkStatus.NO_CHANNEL) {
+            "sign-in worked, but this Google account has no YouTube channel yet. "
+                .plus(CHANNEL_FIX_LINE)
         } else {
-            "CONNECT YOUTUBE"
+            reason
+        },
+        action = primaryAccountAction(status),
+        connectLabel = when (status) {
+            AccountLinkStatus.CONNECTION_ERROR -> "TRY AGAIN"
+            AccountLinkStatus.NO_CHANNEL -> "RETRY AFTER CREATING"
+            else -> "CONNECT YOUTUBE"
         },
         connectTag = AccountsHub.TAG_YOUTUBE_CONNECT,
         disconnectTag = AccountsHub.TAG_YOUTUBE_DISCONNECT,
@@ -313,6 +322,26 @@ private fun YouTubeAccountCard(
                 fontSize = 12.sp
             )
         }
+        if (status == AccountLinkStatus.NO_CHANNEL) {
+            // The one action that actually fixes it (no API can
+            // create a channel). Opens the official create page.
+            ClayButton(
+                label = "CREATE YOUTUBE CHANNEL",
+                onClick = {
+                    try {
+                        context.startActivity(
+                            android.content.Intent(
+                                android.content.Intent.ACTION_VIEW,
+                                android.net.Uri.parse(YouTubeChatApi.CREATE_CHANNEL_URL)
+                            ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                        )
+                    } catch (_: Exception) {
+                    }
+                },
+                style = ClayButtonStyle.Raised,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
         snap.notes["YOUTUBE:quota_spent"]?.let {
             Text(
                 text = "YouTube API quota spent today: $it / 10,000 units",
@@ -322,6 +351,10 @@ private fun YouTubeAccountCard(
         }
     }
 }
+
+/** Actionable one-liner for the no-channel state (pure, pinned by tests). */
+internal const val CHANNEL_FIX_LINE =
+    "Create one at youtube.com/create_channel (free), then come back and retry."
 
 @Composable
 private fun TwitchAccountCard(
@@ -526,6 +559,7 @@ fun statusLabel(status: AccountLinkStatus): String {
         AccountLinkStatus.AUTH_REQUIRED -> "AUTH REQUIRED"
         AccountLinkStatus.CONFIG_REQUIRED -> "SETUP NEEDED"
         AccountLinkStatus.CONNECTION_ERROR -> "CONNECTION ERROR"
+        AccountLinkStatus.NO_CHANNEL -> "NO CHANNEL"
         AccountLinkStatus.COMING_SOON -> "COMING SOON"
     }
 }
@@ -540,7 +574,8 @@ fun statusTone(status: AccountLinkStatus): ClayTone {
         AccountLinkStatus.CONNECTING,
         AccountLinkStatus.RECONNECTING -> ClayTone.Warning
         AccountLinkStatus.AUTH_REQUIRED,
-        AccountLinkStatus.CONFIG_REQUIRED -> ClayTone.Accent
+        AccountLinkStatus.CONFIG_REQUIRED,
+        AccountLinkStatus.NO_CHANNEL -> ClayTone.Accent
         AccountLinkStatus.CONNECTION_ERROR -> ClayTone.Alert
         AccountLinkStatus.NOT_CONNECTED,
         AccountLinkStatus.COMING_SOON -> ClayTone.Idle

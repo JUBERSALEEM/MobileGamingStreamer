@@ -22,7 +22,13 @@ class YouTubeSendRateTest {
     private class FakeTransport(
         var handler: (method: String, url: String) -> HttpTransport.Result? = { _, _ -> null }
     ) : HttpTransport {
-        val calls = mutableListOf<String>()
+        // The worker thread keeps polling while assertions read this
+        // log: a plain MutableList threw ConcurrentModificationException
+        // intermittently. Synchronized + snapshotted reads only; the
+        // send assertions are unchanged.
+        val calls: MutableList<String> =
+            java.util.Collections.synchronizedList(mutableListOf())
+        fun callsSnapshot(): List<String> = synchronized(calls) { calls.toList() }
         override fun wallMs(): Long = System.currentTimeMillis()
         override fun get(url: String, headers: Map<String, String>): HttpTransport.Result? {
             calls.add("GET $url")
@@ -120,7 +126,9 @@ class YouTubeSendRateTest {
             assertEquals(ChatSendState.SENT, done2.state)
             assertEquals(
                 2,
-                transport.calls.count { it.startsWith("POST") && it.contains("liveChatMessages") }
+                transport.callsSnapshot().count {
+                    it.startsWith("POST") && it.contains("liveChatMessages")
+                }
             )
         } finally {
             provider.stop()

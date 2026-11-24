@@ -62,6 +62,9 @@ object YouTubeChatApi {
     /** YouTube wire cap for one chat message. */
     const val MAX_TEXT_CHARS = 200
 
+    /** Opens YouTube's channel-creation page (no API can create one). */
+    const val CREATE_CHANNEL_URL = "https://www.youtube.com/create_channel"
+
     /**
      * Resolve the active broadcast's liveChatId (1 unit). Null = none/error.
      *
@@ -197,6 +200,19 @@ object YouTubeChatApi {
 
         /** The API rejected the request shape itself (never an auth problem). */
         fun isParams(): Boolean = reason == "incompatibleParameters" || reason == "invalidParameter"
+
+        /**
+         * Sign-in SUCCEEDED but the chosen Google account has no
+         * YouTube channel at all. YouTube answers every authorized
+         * Data API call with 401 `youtubeSignupRequired` (or
+         * `channels.list` with 404 `channelNotFound`), so retrying,
+         * re-linking or refreshing the token never helps — the user
+         * must create the channel on YouTube first. Classified apart
+         * from [isAuth] so the app can say that instead of claiming
+         * the account isn't connected.
+         */
+        fun isChannelMissing(): Boolean =
+            reason == "youtubeSignupRequired" || reason == "channelNotFound"
 
         /** D2: channel/grant cannot run live streaming (Studio or re-link fixes it). */
         fun isLiveStreamingNotEnabled(): Boolean = reason == "liveStreamingNotEnabled"

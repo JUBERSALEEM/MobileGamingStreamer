@@ -918,12 +918,18 @@ private fun StreamDestinationSection(
         enabled = ytEnabled,
         clientIdBlank = false,
         auth = ytAuth,
-        conn = youTubeConn
+        conn = youTubeConn,
+        channelMissing = snap.notes["YOUTUBE:channel_missing"] == "1"
     )
     // Precise status text (parity with Settings): the bus reason
     // under the pill — hidden once connected, like the hub.
-    val youTubeReason = snap.providers[ChatProviderId.YOUTUBE]?.reason
-        ?.takeUnless { youTubeStatus == AccountLinkStatus.CONNECTED }
+    val youTubeReason = if (youTubeStatus == AccountLinkStatus.NO_CHANNEL) {
+        "Sign-in worked, but this account has no YouTube channel. " +
+            "Create one at youtube.com/create_channel, then retry."
+    } else {
+        snap.providers[ChatProviderId.YOUTUBE]?.reason
+            ?.takeUnless { youTubeStatus == AccountLinkStatus.CONNECTED }
+    }
     // Identity only on a genuine grant: the bus note is memory-only
     // and can linger past an unlink, so the auth state — not the
     // note — decides whether the channel name may be shown.

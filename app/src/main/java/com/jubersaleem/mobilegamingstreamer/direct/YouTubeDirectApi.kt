@@ -3,6 +3,7 @@ package com.jubersaleem.mobilegamingstreamer.direct
 import com.jubersaleem.mobilegamingstreamer.chat.HttpTransport
 import com.jubersaleem.mobilegamingstreamer.chat.JsonLite
 import com.jubersaleem.mobilegamingstreamer.chat.JsonLite.arr
+import com.jubersaleem.mobilegamingstreamer.chat.JsonLite.bool
 import com.jubersaleem.mobilegamingstreamer.chat.JsonLite.obj
 import com.jubersaleem.mobilegamingstreamer.chat.JsonLite.str
 import com.jubersaleem.mobilegamingstreamer.chat.YouTubeChatApi
@@ -122,9 +123,25 @@ object YouTubeDirectApi {
         scheduledStartIso: String
     ): YouTubeChatApi.ApiOutcome<DirectBroadcast?> {
         val safePrivacy = if (Privacy.isValid(privacy)) privacy else Privacy.PRIVATE
+        // contentDetails is REQUIRED for a go-live-now broadcast, not
+        // optional polish. Per YouTube's "Life of a Broadcast":
+        // enableAutoStart defaults to FALSE, and with the default
+        // monitor stream enabled the broadcast stops at `testing`
+        // until an explicit transition. Omitting contentDetails (the
+        // previous shape) creates a broadcast that can receive the
+        // RTMP ingest yet never becomes viewable on its own — the
+        // "stream runs, nothing happens on YouTube" failure.
+        // Explicit now: start on ingest (and the service still
+        // requests the transition, whichever lands first wins),
+        // record from the start, no monitor stream (so no testing
+        // stage is required). Auto-stop is deliberately NOT enabled:
+        // the app ends the broadcast explicitly on STOP.
         val body = "{\"snippet\":{\"title\":\"${YouTubeChatApi.jsonEscape(title)}\"," +
             "\"description\":\"${YouTubeChatApi.jsonEscape(description)}\"," +
             "\"scheduledStartTime\":\"${YouTubeChatApi.jsonEscape(scheduledStartIso)}\"}," +
+            "\"contentDetails\":{" +
+            "\"enableAutoStart\":true,\"recordFromStart\":true," +
+            "\"monitorStream\":{\"enableMonitorStream\":false}}," +
             "\"status\":{\"privacyStatus\":\"$safePrivacy\"," +
             "\"selfDeclaredMadeForKids\":false}}"
         val result = transport.postJson(
@@ -351,7 +368,13 @@ object YouTubeDirectApi {
             lifeCycleStatus = lifecycle,
             boundStreamId = details?.str("boundStreamId")?.ifBlank { null },
             scheduledStart = snippet?.str("scheduledStartTime")?.ifBlank { null },
-            streamable = lifecycle == null || lifecycle in STREAMABLE_LIFECYCLES
+            streamable = lifecycle == null || lifecycle in STREAMABLE_LIFECYCLES,
+            // Unstated (an older broadcast created without
+            // contentDetails) reads as YouTube's documented default
+            // of false: it needs an explicit transition.
+            autoStart = details?.bool("enableAutoStart") ?: false,
+            monitorStreamEnabled =
+                details?.obj("monitorStream")?.bool("enableMonitorStream") ?: true
         )
     }
 
@@ -393,7 +416,20 @@ data class DirectBroadcast(
     val boundStreamId: String?,
     val scheduledStart: String?,
     /** False only for complete/revoked (a stream can still attach otherwise). */
-    val streamable: Boolean
+    val streamable: Boolean,
+    /**
+     * `contentDetails.enableAutoStart`: does YouTube start this
+     * broadcast on ingest by itself? YouTube's documented default is
+     * FALSE, so an API-created broadcast without it stays `ready`
+     * until an explicit `live` transition. Unstated reads as false.
+     */
+    val autoStart: Boolean = false,
+    /**
+     * `contentDetails.monitorStream.enableMonitorStream`: when on,
+     * the broadcast must pass through `testing` before `live`.
+     * YouTube's documented default is TRUE; unstated reads as true.
+     */
+    val monitorStreamEnabled: Boolean = true
 )
 
 /**

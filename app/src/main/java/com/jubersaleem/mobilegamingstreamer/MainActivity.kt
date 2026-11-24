@@ -185,12 +185,34 @@ class MainActivity : ComponentActivity() {
     // cancels it so late provisioning/consent completions are ignored
     // instead of launching a session the user already stopped.
     private val startupGate = StartupSessionGate()
+
+    /**
+     * GO LIVE hit a missing grant and opened the Google UI. When the
+     * activity resumes with a grant (one-shot GO LIVE), provisioning
+     * resumes by itself; without this the user had to find the Stream
+     * page and tap GO LIVE again even though they had just finished
+     * exactly the sign-in it asked for.
+     */
+    @Volatile private var awaitingYouTubeGrant = false
+
+    /** One resume-wait at a time (resume can fire more than once). */
+    @Volatile private var goLiveResumeArmed = false
     private var startupToken = 0L
     // Part A/E destination store: custom RTMP records (keys in vault
     // slots) plus the multi-select GO LIVE selection, migrated once
     // from the legacy single server/key setup.
     private var customDestinations by mutableStateOf(listOf<CustomRtmpDestination>())
     private var liveSelection by mutableStateOf(LiveSelection())
+    /**
+     * Bumped while the Stream page is showing so the GO LIVE gate
+     * re-derives from LIVE auth truth. Before this, canGoLive /
+     * goLiveBlockReason were computed only when some unrelated
+     * mutable state changed: after a successful Google sign-in the
+     * button stayed disabled with "Link your YouTube account first"
+     * until the user happened to change something — the exact
+     * "login doesn't connect / GO LIVE stays blocked" symptom.
+     */
+    private var authGateTick by mutableStateOf(0)
     private var audioMode by mutableStateOf("BALANCED")
     private var pendingLive by mutableStateOf(false)
     private var pendingReauth by mutableStateOf(false)
@@ -427,9 +449,46 @@ class MainActivity : ComponentActivity() {
         val filter = IntentFilter(RtmpBroadcastService.ACTION_STATUS)
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(broadcastStatusReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
         else registerReceiver(broadcastStatusReceiver, filter)
+        // Keep the GO LIVE gate live while the Stream page is open:
+        // a sign-in that completed in another activity (or in the
+        // overlay) must unblock GO LIVE here within a second, without
+        // waiting for an unrelated state change.
+        authGateTickerStopped = false
+        authGateTicker = Thread({
+            while (!authGateTickerStopped) {
+                try {
+                    Thread.sleep(AUTH_GATE_TICK_MS)
+                    runOnUiThread {
+                        try {
+                            authGateTick += 1
+                        } catch (_: Exception) {
+                        }
+                    }
+                } catch (_: InterruptedException) {
+                    return@Thread
+                } catch (_: Exception) {
+                    return@Thread
+                }
+            }
+        }, "MGS-AuthGate").apply { isDaemon = true; start() }
+    }
+
+    @Volatile private var authGateTickerStopped = false
+    private var authGateTicker: Thread? = null
+
+    private companion object {
+        /** Gate refresh cadence while the activity is shown (cheap reads only). */
+        const val AUTH_GATE_TICK_MS = 1_500L
+
+        /** How long a returning GO LIVE waits for the grant handoff. */
+        const val GRANT_RESUME_WAIT_MS = 20_000L
+        const val GRANT_RESUME_POLL_MS = 200L
     }
 
     override fun onStop() {
+        authGateTickerStopped = true
+        try { authGateTicker?.interrupt() } catch (_: Exception) { }
+        authGateTicker = null
         try { unregisterReceiver(broadcastStatusReceiver) } catch (_: IllegalArgumentException) { }
         super.onStop()
     }
@@ -485,6 +544,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         accessibilityMicEnabled = MgsMicAccessibilityService.isEnabled(this)
+        resumeProvisioningIfGrantArrived()
         if (waitingForOverlayPermission) {
             waitingForOverlayPermission = false
             if (Settings.canDrawOverlays(this)) {
@@ -856,8 +916,8 @@ class MainActivity : ComponentActivity() {
                         customDestinationKeys = customDestinations.associate { it.id to hasCustomKey(it.id) },
                         visualMode = visualMode,
                         visualCustom = visualCustom,
-                        canGoLive = computeGoLiveBlockReason() == null,
-                        goLiveBlockReason = computeGoLiveBlockReason(),
+                        canGoLive = authGateTick.let { computeGoLiveBlockReason() == null },
+                        goLiveBlockReason = authGateTick.let { computeGoLiveBlockReason() },
                         streamQuality = StreamQualityUiState(
                             profileSupport = profileSupport,
                             bitrateMbps = streamBitrateMbps,
@@ -1243,6 +1303,7 @@ class MainActivity : ComponentActivity() {
         // P1: every GO LIVE mints a startup generation; STOP cancels
         // it so late completions below are ignored, never launched.
         startupToken = startupGate.begin()
+        awaitingYouTubeGrant = false
         CrashCapture.crumb(this, "go-live tapped dest=" + destination.name)
         // Destination gate (defense in depth: the GO LIVE button already
         // disables, but the flow must never start on a bad selection).
@@ -1252,7 +1313,8 @@ class MainActivity : ComponentActivity() {
             selection = selection,
             customs = customDestinations,
             hasKey = { hasCustomKey(it) },
-            youTubeLinked = youTubeLinked
+            youTubeLinked = youTubeLinked,
+            youTubeChannelMissing = isYouTubeChannelMissing()
         )
         if (gate != null) {
             CrashCapture.crumb(this, "go-live blocked")
@@ -1313,6 +1375,74 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
+     * One-shot GO LIVE continuation. The Google UI runs in
+     * [YouTubeAuthActivity]; when it finishes, this activity resumes
+     * and the grant is already recorded (the auth activity forwards
+     * it through the chat manager). If that grant arrived while a
+     * provisioning round was waiting for it, the round restarts from
+     * the normal flow (fresh generation, same gates) instead of
+     * making the user tap GO LIVE a second time.
+     *
+     * A denial or failure clears the wait and says so; the provider's
+     * recorded reason is the honest one (cancelled vs. failed).
+     */
+    private fun resumeProvisioningIfGrantArrived() {
+        if (!awaitingYouTubeGrant) return
+        if (goLiveResumeArmed) return
+        goLiveResumeArmed = true
+        // The grant is handed over on the manager's executor, so it
+        // can land a beat AFTER this activity resumes. Poll briefly
+        // instead of reading once (a single read raced the handoff
+        // and left the user tapping GO LIVE again for nothing).
+        val app = this
+        Thread({
+            val deadline = System.currentTimeMillis() + GRANT_RESUME_WAIT_MS
+            var settled: ChatDeviceAuth.State? = null
+            while (System.currentTimeMillis() < deadline) {
+                val state = try {
+                    ChatManagerHolder.get(app).authState(ChatProviderId.YOUTUBE)
+                } catch (_: Exception) {
+                    null
+                }
+                if (state is ChatDeviceAuth.State.Authorized ||
+                    state is ChatDeviceAuth.State.Denied ||
+                    state is ChatDeviceAuth.State.Failed
+                ) {
+                    settled = state
+                    break
+                }
+                try {
+                    Thread.sleep(GRANT_RESUME_POLL_MS)
+                } catch (_: InterruptedException) {
+                    return@Thread
+                }
+            }
+            val result = settled
+            runOnUiThread {
+                try {
+                    goLiveResumeArmed = false
+                    if (!awaitingYouTubeGrant) return@runOnUiThread
+                    awaitingYouTubeGrant = false
+                    when (result) {
+                        is ChatDeviceAuth.State.Authorized -> {
+                            CrashCapture.crumb(this, "go-live resumed after sign-in")
+                            status = "YouTube connected — continuing GO LIVE"
+                            startBroadcastFlow()
+                        }
+                        is ChatDeviceAuth.State.Denied ->
+                            status = result.reason.ifBlank { "Google sign-in was cancelled" }
+                        is ChatDeviceAuth.State.Failed ->
+                            status = result.reason.ifBlank { "Google sign-in failed" }
+                        else -> status =
+                            "Google sign-in didn't finish — tap GO LIVE to try again."
+                    }
+                } catch (_: Exception) {
+                }
+            }
+        }, "MGS-GoLiveResume").apply { isDaemon = true; start() }
+    }
+
+    /**
      * N3 provision-on-GO-LIVE: silent token + reuse-or-create broadcast
      * + stream + bind on a worker thread. Success stores the bound
      * endpoint (memory only) and continues to projection; failure
@@ -1338,12 +1468,29 @@ class MainActivity : ComponentActivity() {
                         runOnUiThread {
                             if (provisionCancelled || !startupGate.isCurrent(generation)) return@runOnUiThread
                             try {
-                                ChatManagerHolder.get(this).beginLink(ChatProviderId.YOUTUBE)
-                                YouTubeAuthActivity.open(this)
+                                val manager = ChatManagerHolder.get(this)
+                                // The grant is useless while the provider
+                                // is disabled: interactiveGrant() records
+                                // the token, but nothing starts its worker
+                                // (reviveIfEnabled bails on disabled), so
+                                // chat/stream sat on "not connected" after
+                                // a successful sign-in. GO LIVE asked for
+                                // the account, so enabling it is the intent.
+                                manager.setEnabled(ChatProviderId.YOUTUBE, true)
+                                manager.beginLink(ChatProviderId.YOUTUBE)
+                                if (YouTubeAuthActivity.open(this)) {
+                                    // One-shot GO LIVE: onResume resumes the
+                                    // flow once the grant lands.
+                                    awaitingYouTubeGrant = true
+                                }
                             } catch (_: Exception) { }
                             provisioning = false
                             broadcastStarting = false
-                            status = "Complete Google sign-in to connect YouTube, then tap GO LIVE again."
+                            status = if (awaitingYouTubeGrant) {
+                                "Complete Google sign-in to connect YouTube — GO LIVE resumes automatically."
+                            } else {
+                                "Complete Google sign-in to connect YouTube, then tap GO LIVE again."
+                            }
                         }
                         return@Thread
                     }
@@ -1623,8 +1770,24 @@ class MainActivity : ComponentActivity() {
             selection = selection,
             customs = customDestinations,
             hasKey = { hasCustomKey(it) },
-            youTubeLinked = isYouTubeLinked()
+            youTubeLinked = isYouTubeLinked(),
+            youTubeChannelMissing = isYouTubeChannelMissing()
         )
+    }
+
+    /**
+     * Signed in but the Google account has no YouTube channel
+     * (`youtubeSignupRequired`). The chat worker records this after
+     * its channels.list probe; it is memory-only on the bus and
+     * cleared on a fresh grant, so it can never linger past a
+     * genuine account switch.
+     */
+    private fun isYouTubeChannelMissing(): Boolean {
+        return try {
+            ChatBus.current.notes["YOUTUBE:channel_missing"] == "1"
+        } catch (_: Exception) {
+            false
+        }
     }
 
     private fun addCustomDestination(name: String, server: String, streamKey: String) {
