@@ -19,7 +19,7 @@ BLOCKED**
 | 1 | `OutputTransform` geometry core | CODE VERIFIED | `8f5dad4`…`084ad3e` | success | success |
 | 2 | Independent dual-output engine | CODE VERIFIED, not wired at the time | `25ab82e` | `45464625494` | `45464625799` |
 | 3 | Assignment, endpoints, service integration | CODE VERIFIED, integrated | `acdfe88` | `45468795830` | `45468795702` |
-| 4 | Settings, platform management, dashboard | not started | — | — | — |
+| 4 | Settings, platform management, dashboard | in progress | `60ad9c3` | success `45478848201` | success `45478848097` |
 | 5 | Regression and reliability | not started | — | — | — |
 | 6 | Device acceptance and release readiness | not started | — | — | — |
 
@@ -71,3 +71,40 @@ thermal behaviour, A/V sync.
 - Never print a stream key, URL or credential in a log, report or commit.
 - Never weaken a test to make CI pass; diagnose code vs test vs
   environment first.
+
+
+---
+
+## Phase 4 — progress
+
+### Verified at `60ad9c3` (CI `45478848201`, emulator `45478848097`)
+
+| Piece | What it does | Tests |
+|---|---|---|
+| `overlay/OverlayPosition` | one left/top geometry frame for the floating pill, with clamping, persistence and rotation recovery | 18 |
+| `FloatingControlService` | all three windows moved to `TOP\|START`; drag, clamp and persistence share the core | — |
+| `destinations/DestinationReadiness` | single tested truth for connected vs enabled vs selected | 21 |
+| `product/MgsPillToggle` | iOS-style pill toggle; a disabled control cannot look armed | — |
+| `product/DestinationSettingsPage` | platform list wired to real account state | — |
+| `destinations/OrientationAssignment` | two independent lanes, either platform in either | 18 |
+
+### Defects found in this phase
+
+1. Every overlay window used a gravity that measures x from somewhere
+   other than the left edge (`TOP|END`, `TOP|CENTER_HORIZONTAL`) while
+   drag maths treated x as a left offset. That inverted horizontal
+   dragging and made the right edge unreachable — the two reported bugs.
+2. `OrientationAssignment` only checked within-lane agreement when both
+   lanes were in use, so two platforms disagreeing inside one lane would
+   have started and then looked wrong on air.
+3. Nested `Readiness` subtypes were referenced unqualified from the
+   enclosing object (Kotlin does not import them).
+4. `describe()` was declared only on `Conflict` subtypes, not the base.
+5. A test aliased an enum class to a `val`, which Kotlin forbids.
+
+### Still to do in Phase 4
+- Render the destination section inside the real Settings page.
+- Render the two orientation lanes on the stream page and bind them to
+  `DestinationProfile` so the selections drive the actual pipeline.
+- Replace the dashboard's placeholder mark with the real app icon and
+  remove the image-type control.
