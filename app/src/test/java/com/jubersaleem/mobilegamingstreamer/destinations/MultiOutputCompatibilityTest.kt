@@ -44,7 +44,8 @@ class MultiOutputCompatibilityTest {
         )
         assertTrue("expected compatible, got $result",
             result is MultiOutputCompatibility.Result.Compatible)
-        assertEquals(2560 to 1440, result.shared.dimensions())
+        val compatible = result as MultiOutputCompatibility.Result.Compatible
+        assertEquals(2560 to 1440, compatible.shared.dimensions())
     }
 
     @Test
