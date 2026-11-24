@@ -113,7 +113,21 @@ jobs:
         run: python3 scripts/check_duplicate_imports.py
 
       - name: Run unit tests
-        run: gradle :app:testDebugUnitTest --no-daemon
+        # Kotlin/Gradle failures are NOT always surfaced in the job
+        # annotation (the log blob is often unreadable from tooling),
+        # so emit the compiler/test error itself as an annotation.
+        run: |
+          set +e
+          gradle :app:testDebugUnitTest --no-daemon 2>&1 | tee /tmp/unit.log
+          STATUS=${PIPESTATUS[0]}
+          if [ "$STATUS" -ne 0 ]; then
+            echo "::error::unit tests failed (see excerpt)"
+            grep -nE "^e: |error: |FAILED|Caused by|Execution failed|> Task .* FAILED|warning: .*\.kt" /tmp/unit.log \
+              | head -n 40 | sed 's/%/%25/g; s/\r//g' | while IFS= read -r line; do
+                echo "::error::$line"
+              done
+          fi
+          exit "$STATUS"
 
       - name: Run Android lint
         run: gradle :app:lintDebug --no-daemon
