@@ -166,8 +166,12 @@ object YouTubeDirectApi {
         // requests LIVE directly (RtmpBroadcastService), so the
         // transition would be refused and the broadcast would sit
         // unpublished while the encoder reports healthy ingest.
+        //
+        // Only an EXPLICIT statement counts. A payload that omits the
+        // field is unknown, not a contradiction, and inventing a
+        // failure from silence would be its own dishonesty.
         val created = parseBroadcast(JsonLite.parse(result.body))
-        if (created != null && created.monitorStreamEnabled) {
+        if (created != null && created.monitorStreamStated && created.monitorStreamEnabled) {
             return YouTubeChatApi.ApiOutcome.Error(
                 YouTubeChatApi.ApiError(
                     result.code,
@@ -414,7 +418,9 @@ object YouTubeDirectApi {
             // of false: it needs an explicit transition.
             autoStart = details?.bool("enableAutoStart") ?: false,
             monitorStreamEnabled =
-                details?.obj("monitorStream")?.bool("enableMonitorStream") ?: true
+                details?.obj("monitorStream")?.bool("enableMonitorStream") ?: true,
+            monitorStreamStated =
+                details?.obj("monitorStream")?.bool("enableMonitorStream") != null
         )
     }
 
@@ -474,7 +480,18 @@ data class DirectBroadcast(
      * the broadcast must pass through `testing` before `live`.
      * YouTube's documented default is TRUE; unstated reads as true.
      */
-    val monitorStreamEnabled: Boolean = true
+    val monitorStreamEnabled: Boolean = true,
+    /**
+     * Whether the API payload actually STATED a monitor-stream value.
+     *
+     * The distinction matters: unstated is not the same as "on". A
+     * read of a broadcast created before this app sent contentDetails
+     * (or any partial payload) must not be treated as YouTube
+     * contradicting the request — that would turn an unknown into a
+     * fabricated failure. Only an explicit `enableMonitorStream: true`
+     * is evidence the requested settings were not applied.
+     */
+    val monitorStreamStated: Boolean = false
 )
 
 /**
