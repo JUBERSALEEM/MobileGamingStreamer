@@ -9,20 +9,163 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: android-emulator-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   emulator-smoke:
+    name: Emulator smoke
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 75
+    env:
+      ANDROID_API_LEVEL: 34
+      ANDROID_TARGET: google_apis
+      ANDROID_ARCH: x86_64
+      AVD_NAME: test_avd
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: KVM check and permissions
+        run: |
+          echo "KVM status:"
+          ls -la /dev/kvm || true
+          if [ ! -e /dev/kvm ]; then
+            echo "::warning::/dev/kvm missing; emulator acceleration unavailable"
+          fi
+          sudo chmod 666 /dev/kvm || true
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
-      - name: Test reactivecircus
-        uses: reactivecircus/android-emulator-runner@v2.38.0
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
         with:
-          api-level: 34
-          target: google_apis
-          arch: x86_64
-          script: echo ok
+          gradle-version: '8.13'
+
+      - name: Install Android SDK components
+        run: |
+          set -euo pipefail
+          export ANDROID_SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_HOME=$ANDROID_SDK_ROOT" >> "$GITHUB_ENV"
+          export PATH="$ANDROID_SDK_ROOT/platform-tools:$ANDROID_SDK_ROOT/emulator:$ANDROID_SDK_ROOT/cmdline-tools/latest/bin:$PATH"
+          yes | sdkmanager --licenses > /dev/null || true
+          sdkmanager --install \
+            "platform-tools" \
+            "emulator" \
+            "platforms;android-${ANDROID_API_LEVEL}" \
+            "system-images;android-${ANDROID_API_LEVEL};${ANDROID_TARGET};${ANDROID_ARCH}"
+
+      - name: Restore pinned signing key
+        if: hashFiles('debug-signing/debug.keystore') != ''
+        run: |
+          mkdir -p ~/.android
+          cp debug-signing/debug.keystore ~/.android/debug.keystore
+
+      - name: Build debug APK and androidTest APK
+        run: gradle :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon
+
+      - name: APK info
+        id: apk
+        run: |
+          set -euo pipefail
+          APK=app/build/outputs/apk/debug/app-debug.apk
+          TEST_APK=app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+          ls -la "$APK" "$TEST_APK"
+          echo "sha256=$(sha256sum "$APK" | awk '{print $1}')" | tee -a "$GITHUB_OUTPUT"
+
+      - name: Create AVD
+        run: |
+          set -euo pipefail
+          export PATH="$ANDROID_SDK_ROOT/platform-tools:$ANDROID_SDK_ROOT/emulator:$ANDROID_SDK_ROOT/cmdline-tools/latest/bin:$PATH"
+          echo "no" | avdmanager create avd -n "$AVD_NAME" -k "system-images;android-${ANDROID_API_LEVEL};${ANDROID_TARGET};${ANDROID_ARCH}" --force
+          AVD_CFG="$HOME/.android/avd/${AVD_NAME}.avd/config.ini"
+          {
+            echo "hw.keyboard=yes"
+            echo "hw.ramSize=2048"
+            echo "disk.dataPartition.size=4096M"
+          } >> "$AVD_CFG"
+
+      - name: Start emulator
+        run: |
+          set -euo pipefail
+          export PATH="$ANDROID_SDK_ROOT/platform-tools:$ANDROID_SDK_ROOT/emulator:$ANDROID_SDK_ROOT/cmdline-tools/latest/bin:$PATH"
+          adb start-server
+          nohup emulator -avd "$AVD_NAME" -no-window -gpu swiftshader_indirect -no-audio -no-boot-anim -no-snapshot-save -camera-back none > emulator.log 2>&1 &
+          echo $! > emulator.pid
+          echo "Waiting for device..."
+          adb wait-for-device
+          boot=""
+          for i in $(seq 1 180); do
+            boot=$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)
+            if [ "$boot" = "1" ]; then
+              echo "Boot completed after ${i}*5s"
+              break
+            fi
+            sleep 5
+          done
+          if [ "$boot" != "1" ]; then
+            echo "::error::Emulator did not boot"
+            tail -200 emulator.log || true
+            exit 1
+          fi
+          adb shell input keyevent 82 || true
+
+      - name: Install and launch app
+        run: |
+          set -euo pipefail
+          export PATH="$ANDROID_SDK_ROOT/platform-tools:$ANDROID_SDK_ROOT/emulator:$PATH"
+          mkdir -p artifacts/logcat artifacts/screenshots artifacts/test-results
+          adb logcat -c || true
+          adb logcat -v time > artifacts/logcat/logcat.txt &
+          echo $! > logcat.pid
+          adb install -r app/build/outputs/apk/debug/app-debug.apk
+          adb shell pm list packages | grep jubersaleem
+          adb shell am start -W -n com.jubersaleem.mobilegamingstreamer.debug/com.jubersaleem.mobilegamingstreamer.MainActivity || true
+          sleep 12
+          adb exec-out screencap -p > artifacts/screenshots/after-launch.png || true
+
+      - name: Run instrumented tests
+        run: |
+          set -euo pipefail
+          export PATH="$ANDROID_SDK_ROOT/platform-tools:$ANDROID_SDK_ROOT/emulator:$PATH"
+          adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+          set +e
+          adb shell am instrument -w -r -e log true com.jubersaleem.mobilegamingstreamer.debug.test/androidx.test.runner.AndroidJUnitRunner | tee artifacts/test-results/instrumentation.txt
+          INST_EXIT=${PIPESTATUS[0]}
+          set -e
+          adb exec-out screencap -p > artifacts/screenshots/after-tests.png || true
+          if [ -f logcat.pid ]; then kill "$(cat logcat.pid)" || true; fi
+          sleep 2
+          if grep -q "FAILURES!!!" artifacts/test-results/instrumentation.txt; then
+            echo "::error::Instrumented tests reported failures"
+            exit 1
+          fi
+          if [ "$INST_EXIT" -ne 0 ]; then
+            echo "::error::Instrumentation exited with $INST_EXIT"
+            exit 1
+          fi
+
+      - name: Collect crash dumps
+        if: always()
+        run: |
+          export PATH="$ANDROID_SDK_ROOT/platform-tools:$PATH"
+          mkdir -p artifacts/crash
+          adb shell dumpsys dropbox --print 2>/dev/null | tail -400 > artifacts/crash/dropbox.txt || true
+          adb logcat -d -b crash > artifacts/crash/crash-buffer.txt || true
+
+      - name: Upload emulator artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: emulator-smoke-${{ github.sha }}
+          path: |
+            artifacts/**
+            emulator.log
+          if-no-files-found: warn
+          retention-days: 14
