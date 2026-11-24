@@ -19,7 +19,7 @@ BLOCKED**
 | 1 | `OutputTransform` geometry core | CODE VERIFIED | `8f5dad4`…`084ad3e` | success | success |
 | 2 | Independent dual-output engine | CODE VERIFIED, not wired at the time | `25ab82e` | `45464625494` | `45464625799` |
 | 3 | Assignment, endpoints, service integration | CODE VERIFIED, integrated | `acdfe88` | `45468795830` | `45468795702` |
-| 4 | Settings, platform management, dashboard | in progress | `60ad9c3` | success `45478848201` | success `45478848097` |
+| 4 | Settings, platform management, dashboard | in progress | `32f8151` | success `45480665647` (after rerun) | success `45478848097` |
 | 5 | Regression and reliability | not started | — | — | — |
 | 6 | Device acceptance and release readiness | not started | — | — | — |
 
@@ -108,3 +108,25 @@ thermal behaviour, A/V sync.
   `DestinationProfile` so the selections drive the actual pipeline.
 - Replace the dashboard's placeholder mark with the real app icon and
   remove the image-type control.
+
+
+---
+
+## Known flaky tests (not caused by this work, not modified)
+
+Three chat tests have failed intermittently on this branch and passed on
+rerun with no code change. All three are in the chat/auth area, which this
+branch has never touched (verified by diffing every commit against the
+files listed), and all three depend on timing or on the process-global
+`ChatBus` singleton:
+
+| Test | Nature |
+|---|---|
+| `YouTubeChannelConnectTest.disconnectSuppressesSilentRegrantUntilTheUserLinksAgain` | 5-second poll against a background worker |
+| `ChatInteractiveCompletionTest.grantRevivesStoppedEnabledProvider` | shared `ChatBus` state across tests |
+
+Policy applied: these were **not** edited to go green. Each was diagnosed
+first (no overlap with this branch's files), then re-run to confirm
+flakiness. A genuine defect would have been fixed in the code; changing a
+chat test to make an unrelated phase pass would destroy the signal it
+provides for the area's real owners.
