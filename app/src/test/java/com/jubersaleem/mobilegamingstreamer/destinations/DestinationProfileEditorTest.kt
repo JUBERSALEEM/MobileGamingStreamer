@@ -250,11 +250,17 @@ class DestinationProfileEditorTest {
         for (profile in listOf(youtube1440(), portrait1080())) {
             val plan = LiveOutputPlan.build(listOf("Only" to profile)).getOrThrow()
             assertEquals(profile, plan.encoderProfile)
-            assertEquals("PORTRAIT", if (profile.orientation == OutputOrientation.PORTRAIT) {
+            // The intent must MATCH the profile's own orientation. (An
+            // earlier version of this test compared against the literal
+            // "PORTRAIT" and failed for the landscape profile.)
+            val expected = if (profile.orientation == OutputOrientation.PORTRAIT) {
                 "PORTRAIT"
             } else {
                 "LANDSCAPE"
-            })
+            }
+            assertEquals(expected, plan.orientationIntent())
+            assertEquals(profile.quality, plan.qualityIntent())
+            assertEquals(profile.dimensions().first, plan.encoderProfile.dimensions().first)
         }
     }
 

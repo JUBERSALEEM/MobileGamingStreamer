@@ -234,15 +234,21 @@ class OutputTransformTest {
         // extreme lands on column 1312.5 and rounds to 1313.
         assertEquals(1313, right.sourceCrop.left)
 
-        // The invariant that actually matters: the window NEVER runs
-        // past the frame edge, at either extreme.
+        // The invariants that actually matter: the window never runs
+        // past the frame edge, and panning never rescales.
         assertEquals(1920, right.sourceCrop.right)
         assertEquals(0, left.sourceCrop.left)
-        assertTrue(right.sourceCrop.right <= 1920)
-        // And panning never rescales: size is constant to within the
-        // single pixel that half-pixel rounding can cost at the edge.
-        assertTrue(kotlin.math.abs(centre.sourceCrop.width - left.sourceCrop.width) <= 1)
-        assertTrue(kotlin.math.abs(centre.sourceCrop.width - right.sourceCrop.width) <= 1)
+        for (p in listOf(left, centre, right)) {
+            assertTrue("crop inside frame: ${p.sourceCrop}", p.sourceCrop.left >= 0)
+            assertTrue("crop inside frame: ${p.sourceCrop}", p.sourceCrop.right <= 1920)
+            // The visible width is 1080/1.7778 = 607.5 source pixels, so
+            // the integer window is 607 or 608 depending on where it
+            // lands. Panning must never change it by more than that.
+            assertTrue(
+                "window width should stay ~607-608, was ${p.sourceCrop.width}",
+                p.sourceCrop.width in 607..608
+            )
+        }
     }
 
     @Test
@@ -255,11 +261,17 @@ class OutputTransformTest {
         assertEquals(656, middle.sourceCrop.top)
         // Same half-pixel behaviour on the vertical axis.
         assertEquals(1313, bottom.sourceCrop.top)
-        assertEquals(0, top.sourceCrop.top)
-        // Never past the bottom edge.
+        // Never past the bottom edge, and never rescaled by tilting.
         assertEquals(1920, bottom.sourceCrop.bottom)
-        assertTrue(kotlin.math.abs(middle.sourceCrop.height - top.sourceCrop.height) <= 1)
-        assertTrue(kotlin.math.abs(middle.sourceCrop.height - bottom.sourceCrop.height) <= 1)
+        assertEquals(0, top.sourceCrop.top)
+        for (p in listOf(top, middle, bottom)) {
+            assertTrue("crop inside frame: ${p.sourceCrop}", p.sourceCrop.top >= 0)
+            assertTrue("crop inside frame: ${p.sourceCrop}", p.sourceCrop.bottom <= 1920)
+            assertTrue(
+                "visible height should stay ~607-608, was ${p.sourceCrop.height}",
+                p.sourceCrop.height in 607..608
+            )
+        }
     }
 
     @Test
@@ -370,10 +382,24 @@ class OutputTransformTest {
         for ((w, h, out) in cases) {
             for (mode in ScalingMode.values()) {
                 val p = placement(w, h, out.first, out.second, mode)
-                assertTrue("dest non-empty for $w×$h $mode", !p.destination.isEmpty)
+                // The crop is always a real, in-bounds region.
                 assertTrue("crop non-empty for $w×$h $mode", !p.sourceCrop.isEmpty)
+                assertTrue("crop left in bounds $w×$h $mode", p.sourceCrop.left >= 0)
+                assertTrue("crop top in bounds $w×$h $mode", p.sourceCrop.top >= 0)
                 assertTrue("crop in bounds $w×$h $mode", p.sourceCrop.right <= w)
                 assertTrue("crop in bounds $w×$h $mode", p.sourceCrop.bottom <= h)
+                // The destination is never negative or out of the canvas.
+                assertTrue("dest non-negative $w×$h $mode", p.destination.left >= 0)
+                assertTrue("dest non-negative $w×$h $mode", p.destination.top >= 0)
+                assertTrue("dest inside canvas $w×$h $mode", p.destination.right <= out.first)
+                assertTrue("dest inside canvas $w×$h $mode", p.destination.bottom <= out.second)
+                // Aspect extremes are allowed to round to zero on a
+                // degenerate axis under FIT (a 1x8192 source in a 16:9
+                // canvas is genuinely sub-pixel wide). FILL/CROP scale to
+                // cover, so they must always produce a drawable rect.
+                if (mode != ScalingMode.FIT) {
+                    assertTrue("covering mode must fill: $w×$h $mode", !p.destination.isEmpty)
+                }
             }
         }
     }
