@@ -44,7 +44,18 @@ object DirectStats {
         /** Cumulative views (null = omitted — show "—"). */
         val totalViews: Long?,
         /** Wall ms of the poll that produced this reading. */
-        val polledAtMs: Long
+        val polledAtMs: Long,
+        /**
+         * `liveStreamingDetails.actualStartTime` as epoch millis (null
+         * while YouTube has not started the broadcast).
+         *
+         * This is the AUTHORITATIVE live start: the dashboard's duration
+         * must be measured from here, never from the local encoder
+         * start. The encoder can be running while the broadcast is
+         * still `ready`, in which case a local timer would claim
+         * minutes of "live" time that never happened on YouTube.
+         */
+        val actualStartMs: Long? = null
     )
 
     sealed interface Outcome {
@@ -102,8 +113,34 @@ object DirectStats {
                     ?.str("concurrentViewers")?.toLongOrNull()?.coerceAtLeast(0L),
                 totalViews = item.obj("statistics")
                     ?.str("viewCount")?.toLongOrNull()?.coerceAtLeast(0L),
-                polledAtMs = transport.wallMs()
+                polledAtMs = transport.wallMs(),
+                actualStartMs = parseIsoUtcMs(
+                    item.obj("liveStreamingDetails")?.str("actualStartTime")
+                )
             )
         )
+    }
+
+    /**
+     * Parse YouTube's RFC3339 UTC timestamp (`2026-11-24T13:42:05Z`, and
+     * the `+00:00` variant) to epoch millis. Returns null for blank or
+     * unparsable input rather than guessing — a wrong start time is
+     * worse than an honest "unavailable".
+     */
+    fun parseIsoUtcMs(raw: String?): Long? {
+        val text = raw?.trim().orEmpty()
+        if (text.isEmpty()) return null
+        // Instant.parse accepts "Z"; normalise the explicit-UTC form and
+        // a lowercase z, and leave anything else to fail honestly.
+        val normalised = when {
+            text.endsWith("z") -> text.dropLast(1) + "Z"
+            text.endsWith("+00:00") -> text.dropLast("+00:00".length) + "Z"
+            else -> text
+        }
+        return try {
+            java.time.Instant.parse(normalised).toEpochMilli()
+        } catch (_: Exception) {
+            null
+        }
     }
 }

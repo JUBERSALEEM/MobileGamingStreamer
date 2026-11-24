@@ -1,0 +1,185 @@
+package com.jubersaleem.mobilegamingstreamer.overlay
+
+/**
+ * Sizing for the single-row dashboard (Part D §3/§5).
+ *
+ * The reference image is wide, and this app runs on a phone: the row
+ * must SHRINK rather than wrap. Two deliberate modes exist, both of
+ * which keep every statistic on the one row:
+ *
+ * - [expanded] (normal): full padding, labelled statistics.
+ * - [compact] (narrow screens): smaller text/padding/icons, and the
+ *   statistic LABELS collapse to short forms. No statistic is removed.
+ *
+ * The choice is a pure function of available width so it is testable;
+ * the view never makes the decision itself.
+ */
+data class LiveDashboardMetrics(
+    val heightPx: Int,
+    val padHPx: Int,
+    val padVPx: Int,
+    val iconPx: Int,
+    val liveDotPx: Int,
+    val previewWidthPx: Int,
+    val previewHeightPx: Int,
+    val previewRadiusPx: Int,
+    val controlPx: Int,
+    val gapPx: Int,
+    val gapTightPx: Int,
+    val statPadHPx: Int,
+    val hairlinePx: Int,
+    val separatorHeightPx: Int,
+    val titleSp: Int,
+    val subSp: Int,
+    val liveTextSp: Int,
+    val statValueSp: Int,
+    val statLabelSp: Int,
+    val controlSp: Int,
+    val elevationPx: Int,
+    val expanded: Boolean,
+    // Colours are resolved by the caller (theme-aware); kept as ARGB.
+    val surfaceColor: Int,
+    val primaryTextColor: Int,
+    val secondaryTextColor: Int,
+    val separatorColor: Int,
+    val liveColor: Int,
+    val dangerColor: Int,
+    val iconBackground: Int,
+    val previewPlaceholderColor: Int
+) {
+    /** Approximate width the pill occupies at this density. */
+    val expandedWidthPx: Int get() = if (expanded) EXPANDED_WIDTH_DP * 3 else COMPACT_WIDTH_DP * 3
+
+    /** Alias used by the view for readability. */
+    val iconBackgroundColor: Int get() = iconBackground
+
+    companion object {
+        /** Reference-intent width for the full row. */
+        const val EXPANDED_WIDTH_DP = 340
+
+        /** Narrow-screen width: same row, tighter. */
+        const val COMPACT_WIDTH_DP = 300
+
+        /**
+         * Pick a mode for the available screen width.
+         *
+         * Compact is chosen when the full row would not fit with the
+         * caller's margins, so the pill never overflows the screen edge
+         * (which would clip the right-hand TIME column).
+         */
+        fun chooseMode(availableWidthDp: Int, marginDp: Int = 16): Boolean =
+            availableWidthDp - marginDp * 2 >= EXPANDED_WIDTH_DP
+
+        /**
+         * Build metrics for a density and mode.
+         *
+         * @param density device density (px per dp)
+         * @param expanded true for the full-width mode
+         * @param colors resolved theme colours
+         */
+        fun forDensity(
+            density: Float,
+            expanded: Boolean,
+            colors: DashboardColors
+        ): LiveDashboardMetrics {
+            fun dp(value: Float): Int = Math.round(value * density)
+            return if (expanded) {
+                LiveDashboardMetrics(
+                    heightPx = dp(56f),
+                    padHPx = dp(12f),
+                    padVPx = dp(8f),
+                    iconPx = dp(32f),
+                    liveDotPx = dp(7f),
+                    previewWidthPx = dp(56f),
+                    previewHeightPx = dp(32f),
+                    previewRadiusPx = dp(6f),
+                    controlPx = dp(28f),
+                    gapPx = dp(10f),
+                    gapTightPx = dp(6f),
+                    statPadHPx = dp(7f),
+                    hairlinePx = dp(1f),
+                    separatorHeightPx = dp(26f),
+                    titleSp = 13,
+                    subSp = 10,
+                    liveTextSp = 9,
+                    statValueSp = 13,
+                    statLabelSp = 8,
+                    controlSp = 9,
+                    elevationPx = dp(6f),
+                    expanded = true,
+                    surfaceColor = colors.surface,
+                    primaryTextColor = colors.primaryText,
+                    secondaryTextColor = colors.secondaryText,
+                    separatorColor = colors.separator,
+                    liveColor = colors.live,
+                    dangerColor = colors.danger,
+                    iconBackground = colors.iconBackground,
+                    previewPlaceholderColor = colors.previewPlaceholder
+                )
+            } else {
+                LiveDashboardMetrics(
+                    heightPx = dp(48f),
+                    padHPx = dp(9f),
+                    padVPx = dp(6f),
+                    iconPx = dp(26f),
+                    liveDotPx = dp(6f),
+                    previewWidthPx = dp(42f),
+                    previewHeightPx = dp(24f),
+                    previewRadiusPx = dp(5f),
+                    controlPx = dp(24f),
+                    gapPx = dp(6f),
+                    gapTightPx = dp(4f),
+                    statPadHPx = dp(4f),
+                    hairlinePx = maxOf(1, dp(0.75f)),
+                    separatorHeightPx = dp(20f),
+                    titleSp = 11,
+                    subSp = 9,
+                    liveTextSp = 8,
+                    statValueSp = 11,
+                    statLabelSp = 7,
+                    controlSp = 8,
+                    elevationPx = dp(4f),
+                    expanded = false,
+                    surfaceColor = colors.surface,
+                    primaryTextColor = colors.primaryText,
+                    secondaryTextColor = colors.secondaryText,
+                    separatorColor = colors.separator,
+                    liveColor = colors.live,
+                    dangerColor = colors.danger,
+                    iconBackground = colors.iconBackground,
+                    previewPlaceholderColor = colors.previewPlaceholder
+                )
+            }
+        }
+    }
+}
+
+/** Theme colours for the dashboard (resolved once by the service). */
+data class DashboardColors(
+    /** Translucent white/glass capsule. */
+    val surface: Int,
+    val primaryText: Int,
+    val secondaryText: Int,
+    val separator: Int,
+    val live: Int,
+    val danger: Int,
+    val iconBackground: Int,
+    val previewPlaceholder: Int
+) {
+    companion object {
+        /**
+         * The reference palette: translucent white glass, dark text,
+         * muted secondary labels, a clear red LIVE dot.
+         */
+        val LIGHT = DashboardColors(
+            surface = 0xF2FFFFFF.toInt(),
+            primaryText = 0xFF14181F.toInt(),
+            secondaryText = 0xFF6B7480.toInt(),
+            separator = 0x1F14181F,
+            live = 0xFFE5252A.toInt(),
+            danger = 0xFFC62828.toInt(),
+            iconBackground = 0xFF1F2733.toInt(),
+            previewPlaceholder = 0xFFE3E7EC.toInt()
+        )
+    }
+}

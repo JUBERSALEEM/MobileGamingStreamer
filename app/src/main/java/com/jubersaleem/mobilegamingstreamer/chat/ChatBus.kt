@@ -26,8 +26,26 @@ object ChatBus {
         val messages: List<ChatMessage> = emptyList(),
         val outbox: Map<String, ChatSend> = emptyMap(),
         val providers: Map<ChatProviderId, ProviderState> = emptyMap(),
-        val notes: Map<String, String> = emptyMap()
-    )
+        val notes: Map<String, String> = emptyMap(),
+        /**
+         * Messages genuinely received this session, per provider.
+         *
+         * Separate from [messages] on purpose: that list is a RING
+         * capped at [ChatModelLimits.MAX_MESSAGES_PER_PROVIDER], so its
+         * size stops growing after the cap and is not a count of
+         * anything. The floating dashboard's MESSAGES figure reads
+         * this instead, so it keeps climbing for the whole session and
+         * never silently freezes at 100.
+         *
+         * Only provider-delivered messages increment it: locally
+         * synthesised/optimistic entries never pass through
+         * [postMessage]'s provider path as a new id.
+         */
+        val receivedCounts: Map<ChatProviderId, Long> = emptyMap()
+    ) {
+        /** Total received across providers (0 when chat never delivered). */
+        fun totalReceived(): Long = receivedCounts.values.sum()
+    }
 
     @Volatile
     private var snapshot: Snapshot = Snapshot()
@@ -41,12 +59,26 @@ object ChatBus {
             // Dedupe by provider-scoped id, keep arrival order, bound
             // the ring (per-provider cap × providers, same bound the
             // overlay and popup share).
+            val isNew = before.messages.none {
+                it.provider == message.provider && it.id == message.id
+            }
             val merged = (before.messages.filterNot {
                 it.provider == message.provider && it.id == message.id
             } + message).takeLast(
                 ChatModelLimits.MAX_MESSAGES_PER_PROVIDER * ChatProviderId.values().size
             )
-            snapshot = before.copy(messages = merged)
+            // Count ONCE per distinct provider id: a re-post of the same
+            // message (poll overlap) must not inflate the counter, and
+            // the ring dropping an old entry must not deflate it.
+            val counts = if (isNew) {
+                before.receivedCounts + (
+                    message.provider to
+                        ((before.receivedCounts[message.provider] ?: 0L) + 1L)
+                    )
+            } else {
+                before.receivedCounts
+            }
+            snapshot = before.copy(messages = merged, receivedCounts = counts)
         } catch (_: Exception) {
         }
     }

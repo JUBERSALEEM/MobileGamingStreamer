@@ -1,0 +1,138 @@
+package com.jubersaleem.mobilegamingstreamer.destinations
+
+/**
+ * Versioned prefs codec for per-destination profiles.
+ *
+ * Wire shape (`v1`, one record per line, stable destination id first):
+ *
+ * ```
+ * v1
+ * youtube	LANDSCAPE	1440p	60	0	avc		 aac	128	48000	stereo	FIT	0	0
+ * default	PORTRAIT	1080p	60	0	avc		aac	128	48000	stereo	FILL	0	0
+ * ```
+ *
+ * Rules, matching the existing [CustomDestinationCodec] conventions:
+ * - tolerant: blank/garbage lines drop, a record that fails validation
+ *   is dropped rather than half-applied;
+ * - unknown version → empty (caller falls back to defaults, never
+ *   throws, never loses the other prefs keys);
+ * - no secrets: a profile never holds a key, so this codec cannot leak
+ *   one, and it never reads the vault.
+ */
+object DestinationProfileCodec {
+    private const val VERSION = "v1"
+    const val PREFS_KEY = "destination_profiles_v1"
+
+    private const val FIELDS = 14
+
+    fun encode(profiles: Map<String, DestinationProfile>): String {
+        val lines = mutableListOf(VERSION)
+        // Stable order so the stored blob is diffable/testable.
+        for (id in profiles.keys.sorted()) {
+            if (id.isBlank()) continue
+            val p = profiles.getValue(id)
+            lines.add(
+                listOf(
+                    enc(id),
+                    p.orientation.name,
+                    enc(p.quality),
+                    p.fps.toString(),
+                    p.videoBitrateKbps.toString(),
+                    enc(p.videoCodec),
+                    enc(p.encoderName),
+                    enc(p.audioCodec),
+                    p.audioBitrateKbps.toString(),
+                    p.audioSampleRate.toString(),
+                    if (p.audioStereo) "stereo" else "mono",
+                    p.scaling.name,
+                    p.cropPanPercent.toString(),
+                    p.cropTiltPercent.toString()
+                ).joinToString("\t")
+            )
+        }
+        return lines.joinToString("\n")
+    }
+
+    fun decode(raw: String?): Map<String, DestinationProfile> {
+        if (raw.isNullOrBlank()) return emptyMap()
+        return try {
+            val lines = raw.lines()
+            if (lines.firstOrNull()?.trim() != VERSION) return emptyMap()
+            val out = linkedMapOf<String, DestinationProfile>()
+            for (line in lines.drop(1)) {
+                if (line.isBlank()) continue
+                val parts = line.split("\t")
+                if (parts.size != FIELDS) continue
+                val id = dec(parts[0]).trim()
+                if (id.isEmpty()) continue
+                val profile = DestinationProfile(
+                    orientation = enumOr(parts[1], OutputOrientation.LANDSCAPE),
+                    quality = dec(parts[2]),
+                    fps = parts[3].toIntOrNull() ?: DestinationProfileRules.DEFAULT_FPS,
+                    videoBitrateKbps = parts[4].toIntOrNull() ?: 0,
+                    videoCodec = dec(parts[5]),
+                    encoderName = dec(parts[6]),
+                    audioCodec = dec(parts[7]),
+                    audioBitrateKbps = parts[8].toIntOrNull()
+                        ?: DestinationProfileRules.DEFAULT_AUDIO_KBPS,
+                    audioSampleRate = parts[9].toIntOrNull()
+                        ?: DestinationProfileRules.DEFAULT_SAMPLE_RATE,
+                    audioStereo = parts[10] != "mono",
+                    scaling = enumOr(parts[11], ScalingMode.FIT),
+                    cropPanPercent = parts[12].toIntOrNull() ?: 0,
+                    cropTiltPercent = parts[13].toIntOrNull() ?: 0
+                )
+                // A stored profile that no longer validates (an old build
+                // wrote something this one rejects) falls back to the
+                // documented default rather than failing the whole map.
+                out[id] = if (profile.valid) profile else DestinationProfile()
+            }
+            out
+        } catch (_: Exception) {
+            emptyMap()
+        }
+    }
+
+    /**
+     * Seed a destination's profile from the legacy single session
+     * settings, so an existing user keeps the output they had before
+     * per-destination profiles existed. Never overwrites a stored
+     * profile (an id that is already present is returned unchanged).
+     */
+    fun migrateLegacySession(
+        stored: Map<String, DestinationProfile>,
+        id: String,
+        quality: String,
+        fps: Int,
+        landscape: Boolean
+    ): Map<String, DestinationProfile> {
+        if (id.isBlank() || stored.containsKey(id)) return stored
+        val seeded = DestinationProfile(
+            orientation = if (landscape) OutputOrientation.LANDSCAPE else OutputOrientation.PORTRAIT,
+            quality = if (quality in DestinationProfileRules.QUALITIES) {
+                quality
+            } else {
+                DestinationProfileRules.DEFAULT_QUALITY
+            },
+            fps = DestinationProfileRules.snapFps(fps)
+        )
+        return stored + (id to seeded)
+    }
+
+    private inline fun <reified T : Enum<T>> enumOr(raw: String, fallback: T): T =
+        try {
+            enumValueOf<T>(raw.trim())
+        } catch (_: Exception) {
+            fallback
+        }
+
+    private fun enc(value: String): String =
+        java.net.URLEncoder.encode(value, "UTF-8")
+
+    private fun dec(value: String): String =
+        try {
+            java.net.URLDecoder.decode(value, "UTF-8")
+        } catch (_: Exception) {
+            ""
+        }
+}

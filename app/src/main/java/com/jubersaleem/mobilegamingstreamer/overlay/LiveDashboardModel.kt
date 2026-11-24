@@ -1,0 +1,148 @@
+package com.jubersaleem.mobilegamingstreamer.overlay
+
+/**
+ * Part D: the single-row live dashboard's state and formatting rules.
+ *
+ * Kept pure (no Android, no Compose, no Service) so every honesty rule —
+ * "never show a fabricated zero", "never claim live before confirmation",
+ * "duration only from the confirmed start" — is unit-testable without a
+ * device. The overlay view renders exactly this model and computes
+ * nothing itself.
+ *
+ * The reference layout is ONE horizontal pill:
+ *
+ * ```
+ * [icon] [LIVE + title + channel + started] [preview] | MSGS | WATCHING | VIEWS | TIME
+ * ```
+ */
+data class LiveDashboardState(
+    /** Is at least one destination publishing right now? */
+    val streaming: Boolean = false,
+    /**
+     * Authoritative LIVE claim. For YouTube Direct this is only true
+     * after YouTube itself reports `lifeCycleStatus == "live"`; for a
+     * custom RTMP destination it is the genuine socket state. Never set
+     * merely because the foreground service exists.
+     */
+    val live: Boolean = false,
+    /** Destination summary shown under the title ("YouTube · 1440p60"). */
+    val destinations: String = "",
+    /** Human stream title. */
+    val title: String = "",
+    /** Channel / account identity (or the destination name when absent). */
+    val channel: String = "",
+    /** Local wall ms when the session's dashboard opened (started line). */
+    val startedAtMs: Long? = null,
+    /** Messages genuinely received this session; null = chat not running. */
+    val messages: Long? = null,
+    /** Concurrent viewers; null = not published / unavailable. */
+    val watching: Long? = null,
+    /** Total views; null = unavailable. */
+    val views: Long? = null,
+    /**
+     * Authoritative live start (YouTube actualStartTime, or the custom
+     * destination's confirmed connect time). Null = not live yet.
+     */
+    val liveSinceMs: Long? = null,
+    /** Preview bitmap holder id (0 = show the honest placeholder). */
+    val previewToken: Int = 0
+) {
+    /** Duration line: only ticks once LIVE has been confirmed. */
+    fun durationText(nowMs: Long): String {
+        val since = liveSinceMs ?: return NOT_LIVE
+        return formatDuration(nowMs - since)
+    }
+
+    /** Compact destination/status line for the info column. */
+    fun statusLine(): String = when {
+        !streaming -> "Stopped"
+        live -> if (destinations.isBlank()) "LIVE" else "LIVE · $destinations"
+        else -> if (destinations.isBlank()) "CONNECTING" else "CONNECTING · $destinations"
+    }
+
+    companion object {
+        /** Shown instead of a duration before LIVE is confirmed. */
+        const val NOT_LIVE = "--:--"
+
+        /** Shown when a number genuinely is not available. */
+        const val UNAVAILABLE = "—"
+
+        /**
+         * Format a viewer/message/views count.
+         *
+         * Null is rendered as [UNAVAILABLE], NEVER as "0": a fabricated
+         * zero reads as "nobody is watching" when the truth is "we do
+         * not know yet".
+         */
+        fun formatCount(value: Long?): String = when {
+            value == null -> UNAVAILABLE
+            value < 1_000L -> value.toString()
+            value < 1_000_000L -> trimZero((value / 100.0) / 10.0) + "K"
+            else -> trimZero((value / 100_000.0) / 10.0) + "M"
+        }
+
+        /** `h:mm:ss` past an hour, `mm:ss` before it. */
+        fun formatDuration(elapsedMs: Long): String {
+            val total = (elapsedMs / 1000L).coerceAtLeast(0L)
+            val hours = total / 3600L
+            val minutes = (total % 3600L) / 60L
+            val seconds = total % 60L
+            return if (hours > 0) {
+                hours.toString() + ":" + pad(minutes) + ":" + pad(seconds)
+            } else {
+                pad(minutes) + ":" + pad(seconds)
+            }
+        }
+
+        /** Clock time for the "started" line ("13:42"). */
+        fun formatClock(wallMs: Long?): String {
+            if (wallMs == null || wallMs <= 0L) return UNAVAILABLE
+            val calendar = java.util.Calendar.getInstance()
+            calendar.timeInMillis = wallMs
+            return pad(calendar.get(java.util.Calendar.HOUR_OF_DAY).toLong()) + ":" +
+                pad(calendar.get(java.util.Calendar.MINUTE).toLong())
+        }
+
+        private fun trimZero(value: Double): String {
+            val rounded = Math.round(value * 10.0) / 10.0
+            return if (rounded == Math.floor(rounded) && !rounded.isInfinite()) {
+                rounded.toLong().toString()
+            } else {
+                rounded.toString()
+            }
+        }
+
+        private fun pad(value: Long): String = if (value < 10L) "0$value" else value.toString()
+    }
+}
+
+/**
+ * Which controls the single row exposes, and their enabled state.
+ *
+ * Kept separate from the view so "Stop is disabled when nothing is
+ * streaming" is a testable rule rather than a Compose condition.
+ */
+data class LiveDashboardControls(
+    val canStop: Boolean = false,
+    val canPause: Boolean = false,
+    val canOpenChat: Boolean = false,
+    val canOpenSettings: Boolean = true,
+    /** One-word state per enabled destination, for the status chip. */
+    val destinationStates: List<String> = emptyList()
+) {
+    companion object {
+        fun of(state: LiveDashboardState): LiveDashboardControls = LiveDashboardControls(
+            canStop = state.streaming,
+            // The engine has no pause/resume: never offer a control that
+            // cannot do what it says.
+            canPause = false,
+            canOpenChat = state.streaming,
+            canOpenSettings = true,
+            destinationStates = if (state.destinations.isBlank()) {
+                emptyList()
+            } else {
+                state.destinations.split(" + ").map { it.trim() }.filter { it.isNotEmpty() }
+            }
+        )
+    }
+}

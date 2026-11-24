@@ -89,10 +89,14 @@ class FloatingControlService : Service() {
     // session, never against an explicit user hide.
     private var dashAutoShown = false
     private var dashUserHidden = false
-    private var compactStatusLabel: TextView? = null
-    private var compactOutputsLabel: TextView? = null
-    private var compactBitrateLabel: TextView? = null
-    private var compactStatsLabel: TextView? = null
+    /** Part D single-row dashboard (null until created). */
+    private var liveDashboardView: LiveDashboardView? = null
+    /** Authoritative LIVE flag from the service (YouTube or custom). */
+    private var directLiveConfirmed = false
+    /** Authoritative live start (epoch ms; 0 = not live yet). */
+    private var liveStartMs = 0L
+    /** Direct broadcast title (from the Direct metadata prefs). */
+    private var streamTitle = ""
     private var sessOutputsLabel: TextView? = null
     private var sessBitrateLabel: TextView? = null
     private var sessHealthLabel: TextView? = null
@@ -126,9 +130,13 @@ class FloatingControlService : Service() {
             statsTotal = intent.getLongExtra(RtmpBroadcastService.EXTRA_STATUS_STATS_TOTAL, -1L)
             statsAt = intent.getLongExtra(RtmpBroadcastService.EXTRA_STATUS_STATS_AT, 0L)
             sessionWallStart = intent.getLongExtra(RtmpBroadcastService.EXTRA_STATUS_SESSION_WALL_START, 0L)
+            directLiveConfirmed = intent.getBooleanExtra(
+                RtmpBroadcastService.EXTRA_STATUS_DIRECT_LIVE_CONFIRMED, false
+            )
+            liveStartMs = intent.getLongExtra(RtmpBroadcastService.EXTRA_STATUS_LIVE_START, 0L)
             renderBroadcastState()
             renderMicState()
-            renderDash()
+            renderDashboard()
             renderSession()
             renderFooter()
             maybeAutoShowDash()
@@ -174,6 +182,9 @@ class FloatingControlService : Service() {
             return START_NOT_STICKY
         }
         val prefs = getSharedPreferences("mgs_preferences", MODE_PRIVATE)
+        // Direct broadcast title for the pill's info column (the same
+        // prefs key the Direct metadata UI owns; blank = app name).
+        streamTitle = prefs.getString("direct_title", "").orEmpty()
         if (intent?.action == ACTION_SHOW) prefs.edit().putBoolean(KEY_BUBBLE_DISMISSED, false).apply()
         if (prefs.getBoolean(KEY_BUBBLE_DISMISSED, false)) { stopSelf(); return START_NOT_STICKY }
         refreshBroadcastState()
@@ -191,7 +202,7 @@ class FloatingControlService : Service() {
         renderSpeakerState()
         renderStreamAudioState()
         renderMicState()
-        renderDash()
+        renderDashboard()
         renderSession()
         renderFooter()
         // Restored live session (service restart / overlay rebirth):
@@ -499,83 +510,121 @@ class FloatingControlService : Service() {
      * full panel (same service, same secure flags, same styling —
      * just a second visibility-toggled view, never a replacement).
      */
+    /**
+     * Part D: the SINGLE-ROW live dashboard.
+     *
+     * One horizontal pill — icon, LIVE, title/channel/started, preview,
+     * separator, then MSGS / WATCHING / VIEWS / TIME and the compact
+     * controls. It is a real WindowManager overlay (same surface and
+     * permission path as before), so it floats over BGMI while the main
+     * activity is not visible.
+     *
+     * The rows in this method are all direct children of ONE horizontal
+     * container, so nothing can stack into a second line. Width pressure
+     * is handled by [LiveDashboardMetrics] compact mode, never by
+     * dropping a statistic.
+     */
     private fun createCompact(type: Int, flags: Int) {
-        val content = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(12), dp(10), dp(12), dp(10))
-        }
-        val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        val title = TextView(this).apply {
-            text = "MGS  LIVE"
-            setTextColor(0xFFE9E7F5.toInt())
-            textSize = 12f
-            typeface = Typeface.DEFAULT_BOLD
-        }
-        header.addView(title, LinearLayout.LayoutParams(0, dp(40), 1f))
-        header.addView(clayOverlayButton("⤢", 12f).apply {
-            contentDescription = "Expand full stream controls"
-            setOnClickListener { showPanel() }
-        }, LinearLayout.LayoutParams(dp(48), dp(48)))
-        header.addView(clayOverlayButton("—", 14f).apply {
-            contentDescription = "Minimize to bubble"
-            setOnClickListener { dashUserHidden = true; showBubble() }
-        }, LinearLayout.LayoutParams(dp(48), dp(48)))
-        content.addView(header)
-        val status = TextView(this).apply {
-            setTextColor(0xFF6FD8E3.toInt())
-            textSize = 11f
-            typeface = Typeface.MONOSPACE
-        }
-        compactStatusLabel = status
-        content.addView(status)
-        val outputs = TextView(this).apply {
-            setTextColor(0xFFB9B4CC.toInt())
-            textSize = 10f
-            typeface = Typeface.MONOSPACE
-        }
-        compactOutputsLabel = outputs
-        content.addView(outputs)
-        val bitrates = TextView(this).apply {
-            setTextColor(0xFFB9B4CC.toInt())
-            textSize = 10f
-            typeface = Typeface.MONOSPACE
-        }
-        compactBitrateLabel = bitrates
-        content.addView(bitrates)
-        val mini = TextView(this).apply {
-            setTextColor(0xFFB9B4CC.toInt())
-            textSize = 10f
-            typeface = Typeface.MONOSPACE
-            setPadding(0, 0, 0, dp(6))
-        }
-        compactStatsLabel = mini
-        content.addView(mini)
-        val stop = clayOverlayButton("■  STOP", 12f).apply {
-            setTextColor(0xFFFFFFFF.toInt())
-            background = overlayButtonBackground(0xFFD1344C.toInt())
-            setOnClickListener {
-                isEnabled = false
-                text = "STOPPING…"
+        val density = resources.displayMetrics.density
+        val screenDp = resources.displayMetrics.widthPixels / density
+        val expanded = LiveDashboardMetrics.chooseMode(screenDp.toInt())
+        val metrics = LiveDashboardMetrics.forDensity(density, expanded, DashboardColors.LIGHT)
+        val view = LiveDashboardView(
+            context = this,
+            metrics = metrics,
+            onTap = {
+                // Tap the pill to fold it back to the bubble (the inverse
+                // of tapping the bubble to expand).
+                dashUserHidden = true
+                showBubble()
+            },
+            onStop = {
+                // Stop ONLY the session the user asked to stop; the RTMP
+                // service owns teardown and external-completion sync.
                 RtmpBroadcastService.requestStop(this@FloatingControlService)
-            }
-        }
-        content.addView(stop)
-        val root = ScrollView(this).apply {
-            background = panelSurfaceBackground()
-            elevation = dp(18).toFloat()
-            clipToOutline = true
-            addView(content)
-        }
-        val lp = WindowManager.LayoutParams(dp(300), dp(300), type, flags, PixelFormat.TRANSLUCENT).apply {
-            gravity = Gravity.TOP or Gravity.END
-            x = dp(12)
-            y = dp(250)
+            },
+            // The real chat UI lives in the full panel (linking, live
+            // messages, send). The pill's CHAT button raises it rather
+            // than inventing a second, lesser chat surface.
+            onChat = { showPanel() },
+            onSettings = { showPanel() }
+        )
+        liveDashboardView = view
+        renderDashboard()
+        val root = view.root
+        val lp = WindowManager.LayoutParams(
+            metrics.expandedWidthPx,
+            metrics.heightPx,
+            type,
+            flags,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            y = dp(120)
         }
         compactParams = lp
         compact = root
         root.visibility = View.GONE
         wm.addView(root, lp)
-        attachWindowDrag(header, root, lp, 300, 300)
+        // Draggable by the whole pill (the reference has no title bar).
+        // The helper takes dp, while the metrics are already in px.
+        attachWindowDrag(
+            root, root, lp,
+            (metrics.expandedWidthPx / density).toInt(),
+            (metrics.heightPx / density).toInt()
+        )
+    }
+
+    /** Push the current service truth into the dashboard. */
+    private fun renderDashboard() {
+        val view = liveDashboardView ?: return
+        view.render(
+            LiveDashboardState(
+                streaming = broadcastActive || broadcastStarting,
+                // Authoritative only: the service sets this from
+                // YouTube's own lifeCycleStatus == "live" (or the custom
+                // destination's real socket state). Never inferred from
+                // "the foreground service exists".
+                live = directLiveConfirmed,
+                destinations = outputsLine.ifBlank { defaultDestinationLabel() },
+                title = currentStreamTitle(),
+                channel = currentChannelLabel(),
+                startedAtMs = sessionWallStart,
+                messages = currentMessageCount(),
+                watching = if (statsConcurrent >= 0) statsConcurrent else null,
+                views = if (statsTotal >= 0) statsTotal else null,
+                liveSinceMs = if (directLiveConfirmed && liveStartMs > 0) liveStartMs else null
+            ),
+            nowMs = System.currentTimeMillis()
+        )
+    }
+
+    /** Destination line for the pill (name + resolved profile). */
+    private fun defaultDestinationLabel(): String = outputsLine
+
+    /** Stream title: the Direct title when known, else the app name. */
+    private fun currentStreamTitle(): String = streamTitle.ifBlank { "Mobile Gaming Streamer" }
+
+    /** Channel identity from the chat notes, never fabricated. */
+    private fun currentChannelLabel(): String {
+        val notes = com.jubersaleem.mobilegamingstreamer.chat.ChatBus.current.notes
+        return notes["YOUTUBE:channel_title"]?.takeIf { it.isNotBlank() } ?: ""
+    }
+
+    /**
+     * Messages genuinely received this session.
+     *
+     * Reads the PROVIDER COUNTER, not the message list: the list is a
+     * ring capped at 100 per provider, so its size would freeze and
+     * understate a long stream.
+     */
+    private fun currentMessageCount(): Long? {
+        if (!broadcastActive && !broadcastStarting) return null
+        val chat = com.jubersaleem.mobilegamingstreamer.chat.ChatBus.current
+        // Null (not 0) until chat has actually delivered something, so
+        // the pill shows "—" rather than claiming zero messages.
+        if (chat.receivedCounts.isEmpty()) return null
+        return chat.totalReceived()
     }
 
     /** Layer-2 cards ask before showing (the open panel already holds the log). */
@@ -603,7 +652,7 @@ class FloatingControlService : Service() {
         handler.removeCallbacks(dimRunnable)
         panel?.visibility = View.GONE
         bubble?.visibility = View.GONE
-        renderDash()
+        renderDashboard()
         compact?.visibility = View.VISIBLE
     }
 
@@ -660,7 +709,7 @@ class FloatingControlService : Service() {
         bubble?.let { try { wm.removeView(it) } catch (_: Exception) { } }; bubble = null
         stopButton = null; speakerButton = null; streamAudioButton = null; micButton = null
         statusLabel = null; footerLabel = null
-        compactStatusLabel = null; compactOutputsLabel = null; compactBitrateLabel = null
+        liveDashboardView = null
         sessOutputsLabel = null; sessBitrateLabel = null; sessHealthLabel = null
         sessStatsLabel = null; sessVitalsLabel = null
     }
@@ -708,7 +757,7 @@ class FloatingControlService : Service() {
         statsAt = prefs.getLong(RtmpBroadcastService.KEY_STATS_AT, 0L)
         sessionWallStart = prefs.getLong(RtmpBroadcastService.KEY_SESSION_WALL_START, 0L)
         renderBroadcastState()
-        renderDash()
+        renderDashboard()
         renderSession()
     }
 
@@ -814,27 +863,6 @@ class FloatingControlService : Service() {
     }
 
     /** N5 compact lines: status + outputs + the bitrate triple + the session mini-line. */
-    private fun renderDash() {
-        compactStatusLabel?.text = when {
-            broadcastActive -> "● LIVE"
-            broadcastStarting -> "◌ CONNECTING"
-            else -> "○ " + broadcastMessage.take(40)
-        }
-        compactOutputsLabel?.text = outputsLine.ifBlank { "Single output" }
-        compactBitrateLabel?.text = if (appliedBitrate > 0) {
-            "Video ${appliedBitrate / 1000} kbps" +
-                (if (measuredBitrate > 0L) " • out ${measuredBitrate / 1000} kbps" else "") +
-                (if (lastFps > 0) " • $lastFps fps" else "")
-        } else {
-            broadcastMessage.take(60)
-        }
-        compactStatsLabel?.text = if (broadcastActive || broadcastStarting) {
-            sessionMiniLine()
-        } else {
-            ""
-        }
-    }
-
     /**
      * Compact session mini-line: watching now, chat this session,
      * elapsed — each honest about absence (same "—"/"counting…"
@@ -1082,9 +1110,7 @@ class FloatingControlService : Service() {
         micButton = null
         statusLabel = null
         footerLabel = null
-        compactStatusLabel = null
-        compactOutputsLabel = null
-        compactBitrateLabel = null
+        liveDashboardView = null
         sessOutputsLabel = null
         sessBitrateLabel = null
         sessHealthLabel = null

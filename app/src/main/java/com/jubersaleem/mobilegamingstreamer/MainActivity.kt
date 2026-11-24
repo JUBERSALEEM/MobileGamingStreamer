@@ -48,6 +48,11 @@ import com.jubersaleem.mobilegamingstreamer.direct.DirectProvisioning
 import com.jubersaleem.mobilegamingstreamer.direct.DirectQuota
 import com.jubersaleem.mobilegamingstreamer.direct.YouTubeDirectApi
 import com.jubersaleem.mobilegamingstreamer.destinations.CustomDestinationCodec
+import com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfile
+import com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfileCodec
+import com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfileRules
+import com.jubersaleem.mobilegamingstreamer.destinations.LiveOutputPlan
+import com.jubersaleem.mobilegamingstreamer.destinations.OutputOrientation
 import com.jubersaleem.mobilegamingstreamer.diagnostics.CrashCapture
 import com.jubersaleem.mobilegamingstreamer.destinations.CustomDestinationPolicy
 import com.jubersaleem.mobilegamingstreamer.destinations.CustomRtmpDestination
@@ -637,13 +642,26 @@ class MainActivity : ComponentActivity() {
             val extraPairs = outputs.drop(2).filter { !it.isYouTube }.mapNotNull { output ->
                 customOutputUrl(output)?.let { it to output.label }
             }
+            // Part B: each destination's OWN profile decides the output,
+            // and the plan refuses a combination this engine genuinely
+            // cannot honour (one shared encoder). The plan's profile —
+            // not a global setting — drives the encoder intent below.
+            val plan = resolveOutputPlan(outputs)
+            if (plan == null) {
+                // resolveOutputPlan already set an actionable status line.
+                broadcastStarting = false
+                // Kill the startup token so a later consent completion
+                // cannot resurrect this refused session.
+                startupGate.cancel()
+                return@registerForActivityResult
+            }
             val liveIntent = Intent(this, RtmpBroadcastService::class.java).apply {
                 action = RtmpBroadcastService.ACTION_START
                 putExtra(RtmpBroadcastService.EXTRA_RESULT_CODE, result.resultCode)
                 putExtra(RtmpBroadcastService.EXTRA_RESULT_DATA, data)
                 putExtra(RtmpBroadcastService.EXTRA_STREAM_URL, primaryUrl)
-                putExtra(RtmpBroadcastService.EXTRA_QUALITY, quality)
-                putExtra(RtmpBroadcastService.EXTRA_FPS, fps.toInt())
+                putExtra(RtmpBroadcastService.EXTRA_QUALITY, plan.qualityIntent())
+                putExtra(RtmpBroadcastService.EXTRA_FPS, plan.fpsIntent())
                 // M3/M4: manual workspace selections (service clamps both).
                 putExtra(
                     RtmpBroadcastService.EXTRA_STREAM_BITRATE,
@@ -653,7 +671,11 @@ class MainActivity : ComponentActivity() {
                     RtmpBroadcastService.EXTRA_IFRAME_SECONDS,
                     iframeSeconds.toIntOrNull() ?: 0
                 )
-                putExtra(RtmpBroadcastService.EXTRA_ORIENTATION, orientation)
+                putExtra(RtmpBroadcastService.EXTRA_ORIENTATION, plan.orientationIntent())
+                // Per-destination plan for the service's diagnostics and
+                // for wiring the YouTube CDN declaration to the SAME
+                // profile the encoder is being prepared with.
+                putExtra(RtmpBroadcastService.EXTRA_OUTPUT_PLAN, plan.describe())
                 putExtra(RtmpBroadcastService.EXTRA_AUDIO_MODE, audioMode)
                 // H2 scene seam: an explicit launch-intent extra (default
                 // false) selects the compositor for device validation via
@@ -1465,7 +1487,22 @@ class MainActivity : ComponentActivity() {
         // worker exists) so the same selection drives the encoder intent
         // and the API declaration — a mid-provisioning change of the
         // quality picker cannot desynchronize the two.
-        val declaredProfile = CdnProfile.of(quality, fps.toIntOrNull() ?: 30)
+        // The DECLARATION must match what the encoder will really send.
+        // When YouTube is a selected output, its own per-destination
+        // profile is authoritative (that is the whole point of Part B);
+        // the global picker is only a fallback for a session that
+        // somehow has no stored profile for it.
+        val youTubeSelected = LiveSelectionPolicy.orderedOutputs(
+            currentLiveSelection(), customDestinations
+        ).any { it.isYouTube }
+        val directProfile = if (youTubeSelected) {
+            destinationProfiles()[CustomDestinationPolicy.YOUTUBE_ID]
+        } else {
+            null
+        }
+        val declaredProfile = directProfile?.let {
+            CdnProfile.of(it.quality, DestinationProfileRules.snapFps(it.fps))
+        } ?: CdnProfile.of(quality, fps.toIntOrNull() ?: 30)
         CrashCapture.crumb(this, "ingest profile=" + declaredProfile.label)
         var session = DirectLifecycle.reduce(DirectLifecycle.Session(), DirectLifecycle.Event.StartProvision)
         provisionThread = Thread({
@@ -1617,6 +1654,70 @@ class MainActivity : ComponentActivity() {
                 )
             ).apply()
         } catch (_: Exception) {
+        }
+    }
+
+    /**
+     * Per-destination profiles, persisted independently.
+     *
+     * Read fresh at each GO LIVE so an edit on the Stream page is
+     * reflected without a restart, and seeded from the current global
+     * selection the first time each destination appears (an upgrading
+     * user keeps the output they already had).
+     */
+    private fun destinationProfiles(): Map<String, DestinationProfile> {
+        val prefs = getSharedPreferences(StreamDestinationPolicy.PREFS_NAME, MODE_PRIVATE)
+        var stored = DestinationProfileCodec.decode(
+            prefs.getString(DestinationProfileCodec.PREFS_KEY, null)
+        )
+        val landscape = orientation != "PORTRAIT"
+        val fpsValue = fps.toIntOrNull() ?: 30
+        // Only seed ids the user can actually publish to right now.
+        val selection = currentLiveSelection()
+        val selected = LiveSelectionPolicy.orderedOutputs(selection, customDestinations)
+        for (output in selected) {
+            val id = if (output.isYouTube) {
+                CustomDestinationPolicy.YOUTUBE_ID
+            } else {
+                output.id
+            }
+            stored = DestinationProfileCodec.migrateLegacySession(
+                stored, id, quality, fpsValue, landscape
+            )
+        }
+        return stored
+    }
+
+    /**
+     * Resolve the session's plan, or set an actionable status and return
+     * null so GO LIVE refuses.
+     *
+     * This is where "change the portrait RTMP, never touch YouTube" is
+     * enforced: each destination's stored profile is submitted, and a
+     * combination the one-encoder engine cannot honour is named
+     * explicitly instead of being silently merged.
+     */
+    private fun resolveOutputPlan(
+        outputs: List<OutputRef>
+    ): LiveOutputPlan? {
+        val profiles = destinationProfiles()
+        val pairs = outputs.map { output ->
+            val id = if (output.isYouTube) CustomDestinationPolicy.YOUTUBE_ID else output.id
+            output.label to (profiles[id] ?: DestinationProfile(
+                orientation = if (orientation == "PORTRAIT") {
+                    OutputOrientation.PORTRAIT
+                } else {
+                    OutputOrientation.LANDSCAPE
+                },
+                quality = quality,
+                fps = fps.toIntOrNull() ?: 30
+            ))
+        }
+        val built = LiveOutputPlan.build(pairs)
+        return built.getOrElse { failure ->
+            status = failure.message ?: "Those output settings cannot run together."
+            CrashCapture.crumb(this, "output plan refused: " + (failure.message ?: "?"))
+            null
         }
     }
 

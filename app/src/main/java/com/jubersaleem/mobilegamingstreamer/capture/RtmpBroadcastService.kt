@@ -155,6 +155,14 @@ class RtmpBroadcastService : Service() {
     private var directStatsConcurrent: Long? = null
     private var directStatsTotal: Long? = null
     private var directStatsAtMs = 0L
+    /**
+     * YouTube's authoritative `actualStartTime` for this broadcast.
+     * The dashboard's duration is measured from HERE, never from the
+     * local encoder start — the encoder can run while the broadcast is
+     * still `ready`, and a local timer would then claim live minutes
+     * that never happened on YouTube.
+     */
+    private var directLiveStartMs = 0L
     private var directPhase: String = com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle.DirectPhase.IDLE
     private var directPhaseDetail: String = ""
     private var directLiveConfirmed: Boolean = false
@@ -1464,6 +1472,7 @@ class RtmpBroadcastService : Service() {
         liveTransitionFired = false
         directStatsConcurrent = null
         directStatsTotal = null
+        directLiveStartMs = 0L
         directStatsAtMs = 0L
         stopDirectWorker()
         try {
@@ -2718,6 +2727,13 @@ class RtmpBroadcastService : Service() {
                 directStatsConcurrent = outcome.stats.concurrentViewers
                 directStatsTotal = outcome.stats.totalViews
                 directStatsAtMs = outcome.stats.polledAtMs
+                // Latched, not re-read: actualStartTime is the moment
+                // YouTube began the broadcast, so later polls returning
+                // the same value must not restart the clock, and a
+                // transient null must not erase a known start.
+                if (directLiveStartMs <= 0L) {
+                    directLiveStartMs = outcome.stats.actualStartMs ?: 0L
+                }
                 WidgetMetricsBus.markViewerCount(outcome.stats.concurrentViewers)
                 if (WidgetMetricsBus.current.viewerState == SceneLiveWidgets.ViewerState.DISCONNECTED) {
                     // A successful poll after a drop reads as recovery.
@@ -2891,6 +2907,7 @@ class RtmpBroadcastService : Service() {
         } catch (_: Exception) { }
         directStatsConcurrent = null
         directStatsTotal = null
+        directLiveStartMs = 0L
         directStatsAtMs = 0L
         captureState = CaptureSessionPolicy.onStopped(captureState)
         handler.removeCallbacks(reauthTimeout)
@@ -3122,6 +3139,7 @@ class RtmpBroadcastService : Service() {
             .putLong(KEY_STATS_CONCURRENT, directStatsConcurrent ?: -1L)
             .putLong(KEY_STATS_TOTAL, directStatsTotal ?: -1L)
             .putLong(KEY_STATS_AT, directStatsAtMs)
+            .putLong(KEY_LIVE_START, directLiveStartMs)
             .putString(KEY_DIRECT_PHASE, directPhase)
             .putString(KEY_DIRECT_DETAIL, directPhaseDetail)
             .putBoolean(KEY_DIRECT_LIVE_CONFIRMED, directLiveConfirmed)
@@ -3172,6 +3190,7 @@ class RtmpBroadcastService : Service() {
             putExtra(EXTRA_STATUS_STATS_CONCURRENT, directStatsConcurrent ?: -1L)
             putExtra(EXTRA_STATUS_STATS_TOTAL, directStatsTotal ?: -1L)
             putExtra(EXTRA_STATUS_STATS_AT, directStatsAtMs)
+            putExtra(EXTRA_STATUS_LIVE_START, directLiveStartMs)
             putExtra(EXTRA_STATUS_DIRECT_PHASE, directPhase)
             putExtra(EXTRA_STATUS_DIRECT_DETAIL, directPhaseDetail)
             putExtra(EXTRA_STATUS_DIRECT_LIVE_CONFIRMED, directLiveConfirmed)
@@ -3394,6 +3413,9 @@ class RtmpBroadcastService : Service() {
         const val EXTRA_STREAM_BITRATE = "stream_bitrate_bps"
         const val EXTRA_IFRAME_SECONDS = "iframe_seconds"
         const val EXTRA_ORIENTATION = "orientation"
+
+        /** Per-destination output plan description (diagnostics only). */
+        const val EXTRA_OUTPUT_PLAN = "output_plan"
         const val EXTRA_AUDIO_MODE = "audio_mode"
         const val EXTRA_SCENE_SOURCE = "scene_source"
         // P3: true when the delivered scene encoding is exactly the
@@ -3456,6 +3478,7 @@ class RtmpBroadcastService : Service() {
         const val EXTRA_STATUS_STATS_CONCURRENT = "status_stats_concurrent"
         const val EXTRA_STATUS_STATS_TOTAL = "status_stats_total"
         const val EXTRA_STATUS_STATS_AT = "status_stats_at"
+        const val EXTRA_STATUS_LIVE_START = "status_live_start"
         const val EXTRA_STATUS_DIRECT_PHASE = "status_direct_phase"
         const val EXTRA_STATUS_DIRECT_DETAIL = "status_direct_detail"
         const val EXTRA_STATUS_DIRECT_LIVE_CONFIRMED = "status_direct_live_confirmed"
@@ -3499,6 +3522,9 @@ class RtmpBroadcastService : Service() {
         const val KEY_STATS_CONCURRENT = "stats_concurrent"
         const val KEY_STATS_TOTAL = "stats_total"
         const val KEY_STATS_AT = "stats_at"
+
+        /** YouTube's authoritative live start (epoch ms; 0 = unknown). */
+        const val KEY_LIVE_START = "live_start"
         const val KEY_DIRECT_PHASE = "direct_phase"
         const val KEY_DIRECT_DETAIL = "direct_detail"
         const val KEY_DIRECT_LIVE_CONFIRMED = "direct_live_confirmed"

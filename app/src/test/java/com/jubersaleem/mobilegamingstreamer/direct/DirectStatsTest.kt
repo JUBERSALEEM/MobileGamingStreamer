@@ -60,4 +60,47 @@ class DirectStatsTest {
         val out = DirectStats.fetch(t, "tok", "vid") { true }
         assertTrue(out is DirectStats.Outcome.Unavailable)
     }
+
+    /**
+     * Part D: the dashboard's duration must come from YouTube's
+     * authoritative actualStartTime, not from a local encoder timer.
+     */
+    @Test
+    fun actualStartTimeIsParsedIntoTheStats() {
+        val t = FakeTransport(
+            200,
+            """{"items":[{"liveStreamingDetails":{"concurrentViewers":"5",
+               "actualStartTime":"2026-11-24T13:42:05Z"},
+               "statistics":{"viewCount":"90"}}]}"""
+        )
+        val out = DirectStats.fetch(t, "tok", "vid") { true }
+        val stats = (out as DirectStats.Outcome.Ok).stats
+        assertEquals(
+            java.time.Instant.parse("2026-11-24T13:42:05Z").toEpochMilli(),
+            stats.actualStartMs
+        )
+    }
+
+    @Test
+    fun aBroadcastThatHasNotStartedReportsNoStartTime() {
+        val t = FakeTransport(
+            200,
+            """{"items":[{"liveStreamingDetails":{"concurrentViewers":"0"}}]}"""
+        )
+        val stats = (DirectStats.fetch(t, "tok", "vid") { true } as DirectStats.Outcome.Ok).stats
+        assertEquals(null, stats.actualStartMs)
+    }
+
+    @Test
+    fun isoParsingAcceptsTheDocumentedUtcFormsAndRefusesGarbage() {
+        val expected = java.time.Instant.parse("2026-11-24T13:42:05Z").toEpochMilli()
+        assertEquals(expected, DirectStats.parseIsoUtcMs("2026-11-24T13:42:05Z"))
+        assertEquals(expected, DirectStats.parseIsoUtcMs("2026-11-24T13:42:05+00:00"))
+        assertEquals(expected, DirectStats.parseIsoUtcMs(" 2026-11-24T13:42:05Z "))
+        // Local-offset and junk values are refused rather than guessed.
+        assertEquals(null, DirectStats.parseIsoUtcMs("2026-11-24T13:42:05+05:30"))
+        assertEquals(null, DirectStats.parseIsoUtcMs("yesterday"))
+        assertEquals(null, DirectStats.parseIsoUtcMs(""))
+        assertEquals(null, DirectStats.parseIsoUtcMs(null))
+    }
 }
