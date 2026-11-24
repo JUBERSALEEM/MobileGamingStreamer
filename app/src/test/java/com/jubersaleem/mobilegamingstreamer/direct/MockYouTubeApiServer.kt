@@ -1,21 +1,20 @@
 package com.jubersaleem.mobilegamingstreamer.direct
 
-import com.sun.net.httpserver.HttpExchange
-import com.sun.net.httpserver.HttpServer
-import java.io.OutputStream
-import java.net.InetSocketAddress
-import java.net.URI
+import okhttp3.mockwebserver.Dispatcher
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
 import java.net.URLDecoder
 import java.nio.charset.StandardCharsets
-import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Deterministic test-only mock of the YouTube Data API v3 endpoints used by
- * MobileGamingStreamer. Never used in production code.
+ * MobileGamingStreamer. Backed by OkHttp MockWebServer for Robolectric/Gradle
+ * unit test compatibility. Never used in production code.
  */
 class MockYouTubeApiServer {
-    private val server: HttpServer = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+    private val server = MockWebServer()
     private val nextId = AtomicInteger(1000)
 
     @Volatile var authorizedToken: String = "test-token"
@@ -28,68 +27,73 @@ class MockYouTubeApiServer {
     @Volatile var failNextWith: MockError? = null
     @Volatile var tokenExpired: Boolean = false
     @Volatile var chatDisabled: Boolean = false
-    @Volatile var chatMessages: MutableList<String> = mutableListOf()
-    @Volatile var sentMessages: MutableList<String> = mutableListOf()
+    val chatMessages: MutableList<String> = mutableListOf()
+    val sentMessages: MutableList<String> = mutableListOf()
 
     data class MockError(val code: Int, val reason: String, val message: String)
 
-    val baseUrl: String get() = "http://127.0.0.1:${server.address.port}/youtube/v3"
+    val baseUrl: String get() = server.url("/youtube/v3").toString().trimEnd('/')
 
-    init {
-        server.createContext("/youtube/v3/liveBroadcasts") { ex -> handle(ex) { handleBroadcasts(ex) } }
-        server.createContext("/youtube/v3/liveStreams") { ex -> handle(ex) { handleStreams(ex) } }
-        server.createContext("/youtube/v3/liveChatMessages") { ex -> handle(ex) { handleChatMessages(ex) } }
-        server.createContext("/youtube/v3/channels") { ex -> handle(ex) { handleChannels(ex) } }
-        server.executor = Executors.newCachedThreadPool()
-    }
-
-    fun start() { server.start() }
-    fun stop() { server.stop(0) }
-
-    private fun handle(ex: HttpExchange, block: () -> Response) {
-        val resp = try {
-            if (!authorized(ex)) {
-                if (tokenExpired) Response(401, errorBody(401, "authError", "Invalid Credentials"))
-                else Response(401, errorBody(401, "authError", "Unauthorized"))
-            } else {
-                failNextWith?.let { err ->
-                    failNextWith = null
-                    Response(err.code, errorBody(err.code, err.reason, err.message))
-                } ?: block()
+    fun start() {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                return try {
+                    handle(request)
+                } catch (e: Exception) {
+                    json(500, errorBody(500, "backendError", e.message ?: "mock error"))
+                }
             }
-        } catch (e: Exception) {
-            Response(500, errorBody(500, "backendError", e.message ?: "mock error"))
         }
-        val bytes = resp.body.toByteArray(StandardCharsets.UTF_8)
-        ex.responseHeaders.add("Content-Type", "application/json; charset=utf-8")
-        ex.sendResponseHeaders(resp.code, bytes.size.toLong())
-        ex.responseBody.use { it.write(bytes) }
+        server.start()
     }
 
-    private fun authorized(ex: HttpExchange): Boolean {
+    fun stop() {
+        try { server.shutdown() } catch (_: Exception) {}
+    }
+
+    private fun handle(req: RecordedRequest): MockResponse {
+        if (!authorized(req)) {
+            return if (tokenExpired) json(401, errorBody(401, "authError", "Invalid Credentials"))
+            else json(401, errorBody(401, "authError", "Unauthorized"))
+        }
+        failNextWith?.let { err ->
+            failNextWith = null
+            return json(err.code, errorBody(err.code, err.reason, err.message))
+        }
+        val path = req.path?.substringBefore('?') ?: ""
+        return when {
+            path.contains("/channels") -> handleChannels(req)
+            path.contains("/liveBroadcasts") -> handleBroadcasts(req)
+            path.contains("/liveStreams") -> handleStreams(req)
+            path.contains("/liveChat/messages") -> handleChatMessages(req)
+            else -> json(404, errorBody(404, "notFound", "unknown path $path"))
+        }
+    }
+
+    private fun authorized(req: RecordedRequest): Boolean {
         if (tokenExpired) return false
-        val auth = ex.requestHeaders.getFirst("Authorization") ?: return false
+        val auth = req.getHeader("Authorization") ?: return false
         return auth == "Bearer $authorizedToken"
     }
 
-    private fun handleChannels(ex: HttpExchange): Response {
-        if (ex.requestMethod != "GET") return Response(405, errorBody(405, "methodNotAllowed", ""))
-        return Response(200, """{"items":[{"snippet":{"title":"${esc(channelTitle)}"}}]}""")
+    private fun handleChannels(req: RecordedRequest): MockResponse {
+        if (req.method != "GET") return json(405, errorBody(405, "methodNotAllowed", ""))
+        return json(200, """{"items":[{"snippet":{"title":"${esc(channelTitle)}"}}]}""")
     }
 
-    private fun handleBroadcasts(ex: HttpExchange): Response {
-        val path = ex.requestURI.path
-        val q = query(ex.requestURI)
+    private fun handleBroadcasts(req: RecordedRequest): MockResponse {
+        val path = req.path?.substringBefore('?') ?: ""
+        val q = query(req)
         return when {
-            path.endsWith("/bind") && ex.requestMethod == "POST" -> {
-                val id = q["id"] ?: return Response(400, errorBody(400, "invalidParameter", "missing id"))
-                val streamId = q["streamId"] ?: return Response(400, errorBody(400, "invalidParameter", "missing streamId"))
+            path.endsWith("/bind") && req.method == "POST" -> {
+                val id = q["id"] ?: return json(400, errorBody(400, "invalidParameter", "missing id"))
+                val streamId = q["streamId"] ?: return json(400, errorBody(400, "invalidParameter", "missing streamId"))
                 boundStreamId = streamId
                 lastBroadcastId = id
-                Response(200, broadcastJson(id))
+                json(200, broadcastJson(id))
             }
-            path.endsWith("/transition") && ex.requestMethod == "POST" -> {
-                val status = q["broadcastStatus"] ?: return Response(400, errorBody(400, "invalidParameter", "missing status"))
+            path.endsWith("/transition") && req.method == "POST" -> {
+                val status = q["broadcastStatus"] ?: return json(400, errorBody(400, "invalidParameter", "missing status"))
                 val id = q["id"] ?: lastBroadcastId ?: "bc-mock"
                 broadcastLifecycle = when (status) {
                     "testing" -> "testing"
@@ -97,53 +101,52 @@ class MockYouTubeApiServer {
                     "complete" -> "complete"
                     else -> broadcastLifecycle
                 }
-                Response(200, """{"id":"${esc(id)}","status":{"lifeCycleStatus":"${esc(broadcastLifecycle)}"}}""")
+                json(200, """{"id":"${esc(id)}","status":{"lifeCycleStatus":"${esc(broadcastLifecycle)}"}}""")
             }
-            ex.requestMethod == "GET" -> {
+            req.method == "GET" -> {
                 val id = q["id"]
                 if (id != null) {
                     if (lastBroadcastId == id || id.startsWith("bc-")) {
-                        return Response(200, """{"items":[${broadcastJson(id)}]}""")
+                        return json(200, """{"items":[${broadcastJson(id)}]}""")
                     }
-                    return Response(200, """{"items":[]}""")
+                    return json(200, """{"items":[]}""")
                 }
                 val items = if (lastBroadcastId != null) broadcastJson(lastBroadcastId!!) else ""
-                Response(200, """{"items":[${items}]}""")
+                json(200, """{"items":[${items}]}""")
             }
-            ex.requestMethod == "POST" -> {
+            req.method == "POST" -> {
                 val id = "bc-${nextId.incrementAndGet()}"
                 lastBroadcastId = id
                 if (broadcastLifecycle == "complete" || broadcastLifecycle == "revoked") broadcastLifecycle = "ready"
-                Response(200, broadcastJson(id))
+                json(200, broadcastJson(id))
             }
-            else -> Response(405, errorBody(405, "methodNotAllowed", ""))
+            else -> json(405, errorBody(405, "methodNotAllowed", ""))
         }
     }
 
-    private fun handleStreams(ex: HttpExchange): Response {
-        val q = query(ex.requestURI)
-        return when (ex.requestMethod) {
+    private fun handleStreams(req: RecordedRequest): MockResponse {
+        return when (req.method) {
             "GET" -> {
                 val id = lastStreamId
                 val items = if (id != null) streamJson(id) else ""
-                Response(200, """{"items":[${items}]}""")
+                json(200, """{"items":[${items}]}""")
             }
             "POST" -> {
                 val id = "st-${nextId.incrementAndGet()}"
                 lastStreamId = id
-                Response(200, streamJson(id))
+                json(200, streamJson(id))
             }
-            else -> Response(405, errorBody(405, "methodNotAllowed", ""))
+            else -> json(405, errorBody(405, "methodNotAllowed", ""))
         }
     }
 
-    private fun handleChatMessages(ex: HttpExchange): Response {
-        val q = query(ex.requestURI)
-        return when (ex.requestMethod) {
+    private fun handleChatMessages(req: RecordedRequest): MockResponse {
+        val q = query(req)
+        return when (req.method) {
             "GET" -> {
-                if (chatDisabled) return Response(403, errorBody(403, "liveChatDisabled", "Chat disabled"))
+                if (chatDisabled) return json(403, errorBody(403, "liveChatDisabled", "Chat disabled"))
                 val lcid = q["liveChatId"]
-                if (liveChatId == null || lcid != liveChatId) return Response(404, errorBody(404, "liveChatNotFound", "Not found"))
+                if (liveChatId == null || lcid != liveChatId) return json(404, errorBody(404, "liveChatNotFound", "Not found"))
                 val items = synchronized(chatMessages) {
                     val out = chatMessages.mapIndexed { i, t ->
                         """{"id":"m$i","snippet":{"type":"textMessageEvent","liveChatId":"${esc(lcid ?: "")}","textMessageDetails":{"messageText":"${esc(t)}"},"publishedAt":"2026-01-01T00:00:00Z"},"authorDetails":{"displayName":"Viewer"}}"""
@@ -151,16 +154,16 @@ class MockYouTubeApiServer {
                     chatMessages.clear()
                     out.joinToString(",")
                 }
-                Response(200, """{"items":[${items}],"pollingIntervalMillis":5000,"nextPageToken":"tok2"}""")
+                json(200, """{"items":[${items}],"pollingIntervalMillis":5000,"nextPageToken":"tok2"}""")
             }
             "POST" -> {
-                if (chatDisabled) return Response(403, errorBody(403, "liveChatDisabled", "Chat disabled"))
-                val body = ex.requestBody.readBytes().toString(StandardCharsets.UTF_8)
+                if (chatDisabled) return json(403, errorBody(403, "liveChatDisabled", "Chat disabled"))
+                val body = req.body.readString(StandardCharsets.UTF_8)
                 val msg = Regex("\"messageText\"\\s*:\\s*\"([^\"]*)\"").find(body)?.groupValues?.get(1) ?: "sent"
                 synchronized(sentMessages) { sentMessages.add(msg) }
-                Response(200, """{"id":"sent-${nextId.incrementAndGet()}"}""")
+                json(200, """{"id":"sent-${nextId.incrementAndGet()}"}""")
             }
-            else -> Response(405, errorBody(405, "methodNotAllowed", ""))
+            else -> json(405, errorBody(405, "methodNotAllowed", ""))
         }
     }
 
@@ -174,8 +177,8 @@ class MockYouTubeApiServer {
         return """{"id":"${esc(id)}","snippet":{"title":"Mock Stream"},"cdn":{"ingestionType":"rtmp","ingestionInfo":{"ingestionAddress":"rtmp://127.0.0.1/live","streamName":"key123"}},"status":{"streamStatus":"active"}}"""
     }
 
-    private fun query(uri: URI): Map<String, String> {
-        val raw = uri.rawQuery ?: return emptyMap()
+    private fun query(req: RecordedRequest): Map<String, String> {
+        val raw = req.requestUrl?.encodedQuery ?: return emptyMap()
         return raw.split("&").filter { it.isNotBlank() }.associate {
             val parts = it.split("=", limit = 2)
             val k = URLDecoder.decode(parts[0], "UTF-8")
@@ -184,10 +187,11 @@ class MockYouTubeApiServer {
         }
     }
 
+    private fun json(code: Int, body: String): MockResponse =
+        MockResponse().setResponseCode(code).setHeader("Content-Type", "application/json; charset=utf-8").setBody(body)
+
     private fun errorBody(code: Int, reason: String, message: String): String =
         """{"error":{"code":$code,"message":"${esc(message)}","errors":[{"reason":"${esc(reason)}","message":"${esc(message)}"}]}}"""
 
     private fun esc(s: String): String = s.replace("\\", "\\\\").replace("\"", "\\\"")
-
-    private data class Response(val code: Int, val body: String)
 }

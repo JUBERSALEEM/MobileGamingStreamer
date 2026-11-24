@@ -27,10 +27,14 @@ jobs:
       - name: Check out source
         uses: actions/checkout@v4
 
+      - name: Prepare artifact dirs
+        run: mkdir -p artifacts/logcat artifacts/screenshots artifacts/test-results artifacts/debug artifacts/crash
+
       - name: KVM check and permissions
         run: |
-          echo "KVM status:"
-          ls -la /dev/kvm || true
+          set -euo pipefail
+          echo "KVM status:" | tee artifacts/debug/kvm.txt
+          ls -la /dev/kvm 2>&1 | tee -a artifacts/debug/kvm.txt || true
           if [ ! -e /dev/kvm ]; then
             echo "::warning::/dev/kvm missing; emulator acceleration unavailable"
           fi
@@ -53,13 +57,28 @@ jobs:
           export ANDROID_SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
           echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT" >> "$GITHUB_ENV"
           echo "ANDROID_HOME=$ANDROID_SDK_ROOT" >> "$GITHUB_ENV"
-          export PATH="$ANDROID_SDK_ROOT/platform-tools:$ANDROID_SDK_ROOT/emulator:$ANDROID_SDK_ROOT/cmdline-tools/latest/bin:$PATH"
+          # Find cmdline-tools
+          CMDLINE_BIN=""
+          for d in "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin" "$ANDROID_SDK_ROOT/cmdline-tools/"*/bin; do
+            if [ -x "$d/sdkmanager" ]; then CMDLINE_BIN="$d"; break; fi
+          done
+          if [ -z "$CMDLINE_BIN" ]; then
+            echo "::error::sdkmanager not found under $ANDROID_SDK_ROOT/cmdline-tools"
+            find "$ANDROID_SDK_ROOT/cmdline-tools" -maxdepth 3 -type f 2>&1 | head -50 | tee artifacts/debug/cmdline-tools.txt || true
+            exit 1
+          fi
+          echo "CMDLINE_BIN=$CMDLINE_BIN" | tee -a "$GITHUB_ENV"
+          export PATH="$ANDROID_SDK_ROOT/platform-tools:$ANDROID_SDK_ROOT/emulator:$CMDLINE_BIN:$PATH"
+          echo "$ANDROID_SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
+          echo "$ANDROID_SDK_ROOT/emulator" >> "$GITHUB_PATH"
+          echo "$CMDLINE_BIN" >> "$GITHUB_PATH"
           yes | sdkmanager --licenses > /dev/null || true
           sdkmanager --install \
             "platform-tools" \
             "emulator" \
             "platforms;android-${ANDROID_API_LEVEL}" \
-            "system-images;android-${ANDROID_API_LEVEL};${ANDROID_TARGET};${ANDROID_ARCH}"
+            "system-images;android-${ANDROID_API_LEVEL};${ANDROID_TARGET};${ANDROID_ARCH}" 2>&1 | tee artifacts/debug/sdkmanager-install.log
+          sdkmanager --list_installed 2>&1 | tee artifacts/debug/sdkmanager-installed.txt || true
 
       - name: Restore pinned signing key
         if: hashFiles('debug-signing/debug.keystore') != ''
@@ -76,57 +95,68 @@ jobs:
           set -euo pipefail
           APK=app/build/outputs/apk/debug/app-debug.apk
           TEST_APK=app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
-          ls -la "$APK" "$TEST_APK"
-          echo "sha256=$(sha256sum "$APK" | awk '{print $1}')" | tee -a "$GITHUB_OUTPUT"
+          ls -la "$APK" "$TEST_APK" | tee artifacts/debug/apk-info.txt
+          sha256sum "$APK" "$TEST_APK" | tee -a artifacts/debug/apk-info.txt
+          echo "sha256=$(sha256sum "$APK" | awk '{print $1}')" >> "$GITHUB_OUTPUT"
 
       - name: Create AVD
         run: |
           set -euo pipefail
-          export PATH="$ANDROID_SDK_ROOT/platform-tools:$ANDROID_SDK_ROOT/emulator:$ANDROID_SDK_ROOT/cmdline-tools/latest/bin:$PATH"
-          echo "no" | avdmanager create avd -n "$AVD_NAME" -k "system-images;android-${ANDROID_API_LEVEL};${ANDROID_TARGET};${ANDROID_ARCH}" --force
+          export PATH="$ANDROID_SDK_ROOT/platform-tools:$ANDROID_SDK_ROOT/emulator:$CMDLINE_BIN:$PATH"
+          which avdmanager sdkmanager emulator adb 2>&1 | tee artifacts/debug/tool-paths.txt || true
+          PKG="system-images;android-${ANDROID_API_LEVEL};${ANDROID_TARGET};${ANDROID_ARCH}"
+          sdkmanager --list_installed 2>&1 | grep -i "system-images" | tee artifacts/debug/system-images.txt || true
+          echo "no" | avdmanager create avd -n "$AVD_NAME" -k "$PKG" --force 2>&1 | tee artifacts/debug/avd-create.log
           AVD_CFG="$HOME/.android/avd/${AVD_NAME}.avd/config.ini"
+          if [ ! -f "$AVD_CFG" ]; then
+            echo "::error::AVD config not found at $AVD_CFG"
+            find "$HOME/.android" -maxdepth 4 -type f 2>&1 | tee artifacts/debug/avd-files.txt || true
+            exit 1
+          fi
           {
             echo "hw.keyboard=yes"
             echo "hw.ramSize=2048"
             echo "disk.dataPartition.size=4096M"
           } >> "$AVD_CFG"
+          echo "AVD created" | tee -a artifacts/debug/avd-create.log
 
       - name: Start emulator
         run: |
           set -euo pipefail
-          export PATH="$ANDROID_SDK_ROOT/platform-tools:$ANDROID_SDK_ROOT/emulator:$ANDROID_SDK_ROOT/cmdline-tools/latest/bin:$PATH"
+          export PATH="$ANDROID_SDK_ROOT/platform-tools:$ANDROID_SDK_ROOT/emulator:$CMDLINE_BIN:$PATH"
           adb start-server
-          nohup emulator -avd "$AVD_NAME" -no-window -gpu swiftshader_indirect -no-audio -no-boot-anim -no-snapshot-save -camera-back none > emulator.log 2>&1 &
-          echo $! > emulator.pid
+          nohup emulator -avd "$AVD_NAME" -no-window -gpu swiftshader_indirect -no-audio -no-boot-anim -no-snapshot-save -camera-back none > artifacts/debug/emulator.log 2>&1 &
+          echo $! > artifacts/debug/emulator.pid
           echo "Waiting for device..."
           adb wait-for-device
           boot=""
           for i in $(seq 1 180); do
             boot=$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)
             if [ "$boot" = "1" ]; then
-              echo "Boot completed after ${i}*5s"
+              echo "Boot completed after ${i}*5s" | tee artifacts/debug/boot.txt
               break
             fi
             sleep 5
           done
           if [ "$boot" != "1" ]; then
             echo "::error::Emulator did not boot"
-            tail -200 emulator.log || true
+            tail -200 artifacts/debug/emulator.log || true
+            adb devices -l 2>&1 | tee artifacts/debug/adb-devices.txt || true
             exit 1
           fi
           adb shell input keyevent 82 || true
+          adb devices -l 2>&1 | tee artifacts/debug/adb-devices.txt || true
 
       - name: Install and launch app
         run: |
           set -euo pipefail
           export PATH="$ANDROID_SDK_ROOT/platform-tools:$ANDROID_SDK_ROOT/emulator:$PATH"
-          mkdir -p artifacts/logcat artifacts/screenshots artifacts/test-results
           adb logcat -c || true
           adb logcat -v time > artifacts/logcat/logcat.txt &
-          echo $! > logcat.pid
-          adb install -r app/build/outputs/apk/debug/app-debug.apk
-          adb shell pm list packages | grep jubersaleem
-          adb shell am start -W -n com.jubersaleem.mobilegamingstreamer.debug/com.jubersaleem.mobilegamingstreamer.MainActivity || true
+          echo $! > artifacts/debug/logcat.pid
+          adb install -r app/build/outputs/apk/debug/app-debug.apk 2>&1 | tee artifacts/debug/install.txt
+          adb shell pm list packages | grep jubersaleem | tee artifacts/debug/packages.txt
+          adb shell am start -W -n com.jubersaleem.mobilegamingstreamer.debug/com.jubersaleem.mobilegamingstreamer.MainActivity 2>&1 | tee artifacts/debug/launch.txt || true
           sleep 12
           adb exec-out screencap -p > artifacts/screenshots/after-launch.png || true
 
@@ -134,14 +164,15 @@ jobs:
         run: |
           set -euo pipefail
           export PATH="$ANDROID_SDK_ROOT/platform-tools:$ANDROID_SDK_ROOT/emulator:$PATH"
-          adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+          adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk 2>&1 | tee artifacts/debug/install-test.txt
           set +e
-          adb shell am instrument -w -r -e log true com.jubersaleem.mobilegamingstreamer.debug.test/androidx.test.runner.AndroidJUnitRunner | tee artifacts/test-results/instrumentation.txt
+          timeout 20m adb shell am instrument -w -r -e log true com.jubersaleem.mobilegamingstreamer.debug.test/androidx.test.runner.AndroidJUnitRunner | tee artifacts/test-results/instrumentation.txt
           INST_EXIT=${PIPESTATUS[0]}
           set -e
           adb exec-out screencap -p > artifacts/screenshots/after-tests.png || true
-          if [ -f logcat.pid ]; then kill "$(cat logcat.pid)" || true; fi
+          if [ -f artifacts/debug/logcat.pid ]; then kill "$(cat artifacts/debug/logcat.pid)" 2>/dev/null || true; fi
           sleep 2
+          echo "instrumentation_exit=$INST_EXIT" | tee artifacts/debug/instrumentation-exit.txt
           if grep -q "FAILURES!!!" artifacts/test-results/instrumentation.txt; then
             echo "::error::Instrumented tests reported failures"
             exit 1
@@ -155,9 +186,14 @@ jobs:
         if: always()
         run: |
           export PATH="$ANDROID_SDK_ROOT/platform-tools:$PATH"
-          mkdir -p artifacts/crash
-          adb shell dumpsys dropbox --print 2>/dev/null | tail -400 > artifacts/crash/dropbox.txt || true
-          adb logcat -d -b crash > artifacts/crash/crash-buffer.txt || true
+          timeout 30 adb devices -l > artifacts/debug/final-adb-devices.txt 2>&1 || true
+          if timeout 10 adb shell echo ok >/dev/null 2>&1; then
+            timeout 30 adb shell dumpsys dropbox --print 2>/dev/null | tail -400 > artifacts/crash/dropbox.txt || true
+            timeout 30 adb logcat -d -b crash > artifacts/crash/crash-buffer.txt 2>&1 || true
+            timeout 30 adb logcat -d > artifacts/logcat/logcat-dump.txt 2>&1 || true
+          else
+            echo "no adb device available for crash collection" > artifacts/crash/no-device.txt
+          fi
 
       - name: Upload emulator artifacts
         if: always()
@@ -166,6 +202,5 @@ jobs:
           name: emulator-smoke-${{ github.sha }}
           path: |
             artifacts/**
-            emulator.log
           if-no-files-found: warn
           retention-days: 14

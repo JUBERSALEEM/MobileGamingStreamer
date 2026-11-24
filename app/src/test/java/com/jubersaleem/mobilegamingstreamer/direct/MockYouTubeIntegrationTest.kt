@@ -4,10 +4,12 @@ import com.jubersaleem.mobilegamingstreamer.chat.UrlConnectionTransport
 import com.jubersaleem.mobilegamingstreamer.chat.YouTubeChatApi
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
-import org.junit.Ignore
 import org.junit.Test
 
-@Ignore("Runs in JVM harness; Robolectric shadows HttpURLConnection in testDebugUnitTest - TODO: rewrite with MockWebServer")
+/**
+ * Deterministic mock YouTube Data API integration tests. Runs in JVM unit tests
+ * (testDebugUnitTest) via OkHttp MockWebServer; no real network/credentials.
+ */
 class MockYouTubeIntegrationTest {
 
     private fun withMock(block: (MockYouTubeApiServer, UrlConnectionTransport) -> Unit) {
@@ -35,7 +37,7 @@ class MockYouTubeIntegrationTest {
             privacy = "private",
             scheduledStartIso = "2026-01-01T00:00:00Z"
         ) { true }
-        assertTrue(provision is DirectProvisioning.Outcome.Ok)
+        assertTrue("got $provision", provision is DirectProvisioning.Outcome.Ok)
         val p = (provision as DirectProvisioning.Outcome.Ok).provisioned
         assertTrue(p.broadcastId.isNotBlank())
         assertTrue(p.rtmpUrl.contains("rtmp://"))
