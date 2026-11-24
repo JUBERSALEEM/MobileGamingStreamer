@@ -769,7 +769,7 @@ class YouTubeChatProvider(
     /**
      * Honest one-line API error: parameter rejections are named as
      * request-shape problems (never auth), everything else keeps the
-     * legacy "YouTube error: <reason>" wording the UI already shows.
+     * HTTP status, API reason, and useful diagnostic details.
      */
     private fun apiErrorLine(error: YouTubeChatApi.ApiError): String {
         val reason = error.reason.takeUnless { it.isBlank() || it == "unknown" }
@@ -781,7 +781,11 @@ class YouTubeChatProvider(
             .takeUnless { it.isBlank() }
         val detail = listOfNotNull(reason, message).distinct().joinToString(" — ")
             .ifBlank { "No diagnostic message was returned." }
-        return "YouTube API HTTP ${error.code}: $detail"
+        return if (error.isParams()) {
+            "YouTube API HTTP ${error.code}: parameter error (invalid request parameters) — $detail"
+        } else {
+            "YouTube API HTTP ${error.code}: $detail"
+        }
     }
 
     /**
