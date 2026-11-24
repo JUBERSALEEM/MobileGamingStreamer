@@ -139,28 +139,26 @@ jobs:
           if [ ! -f "$AVD_CFG" ]; then
             echo "avdmanager did not create config.ini; creating minimal AVD config" | tee -a artifacts/debug/avd-create.log
             mkdir -p "$AVD_DIR"
-            cat > "$HOME/.android/avd/${AVD_NAME}.ini" <<INI
-avd.ini.encoding=UTF-8
-path=$AVD_DIR
-path.rel=avd/${AVD_NAME}.avd
-target=android-${ANDROID_API_LEVEL}
-INI
-            cat > "$AVD_CFG" <<CFG
-AvdId=${AVD_NAME}
-avd.ini.displayname=${AVD_NAME}
-abi.type=${ANDROID_ARCH}
-hw.cpu.arch=x86_64
-image.sysdir.1=system-images/android-${ANDROID_API_LEVEL}/${ANDROID_TARGET}/${ANDROID_ARCH}/
-tag.display=Google APIs
-tag.id=${ANDROID_TARGET}
-hw.lcd.density=420
-hw.lcd.height=2400
-hw.lcd.width=1080
-hw.keyboard=yes
-hw.ramSize=2048
-disk.dataPartition.size=4096M
-vm.heapSize=256
-CFG
+            printf '%s\n' \
+              "avd.ini.encoding=UTF-8" \
+              "path=$AVD_DIR" \
+              "path.rel=avd/${AVD_NAME}.avd" \
+              "target=android-${ANDROID_API_LEVEL}" > "$HOME/.android/avd/${AVD_NAME}.ini"
+            printf '%s\n' \
+              "AvdId=${AVD_NAME}" \
+              "avd.ini.displayname=${AVD_NAME}" \
+              "abi.type=${ANDROID_ARCH}" \
+              "hw.cpu.arch=x86_64" \
+              "image.sysdir.1=system-images/android-${ANDROID_API_LEVEL}/${ANDROID_TARGET}/${ANDROID_ARCH}/" \
+              "tag.display=Google APIs" \
+              "tag.id=${ANDROID_TARGET}" \
+              "hw.lcd.density=420" \
+              "hw.lcd.height=2400" \
+              "hw.lcd.width=1080" \
+              "hw.keyboard=yes" \
+              "hw.ramSize=2048" \
+              "disk.dataPartition.size=4096M" \
+              "vm.heapSize=256" > "$AVD_CFG"
           fi
           {
             echo "hw.keyboard=yes"
