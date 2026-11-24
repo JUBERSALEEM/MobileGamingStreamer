@@ -244,7 +244,13 @@ object DirectProvisioning {
                     if (settleRefund(bound, YouTubeDirectApi.COST_BIND, refund)) {
                         spent -= YouTubeDirectApi.COST_BIND
                     }
-                    return Outcome.Failed(DirectErrors.fromApi(bound.error), spent)
+                    // Tag the step: a failed bind is a specific,
+                    // diagnosable stage ("BIND_FAILED"), not a generic
+                    // rejected request.
+                    return Outcome.Failed(
+                        DirectErrors.fromApi(bound.error).copy(code = "BIND_FAILED"),
+                        spent
+                    )
                 }
                 YouTubeChatApi.ApiOutcome.TransportFailed -> {
                     settleRefund(
