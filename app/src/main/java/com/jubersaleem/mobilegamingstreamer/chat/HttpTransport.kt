@@ -60,7 +60,7 @@ internal class UrlConnectionTransport(
         headers: Map<String, String>,
         body: ByteArray?
     ): HttpTransport.Result? {
-        if (!url.startsWith("https://")) return null
+        if (!isAllowedUrl(url)) return null
         try {
             val connection = java.net.URL(url).openConnection() as? java.net.HttpURLConnection
                 ?: return null
@@ -87,6 +87,20 @@ internal class UrlConnectionTransport(
             }
         } catch (_: Exception) {
             return null
+        }
+    }
+
+    private fun isAllowedUrl(url: String): Boolean {
+        if (url.startsWith("https://")) return true
+        if (!url.startsWith("http://")) return false
+        // Test/mock only: allow loopback so deterministic local mock
+        // servers can be used in JVM/instrumented tests. Never used by
+        // production Google endpoints.
+        return try {
+            val host = java.net.URI(url).host?.lowercase() ?: return false
+            host == "localhost" || host == "127.0.0.1" || host == "::1" || host == "10.0.2.2"
+        } catch (_: Exception) {
+            false
         }
     }
 

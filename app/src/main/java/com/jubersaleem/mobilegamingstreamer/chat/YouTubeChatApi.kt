@@ -33,8 +33,23 @@ import com.jubersaleem.mobilegamingstreamer.chat.JsonLite.str
 object YouTubeChatApi {
     const val SCOPE_READ = "https://www.googleapis.com/auth/youtube.readonly"
     const val SCOPE_SEND = "https://www.googleapis.com/auth/youtube"
+    const val DEFAULT_API_BASE = "https://www.googleapis.com/youtube/v3"
 
-    const val API_BASE = "https://www.googleapis.com/youtube/v3"
+    @Volatile
+    var API_BASE: String = DEFAULT_API_BASE
+
+    /**
+     * Test/debug-only override for emulator/mock integration tests.
+     * Never call in production flows. Release builds should keep the
+     * default Google API base.
+     */
+    fun overrideApiBaseForTestOnly(base: String) {
+        API_BASE = base.trimEnd('/').ifBlank { DEFAULT_API_BASE }
+    }
+
+    fun resetApiBaseForTestOnly() {
+        API_BASE = DEFAULT_API_BASE
+    }
     const val COST_BROADCAST_LIST = 1
     const val COST_CHAT_LIST = 5
     const val COST_CHAT_INSERT = 20
