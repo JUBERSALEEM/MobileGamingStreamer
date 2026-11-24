@@ -101,9 +101,13 @@ class DestinationProfileTest {
 
     @Test
     fun fpsIsSnappedOntoTheDocumentedLadder() {
+        // Same rule as CdnProfile.frameRateOf: >= 60 is the 60 rung,
+        // anything below it is the 30 rung. 59 snapping DOWN to 30 is
+        // deliberate — the app never claims a rate the encoder was not
+        // asked for.
         assertEquals(30, DestinationProfileRules.snapFps(29))
         assertEquals(30, DestinationProfileRules.snapFps(30))
-        assertEquals(60, DestinationProfileRules.snapFps(59))
+        assertEquals(30, DestinationProfileRules.snapFps(59))
         assertEquals(60, DestinationProfileRules.snapFps(60))
         assertEquals(60, DestinationProfileRules.snapFps(120))
     }

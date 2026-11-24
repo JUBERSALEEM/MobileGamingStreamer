@@ -55,7 +55,7 @@ data class LiveDashboardMetrics(
 
     companion object {
         /** Reference-intent width for the full row. */
-        const val EXPANDED_WIDTH_DP = 340
+        const val EXPANDED_WIDTH_DP = 372
 
         /** Narrow-screen width: same row, tighter. */
         const val COMPACT_WIDTH_DP = 300
@@ -86,17 +86,17 @@ data class LiveDashboardMetrics(
             return if (expanded) {
                 LiveDashboardMetrics(
                     heightPx = dp(56f),
-                    padHPx = dp(12f),
-                    padVPx = dp(8f),
-                    iconPx = dp(32f),
+                    padHPx = dp(10f),
+                    padVPx = dp(7f),
+                    iconPx = dp(28f),
                     liveDotPx = dp(7f),
-                    previewWidthPx = dp(56f),
-                    previewHeightPx = dp(32f),
+                    previewWidthPx = dp(48f),
+                    previewHeightPx = dp(28f),
                     previewRadiusPx = dp(6f),
-                    controlPx = dp(28f),
-                    gapPx = dp(10f),
-                    gapTightPx = dp(6f),
-                    statPadHPx = dp(7f),
+                    controlPx = dp(24f),
+                    gapPx = dp(7f),
+                    gapTightPx = dp(4f),
+                    statPadHPx = dp(5f),
                     hairlinePx = dp(1f),
                     separatorHeightPx = dp(26f),
                     titleSp = 13,
@@ -118,18 +118,18 @@ data class LiveDashboardMetrics(
                 )
             } else {
                 LiveDashboardMetrics(
-                    heightPx = dp(48f),
-                    padHPx = dp(9f),
-                    padVPx = dp(6f),
-                    iconPx = dp(26f),
+                    heightPx = dp(46f),
+                    padHPx = dp(8f),
+                    padVPx = dp(5f),
+                    iconPx = dp(24f),
                     liveDotPx = dp(6f),
-                    previewWidthPx = dp(42f),
-                    previewHeightPx = dp(24f),
+                    previewWidthPx = dp(38f),
+                    previewHeightPx = dp(22f),
                     previewRadiusPx = dp(5f),
-                    controlPx = dp(24f),
-                    gapPx = dp(6f),
-                    gapTightPx = dp(4f),
-                    statPadHPx = dp(4f),
+                    controlPx = dp(20f),
+                    gapPx = dp(4f),
+                    gapTightPx = dp(3f),
+                    statPadHPx = dp(3f),
                     hairlinePx = maxOf(1, dp(0.75f)),
                     separatorHeightPx = dp(20f),
                     titleSp = 11,

@@ -97,8 +97,13 @@ class DirectStatsTest {
         assertEquals(expected, DirectStats.parseIsoUtcMs("2026-11-24T13:42:05Z"))
         assertEquals(expected, DirectStats.parseIsoUtcMs("2026-11-24T13:42:05+00:00"))
         assertEquals(expected, DirectStats.parseIsoUtcMs(" 2026-11-24T13:42:05Z "))
-        // Local-offset and junk values are refused rather than guessed.
-        assertEquals(null, DirectStats.parseIsoUtcMs("2026-11-24T13:42:05+05:30"))
+        // A non-UTC offset is still a valid INSTANT and must convert
+        // correctly (13:42 at +05:30 is 08:12 UTC).
+        assertEquals(
+            java.time.Instant.parse("2026-11-24T08:12:05Z").toEpochMilli(),
+            DirectStats.parseIsoUtcMs("2026-11-24T13:42:05+05:30")
+        )
+        // Genuine junk is refused rather than guessed.
         assertEquals(null, DirectStats.parseIsoUtcMs("yesterday"))
         assertEquals(null, DirectStats.parseIsoUtcMs(""))
         assertEquals(null, DirectStats.parseIsoUtcMs(null))

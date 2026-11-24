@@ -285,7 +285,30 @@ class PhaseNStructureTest {
             pages.contains("sessionChatLine(qualityUi.sessionChatYt, qualityUi.sessionChatTw)")
         )
         val overlay = src("overlay/FloatingControlService.kt")
-        assertTrue(overlay.contains("compactStatsLabel"))
+        // The overlay dashboard was redesigned (Part D) from a stacked
+        // text panel into ONE horizontal pill. The intent of this pin is
+        // unchanged — elapsed time, chat and viewer stats must all be
+        // present on the overlay surface — but it now asserts the
+        // single-row dashboard's real bindings.
+        assertTrue(
+            "the overlay must render the single-row dashboard",
+            overlay.contains("LiveDashboardView(")
+        )
+        assertTrue(
+            "elapsed/duration must come from the confirmed live start",
+            overlay.contains("liveSinceMs")
+        )
+        assertTrue(
+            "chat count must come from the genuine provider counter",
+            overlay.contains("totalReceived()")
+        )
+        assertTrue(
+            "viewer stats must be bound from the polled Direct stats",
+            overlay.contains("statsConcurrent")
+        )
+        // The full panel (which owns chat text and the session line)
+        // must still exist: the redesign replaced the compact surface,
+        // not the controls.
         assertTrue(overlay.contains("sessionMiniLine()"))
     }
 }
