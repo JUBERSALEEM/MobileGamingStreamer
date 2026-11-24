@@ -133,6 +133,9 @@ jobs:
       - name: Build Android release APK
         run: gradle :app:assembleRelease --no-daemon
 
+      - name: Build Android debug APK
+        run: gradle :app:assembleDebug --no-daemon
+
       - name: Verify release APK signing certificate
         shell: bash
         run: |
@@ -148,24 +151,46 @@ jobs:
             exit 1
           fi
 
+      - name: Verify debug APK signing certificate
+        shell: bash
+        run: |
+          APK="app/build/outputs/apk/debug/app-debug.apk"
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
+          test -x "$APKSIGNER"
+          CERT_OUTPUT="$("$APKSIGNER" verify --verbose --print-certs "$APK")"
+          echo "$CERT_OUTPUT"
+          EXPECTED="$(keytool -exportcert -keystore "$GITHUB_WORKSPACE/debug-signing/debug.keystore" -storepass android -alias androiddebugkey | sha256sum | awk '{print toupper($1)}')"
+          ACTUAL="$(printf '%s\n' "$CERT_OUTPUT" | awk -F': ' '/certificate SHA-256 digest:/ {print toupper($NF); exit}')"
+          if [ -z "$ACTUAL" ] || [ "$EXPECTED" != "$ACTUAL" ]; then
+            echo "::error::Debug APK signer does not match the pinned signing key."
+            exit 1
+          fi
+
       - name: Rename APK using app version
         id: apk
         shell: bash
         run: |
-          APK_NAME="MobileGamingStreamer-${{ steps.meta.outputs.version_name }}-dev-ci.apk"
-          cp app/build/outputs/apk/release/app-release.apk "app/build/outputs/apk/release/$APK_NAME"
-          echo "apk_name=$APK_NAME" >> "$GITHUB_OUTPUT"
+          REL_NAME="MobileGamingStreamer-${{ steps.meta.outputs.version_name }}-dev-ci.apk"
+          DBG_NAME="MobileGamingStreamer-${{ steps.meta.outputs.version_name }}-dev-ci-debug.apk"
+          cp app/build/outputs/apk/release/app-release.apk "app/build/outputs/apk/release/$REL_NAME"
+          cp app/build/outputs/apk/debug/app-debug.apk "app/build/outputs/apk/debug/$DBG_NAME"
+          echo "apk_name=$REL_NAME" >> "$GITHUB_OUTPUT"
+          echo "debug_apk_name=$DBG_NAME" >> "$GITHUB_OUTPUT"
 
       - name: Packaging attestation
         run: |
           python3 scripts/packaging_attestation.py \
             app/build/outputs/apk/release/app-release.apk \
-            "app/build/outputs/apk/release/${{ steps.apk.outputs.apk_name }}"
+            "app/build/outputs/apk/release/${{ steps.apk.outputs.apk_name }}" \
+            app/build/outputs/apk/debug/app-debug.apk \
+            "app/build/outputs/apk/debug/${{ steps.apk.outputs.debug_apk_name }}"
 
       - name: Upload dev APK as workflow artifact
         uses: actions/upload-artifact@v4
         with:
           name: MobileGamingStreamer-v${{ steps.meta.outputs.version_name }}-dev-ci
-          path: app/build/outputs/apk/release/${{ steps.apk.outputs.apk_name }}
+          path: |
+            app/build/outputs/apk/release/${{ steps.apk.outputs.apk_name }}
+            app/build/outputs/apk/debug/${{ steps.apk.outputs.debug_apk_name }}
           if-no-files-found: error
           retention-days: 14
