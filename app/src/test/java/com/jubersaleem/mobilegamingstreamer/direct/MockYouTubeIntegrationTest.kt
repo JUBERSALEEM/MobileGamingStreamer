@@ -65,6 +65,68 @@ class MockYouTubeIntegrationTest {
     }
 
     /**
+     * Prompt §4.4/§13.1: the mock models the REAL transition rules, so
+     * an optimistic transition is refused instead of silently
+     * succeeded. Complete→live is not a legal edge.
+     */
+    @Test
+    fun mockRefusesIllegalLifecycleEdges() = withMock { mock, transport ->
+        val provision = DirectProvisioning.provision(
+            transport = transport,
+            accessToken = mock.authorizedToken,
+            title = "Lifecycle",
+            privacy = "private",
+            scheduledStartIso = "2026-01-01T00:00:00Z"
+        ) { true }
+        val p = (provision as DirectProvisioning.Outcome.Ok).provisioned
+
+        assertOk(
+            YouTubeDirectApi.transitionBroadcast(
+                transport, mock.authorizedToken, p.broadcastId, YouTubeDirectApi.Transition.COMPLETE
+            ),
+            "complete"
+        )
+        // complete → live does not exist; YouTube answers 403, and the
+        // app must not treat that as a live confirmation.
+        val relive = YouTubeDirectApi.transitionBroadcast(
+            transport, mock.authorizedToken, p.broadcastId, YouTubeDirectApi.Transition.LIVE
+        )
+        val refused = (relive as YouTubeChatApi.ApiOutcome.Error).error
+        assertEquals(403, refused.code)
+        assertEquals("invalidTransition", refused.reason)
+        val got = assertOk(
+            YouTubeDirectApi.getBroadcast(transport, mock.authorizedToken, p.broadcastId),
+            "getBroadcast after refused transition"
+        )
+        assertEquals("complete", got?.lifeCycleStatus)
+    }
+
+    /**
+     * Prompt §4.4: `directLiveConfirmed` may only be claimed from an
+     * authoritative `live`. A monitor-stream broadcast rejects the
+     * direct ready→live request, so the mock must NOT report live —
+     * this is the "ingest is healthy, nothing is on YouTube" failure.
+     */
+    @Test
+    fun monitorStreamBlocksDirectLiveExactlyLikeYouTube() = withMock { mock, transport ->
+        mock.monitorStreamOn = true
+        val provision = DirectProvisioning.provision(
+            transport = transport,
+            accessToken = mock.authorizedToken,
+            title = "Monitor",
+            privacy = "private",
+            scheduledStartIso = "2026-01-01T00:00:00Z"
+        ) { true }
+        // Provisioning itself must fail: the insert is validated
+        // against what YouTube stored, and a stored monitor stream
+        // cannot go live on ingest with this app's direct transition.
+        assertTrue(
+            "a monitor-gated broadcast must not be accepted silently: $provision",
+            provision is DirectProvisioning.Outcome.Failed
+        )
+    }
+
+    /**
      * Prompt §13.2: full provisioning over the mock API must carry a
      * CURRENT cdn declaration end-to-end, and the mock must refuse the
      * deprecated shape instead of faking success (which is how

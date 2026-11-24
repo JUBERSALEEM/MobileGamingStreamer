@@ -32,6 +32,15 @@ class MockYouTubeApiServer {
      */
     @Volatile var streamActive: Boolean = false
 
+    /**
+     * When true the mock behaves like a broadcast created with
+     * `enableMonitorStream: true`: YouTube refuses the direct
+     * ready→live transition and demands a testing stage first. This
+     * models the failure mode that makes a stream ingest healthily
+     * while never appearing live.
+     */
+    @Volatile var monitorStreamOn: Boolean = false
+
     /** Declaration stored with the last created stream (reported by GET). */
     @Volatile private var declaredResolution: String = "1080p"
     @Volatile private var declaredFrameRate: String = "30fps"
@@ -112,12 +121,48 @@ class MockYouTubeApiServer {
             path.endsWith("/transition") && req.method == "POST" -> {
                 val status = q["broadcastStatus"] ?: return json(400, errorBody(400, "invalidParameter", "missing status"))
                 val id = q["id"] ?: lastBroadcastId ?: "bc-mock"
+                // Model YouTube's transition rules instead of accepting
+                // anything. An always-success mock is how a broken
+                // lifecycle survives to production: the app requests
+                // `live` on a monitor-enabled broadcast, the mock says
+                // 200, and nothing notices the broadcast can never
+                // actually go live. These are the documented edges.
+                val allowed: Boolean = when (status) {
+                    "live" -> broadcastLifecycle == "ready" ||
+                        broadcastLifecycle == "testing" ||
+                        broadcastLifecycle == "liveStarting"
+                    "testing" -> broadcastLifecycle == "ready"
+                    "complete" -> broadcastLifecycle != "complete" &&
+                        broadcastLifecycle != "revoked"
+                    else -> false
+                }
+                if (!allowed) {
+                    return json(
+                        403,
+                        errorBody(403, "invalidTransition", "Cannot transition from " + broadcastLifecycle)
+                    )
+                }
+                // The monitor stream gates the LIVE transition: with it
+                // enabled YouTube requires a `testing` stage first.
+                if (status == "live" && monitorStreamOn && broadcastLifecycle == "ready") {
+                    return json(
+                        403,
+                        errorBody(
+                            403, "invalidTransition",
+                            "Monitor stream requires a testing stage before live"
+                        )
+                    )
+                }
                 broadcastLifecycle = when (status) {
                     "testing" -> "testing"
                     "live" -> "live"
                     "complete" -> "complete"
                     else -> broadcastLifecycle
                 }
+                // Going live activates the ingest stream, exactly as a
+                // real session would: this is what makes a later reuse
+                // check realistically reject an in-use stream.
+                if (broadcastLifecycle == "live") streamActive = true
                 json(200, """{"id":"${esc(id)}","status":{"lifeCycleStatus":"${esc(broadcastLifecycle)}"}}""")
             }
             req.method == "GET" -> {
@@ -212,7 +257,7 @@ class MockYouTubeApiServer {
     private fun broadcastJson(id: String): String {
         val bound = boundStreamId?.let { ""","boundStreamId":"${esc(it)}"""" } ?: ""
         val lcid = liveChatId?.let { ""","liveChatId":"${esc(it)}"""" } ?: ""
-        return """{"id":"${esc(id)}","snippet":{"title":"Mock Broadcast","description":"desc","scheduledStartTime":"2026-01-01T00:00:00Z"${lcid}},"status":{"lifeCycleStatus":"${esc(broadcastLifecycle)}","privacyStatus":"private","selfDeclaredMadeForKids":false},"contentDetails":{"enableAutoStart":true,"monitorStream":{"enableMonitorStream":false}${bound}}}"""
+        return """{"id":"${esc(id)}","snippet":{"title":"Mock Broadcast","description":"desc","scheduledStartTime":"2026-01-01T00:00:00Z"${lcid}},"status":{"lifeCycleStatus":"${esc(broadcastLifecycle)}","privacyStatus":"private","selfDeclaredMadeForKids":false},"contentDetails":{"enableAutoStart":true,"monitorStream":{"enableMonitorStream":${monitorStreamOn}}${bound}}}"""
     }
 
     /**
