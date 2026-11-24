@@ -112,8 +112,11 @@ jobs:
       - name: Check duplicate imports
         run: python3 scripts/check_duplicate_imports.py
 
-      - name: Run unit tests and Android lint
-        run: gradle :app:testDebugUnitTest :app:lintDebug --no-daemon
+      - name: Run unit tests
+        run: gradle :app:testDebugUnitTest --no-daemon
+
+      - name: Run Android lint
+        run: gradle :app:lintDebug --no-daemon
 
       - name: Upload test and lint reports on failure
         if: always()
