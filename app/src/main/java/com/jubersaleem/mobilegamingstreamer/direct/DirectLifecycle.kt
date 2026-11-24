@@ -25,6 +25,18 @@ package com.jubersaleem.mobilegamingstreamer.direct
  * Pure Kotlin with no Android dependencies.
  */
 object DirectLifecycle {
+    /** User-facing Direct broadcast phase (authoritative for UI/diagnostics). */
+    object DirectPhase {
+        const val IDLE = "IDLE"
+        const val PROVISIONING = "PROVISIONING"
+        const val STARTING = "STARTING"
+        const val LIVE = "LIVE"
+        const val RECONNECTING = "RECONNECTING"
+        const val STOPPING = "STOPPING"
+        const val FAILED = "FAILED"
+        const val COMPLETED = "COMPLETED"
+    }
+
     enum class Phase {
         /** Nothing provisioned; the only state GO LIVE may start from. */
         IDLE,

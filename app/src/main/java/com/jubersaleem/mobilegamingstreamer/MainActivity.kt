@@ -167,6 +167,9 @@ class MainActivity : ComponentActivity() {
     private var statsConcurrent by mutableStateOf(-1L)
     private var statsTotal by mutableStateOf(-1L)
     private var statsAt by mutableStateOf(0L)
+    private var directPhase by mutableStateOf(com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle.DirectPhase.IDLE)
+    private var directPhaseDetail by mutableStateOf("")
+    private var directLiveConfirmed by mutableStateOf(false)
     private var sessionChatYt by mutableStateOf(0L)
     private var sessionChatTw by mutableStateOf(0L)
     // N3 provisioning state (per GO LIVE; the RTMP key inside
@@ -298,6 +301,14 @@ class MainActivity : ComponentActivity() {
             statsConcurrent = intent.getLongExtra(RtmpBroadcastService.EXTRA_STATUS_STATS_CONCURRENT, -1L)
             statsTotal = intent.getLongExtra(RtmpBroadcastService.EXTRA_STATUS_STATS_TOTAL, -1L)
             statsAt = intent.getLongExtra(RtmpBroadcastService.EXTRA_STATUS_STATS_AT, 0L)
+            directPhase = intent.getStringExtra(RtmpBroadcastService.EXTRA_STATUS_DIRECT_PHASE)
+                ?: directPhase
+            directPhaseDetail = intent.getStringExtra(RtmpBroadcastService.EXTRA_STATUS_DIRECT_DETAIL)
+                ?: directPhaseDetail
+            directLiveConfirmed = intent.getBooleanExtra(
+                RtmpBroadcastService.EXTRA_STATUS_DIRECT_LIVE_CONFIRMED,
+                directLiveConfirmed
+            )
             // Exact per-provider chat counts (same process, same
             // manager the overlay reads — refreshed each tick).
             try {
@@ -318,6 +329,13 @@ class MainActivity : ComponentActivity() {
                 pendingPushEncoding = null
                 lastPushOutcome = null
                 lastPushOutcomeEncoding = null
+                if (directPhase != com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle.DirectPhase.COMPLETED &&
+                    directPhase != com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle.DirectPhase.FAILED
+                ) {
+                    directPhase = com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle.DirectPhase.IDLE
+                    directPhaseDetail = ""
+                    directLiveConfirmed = false
+                }
             }
             // R9 ack: exactly one pending delivery resolves per ack.
             // APPLIED confirms the bytes as the truth; FAILED keeps
@@ -821,6 +839,9 @@ class MainActivity : ComponentActivity() {
                         streamAudioMuted = streamAudioMuted,
                         audioCaptureActive = audioCaptureActive,
                         capturePhase = capturePhase,
+                        directPhase = directPhase,
+                        directPhaseDetail = directPhaseDetail,
+                        directLiveConfirmed = directLiveConfirmed,
                         floatingControlsAvailable = Settings.canDrawOverlays(this@MainActivity),
                         server = server,
                         key = key,

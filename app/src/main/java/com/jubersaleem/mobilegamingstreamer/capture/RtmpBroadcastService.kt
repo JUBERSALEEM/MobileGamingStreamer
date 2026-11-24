@@ -154,6 +154,11 @@ class RtmpBroadcastService : Service() {
     private var directStatsConcurrent: Long? = null
     private var directStatsTotal: Long? = null
     private var directStatsAtMs = 0L
+    private var directPhase: String = com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle.DirectPhase.IDLE
+    private var directPhaseDetail: String = ""
+    private var directLiveConfirmed: Boolean = false
+    private var directLiveVerifyWorker: Thread? = null
+    @Volatile private var directLiveVerifyStop = false
     // N6 independent mic mute (ProcessedMix leg only — GAME mode has
     // no mic in the mix, so the toggle no-ops there, honestly).
     private var micMuted = false
@@ -1504,6 +1509,15 @@ class RtmpBroadcastService : Service() {
         abrEnabled = intent.getBooleanExtra(EXTRA_ABR_ENABLED, true)
         directBroadcastId = intent.getStringExtra(EXTRA_DIRECT_BROADCAST_ID)?.ifBlank { null }
         directVideoId = intent.getStringExtra(EXTRA_DIRECT_VIDEO_ID)?.ifBlank { null }
+        if (!directBroadcastId.isNullOrBlank()) {
+            directPhase = com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle.DirectPhase.STARTING
+            directPhaseDetail = "Broadcast provisioned; starting encoder…"
+            directLiveConfirmed = false
+        } else {
+            directPhase = com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle.DirectPhase.IDLE
+            directPhaseDetail = ""
+            directLiveConfirmed = false
+        }
         // Batch 2d: bind the chat session window — the YouTube
         // provider resolves a broadcast only when the session
         // actually feeds YouTube (Direct leg or a YouTube ingest
@@ -2333,12 +2347,177 @@ class RtmpBroadcastService : Service() {
         directWorker = null
     }
 
-    /** Best-effort live transition on first confirmed frames. */
+    private fun stopDirectLiveVerification() {
+        directLiveVerifyStop = true
+        try {
+            directLiveVerifyWorker?.interrupt()
+        } catch (_: Exception) { }
+        directLiveVerifyWorker = null
+    }
+
+    private fun setDirectPhase(
+        phase: String,
+        detail: String = directPhaseDetail,
+        liveConfirmed: Boolean = directLiveConfirmed,
+        publish: Boolean = true
+    ) {
+        directPhase = phase
+        directPhaseDetail = detail
+        directLiveConfirmed = liveConfirmed
+        recordDiagnostic(DiagnosticEventId.DIRECT_TRANSITION, "phase=$phase $detail".trim())
+        if (publish) {
+            handler.post { try { update(currentMessage) } catch (_: Exception) { } }
+        }
+    }
+
+    /** First confirmed encoder frames: start authoritative YouTube LIVE verification. */
     private fun maybeFireLiveTransition() {
         val broadcastId = directBroadcastId
         if (broadcastId.isNullOrBlank() || liveTransitionFired) return
         liveTransitionFired = true
-        fireDirectTransition(broadcastId, YouTubeDirectApi.Transition.LIVE)
+        if (directPhase == com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle.DirectPhase.STARTING ||
+            directPhase == com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle.DirectPhase.RECONNECTING
+        ) {
+            setDirectPhase(
+                com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle.DirectPhase.STARTING,
+                "Encoder output confirmed; verifying YouTube broadcast is live…",
+                liveConfirmed = directLiveConfirmed
+            )
+        }
+        startDirectLiveVerification(broadcastId)
+    }
+
+    /**
+     * Authoritative Direct verification: do not treat first frames as
+     * proof. Poll the exact broadcast until YouTube reports it live,
+     * fails terminally, or stop/timeout occurs. Best-effort LIVE
+     * transition requests are retried while waiting.
+     */
+    private fun startDirectLiveVerification(broadcastId: String) {
+        stopDirectLiveVerification()
+        directLiveVerifyStop = false
+        val worker = Thread({
+            var transitionAttempts = 0
+            val deadlineMs = SystemClock.elapsedRealtime() + DIRECT_LIVE_VERIFY_TIMEOUT_MS
+            while (!directLiveVerifyStop && !stopping) {
+                val token = when (val auth = ChatManagerHolder.directTokens(this).authorizeSilently()) {
+                    is SilentAuth.Granted -> auth.accessToken
+                    else -> {
+                        setDirectPhase(
+                            com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle.DirectPhase.STARTING,
+                            "Waiting for YouTube sign-in to verify broadcast…",
+                            liveConfirmed = false
+                        )
+                        if (!sleepDirectVerify(15_000L)) return@Thread
+                        continue
+                    }
+                }
+                if (directLiveVerifyStop || stopping) return@Thread
+                if (!directLiveConfirmed && transitionAttempts < 5) {
+                    transitionAttempts += 1
+                    requestDirectTransition(broadcastId, YouTubeDirectApi.Transition.LIVE, token)
+                }
+                if (directLiveVerifyStop || stopping) return@Thread
+                when (val outcome = YouTubeDirectApi.getBroadcast(UrlConnectionTransport(), token, broadcastId)) {
+                    is YouTubeChatApi.ApiOutcome.Ok -> {
+                        val broadcast = outcome.value
+                        val lifecycle = broadcast?.lifeCycleStatus?.ifBlank { null }
+                        when {
+                            broadcast == null -> {
+                                setDirectPhase(
+                                    com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle.DirectPhase.FAILED,
+                                    "YouTube broadcast not found during LIVE verification.",
+                                    liveConfirmed = false
+                                )
+                                return@Thread
+                            }
+                            lifecycle == "live" -> {
+                                setDirectPhase(
+                                    com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle.DirectPhase.LIVE,
+                                    "YouTube broadcast is LIVE (confirmed by API).",
+                                    liveConfirmed = true
+                                )
+                                return@Thread
+                            }
+                            lifecycle == "complete" || lifecycle == "revoked" -> {
+                                setDirectPhase(
+                                    com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle.DirectPhase.FAILED,
+                                    "YouTube broadcast ended before going live ($lifecycle).",
+                                    liveConfirmed = false
+                                )
+                                return@Thread
+                            }
+                            else -> {
+                                val phase = if (recoveryDriver.isRecovering()) {
+                                    com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle.DirectPhase.RECONNECTING
+                                } else {
+                                    com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle.DirectPhase.STARTING
+                                }
+                                setDirectPhase(
+                                    phase,
+                                    "Waiting for YouTube LIVE confirmation (status=${lifecycle ?: "unknown"}).",
+                                    liveConfirmed = false
+                                )
+                            }
+                        }
+                    }
+                    is YouTubeChatApi.ApiOutcome.Error -> {
+                        val failure = DirectErrors.fromApi(outcome.error)
+                        recordDiagnostic(DiagnosticEventId.DIRECT_TRANSITION, "verify failed: ${failure.message}")
+                        if (outcome.error.isAuth()) {
+                            // token may refresh next loop
+                        }
+                    }
+                    YouTubeChatApi.ApiOutcome.TransportFailed -> {
+                        recordDiagnostic(DiagnosticEventId.DIRECT_TRANSITION, "verify failed: network unreachable")
+                    }
+                }
+                if (SystemClock.elapsedRealtime() >= deadlineMs) {
+                    setDirectPhase(
+                        com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle.DirectPhase.FAILED,
+                        "YouTube LIVE was not confirmed before timeout.",
+                        liveConfirmed = false
+                    )
+                    return@Thread
+                }
+                if (!sleepDirectVerify(DIRECT_LIVE_VERIFY_POLL_MS)) return@Thread
+            }
+        }, "MGS-DirectLiveVerify")
+        worker.isDaemon = true
+        directLiveVerifyWorker = worker
+        worker.start()
+    }
+
+    private fun sleepDirectVerify(ms: Long): Boolean {
+        return try {
+            Thread.sleep(ms)
+            !directLiveVerifyStop && !stopping
+        } catch (_: InterruptedException) {
+            false
+        }
+    }
+
+    private fun requestDirectTransition(broadcastId: String, target: String, accessToken: String) {
+        try {
+            if (!directSpend(YouTubeDirectApi.COST_TRANSITION)) {
+                recordDiagnostic(DiagnosticEventId.DIRECT_TRANSITION, "$target skipped: Direct quota guardrail")
+                return
+            }
+            when (val outcome = YouTubeDirectApi.transitionBroadcast(
+                UrlConnectionTransport(), accessToken, broadcastId, target
+            )) {
+                is YouTubeChatApi.ApiOutcome.Ok ->
+                    recordDiagnostic(DiagnosticEventId.DIRECT_TRANSITION, "$target → ${outcome.value ?: "unanswered"}")
+                is YouTubeChatApi.ApiOutcome.Error -> {
+                    settleDirectRefund(outcome, YouTubeDirectApi.COST_TRANSITION)
+                    recordDiagnostic(DiagnosticEventId.DIRECT_TRANSITION, "$target failed: ${DirectErrors.fromApi(outcome.error).message}")
+                }
+                YouTubeChatApi.ApiOutcome.TransportFailed ->
+                    recordDiagnostic(DiagnosticEventId.DIRECT_TRANSITION, "$target failed: network unreachable")
+            }
+        } catch (error: Exception) {
+            recordDiagnostic(DiagnosticEventId.DIRECT_TRANSITION, "$target failed: ${error.javaClass.simpleName}")
+        }
     }
 
     /**
@@ -2386,6 +2565,65 @@ class RtmpBroadcastService : Service() {
         }, "MGS-DirectTransition")
         worker.isDaemon = true
         worker.start()
+    }
+
+    private fun requestDirectCompleteAsync(broadcastId: String) {
+        Thread({
+            var ok = false
+            var last = "not attempted"
+            for (attempt in 1..3) {
+                if (attempt > 1) {
+                    try {
+                        Thread.sleep(2_000L * attempt)
+                    } catch (_: InterruptedException) {
+                        return@Thread
+                    }
+                }
+                val token = when (val auth = ChatManagerHolder.directTokens(this).authorizeSilently()) {
+                    is SilentAuth.Granted -> auth.accessToken
+                    else -> {
+                        last = "YouTube sign-in needed"
+                        continue
+                    }
+                }
+                if (!directSpend(YouTubeDirectApi.COST_TRANSITION)) {
+                    last = "Direct quota guardrail"
+                    break
+                }
+                when (val outcome = YouTubeDirectApi.transitionBroadcast(
+                    UrlConnectionTransport(), token, broadcastId, YouTubeDirectApi.Transition.COMPLETE
+                )) {
+                    is YouTubeChatApi.ApiOutcome.Ok -> {
+                        ok = true
+                        last = outcome.value ?: "complete"
+                        break
+                    }
+                    is YouTubeChatApi.ApiOutcome.Error -> {
+                        settleDirectRefund(outcome, YouTubeDirectApi.COST_TRANSITION)
+                        last = DirectErrors.fromApi(outcome.error).message
+                        if (outcome.error.isQuota()) break
+                    }
+                    YouTubeChatApi.ApiOutcome.TransportFailed -> {
+                        last = "network unreachable"
+                    }
+                }
+            }
+            val phase = if (ok) {
+                com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle.DirectPhase.COMPLETED
+            } else {
+                com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle.DirectPhase.FAILED
+            }
+            val detail = if (ok) {
+                "YouTube broadcast completion requested ($last)."
+            } else {
+                "YouTube broadcast completion failed: $last"
+            }
+            directPhase = phase
+            directPhaseDetail = detail
+            directLiveConfirmed = false
+            recordDiagnostic(DiagnosticEventId.DIRECT_TRANSITION, "complete phase=$phase $detail")
+            handler.post { try { update(currentMessage) } catch (_: Exception) { } }
+        }, "MGS-DirectComplete").apply { isDaemon = true; start() }
     }
 
     /** One low-quota stats poll (worker thread only). */
@@ -2540,14 +2778,25 @@ class RtmpBroadcastService : Service() {
         stopExtraSlots()
         recoveryDriver.onStop()
         secondaryRecoveryDriver.onStop()
-        // N3: best-effort complete-transition for the provisioned
-        // broadcast (fire-and-forget; the teardown never waits).
+        // Direct STOP: request completion reliably (bounded retries),
+        // but never block local teardown.
         val completedBroadcast = directBroadcastId
         stopDirectWorker()
+        stopDirectLiveVerification()
         if (!completedBroadcast.isNullOrBlank()) {
-            fireDirectTransition(completedBroadcast, YouTubeDirectApi.Transition.COMPLETE)
+            setDirectPhase(
+                com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle.DirectPhase.STOPPING,
+                "Stopping YouTube broadcast…",
+                liveConfirmed = directLiveConfirmed,
+                publish = false
+            )
+            requestDirectCompleteAsync(completedBroadcast)
             WidgetMetricsBus.markViewerCount(null)
             WidgetMetricsBus.markViewerState(SceneLiveWidgets.ViewerState.UNAVAILABLE)
+        } else {
+            directPhase = com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle.DirectPhase.IDLE
+            directPhaseDetail = ""
+            directLiveConfirmed = false
         }
         directBroadcastId = null
         directVideoId = null
@@ -2790,6 +3039,9 @@ class RtmpBroadcastService : Service() {
             .putLong(KEY_STATS_CONCURRENT, directStatsConcurrent ?: -1L)
             .putLong(KEY_STATS_TOTAL, directStatsTotal ?: -1L)
             .putLong(KEY_STATS_AT, directStatsAtMs)
+            .putString(KEY_DIRECT_PHASE, directPhase)
+            .putString(KEY_DIRECT_DETAIL, directPhaseDetail)
+            .putBoolean(KEY_DIRECT_LIVE_CONFIRMED, directLiveConfirmed)
             .apply()
         sendBroadcast(Intent(ACTION_STATUS).setPackage(packageName).apply {
             putExtra(EXTRA_STATUS_ACTIVE, active)
@@ -2837,6 +3089,9 @@ class RtmpBroadcastService : Service() {
             putExtra(EXTRA_STATUS_STATS_CONCURRENT, directStatsConcurrent ?: -1L)
             putExtra(EXTRA_STATUS_STATS_TOTAL, directStatsTotal ?: -1L)
             putExtra(EXTRA_STATUS_STATS_AT, directStatsAtMs)
+            putExtra(EXTRA_STATUS_DIRECT_PHASE, directPhase)
+            putExtra(EXTRA_STATUS_DIRECT_DETAIL, directPhaseDetail)
+            putExtra(EXTRA_STATUS_DIRECT_LIVE_CONFIRMED, directLiveConfirmed)
             // R9 delivery ack: present ONLY on scene-delivery outcomes
             // (every other publish omits it, so the activity resolves
             // exactly one pending push per ack).
@@ -2917,6 +3172,7 @@ class RtmpBroadcastService : Service() {
         secondaryRecoveryDriver.onDestroyed()
         stopExtraSlots()
         stopDirectWorker()
+        stopDirectLiveVerification()
         try {
             ChatManagerHolder.bindChatSessionIfPresent(null)
         } catch (_: Exception) { }
@@ -3117,6 +3373,9 @@ class RtmpBroadcastService : Service() {
         const val EXTRA_STATUS_STATS_CONCURRENT = "status_stats_concurrent"
         const val EXTRA_STATUS_STATS_TOTAL = "status_stats_total"
         const val EXTRA_STATUS_STATS_AT = "status_stats_at"
+        const val EXTRA_STATUS_DIRECT_PHASE = "status_direct_phase"
+        const val EXTRA_STATUS_DIRECT_DETAIL = "status_direct_detail"
+        const val EXTRA_STATUS_DIRECT_LIVE_CONFIRMED = "status_direct_live_confirmed"
         /** R9: scene-delivery ack ([DELIVERY_APPLIED]/[DELIVERY_FAILED]); absent on all other publishes. */
         const val EXTRA_STATUS_DELIVERY = "status_delivery"
         const val DELIVERY_APPLIED = "applied"
@@ -3157,10 +3416,15 @@ class RtmpBroadcastService : Service() {
         const val KEY_STATS_CONCURRENT = "stats_concurrent"
         const val KEY_STATS_TOTAL = "stats_total"
         const val KEY_STATS_AT = "stats_at"
+        const val KEY_DIRECT_PHASE = "direct_phase"
+        const val KEY_DIRECT_DETAIL = "direct_detail"
+        const val KEY_DIRECT_LIVE_CONFIRMED = "direct_live_confirmed"
         /** K9: persisted provider half of the widget metrics snapshot. */
         const val KEY_WIDGET_METRICS = "widget_metrics"
         private const val STREAM_HEALTH_CHECK_INTERVAL_MS = 5_000L
         private const val STARTUP_TIMEOUT_MS = 25_000L
+        private const val DIRECT_LIVE_VERIFY_POLL_MS = 15_000L
+        private const val DIRECT_LIVE_VERIFY_TIMEOUT_MS = 180_000L
         private const val TAG = "MGS-RTMP"
         private const val CHANNEL_ID = "live_broadcast"
         private const val NOTIFICATION_ID = 1002
