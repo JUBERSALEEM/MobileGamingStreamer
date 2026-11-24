@@ -237,14 +237,31 @@ internal class DualOutputEngine(
      */
     private fun eglMakeCurrentOnRenderThread(): Boolean {
         if (eglDisplay == EGL14.EGL_NO_DISPLAY || eglContext == EGL14.EGL_NO_CONTEXT) return false
+        // The config is chosen for WINDOW surfaces (required for codec
+        // input surfaces), and such a config has no pbuffer bit. Bind the
+        // context with no surface at all first: that is legal for the
+        // texture/program work done below, and avoids depending on a
+        // pbuffer this config may not support.
         return try {
-            val attribs = intArrayOf(EGL14.EGL_WIDTH, 1, EGL14.EGL_HEIGHT, 1, EGL14.EGL_NONE)
-            scratchSurface = EGL14.eglCreatePbufferSurface(eglDisplay, eglConfig, attribs, 0)
-            if (scratchSurface == EGL14.EGL_NO_SURFACE) {
-                false
-            } else {
-                EGL14.eglMakeCurrent(eglDisplay, scratchSurface, scratchSurface, eglContext)
+            if (!EGL14.eglMakeCurrent(
+                    eglDisplay, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, eglContext
+                )
+            ) {
+                return false
             }
+            // A 1x1 pbuffer is attempted only as a convenience draw target;
+            // if the config cannot provide one, surface-less current is
+            // still sufficient for creating textures and programs.
+            try {
+                val attribs = intArrayOf(EGL14.EGL_WIDTH, 1, EGL14.EGL_HEIGHT, 1, EGL14.EGL_NONE)
+                val pbuffer = EGL14.eglCreatePbufferSurface(eglDisplay, eglConfig, attribs, 0)
+                if (pbuffer != EGL14.EGL_NO_SURFACE) {
+                    scratchSurface = pbuffer
+                    EGL14.eglMakeCurrent(eglDisplay, pbuffer, pbuffer, eglContext)
+                }
+            } catch (_: Exception) {
+            }
+            true
         } catch (_: Exception) {
             false
         }
@@ -274,12 +291,15 @@ internal class DualOutputEngine(
         // The producer signals here each time the VirtualDisplay draws.
         // `updateTexImage` must only run after this fires, otherwise it
         // throws and the render loop would exit on its first pass.
-        texture.setOnFrameAvailableListener({
-            synchronized(frameAvailableLock) {
-                frameAvailable = true
-                frameAvailableLock.notifyAll()
-            }
-        }, android.os.Handler(android.os.Looper.getMainLooper()))
+        texture.setOnFrameAvailableListener(
+            SurfaceTexture.OnFrameAvailableListener {
+                synchronized(frameAvailableLock) {
+                    frameAvailable = true
+                    frameAvailableLock.notifyAll()
+                }
+            },
+            android.os.Handler(android.os.Looper.getMainLooper())
+        )
         surfaceTexture = texture
         captureSurface = Surface(texture)
 
@@ -556,12 +576,17 @@ internal class DualOutputEngine(
         if (eglDisplay == EGL14.EGL_NO_DISPLAY) return false
         val version = IntArray(2)
         if (!EGL14.eglInitialize(eglDisplay, version, 0, version, 1)) return false
+        // EGL_WINDOW_BIT + EGL_RECORDABLE_ANDROID are REQUIRED to create a
+        // window surface on a MediaCodec input surface. Without them
+        // eglCreateWindowSurface fails at runtime on real devices.
         val attribs = intArrayOf(
             EGL14.EGL_RED_SIZE, 8,
             EGL14.EGL_GREEN_SIZE, 8,
             EGL14.EGL_BLUE_SIZE, 8,
             EGL14.EGL_ALPHA_SIZE, 8,
             EGL14.EGL_RENDERABLE_TYPE, EGL14.EGL_OPENGL_ES2_BIT,
+            EGL14.EGL_SURFACE_TYPE, EGL14.EGL_WINDOW_BIT,
+            EGL_RECORDABLE_ANDROID, 1,
             EGL14.EGL_NONE
         )
         val configs = arrayOfNulls<EGLConfig>(1)
@@ -712,6 +737,8 @@ internal class DualOutputEngine(
 
     private companion object {
         const val TAG = "MGS-DualEngine"
+        /** EGL_RECORDABLE_ANDROID (0x3142): required for codec input surfaces. */
+        const val EGL_RECORDABLE_ANDROID = 0x3142
         /** Upper bound on waiting for a producer frame before re-checking. */
         const val FRAME_WAIT_MS = 250L
     }
