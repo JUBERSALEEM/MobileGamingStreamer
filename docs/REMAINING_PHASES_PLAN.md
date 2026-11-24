@@ -148,7 +148,7 @@ first next time rather than reasoning about the source blind.
 | Phase | Status | Commit | CI | Emulator |
 |---|---|---|---|---|
 | 2 | built, not wired | `25ab82e` | success `45464625494` | success `45464625799` |
-| 3 | not started | — | — | — |
+| 3 | integrated | `acdfe88` | success `45468795830` | success `45468795702` |
 | 4 | not started | — | — | — |
 | 5 | not started | — | — | — |
 | 6 | not started | — | — | — |
@@ -238,3 +238,77 @@ Outstanding, all **NOT VERIFIED**:
 
 Phase 3 (destination assignment + endpoints in the plan) is what makes
 wiring possible; that is the next phase.
+
+
+---
+
+# Phase 3 report
+
+**Labels: CODE VERIFIED · UNIT TESTED · CI VERIFIED · EMULATOR VERIFIED
+· dual encoding on hardware NOT VERIFIED**
+
+## What changed
+
+| File | Change |
+|---|---|
+| `capture/DestinationRouting.kt` | **new** — binds destination → endpoint → route; decides shared vs independent |
+| `destinations/DestinationPlanCodec.kt` | **new** — plan `v2`: endpoints + routes + framing per destination |
+| `capture/DualOutputEngine.kt` | now takes the `MediaProjection` and creates the session's single `VirtualDisplay` |
+| `capture/RtmpBroadcastService.kt` | `startDualIfPlanned()`, engine teardown, dual-aware stop latch / revocation / mic-mute |
+| `MainActivity.kt` | emits plan `v2` beside `v1` from the same outputs and URL resolution |
+| 2 test files | 32 new tests across routing and the codec |
+
+## The one capture owner
+
+`startDualIfPlanned()` returns **true only** when the engine has taken
+capture and is delivering; it returns **false** for every other case so
+the caller falls through to the untouched shared path. For a dual
+session `display` (RootEncoder) stays null for the whole session, so the
+two capture owners are structurally exclusive rather than merely
+sequenced. The engine creates the single `VirtualDisplay`; `ScreenSource`
+never runs.
+
+## Independence is all-or-nothing, and that is deliberate
+
+The two paths have different capture owners. Running one destination on
+each would mean two owners of one capture session — exactly what must
+never happen. So if the device cannot encode **every** distinct output,
+the whole session uses the shared encoder and reports
+`Degradation.CapabilityFallback`. Nothing is silently dropped, and
+`sharedProfile` reports the resolution actually being sent rather than
+the one each destination asked for.
+
+## Defects found and fixed
+
+1. `DestinationRouting` initially routed one destination INDEPENDENT and
+   another SHARED when the device refused one size — incoherent, two
+   capture owners. Now all-or-nothing.
+2. The "too many independent outputs" refusal was **unreachable** (two
+   orientations ⇒ at most two groups). Removed rather than left as dead
+   code, with the reasoning recorded at the call site.
+3. `EncoderCapabilityProbe` is an `object`, not a class — `EncoderCapabilityProbe()` would not compile.
+4. The P2 stop latch treated a dual session as "no live session" and
+   would have vetoed the **next** GO LIVE.
+5. `onDestroy` did not release the engine, leaking a `VirtualDisplay`,
+   encoders, EGL surfaces and sockets on a system kill.
+6. My own comment in the projection callback contained the word
+   `stopBroadcast`, which the source-scanning continuity guard matches
+   literally.
+7. `snapFps(45)` is 30, not 60 — my test asserted the wrong ladder.
+
+## Secret handling
+
+Plan `v2` carries stream keys, so it is the one payload here that must
+never be logged: `Entry.describeSafe()` / `Decoded.describeSafe()` are
+the only log-safe forms, and `BoundOutput.toString()` is overridden so an
+accidental interpolation cannot print a URL. Tests assert that no
+description contains `rtmp://` or a key fragment.
+
+## Not verified
+
+- two hardware encoders actually opening and running together;
+- `eglCreateWindowSurface` succeeding on both codec surfaces;
+- each server receiving its own resolution (the only real proof);
+- sustained fps / thermal behaviour / A-V sync over long sessions.
+
+Every one of these needs the physical device.
