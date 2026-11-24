@@ -133,24 +133,24 @@ object DestinationReadiness {
         enabled: Boolean
     ): Readiness {
         return when (connection) {
-            Connection.CHECKING -> NeedsAttention(
+            Connection.CHECKING -> Readiness.NeedsAttention(
                 Platform.YOUTUBE,
                 "Checking your YouTube account…"
             )
-            Connection.UNVERIFIED -> NeedsAttention(
+            Connection.UNVERIFIED -> Readiness.NeedsAttention(
                 Platform.YOUTUBE,
                 "Reconnect YouTube to confirm the account is still authorised."
             )
-            Connection.DISCONNECTED -> NeedsAttention(
+            Connection.DISCONNECTED -> Readiness.NeedsAttention(
                 Platform.YOUTUBE,
                 "Connect your YouTube account in Settings to stream to YouTube."
             )
             Connection.CONNECTED -> when {
-                !hasChannel -> NeedsAttention(
+                !hasChannel -> Readiness.NeedsAttention(
                     Platform.YOUTUBE,
                     "This account has no YouTube channel. Create one, then reconnect."
                 )
-                else -> Ready(Platform.YOUTUBE, enabled)
+                else -> Readiness.Ready(Platform.YOUTUBE, enabled)
             }
         }
     }
@@ -166,19 +166,19 @@ object DestinationReadiness {
      */
     fun rtmp(endpoint: EndpointState, enabled: Boolean): Readiness {
         return when (endpoint) {
-            EndpointState.MISSING -> NeedsAttention(
+            EndpointState.MISSING -> Readiness.NeedsAttention(
                 Platform.RTMP,
                 "Add your server URL to start streaming."
             )
-            EndpointState.INVALID -> NeedsAttention(
+            EndpointState.INVALID -> Readiness.NeedsAttention(
                 Platform.RTMP,
                 "That server URL is not a valid RTMP or RTMPS address."
             )
-            EndpointState.NO_KEY -> NeedsAttention(
+            EndpointState.NO_KEY -> Readiness.NeedsAttention(
                 Platform.RTMP,
                 "Add your stream key. It is stored securely and never shown."
             )
-            EndpointState.VALID -> Ready(Platform.RTMP, enabled)
+            EndpointState.VALID -> Readiness.Ready(Platform.RTMP, enabled)
         }
     }
 
@@ -189,7 +189,7 @@ object DestinationReadiness {
         require(!platform.isImplemented) {
             "${platform.displayName} is implemented; use its own readiness call."
         }
-        return ComingSoon(platform)
+        return Readiness.ComingSoon(platform)
     }
 
     // ---- the selection gate ----------------------------------------
@@ -199,7 +199,7 @@ object DestinationReadiness {
      * usable AND switched on.
      */
     fun isStreamable(readiness: Readiness): Boolean =
-        readiness is Ready && readiness.enabled
+        readiness is Readiness.Ready && readiness.enabled
 
     /**
      * Filter a user's selection down to what may really start.
@@ -216,16 +216,16 @@ object DestinationReadiness {
         for ((id, readiness) in selection) {
             when {
                 isStreamable(readiness) -> streamable.add(id)
-                readiness is Ready && !readiness.enabled -> refused.add(
+                readiness is Readiness.Ready && !readiness.enabled -> refused.add(
                     id to "${readiness.platform.displayName} is turned off."
                 )
-                readiness is ComingSoon -> refused.add(
+                readiness is Readiness.ComingSoon -> refused.add(
                     id to "${readiness.platform.displayName} is coming soon."
                 )
-                readiness is NeedsAttention -> refused.add(
+                readiness is Readiness.NeedsAttention -> refused.add(
                     id to readiness.reason
                 )
-                readiness is Blocked -> refused.add(id to readiness.reason)
+                readiness is Readiness.Blocked -> refused.add(id to readiness.reason)
                 else -> refused.add(id to "Not available right now.")
             }
         }
