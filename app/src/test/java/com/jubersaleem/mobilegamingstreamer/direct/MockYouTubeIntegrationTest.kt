@@ -1,34 +1,47 @@
 package com.jubersaleem.mobilegamingstreamer.direct
 
-import com.jubersaleem.mobilegamingstreamer.chat.UrlConnectionTransport
+import com.jubersaleem.mobilegamingstreamer.chat.HttpTransport
 import com.jubersaleem.mobilegamingstreamer.chat.YouTubeChatApi
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
  * Deterministic mock YouTube Data API integration tests. Runs in JVM unit tests
- * (testDebugUnitTest) via OkHttp MockWebServer; no real network/credentials.
+ * (testDebugUnitTest) via OkHttp MockWebServer and OkHttpTestTransport
+ * (bypasses Robolectric HttpURLConnection shadow). No real network/credentials.
  */
 class MockYouTubeIntegrationTest {
 
-    private fun withMock(block: (MockYouTubeApiServer, UrlConnectionTransport) -> Unit) {
+    private fun withMock(block: (MockYouTubeApiServer, HttpTransport) -> Unit) {
         val mock = MockYouTubeApiServer().also { it.start() }
         val oldBase = YouTubeChatApi.API_BASE
         YouTubeChatApi.overrideApiBaseForTestOnly(mock.baseUrl)
         try {
-            block(mock, UrlConnectionTransport())
+            block(mock, OkHttpTestTransport())
         } finally {
             YouTubeChatApi.API_BASE = oldBase
             mock.stop()
         }
     }
 
+    private fun <T> assertOk(outcome: YouTubeChatApi.ApiOutcome<T>, label: String): T {
+        if (outcome is YouTubeChatApi.ApiOutcome.Error) {
+            val e = outcome.error
+            throw AssertionError("$label failed: code=${e.code} reason=${e.reason} message=${e.message}")
+        }
+        if (outcome is YouTubeChatApi.ApiOutcome.TransportFailed) {
+            throw AssertionError("$label failed: TransportFailed")
+        }
+        @Suppress("UNCHECKED_CAST")
+        return (outcome as YouTubeChatApi.ApiOutcome.Ok<T>).value
+    }
+
     @Test
     fun accountIdentityAndProvisioningLifecycle() = withMock { mock, transport ->
-        val identity = YouTubeChatApi.fetchOwnChannelTitle(transport, mock.authorizedToken)
-        assertTrue("got $identity", identity is YouTubeChatApi.ApiOutcome.Ok)
-        assertEquals("Test Channel", (identity as YouTubeChatApi.ApiOutcome.Ok).value)
+        val title = assertOk(YouTubeChatApi.fetchOwnChannelTitle(transport, mock.authorizedToken), "fetchOwnChannelTitle")
+        assertEquals("Test Channel", title)
 
         val provision = DirectProvisioning.provision(
             transport = transport,
@@ -43,28 +56,27 @@ class MockYouTubeIntegrationTest {
         assertTrue(p.rtmpUrl.contains("rtmp://"))
 
         val live = YouTubeDirectApi.transitionBroadcast(transport, mock.authorizedToken, p.broadcastId, YouTubeDirectApi.Transition.LIVE)
-        assertTrue(live is YouTubeChatApi.ApiOutcome.Ok)
-        val got = YouTubeDirectApi.getBroadcast(transport, mock.authorizedToken, p.broadcastId)
-        val bc = (got as YouTubeChatApi.ApiOutcome.Ok).value
-        assertEquals("live", bc?.lifeCycleStatus)
+        assertOk(live, "transition LIVE")
+        val got = assertOk(YouTubeDirectApi.getBroadcast(transport, mock.authorizedToken, p.broadcastId), "getBroadcast after LIVE")
+        assertEquals("live", got?.lifeCycleStatus)
 
         val complete = YouTubeDirectApi.transitionBroadcast(transport, mock.authorizedToken, p.broadcastId, YouTubeDirectApi.Transition.COMPLETE)
-        assertTrue(complete is YouTubeChatApi.ApiOutcome.Ok)
+        assertOk(complete, "transition COMPLETE")
     }
 
     @Test
     fun chatBindsToExactBroadcastAndSendsReceives() = withMock { mock, transport ->
-        val chat = YouTubeDirectApi.fetchBroadcastChat(transport, mock.authorizedToken, "bc-1")
-        val lcid = (chat as YouTubeChatApi.ApiOutcome.Ok).value?.liveChatId
+        val chat = assertOk(YouTubeDirectApi.fetchBroadcastChat(transport, mock.authorizedToken, "bc-1"), "fetchBroadcastChat bc-1")
+        assertNotNull("chat binding should exist", chat)
+        val lcid = chat?.liveChatId
         assertEquals("mock-chat-1", lcid)
 
         mock.chatMessages.add("hello")
-        val page = YouTubeChatApi.listMessages(transport, mock.authorizedToken, lcid!!, null, 0L)
-        val msgs = (page as YouTubeChatApi.ApiOutcome.Ok).value.messages
-        assertTrue(msgs.any { it.text == "hello" })
+        val page = assertOk(YouTubeChatApi.listMessages(transport, mock.authorizedToken, lcid!!, null, 0L), "listMessages")
+        assertTrue(page.messages.any { it.text == "hello" })
 
         val sent = YouTubeChatApi.insertMessage(transport, mock.authorizedToken, lcid, "hi")
-        assertTrue(sent is YouTubeChatApi.ApiOutcome.Ok)
+        assertOk(sent, "insertMessage")
         assertTrue(mock.sentMessages.contains("hi"))
     }
 

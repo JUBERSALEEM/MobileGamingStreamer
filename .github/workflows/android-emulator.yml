@@ -105,20 +105,71 @@ jobs:
           export PATH="$ANDROID_SDK_ROOT/platform-tools:$ANDROID_SDK_ROOT/emulator:$CMDLINE_BIN:$PATH"
           which avdmanager sdkmanager emulator adb 2>&1 | tee artifacts/debug/tool-paths.txt || true
           PKG="system-images;android-${ANDROID_API_LEVEL};${ANDROID_TARGET};${ANDROID_ARCH}"
-          sdkmanager --list_installed 2>&1 | grep -i "system-images" | tee artifacts/debug/system-images.txt || true
-          echo "no" | avdmanager create avd -n "$AVD_NAME" -k "$PKG" --force 2>&1 | tee artifacts/debug/avd-create.log
-          AVD_CFG="$HOME/.android/avd/${AVD_NAME}.avd/config.ini"
+          sdkmanager --list_installed 2>&1 | tee artifacts/debug/sdkmanager-installed-at-avd.txt || true
+          avdmanager list device 2>&1 | tee artifacts/debug/avd-devices.txt || true
+
+          create_with_avdmanager() {
+            local device="$1"
+            local args=(create avd -n "$AVD_NAME" -k "$PKG" --force)
+            if [ -n "$device" ]; then
+              args+=(--device "$device")
+            fi
+            echo "Attempting avdmanager ${args[*]}" | tee -a artifacts/debug/avd-create.log
+            printf 'no\n' | avdmanager "${args[@]}" 2>&1 | tee -a artifacts/debug/avd-create.log
+          }
+
+          rm -f artifacts/debug/avd-create.log
+          set +e
+          create_with_avdmanager "pixel_6"
+          rc=$?
+          if [ $rc -ne 0 ]; then
+            echo "pixel_6 device failed (rc=$rc), trying pixel" | tee -a artifacts/debug/avd-create.log
+            create_with_avdmanager "pixel"
+            rc=$?
+          fi
+          if [ $rc -ne 0 ]; then
+            echo "named device failed (rc=$rc), trying without device" | tee -a artifacts/debug/avd-create.log
+            create_with_avdmanager ""
+            rc=$?
+          fi
+          set -e
+
+          AVD_DIR="$HOME/.android/avd/${AVD_NAME}.avd"
+          AVD_CFG="$AVD_DIR/config.ini"
           if [ ! -f "$AVD_CFG" ]; then
-            echo "::error::AVD config not found at $AVD_CFG"
-            find "$HOME/.android" -maxdepth 4 -type f 2>&1 | tee artifacts/debug/avd-files.txt || true
-            exit 1
+            echo "avdmanager did not create config.ini; creating minimal AVD config" | tee -a artifacts/debug/avd-create.log
+            mkdir -p "$AVD_DIR"
+            cat > "$HOME/.android/avd/${AVD_NAME}.ini" <<INI
+avd.ini.encoding=UTF-8
+path=$AVD_DIR
+path.rel=avd/${AVD_NAME}.avd
+target=android-${ANDROID_API_LEVEL}
+INI
+            cat > "$AVD_CFG" <<CFG
+AvdId=${AVD_NAME}
+avd.ini.displayname=${AVD_NAME}
+abi.type=${ANDROID_ARCH}
+hw.cpu.arch=x86_64
+image.sysdir.1=system-images/android-${ANDROID_API_LEVEL}/${ANDROID_TARGET}/${ANDROID_ARCH}/
+tag.display=Google APIs
+tag.id=${ANDROID_TARGET}
+hw.lcd.density=420
+hw.lcd.height=2400
+hw.lcd.width=1080
+hw.keyboard=yes
+hw.ramSize=2048
+disk.dataPartition.size=4096M
+vm.heapSize=256
+CFG
           fi
           {
             echo "hw.keyboard=yes"
             echo "hw.ramSize=2048"
             echo "disk.dataPartition.size=4096M"
           } >> "$AVD_CFG"
-          echo "AVD created" | tee -a artifacts/debug/avd-create.log
+          echo "AVD config:" | tee -a artifacts/debug/avd-create.log
+          ls -la "$HOME/.android/avd/" 2>&1 | tee -a artifacts/debug/avd-create.log || true
+          test -f "$AVD_CFG"
 
       - name: Start emulator
         run: |
