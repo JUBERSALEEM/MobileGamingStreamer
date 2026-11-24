@@ -216,10 +216,13 @@ class PlayServicesYouTubeTokens(appContext: Context) : YouTubeTokenSupplier {
                         @Suppress("DEPRECATION")
                         GoogleAuthUtil.clearToken(context, fresh)
                         if (revokeAtGoogle(fresh)) return@Thread
-                        try {
-                            GoogleAuthUtil.invalidateToken(context, fresh)
-                        } catch (_: Exception) {
-                        }
+                        // Deliberately NOT GoogleAuthUtil.invalidateToken():
+                        // it is guarded by MANAGE_ACCOUNTS, a sensitive
+                        // account permission this app must never ask
+                        // for (lint MissingPermission, and it would add
+                        // an account-manager consent for no benefit).
+                        // clearToken + the RFC 7009 revoke above are the
+                        // permission-free path.
                     }
                 } catch (_: Exception) {
                 }
