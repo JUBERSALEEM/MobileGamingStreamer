@@ -27,6 +27,21 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import com.jubersaleem.mobilegamingstreamer.chat.ChatBus
+import com.jubersaleem.mobilegamingstreamer.chat.ChatManagerHolder
+import com.jubersaleem.mobilegamingstreamer.chat.ChatConnectionState
+import com.jubersaleem.mobilegamingstreamer.chat.ChatProviderId
+import com.jubersaleem.mobilegamingstreamer.destinations.CustomDestinationPolicy
+import com.jubersaleem.mobilegamingstreamer.destinations.DestinationReadiness
+import com.jubersaleem.mobilegamingstreamer.product.DestinationSettingsSection
+import com.jubersaleem.mobilegamingstreamer.studio.accounts.AccountLinkStatus
+import com.jubersaleem.mobilegamingstreamer.studio.accounts.accountLinkStatus
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
@@ -418,7 +433,98 @@ fun StudioShell(
                         onAccounts = { actions.onPageChange(AccountsHub.ROUTE) },
                         onTerms = { actions.onPageChange("TERMS") },
                         onPrivacy = { actions.onPageChange("PRIVACY") },
-                        onAbout = { actions.onPageChange("ABOUT") }
+                        onAbout = { actions.onPageChange("ABOUT") },
+                        destinations = {
+                            // Real state only, read exactly the way the
+                            // accounts page reads it, so the two pages
+                            // cannot disagree. Nothing here is fabricated:
+                            // an unknown connection stays UNVERIFIED and an
+                            // unvalidated URL stays MISSING/INVALID.
+                            val ctx = LocalContext.current
+                            val manager = remember {
+                                ChatManagerHolder.get(ctx)
+                            }
+                            var snap by remember {
+                                mutableStateOf(
+                                    ChatBus.current
+                                )
+                            }
+                            var ytAuth by remember {
+                                mutableStateOf(
+                                    manager.authState(
+                                        ChatProviderId.YOUTUBE
+                                    )
+                                )
+                            }
+                            LaunchedEffect(Unit) {
+                                while (true) {
+                                    try {
+                                        snap = ChatBus.current
+                                        ytAuth = manager.authState(
+                                            ChatProviderId.YOUTUBE
+                                        )
+                                    } catch (_: Exception) {
+                                    }
+                                    kotlinx.coroutines.delay(1_500L)
+                                }
+                            }
+                            val ytProvider = snap.providers[
+                                ChatProviderId.YOUTUBE
+                            ]
+                            val ytStatus =
+                                accountLinkStatus(
+                                    id = ChatProviderId.YOUTUBE,
+                                    enabled = true,
+                                    clientIdBlank = false,
+                                    auth = ytAuth,
+                                    conn = ytProvider?.state
+                                        ?: ChatConnectionState.DISCONNECTED,
+                                    channelMissing = snap.notes["YOUTUBE:channel_missing"] == "1"
+                                )
+                            val ytConnection =
+                                DestinationReadiness
+                                    .connectionFromLinkStatus(ytStatus)
+
+                            // The legacy custom destination is the one the
+                            // RTMP row manages; its key presence comes from
+                            // the vault-backed map, never from the field.
+                            val legacyId =
+                                CustomDestinationPolicy.LEGACY_ID
+                            val legacyDestination = state.customDestinations
+                                .firstOrNull { it.id == legacyId }
+                            val legacyHasKey = state.customDestinationKeys[legacyId] == true
+                            val legacyServerValid = legacyDestination != null &&
+                                StreamUrlValidator
+                                    .isValidRtmpServerUrl(legacyDestination.serverUrl)
+                            val rtmpState = when {
+                                legacyDestination == null ||
+                                    legacyDestination.serverUrl.isBlank() ->
+                                    DestinationReadiness.EndpointState.MISSING
+                                !legacyServerValid ->
+                                    DestinationReadiness.EndpointState.INVALID
+                                !legacyHasKey ->
+                                    DestinationReadiness.EndpointState.NO_KEY
+                                else ->
+                                    DestinationReadiness.EndpointState.VALID
+                            }
+
+                            DestinationSettingsSection(
+                                youTubeConnection = ytConnection,
+                                youTubeHasChannel = ytStatus !=
+                                    AccountLinkStatus.NO_CHANNEL,
+                                youTubeChannelTitle = null,
+                                youTubeEnabled = state.liveSelection.youtube,
+                                onYouTubeToggle = { on -> actions.onToggleYouTubeSelection(on) },
+                                onYouTubeConnect = { actions.onPageChange(AccountsHub.ROUTE) },
+                                onYouTubeDisconnect = { actions.onPageChange(AccountsHub.ROUTE) },
+                                rtmpEndpointState = rtmpState,
+                                rtmpName = legacyDestination?.name,
+                                rtmpEnabled = state.liveSelection.customIds.contains(legacyId),
+                                onRtmpToggle = { on -> actions.onToggleCustomDestination(legacyId, on) },
+                                onRtmpEdit = { actions.onPageChange(AccountsHub.ROUTE) },
+                                onRtmpValidate = { actions.onPageChange(AccountsHub.ROUTE) }
+                            )
+                        }
                     )
                     AccountsHub.ROUTE -> AccountsPage(
                         onBack = { actions.onPageChange("SETTINGS") },

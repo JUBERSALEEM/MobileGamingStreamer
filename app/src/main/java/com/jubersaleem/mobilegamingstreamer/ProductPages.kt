@@ -30,7 +30,17 @@ fun SettingsPage(
     onAccounts: () -> Unit,
     onTerms: () -> Unit,
     onPrivacy: () -> Unit,
-    onAbout: () -> Unit
+    onAbout: () -> Unit,
+    /**
+     * Phase 4: the streaming-destination section.
+     *
+     * A slot rather than a long parameter list: the section needs the real
+     * account and RTMP state, which the shell owns, and keeping the
+     * wiring at the call site means Settings cannot invent a state it does
+     * not have. Passing null (the default) renders the page exactly as
+     * before.
+     */
+    destinations: (@Composable () -> Unit)? = null
 ) {
     val p = LocalMgsPalette.current
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -39,6 +49,8 @@ fun SettingsPage(
             title = "Your studio, your rules",
             subtitle = "Appearance, legal pages and privacy controls for this device."
         )
+
+        destinations?.invoke()
 
         ClaySurface(shape = RoundedCornerShape(32.dp), depth = ClayDepth.Deep) {
             Column(
