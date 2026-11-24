@@ -1,3 +1,49 @@
+## 0.5.26-dev — Per-destination output settings + single-row live dashboard
+
+### Added
+- **Independent per-destination output profiles.** Each destination now owns
+  its own orientation, resolution, frame rate, video bitrate/codec/encoder,
+  audio codec/bitrate/sample rate/channels, and scaling/crop, persisted by
+  stable destination id (`DestinationProfile`, `DestinationProfileCodec`).
+  Changing the portrait RTMP profile no longer touches YouTube, and vice
+  versa. An upgrading user's existing global setting is migrated into both
+  destinations without overwriting an already-stored profile.
+- **A genuine encoder plan.** GO LIVE resolves a `LiveOutputPlan`: a single
+  destination's profile really drives the encoder (including a real
+  `1080x1920` portrait canvas), and the YouTube CDN declaration is taken from
+  the YouTube destination's own profile so the declared and encoded renditions
+  cannot disagree.
+- **Single-row floating live dashboard.** The overlay's stacked text panel is
+  replaced by one horizontal pill — app icon, LIVE, title/channel/started,
+  preview, separator, then MSGS / WATCHING / VIEWS / TIME and compact controls
+  — with a deliberate compact mode for narrow screens that shrinks the row
+  instead of wrapping or dropping a statistic.
+- **Genuine message count and duration.** `ChatBus` now counts received
+  messages outside the 100-message ring (so the figure keeps climbing instead
+  of freezing at the cap), and the dashboard's TIME is measured from YouTube's
+  authoritative `actualStartTime`, never from the local encoder start.
+
+### Reported limitations
+- **Simultaneous destinations with DIFFERENT output profiles is not possible
+  in this engine.** RootEncoder 2.8.1 `StreamBase` owns one `VideoEncoder` and
+  one GL interface, and `MultiRtmpStream` forwards one encoded buffer to every
+  client. Rather than silently sending, say, landscape 1440p to a portrait
+  destination, GO LIVE refuses the combination and names both destinations and
+  the differing field. Same-profile multi-destination streaming is unchanged.
+  See `docs/INDEPENDENT_DESTINATIONS_PLAN.md` for the phased path.
+- **The preview thumbnail is an honest placeholder.** MediaProjection renders
+  directly into the encoder's input surface, so no bitmap exists to sample
+  without adding a second capture surface.
+
+### Verification boundary
+- Development CI green (25/25 steps: unit tests, lint, release+debug APK,
+  signing verification, packaging attestation). Emulator smoke green (AVD
+  boot, install, launch, instrumentation). Those prove compilation, the suite
+  and installability — they do **not** prove real YouTube connectivity, and
+  they cannot prove S25 Ultra encoder behaviour at 2K60. The physical-device
+  acceptance matrix (YouTube-only 1440p60, RTMP-only portrait 1080p60, both,
+  dashboard behaviour, external stop) remains **DEVICE TEST REQUIRED**.
+
 ## 0.5.26-dev — YouTube Direct declares the real stream profile
 
 ### Fixed

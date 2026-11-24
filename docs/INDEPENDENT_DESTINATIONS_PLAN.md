@@ -1,6 +1,6 @@
 # Independent Destinations + Single-Row Dashboard — Implementation Plan
 
-Status: **investigation complete**; implementation in progress.
+Status: **implemented and CI-verified** at commit `c22c20a` (see §3-4).
 
 This document records what the repository *actually* does today (verified by
 reading source, not from prior reports) and the plan that follows from it.
@@ -122,7 +122,44 @@ video/audio profile anywhere in the model.
 
 ---
 
-## 3. Phases
+## 3. What shipped (verified)
+
+| Item | Status | Evidence |
+|---|---|---|
+| `DestinationProfile` + `DestinationProfileRules` | DONE | 15 unit tests (independence, dimensions, limits, validation) |
+| Versioned persistence + legacy migration | DONE | 11 unit tests (round-trip, corrupt blobs, migration) |
+| `MultiOutputCompatibility` + `LiveOutputPlan` | DONE | 17 unit tests (refusal names both destinations + field) |
+| Encoder driven by the plan | DONE | `MainActivity` passes `plan.qualityIntent()/fpsIntent()/orientationIntent()`; structural pins |
+| YouTube CDN declaration from the YouTube profile | DONE | `CdnProfile.of(it.quality, snapFps(it.fps))` |
+| Single-row dashboard (model/metrics/view) | DONE | 20 unit tests (honest dashes, duration gating, sizing budget) |
+| Genuine message counter | DONE | 7 unit tests (survives the 100-message ring cap) |
+| Authoritative duration | DONE | `actualStartMs` from `actualStartTime`, latched |
+| CI + emulator | GREEN | 25/25 steps; emulator boot/install/launch/instrumentation |
+
+## 4. Known limitations (reported, not hidden)
+
+1. **Simultaneous DIFFERENT outputs — BLOCKED by the engine.**
+   `StreamBase` owns exactly one `VideoEncoder` and one `glInterface`;
+   `MultiRtmpStream.getVideoDataImp` forwards the same encoded buffer
+   to every client, and `onVideoInfoImp` sends every client the same
+   SPS/PPS. Two destinations at the same profile work today (and still
+   do); two *different* profiles cannot. The safest path is a separate
+   phased project: a second `VideoEncoder` + GL transform inside a new
+   engine subclass, gated behind capability checks and device
+   verification, without touching the verified 2K60 primary path.
+2. **Preview thumbnail — placeholder only.** `ScreenCaptureService`
+   renders MediaProjection straight into the encoder's input Surface
+   (`createVirtualDisplay(..., encoderSurface, ...)`); no bitmap is ever
+   produced. A real thumbnail needs a second output surface plus a
+   periodic pixel copy, which is exactly the "significant additional
+   capture burden" the brief warns against. The pill shows an honest
+   placeholder rather than a fake gaming image.
+3. **Physical device acceptance (A–F) — DEVICE TEST REQUIRED.** Nothing
+   in this environment has run on the S25 Ultra.
+
+---
+
+## 5. Phases
 
 | Phase | Content | Risk |
 |---|---|---|
