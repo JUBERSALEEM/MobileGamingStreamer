@@ -130,7 +130,25 @@ jobs:
           exit "$STATUS"
 
       - name: Run Android lint
-        run: gradle :app:lintDebug --no-daemon
+        # Same reason as the unit-test step: lint's failing findings
+        # must reach the job annotation, or a red X says nothing.
+        run: |
+          set +e
+          gradle :app:lintDebug --no-daemon 2>&1 | tee /tmp/lint.log
+          STATUS=${PIPESTATUS[0]}
+          if [ "$STATUS" -ne 0 ]; then
+            echo "::error::android lint failed (see findings)"
+            REPORT=app/build/reports/lint-results-debug.txt
+            if [ -f "$REPORT" ]; then
+              grep -E "Error:|Warning:" "$REPORT" | head -n 25 | sed 's/%/%25/g; s/\r//g' \
+                | while IFS= read -r line; do echo "::error::$line"; done
+            fi
+            grep -nE "^e: |Lint found|errors?, |FAILURE|Execution failed" /tmp/lint.log \
+              | head -n 15 | sed 's/%/%25/g; s/\r//g' | while IFS= read -r line; do
+                echo "::error::$line"
+              done
+          fi
+          exit "$STATUS"
 
       - name: Upload test and lint reports on failure
         if: always()
