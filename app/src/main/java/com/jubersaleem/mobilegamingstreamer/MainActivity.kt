@@ -35,6 +35,7 @@ import com.jubersaleem.mobilegamingstreamer.capture.StreamHealth
 import com.jubersaleem.mobilegamingstreamer.capture.VideoCapabilityGate
 import com.jubersaleem.mobilegamingstreamer.chat.ChatDeviceAuth
 import com.jubersaleem.mobilegamingstreamer.chat.ChatManagerHolder
+import com.jubersaleem.mobilegamingstreamer.chat.YouTubeAuthActivity
 import com.jubersaleem.mobilegamingstreamer.chat.ChatProviderId
 import com.jubersaleem.mobilegamingstreamer.chat.SilentAuth
 import com.jubersaleem.mobilegamingstreamer.chat.UrlConnectionTransport
@@ -1334,11 +1335,16 @@ class MainActivity : ComponentActivity() {
                     ChatManagerHolder.directTokens(this).authorizeSilently()) {
                     is SilentAuth.Granted -> auth.accessToken
                     is SilentAuth.NeedsInteraction -> {
-                        finishProvisioning(
-                            generation,
-                            null,
-                            DirectErrors.needsInteraction()
-                        )
+                        runOnUiThread {
+                            if (provisionCancelled || !startupGate.isCurrent(generation)) return@runOnUiThread
+                            try {
+                                ChatManagerHolder.get(this).beginLink(ChatProviderId.YOUTUBE)
+                                YouTubeAuthActivity.open(this)
+                            } catch (_: Exception) { }
+                            provisioning = false
+                            broadcastStarting = false
+                            status = "Complete Google sign-in to connect YouTube, then tap GO LIVE again."
+                        }
                         return@Thread
                     }
                     is SilentAuth.Failed -> {
