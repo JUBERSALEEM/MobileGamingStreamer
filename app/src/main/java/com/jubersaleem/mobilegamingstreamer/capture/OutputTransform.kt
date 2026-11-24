@@ -335,10 +335,17 @@ object OutputTransform {
      * Kept as one function so that both the origin and the far edge of a
      * rectangle go through identical arithmetic; computing `width` as
      * `round(x + w) - round(x)` is what keeps neighbouring geometry
-     * seam-free.
+     * seam-free. Rounding is half-UP (ties towards +infinity), which is
+     * what the pixel expectations in the tests are derived from.
      */
     private fun edgeRound(value: Double): Int =
-        kotlin.math.round(value).toInt()
+        // Half-up, explicitly. `kotlin.math.round` is Math.rint, which
+        // rounds ties to EVEN: round(1312.5) = 1312, not 1313. That
+        // silently shifted a right-edge pan one pixel off the documented
+        // contract (and off the frame edge the docs promise). floor(x+0.5)
+        // is the documented "round half-up" for the non-negative values
+        // this file produces.
+        kotlin.math.floor(value + 0.5).toInt()
 
     private fun Rect.clampTo(maxW: Int, maxH: Int): Rect {
         val left = left.coerceIn(0, maxW)
