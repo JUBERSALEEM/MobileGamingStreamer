@@ -19,7 +19,7 @@ BLOCKED**
 | 1 | `OutputTransform` geometry core | CODE VERIFIED | `8f5dad4`…`084ad3e` | success | success |
 | 2 | Independent dual-output engine | CODE VERIFIED, not wired at the time | `25ab82e` | `45464625494` | `45464625799` |
 | 3 | Assignment, endpoints, service integration | CODE VERIFIED, integrated | `acdfe88` | `45468795830` | `45468795702` |
-| 4 | Settings, platform management, dashboard | CODE VERIFIED · INTEGRATION TESTED (emulator) | `47e44a9` | success `45486381201` | success `45486381164` |
+| 4 | Settings, platform management, dashboard | CODE VERIFIED · INTEGRATION TESTED (emulator) | `84cdd5d` | success `45488434053` | success `45488434041` |
 | 5 | Regression and reliability | not started | — | — | — |
 | 6 | Device acceptance and release readiness | not started | — | — | — |
 
@@ -132,10 +132,36 @@ state:
 The emulator job built and installed the APK and passed the instrumented
 suite, so the Compose changes are running code, not just compiling code.
 
-### Still to do in Phase 4
-- Render the orientation lanes on the stream page and feed the lane
-  assignment into GO LIVE. The model and bindings are built and tested;
-  the stream-page rendering is the remaining step.
+### Orientation groups on the stream page (`84cdd5d`)
+
+`StreamWorkspacePage` takes an `orientationLanes` slot; the shell supplies
+an assignment derived from the destinations actually selected, so a
+platform outside this broadcast cannot appear in a group. The card gets
+the conflict text and `usesBothOrientations` from the same pure model GO
+LIVE will use, so the warning shown and the refusal enforced are one
+decision, not two.
+
+### Phase 4 conclusion
+
+Every Phase 4 requirement is implemented and on screen:
+
+| Requirement | Where |
+|---|---|
+| YouTube connect / status / disconnect / enable | `DestinationSettingsSection` + accounts hub |
+| RTMP enable / URL / secure key / validate / status | `DestinationSettingsSection`, key vault-backed |
+| Facebook + Twitch "Coming soon", toggles disabled and OFF | `Readiness.ComingSoon`, pinned by tests |
+| iOS-style pill toggles | `MgsPillToggle` |
+| Platform icon on the left | `MgsPlatformRow` |
+| No false connected or enabled states | `DestinationReadiness` (21 tests) |
+| Never expose stream keys | `describeSafe()`, vault, tests asserting no key in text |
+| Stream page shows only usable destinations | `gateSelection` + derived lanes |
+| Two orientation patterns, either platform in either | `OrientationAssignment` (23 tests) |
+| Selections drive the real pipeline | `toProfiles()` → `DestinationProfile` |
+| Floating dashboard: real icon, no image control, readable, free drag, persisted, rotation-safe | `OverlayPosition` (18 tests) + `LiveDashboardView` |
+
+**Still NOT VERIFIED:** every on-device behaviour (drag feel, dashboard
+readability at real densities, rotation, and whether the orientations
+actually arrive at two servers). Those need the S25 Ultra.
 
 
 ---
