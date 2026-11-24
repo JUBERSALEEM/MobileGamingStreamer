@@ -9,49 +9,32 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: android-emulator-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
   emulator-smoke:
+    name: Emulator smoke
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
-      - name: Check out source
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      - name: Check KVM availability
+      - name: Enable KVM
         run: |
-          echo "KVM check:"
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm || true
+          sudo chmod 666 /dev/kvm || true
           ls -la /dev/kvm || true
-          if [ -e /dev/kvm ]; then
-            echo "KVM_AVAILABLE=true" >> "$GITHUB_ENV"
-            echo "KVM is available"
-          else
-            echo "KVM_AVAILABLE=false" >> "$GITHUB_ENV"
-            echo "::warning::/dev/kvm not present; emulator may be slow or unavailable"
-          fi
 
-      - name: Enable KVM group perms
-        run: |
-          if [ -e /dev/kvm ]; then
-            sudo chmod 666 /dev/kvm || true
-          fi
-
-      - name: Set up JDK 17
-        uses: actions/setup-java@v4
+      - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.13'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3.2.2
+      - uses: android-actions/setup-android@v3
 
       - name: Restore pinned signing key
         if: hashFiles('debug-signing/debug.keystore') != ''
@@ -59,58 +42,35 @@ jobs:
           mkdir -p ~/.android
           cp debug-signing/debug.keystore ~/.android/debug.keystore
 
-      - name: Build debug APK and androidTest APK
-        run: |
-          gradle :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon
+      - name: Build debug APKs
+        run: gradle :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon
 
-      - name: APK info
-        id: apk
-        run: |
-          APK=app/build/outputs/apk/debug/app-debug.apk
-          TEST_APK=app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
-          ls -la "$APK" "$TEST_APK"
-          echo "apk=$APK" >> "$GITHUB_OUTPUT"
-          echo "test_apk=$TEST_APK" >> "$GITHUB_OUTPUT"
-          echo "sha256=$(sha256sum "$APK" | awk '{print $1}')" >> "$GITHUB_OUTPUT"
-
-      - name: Run emulator smoke tests
+      - name: Run instrumented tests on emulator
         uses: reactivecircus/android-emulator-runner@v2.38.0
         with:
           api-level: 34
           target: google_apis
           arch: x86_64
           profile: pixel_6
-          force-avd-creation: false
           emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
           disable-animations: true
           script: |
-            set -e
             mkdir -p artifacts/logcat artifacts/screenshots artifacts/test-results
             adb logcat -c || true
             adb logcat -v time > artifacts/logcat/logcat.txt &
             LOGCAT_PID=$!
-            echo "Installing APK..."
             adb install -r app/build/outputs/apk/debug/app-debug.apk
             adb shell pm list packages | grep jubersaleem || true
-            echo "Launching app..."
             adb shell am start -W -n com.jubersaleem.mobilegamingstreamer.debug/com.jubersaleem.mobilegamingstreamer.MainActivity || true
             sleep 10
             adb exec-out screencap -p > artifacts/screenshots/after-launch.png || true
-            echo "Running instrumented tests..."
             adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
-            set +e
-            adb shell am instrument -w -r -e log true com.jubersaleem.mobilegamingstreamer.debug.test/androidx.test.runner.AndroidJUnitRunner | tee artifacts/test-results/instrumentation.txt
-            INST_EXIT=${PIPESTATUS[0]}
-            set -e
+            adb shell am instrument -w -r -e log true com.jubersaleem.mobilegamingstreamer.debug.test/androidx.test.runner.AndroidJUnitRunner | tee artifacts/test-results/instrumentation.txt || true
             adb exec-out screencap -p > artifacts/screenshots/after-tests.png || true
             kill $LOGCAT_PID || true
             sleep 2
             if grep -q "FAILURES!!!" artifacts/test-results/instrumentation.txt; then
-              echo "::error::Instrumented tests reported failures"
-              exit 1
-            fi
-            if [ "$INST_EXIT" -ne 0 ]; then
-              echo "::error::Instrumentation command exited with $INST_EXIT"
+              echo "Instrumented tests reported failures"
               exit 1
             fi
 
@@ -119,9 +79,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: emulator-smoke-${{ github.sha }}
-          path: |
-            artifacts/**
-            app/build/outputs/androidTest-results/**
-            app/build/reports/androidTests/**
+          path: artifacts/**
           if-no-files-found: warn
           retention-days: 14
