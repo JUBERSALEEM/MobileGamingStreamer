@@ -1,5 +1,6 @@
 package com.jubersaleem.mobilegamingstreamer.destinations
 
+import com.jubersaleem.mobilegamingstreamer.studio.accounts.AccountLinkStatus
 import com.jubersaleem.mobilegamingstreamer.destinations.DestinationReadiness.Connection
 import com.jubersaleem.mobilegamingstreamer.destinations.DestinationReadiness.EndpointState
 import com.jubersaleem.mobilegamingstreamer.destinations.DestinationReadiness.Platform
@@ -237,14 +238,13 @@ class DestinationReadinessTest {
 
     @Test
     fun onlyAVerifiedLinkStatusBecomesConnected() {
-        val status = com.jubersaleem.mobilegamingstreamer.studio.accounts.AccountLinkStatus
         assertEquals(
             Connection.CONNECTED,
-            DestinationReadiness.connectionFromLinkStatus(status.CONNECTED)
+            DestinationReadiness.connectionFromLinkStatus(AccountLinkStatus.CONNECTED)
         )
         assertEquals(
             Connection.DISCONNECTED,
-            DestinationReadiness.connectionFromLinkStatus(status.NOT_CONNECTED)
+            DestinationReadiness.connectionFromLinkStatus(AccountLinkStatus.NOT_CONNECTED)
         )
     }
 
@@ -255,7 +255,7 @@ class DestinationReadinessTest {
         assertEquals(
             Connection.CONNECTED,
             DestinationReadiness.connectionFromLinkStatus(
-                com.jubersaleem.mobilegamingstreamer.studio.accounts.AccountLinkStatus.NO_CHANNEL
+                AccountLinkStatus.NO_CHANNEL
             )
         )
         val readiness = DestinationReadiness.youTube(
@@ -269,11 +269,10 @@ class DestinationReadinessTest {
 
     @Test
     fun anErrorOrAuthStateNeverBecomesConnected() {
-        val status = com.jubersaleem.mobilegamingstreamer.studio.accounts.AccountLinkStatus
         for (source in listOf(
-            status.AUTH_REQUIRED,
-            status.CONFIG_REQUIRED,
-            status.CONNECTION_ERROR
+            AccountLinkStatus.AUTH_REQUIRED,
+            AccountLinkStatus.CONFIG_REQUIRED,
+            AccountLinkStatus.CONNECTION_ERROR
         )) {
             val mapped = DestinationReadiness.connectionFromLinkStatus(source)
             assertEquals(Connection.UNVERIFIED, mapped)
@@ -283,14 +282,13 @@ class DestinationReadinessTest {
 
     @Test
     fun inFlightStatesMapToChecking() {
-        val status = com.jubersaleem.mobilegamingstreamer.studio.accounts.AccountLinkStatus
         assertEquals(
             Connection.CHECKING,
-            DestinationReadiness.connectionFromLinkStatus(status.CONNECTING)
+            DestinationReadiness.connectionFromLinkStatus(AccountLinkStatus.CONNECTING)
         )
         assertEquals(
             Connection.CHECKING,
-            DestinationReadiness.connectionFromLinkStatus(status.RECONNECTING)
+            DestinationReadiness.connectionFromLinkStatus(AccountLinkStatus.RECONNECTING)
         )
     }
 }
