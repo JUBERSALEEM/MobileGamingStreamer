@@ -128,6 +128,21 @@ stays **NOT VERIFIED** with its exact evidence requirement.
 
 ---
 
+## 6a. How to diagnose a CI failure in this environment
+
+`gh run view --log` and artifact downloads are blocked here. The
+workflow already solves this: the `Run unit tests` step deliberately
+re-emits compiler and test errors as GitHub annotations. Read them with:
+
+```
+gh api repos/<owner>/<repo>/actions/runs/<run-id>/jobs --jq '.jobs[]|select(.name=="validate")|.id'
+gh api repos/<owner>/<repo>/check-runs/<job-id>/annotations --jq '.[]|select(.annotation_level=="failure")|.message'
+```
+
+That is what found the vararg and `message()` errors in Phase 2 after
+several rounds of purely visual code review had missed them. Use it
+first next time rather than reasoning about the source blind.
+
 ## 7. Status log (updated per phase)
 
 | Phase | Status | Commit | CI | Emulator |
