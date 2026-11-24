@@ -236,11 +236,30 @@ class FloatingControlService : Service() {
             alpha = 1f
             contentDescription = "Open Mobile Gaming Streamer controls"
         }
+        // Gravity TOP|END measures x from the RIGHT, but every drag and
+        // clamp below thinks in left/top from the top-left. That mismatch
+        // inverted horizontal dragging and made the right edge
+        // unreachable. TOP|START makes the stored numbers the real
+        // offsets, so drag maths and clamping agree with the window.
         val lp = WindowManager.LayoutParams(dp(48), dp(48), type, secureFlags, PixelFormat.TRANSLUCENT).apply {
-            gravity = Gravity.TOP or Gravity.END
+            gravity = Gravity.TOP or Gravity.START
             x = dp(12)
             y = dp(180)
         }
+        // Restore where the user left it, clamped to the current
+        // display so a rotation or a stale value cannot strand it.
+        val screenBounds = android.graphics.Rect()
+        wm.defaultDisplay.getRectSize(screenBounds)
+        val restored = OverlayPosition.restore(
+            savedLeft = bubblePrefs.getInt(KEY_BUBBLE_LEFT, -1).takeIf { it >= 0 },
+            savedTop = bubblePrefs.getInt(KEY_BUBBLE_TOP, -1).takeIf { it >= 0 },
+            screenWidth = screenBounds.width(),
+            screenHeight = screenBounds.height(),
+            width = dp(48),
+            height = dp(48)
+        )
+        lp.x = restored.left
+        lp.y = restored.top
         bubbleParams = lp
         bubble = icon
         wm.addView(icon, lp)
@@ -265,8 +284,15 @@ class FloatingControlService : Service() {
                     MotionEvent.ACTION_DOWN -> {
                         downX = event.rawX
                         downY = event.rawY
-                        initialX = lp.x
-                        initialY = lp.y
+                        // Anchor from the position actually on screen, so
+                        // the gesture is exact even if something moved the
+                        // pill outside our knowledge (rotation, IME).
+                        val live = IntArray(2)
+                        icon.getLocationOnScreen(live)
+                        initialX = live[0]
+                        initialY = live[1]
+                        lp.x = initialX
+                        lp.y = initialY
                         dragged = false
                         dismissingBubble = false
                         brighten()
@@ -278,8 +304,19 @@ class FloatingControlService : Service() {
                         if (abs(dx) > dp(5) || abs(dy) > dp(5)) { dragged = true; showDismissTarget() }
                         val bounds = android.graphics.Rect()
                         wm.defaultDisplay.getRectSize(bounds)
-                        lp.x = (initialX - dx.toInt()).coerceIn(0, (bounds.width() - dp(48)).coerceAtLeast(0))
-                        lp.y = (initialY + dy.toInt()).coerceIn(0, (bounds.height() - dp(48)).coerceAtLeast(0))
+                        // One shared, unit-tested geometry core: the same
+                        // clamp the tests cover, applied from the
+                        // ACTION_DOWN anchor so nothing compounds.
+                        val moved = OverlayPosition(initialX, initialY).clampDraggedTo(
+                            dx = dx.toInt(),
+                            dy = dy.toInt(),
+                            screenWidth = bounds.width(),
+                            screenHeight = bounds.height(),
+                            width = icon.width,
+                            height = icon.height
+                        )
+                        lp.x = moved.left
+                        lp.y = moved.top
                         wm.updateViewLayout(icon, lp)
                         dismissTarget?.let { target ->
                             val location = IntArray(2); target.getLocationOnScreen(location)
@@ -292,11 +329,20 @@ class FloatingControlService : Service() {
                     MotionEvent.ACTION_UP -> {
                         val shouldDismiss = dismissingBubble
                         hideDismissTarget()
-                        if (dragged && shouldDismiss) dismissBubbleByDrag() else if (!dragged) togglePanel()
+                        if (dragged && shouldDismiss) {
+                            dismissBubbleByDrag()
+                        } else {
+                            if (dragged) persistBubblePosition(lp.x, lp.y)
+                            if (!dragged) togglePanel()
+                        }
                         scheduleDim()
                         return true
                     }
-                    MotionEvent.ACTION_CANCEL -> { hideDismissTarget(); scheduleDim(); return true
+                    MotionEvent.ACTION_CANCEL -> {
+                        hideDismissTarget()
+                        if (dragged) persistBubblePosition(lp.x, lp.y)
+                        scheduleDim()
+                        return true
                     }
                 }
                 return false
@@ -329,16 +375,35 @@ class FloatingControlService : Service() {
                         if (!dragged) return true
                         val bounds = android.graphics.Rect()
                         wm.defaultDisplay.getRectSize(bounds)
-                        val maxX = (bounds.width() - dp(widthDp)).coerceAtLeast(0)
-                        val maxY = (bounds.height() - dp(heightDp)).coerceAtLeast(0)
-                        lp.x = (startX - dx.toInt()).coerceIn(0, maxX)
-                        lp.y = (startY + dy.toInt()).coerceIn(0, maxY)
+                        // Same verified geometry core as the bubble: no
+                        // sign flip, no separate clamp to drift from it.
+                        val moved = OverlayPosition(startX, startY).clampDraggedTo(
+                            dx = dx.toInt(),
+                            dy = dy.toInt(),
+                            screenWidth = bounds.width(),
+                            screenHeight = bounds.height(),
+                            width = dp(widthDp),
+                            height = dp(heightDp)
+                        )
+                        lp.x = moved.left
+                        lp.y = moved.top
                         try { wm.updateViewLayout(windowView, lp) } catch (_: Exception) {}
                         return true
                     }
                     MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                         if (dragged) {
                             v.isPressed = false
+                            // Only the dashboard persists here; the
+                            // panel is transient and reopens centred.
+                            if (compact != null && windowView === compact) {
+                                try {
+                                    bubblePrefs.edit()
+                                        .putInt(KEY_DASHBOARD_LEFT, lp.x)
+                                        .putInt(KEY_DASHBOARD_TOP, lp.y)
+                                        .apply()
+                                } catch (_: Exception) {
+                                }
+                            }
                             return true
                         }
                         return false
@@ -347,6 +412,42 @@ class FloatingControlService : Service() {
                 return false
             }
         })
+    }
+
+    /** Current display width in px, used for centring and clamping. */
+    private fun screenWidthPx(): Int {
+        val bounds = android.graphics.Rect()
+        try { wm.defaultDisplay.getRectSize(bounds) } catch (_: Exception) { }
+        return if (bounds.width() > 0) bounds.width() else resources.displayMetrics.widthPixels
+    }
+
+    /** Current display height in px. */
+    private fun screenHeightPx(): Int {
+        val bounds = android.graphics.Rect()
+        try { wm.defaultDisplay.getRectSize(bounds) } catch (_: Exception) { }
+        return if (bounds.height() > 0) bounds.height() else resources.displayMetrics.heightPixels
+    }
+
+    /** Where the pill's position lives; same store as the other UI flags. */
+    private val bubblePrefs by lazy { getSharedPreferences("mgs_preferences", MODE_PRIVATE) }
+
+    /**
+     * Remember where the user put the pill.
+     *
+     * Written on gesture end rather than on every MOVE so a drag costs
+     * one disk write, and only ever as a plain left/top pair (no
+     * credentials, nothing sensitive).
+     */
+    private fun persistBubblePosition(left: Int, top: Int) {
+        try {
+            bubblePrefs.edit()
+                .putInt(KEY_BUBBLE_LEFT, left)
+                .putInt(KEY_BUBBLE_TOP, top)
+                .apply()
+        } catch (_: Exception) {
+            // A failed write costs the user one drag after restart; it
+            // must never crash the overlay.
+        }
     }
 
     private fun createPanel(type: Int, flags: Int) {
@@ -491,7 +592,9 @@ class FloatingControlService : Service() {
         }
 
         val lp = WindowManager.LayoutParams(dp(320), dp(520), type, flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv(), PixelFormat.TRANSLUCENT).apply {
-            gravity = Gravity.TOP or Gravity.END
+            // TOP|START, matching the bubble: stored x/y are left/top
+            // offsets, so the drag clamp means what it says.
+            gravity = Gravity.TOP or Gravity.START
             x = dp(12)
             y = dp(250)
             softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
@@ -559,9 +662,27 @@ class FloatingControlService : Service() {
             flags,
             PixelFormat.TRANSLUCENT
         ).apply {
-            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            // TOP|START, not CENTER_HORIZONTAL. Under centre gravity x is
+            // an offset from the centre, so every drag clamp below was
+            // written against the wrong origin and the dashboard could
+            // not be parked where the user put it. A left/top frame makes
+            // drag, clamp and persistence all mean the same thing.
+            gravity = Gravity.TOP or Gravity.START
+            x = ((screenWidthPx() - metrics.expandedWidthPx) / 2).coerceAtLeast(0)
             y = dp(120)
         }
+        // A restored position can be impossible after rotation, so it is
+        // clamped onto the current display rather than trusted blindly.
+        val restoredCompact = OverlayPosition.restore(
+            savedLeft = bubblePrefs.getInt(KEY_DASHBOARD_LEFT, -1).takeIf { it >= 0 },
+            savedTop = bubblePrefs.getInt(KEY_DASHBOARD_TOP, -1).takeIf { it >= 0 },
+            screenWidth = screenWidthPx(),
+            screenHeight = screenHeightPx(),
+            width = metrics.expandedWidthPx,
+            height = metrics.heightPx
+        )
+        lp.x = restoredCompact.left
+        lp.y = restoredCompact.top
         compactParams = lp
         compact = root
         root.visibility = View.GONE
@@ -1077,6 +1198,13 @@ class FloatingControlService : Service() {
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
     companion object {
+        /** Persisted pill position, in left/top screen pixels. */
+        const val KEY_BUBBLE_LEFT = "bubble_left"
+        const val KEY_BUBBLE_TOP = "bubble_top"
+
+        /** Persisted dashboard position, same frame. */
+        const val KEY_DASHBOARD_LEFT = "dashboard_left"
+        const val KEY_DASHBOARD_TOP = "dashboard_top"
         const val ACTION_SHOW = "com.jubersaleem.mobilegamingstreamer.action.SHOW_FLOATING_CONTROLS"
         const val KEY_BUBBLE_DISMISSED = "floating_bubble_dismissed"
         const val KEY_SPEAKER_MUTE_OWNED = "speaker_mute_owned"
