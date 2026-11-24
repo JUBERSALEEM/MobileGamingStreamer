@@ -61,16 +61,20 @@ object OrientationAssignment {
 
     /** Why an assignment set cannot start. */
     sealed class Conflict {
+        /** User-facing explanation. Declared here so callers holding a
+         * `Conflict` can describe it without a type test. */
+        abstract fun describe(): String
+
         /** The same platform was placed in both lanes. */
         data class DuplicatePlatform(val label: String) : Conflict() {
-            fun describe(): String =
+            override fun describe(): String =
                 "$label is in both the landscape and portrait groups. " +
                     "A platform can only stream one orientation at a time."
         }
 
         /** Both lanes in use, asking for the same encode. */
         data class SameOutputTwice(val detail: String) : Conflict() {
-            fun describe(): String =
+            override fun describe(): String =
                 "Both groups are asking for the same output ($detail). " +
                     "Put those platforms in one group, or give the groups " +
                     "different quality or frame rate."
@@ -78,7 +82,8 @@ object OrientationAssignment {
 
         /** No platform placed at all. */
         object Empty : Conflict() {
-            fun describe(): String = "Choose at least one platform and its orientation."
+            override fun describe(): String =
+                "Choose at least one platform and its orientation."
         }
     }
 
