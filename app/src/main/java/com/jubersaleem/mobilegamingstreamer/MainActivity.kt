@@ -53,6 +53,8 @@ import com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfileCodec
 import com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfileRules
 import com.jubersaleem.mobilegamingstreamer.destinations.LiveOutputPlan
 import com.jubersaleem.mobilegamingstreamer.destinations.LiveOutputPlanCodec
+import com.jubersaleem.mobilegamingstreamer.capture.DestinationRouting
+import com.jubersaleem.mobilegamingstreamer.destinations.DestinationPlanCodec
 import com.jubersaleem.mobilegamingstreamer.destinations.OutputOrientation
 import com.jubersaleem.mobilegamingstreamer.diagnostics.CrashCapture
 import com.jubersaleem.mobilegamingstreamer.destinations.CustomDestinationPolicy
@@ -648,6 +650,14 @@ class MainActivity : ComponentActivity() {
             // cannot honour (one shared encoder). The plan's profile —
             // not a global setting — drives the encoder intent below.
             val plan = resolveOutputPlan(outputs)
+            // Phase 3: resolve each destination's endpoint ONCE here, from
+            // exactly the same sources the primary/secondary/extra extras
+            // use, so the v2 plan can never disagree with them.
+            val v2Plan = resolveDestinationPlan(
+                outputs = outputs,
+                directRtmpUrl = direct?.rtmpUrl,
+                manualUrl = manualUrl
+            )
             if (plan == null) {
                 // resolveOutputPlan already set an actionable status line.
                 broadcastStarting = false
@@ -677,9 +687,19 @@ class MainActivity : ComponentActivity() {
                 // codec v1) and derives the encoder input from it, so
                 // there is one authoritative plan instead of a prose
                 // string plus three unverified scalars.
+                // Phase 3 (plan v2): the SAME selection, additionally
+                // carrying each destination's endpoint and its route, so
+                // the service can start the right engine per destination
+                // instead of inferring everything from scalars. The v1
+                // extra is kept: the service reads v2 first and falls
+                // back, so an older build of either side still works.
                 putExtra(
                     RtmpBroadcastService.EXTRA_OUTPUT_PLAN,
                     LiveOutputPlanCodec.encode(plan)
+                )
+                putExtra(
+                    RtmpBroadcastService.EXTRA_OUTPUT_PLAN_V2,
+                    DestinationPlanCodec.encode(v2Plan)
                 )
                 putExtra(RtmpBroadcastService.EXTRA_AUDIO_MODE, audioMode)
                 // H2 scene seam: an explicit launch-intent extra (default
@@ -1729,6 +1749,63 @@ class MainActivity : ComponentActivity() {
             CrashCapture.crumb(this, "output plan refused: " + (failure.message ?: "?"))
             null
         }
+    }
+
+    /**
+     * Phase 3: build the per-destination plan (endpoints + routes).
+     *
+     * Routes are decided by [DestinationRouting], the same pure logic the
+     * tests cover, so the app and the service cannot disagree about which
+     * destinations get their own encoder. When routing refuses (an
+     * unsupported combination) the returned plan is empty and the caller
+     * still stops at `plan == null` above, so no misleading session can
+     * start.
+     */
+    private fun resolveDestinationPlan(
+        outputs: List<OutputRef>,
+        directRtmpUrl: String?,
+        manualUrl: String
+    ): DestinationPlanCodec.Decoded {
+        if (outputs.isEmpty()) return DestinationPlanCodec.Decoded(emptyList<DestinationPlanCodec.Entry>())
+        val profiles = destinationProfiles()
+        val requested = outputs.map { output ->
+            val id = if (output.isYouTube) CustomDestinationPolicy.YOUTUBE_ID else output.id
+            val profile = profiles[id] ?: DestinationProfile(
+                orientation = if (orientation == "PORTRAIT") {
+                    OutputOrientation.PORTRAIT
+                } else {
+                    OutputOrientation.LANDSCAPE
+                },
+                quality = quality,
+                fps = fps.toIntOrNull() ?: 30
+            )
+            val url = when {
+                output.isYouTube && directRtmpUrl != null -> directRtmpUrl
+                output.isYouTube -> ""
+                else -> customOutputUrl(output) ?: manualUrl
+            }
+            DestinationRouting.Requested(
+                destinationId = id,
+                label = output.label,
+                profile = profile,
+                endpointConfigured = url.isNotBlank()
+            ) to url
+        }
+        val routed = DestinationRouting.route(requested.map { it.first })
+        if (!routed.isStartable) return DestinationPlanCodec.Decoded(emptyList<DestinationPlanCodec.Entry>())
+        val urlById = requested.associate { (req, url) -> req.destinationId to url }
+        val bound = routed.bound.map { item ->
+            DestinationPlanCodec.BoundOutput(
+                destinationId = item.destinationId,
+                profile = item.profile,
+                independent = item.route == DestinationRouting.Route.INDEPENDENT_PIPELINE,
+                url = urlById[item.destinationId].orEmpty()
+            )
+        }
+        return DestinationPlanCodec.build(
+            bound,
+            labels = requested.map { it.first }.associate { it.destinationId to it.label }
+        )
     }
 
     private fun provisioningNowIso(): String {

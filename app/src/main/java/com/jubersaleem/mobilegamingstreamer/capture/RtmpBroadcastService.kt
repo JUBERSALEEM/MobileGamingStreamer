@@ -50,6 +50,8 @@ import com.pedro.encoder.input.sources.audio.InternalAudioSource
 import com.pedro.encoder.input.sources.audio.MicrophoneSource
 import com.jubersaleem.mobilegamingstreamer.capture.VideoSourceFallbackPolicy
 import com.jubersaleem.mobilegamingstreamer.scene.SceneConfigCodec
+import com.jubersaleem.mobilegamingstreamer.destinations.DestinationPlanCodec
+import com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfileRules
 import com.jubersaleem.mobilegamingstreamer.scene.SceneSource
 import com.jubersaleem.mobilegamingstreamer.scene.SceneSwitchPlanner
 import com.jubersaleem.mobilegamingstreamer.scene.SceneTransitions
@@ -107,6 +109,12 @@ class RtmpBroadcastService : Service() {
     // sessions never touch the secondary half, so their behavior is
     // byte-identical.
     private var secondaryStreamUrl: String? = null
+    /**
+     * Phase 3: non-null only while THIS engine owns the capture session.
+     * `display` (RootEncoder) is null for the whole of such a session, so
+     * the two capture owners are structurally exclusive.
+     */
+    private var activeDualEngine: DualOutputEngine? = null
     private var primaryLabel = "Stream"
     private var secondaryLabel = "Stream 2"
     private var primaryConfirmed = false
@@ -1815,6 +1823,20 @@ class RtmpBroadcastService : Service() {
                         // The RTMP broadcast, encoder, and audio pipeline stay
                         // alive; the user reauthorizes or explicitly stops.
                         try { // P0-D TOTAL
+                            // Phase 3: in a dual session the engine owns
+                            // the VirtualDisplay, so a revoked projection
+                            // leaves nothing to capture into. There is no
+                            // RootEncoder pipeline to keep alive (P0-C's
+                            // "interrupt video only" assumes one); the
+                            // honest action is to end the session.
+                            if (activeDualEngine != null) {
+                                recordDiagnostic(
+                                    DiagnosticEventId.CAPTURE_INTERRUPTED,
+                                    "screen capture revoked during dual output"
+                                )
+                                stopBroadcast("Screen capture ended")
+                                return@post
+                            }
                             if (callbackRouter.onProjectionStop(sessionToken, display != null)) {
                                 interruptCapture()
                             }
@@ -1836,6 +1858,27 @@ class RtmpBroadcastService : Service() {
             val streamMuted = getSharedPreferences(STATE_PREFS, MODE_PRIVATE).getBoolean(KEY_STREAM_AUDIO_MUTED, false)
             if (streamMuted) setAudioSourceMuted(audioSource, true)
             if (micMuted) setAudioSourceMicMuted(audioSource, true)
+
+            // ------------------------------------------------------------
+            // Phase 3: if the plan asks for genuinely independent outputs,
+            // start the dual engine and RETURN. Capture has exactly one
+            // owner per session: this engine creates the single
+            // VirtualDisplay, and RootEncoder's ScreenSource (which creates
+            // its own) must not run at all. On API 34+ a second
+            // createVirtualDisplay on one projection throws, and even below
+            // that two owners would fight over the display.
+            //
+            // A single destination, or several that want the same output,
+            // never takes this branch: it falls through to the proven
+            // shared path unchanged.
+            // ------------------------------------------------------------
+            val dualPlan = DestinationPlanCodec.decode(
+                intent.getStringExtra(EXTRA_OUTPUT_PLAN_V2)
+                    ?: intent.getStringExtra(EXTRA_OUTPUT_PLAN)
+            )
+            if (startDualIfPlanned(dualPlan, mediaProjection, audioSource, dpi, intent)) {
+                return
+            }
 
             // H2 scene seam: explicit opt-in only (default false). Production
             // launches carry no extra, so the ScreenSource path below is
@@ -2048,6 +2091,157 @@ class RtmpBroadcastService : Service() {
             }
         }
     }
+
+    /**
+     * Phase 3: start genuinely independent output pipelines.
+     *
+     * ## Contract
+     *
+     * Returns **true** only when this engine has taken ownership of the
+     * session's capture and the streams are running. In that case the
+     * caller must return immediately without touching RootEncoder.
+     *
+     * Returns **false** for every "not applicable" case — no plan, a
+     * single destination, all destinations agreeing, or the device
+     * refusing — so the caller continues to the proven shared path
+     * exactly as before. It never throws: a failure here must degrade to
+     * the shared path, not kill the broadcast.
+     */
+    private fun startDualIfPlanned(
+        plan: DestinationPlanCodec.Decoded?,
+        projection: MediaProjection,
+        audioSource: AudioSource,
+        densityDpi: Int,
+        intent: Intent
+    ): Boolean {
+        if (plan == null) return false
+        val independent = plan.pipelineEntries
+        if (independent.isEmpty()) return false
+
+        // Every independent entry needs an endpoint; a destination with
+        // none would silently vanish from the broadcast.
+        if (independent.any { it.url.isBlank() }) {
+            recordDiagnostic(
+                DiagnosticEventId.SESSION_STARTED,
+                "dual output refused: an independent destination has no endpoint"
+            )
+            return false
+        }
+
+        // Refuse if this device cannot actually open the encoders the plan
+        // asks for. Falling back keeps the user streaming.
+        val encoders = EncoderCapabilityProbe.listSurfaceAvcEncoders()
+        if (encoders.isEmpty()) return false
+        val unsupported = independent.firstOrNull { entry ->
+            val (w, h) = entry.dimensions()
+            !EncoderCapabilityProbe.isComboSupported(
+                encoders, w, h, DestinationProfileRules.snapFps(entry.fps)
+            )
+        }
+        if (unsupported != null) {
+            recordDiagnostic(
+                DiagnosticEventId.PROFILE_FALLBACK,
+                "dual output not supported for " + unsupported.describeSafe()
+            )
+            return false
+        }
+
+        val (screenWidth, screenHeight, _) = screenMetrics()
+        val sourceWidth = if (screenWidth % 2 == 0) screenWidth else screenWidth - 1
+        val sourceHeight = if (screenHeight % 2 == 0) screenHeight else screenHeight - 1
+
+        val inputs = independent.map { entry ->
+            DualOutputEngine.PipelineInput(
+                id = entry.destinationId,
+                label = entry.label,
+                profile = entry.toProfile(),
+                url = entry.url
+            )
+        }
+
+        val engine = DualOutputEngine(
+            inputs = inputs,
+            audioSource = audioSource,
+            audioBitrate = 128_000,
+            audioSampleRate = 48_000,
+            mediaProjection = projection,
+            densityDpi = densityDpi,
+            callbacks = dualCallbacks
+        )
+        activeDualEngine = engine
+
+        val started = try {
+            engine.start(sourceWidth, sourceHeight)
+        } catch (error: Throwable) {
+            Log.e(TAG, "dual engine start failed", error)
+            false
+        }
+        if (!started) {
+            // Release whatever the failed attempt created, then fall back.
+            try {
+                engine.release()
+            } catch (_: Throwable) {
+            }
+            activeDualEngine = null
+            return false
+        }
+
+        streamingConfirmed = true
+        display = null
+        captureState = CaptureSessionPolicy.onCaptureStarted(captureState)
+        val message = "LIVE · " + inputs.joinToString(" + ") { input ->
+            val (w, h) = input.profile.dimensions()
+            input.label + " " + w + "x" + h
+        }
+        publishState(true, message, 0L)
+        update(message)
+        recordDiagnostic(DiagnosticEventId.SESSION_STARTED, "dual output: " + plan.describeSafe())
+        Log.i(TAG, "dual output started: " + plan.describeSafe())
+        return true
+    }
+
+    /** Callbacks from the dual engine, marshalled onto the service handler. */
+    private val dualCallbacks = object : DualOutputEngine.Callbacks {
+        override fun onPipelineLive(id: String) {
+            handler.post { recomputeDualAggregate() }
+        }
+
+        override fun onPipelineFailed(id: String, reason: FailureReason) {
+            handler.post {
+                recordDiagnostic(
+                    DiagnosticEventId.SECONDARY_FAILED,
+                    "output $id failed: " + reason.describe()
+                )
+                recomputeDualAggregate()
+                // One destination failing must not end the session while
+                // another is still delivering.
+                val engine = activeDualEngine
+                if (engine != null && !engine.lifecycle().sessionShouldContinue) {
+                    stopBroadcast("All outputs stopped: " + reason.describe())
+                }
+            }
+        }
+
+        override fun onRenderFps(fps: Double) {
+            handler.post { currentDualFps = fps }
+        }
+
+        override fun onAllPipelinesEnded() {
+            handler.post { recomputeDualAggregate() }
+        }
+    }
+
+    /** Honest per-output status while the dual engine is running. */
+    private fun recomputeDualAggregate() {
+        val engine = activeDualEngine ?: return
+        val lifecycle = engine.lifecycle()
+        val message = "LIVE · " + lifecycle.describe()
+        publishState(lifecycle.anyLive, message, 0L)
+        update(message)
+    }
+
+    @Volatile
+    private var currentDualFps: Double = 0.0
 
     /**
      * N4: attach the second output to the running encoder (one
@@ -2863,6 +3057,26 @@ class RtmpBroadcastService : Service() {
         )
     }
 
+    /**
+     * Release the dual engine if this session used it.
+     *
+     * Order matters: the engine releases the VirtualDisplay first, then
+     * the encoder surfaces, then the transports, then the GL objects.
+     * Releasing GL before the display leaves a producer writing into a
+     * destroyed surface.
+     */
+    private fun releaseDualEngine() {
+        val engine = activeDualEngine ?: return
+        activeDualEngine = null
+        try {
+            engine.release()
+            Log.i(TAG, "dual engine released")
+        } catch (error: Throwable) {
+            Log.e(TAG, "dual engine release failed", error)
+        }
+        currentDualFps = 0.0
+    }
+
     private fun stopBroadcast(
         message: String = BroadcastStatusMessages.STOPPED,
         skipDirectComplete: Boolean = false
@@ -2872,7 +3086,13 @@ class RtmpBroadcastService : Service() {
         // START aborts instead of launching a cancelled session. A
         // STOP that tears down a REAL session never arms: a later GO
         // LIVE is an explicit new request, not a race.
-        if (display == null) {
+        //
+        // Phase 3: a dual session is a REAL session even though
+        // `display` (RootEncoder) is deliberately null, so the engine
+        // must count as live here. Without this, stopping a dual stream
+        // would arm the veto latch and the next GO LIVE would be
+        // cancelled.
+        if (display == null && activeDualEngine == null) {
             stopLatch.markStopped(SystemClock.elapsedRealtime())
         }
         stopping = true
@@ -2882,6 +3102,10 @@ class RtmpBroadcastService : Service() {
         handler.removeCallbacks(sessionHeartbeat)
         handler.removeCallbacks(secondaryReconnectRunnable)
         stopExtraSlots()
+        // Phase 3: the dual engine owns its own encoders, EGL surfaces,
+        // transports AND the session's VirtualDisplay, so it must be
+        // released here or every one of those leaks for the next session.
+        releaseDualEngine()
         recoveryDriver.onStop()
         secondaryRecoveryDriver.onStop()
         // Direct STOP/EXTERNAL END: request completion reliably (bounded retries)
@@ -2996,7 +3220,7 @@ class RtmpBroadcastService : Service() {
         micMuted = muted
         if (setAudioSourceMicMuted(activeAudioSource, muted)) {
             update(if (muted) "Microphone muted (game audio continues)" else "Microphone live")
-        } else if (display != null) {
+        } else if (display != null || activeDualEngine != null) {
             update("Mic mute needs a mic in the mix (GAME mode carries none)")
         } else {
             publishState(false, BroadcastStatusMessages.NO_ACTIVE_STREAM, 0L)
@@ -3304,6 +3528,11 @@ class RtmpBroadcastService : Service() {
         captureState = CaptureSessionPolicy.onStopped(captureState)
         streamingConfirmed = false
         lastBitrate = 0L
+        // Phase 3: destroy the dual engine here too. onDestroy can run
+        // without stopBroadcast (system kill, task removal), and the
+        // engine holds a VirtualDisplay, encoders, EGL surfaces and
+        // sockets that must not outlive the service.
+        releaseDualEngine()
         try { display?.release() } catch (_: Exception) { }
         display = null
         visualFilter = null
@@ -3445,6 +3674,12 @@ class RtmpBroadcastService : Service() {
          * and never read — two sources of truth, one of them dead.
          */
         const val EXTRA_OUTPUT_PLAN = "output_plan"
+        /**
+         * Phase 3: the v2 plan (endpoints + routes). Preferred over
+         * [EXTRA_OUTPUT_PLAN] when present; the v1 extra stays supported
+         * so an older caller still starts a session.
+         */
+        const val EXTRA_OUTPUT_PLAN_V2 = "output_plan_v2"
         const val EXTRA_AUDIO_MODE = "audio_mode"
         const val EXTRA_SCENE_SOURCE = "scene_source"
         // P3: true when the delivered scene encoding is exactly the

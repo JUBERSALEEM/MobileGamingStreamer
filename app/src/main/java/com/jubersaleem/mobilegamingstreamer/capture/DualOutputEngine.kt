@@ -52,6 +52,17 @@ internal class DualOutputEngine(
     private val audioSource: AudioSource?,
     private val audioBitrate: Int,
     private val audioSampleRate: Int,
+    /**
+     * The ONE capture session for this broadcast.
+     *
+     * This engine creates the single VirtualDisplay that feeds it, and
+     * only after that display exists may the service start RootEncoder.
+     * On API 34+ calling createVirtualDisplay twice on one projection
+     * throws SecurityException, so a session runs exactly one of the two
+     * paths -- never both.
+     */
+    private val mediaProjection: android.media.projection.MediaProjection? = null,
+    private val densityDpi: Int = 320,
     private val callbacks: Callbacks
 ) {
     /**
@@ -67,8 +78,7 @@ internal class DualOutputEngine(
      * It is therefore built and left unwired rather than half-wired:
      *   - single/identical-output sessions keep the proven MultiRtmpStream
      *     path, untouched, as they must;
-     *   - the manifest/plan does not yet carry per-destination endpoints,
-     *     which is Phase 3's destination-assignment work.
+     *     (Phase 3 added those: see DestinationPlanCodec.)
      *
      * Do not describe dual output as working until a device shows two
      * different resolutions arriving at two servers.
@@ -111,6 +121,8 @@ internal class DualOutputEngine(
     private var sourceWidth = 1920
     private var sourceHeight = 1080
     private var scratchSurface: EGLSurface = EGL14.EGL_NO_SURFACE
+    /** The session's single VirtualDisplay when this engine owns capture. */
+    private var virtualDisplay: android.hardware.display.VirtualDisplay? = null
     /** Guards the frame-available handshake between producer and renderer. */
     private val frameAvailableLock = Object()
     @Volatile private var frameAvailable = false
@@ -305,6 +317,14 @@ internal class DualOutputEngine(
 
         if (!renderer.build()) {
             Log.e(TAG, "GL program build failed")
+            return false
+        }
+
+        // Create the ONE VirtualDisplay for this session, rendering into
+        // the shared capture surface. This is the only place in the app
+        // that calls createVirtualDisplay for a dual session.
+        if (!createVirtualDisplay()) {
+            Log.e(TAG, "virtual display creation failed")
             return false
         }
 
@@ -605,8 +625,47 @@ internal class DualOutputEngine(
         return eglContext != EGL14.EGL_NO_CONTEXT
     }
 
-    /** The Surface the single VirtualDisplay must render into. */
+    /** The Surface the single VirtualDisplay renders into. */
     fun captureSurfaceOrNull(): Surface? = captureSurface
+
+    /**
+     * Create the session's single VirtualDisplay onto the shared surface.
+     *
+     * Returns false (rather than throwing) when the projection is gone or
+     * Android refuses, so the caller can fall back to the proven shared
+     * path instead of dying mid-start.
+     */
+    private fun createVirtualDisplay(): Boolean {
+        val projection = mediaProjection ?: run {
+            Log.w(TAG, "no MediaProjection supplied; engine cannot own capture")
+            return false
+        }
+        val surface = captureSurface ?: return false
+        return try {
+            virtualDisplay = projection.createVirtualDisplay(
+                "MobileGamingStreamer-Dual",
+                sourceWidth,
+                sourceHeight,
+                densityDpi,
+                android.hardware.display.DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
+                surface,
+                null,
+                null
+            )
+            val created = virtualDisplay != null
+            if (created) {
+                Log.i(TAG, "virtual display created at ${sourceWidth}x$sourceHeight")
+            }
+            created
+        } catch (error: Exception) {
+            Log.e(TAG, "createVirtualDisplay refused: " + (error.message ?: "unknown"))
+            virtualDisplay = null
+            false
+        }
+    }
+
+    /** True once this engine really owns the session's capture. */
+    val ownsCapture: Boolean get() = virtualDisplay != null
 
     /**
      * Stop ONE pipeline without disturbing the other.
@@ -664,6 +723,12 @@ internal class DualOutputEngine(
     /** Full teardown of the engine (session stop). */
     fun release() {
         running.set(false)
+        // Release capture BEFORE the GL objects it renders into.
+        try {
+            virtualDisplay?.release()
+        } catch (_: Exception) {
+        }
+        virtualDisplay = null
         // Wake the renderer out of its bounded frame wait so teardown is
         // prompt instead of up to FRAME_WAIT_MS late.
         synchronized(frameAvailableLock) {
