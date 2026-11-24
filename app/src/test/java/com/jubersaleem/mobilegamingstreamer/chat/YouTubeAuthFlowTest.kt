@@ -299,4 +299,60 @@ class YouTubeAuthFlowTest {
             provider.stop()
         }
     }
+
+    /**
+     * Exactly one worker per provider.
+     *
+     * start() + beginLink() + a grant each used to spawn a fresh
+     * thread, leaving several loops polling YouTube at once:
+     * duplicate messages, out-of-order state posts, and the
+     * "wake and recheck" interrupt landing on the wrong thread
+     * while older loops slept out their park.
+     */
+    @Test
+    fun repeatedStartAndLinkNeverRunTwoWorkers() {
+        val transport = FakeTransport(liveHandler())
+        val host = FakeHost()
+        val provider = YouTubeChatProvider(transport, FakeSupplier(SilentAuth.NeedsInteraction))
+        provider.start(host)
+        try {
+            assertEquals(ChatConnectionState.ERROR, firstTerminal(host))
+            // Arm, then arm again: only a wake-up, never a new loop.
+            provider.beginLink()
+            provider.beginLink()
+            assertEquals(
+                ChatConnectionState.CONNECTING,
+                awaitState(host, ChatConnectionState.CONNECTING).first
+            )
+            provider.onInteractiveGrant("tok-one")
+            assertEquals(ChatConnectionState.LIVE, firstTerminal(host))
+
+            // One worker means one set of requests per cycle. Drain
+            // whatever is queued, then confirm a single chat-API
+            // conversation rather than several racing ones: the
+            // worker sleeps on pollingIntervalMillis, so no burst of
+            // duplicate liveChat reads should appear.
+            val before = transport.calls.count { it.contains("liveChat") }
+            Thread.sleep(300)
+            val after = transport.calls.count { it.contains("liveChat") }
+            assertTrue(
+                "duplicate workers would each poll: $before -> $after " +
+                    "(${transport.calls.size} calls)",
+                after - before <= 2
+            )
+            // And the account is authorized exactly once, from the
+            // granted token — never a stale or competing grant.
+            assertTrue(transport.authHeaders.all { it == null || it == "Bearer tok-one" })
+        } finally {
+            provider.stop()
+        }
+        // stop() must leave nothing running.
+        val settled = transport.calls.size
+        Thread.sleep(200)
+        assertEquals(
+            "a worker outlived stop()",
+            settled,
+            transport.calls.size
+        )
+    }
 }

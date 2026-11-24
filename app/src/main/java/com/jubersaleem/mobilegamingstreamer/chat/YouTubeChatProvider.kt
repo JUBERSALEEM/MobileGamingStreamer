@@ -194,7 +194,33 @@ class YouTubeChatProvider(
             // loop (permanent API error): only a LIVE thread counts
             // as a worker, so a halted run can never wedge the
             // revive path on a stale reference.
-            if (worker?.isAlive != true) running = true
+            // Exactly ONE worker. This used to spawn a fresh thread on
+            // every call, so start() + beginLink() + a grant left
+            // several loops running at once: duplicate chat polls,
+            // duplicate messages, and state posts arriving out of
+            // order — and the interrupt() that should wake the loop
+            // ("wake and recheck") landed on whichever thread was
+            // newest while the older ones kept sleeping out their
+            // park. An ALIVE worker is nudged by the caller's
+            // interrupt() instead of being duplicated.
+            val current = worker
+            if (current?.isAlive == true && running) {
+                // New park episode: let the loop re-post if it parks.
+                parkPosted = false
+                return
+            }
+            if (current?.isAlive == true) {
+                // stop() cleared `running` but its thread has not
+                // finished unwinding yet. Let it exit instead of
+                // running two loops, then start the replacement.
+                try {
+                    current.join(1_000L)
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                }
+                if (current.isAlive) return
+            }
+            running = true
             // A new worker run is a new park episode: the latch
             // resets so a revive mid-session re-posts the park
             // line (without this, surfaces would stick on the
@@ -605,11 +631,31 @@ class YouTubeChatProvider(
                             return fresh
                         }
                         is SilentAuth.NeedsInteraction -> {
-                            host.postState(
-                                id, ChatConnectionState.ERROR,
-                                "Link your YouTube account to read chat."
-                            )
-                            sleepInterruptibly(IDLE_PARK_MS)
+                            // Re-read the arming flags AFTER the silent
+                            // attempt, not from the snapshot taken
+                            // before it. authorizeSilently() can block
+                            // for a while, and a user (or the GO LIVE
+                            // path) arming a link during that window
+                            // must not be answered with "link your
+                            // account" — that posted a bogus
+                            // AUTH-REQUIRED on a healthy sign-in and
+                            // would then sit in a 30 s park, which is
+                            // exactly the "it connected but still says
+                            // link" symptom. A grant landing here is
+                            // picked up by the next iteration.
+                            val armedNow = synchronized(linkLock) {
+                                linkArmed to silentAuthSuppressed
+                            }
+                            if (!armedNow.first && !armedNow.second) {
+                                host.postState(
+                                    id, ChatConnectionState.ERROR,
+                                    "Link your YouTube account to read chat."
+                                )
+                            }
+                            // Short wake-up, not a long park: an armed
+                            // link is waiting for the next iteration
+                            // (and it is interruptible either way).
+                            sleepInterruptibly(if (armedNow.first) LINK_WAIT_MS else IDLE_PARK_MS)
                             return null
                         }
                         is SilentAuth.Failed -> {
