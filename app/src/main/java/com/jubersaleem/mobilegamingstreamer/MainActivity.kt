@@ -33,6 +33,7 @@ import com.jubersaleem.mobilegamingstreamer.capture.VisualQualityPolicy
 import com.jubersaleem.mobilegamingstreamer.capture.VisualQualitySettings
 import com.jubersaleem.mobilegamingstreamer.capture.StreamHealth
 import com.jubersaleem.mobilegamingstreamer.capture.VideoCapabilityGate
+import com.jubersaleem.mobilegamingstreamer.chat.ChatBus
 import com.jubersaleem.mobilegamingstreamer.chat.ChatDeviceAuth
 import com.jubersaleem.mobilegamingstreamer.chat.ChatManagerHolder
 import com.jubersaleem.mobilegamingstreamer.chat.YouTubeAuthActivity
