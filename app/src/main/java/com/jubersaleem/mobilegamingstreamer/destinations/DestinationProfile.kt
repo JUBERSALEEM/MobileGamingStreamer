@@ -22,9 +22,9 @@ data class DestinationProfile(
     /** Orientation of the OUTPUT for this destination. */
     val orientation: OutputOrientation = OutputOrientation.LANDSCAPE,
     /** Resolution rung: 720p / 1080p / 1440p (max 1440p by policy). */
-    val quality: String = DEFAULT_QUALITY,
+    val quality: String = DestinationProfileRules.DEFAULT_QUALITY,
     /** Frame rate: 30 or 60 (snapped by the shared ladder). */
-    val fps: Int = DEFAULT_FPS,
+    val fps: Int = DestinationProfileRules.DEFAULT_FPS,
     /** Video bitrate in kbps; 0 = use the shared policy default. */
     val videoBitrateKbps: Int = 0,
     /** Video codec name; only H.264/AVC is supported by the engine. */
@@ -37,9 +37,9 @@ data class DestinationProfile(
     /** Audio codec; the engine supports AAC only. */
     val audioCodec: String = AudioCodecs.AAC,
     /** Audio bitrate in kbps. */
-    val audioBitrateKbps: Int = DEFAULT_AUDIO_KBPS,
+    val audioBitrateKbps: Int = DestinationProfileRules.DEFAULT_AUDIO_KBPS,
     /** Audio sample rate in Hz. */
-    val audioSampleRate: Int = DEFAULT_SAMPLE_RATE,
+    val audioSampleRate: Int = DestinationProfileRules.DEFAULT_SAMPLE_RATE,
     /** True for stereo, false for mono. */
     val audioStereo: Boolean = true,
     /** How the source frame is mapped onto this destination's canvas. */
