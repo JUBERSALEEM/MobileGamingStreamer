@@ -452,7 +452,11 @@ class YouTubeChatProvider(
                     }
                 }
             } catch (_: InterruptedException) {
-                return
+                // An interrupt is a wake-up unless stop() has already
+                // cleared running. Do not let a transient wake terminate
+                // the only YouTube worker.
+                if (!running) return
+                continue
             } catch (_: Exception) {
                 if (!running) return
                 try {
@@ -768,10 +772,36 @@ class YouTubeChatProvider(
      * legacy "YouTube error: <reason>" wording the UI already shows.
      */
     private fun apiErrorLine(error: YouTubeChatApi.ApiError): String {
-        return if (error.isParams()) {
-            "YouTube rejected the chat request (parameter error)."
-        } else {
-            "YouTube error: ${error.reason}"
+        val reason = error.reason.takeUnless { it.isBlank() || it == "unknown" }
+        val message = error.message
+            .replace('\n', ' ')
+            .replace('\r', ' ')
+            .trim()
+            .take(140)
+            .takeUnless { it.isBlank() }
+        val detail = listOfNotNull(reason, message).distinct().joinToString(" — ")
+            .ifBlank { "No diagnostic message was returned." }
+        return "YouTube API HTTP ${error.code}: $detail"
+    }
+
+    /**
+     * Client-side API failures (permissions, invalid requests and
+     * disabled APIs) will not heal by retrying the same request.
+     * Keep network/server/rate-limit/auth/quota failures on their
+     * dedicated recovery paths.
+     */
+    private fun isTerminalClientError(error: YouTubeChatApi.ApiError): Boolean {
+        return error.code in 400..499 &&
+            !error.isAuth() &&
+            !error.isQuota() &&
+            !error.isRateLimited()
+    }
+
+    private fun haltWithApiError(host: ChatSessionHost, error: YouTubeChatApi.ApiError) {
+        running = false
+        try {
+            host.postState(id, ChatConnectionState.ERROR, apiErrorLine(error))
+        } catch (_: Exception) {
         }
     }
 
@@ -891,13 +921,13 @@ class YouTubeChatProvider(
             Thread.sleep(ms.coerceAtLeast(0L))
             running
         } catch (_: InterruptedException) {
-            // Consumed, never re-set: beginLink() and the grant
-            // callbacks use interrupt() as a wake-and-recheck
-            // signal, and stop() is observed via running=false at
-            // the loop head. A sticky flag would hot-spin the auth
-            // waits (every sleep throwing at once) and kill a
-            // freshly-linked worker at its first poll-delay sleep.
-            false
+            // beginLink() and interactive grants use interrupt() as a
+            // wake-and-recheck signal, NOT as a request to kill this
+            // worker. Returning running keeps the loop alive and lets
+            // the next iteration observe the new auth state immediately.
+            // stop() sets running=false before interrupting, so it still
+            // exits cleanly. Thread.sleep clears the interrupt flag.
+            running
         }
     }
 
