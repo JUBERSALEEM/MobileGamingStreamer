@@ -78,7 +78,7 @@ object YouTubeChatApi {
             "$API_BASE/liveBroadcasts?part=snippet,status&mine=true&maxResults=10",
             mapOf("Authorization" to "Bearer $accessToken")
         ) ?: return ApiOutcome.TransportFailed
-        if (result.code != 200) return ApiOutcome.Error(parseApiError(result.body, result.code))
+        if (result.code != 200) return ApiOutcome.Error(parseApiError(result.body, result.code, "liveBroadcasts.list"))
         return ApiOutcome.Ok(pickLiveChatId(JsonLite.parse(result.body)))
     }
 
@@ -113,7 +113,7 @@ object YouTubeChatApi {
             "$API_BASE/channels?part=snippet&mine=true&maxResults=1",
             mapOf("Authorization" to "Bearer $accessToken")
         ) ?: return ApiOutcome.TransportFailed
-        if (result.code != 200) return ApiOutcome.Error(parseApiError(result.body, result.code))
+        if (result.code != 200) return ApiOutcome.Error(parseApiError(result.body, result.code, "channels.list"))
         val items = JsonLite.parse(result.body)?.arr("items") ?: return ApiOutcome.Ok(null)
         val first = items.firstOrNull() ?: return ApiOutcome.Ok(null)
         return ApiOutcome.Ok(first.obj("snippet")?.str("title")?.ifBlank { null })
@@ -142,7 +142,7 @@ object YouTubeChatApi {
         if (!pageToken.isNullOrBlank()) url += "&pageToken=${urlEncode(pageToken)}"
         val result = transport.get(url, mapOf("Authorization" to "Bearer $accessToken"))
             ?: return ApiOutcome.TransportFailed
-        if (result.code != 200) return ApiOutcome.Error(parseApiError(result.body, result.code))
+        if (result.code != 200) return ApiOutcome.Error(parseApiError(result.body, result.code, "liveChatMessages.list"))
         val root = JsonLite.parse(result.body) ?: return ApiOutcome.TransportFailed
         val messages = root.arr("items").orEmpty().mapNotNull { item ->
             readMessage(item, wallMs)
@@ -175,14 +175,19 @@ object YouTubeChatApi {
             mapOf("Authorization" to "Bearer $accessToken"),
             body
         ) ?: return ApiOutcome.TransportFailed
-        if (result.code != 200) return ApiOutcome.Error(parseApiError(result.body, result.code))
+        if (result.code != 200) return ApiOutcome.Error(parseApiError(result.body, result.code, "liveChatMessages.insert"))
         val id = JsonLite.parse(result.body)?.str("id")
         if (id.isNullOrBlank()) return ApiOutcome.TransportFailed
         return ApiOutcome.Ok(id)
     }
 
     /** API-level error (transport failures are [ApiOutcome.TransportFailed]). */
-    data class ApiError(val code: Int, val reason: String, val message: String) {
+    data class ApiError(
+        val code: Int,
+        val reason: String,
+        val message: String,
+        val endpoint: String = ""
+    ) {
         /** Quota errors are terminal-for-the-day (API authoritative). */
         fun isQuota(): Boolean = reason == "quotaExceeded" || reason == "dailyLimitExceeded"
 
@@ -266,7 +271,7 @@ object YouTubeChatApi {
         )
     }
 
-    fun parseApiError(body: String, code: Int): ApiError {
+    fun parseApiError(body: String, code: Int, endpoint: String = ""): ApiError {
         val root = JsonLite.parse(body)
         val err = root?.obj("error")
         val errors = err?.arr("errors")?.firstOrNull()
@@ -282,7 +287,7 @@ object YouTubeChatApi {
                 "YouTube API error (HTTP $code): $snippet"
             }
         }
-        return ApiError(code, reason, message)
+        return ApiError(code, reason, message, endpoint)
     }
 
     fun urlEncode(raw: String): String = try {

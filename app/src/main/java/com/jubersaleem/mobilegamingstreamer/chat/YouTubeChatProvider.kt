@@ -817,10 +817,11 @@ class YouTubeChatProvider(
             .takeUnless { it.isBlank() }
         val detail = listOfNotNull(reason, message).distinct().joinToString(" — ")
             .ifBlank { "No diagnostic message was returned." }
+        val endpointHint = error.endpoint.takeIf { it.isNotBlank() }?.let { " [$it]" } ?: ""
         return if (error.isParams()) {
-            "YouTube API HTTP ${error.code}: parameter error (invalid request parameters) — $detail"
+            "YouTube API HTTP ${error.code}: parameter error (invalid request parameters) — $detail$endpointHint"
         } else {
-            "YouTube API HTTP ${error.code}: $detail"
+            "YouTube API HTTP ${error.code}: $detail$endpointHint"
         }
     }
 
