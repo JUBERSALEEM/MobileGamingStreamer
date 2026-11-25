@@ -679,7 +679,7 @@ fun ClayPageHeader(
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(
             text = eyebrow.uppercase(),
-            color = p.primary,
+            color = p.primaryInk,
             fontSize = 10.sp,
             fontWeight = FontWeight.ExtraBold,
             letterSpacing = 1.6.sp
@@ -708,7 +708,7 @@ fun ClaySectionLabel(text: String, modifier: Modifier = Modifier) {
     Text(
         text = text.uppercase(),
         modifier = modifier,
-        color = p.primary,
+        color = p.primaryInk,
         fontSize = 10.sp,
         fontWeight = FontWeight.ExtraBold,
         letterSpacing = 1.4.sp

@@ -65,7 +65,7 @@ class LiveDashboardView(
         }
     }
     private val liveLabel = text(context, "LIVE", metrics.liveTextSp, bold = true)
-        .apply { setTextColor(metrics.liveColor) }
+        .apply { setTextColor(metrics.primaryTextColor) }
     private val titleLabel = text(context, "", metrics.titleSp, bold = true)
         .apply {
             setTextColor(metrics.primaryTextColor)
@@ -84,7 +84,7 @@ class LiveDashboardView(
     private val viewsValue = statValue(context)
     private val timeValue = statValue(context)
 
-    private val stopButton = controlButton(context, "STOP", metrics.dangerColor, onStop)
+    private val stopButton = controlButton(context, "STOP", metrics.primaryTextColor, onStop)
     private val chatButton = controlButton(context, "CHAT", metrics.secondaryTextColor, onChat)
     private val settingsButton = controlButton(context, "⋮", metrics.secondaryTextColor, onSettings)
 
@@ -358,14 +358,18 @@ class LiveDashboardView(
 
     private fun fixed(size: Int) = LinearLayout.LayoutParams(size, size)
 
-    private fun capsule(color: Int) = GradientDrawable().apply {
-        shape = GradientDrawable.RECTANGLE
-        // Fully rounded ends: half the PILL height from the metrics.
-        // (`height` here would be the view's own, still 0 at build time.)
-        cornerRadius = metrics.heightPx / 2f
-        setColor(color)
-        setStroke(metrics.hairlinePx, metrics.separatorColor)
-    }
+    /**
+     * Clay capsule: fully rounded ends (half the pill height), a translucent
+     * fill and a light-to-shade rim. Half the pill height comes from the
+     * metrics, not the view, which is still 0 at build time.
+     */
+    private fun capsule(color: Int): ClayCapsuleDrawable = ClayCapsuleDrawable(
+        fillColor = color,
+        rimLight = metrics.rimLightColor,
+        rimShade = metrics.rimShadeColor,
+        rimPx = metrics.hairlinePx.toFloat(),
+        cornerPx = metrics.heightPx / 2f
+    )
 
     private fun rounded(radius: Int, color: Int) = GradientDrawable().apply {
         shape = GradientDrawable.RECTANGLE

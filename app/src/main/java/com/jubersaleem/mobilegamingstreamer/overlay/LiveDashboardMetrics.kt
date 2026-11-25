@@ -1,5 +1,11 @@
 package com.jubersaleem.mobilegamingstreamer.overlay
 
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
+import com.jubersaleem.mobilegamingstreamer.ClayPalette
+import com.jubersaleem.mobilegamingstreamer.ClayDarkPalette
+import com.jubersaleem.mobilegamingstreamer.MgsPalette
+
 /**
  * Sizing for the single-row dashboard (Part D §3/§5).
  *
@@ -55,7 +61,9 @@ data class LiveDashboardMetrics(
     val liveColor: Int,
     val dangerColor: Int,
     val iconBackground: Int,
-    val previewPlaceholderColor: Int
+    val previewPlaceholderColor: Int,
+    val rimLightColor: Int = 0x66FFFFFF,
+    val rimShadeColor: Int = 0x33000000
 ) {
     /** Alias used by the view for readability. */
     val iconBackgroundColor: Int get() = iconBackground
@@ -135,7 +143,9 @@ data class LiveDashboardMetrics(
                     liveColor = colors.live,
                     dangerColor = colors.danger,
                     iconBackground = colors.iconBackground,
-                    previewPlaceholderColor = colors.previewPlaceholder
+                    previewPlaceholderColor = colors.previewPlaceholder,
+                    rimLightColor = colors.rimLight,
+                    rimShadeColor = colors.rimShade
                 )
             } else {
                 LiveDashboardMetrics(
@@ -172,7 +182,9 @@ data class LiveDashboardMetrics(
                     liveColor = colors.live,
                     dangerColor = colors.danger,
                     iconBackground = colors.iconBackground,
-                    previewPlaceholderColor = colors.previewPlaceholder
+                    previewPlaceholderColor = colors.previewPlaceholder,
+                    rimLightColor = colors.rimLight,
+                    rimShadeColor = colors.rimShade
                 )
             }
         }
@@ -189,7 +201,9 @@ data class DashboardColors(
     val live: Int,
     val danger: Int,
     val iconBackground: Int,
-    val previewPlaceholder: Int
+    val previewPlaceholder: Int,
+    val rimLight: Int = 0x66FFFFFF,
+    val rimShade: Int = 0x33000000
 ) {
     companion object {
         /**
@@ -197,31 +211,36 @@ data class DashboardColors(
          * through), dark text. The surface alpha is on the BACKGROUND only;
          * the text and icons stay fully opaque.
          */
-        val LIGHT = DashboardColors(
-            surface = 0x99FFFFFF.toInt(),
-            primaryText = 0xFF14181F.toInt(),
-            secondaryText = 0xFF3F4754.toInt(),
-            separator = 0x2914181F,
-            live = 0xFFE5252A.toInt(),
-            danger = 0xFFC62828.toInt(),
-            iconBackground = 0xFF1F2733.toInt(),
-            previewPlaceholder = 0xFFE3E7EC.toInt()
-        )
+        val LIGHT = fromPalette(ClayPalette, surfaceAlpha = 0xB3)
 
         /**
          * Dark glass: a 64% near-black surface with light text. Follows the
          * app's Dark theme so the bar matches the rest of the app.
          */
-        val DARK = DashboardColors(
-            surface = 0xA3101418.toInt(),
-            primaryText = 0xFFF4F6FA.toInt(),
-            secondaryText = 0xFFC3CAD6.toInt(),
-            separator = 0x33FFFFFF,
-            live = 0xFFFF4D52.toInt(),
-            danger = 0xFFFF6B6B.toInt(),
-            iconBackground = 0xFF2A3140.toInt(),
-            previewPlaceholder = 0xFF2A3140.toInt()
+        val DARK = fromPalette(ClayDarkPalette, surfaceAlpha = 0xC0)
+
+        /**
+         * The overlay colours come from the ProGlass Clay palette, so the bar
+         * matches the app. The glass alpha is on the surface fill only. Text
+         * uses the full primary colour (also for secondary and status lines)
+         * so it stays legible over a bright or dark game frame. Semantic
+         * colours (LIVE, danger) mark dots and icons, which need only 3:1.
+         */
+        fun fromPalette(p: MgsPalette, surfaceAlpha: Int): DashboardColors = DashboardColors(
+            surface = withAlpha(p.surface, surfaceAlpha),
+            primaryText = p.text.toArgb(),
+            secondaryText = p.text.toArgb(),
+            separator = withAlpha(p.edge, 0x66),
+            live = p.primaryInk.toArgb(),
+            danger = p.danger.toArgb(),
+            iconBackground = p.primary.toArgb(),
+            previewPlaceholder = p.surfaceDeep.toArgb(),
+            rimLight = withAlpha(p.highlight, 0xCC),
+            rimShade = withAlpha(p.clayEdge, 0x66)
         )
+
+        private fun withAlpha(color: Color, alpha: Int): Int =
+            (alpha shl 24) or (color.toArgb() and 0xFFFFFF)
 
         fun forTheme(isDark: Boolean): DashboardColors = if (isDark) DARK else LIGHT
     }

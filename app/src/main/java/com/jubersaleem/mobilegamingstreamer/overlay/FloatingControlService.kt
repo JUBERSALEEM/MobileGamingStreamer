@@ -42,6 +42,10 @@ import com.jubersaleem.mobilegamingstreamer.capture.SpeakerMutePolicy
 import com.jubersaleem.mobilegamingstreamer.capture.SpeakerMuteState
 import com.jubersaleem.mobilegamingstreamer.capture.VitalFormats
 import kotlin.math.abs
+import androidx.compose.ui.graphics.toArgb
+import com.jubersaleem.mobilegamingstreamer.ClayPalette
+import com.jubersaleem.mobilegamingstreamer.ClayDarkPalette
+import com.jubersaleem.mobilegamingstreamer.MgsPalette
 
 /** Compact recorder-style bubble. The expanded controls are shown only on user tap. */
 class FloatingControlService : Service() {
@@ -256,8 +260,8 @@ class FloatingControlService : Service() {
             setPadding(dp(3), dp(3), dp(3), dp(3))
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColors(intArrayOf(0xFFFFFCFF.toInt(), 0xFFEDE8FA.toInt()))
-                setStroke(dp(2), 0xFFFFFFFF.toInt())
+                setColors(intArrayOf(clayPalette.surface.toArgb(), clayPalette.surfaceDeep.toArgb()))
+                setStroke(dp(2), clayPalette.highlight.toArgb())
             }
             alpha = 1f
             contentDescription = "Open Mobile Gaming Streamer controls"
@@ -485,7 +489,7 @@ class FloatingControlService : Service() {
         val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         val title = TextView(this).apply {
             text = "MGS  STREAM CONTROLS"
-            setTextColor(0xFFE9E7F5.toInt())
+            setTextColor(clayPalette.text.toArgb())
             textSize = 12f
             typeface = Typeface.DEFAULT_BOLD
         }
@@ -500,7 +504,7 @@ class FloatingControlService : Service() {
 
         val status = TextView(this).apply {
             text = "Broadcast setup ready"
-            setTextColor(0xFFB9B4CC.toInt())
+            setTextColor(clayPalette.muted.toArgb())
             textSize = 11f
             typeface = Typeface.MONOSPACE
             setPadding(0, dp(3), 0, dp(8))
@@ -509,7 +513,7 @@ class FloatingControlService : Service() {
         content.addView(status)
         val label = TextView(this).apply {
             text = "VIDEO BITRATE"
-            setTextColor(0xFF9C97B3.toInt())
+            setTextColor(clayPalette.muted.toArgb())
             textSize = 10f
             typeface = Typeface.DEFAULT_BOLD
         }
@@ -531,7 +535,7 @@ class FloatingControlService : Service() {
         // N5/N6 session dashboard (measured truth, refreshed per publish).
         val sessTitle = TextView(this).apply {
             text = "SESSION"
-            setTextColor(0xFF9C97B3.toInt())
+            setTextColor(clayPalette.muted.toArgb())
             textSize = 10f
             typeface = Typeface.DEFAULT_BOLD
             setPadding(0, dp(6), 0, 0)
@@ -569,7 +573,7 @@ class FloatingControlService : Service() {
         content.addView(mic)
 
         val stop = clayOverlayButton("", 12f).apply {
-            setTextColor(0xFFFFFFFF.toInt())
+            setTextColor(clayPalette.onPrimary.toArgb())
             setOnClickListener {
                 when {
                     broadcastActive -> {
@@ -600,7 +604,7 @@ class FloatingControlService : Service() {
         chatController = controller
         content.addView(controller.buildSection())
         val footer = TextView(this).apply {
-            setTextColor(0xFF8E89A3.toInt())
+            setTextColor(clayPalette.disabled.toArgb())
             textSize = 9f
             typeface = Typeface.MONOSPACE
             gravity = Gravity.CENTER_HORIZONTAL
@@ -996,11 +1000,11 @@ class FloatingControlService : Service() {
             gravity = Gravity.CENTER
             textSize = 10f
             typeface = Typeface.DEFAULT_BOLD
-            setTextColor(0xFFFFFFFF.toInt())
+            setTextColor(clayPalette.onPrimary.toArgb())
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(0xFFD1344C.toInt())
-                setStroke(dp(2), 0xFFFFFFFF.toInt())
+                setColor(clayPalette.danger.toArgb())
+                setStroke(dp(2), clayPalette.highlight.toArgb())
             }
             alpha = 0.82f
         }
@@ -1097,10 +1101,10 @@ class FloatingControlService : Service() {
         }
         statusLabel?.setTextColor(
             when {
-                broadcastActive -> 0xFF6FD8E3.toInt()
-                errorState -> 0xFFFF8A7A.toInt()
-                broadcastStarting -> 0xFFF2C879.toInt()
-                else -> 0xFFB9B4CC.toInt()
+                broadcastActive -> clayPalette.secondary.toArgb()
+                errorState -> clayPalette.danger.toArgb()
+                broadcastStarting -> clayPalette.warning.toArgb()
+                else -> clayPalette.muted.toArgb()
             }
         )
         stopButton?.apply {
@@ -1112,9 +1116,9 @@ class FloatingControlService : Service() {
                 else -> "↗  OPEN BROADCAST SETUP"
             }
             background = overlayButtonBackground(
-                if (broadcastActive || broadcastStarting || errorState) 0xFFD1344C.toInt() else 0xFF5B3DF5.toInt()
+                if (broadcastActive || broadcastStarting || errorState) clayPalette.danger.toArgb() else clayPalette.accent.toArgb()
             )
-            setTextColor(0xFFFFFFFF.toInt())
+            setTextColor(clayPalette.onPrimary.toArgb())
         }
     }
 
@@ -1128,8 +1132,8 @@ class FloatingControlService : Service() {
             } else {
                 "Local speaker is on. Tap to mute this device only. Stream audio is unaffected."
             }
-            background = overlayButtonBackground(if (muted) 0xFFD1344C.toInt() else 0xFF5B3DF5.toInt())
-            setTextColor(0xFFFFFFFF.toInt())
+            background = overlayButtonBackground(if (muted) clayPalette.danger.toArgb() else clayPalette.accent.toArgb())
+            setTextColor(clayPalette.onPrimary.toArgb())
         }
     }
 
@@ -1164,8 +1168,8 @@ class FloatingControlService : Service() {
     private fun renderStreamAudioState() {
         streamAudioButton?.apply {
             text = if (streamAudioMuted) "STREAM AUDIO MUTED • TAP TO UNMUTE" else "STREAM AUDIO ON • TAP TO MUTE"
-            background = overlayButtonBackground(if (streamAudioMuted) 0xFFD1344C.toInt() else 0xFF0097A7.toInt())
-            setTextColor(0xFFFFFFFF.toInt())
+            background = overlayButtonBackground(if (streamAudioMuted) clayPalette.danger.toArgb() else clayPalette.secondary.toArgb())
+            setTextColor(clayPalette.onPrimary.toArgb())
         }
         renderFooter()
     }
@@ -1183,8 +1187,8 @@ class FloatingControlService : Service() {
             } else {
                 "Microphone is live. Tap to mute only the microphone."
             }
-            background = overlayButtonBackground(if (micMuted) 0xFFD1344C.toInt() else 0xFF0097A7.toInt())
-            setTextColor(0xFFFFFFFF.toInt())
+            background = overlayButtonBackground(if (micMuted) clayPalette.danger.toArgb() else clayPalette.secondary.toArgb())
+            setTextColor(clayPalette.onPrimary.toArgb())
         }
     }
 
@@ -1335,15 +1339,23 @@ class FloatingControlService : Service() {
     }
 
     /**
+     * ProGlass Clay palette for the overlay, light or dark to match the app
+     * (the same choice the dashboard bar makes). Replaces the old graphite and
+     * violet literals so the panel and the bar share one set of tokens.
+     */
+    private val clayPalette: MgsPalette
+        get() = if (dashboardIsDark()) ClayDarkPalette else ClayPalette
+
+    /**
      * Dark graphite panel that stays readable over gameplay. The fills mirror
      * the clay tokens from the design-tokens doc; text tints are the
      * lightened variants that hold contrast on the dark surface.
      */
     private fun panelSurfaceBackground(): GradientDrawable {
-        val colors = intArrayOf(0xCC262633.toInt(), 0xCC1B1B25.toInt())
+        val colors = intArrayOf(clayPalette.surface.copy(alpha = 0.8f).toArgb(), clayPalette.surfaceDeep.copy(alpha = 0.8f).toArgb())
         return GradientDrawable(GradientDrawable.Orientation.TL_BR, colors).apply {
             cornerRadius = dp(26).toFloat()
-            setStroke(dp(1), 0x884A4A5E.toInt())
+            setStroke(dp(1), clayPalette.edge.copy(alpha = 0.53f).toArgb())
         }
     }
 
@@ -1351,13 +1363,13 @@ class FloatingControlService : Service() {
         GradientDrawable().apply {
             cornerRadius = dp(16).toFloat()
             setColor(color)
-            setStroke(dp(1), 0xFF4A4A5E.toInt())
+            setStroke(dp(1), clayPalette.edge.toArgb())
         }
 
     /** Small monospace dashboard line inside the session section. */
     private fun sessLine(content: LinearLayout): TextView {
         val line = TextView(this).apply {
-            setTextColor(0xFFB9B4CC.toInt())
+            setTextColor(clayPalette.muted.toArgb())
             textSize = 10f
             typeface = Typeface.MONOSPACE
             setPadding(0, dp(1), 0, dp(1))
@@ -1372,9 +1384,9 @@ class FloatingControlService : Service() {
             text = label
             this.textSize = textSize
             isAllCaps = false
-            setTextColor(0xFFE9E7F5.toInt())
+            setTextColor(clayPalette.text.toArgb())
             backgroundTintList = null
-            background = overlayButtonBackground(0xFF353542.toInt())
+            background = overlayButtonBackground(clayPalette.inset.toArgb())
             minimumHeight = dp(48)
             setPadding(dp(10), 0, dp(10), 0)
         }

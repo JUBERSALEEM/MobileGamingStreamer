@@ -1,13 +1,11 @@
 package com.jubersaleem.mobilegamingstreamer.studio.home
 
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Path
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -19,6 +17,7 @@ import com.jubersaleem.mobilegamingstreamer.scene.SceneOverlayLayerInput
 import com.jubersaleem.mobilegamingstreamer.scene.ScenePreviewBoxes
 import com.jubersaleem.mobilegamingstreamer.scene.StreamScene
 import com.jubersaleem.mobilegamingstreamer.studio.canvas.rememberMeasuredSceneInputs
+import com.jubersaleem.mobilegamingstreamer.clayInsetModifier
 
 /**
  * R2 schematic scene thumbnail: genuine layout data (the shared
@@ -46,8 +45,7 @@ fun MiniScenePreview(scene: StreamScene, modifier: Modifier = Modifier) {
     Canvas(
         modifier = modifier
             .aspectRatio(if (portrait) 9f / 16f else 16f / 9f)
-            .clip(RoundedCornerShape(14.dp))
-            .background(p.surfaceDeep)
+            .clayInsetModifier(RoundedCornerShape(14.dp), rim = false)
     ) {
         if (boxes == null) return@Canvas
         for (box in boxes) {

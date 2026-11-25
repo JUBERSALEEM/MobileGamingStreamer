@@ -984,7 +984,7 @@ private fun ClayBuildBadge(build: String) {
         )
         Text(
             text = build,
-            color = palette.primary,
+            color = palette.primaryInk,
             fontSize = 12.sp,
             fontWeight = FontWeight.ExtraBold
         )

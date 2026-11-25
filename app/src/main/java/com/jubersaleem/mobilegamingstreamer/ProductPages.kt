@@ -220,7 +220,7 @@ fun AboutPage(onTerms: () -> Unit, onPrivacy: () -> Unit) {
                 ClayGroove()
                 Text(
                     text = "DEVELOPED BY",
-                    color = p.primary,
+                    color = p.primaryInk,
                     fontSize = 10.sp,
                     fontWeight = FontWeight.ExtraBold,
                     letterSpacing = 1.5.sp

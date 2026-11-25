@@ -26,6 +26,8 @@ import com.jubersaleem.mobilegamingstreamer.ClayDepth
 import com.jubersaleem.mobilegamingstreamer.ClaySurface
 import com.jubersaleem.mobilegamingstreamer.LocalMgsPalette
 import com.jubersaleem.mobilegamingstreamer.destinations.OrientationAssignment
+import com.jubersaleem.mobilegamingstreamer.clayMaterial
+import com.jubersaleem.mobilegamingstreamer.ClayRank
 
 /**
  * Phase 4: the two orientation patterns, as two lanes.
@@ -71,7 +73,14 @@ fun OrientationLanesCard(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(p.warningSoft, RoundedCornerShape(20.dp))
+                        .clayMaterial(
+                            palette = p,
+                            shape = RoundedCornerShape(20.dp),
+                            fill = p.warningSoft,
+                            rank = ClayRank.Control,
+                            drop = false
+                        )
+                        .clip(RoundedCornerShape(20.dp))
                         .padding(12.dp)
                 ) {
                     Text(
