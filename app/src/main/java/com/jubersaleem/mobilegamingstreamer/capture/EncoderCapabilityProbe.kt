@@ -12,19 +12,23 @@ import android.media.MediaFormat
  * — and answers [VideoCapabilityGate] through
  * `VideoCapabilities.areSizeAndRateSupported`. Runs on a background
  * thread (MediaCodecList queries can take tens of ms); results are
- * cached per process per orientation. Any failure yields the
- * fail-open map (everything enabled): a broken probe must never
- * disable options or block streaming, and the prepare-and-fallback
+ * cached per process per orientation.
+ *
+ * Honest states: a combo is SUPPORTED only when a readable encoder
+ * reports it, UNSUPPORTED only when every readable encoder declines
+ * it, and UNKNOWN when nothing could be read (empty list, exception).
+ * UNKNOWN is never reported as SUPPORTED. It stays selectable so a
+ * broken probe never blocks streaming, and the prepare-and-fallback
  * ladder stays authoritative regardless.
  */
 object EncoderCapabilityProbe {
     private val cacheLock = Any()
 
     @Volatile
-    private var cachedPortrait: Map<String, Boolean>? = null
+    private var cachedPortrait: Map<String, CapabilityState>? = null
 
     @Volatile
-    private var cachedLandscape: Map<String, Boolean>? = null
+    private var cachedLandscape: Map<String, CapabilityState>? = null
 
     /**
      * Hardware AVC encoders usable for surface input, best-first in
@@ -45,27 +49,37 @@ object EncoderCapabilityProbe {
         }
     }
 
+    /**
+     * Tri-state answer for one combo across the listed encoders: true when any
+     * readable encoder reports it, false when readable encoders all decline it,
+     * null when no encoder gave a readable answer.
+     */
+    fun comboAnswer(encoders: List<MediaCodecInfo>, width: Int, height: Int, fps: Int): Boolean? {
+        var answered = false
+        for (info in encoders) {
+            try {
+                val video = info.getCapabilitiesForType(MediaFormat.MIMETYPE_VIDEO_AVC)
+                    .videoCapabilities ?: continue
+                val ok = video.areSizeAndRateSupported(width, height, fps.toDouble())
+                answered = true
+                if (ok) return true
+            } catch (_: Exception) {
+                continue
+            }
+        }
+        return if (answered) false else null
+    }
+
     /** True when any listed encoder reports this size+rate combo. */
     fun isComboSupported(
         encoders: List<MediaCodecInfo>,
         width: Int,
         height: Int,
         fps: Int
-    ): Boolean {
-        for (info in encoders) {
-            try {
-                val video = info.getCapabilitiesForType(MediaFormat.MIMETYPE_VIDEO_AVC)
-                    .videoCapabilities ?: continue
-                if (video.areSizeAndRateSupported(width, height, fps.toDouble())) return true
-            } catch (_: Exception) {
-                continue
-            }
-        }
-        return false
-    }
+    ): Boolean = comboAnswer(encoders, width, height, fps) == true
 
-    /** Synchronous probe (call off the main thread). Cached. */
-    fun probe(portrait: Boolean): Map<String, Boolean> {
+    /** Synchronous honest probe (call off the main thread). Cached. */
+    fun probeStates(portrait: Boolean): Map<String, CapabilityState> {
         synchronized(cacheLock) {
             val cached = if (portrait) cachedPortrait else cachedLandscape
             if (cached != null) return cached
@@ -73,18 +87,26 @@ object EncoderCapabilityProbe {
         val result = try {
             val encoders = listSurfaceAvcEncoders()
             if (encoders.isEmpty()) {
-                VideoCapabilityGate.allSupported()
+                // An empty list may be a query failure, so it is UNKNOWN, not UNSUPPORTED.
+                VideoCapabilityGate.unknownStates()
             } else {
-                VideoCapabilityGate.probeAll(portrait) { width, height, fps ->
-                    isComboSupported(encoders, width, height, fps)
+                VideoCapabilityGate.probeStates(portrait) { width, height, fps ->
+                    comboAnswer(encoders, width, height, fps)
                 }
             }
         } catch (_: Exception) {
-            VideoCapabilityGate.allSupported()
+            VideoCapabilityGate.unknownStates()
         }
         synchronized(cacheLock) {
             if (portrait) cachedPortrait = result else cachedLandscape = result
         }
         return result
     }
+
+    /**
+     * Selectable view of [probeStates]: every combo that is not UNSUPPORTED.
+     * This is an enable decision only. It is never a capability claim.
+     */
+    fun probe(portrait: Boolean): Map<String, Boolean> =
+        probeStates(portrait).mapValues { it.value != CapabilityState.UNSUPPORTED }
 }

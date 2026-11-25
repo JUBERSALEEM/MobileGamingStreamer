@@ -43,6 +43,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.jubersaleem.mobilegamingstreamer.capture.BitratePolicy
+import com.jubersaleem.mobilegamingstreamer.capture.CapabilityState
 import com.jubersaleem.mobilegamingstreamer.capture.CapturePhase
 import com.jubersaleem.mobilegamingstreamer.capture.CaptureSessionPolicy
 import com.jubersaleem.mobilegamingstreamer.destinations.CustomDestinationPolicy
@@ -341,6 +342,8 @@ fun StudioHomePage(
  */
 data class StreamQualityUiState(
     val profileSupport: Map<String, Boolean> = emptyMap(),
+    /** Honest per-combo states for labels. Empty means not probed yet (UNKNOWN). */
+    val profileStates: Map<String, CapabilityState> = emptyMap(),
     val bitrateMbps: String = "8",
     val iframeSeconds: String = "2",
     val health: String = StreamHealth.UNKNOWN.name,
@@ -402,7 +405,6 @@ fun StreamWorkspacePage(
     onStopLive: () -> Unit,
     onReconnectCapture: () -> Unit,
     qualityUi: StreamQualityUiState = StreamQualityUiState(),
-    onBitrate: (String) -> Unit = {},
     onIframe: (String) -> Unit = {},
     destination: StreamDestination = StreamDestination.NONE,
     onDestination: (StreamDestination) -> Unit = {},
@@ -577,7 +579,7 @@ fun StreamWorkspacePage(
                     )
                 }
                 val support = qualityUi.profileSupport
-                val comboOk = VideoCapabilityGate.isSupported(support, quality, fpsInt)
+                val comboState = VideoCapabilityGate.stateOf(qualityUi.profileStates, quality, fpsInt)
                 ClayOptionGroup(
                     "Resolution",
                     listOf("720p", "1080p", "1440p"),
@@ -594,24 +596,28 @@ fun StreamWorkspacePage(
                     enabledOptions = VideoCapabilityGate.enabledFps(quality, support)
                 )
                 ClayOptionGroup("Orientation", listOf("AUTO", "LANDSCAPE", "PORTRAIT"), orientation, onOrientation)
-                if (!comboOk) {
+                if (comboState != CapabilityState.SUPPORTED) {
                     Text(
-                        text = "$quality @ ${fpsInt}fps failed this device's encoder pre-check — " +
-                            "pick a lit option, or start anyway and the encoder falls back automatically.",
+                        text = if (comboState == CapabilityState.UNSUPPORTED) {
+                            "$quality @ ${fpsInt}fps failed this device's encoder pre-check — " +
+                                "pick a lit option, or start anyway and the encoder falls back automatically."
+                        } else {
+                            "$quality @ ${fpsInt}fps is not verified on this device (the encoder " +
+                                "pre-check could not read its capabilities). Start is allowed, and the " +
+                                "encoder falls back automatically."
+                        },
                         color = p.warning,
                         fontSize = 11.sp,
                         lineHeight = 16.sp
                     )
                 }
-                val bitrateOptions = BitratePolicy.PRESETS_MBPS.map { it.toString() }
-                val inRange = BitratePolicy.presetsFor(quality, fpsInt).map { it.toString() }.toSet()
-                ClayOptionGroup(
-                    "Bitrate (manual)",
-                    bitrateOptions,
-                    qualityUi.bitrateMbps,
-                    onBitrate,
-                    suffix = " Mbps",
-                    enabledOptions = inRange
+                // One bitrate authority: the selected output's profile (Output Layout).
+                // The former global manual field never reached the shared encoder.
+                Text(
+                    text = "Bitrate is set per output in Output Layout. Each output's encoder uses that bitrate.",
+                    color = p.muted,
+                    fontSize = 10.sp,
+                    lineHeight = 14.sp
                 )
                 Text(
                     text = BitratePolicy.guidance(quality, fpsInt),

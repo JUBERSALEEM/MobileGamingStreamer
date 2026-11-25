@@ -38,6 +38,7 @@ import com.jubersaleem.mobilegamingstreamer.capture.VisualQualityMode
 import com.jubersaleem.mobilegamingstreamer.capture.VisualQualityPolicy
 import com.jubersaleem.mobilegamingstreamer.capture.VisualQualitySettings
 import com.jubersaleem.mobilegamingstreamer.capture.StreamHealth
+import com.jubersaleem.mobilegamingstreamer.capture.CapabilityState
 import com.jubersaleem.mobilegamingstreamer.capture.VideoCapabilityGate
 import com.jubersaleem.mobilegamingstreamer.chat.ChatBus
 import com.jubersaleem.mobilegamingstreamer.chat.ChatDeviceAuth
@@ -165,6 +166,8 @@ class MainActivity : ComponentActivity() {
     private val encoderEvidence: DeviceEncoderEvidence by lazy { EncoderEvidenceReader.read() }
     private var iframeSeconds by mutableStateOf("2")
     private var profileSupport by mutableStateOf(VideoCapabilityGate.allSupported())
+    // Honest per-combo states for labels. UNKNOWN until the probe reports.
+    private var profileStates by mutableStateOf(VideoCapabilityGate.unknownStates())
     private var streamHealth by mutableStateOf(StreamHealth.UNKNOWN.name)
     private var telemetryEncoderOk by mutableStateOf(false)
     private var telemetrySenderOk by mutableStateOf(false)
@@ -1042,6 +1045,7 @@ class MainActivity : ComponentActivity() {
                         goLiveBlockReason = authGateTick.let { computeGoLiveBlockReason() },
                         streamQuality = StreamQualityUiState(
                             profileSupport = profileSupport,
+                            profileStates = profileStates,
                             bitrateMbps = streamBitrateMbps,
                             iframeSeconds = iframeSeconds,
                             health = streamHealth,
@@ -1199,7 +1203,6 @@ class MainActivity : ComponentActivity() {
                             orientation = it
                             refreshEncoderSupport()
                         },
-                        onBitrateChange = { streamBitrateMbps = it },
                         onIframeChange = { iframeSeconds = it },
                         // N3/N6: governor + Direct metadata (persisted) +
                         // the independent mic mute (service-owned).
@@ -2308,8 +2311,8 @@ class MainActivity : ComponentActivity() {
         val micOk = checkSelfPermission(Manifest.permission.RECORD_AUDIO) ==
             PackageManager.PERMISSION_GRANTED
         val blockReason = computeGoLiveBlockReason()
-        val encoderOk = VideoCapabilityGate.isSupported(
-            profileSupport, quality, fps.toIntOrNull() ?: 30
+        val encoderState = VideoCapabilityGate.stateOf(
+            profileStates, quality, fps.toIntOrNull() ?: 30
         )
         return listOf(
             PreflightRow(
@@ -2334,8 +2337,12 @@ class MainActivity : ComponentActivity() {
             ),
             PreflightRow(
                 "Encoder",
-                if (encoderOk) "SUPPORTED" else "CHECK",
-                if (encoderOk) ClayTone.Active else ClayTone.Warning
+                when (encoderState) {
+                    CapabilityState.SUPPORTED -> "SUPPORTED"
+                    CapabilityState.UNSUPPORTED -> "CHECK"
+                    else -> "UNVERIFIED"
+                },
+                if (encoderState == CapabilityState.SUPPORTED) ClayTone.Active else ClayTone.Warning
             ),
             PreflightRow(
                 "Service",
@@ -3583,13 +3590,16 @@ class MainActivity : ComponentActivity() {
     private fun refreshEncoderSupport() {
         val portrait = orientation == "PORTRAIT"
         Thread({
-            val result = try {
-                EncoderCapabilityProbe.probe(portrait)
+            val states = try {
+                EncoderCapabilityProbe.probeStates(portrait)
             } catch (_: Exception) {
                 null
             } ?: return@Thread
             try {
-                runOnUiThread { profileSupport = result }
+                runOnUiThread {
+                    profileStates = states
+                    profileSupport = states.mapValues { it.value != CapabilityState.UNSUPPORTED }
+                }
             } catch (_: Exception) {
             }
         }, "MGS-EncoderProbe").apply { isDaemon = true; start() }

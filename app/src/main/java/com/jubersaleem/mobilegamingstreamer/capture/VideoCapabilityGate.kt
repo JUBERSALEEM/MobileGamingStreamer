@@ -79,6 +79,55 @@ object VideoCapabilityGate {
             .mapTo(mutableSetOf()) { it.toString() }
     }
 
+    /**
+     * Honest per-combo states from one tri-state answer per combo: true is
+     * SUPPORTED, false is UNSUPPORTED, null (unreadable) or a throw is UNKNOWN.
+     */
+    fun probeStates(
+        portrait: Boolean,
+        answer: (width: Int, height: Int, fps: Int) -> Boolean?
+    ): Map<String, CapabilityState> {
+        return buildMap {
+            for (quality in QUALITIES) {
+                val (width, height) = profileDimensions(quality, portrait)
+                for (fps in FPS_MODES) {
+                    val state = try {
+                        when (answer(width, height, fps)) {
+                            true -> CapabilityState.SUPPORTED
+                            false -> CapabilityState.UNSUPPORTED
+                            null -> CapabilityState.UNKNOWN
+                        }
+                    } catch (_: Exception) {
+                        CapabilityState.UNKNOWN
+                    }
+                    put(key(quality, fps), state)
+                }
+            }
+        }
+    }
+
+    /** Every combo UNKNOWN: the probe could not read any capability. */
+    fun unknownStates(): Map<String, CapabilityState> {
+        return buildMap {
+            for (quality in QUALITIES) {
+                for (fps in FPS_MODES) {
+                    put(key(quality, fps), CapabilityState.UNKNOWN)
+                }
+            }
+        }
+    }
+
+    /** A missing combo reads as UNKNOWN, never SUPPORTED. */
+    fun stateOf(states: Map<String, CapabilityState>, quality: String, fps: Int): CapabilityState =
+        states[key(quality, fps)] ?: CapabilityState.UNKNOWN
+
+    /**
+     * Selectable unless the probe showed UNSUPPORTED. UNKNOWN stays selectable
+     * so a failed probe never blocks a start, and the UI labels it as unverified.
+     */
+    fun isSelectable(states: Map<String, CapabilityState>, quality: String, fps: Int): Boolean =
+        stateOf(states, quality, fps) != CapabilityState.UNSUPPORTED
+
     /** Pre-probe default: everything enabled until the probe reports. */
     fun allSupported(): Map<String, Boolean> {
         return buildMap {

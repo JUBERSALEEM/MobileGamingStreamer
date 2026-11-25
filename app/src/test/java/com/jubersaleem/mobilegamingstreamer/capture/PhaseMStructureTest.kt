@@ -127,7 +127,8 @@ class PhaseMStructureTest {
     fun probeIsSharedAndFailOpen() {
         val probe = src("capture/EncoderCapabilityProbe.kt")
         assertTrue(probe.contains("areSizeAndRateSupported"))
-        assertTrue("probe failure must fail open", probe.contains("VideoCapabilityGate.allSupported()"))
+        assertTrue("probe failure reports UNKNOWN", probe.contains("VideoCapabilityGate.unknownStates()"))
+        assertTrue("probe must not claim SUPPORTED on failure", !probe.contains("VideoCapabilityGate.allSupported()"))
         assertTrue("1440p stays the ceiling", VideoCapabilityGate.QUALITIES == listOf("720p", "1080p", "1440p"))
         val legacy = src("capture/H264SurfaceEncoder.kt")
         assertTrue(
@@ -146,10 +147,10 @@ class PhaseMStructureTest {
         assertTrue(pages.contains("enabledOptions ="))
         val shell = src("AppShell.kt")
         assertTrue(shell.contains("qualityUi = state.streamQuality"))
-        assertTrue(shell.contains("onBitrate = actions.onBitrateChange"))
+        assertTrue("global bitrate control removed", !shell.contains("onBitrate = actions.onBitrateChange"))
         assertTrue(shell.contains("onIframe = actions.onIframeChange"))
         val activity = src("MainActivity.kt")
-        assertTrue(activity.contains("EncoderCapabilityProbe.probe("))
+        assertTrue(activity.contains("EncoderCapabilityProbe.probeStates("))
         assertTrue(activity.contains("EXTRA_IFRAME_SECONDS"))
     }
 
