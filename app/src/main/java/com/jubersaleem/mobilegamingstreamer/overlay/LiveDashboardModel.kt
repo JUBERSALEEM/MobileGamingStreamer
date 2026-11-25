@@ -27,6 +27,11 @@ data class LiveDashboardState(
     val live: Boolean = false,
     /** Destination summary shown under the title ("YouTube · 1440p60"). */
     val destinations: String = "",
+    /**
+     * Transitional or failed states from the service (STOPPING, ERROR,
+     * RECONNECTING). Null = use the streaming/live flags alone.
+     */
+    val floatingStatus: FloatingStatus? = null,
     /** Human stream title. */
     val title: String = "",
     /** Channel / account identity (or the destination name when absent). */
@@ -61,6 +66,9 @@ data class LiveDashboardState(
 
     /** Compact destination/status line for the info column. */
     fun statusLine(): String = when {
+        floatingStatus == FloatingStatus.STOPPING -> "STOPPING"
+        floatingStatus == FloatingStatus.ERROR -> "ERROR"
+        floatingStatus == FloatingStatus.RECONNECTING -> "RECONNECTING"
         !streaming -> "Stopped"
         live -> if (destinations.isBlank()) "LIVE" else "LIVE · $destinations"
         else -> if (destinations.isBlank()) "CONNECTING" else "CONNECTING · $destinations"

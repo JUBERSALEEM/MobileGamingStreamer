@@ -31,7 +31,6 @@ import android.widget.Toast
 import com.jubersaleem.mobilegamingstreamer.R
 import com.jubersaleem.mobilegamingstreamer.ThemePrefs
 import com.jubersaleem.mobilegamingstreamer.AudioRouteLabels
-import com.jubersaleem.mobilegamingstreamer.BroadcastStatusKind
 import com.jubersaleem.mobilegamingstreamer.formatSessionElapsed
 import com.jubersaleem.mobilegamingstreamer.capture.RtmpBroadcastService
 import com.jubersaleem.mobilegamingstreamer.chat.ChatManagerHolder
@@ -89,6 +88,8 @@ class FloatingControlService : Service() {
     private var streamAudioSwitch: PillSwitchView? = null
     private var micSwitch: PillSwitchView? = null
     private val stopConfirm = StopConfirmation()
+    /** True only after the user confirms a stop. Cleared when the broadcast ends. */
+    private var stopRequested = false
     // N5/N6 dashboard truth (every status publish carries these).
     private var outputsLine = ""
     private var requestedBitrate = 0
@@ -137,6 +138,7 @@ class FloatingControlService : Service() {
             broadcastMessage = intent.getStringExtra(RtmpBroadcastService.EXTRA_STATUS_MESSAGE) ?: "Broadcast status updated"
             micSource = intent.getIntExtra(RtmpBroadcastService.EXTRA_STATUS_MIC_SOURCE, AudioRouteLabels.SOURCE_NONE)
             broadcastStarting = !broadcastActive && isStartingBroadcastMessage(broadcastMessage)
+            if (!broadcastActive && !broadcastStarting) stopRequested = false
             outputsLine = intent.getStringExtra(RtmpBroadcastService.EXTRA_STATUS_OUTPUTS_LINE) ?: outputsLine
             requestedBitrate = intent.getIntExtra(RtmpBroadcastService.EXTRA_STATUS_REQUESTED_BITRATE, 0)
             appliedBitrate = intent.getIntExtra(RtmpBroadcastService.EXTRA_STATUS_APPLIED_BITRATE, 0)
@@ -602,11 +604,13 @@ class FloatingControlService : Service() {
                 when {
                     broadcastActive -> {
                         isEnabled = false
+                        stopRequested = true
                         text = "STOPPING…"
                         RtmpBroadcastService.requestStop(this@FloatingControlService)
                     }
                     broadcastStarting -> {
                         isEnabled = false
+                        stopRequested = true
                         text = "CANCELLING…"
                         RtmpBroadcastService.requestStop(this@FloatingControlService)
                     }
@@ -775,11 +779,9 @@ class FloatingControlService : Service() {
                 dashUserHidden = true
                 showBubble()
             },
-            onStop = {
-                // Stop ONLY the session the user asked to stop; the RTMP
-                // service owns teardown and external-completion sync.
-                RtmpBroadcastService.requestStop(this@FloatingControlService)
-            },
+            // Stop from the pill opens the card, where the two-tap confirmation
+            // applies. A pill tap never stops a broadcast on its own.
+            onStop = { showPanel() },
             // The real chat UI lives in the full panel (linking, live
             // messages, send). The pill's CHAT button raises it rather
             // than inventing a second, lesser chat surface.
@@ -909,6 +911,10 @@ class FloatingControlService : Service() {
         view.render(
             LiveDashboardState(
                 streaming = broadcastActive || broadcastStarting,
+                floatingStatus = floatingStatusFor(
+                    classifyBroadcastStatus(broadcastMessage, broadcastActive, broadcastStarting),
+                    broadcastActive, broadcastMessage, stopRequested
+                ),
                 // Authoritative only: the service sets this from
                 // YouTube's own lifeCycleStatus == "live" (or the custom
                 // destination's real socket state). Never inferred from
@@ -1118,33 +1124,40 @@ class FloatingControlService : Service() {
     }
 
     private fun renderBroadcastState() {
-        val errorState = classifyBroadcastStatus(broadcastMessage, broadcastActive, broadcastStarting) == BroadcastStatusKind.ERROR
-        statusLabel?.text = when {
-            broadcastActive -> "● LIVE  •  $broadcastMessage"
-            broadcastStarting -> "◌ CONNECTING  •  $broadcastMessage"
-            errorState -> "⚠ ERROR  •  $broadcastMessage"
-            else -> "○ SETUP  •  $broadcastMessage"
+        val kind = classifyBroadcastStatus(broadcastMessage, broadcastActive, broadcastStarting)
+        val status = floatingStatusFor(kind, broadcastActive, broadcastMessage, stopRequested)
+        val armed = (broadcastActive || broadcastStarting) && stopConfirm.isArmed(android.os.SystemClock.elapsedRealtime())
+        statusLabel?.text = when (status) {
+            FloatingStatus.LIVE -> "● LIVE  •  $broadcastMessage"
+            FloatingStatus.STOPPING -> "■ STOPPING  •  $broadcastMessage"
+            FloatingStatus.RECONNECTING -> "↻ RECONNECTING  •  $broadcastMessage"
+            FloatingStatus.STARTING -> "◌ CONNECTING  •  $broadcastMessage"
+            FloatingStatus.ERROR -> "⚠ ERROR  •  $broadcastMessage"
+            FloatingStatus.IDLE -> "○ IDLE  •  $broadcastMessage"
         }
         statusLabel?.setTextColor(
-            when {
-                broadcastActive -> clayPalette.secondary.toArgb()
-                errorState -> clayPalette.danger.toArgb()
-                broadcastStarting -> clayPalette.warning.toArgb()
-                else -> clayPalette.muted.toArgb()
+            when (status) {
+                FloatingStatus.LIVE -> clayPalette.secondary.toArgb()
+                FloatingStatus.ERROR -> clayPalette.danger.toArgb()
+                FloatingStatus.STARTING, FloatingStatus.RECONNECTING, FloatingStatus.STOPPING -> clayPalette.warning.toArgb()
+                FloatingStatus.IDLE -> clayPalette.muted.toArgb()
             }
         )
         stopButton?.apply {
-            isEnabled = true
+            isEnabled = status != FloatingStatus.STOPPING
             text = when {
-                (broadcastActive || broadcastStarting) && stopConfirm.isArmed(android.os.SystemClock.elapsedRealtime()) ->
-                    "TAP AGAIN TO CONFIRM STOP"
-                broadcastActive -> "■  STOP LIVE STREAM"
-                broadcastStarting -> "×  CANCEL STARTUP"
-                errorState -> "↻  RETRY / OPEN SETUP"
+                status == FloatingStatus.STOPPING -> "STOPPING…"
+                armed -> "TAP AGAIN TO CONFIRM STOP"
+                status == FloatingStatus.LIVE -> "■  STOP LIVE STREAM"
+                status == FloatingStatus.STARTING || status == FloatingStatus.RECONNECTING -> "×  CANCEL STARTUP"
+                status == FloatingStatus.ERROR -> "↻  RETRY / OPEN SETUP"
                 else -> "↗  OPEN BROADCAST SETUP"
             }
             background = overlayButtonBackground(
-                if (broadcastActive || broadcastStarting || errorState) clayPalette.danger.toArgb() else clayPalette.accent.toArgb()
+                if (status == FloatingStatus.LIVE || status == FloatingStatus.STARTING ||
+                    status == FloatingStatus.RECONNECTING || status == FloatingStatus.STOPPING ||
+                    status == FloatingStatus.ERROR
+                ) clayPalette.danger.toArgb() else clayPalette.accent.toArgb()
             )
             setTextColor(clayPalette.onPrimary.toArgb())
         }
