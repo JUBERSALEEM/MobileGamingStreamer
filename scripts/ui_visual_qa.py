@@ -65,6 +65,7 @@ OVERLAY = ["OverlayCollapsed", "OverlayExpanded"]
 
 records: list[dict] = []
 run_meta: dict = {}
+failure_sample: list[str] = []
 
 
 # --------------------------------------------------------------------------
@@ -137,11 +138,31 @@ def texts_of(root: ET.Element) -> set[str]:
     return out
 
 
+def norm(value: str) -> str:
+    """Compose labels such as nav items and section captions are rendered with
+    uppercase(), so the dump holds 'STREAM' for the label 'Stream'."""
+    return value.casefold()
+
+
 def contains_marker(root: ET.Element, marker: str) -> bool:
-    return any(marker in value for value in texts_of(root))
+    needle = norm(marker)
+    return any(needle in norm(value) for value in texts_of(root))
 
 
-def wait_for_marker(marker: str, timeout: float = 45.0) -> ET.Element:
+def annotate(level: str, title: str, message: str) -> None:
+    """Workflow annotation: readable in the run summary without the job log."""
+    text = message.replace("%", "%25").replace("\r", " ").replace("\n", " ")
+    print(f"::{level} title={title}::{text[:3500]}", flush=True)
+
+
+def visible_sample(root: ET.Element | None, limit: int = 30) -> str:
+    if root is None:
+        return "(no dump)"
+    values = sorted(v for v in texts_of(root) if v.strip())
+    return " | ".join(values[:limit])
+
+
+def wait_for_marker(marker: str, timeout: float = 35.0) -> ET.Element:
     deadline = time.time() + timeout
     root = None
     while time.time() < deadline:
@@ -150,7 +171,9 @@ def wait_for_marker(marker: str, timeout: float = 45.0) -> ET.Element:
             return root
         time.sleep(0.8)
     save_debug_dump(f"missing-{safe(marker)}", root)
-    raise TimeoutError(f"screen marker not visible: {marker!r}")
+    if not failure_sample:
+        failure_sample.append(f"marker {marker!r} missing; on screen: {visible_sample(root)}")
+    raise TimeoutError(f"screen marker not visible: {marker!r}; on screen: {visible_sample(root)}")
 
 
 def wait_stable_text(timeout: float = 20.0) -> ET.Element:
@@ -170,10 +193,11 @@ def wait_stable_text(timeout: float = 20.0) -> ET.Element:
 
 def find_nodes(root: ET.Element, text: str, exact: bool = True):
     hits = []
+    wanted = norm(text)
     for node, ancestors in iter_nodes(root):
         for attr in ("text", "content-desc"):
-            value = node.get(attr, "")
-            if (value == text) if exact else (text in value):
+            value = norm(node.get(attr, ""))
+            if (value == wanted) if exact else (wanted in value):
                 hits.append((node, ancestors))
                 break
     return hits
@@ -600,6 +624,21 @@ def write_manifest() -> None:
         fh.write("\n".join(lines) + "\n")
 
 
+def summarize_for_annotations() -> None:
+    """Put the outcome in the run's annotations (readable without the job log)."""
+    counts: dict[str, int] = {}
+    for r in records:
+        counts[r["status"]] = counts.get(r["status"], 0) + 1
+    annotate("notice", "UI QA status", "; ".join(f"{k}={v}" for k, v in sorted(counts.items())))
+    for r in records:
+        if r["status"] not in ("captured", "captured_extra", "captured_extra_no_overlay_pixels",
+                               "captured_no_overlay_pixels"):
+            annotate("warning", f"{r['theme']} {r['screen']}",
+                     f"{r['status']}: {r.get('reason', '')}")
+    if failure_sample:
+        annotate("error", "first failure - on screen", failure_sample[0])
+
+
 def required_ok() -> bool:
     for theme in ("Dark", "Light"):
         for screen in REQUIRED:
@@ -621,6 +660,7 @@ def main() -> int:
     run_theme("Dark", "DARK")
     run_theme("Light", "LIGHT")
     collect_run_metadata()
+    summarize_for_annotations()
     logcat = adb_text("logcat", "-d", "-v", "time", timeout=120)
     with open(os.path.join(DEBUG, "logcat-end.txt"), "w", encoding="utf-8") as fh:
         fh.write(logcat)
