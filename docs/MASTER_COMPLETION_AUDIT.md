@@ -51,7 +51,7 @@ Any change made in this environment is unverified by compilation until a CI run 
 
 | Requirement | Status | Evidence (source) | Gap |
 |---|---|---|---|
-| Normal pill: one row, 7 elements (icon, LIVE/status, WATCHING, VIEWS, MSGS, TIME, expand) | INCORRECT | `overlay/FloatingControlService.kt` `createCompact` builds one horizontal row, but its own comment lists icon, LIVE, title/channel/started, **preview**, separator, MSGS/WATCHING/VIEWS/TIME and controls. The title, channel, started, and preview items are not in the required seven. | Remove the extra elements and make the row exactly the seven. Not yet done. |
+| Normal pill: one row, 7 elements (icon, LIVE/status, WATCHING, VIEWS, MSGS, TIME, expand) | SUPERSEDED (step 1) | Earlier audit said INCORRECT, based on a stale comment in `createCompact`. The live pill is `LiveDashboardView`. Before step 1 it omitted VIEWS, omitted unavailable values instead of showing "—", and hid metrics to fit. Step 1 rewrote it to seven elements from `FloatingPillLayout`, all always visible. | Build and device verification pending. |
 | Unavailable values show "—" | PARTIAL | `LiveDashboardModel.kt` and `FloatingMetrics.kt` document "—" for unknown values. | Needs check for every element of the pill. |
 | Expanded card: listed fields and actions | PARTIAL | Card exists in `FloatingControlService.kt`. | Field list not verified against the directive in this pass. |
 | Stop requires two-step confirmation | PARTIAL | `stopConfirm.isArmed` and arm-then-confirm logic exist (`FloatingControlService.kt` around lines 647 and 1253). | Confirm it covers the pill and the card on every path. |

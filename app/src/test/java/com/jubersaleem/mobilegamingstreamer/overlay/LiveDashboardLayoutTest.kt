@@ -123,21 +123,17 @@ class LiveDashboardLayoutTest {
     }
 
     @Test
-    fun theFixedChromeLeavesRoomForTheInfoColumnOnTheSmallestPhone() {
-        // The bar's width is measured in the view, not fixed. The one
-        // thing this structural test can prove is that the non-flexible
-        // parts of the compact row (icon, preview, controls at their
-        // minimum touch size, gaps) fit a 320dp screen with room left for
-        // the information column. Controls use their minimum width here
-        // because the view sizes them to their label, never smaller.
+    fun theNonTextChromeBudgetFitsTheSmallestPhone() {
+        // A BUDGET of the non-text chrome only: padding, icon, dot, touch-sized
+        // controls and gaps. It does not measure text, so it cannot prove that the
+        // seven-element row fits. Measured text width is device-verified (see the
+        // step report). Kept so a regression in the fixed chrome is still caught.
         val density = 3f
         val m = LiveDashboardMetrics.forDensity(density, expanded = false, colors = colors)
-        // The thumbnail was removed from the row, so it is not counted.
         val fixed = m.padHPx * 2 + m.iconPx + m.liveDotPx +
             m.controlMinWidthPx * 3 + m.gapPx * 3 + m.gapTightPx * 3 +
             m.statPadHPx * 8 + m.hairlinePx
         val usable = OverlayBarFit.availablePx(screenWidthPx = 320 * 3, density = density)
-        assertTrue("compact chrome=$fixed usable=$usable", fixed < usable)
-        assertTrue("info column needs room: ${usable - fixed}", usable - fixed > 0)
+        assertTrue("non-text chrome=$fixed usable=$usable", fixed < usable)
     }
 }

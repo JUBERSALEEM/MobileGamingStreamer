@@ -15,29 +15,23 @@ import android.widget.TextView
 import kotlin.math.min
 
 /**
- * The compact floating pill: one row, content-sized.
+ * The normal floating pill: exactly seven elements in ONE horizontal row.
  *
  * ```
- * [APP ICON]  [ LIVE ]  MSGS 12  WATCHING 1.2K  TIME 24:18  (›)
+ * [APP ICON] [STATUS] WATCHING VIEWS MSGS TIME [expand]
  * ```
  *
- * - Left: the real launcher icon. Tapping it opens the card.
- * - The status chip: one of the six broadcast states, from the service.
- * - Three statistics: MSGS, WATCHING, TIME. Each is shown only when its value
- *   is real. An unavailable value is omitted, not shown as a placeholder.
- * - Right: the expand control, which opens the card.
- * - Tapping the pill body folds it back to the bubble.
- *
- * The row never exceeds the screen. When the content would be wider than
- * [pillWidthPx] allows, statistics are hidden in priority order (MSGS first,
- * then WATCHING, then TIME) until it fits. The chip, the icon and the expand
- * control are never hidden, so the pill can always be opened and folded.
- *
- * Gaps are start margins on each child, not spacer views. A hidden child's
- * margin is ignored by the layout, so hiding a statistic leaves no gap.
- *
- * Stop is not on the pill. It is only in the expanded card, behind the
- * two-tap confirmation.
+ * - The element order and the values come from [FloatingPillLayout]. This view
+ *   renders that list and decides nothing itself.
+ * - Every element is always added and visible. No element is hidden to make the
+ *   row fit, and an unavailable value shows "—".
+ * - Each metric is a caption above its value, inside one row cell. The row
+ *   therefore stays one line high and keeps every metric on screen.
+ * - The window is content-sized (see [pillWidthPx]), capped at the screen, so a
+ *   wide row can never run off an edge. Only the window width changes; the
+ *   row is never wrapped and never scrolled.
+ * - The expand control opens the card. Tapping the pill body folds it to the
+ *   bubble. Stop is not on the pill; it is only in the card, behind two taps.
  */
 class LiveDashboardView(
     private val context: Context,
@@ -49,18 +43,24 @@ class LiveDashboardView(
 
     private val iconView: View = buildAppIcon()
 
-    private val chipView: TextView = text("", metrics.liveTextSp, bold = true).apply {
+    private val statusView: TextView = text("", metrics.liveTextSp, bold = true).apply {
         setTextColor(metrics.primaryTextColor)
         gravity = Gravity.CENTER
         setPadding(dp(6f), 0, dp(6f), 0)
         minHeight = dp(18f)
+        maxLines = 1
         background = rounded(dp(9f), 0x40000000)
     }
 
-    /** The statistics, in the order they are listed. Each is hidden until its value is real. */
-    private val messagesView: TextView = stat()
-    private val watchingView: TextView = stat()
-    private val timeView: TextView = stat()
+    private val watchingValue: TextView = valueText()
+    private val viewsValue: TextView = valueText()
+    private val msgsValue: TextView = valueText()
+    private val timeValue: TextView = valueText()
+
+    private val watchingCell: LinearLayout = metricCell("WATCHING", watchingValue)
+    private val viewsCell: LinearLayout = metricCell("VIEWS", viewsValue)
+    private val msgsCell: LinearLayout = metricCell("MSGS", msgsValue)
+    private val timeCell: LinearLayout = metricCell("TIME", timeValue)
 
     /** The round expand target at the pill's right end. */
     private val expandView: View = ChevronView(context, metrics.primaryTextColor).apply {
@@ -81,57 +81,52 @@ class LiveDashboardView(
         isClickable = true
         setOnClickListener { onFold() }
         addView(iconView, LinearLayout.LayoutParams(metrics.iconPx, metrics.iconPx))
-        addView(chipView, gapped(ViewGroup.LayoutParams.WRAP_CONTENT, dp(18f)))
-        addView(messagesView, gapped(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        addView(watchingView, gapped(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        addView(timeView, gapped(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        addView(statusView, gapped(ViewGroup.LayoutParams.WRAP_CONTENT, dp(18f)))
+        addView(watchingCell, gapped(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        addView(viewsCell, gapped(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        addView(msgsCell, gapped(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        addView(timeCell, gapped(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         addView(expandView, gapped(metrics.heightPx, metrics.heightPx))
     }
 
     /**
-     * The pill's own width, fitted to [maxPx].
-     *
-     * Measured with no size constraint, so the answer is the content. If the
-     * content is wider than [maxPx], statistics are hidden lowest-priority
-     * first until it fits. The returned width is never more than [maxPx].
+     * The pill's own width, capped at [maxPx]. Nothing is removed to fit. The
+     * content is measured without a size constraint, so the answer is the full
+     * row. If that is wider than [maxPx], the window is capped and
+     * [layoutReport] records `clipped=true` so the overflow is never silent.
      */
-    fun pillWidthPx(maxPx: Int): Int {
-        for (stat in listOf(messagesView, watchingView, timeView)) {
-            if (measureRow() <= maxPx) break
-            stat.visibility = View.GONE
-        }
-        return min(measureRow(), maxPx)
-    }
+    fun pillWidthPx(maxPx: Int): Int = min(measureRow(), maxPx)
 
     private fun measureRow(): Int {
         root.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
         return root.measuredWidth
     }
 
-    /** Debug-preview diagnostics: the measured content and which statistics are showing. */
+    /** Debug-preview and log diagnostics: the measured content and the seven values. */
     fun layoutReport(maxPx: Int): String {
         val content = measureRow()
         return "window=${root.width}x${root.height} content=$content maxPx=$maxPx " +
-            "chip=${chipView.text} msgs=${shown(messagesView)} " +
-            "watching=${shown(watchingView)} time=${shown(timeView)} " +
+            "status=${statusView.text} watching=${watchingValue.text} views=${viewsValue.text} " +
+            "msgs=${msgsValue.text} time=${timeValue.text} " +
             "clipped=${content > maxPx}"
     }
 
-    /** Render one state snapshot. Shows only real values; never invents one. */
+    /** Render one state snapshot. Every element is set; unavailable values read "—". */
     fun render(state: LiveDashboardState, nowMs: Long) {
-        chipView.text = state.chipWord()
-        chipView.background = rounded(dp(9f), chipColor(state))
-        show(messagesView, FloatingMetrics.pillStat("MSGS", state.messages))
-        show(watchingView, FloatingMetrics.pillStat("WATCHING", state.watching))
-        show(timeView, FloatingMetrics.pillDuration(state.liveSinceMs, nowMs)?.let { "TIME $it" })
+        for (item in FloatingPillLayout.items(state, nowMs)) {
+            when (item.element) {
+                PillElement.STATUS -> {
+                    statusView.text = item.value
+                    statusView.background = rounded(dp(9f), chipColor(state))
+                }
+                PillElement.WATCHING -> watchingValue.text = item.value
+                PillElement.VIEWS -> viewsValue.text = item.value
+                PillElement.MSGS -> msgsValue.text = item.value
+                PillElement.TIME -> timeValue.text = item.value
+                PillElement.APP_ICON, PillElement.EXPAND -> Unit
+            }
+        }
     }
-
-    private fun show(view: TextView, value: String?) {
-        view.text = value ?: ""
-        view.visibility = if (value != null) View.VISIBLE else View.GONE
-    }
-
-    private fun shown(view: View): Boolean = view.visibility == View.VISIBLE
 
     private fun chipColor(state: LiveDashboardState): Int {
         val alpha = 0x40000000
@@ -148,6 +143,33 @@ class LiveDashboardView(
     /** A row child with the standard gap before it. */
     private fun gapped(width: Int, height: Int): LinearLayout.LayoutParams =
         LinearLayout.LayoutParams(width, height).apply { marginStart = metrics.gapTightPx }
+
+    /** One metric: its caption above its value, in a single row cell. Always visible. */
+    private fun metricCell(caption: String, value: TextView): LinearLayout {
+        val captionView = text(caption, metrics.statLabelSp, bold = true).apply {
+            setTextColor(metrics.secondaryTextColor)
+            maxLines = 1
+            gravity = Gravity.CENTER_HORIZONTAL
+        }
+        return LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(metrics.statPadHPx, 0, metrics.statPadHPx, 0)
+            addView(captionView, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ))
+            addView(value, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ))
+        }
+    }
+
+    /** A metric value. Its text is set by [render]; it starts as "—" so it is never blank. */
+    private fun valueText(): TextView = text(LiveDashboardState.UNAVAILABLE, metrics.statValueSp, bold = true).apply {
+        setTextColor(metrics.primaryTextColor)
+        maxLines = 1
+        gravity = Gravity.CENTER_HORIZONTAL
+    }
 
     /** The real launcher icon. Falls back to a plain round badge if it cannot load. */
     private fun buildAppIcon(): View {
@@ -182,12 +204,6 @@ class LiveDashboardView(
             // without an opaque backing. The text itself stays fully opaque.
             setShadowLayer(3f * density, 0f, 1f * density, 0x66000000)
         }
-    }
-
-    private fun stat(): TextView = text("", metrics.statValueSp, bold = true).apply {
-        setTextColor(metrics.primaryTextColor)
-        maxLines = 1
-        visibility = View.GONE
     }
 
     private fun dp(value: Float): Int = Math.round(value * density)

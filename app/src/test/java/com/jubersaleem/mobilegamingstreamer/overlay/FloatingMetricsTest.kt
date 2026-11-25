@@ -48,4 +48,32 @@ class FloatingMetricsTest {
         assertEquals("—", FloatingMetrics.connection("", 0, 0))
         assertEquals("YouTube 1440p60 • retries 1/0", FloatingMetrics.connection("YouTube 1440p60", 1, 0))
     }
+
+    @Test
+    fun totalViewsIsUnavailableUntilActiveAndSuppliedAndIsNotConcurrentViewers() {
+        assertEquals("—", FloatingMetrics.views(active = false, total = 4_000L))
+        assertEquals("4K", FloatingMetrics.views(active = true, total = 4_000L))
+        // Concurrent and total are separate sources: one never stands in for the other.
+        assertEquals("12", FloatingMetrics.viewers(active = true, concurrent = 12L))
+    }
+
+    @Test
+    fun aPillCountIsTheRealValueOrTheDashNeverZeroByDefault() {
+        assertEquals("—", FloatingMetrics.pillCount(null))
+        assertEquals("—", FloatingMetrics.pillCount(-1L))
+        assertEquals("0", FloatingMetrics.pillCount(0L))
+        assertEquals("1.2K", FloatingMetrics.pillCount(1_234L))
+    }
+
+    @Test
+    fun theStreamTitleIsTheRealTitleOrTheDashNotTheAppName() {
+        assertEquals("—", FloatingMetrics.title(""))
+        assertEquals("—", FloatingMetrics.title("   "))
+        assertEquals("BGMI ranked", FloatingMetrics.title("  BGMI ranked  "))
+    }
+
+    @Test
+    fun durationIsTheDashBeforeTheLiveStart() {
+        assertEquals("—", FloatingMetrics.duration(liveStartMs = null, nowMs = 5_000L))
+    }
 }

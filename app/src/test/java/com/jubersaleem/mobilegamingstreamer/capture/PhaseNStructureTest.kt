@@ -311,6 +311,6 @@ class PhaseNStructureTest {
         // not the controls. The session line is now the card's viewer tile
         // (FloatingControlService.createPanel); the dead sessionMiniLine helper
         // was removed with the card redesign.
-        assertTrue(overlay.contains("metricViewers = addMetricTile("))
+        assertTrue(overlay.contains("metricWatching = addMetricTile("))
     }
 }

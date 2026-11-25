@@ -1,13 +1,16 @@
 package com.jubersaleem.mobilegamingstreamer.overlay
 
 /**
- * The values shown on the expanded card. Every function takes the real source
- * value and returns [UNAVAILABLE] when that value is not known right now.
- * Nothing is estimated or defaulted to zero.
+ * The values shown on the floating pill and the expanded card. Every function
+ * takes the real source value and returns [UNAVAILABLE] when that value is not
+ * known right now. Nothing is estimated, defaulted to zero, or reused stale.
  *
  * Sources (all from the broadcast service's status broadcast or its prefs):
- * - viewers: YouTube concurrent viewer count (stats poll). Only while active.
- * - chat: messages received by ChatBus this session. Null until the first one.
+ * - watching: YouTube concurrent viewer count (stats poll). Only while active.
+ * - views: YouTube total view count (stats poll). Only while active. Never the
+ *   same field as watching.
+ * - messages: chat messages received by ChatBus this session. Null until the
+ *   first one. The service resets the counter when a new session starts.
  * - duration: YouTube-confirmed live start. Only once live is confirmed.
  * - resolution: the encoder output rung. Only while the broadcast is active.
  * - fps: measured encoder output frame rate. Only while active.
@@ -19,25 +22,23 @@ package com.jubersaleem.mobilegamingstreamer.overlay
 object FloatingMetrics {
     const val UNAVAILABLE = LiveDashboardState.UNAVAILABLE
 
+    /** Concurrent viewers. Real only while the broadcast is active and the destination supplied a count. */
     fun viewers(active: Boolean, concurrent: Long): String =
         LiveDashboardState.formatCount(if (active && concurrent >= 0L) concurrent else null)
 
+    /** Total views. Real only while active and supplied. Distinct from concurrent viewers. */
+    fun views(active: Boolean, total: Long): String =
+        LiveDashboardState.formatCount(if (active && total >= 0L) total else null)
+
     fun chatMessages(count: Long?): String = LiveDashboardState.formatCount(count)
 
-    /**
-     * One labelled pill statistic, such as "WATCHING 1.2K", or null when the
-     * value is not real. The pill omits an unavailable statistic rather than
-     * reserving room for it or showing a placeholder.
-     */
-    fun pillStat(label: String, value: Long?): String? =
-        if (value == null || value < 0L) null
-        else label + " " + LiveDashboardState.formatCount(value)
+    /** A pill count: the real value, or [UNAVAILABLE] when it is null or negative. Never zero by default. */
+    fun pillCount(value: Long?): String = LiveDashboardState.formatCount(value?.takeIf { it >= 0L })
 
-    /** The pill's elapsed time since the YouTube-confirmed live start, or null before then. */
-    fun pillDuration(liveStartMs: Long?, nowMs: Long): String? =
-        if (liveStartMs == null || liveStartMs <= 0L) null
-        else LiveDashboardState.formatDuration(nowMs - liveStartMs)
+    /** The stream title, or [UNAVAILABLE] when none is set. Never the app name as a substitute. */
+    fun title(title: String): String = title.trim().ifBlank { UNAVAILABLE }
 
+    /** Elapsed time since the YouTube-confirmed live start, or [UNAVAILABLE] before then. */
     fun duration(liveStartMs: Long?, nowMs: Long): String =
         if (liveStartMs == null || liveStartMs <= 0L) UNAVAILABLE
         else LiveDashboardState.formatDuration(nowMs - liveStartMs)

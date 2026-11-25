@@ -64,8 +64,8 @@ class FloatingCardStructureTest {
 
     @Test
     fun metricsAreOrganisedAsTilesNotTextLines() {
-        assertEquals("six metric tiles", 6, Regex("""addMetricTile\(""").findAll(panel).count())
-        listOf("metricViewers", "metricChat", "metricDuration", "metricResolution", "metricFps", "metricBitrate").forEach {
+        assertEquals("seven metric tiles", 7, Regex("""addMetricTile\(""").findAll(panel).count())
+        listOf("metricWatching", "metricViews", "metricMessages", "metricDuration", "metricResolution", "metricFps", "metricBitrate").forEach {
             assertTrue("$it must be bound to a tile", panel.contains("$it = addMetricTile("))
         }
         assertFalse("old unstructured session lines must be gone", service.contains("sessLine("))
@@ -148,13 +148,61 @@ class FloatingCardStructureTest {
     }
 
     @Test
-    fun thePillShowsOnlyTheStatisticsItNeedsAndNoSecondChatControl() {
+    fun thePillCarriesTheSevenElementsAndNoSecondChatControl() {
+        // The labels come from the shared layout that the view renders.
+        val layout = read("overlay/FloatingPillLayout.kt")
+        assertTrue("views is a pill element", layout.contains("\"VIEWS\""))
+        assertTrue("messages is a pill element", layout.contains("\"MSGS\""))
+        assertTrue("watching is a pill element", layout.contains("\"WATCHING\""))
+        assertTrue("time is a pill element", layout.contains("\"TIME\""))
         val view = read("overlay/LiveDashboardView.kt")
-        assertFalse("pill must not carry a total-views column", view.contains("\"VIEWS\""))
         assertFalse("pill must not carry a second chat control (the card has Chat)", view.contains("\"CHAT\""))
-        assertTrue("chat count stays on the pill", view.contains("\"MSGS\""))
-        assertTrue("viewers stay on the pill", view.contains("\"WATCHING\""))
-        assertTrue("duration stays on the pill", view.contains("\"TIME "))
+    }
+
+    @Test
+    fun theCardCarriesEveryRequiredField() {
+        // Stream title, destination, watching, total views, messages, duration,
+        // resolution, FPS, measured bitrate, connection status. The app icon,
+        // the three audio switches, Chat, Settings and Stop are checked below.
+        listOf("\"TITLE\"", "\"WATCHING\"", "\"VIEWS\"", "\"MESSAGES\"", "\"DURATION\"",
+            "\"RESOLUTION\"", "\"FPS\"", "\"BITRATE\"").forEach {
+            assertTrue("card must show $it", panel.contains(it))
+        }
+        assertTrue("destination is bound", panel.contains("destinationLabel = TextView("))
+        assertTrue("connection status is bound", panel.contains("connectionLabel = TextView("))
+        assertTrue("stream title is bound", panel.contains("metricTitle = TextView("))
+        assertTrue("the title is blank-safe", service.contains("FloatingMetrics.title(streamTitle)"))
+    }
+
+    @Test
+    fun theCardAudioSwitchesCallTheRealAudioState() {
+        assertTrue("speaker toggles the device stream", panel.contains("toggleSpeakerMute()"))
+        assertTrue("stream audio calls the service", panel.contains("RtmpBroadcastService.requestStreamAudioMuted("))
+        assertTrue("microphone calls the service", panel.contains("RtmpBroadcastService.requestMicMuted("))
+        assertTrue("the switches show the real state, not the last tap", service.contains("FloatingToggles.streamAudioSwitchOn("))
+    }
+
+    @Test
+    fun collapseFromTheCardReturnsToThePillWhileLive() {
+        assertTrue("collapse goes through the tested rule", panel.contains("collapseCard()"))
+        val collapse = member(service, "private fun collapseCard(")
+        assertTrue(collapse.contains("collapseTarget("))
+        assertTrue("the pill is shown when that is the target", collapse.contains("CollapseTarget.PILL -> showCompact()"))
+    }
+
+    @Test
+    fun overlayRecreationRecoversTheLifecycleTruth() {
+        // A recreated overlay must not show STARTING and no TIME for a live stream.
+        val refresh = member(service, "private fun refreshBroadcastState(")
+        assertTrue(refresh.contains("KEY_DIRECT_LIVE_CONFIRMED"))
+        assertTrue(refresh.contains("KEY_LIVE_START"))
+        assertTrue(refresh.contains("KEY_DIRECT_PHASE"))
+    }
+
+    @Test
+    fun liveIsGatedOnTheLifecycleInTheCardAndThePill() {
+        assertTrue(member(service, "private fun renderBroadcastState(").contains("gatedByLifecycle(directPhase, directLiveConfirmed)"))
+        assertTrue(member(service, "private fun renderDashboard(").contains("gatedByLifecycle(directPhase, directLiveConfirmed)"))
     }
 
     @Test

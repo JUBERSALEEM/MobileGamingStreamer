@@ -129,11 +129,18 @@ class FloatingControlService : Service() {
     private var directLiveConfirmed = false
     /** Authoritative live start (epoch ms; 0 = not live yet). */
     private var liveStartMs = 0L
+    /**
+     * YouTube Direct lifecycle phase from the service. IDLE means no Direct
+     * session (custom RTMP): there is no lifecycle signal, so LIVE is not gated.
+     */
+    private var directPhase: String = com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle.DirectPhase.IDLE
     /** Direct broadcast title (from the Direct metadata prefs). */
     private var streamTitle = ""
     // Expanded-card metric values and labels (null while the card is not built).
-    private var metricViewers: TextView? = null
-    private var metricChat: TextView? = null
+    private var metricWatching: TextView? = null
+    private var metricViews: TextView? = null
+    private var metricMessages: TextView? = null
+    private var metricTitle: TextView? = null
     private var metricDuration: TextView? = null
     private var metricResolution: TextView? = null
     private var metricFps: TextView? = null
@@ -172,6 +179,8 @@ class FloatingControlService : Service() {
                 RtmpBroadcastService.EXTRA_STATUS_DIRECT_LIVE_CONFIRMED, false
             )
             liveStartMs = intent.getLongExtra(RtmpBroadcastService.EXTRA_STATUS_LIVE_START, 0L)
+            directPhase = intent.getStringExtra(RtmpBroadcastService.EXTRA_STATUS_DIRECT_PHASE)
+                ?: com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle.DirectPhase.IDLE
             renderBroadcastState()
             renderMicState()
             renderDashboard()
@@ -535,7 +544,7 @@ class FloatingControlService : Service() {
         header.addView(titles, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         header.addView(clayOverlayButton("—", 14f).apply {
             contentDescription = "Minimize floating controls"
-            setOnClickListener { panel?.visibility = View.GONE; bubble?.visibility = View.VISIBLE; scheduleDim() }
+            setOnClickListener { collapseCard() }
         }, LinearLayout.LayoutParams(dp(48), dp(48)))
         header.addView(clayOverlayButton("×", 14f).apply {
             contentDescription = "Hide floating controls"
@@ -554,13 +563,30 @@ class FloatingControlService : Service() {
         statusLabel = status
         content.addView(status)
 
-        // Live statistics: viewers, chat, duration. Each is "—" until real.
+        // Stream title: the Direct title when one is set, otherwise "—".
+        content.addView(sectionLabel("TITLE"))
+        metricTitle = TextView(this).apply {
+            text = FloatingMetrics.UNAVAILABLE
+            setTextColor(clayPalette.text.toArgb())
+            textSize = 13f
+            typeface = Typeface.DEFAULT_BOLD
+            maxLines = 2
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            setPadding(dp(2), 0, dp(2), 0)
+        }
+        content.addView(metricTitle)
+
+        // Live statistics. Each is "—" until real. WATCHING is concurrent viewers;
+        // VIEWS is the total. MESSAGES counts this session's chat only.
         content.addView(sectionLabel("LIVE"))
         val liveRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        metricViewers = addMetricTile(liveRow, "VIEWERS")
-        metricChat = addMetricTile(liveRow, "CHAT")
-        metricDuration = addMetricTile(liveRow, "DURATION")
+        metricWatching = addMetricTile(liveRow, "WATCHING")
+        metricViews = addMetricTile(liveRow, "VIEWS")
         content.addView(liveRow)
+        val liveRow2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        metricMessages = addMetricTile(liveRow2, "MESSAGES")
+        metricDuration = addMetricTile(liveRow2, "DURATION")
+        content.addView(liveRow2)
 
         // Stream info: resolution, frame rate, bitrate, and the connection line.
         content.addView(sectionLabel("STREAM"))
@@ -748,6 +774,22 @@ class FloatingControlService : Service() {
         return value
     }
 
+    /**
+     * Collapse from the card. While a broadcast is live or starting, the card
+     * folds back to the pill it came from. Otherwise it folds to the bubble. The
+     * compact pill is only used when it exists, so collapse never shows nothing.
+     */
+    private fun collapseCard() {
+        when (collapseTarget(broadcastActive || broadcastStarting, compact != null)) {
+            CollapseTarget.PILL -> showCompact()
+            CollapseTarget.BUBBLE -> {
+                panel?.visibility = View.GONE
+                bubble?.visibility = View.VISIBLE
+                scheduleDim()
+            }
+        }
+    }
+
     /** Scrolls the card to the chat section. The chat section is already part of the card. */
     private fun revealChatSection() {
         val scroll = panel as? ScrollView ?: return
@@ -776,16 +818,15 @@ class FloatingControlService : Service() {
     /**
      * Part D: the SINGLE-ROW live dashboard.
      *
-     * One horizontal pill — icon, LIVE, title/channel/started, preview,
-     * separator, then MSGS / WATCHING / VIEWS / TIME and the compact
-     * controls. It is a real WindowManager overlay (same surface and
-     * permission path as before), so it floats over BGMI while the main
-     * activity is not visible.
+     * One horizontal pill with exactly seven elements, in order: app icon,
+     * status, WATCHING, VIEWS, MSGS, TIME, expand. The order and the values
+     * come from [FloatingPillLayout]. It is a real WindowManager overlay
+     * (same surface and permission path as before), so it floats over BGMI
+     * while the main activity is not visible.
      *
-     * The rows in this method are all direct children of ONE horizontal
-     * container, so nothing can stack into a second line. Width pressure
-     * is handled by [LiveDashboardMetrics] compact mode, never by
-     * dropping a statistic.
+     * The elements are all direct children of ONE horizontal container, so
+     * nothing can stack into a second line and nothing is hidden to fit.
+     * Unavailable values read "—".
      */
     private fun createCompact(type: Int, flags: Int) {
         dashWindowType = type
@@ -1034,7 +1075,7 @@ class FloatingControlService : Service() {
                 floatingStatus = floatingStatusFor(
                     classifyBroadcastStatus(broadcastMessage, broadcastActive, broadcastStarting),
                     broadcastActive, broadcastMessage, stopRequested
-                ),
+                ).gatedByLifecycle(directPhase, directLiveConfirmed),
                 // Authoritative only: the service sets this from
                 // YouTube's own lifeCycleStatus == "live" (or the custom
                 // destination's real socket state). Never inferred from
@@ -1049,7 +1090,9 @@ class FloatingControlService : Service() {
                 // The stats prefs can hold the last session's numbers.
                 watching = if (broadcastActive && statsConcurrent >= 0) statsConcurrent else null,
                 views = if (broadcastActive && statsTotal >= 0) statsTotal else null,
-                liveSinceMs = if (directLiveConfirmed && liveStartMs > 0) liveStartMs else null,
+                // Only a live broadcast has a live start. A stale confirmation
+                // from a previous session must not keep TIME running.
+                liveSinceMs = liveSinceFor(broadcastActive, directLiveConfirmed, liveStartMs),
                 game = currentGameLabel(),
                 resolution = currentResolutionLabel(),
                 fps = if (broadcastActive || broadcastStarting) lastFps else 0
@@ -1058,6 +1101,14 @@ class FloatingControlService : Service() {
         )
         resizeCompactToContent()
     }
+
+    /**
+     * The confirmed live start for TIME, or null. Only an active broadcast whose
+     * lifecycle is confirmed has one. Pure rule, so the same rule feeds the pill
+     * and the card.
+     */
+    private fun liveSinceFor(active: Boolean, confirmed: Boolean, startMs: Long): Long? =
+        if (active && confirmed && startMs > 0L) startMs else null
 
     /** Game identity from the saved broadcast metadata; blank = unknown. */
     private fun currentGameLabel(): String {
@@ -1242,6 +1293,14 @@ class FloatingControlService : Service() {
         statsTotal = prefs.getLong(RtmpBroadcastService.KEY_STATS_TOTAL, -1L)
         statsAt = prefs.getLong(RtmpBroadcastService.KEY_STATS_AT, 0L)
         sessionWallStart = prefs.getLong(RtmpBroadcastService.KEY_SESSION_WALL_START, 0L)
+        // Recreated overlays must recover the lifecycle truth too, or a live
+        // stream would show STARTING and no TIME until the next status update.
+        directLiveConfirmed = prefs.getBoolean(RtmpBroadcastService.KEY_DIRECT_LIVE_CONFIRMED, false)
+        liveStartMs = prefs.getLong(RtmpBroadcastService.KEY_LIVE_START, 0L)
+        directPhase = prefs.getString(
+            RtmpBroadcastService.KEY_DIRECT_PHASE,
+            com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle.DirectPhase.IDLE
+        ) ?: com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle.DirectPhase.IDLE
         renderBroadcastState()
         renderDashboard()
         renderSession()
@@ -1250,6 +1309,7 @@ class FloatingControlService : Service() {
     private fun renderBroadcastState() {
         val kind = classifyBroadcastStatus(broadcastMessage, broadcastActive, broadcastStarting)
         val status = floatingStatusFor(kind, broadcastActive, broadcastMessage, stopRequested)
+            .gatedByLifecycle(directPhase, directLiveConfirmed)
         val armed = (broadcastActive || broadcastStarting) && stopConfirm.isArmed(android.os.SystemClock.elapsedRealtime())
         statusLabel?.text = when (status) {
             FloatingStatus.LIVE -> "● LIVE  •  $broadcastMessage"
@@ -1346,9 +1406,11 @@ class FloatingControlService : Service() {
     private fun renderSession() {
         val now = System.currentTimeMillis()
         val active = broadcastActive
-        val liveSince = if (directLiveConfirmed && liveStartMs > 0L) liveStartMs else null
-        metricViewers?.text = FloatingMetrics.viewers(active, statsConcurrent)
-        metricChat?.text = FloatingMetrics.chatMessages(currentMessageCount())
+        val liveSince = liveSinceFor(active, directLiveConfirmed, liveStartMs)
+        metricTitle?.text = FloatingMetrics.title(streamTitle)
+        metricWatching?.text = FloatingMetrics.viewers(active, statsConcurrent)
+        metricViews?.text = FloatingMetrics.views(active, statsTotal)
+        metricMessages?.text = FloatingMetrics.chatMessages(currentMessageCount())
         metricDuration?.text = FloatingMetrics.duration(liveSince, now)
         metricResolution?.text = FloatingMetrics.resolution(active, currentResolutionLabel())
         metricFps?.text = FloatingMetrics.fps(active, lastFps)
@@ -1360,7 +1422,8 @@ class FloatingControlService : Service() {
 
     /** Drops the card's metric references when the card is torn down. */
     private fun clearMetricViews() {
-        metricViewers = null; metricChat = null; metricDuration = null
+        metricTitle = null; metricWatching = null; metricViews = null; metricMessages = null
+        metricDuration = null
         metricResolution = null; metricFps = null; metricBitrate = null
         connectionLabel = null; destinationLabel = null; chatSectionView = null
     }

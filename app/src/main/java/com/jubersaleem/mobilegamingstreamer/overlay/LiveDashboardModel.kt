@@ -9,10 +9,11 @@ package com.jubersaleem.mobilegamingstreamer.overlay
  * device. The overlay view renders exactly this model and computes
  * nothing itself.
  *
- * The reference layout is ONE horizontal pill:
+ * The normal pill is ONE horizontal row of exactly seven elements (see
+ * [FloatingPillLayout]):
  *
  * ```
- * [icon] [LIVE + title + channel + started] [preview] | MSGS | WATCHING | VIEWS | TIME
+ * [icon] [status] WATCHING VIEWS MSGS TIME [expand]
  * ```
  */
 data class LiveDashboardState(
