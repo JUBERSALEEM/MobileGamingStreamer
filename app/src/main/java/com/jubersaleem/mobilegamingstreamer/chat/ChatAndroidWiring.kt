@@ -348,11 +348,25 @@ object ChatManagerHolder {
         }
     }
 
-    /** Batch 2d: bind the chat session window without building the manager. */
+    /**
+     * The newest session binding, kept even when no manager exists yet.
+     * Previously a binding made before the manager was built was dropped, so
+     * the YouTube worker could later resolve an unrelated broadcast.
+     */
+    private val binding = ChatBindingLatch()
+
+    /**
+     * Batch 2d: bind the chat session window. The binding is always recorded;
+     * if the manager is built later, it receives the recorded binding then.
+     * Record and apply run under the same lock as manager construction.
+     */
     fun bindChatSessionIfPresent(mode: ChatSessionMode?) {
-        try {
-            manager?.bindSessionMode(mode)
-        } catch (_: Exception) {
+        synchronized(this) {
+            binding.record(mode)
+            try {
+                manager?.bindSessionMode(mode)
+            } catch (_: Exception) {
+            }
         }
     }
 
@@ -381,6 +395,9 @@ object ChatManagerHolder {
                 ),
                 chatPrefs
             )
+            // Replay the newest binding before publishing the manager, so a
+            // binding recorded before construction is never lost.
+            binding.replay { created.bindSessionMode(it) }
             manager = created
             return created
         }

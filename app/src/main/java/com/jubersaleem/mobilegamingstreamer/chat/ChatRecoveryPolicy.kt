@@ -1,0 +1,61 @@
+package com.jubersaleem.mobilegamingstreamer.chat
+
+/**
+ * What the YouTube chat worker does after a failed message-list call (pure).
+ *
+ * A `liveChatMessages.list` 404 or `liveChatNotFound` means the chat ID we
+ * hold is unknown to YouTube: the chat may still be attaching to the
+ * broadcast, or the ID may have rotated. The right response is to forget the
+ * ID, resolve it again, and retry a bounded number of times. Only then is the
+ * chat declared not found. A chat that has ended or has chat disabled is
+ * terminal at once, and quota never triggers a re-resolve.
+ *
+ * Pure Kotlin with no Android dependencies, so it is unit-tested directly.
+ */
+object ChatRecoveryPolicy {
+
+    /** Re-resolutions allowed for one run of not-found errors, before giving up. */
+    const val MAX_CHAT_NOT_FOUND_RETRIES = 3
+
+    enum class Action {
+        /** Forget the chat ID, wait a capped delay, and resolve it again. */
+        RE_RESOLVE,
+        /** Not-found persisted through every re-resolution: terminal for this session. */
+        GIVE_UP_NOT_FOUND,
+        /** The chat ended with its broadcast: terminal. */
+        CHAT_ENDED,
+        /** Live chat is disabled on the broadcast: terminal until re-enabled. */
+        CHAT_DISABLED,
+        /** Daily quota spent: halt, do not retry. */
+        QUOTA,
+        /** Grant problem: silent re-authorize, then relink if that fails. */
+        AUTH,
+        /** Everything else (5xx, 429, transport, request shape): capped backoff. */
+        BACKOFF
+    }
+
+    /**
+     * Decide the action for one failed message-list call.
+     *
+     * @param notFoundRetriesSoFar re-resolutions already spent in this run of
+     *   not-found errors (reset by a successful page).
+     */
+    fun forMessagesError(error: YouTubeChatApi.ApiError, notFoundRetriesSoFar: Int): Action {
+        return when {
+            error.isQuota() -> Action.QUOTA
+            error.isAuth() -> Action.AUTH
+            error.isChatEnded() -> Action.CHAT_ENDED
+            error.isChatDisabled() -> Action.CHAT_DISABLED
+            error.isChatNotFound() || error.isNotFound() ->
+                if (notFoundRetriesSoFar < MAX_CHAT_NOT_FOUND_RETRIES) Action.RE_RESOLVE
+                else Action.GIVE_UP_NOT_FOUND
+            else -> Action.BACKOFF
+        }
+    }
+
+    /**
+     * Delay before re-resolution number [retry] (1-based): the existing capped
+     * exponential backoff, without jitter so the schedule is predictable.
+     */
+    fun reResolveDelayMs(retry: Int): Long = ChatBackoff.delayFor(retry)
+}

@@ -234,7 +234,7 @@ class YouTubeBroadcastResolveTest {
     }
 
     @Test
-    fun poll404LiveChatNotFoundIsTerminalAndDoesNotReconnectForever() {
+    fun poll404LiveChatNotFoundIsReResolvedBoundedThenTerminal() {
         val transport = FakeTransport(handler = { _, url ->
             when {
                 url.contains("channels?") -> ok("{\"items\":[{\"snippet\":{\"title\":\"Gamer One\"}}]}")
@@ -253,17 +253,25 @@ class YouTubeBroadcastResolveTest {
         try {
             provider.start(host)
             var sawError = false
+            var sawReResolve = false
             var errorReason = ""
-            val deadline = System.currentTimeMillis() + 5_000L
+            // Bounded re-resolution: 2s + 4s + 8s of backoff plus margin.
+            val deadline = System.currentTimeMillis() + 30_000L
             while (System.currentTimeMillis() < deadline) {
                 val event = host.events.poll(200, TimeUnit.MILLISECONDS) ?: continue
+                if (event.first == ChatConnectionState.RECONNECTING &&
+                    event.second?.contains("Re-checking") == true
+                ) {
+                    sawReResolve = true
+                }
                 if (event.first == ChatConnectionState.ERROR) {
                     sawError = true
                     errorReason = event.second ?: ""
                     break
                 }
             }
-            assertTrue("404 liveChatNotFound should be terminal ERROR, got: $errorReason", sawError)
+            assertTrue("a not-found chat must be re-resolved before giving up", sawReResolve)
+            assertTrue("after bounded re-resolution the chat must end in ERROR, got: $errorReason", sawError)
             assertTrue("must explain chat not found, got: $errorReason", errorReason.contains("not found", ignoreCase = true))
             assertFalse("must not ask for relink, got: $errorReason", errorReason.contains("relink", ignoreCase = true))
             // Give it a moment; it must not post RECONNECTING after terminal ERROR.

@@ -459,6 +459,8 @@ class YouTubeChatProvider(
         var failures = 0
         var liveChatId: String? = null
         var pageToken: String? = null
+        // Re-resolutions spent on a not-found chat; reset by a good page.
+        var notFoundRetries = 0
         var seenBindingVersion = chatBindingVersion
         loadLedger()
         while (running) {
@@ -500,6 +502,7 @@ class YouTubeChatProvider(
                 )) {
                     is YouTubeChatApi.ApiOutcome.Ok -> {
                         failures = 0
+                        notFoundRetries = 0
                         host.postState(id, ChatConnectionState.LIVE)
                         for (message in page.value.messages) host.postMessage(message)
                         pageToken = page.value.nextPageToken
@@ -529,24 +532,49 @@ class YouTubeChatProvider(
                             host.postState(id, ChatConnectionState.ERROR, reason)
                             return
                         }
-                        if (page.error.isChatEnded() || page.error.isChatDisabled() ||
-                            page.error.isChatNotFound() || page.error.isNotFound()
-                        ) {
-                            // Permanent for this chat/broadcast: do not infinite-reconnect.
-                            val reason = when {
-                                page.error.isChatEnded() -> "The YouTube live chat ended."
-                                page.error.isChatDisabled() -> "Live chat is disabled for this YouTube broadcast."
-                                page.error.isChatNotFound() -> "The YouTube live chat was not found. The broadcast may have ended or chat changed."
-                                else -> apiErrorLine(page.error)
+                        // One decision for every message-list error, from
+                        // ChatRecoveryPolicy (unit-tested). A not-found chat
+                        // is re-resolved a bounded number of times before it
+                        // is declared gone; ended/disabled chats are terminal.
+                        when (ChatRecoveryPolicy.forMessagesError(page.error, notFoundRetries)) {
+                            ChatRecoveryPolicy.Action.RE_RESOLVE -> {
+                                notFoundRetries += 1
+                                liveChatId = null
+                                pageToken = null
+                                host.postState(
+                                    id, ChatConnectionState.RECONNECTING,
+                                    "Re-checking the YouTube live chat…"
+                                )
+                                if (!sleepInterruptibly(ChatRecoveryPolicy.reResolveDelayMs(notFoundRetries))) return
+                                continue
                             }
-                            host.postState(id, ChatConnectionState.ERROR, reason)
-                            return
+                            ChatRecoveryPolicy.Action.GIVE_UP_NOT_FOUND -> {
+                                host.postState(
+                                    id, ChatConnectionState.ERROR,
+                                    "The YouTube live chat was not found after several checks. " +
+                                        "The broadcast may have ended or chat changed."
+                                )
+                                return
+                            }
+                            ChatRecoveryPolicy.Action.CHAT_ENDED -> {
+                                host.postState(id, ChatConnectionState.ERROR, "The YouTube live chat ended.")
+                                return
+                            }
+                            ChatRecoveryPolicy.Action.CHAT_DISABLED -> {
+                                host.postState(
+                                    id, ChatConnectionState.ERROR,
+                                    "Live chat is disabled for this YouTube broadcast."
+                                )
+                                return
+                            }
+                            else -> {
+                                host.postState(
+                                    id, ChatConnectionState.RECONNECTING,
+                                    apiErrorLine(page.error)
+                                )
+                                if (!sleepBackoff(host, ++failures)) return
+                            }
                         }
-                        host.postState(
-                            id, ChatConnectionState.RECONNECTING,
-                            apiErrorLine(page.error)
-                        )
-                        if (!sleepBackoff(host, ++failures)) return
                     }
                     is YouTubeChatApi.ApiOutcome.TransportFailed -> {
                         host.postState(id, ChatConnectionState.RECONNECTING, "Network blip.")
