@@ -44,17 +44,19 @@ SHOTS = os.path.join(OUT, "MobileGamingStreamer-UI-Screenshots")
 DEBUG = os.path.join(OUT, "debug")
 DUMP_REMOTE = "/sdcard/mgs_ui_qa.xml"
 
-# Screen markers. Each is text that only that screen shows (not a nav label).
-MARK_SETTINGS = "Your studio, your rules"
-MARK_STREAM = "Control centre"
-MARK_SCENES = "Pick a scene to edit"
-MARK_AUDIO = "Choose what your stream hears"
-MARK_ACCOUNTS = "Link streaming accounts to read and answer live chat."
-MARK_OUTPUT = "Each platform, its own output"
-MARK_BROADCAST = "Broadcast manager"
-MARK_APPEARANCE = "Claymorphism, your way"
-MARK_ADVANCED = "Encoder & network"
-MARK_DIAGNOSTICS = "Stream diagnostics"
+# Screen markers. Each entry lists text that only that page shows (taken from
+# the page source). Any one of them is enough, so a single title that the
+# dump does not expose does not block the capture.
+MARK_SETTINGS = ["Your studio, your rules", "Appearance, legal pages and privacy controls"]
+MARK_STREAM = ["Control centre", "Destinations, readiness and GO LIVE", "Pre-flight readiness"]
+MARK_SCENES = ["Pick a scene to edit", "Collections are saved views over your scenes"]
+MARK_AUDIO = ["Choose what your stream hears", "Studio voice chain"]
+MARK_ACCOUNTS = ["Link streaming accounts to read and answer live chat."]
+MARK_OUTPUT = ["Resolution, frame rate, orientation and bitrate are saved per destination"]
+MARK_BROADCAST = ["Title and description go to YouTube."]
+MARK_APPEARANCE = ["Claymorphism, your way", "The choice is saved on this device"]
+MARK_ADVANCED = ["Only settings the engine actually honours."]
+MARK_DIAGNOSTICS = ["Measured values from the live session."]
 
 # Dark/Light screens required by the approved plan (file stem -> filename).
 REQUIRED = [
@@ -144,9 +146,17 @@ def norm(value: str) -> str:
     return value.casefold()
 
 
-def contains_marker(root: ET.Element, marker: str) -> bool:
-    needle = norm(marker)
-    return any(needle in norm(value) for value in texts_of(root))
+def as_markers(marker) -> list[str]:
+    return [marker] if isinstance(marker, str) else list(marker)
+
+
+def marker_label(marker) -> str:
+    return " / ".join(as_markers(marker))
+
+
+def contains_marker(root: ET.Element, marker) -> bool:
+    values = [norm(v) for v in texts_of(root)]
+    return any(norm(m) in value for m in as_markers(marker) for value in values)
 
 
 def annotate(level: str, title: str, message: str) -> None:
@@ -155,14 +165,19 @@ def annotate(level: str, title: str, message: str) -> None:
     print(f"::{level} title={title}::{text[:3500]}", flush=True)
 
 
-def visible_sample(root: ET.Element | None, limit: int = 30) -> str:
+def visible_sample(root: ET.Element | None, limit: int = 400) -> str:
+    """Visible texts in on-screen (document) order, for failure annotations."""
     if root is None:
         return "(no dump)"
-    values = sorted(v for v in texts_of(root) if v.strip())
-    return " | ".join(values[:limit])
+    seen: list[str] = []
+    for node, _ in iter_nodes(root):
+        value = (node.get("text") or node.get("content-desc") or "").strip()
+        if value and value not in seen:
+            seen.append(value)
+    return " | ".join(seen[:limit])
 
 
-def wait_for_marker(marker: str, timeout: float = 35.0) -> ET.Element:
+def wait_for_marker(marker, timeout: float = 20.0) -> ET.Element:
     deadline = time.time() + timeout
     root = None
     while time.time() < deadline:
@@ -170,10 +185,10 @@ def wait_for_marker(marker: str, timeout: float = 35.0) -> ET.Element:
         if contains_marker(root, marker):
             return root
         time.sleep(0.8)
-    save_debug_dump(f"missing-{safe(marker)}", root)
+    save_debug_dump(f"missing-{safe(marker_label(marker))}", root)
     if not failure_sample:
-        failure_sample.append(f"marker {marker!r} missing; on screen: {visible_sample(root)}")
-    raise TimeoutError(f"screen marker not visible: {marker!r}; on screen: {visible_sample(root)}")
+        failure_sample.append(f"marker {marker_label(marker)!r} missing; on screen (in order): {visible_sample(root)}")
+    raise TimeoutError(f"screen marker not visible: {marker_label(marker)!r}")
 
 
 def wait_stable_text(timeout: float = 20.0) -> ET.Element:
@@ -212,18 +227,34 @@ def tap_xy(x: int, y: int) -> None:
     adb("shell", "input", "tap", str(x), str(y))
 
 
-def tap_text(text: str, *, exact: bool = True, dock: bool = False, timeout: float = 25.0) -> None:
+def is_clickable(node: ET.Element, ancestors: tuple) -> bool:
+    return any(n.get("clickable") == "true" for n in (node, *ancestors))
+
+
+def pick_target(root: ET.Element, text: str, dock: bool):
+    """Prefer exact-case text on a clickable element; the uppercase eyebrow or
+    section label with the same words is not clickable and must not win."""
+    _, height = screen_size(root)
+    hits = find_nodes(root, text, exact=True) or find_nodes(root, text, exact=False)
+    hits = [h for h in hits if center(h[0])]
+    if dock:
+        hits = [h for h in hits if center(h[0])[1] > 0.85 * height]
+    else:
+        hits = [h for h in hits if 0 <= center(h[0])[1] <= height]
+    clickable = [h for h in hits if is_clickable(*h)]
+    chosen = clickable or hits
+    if not chosen:
+        return None
+    exact_case = [h for h in chosen if (h[0].get("text") or h[0].get("content-desc")) == text]
+    return (exact_case or chosen)[-1 if dock else 0]
+
+
+def tap_text(text: str, *, dock: bool = False, timeout: float = 20.0) -> None:
     deadline = time.time() + timeout
     while time.time() < deadline:
-        root = dump_root()
-        width, height = screen_size(root)
-        hits = find_nodes(root, text, exact=exact)
-        if dock:
-            hits = [h for h in hits if center(h[0]) and center(h[0])[1] > 0.85 * height]
-        else:
-            hits = [h for h in hits if center(h[0]) and 0 <= center(h[0])[1] <= height]
-        if hits:
-            x, y = center(hits[-1][0]) if dock else center(hits[0][0])
+        target = pick_target(dump_root(), text, dock)
+        if target is not None:
+            x, y = center(target[0])
             tap_xy(x, y)
             return
         time.sleep(0.8)
@@ -375,7 +406,7 @@ def capture_screen(theme: str, screen: str, marker: str, *, selected_option: str
         theme_active = (theme_ok is not False) and (selected is not False)
         status = "captured" if (theme_active or not expect_theme) else "captured_theme_mismatch"
         add_record(
-            theme, screen, status, file=file_rel.replace(os.sep, "/"), marker=marker,
+            theme, screen, status, file=file_rel.replace(os.sep, "/"), marker=marker_label(marker),
             marker_visible=True, pixel_stable=stable,
             selected_option=selected_option, option_selected=selected,
             mean_luminance=None if luminance is None else round(luminance, 4),
@@ -386,7 +417,7 @@ def capture_screen(theme: str, screen: str, marker: str, *, selected_option: str
             save_debug_dump(f"{theme}-{screen}-failed", dump_root())
         except Exception:  # noqa: BLE001 - the dump is diagnostic only
             save_debug_dump(f"{theme}-{screen}-failed", None)
-        add_record(theme, screen, "not_captured", reason=str(error), marker=marker,
+        add_record(theme, screen, "not_captured", reason=str(error), marker=marker_label(marker),
                    file=file_rel.replace(os.sep, "/"))
 
 
@@ -503,7 +534,7 @@ def settings_row(theme: str, row_label: str, screen: str, marker: str) -> None:
         wait_for_marker(marker)
     except Exception as error:  # noqa: BLE001
         add_record(theme, screen, "not_captured", reason=f"navigation failed: {error}",
-                   marker=marker, file=f"MobileGamingStreamer-UI-Screenshots/{theme}/{screen}.png")
+                   marker=marker_label(marker), file=f"MobileGamingStreamer-UI-Screenshots/{theme}/{screen}.png")
         return
     capture_screen(theme, screen, marker)
     back_to(MARK_SETTINGS)
@@ -515,7 +546,7 @@ def nav_screen(theme: str, label: str, screen: str, marker: str) -> None:
         wait_for_marker(marker)
     except Exception as error:  # noqa: BLE001
         add_record(theme, screen, "not_captured", reason=f"navigation failed: {error}",
-                   marker=marker, file=f"MobileGamingStreamer-UI-Screenshots/{theme}/{screen}.png")
+                   marker=marker_label(marker), file=f"MobileGamingStreamer-UI-Screenshots/{theme}/{screen}.png")
         return
     capture_screen(theme, screen, marker)
 
