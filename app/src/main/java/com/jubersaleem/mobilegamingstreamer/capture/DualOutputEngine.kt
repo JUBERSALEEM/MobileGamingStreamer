@@ -115,6 +115,19 @@ internal class DualOutputEngine(
 
     private val renderer = OutputGlProgram()
     private val running = AtomicBoolean(false)
+
+    /** One-shot: teardown runs exactly once even if start and the service both release. */
+    private val released = AtomicBoolean(false)
+
+    /**
+     * Why the last start() refused, naming each destination and its cause.
+     * Empty when start() succeeded or refused for a reason not tied to one output.
+     */
+    @Volatile
+    private var refusal: String = ""
+
+    /** Human-readable refusal from the last failed start(), for the status line. */
+    fun refusalSummary(): String = refusal
     private var sourceWidth = 1920
     private var sourceHeight = 1080
     private var scratchSurface: EGLSurface = EGL14.EGL_NO_SURFACE
@@ -357,10 +370,11 @@ internal class DualOutputEngine(
             state.byId(input.id)?.state?.isTerminal != false
         }
         if (notStarted.isNotEmpty()) {
-            Log.e(
-                TAG,
-                "refusing dual session: not started: " + notStarted.joinToString { it.id }
-            )
+            refusal = notStarted.joinToString("; ") { input ->
+                val cause = state.byId(input.id)?.failure?.describe() ?: "not started"
+                "${input.label} ($cause)"
+            }
+            Log.e(TAG, "refusing dual session: $refusal")
             return false
         }
 
@@ -369,7 +383,11 @@ internal class DualOutputEngine(
         // proven path rather than silently delivering a video-only stream.
         if (audioSource != null && !startAudio()) {
             Log.e(TAG, "shared audio could not start; refusing the dual session")
-            releaseInternal(blocking = false)
+            refusal = "the shared audio source could not start"
+            // The render thread is already running here, so teardown must use
+            // the async path that stops it and joins it first. An inline
+            // release would destroy EGL while the renderer still draws.
+            releaseAsync()
             return false
         }
         return true
@@ -810,6 +828,7 @@ internal class DualOutputEngine(
     }
 
     private fun releaseInternal(blocking: Boolean) {
+        if (!released.compareAndSet(false, true)) return
         running.set(false)
         // Release capture BEFORE the GL objects it renders into.
         try {

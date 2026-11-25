@@ -1872,10 +1872,17 @@ class RtmpBroadcastService : Service() {
             // never takes this branch: it falls through to the proven
             // shared path unchanged.
             // ------------------------------------------------------------
+            val v2Raw = intent.getStringExtra(EXTRA_OUTPUT_PLAN_V2)
             val dualPlan = DestinationPlanCodec.decode(
-                intent.getStringExtra(EXTRA_OUTPUT_PLAN_V2)
-                    ?: intent.getStringExtra(EXTRA_OUTPUT_PLAN)
+                v2Raw ?: intent.getStringExtra(EXTRA_OUTPUT_PLAN)
             )
+            // A v2 plan that is present but unreadable must NOT fall through to
+            // the shared path: that path would send the first destination's
+            // scalar profile to every output. Refuse, and say why.
+            if (v2Raw != null && dualPlan == null) {
+                refuseDualStart("the destination plan could not be read")
+                return
+            }
             if (startDualIfPlanned(dualPlan, mediaProjection, audioSource, dpi, intent)) {
                 return
             }
@@ -2169,15 +2176,21 @@ class RtmpBroadcastService : Service() {
             false
         }
         if (!started) {
-            // The engine refuses unless EVERY output got its encoder. Release
-            // what it created, then fail the session with the reason. Async for
-            // the same reason as before: this is the main looper.
+            // The engine refuses unless EVERY output got its encoder. Name each
+            // refused destination with its cause, release what it created, then
+            // fail the session. Async release: this is the main looper.
+            val summary = engine.refusalSummary()
             try {
                 engine.releaseAsync()
             } catch (_: Throwable) {
             }
             activeDualEngine = null
-            return refuseDualStart("the outputs could not all start together, so nothing was started")
+            val reason = if (summary.isBlank()) {
+                "the outputs could not all start together"
+            } else {
+                "these outputs did not start: $summary"
+            }
+            return refuseDualStart("$reason. Nothing was started.")
         }
 
         dualLabels = inputs.associate { it.id to it.label }
@@ -2198,7 +2211,10 @@ class RtmpBroadcastService : Service() {
     private fun refuseDualStart(reason: String): Boolean {
         recordDiagnostic(DiagnosticEventId.PROFILE_FALLBACK, "dual output refused: $reason")
         Log.e(TAG, "dual output refused: $reason")
-        stopBroadcast(BroadcastStatusMessages.UNABLE_TO_START_PREFIX + reason)
+        stopBroadcast(
+            BroadcastStatusMessages.UNABLE_TO_START_PREFIX + reason,
+            armStopLatch = false
+        )
         return true
     }
 
@@ -2283,8 +2299,12 @@ class RtmpBroadcastService : Service() {
             live > 0 -> "Partly live ($live of $total) · " + lifecycle.describe()
             else -> BroadcastStatusMessages.CONNECTING
         }
+        // Before startup completes, a partly connected set is NOT live: the
+        // session still has to bring every output up or it is rolled back.
+        // After that, a partial loss keeps the session live with a named count.
+        val isLive = dualFullyLive && live > 0
         streamingConfirmed = live > 0
-        publishState(live > 0, message, 0L)
+        publishState(isLive, message, 0L)
         update(message)
     }
 
@@ -3130,7 +3150,8 @@ class RtmpBroadcastService : Service() {
 
     private fun stopBroadcast(
         message: String = BroadcastStatusMessages.STOPPED,
-        skipDirectComplete: Boolean = false
+        skipDirectComplete: Boolean = false,
+        armStopLatch: Boolean = true
     ) {
         if (stopping) return
         // P2: a STOP with no live session arms the latch so a racing
@@ -3143,7 +3164,9 @@ class RtmpBroadcastService : Service() {
         // must count as live here. Without this, stopping a dual stream
         // would arm the veto latch and the next GO LIVE would be
         // cancelled.
-        if (display == null && activeDualEngine == null) {
+        // A refused start is not a user STOP, so it must not arm the latch and
+        // silently swallow the user's immediate retry.
+        if (armStopLatch && display == null && activeDualEngine == null) {
             stopLatch.markStopped(SystemClock.elapsedRealtime())
         }
         stopping = true
