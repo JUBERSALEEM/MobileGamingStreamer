@@ -14,10 +14,10 @@ and it verifies each screen before capturing it:
   `selected`, and the screenshot's mean luminance must match the theme.
 
 Nothing is sent to a real account. No broadcast is started, no stream key is
-read or written, and no credentials are touched. The overlay is started only
-through the app's own service, with the overlay permission granted by the
-workflow (`appops`), and the overlay service runs under the app's uid via
-`run-as` (debug builds are debuggable).
+read or written, and no credentials are touched. The overlay is started only by the
+app's own "Floating controls" button (Settings -> Advanced Settings), with the
+overlay permission granted by the workflow (`appops`). The app is force-stopped
+afterwards, which removes the overlay before the next theme.
 
 Exit status: 0 only when every required screen was captured with its marker
 seen and its theme verified. The manifest is written in every case.
@@ -37,8 +37,6 @@ import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 
 PKG = os.environ.get("MGS_PACKAGE", "com.jubersaleem.mobilegamingstreamer.debug")
-OVERLAY_SVC = f"{PKG}/com.jubersaleem.mobilegamingstreamer.overlay.FloatingControlService"
-OVERLAY_ACTION = "com.jubersaleem.mobilegamingstreamer.action.SHOW_FLOATING_CONTROLS"
 OUT = os.environ.get("UI_QA_OUT", "artifacts/ui-visual-qa")
 SHOTS = os.path.join(OUT, "MobileGamingStreamer-UI-Screenshots")
 DEBUG = os.path.join(OUT, "debug")
@@ -232,11 +230,20 @@ def is_clickable(node: ET.Element, ancestors: tuple) -> bool:
 
 
 def pick_target(root: ET.Element, text: str, dock: bool):
-    """Prefer exact-case text on a clickable element; the uppercase eyebrow or
-    section label with the same words is not clickable and must not win."""
+    """Choose the element to tap.
+
+    Clickable rows merge their children into one node, while uppercase
+    section labels with the same words are plain text and are not clickable.
+    So candidates come from exact and partial matches together, and a
+    clickable element always wins over a plain text node."""
     _, height = screen_size(root)
-    hits = find_nodes(root, text, exact=True) or find_nodes(root, text, exact=False)
-    hits = [h for h in hits if center(h[0])]
+    seen: set[int] = set()
+    hits = []
+    for hit in find_nodes(root, text, exact=True) + find_nodes(root, text, exact=False):
+        if id(hit[0]) in seen or not center(hit[0]):
+            continue
+        seen.add(id(hit[0]))
+        hits.append(hit)
     if dock:
         hits = [h for h in hits if center(h[0])[1] > 0.85 * height]
     else:
@@ -433,13 +440,29 @@ def bubble_center() -> tuple[int, int]:
     return int(36 * scale), int(204 * scale)
 
 
-def overlay_pass(theme: str, before: bytes) -> None:
-    """Start the app's floating controls, capture bubble and expanded panel."""
-    start = adb("shell", "run-as", PKG, "am", "startservice", "-n", OVERLAY_SVC,
-                "-a", OVERLAY_ACTION, timeout=60)
-    start_out = (start.stdout + start.stderr).decode("utf-8", "replace").strip()
-    if start.returncode != 0 or "Error" in start_out or "Exception" in start_out:
-        reason = f"could not start overlay service via run-as: {start_out[:300]}"
+def relaunch_app() -> None:
+    """Force-stop removes the overlay window; relaunch returns to the app."""
+    adb("shell", "am", "force-stop", PKG, timeout=60)
+    time.sleep(1.5)
+    adb("shell", "monkey", "-p", PKG, "-c", "android.intent.category.LAUNCHER", "1", timeout=60)
+    time.sleep(4.0)
+
+
+def overlay_pass(theme: str) -> None:
+    """Start the app's floating controls from its own button (Settings ->
+    Advanced Settings), then capture bubble and expanded panel.
+
+    The overlay service is not exported, so it cannot be started from adb.
+    The button is the app's real entry point and reflects the permission."""
+    try:
+        go_settings()
+        tap_text("Advanced Settings")
+        wait_for_marker(MARK_ADVANCED)
+        wait_stable_text()
+        before = screencap_bytes()
+        tap_text("FLOATING CONTROLS")
+    except Exception as error:  # noqa: BLE001
+        reason = f"could not open floating controls from the app UI: {error}"
         for name in OVERLAY:
             add_record(theme, name, "not_captured", reason=reason,
                        file=f"MobileGamingStreamer-UI-Screenshots/{theme}/{name}.png")
@@ -502,9 +525,8 @@ def overlay_pass(theme: str, before: bytes) -> None:
                    reason="Tapping the bubble produced no framebuffer change. The expanded panel is "
                           "FLAG_SECURE and is excluded from screencap, so this file does not show it.")
 
-    stop = adb("shell", "run-as", PKG, "am", "stopservice", "-n", OVERLAY_SVC, timeout=60)
-    run_meta[f"{theme}_overlay_stop_rc"] = stop.returncode
-    time.sleep(1.0)
+    relaunch_app()
+    run_meta[f"{theme}_overlay_relaunched"] = True
 
 
 # --------------------------------------------------------------------------
@@ -578,10 +600,7 @@ def run_theme(theme: str, option: str) -> None:
     nav_screen(theme, "Scenes", "Scenes", MARK_SCENES)
     nav_screen(theme, "Audio", "Audio", MARK_AUDIO)
     try:
-        tap_text("Stream", dock=True)
-        wait_for_marker(MARK_STREAM)
-        before = screencap_bytes()
-        overlay_pass(theme, before)
+        overlay_pass(theme)
     except Exception as error:  # noqa: BLE001
         for name in OVERLAY:
             add_record(theme, name, "not_captured", reason=f"overlay step failed: {error}",
