@@ -81,11 +81,11 @@ class StudioStatusTest {
     }
 
     @Test
-    fun reconnectProgressMessagesAreStarting() {
+    fun singleOutputRetryKeepsItsExistingStartingKind() {
+        // Custom RTMP and YouTube Direct publish this line. Its label must not change.
         listOf(
             com.jubersaleem.mobilegamingstreamer.capture.StreamConnectionPolicy.reconnectMessage(1),
-            com.jubersaleem.mobilegamingstreamer.capture.StreamConnectionPolicy.reconnectMessage(5),
-            BroadcastStatusMessages.RECONNECTED_WAITING
+            com.jubersaleem.mobilegamingstreamer.capture.StreamConnectionPolicy.reconnectMessage(5)
         ).forEach { message ->
             assertTrue(message, isStartingBroadcastMessage(message))
             assertEquals(
@@ -93,6 +93,60 @@ class StudioStatusTest {
                 classifyBroadcastStatus(message, active = false, starting = true)
             )
         }
+    }
+
+    @Test
+    fun dualAggregateRetryLineIsReconnecting() {
+        val message = BroadcastStatusMessages.DUAL_RECONNECTING_PREFIX + "yt: live • rtmp: reconnecting"
+        assertTrue(message, isStartingBroadcastMessage(message))
+        assertEquals(
+            BroadcastStatusKind.RECONNECTING,
+            classifyBroadcastStatus(message, active = false, starting = true)
+        )
+    }
+
+    /** Recovered, but still waiting for frames: a startup-phase line, not an active retry. */
+    @Test
+    fun reconnectedWaitingForFramesStaysStarting() {
+        assertEquals(
+            BroadcastStatusKind.STARTING,
+            classifyBroadcastStatus(BroadcastStatusMessages.RECONNECTED_WAITING, active = false, starting = true)
+        )
+    }
+
+    /**
+     * A partly live dual session is running, never LIVE and never CONNECTING.
+     * Its message also contains per-output wording ("connecting", "failed") that
+     * must not decide the kind.
+     */
+    @Test
+    fun partlyLiveIsPartialWhateverTheOutputWording() {
+        val message = BroadcastStatusMessages.partlyLive(1, 2) +
+            " · yt: live • rtmp: failed (the stream connection dropped)"
+        listOf(true, false).forEach { starting ->
+            assertEquals(
+                message, BroadcastStatusKind.PARTIAL,
+                classifyBroadcastStatus(message, active = false, starting = starting)
+            )
+        }
+        assertFalse(BroadcastStatusKind.PARTIAL == BroadcastStatusKind.LIVE)
+        assertFalse(BroadcastStatusKind.PARTIAL == BroadcastStatusKind.STARTING)
+    }
+
+    @Test
+    fun partlyLiveAnnouncementNeverSaysYouAreLive() {
+        val text = broadcastAnnouncement(BroadcastStatusKind.PARTIAL, BroadcastStatusMessages.partlyLive(1, 2))
+        assertFalse(text, text.equals("You are live", ignoreCase = true))
+        assertTrue(text, text.startsWith("Partly live"))
+    }
+
+    @Test
+    fun reconnectingDualSessionIsReconnectingKind() {
+        val message = "Reconnecting · yt: live • rtmp: reconnecting (attempt 1 of 5)"
+        assertEquals(
+            BroadcastStatusKind.RECONNECTING,
+            classifyBroadcastStatus(message, active = false, starting = true)
+        )
     }
 
     @Test

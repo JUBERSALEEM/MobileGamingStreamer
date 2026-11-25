@@ -83,8 +83,10 @@ class FloatingStatusTest {
     @Test
     fun aPartlyLiveSessionWordedAsAFailureIsStillPartialNotError() {
         assertEquals(FloatingStatus.PARTIAL, status(partlyMessage, active = false))
+        // The kind is PARTIAL, not STARTING: a STARTING kind is shown as CONNECTING
+        // in the app bar, which would misreport a session that is already running.
         val kind = classifyBroadcastStatus(partlyMessage, active = false, starting = true)
-        assertEquals(BroadcastStatusKind.STARTING, kind)
+        assertEquals(BroadcastStatusKind.PARTIAL, kind)
     }
 
     @Test

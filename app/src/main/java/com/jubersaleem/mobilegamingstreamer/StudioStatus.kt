@@ -9,7 +9,16 @@ package com.jubersaleem.mobilegamingstreamer
  *
  * Pure Kotlin with no Android dependencies.
  */
-enum class BroadcastStatusKind { STANDBY, STARTING, LIVE, ERROR }
+enum class BroadcastStatusKind {
+    STANDBY,
+    STARTING,
+    /** At least one output is retrying its transport. Nothing is confirmed LIVE by this. */
+    RECONNECTING,
+    /** Some outputs live, some not. The session runs. It is never LIVE and never CONNECTING. */
+    PARTIAL,
+    LIVE,
+    ERROR
+}
 
 // "reconnect" covers the socket-recovery lines ("Reconnecting…",
 // "Reconnected …"). Deliberately NOT "retry": the terminal failure line ends
@@ -81,6 +90,13 @@ object BroadcastStatusMessages {
      */
     const val PARTLY_LIVE_PREFIX = "Partly live"
 
+    /**
+     * Dual-session aggregate line while at least one output is retrying on its
+     * own. Only this prefix maps to RECONNECTING: a single-output retry keeps its
+     * existing wording and label, so Custom RTMP and YouTube Direct are unchanged.
+     */
+    const val DUAL_RECONNECTING_PREFIX = "Reconnecting · "
+
     fun partlyLive(live: Int, total: Int): String = "$PARTLY_LIVE_PREFIX ($live of $total)"
 
     /** Transitional encoder-ready line with the active profile label. */
@@ -115,6 +131,8 @@ const val MgsVersionName = "0.5.27"
 fun broadcastAnnouncement(kind: BroadcastStatusKind, message: String): String =
     when (kind) {
         BroadcastStatusKind.LIVE -> "You are live"
+        BroadcastStatusKind.PARTIAL -> "Partly live. Some destinations are not connected"
+        BroadcastStatusKind.RECONNECTING -> "Reconnecting to stream"
         BroadcastStatusKind.STARTING -> "Connecting to stream"
         BroadcastStatusKind.ERROR -> "Broadcast error. $message"
         BroadcastStatusKind.STANDBY -> "Broadcast stopped"
@@ -128,6 +146,13 @@ fun broadcastAnnouncement(kind: BroadcastStatusKind, message: String): String =
 fun classifyBroadcastStatus(message: String, active: Boolean, starting: Boolean): BroadcastStatusKind =
     when {
         active -> BroadcastStatusKind.LIVE
+        // Matched by prefix BEFORE the keyword lists: the partial line also contains
+        // per-output wording (e.g. "failed", "connecting") that must not decide it.
+        message.startsWith(BroadcastStatusMessages.PARTLY_LIVE_PREFIX) -> BroadcastStatusKind.PARTIAL
+        // Only the dual aggregate's own retry line is RECONNECTING. The single-output
+        // retry line ("Reconnecting to streaming server…") keeps its existing STARTING kind.
+        starting && message.startsWith(BroadcastStatusMessages.DUAL_RECONNECTING_PREFIX) ->
+            BroadcastStatusKind.RECONNECTING
         starting -> BroadcastStatusKind.STARTING
         ERROR_KEYWORDS.any { message.contains(it, ignoreCase = true) } -> BroadcastStatusKind.ERROR
         else -> BroadcastStatusKind.STANDBY

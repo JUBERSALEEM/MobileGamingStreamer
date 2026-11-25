@@ -144,12 +144,15 @@ fun StudioHomePage(
     val active = broadcastActive || broadcastStarting || captureActive
     val tone = when {
         broadcastActive -> ClayTone.Live
+        kind == BroadcastStatusKind.PARTIAL || kind == BroadcastStatusKind.RECONNECTING -> ClayTone.Warning
         broadcastStarting || captureActive -> ClayTone.Active
         kind == BroadcastStatusKind.ERROR -> ClayTone.Alert
         else -> ClayTone.Idle
     }
     val stateLabel = when {
         broadcastActive -> "ON AIR"
+        kind == BroadcastStatusKind.PARTIAL -> "PARTLY LIVE"
+        kind == BroadcastStatusKind.RECONNECTING -> "RECONNECTING"
         broadcastStarting -> "CONNECTING"
         captureActive -> "CAPTURING"
         kind == BroadcastStatusKind.ERROR -> "ERROR"
@@ -196,6 +199,8 @@ fun StudioHomePage(
                 Text(
                     text = when {
                         broadcastActive -> "YOU'RE LIVE"
+                        kind == BroadcastStatusKind.PARTIAL -> "PARTLY LIVE"
+                        kind == BroadcastStatusKind.RECONNECTING -> "RECONNECTING"
                         broadcastStarting -> "GETTING YOU ON AIR"
                         captureActive -> "CAPTURE SESSION ACTIVE"
                         kind == BroadcastStatusKind.ERROR -> "SOMETHING NEEDS ATTENTION"
