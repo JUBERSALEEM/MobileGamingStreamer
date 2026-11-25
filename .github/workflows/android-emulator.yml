@@ -284,6 +284,22 @@ jobs:
           MEASURE=$(grep "measure expanded=" "$OUT" | tail -1 | tr '\r\n' '  ' | sed 's/%/%25/g' | cut -c1-400)
           echo "::notice::OverlayBar layout: ${LAYOUT:-none}"
           echo "::notice::OverlayBar measure: ${MEASURE:-none}"
+          # Width matrix (evidence only): each theme against the plain preview
+          # and each floating state's worst-case sample. Logcat is cleared
+          # before each start, so the last layout line is that run's own.
+          MATRIX=artifacts/debug/run-as-matrix.txt
+          : > "$MATRIX"
+          for theme in dark light; do
+            for state in none idle starting live stopping error reconnecting; do
+              if [ "$state" = none ]; then EXTRA=""; else EXTRA="--es preview_state $state"; fi
+              adb logcat -c 2>/dev/null || true
+              adb shell run-as "$PKG" am startservice --user 0 -n "$SVC" -a "$ACT" --es preview_theme "$theme" $EXTRA >/dev/null 2>&1
+              sleep 3
+              LINE=$(adb logcat -d -s OverlayBar 2>&1 | grep "layout window=" | tail -1 | tr '\r\n' '  ' | sed 's/%/%25/g' | cut -c1-300)
+              echo "theme=$theme state=$state ${LINE:-none}" >> "$MATRIX"
+              echo "::notice::MATRIX theme=$theme state=$state ${LINE:-none}"
+            done
+          done
           exit 0
 
       - name: Run instrumented tests
