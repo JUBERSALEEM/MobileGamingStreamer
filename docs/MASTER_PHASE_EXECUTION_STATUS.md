@@ -178,6 +178,7 @@ files listed), and all three depend on timing or on the process-global
 |---|---|
 | `YouTubeChannelConnectTest.disconnectSuppressesSilentRegrantUntilTheUserLinksAgain` | 5-second poll against a background worker |
 | `ChatInteractiveCompletionTest.grantRevivesStoppedEnabledProvider` | shared `ChatBus` state across tests |
+| `SceneStudioScreenshotTest` / `SceneStudioInteractionTest` (`classMethod`) | Robolectric screenshot harness; fails during class setup, so no assertion is reached |
 
 Policy applied: these were **not** edited to go green. Each was diagnosed
 first (no overlap with this branch's files), then re-run to confirm
