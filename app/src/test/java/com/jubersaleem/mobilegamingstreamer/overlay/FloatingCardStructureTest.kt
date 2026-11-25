@@ -154,7 +154,7 @@ class FloatingCardStructureTest {
         assertFalse("pill must not carry a second chat control (the card has Chat)", view.contains("\"CHAT\""))
         assertTrue("chat count stays on the pill", view.contains("\"MSGS\""))
         assertTrue("viewers stay on the pill", view.contains("\"WATCHING\""))
-        assertTrue("duration stays on the pill", view.contains("\"TIME\""))
+        assertTrue("duration stays on the pill", view.contains("\"TIME "))
     }
 
     @Test

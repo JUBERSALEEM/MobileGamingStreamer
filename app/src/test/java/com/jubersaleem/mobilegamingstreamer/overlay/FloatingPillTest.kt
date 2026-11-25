@@ -40,7 +40,7 @@ class FloatingPillTest {
         val view = java.io.File("src/main/java/com/jubersaleem/mobilegamingstreamer/overlay/LiveDashboardView.kt").readText()
         assertTrue(view.contains("\"MSGS\""))
         assertTrue(view.contains("\"WATCHING\""))
-        assertTrue(view.contains("\"TIME\""))
+        assertTrue(view.contains("\"TIME "))
     }
 
     @Test
