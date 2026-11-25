@@ -172,9 +172,10 @@ class RtmpBroadcastService : Service() {
      * that never happened on YouTube.
      */
     private var directLiveStartMs = 0L
-    private var directPhase: String = com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle.DirectPhase.IDLE
+    // Written from the LIVE verifier and stats workers, read on the main thread.
+    @Volatile private var directPhase: String = com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle.DirectPhase.IDLE
     private var directPhaseDetail: String = ""
-    private var directLiveConfirmed: Boolean = false
+    @Volatile private var directLiveConfirmed: Boolean = false
     private var directLiveVerifyWorker: Thread? = null
     @Volatile private var directLiveVerifyStop = false
     @Volatile private var directExternalCompletionHandled = false
@@ -2728,12 +2729,25 @@ class RtmpBroadcastService : Service() {
                 val token = when (val auth = ChatManagerHolder.directTokens(this).authorizeSilently()) {
                     is SilentAuth.Granted -> auth.accessToken
                     else -> {
+                        // Sign-in needs a user action, so YouTube status is
+                        // unavailable. The deadline still applies here: the
+                        // old path skipped it and left CONNECTING forever.
+                        if (com.jubersaleem.mobilegamingstreamer.direct.DirectLiveConfirmation
+                                .verifyDeadlinePassed(SystemClock.elapsedRealtime(), deadlineMs)
+                        ) {
+                            setDirectPhase(
+                                com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle.DirectPhase.FAILED,
+                                com.jubersaleem.mobilegamingstreamer.direct.DirectLiveConfirmation.SIGN_IN_UNAVAILABLE_DETAIL,
+                                liveConfirmed = false
+                            )
+                            return@Thread
+                        }
                         setDirectPhase(
                             com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle.DirectPhase.STARTING,
                             "Waiting for YouTube sign-in to verify broadcast…",
                             liveConfirmed = false
                         )
-                        if (!sleepDirectVerify(15_000L)) return@Thread
+                        if (!sleepDirectVerify(DIRECT_LIVE_VERIFY_POLL_MS)) return@Thread
                         continue
                     }
                 }
@@ -2974,9 +2988,11 @@ class RtmpBroadcastService : Service() {
                 ) {
                     handleDirectExternalCompletion(decision.detail)
                 } else if (bc?.lifeCycleStatus == "live" && !directLiveConfirmed &&
-                    (directPhase == com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle.DirectPhase.STARTING ||
-                        directPhase == com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle.DirectPhase.RECONNECTING)
+                    com.jubersaleem.mobilegamingstreamer.direct.DirectLiveConfirmation
+                        .canConfirmFromLifecycle(directPhase)
                 ) {
+                    // Authoritative: YouTube reports live. This also recovers
+                    // a FAILED phase set by a verifier that could not read status.
                     // If liveVerify worker missed it, lifecycle poll can confirm.
                     setDirectPhase(
                         com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle.DirectPhase.LIVE,

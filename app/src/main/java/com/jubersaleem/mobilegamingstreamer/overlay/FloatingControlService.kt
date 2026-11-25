@@ -134,6 +134,8 @@ class FloatingControlService : Service() {
      * session (custom RTMP): there is no lifecycle signal, so LIVE is not gated.
      */
     private var directPhase: String = com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle.DirectPhase.IDLE
+    /** Why the Direct phase is what it is (e.g. sign-in needed); shown while CONNECTING/ERROR. */
+    private var directPhaseDetail: String = ""
     /** Direct broadcast title (from the Direct metadata prefs). */
     private var streamTitle = ""
     // Expanded-card metric values and labels (null while the card is not built).
@@ -181,6 +183,7 @@ class FloatingControlService : Service() {
             liveStartMs = intent.getLongExtra(RtmpBroadcastService.EXTRA_STATUS_LIVE_START, 0L)
             directPhase = intent.getStringExtra(RtmpBroadcastService.EXTRA_STATUS_DIRECT_PHASE)
                 ?: com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle.DirectPhase.IDLE
+            directPhaseDetail = intent.getStringExtra(RtmpBroadcastService.EXTRA_STATUS_DIRECT_DETAIL).orEmpty()
             renderBroadcastState()
             renderMicState()
             renderDashboard()
@@ -1301,6 +1304,7 @@ class FloatingControlService : Service() {
             RtmpBroadcastService.KEY_DIRECT_PHASE,
             com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle.DirectPhase.IDLE
         ) ?: com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle.DirectPhase.IDLE
+        directPhaseDetail = prefs.getString(RtmpBroadcastService.KEY_DIRECT_DETAIL, "").orEmpty()
         renderBroadcastState()
         renderDashboard()
         renderSession()
@@ -1311,13 +1315,19 @@ class FloatingControlService : Service() {
         val status = floatingStatusFor(kind, broadcastActive, broadcastMessage, stopRequested)
             .gatedByLifecycle(directPhase, directLiveConfirmed)
         val armed = (broadcastActive || broadcastStarting) && stopConfirm.isArmed(android.os.SystemClock.elapsedRealtime())
+        // The Direct detail says why YouTube is not confirmed (e.g. sign-in
+        // needed). It replaces the generic line only while that gap is shown.
+        val message = if (directPhase != com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle.DirectPhase.IDLE &&
+            directPhaseDetail.isNotBlank() &&
+            (status == FloatingStatus.STARTING || status == FloatingStatus.ERROR)
+        ) directPhaseDetail else broadcastMessage
         statusLabel?.text = when (status) {
-            FloatingStatus.LIVE -> "● LIVE  •  $broadcastMessage"
-            FloatingStatus.STOPPING -> "■ STOPPING  •  $broadcastMessage"
-            FloatingStatus.RECONNECTING -> "↻ RECONNECTING  •  $broadcastMessage"
-            FloatingStatus.STARTING -> "◌ CONNECTING  •  $broadcastMessage"
-            FloatingStatus.ERROR -> "⚠ ERROR  •  $broadcastMessage"
-            FloatingStatus.IDLE -> "○ IDLE  •  $broadcastMessage"
+            FloatingStatus.LIVE -> "● LIVE  •  $message"
+            FloatingStatus.STOPPING -> "■ STOPPING  •  $message"
+            FloatingStatus.RECONNECTING -> "↻ RECONNECTING  •  $message"
+            FloatingStatus.STARTING -> "◌ CONNECTING  •  $message"
+            FloatingStatus.ERROR -> "⚠ ERROR  •  $message"
+            FloatingStatus.IDLE -> "○ IDLE  •  $message"
         }
         statusLabel?.setTextColor(
             when (status) {
