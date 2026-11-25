@@ -657,8 +657,10 @@ def overlay_pass(theme: str) -> None:
 # preview only, the window drops FLAG_SECURE so screencap can see it. The
 # release bar keeps FLAG_SECURE. Every record below says so.
 
-BAR_RECEIVER = f"{PKG}/com.jubersaleem.mobilegamingstreamer.overlay.DebugLayoutPreviewReceiver"
-BAR_ACTION = "com.jubersaleem.mobilegamingstreamer.debug.LAYOUT_PREVIEW"
+# The service is not exported. The driver starts it as the app's own uid with
+# `run-as`, which only works for the debuggable debug package.
+BAR_SERVICE = f"{PKG}/com.jubersaleem.mobilegamingstreamer.overlay.FloatingControlService"
+BAR_ACTION = "com.jubersaleem.mobilegamingstreamer.action.DEBUG_LAYOUT_PREVIEW"
 BAR_TAG = "OverlayBar"
 BAR_STATUS = "captured_layout_preview"
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
@@ -679,13 +681,17 @@ def bar_clear_log() -> None:
 
 
 def bar_broadcast(theme: str, hide: bool = False) -> None:
-    args = ["shell", "am", "broadcast", "-n", BAR_RECEIVER, "-a", BAR_ACTION,
-            "--es", "preview_theme", theme.lower()]
+    """Start the debug layout preview through run-as (debug package only).
+
+    `am startservice` prints "Starting service" on success and "Error" or an
+    exception on failure. A background-start refusal is reported as an error."""
+    args = ["shell", "run-as", PKG, "am", "startservice", "-n", BAR_SERVICE,
+            "-a", BAR_ACTION, "--es", "preview_theme", theme.lower()]
     if hide:
         args += ["--ez", "preview_hide", "true"]
     out = adb_text(*args, timeout=60)
-    if "Broadcast completed" not in out:
-        raise RuntimeError(f"debug preview broadcast not delivered: {out.strip()[:300]}")
+    if "Starting service" not in out or "Error" in out or "Exception" in out:
+        raise RuntimeError(f"debug preview start not accepted: {out.strip()[:300]}")
 
 
 def bar_event(kind: str, timeout: float = 25.0) -> dict[str, str] | None:

@@ -24,26 +24,31 @@ class LayoutPreviewStructureTest {
     private fun text(path: String): String = file(path).readText()
 
     @Test
-    fun theReceiverExistsOnlyInTheDebugSourceSet() {
-        assertTrue(file("src/debug/java/$pkgPath/overlay/DebugLayoutPreviewReceiver.kt").exists())
-        val releaseCopy = File(file("src/main/java/$pkgPath/overlay").absolutePath, "DebugLayoutPreviewReceiver.kt")
-        assertFalse("receiver must not be in main", releaseCopy.exists())
+    fun thereIsNoExportedReceiverInAnyBuild() {
+        // The preview is started by `run-as` from the app's own uid, so no
+        // component is exported to other apps, debug or release.
         assertFalse(
-            "main manifest must not declare the preview receiver",
+            "debug manifest must not exist (it only declared the exported receiver)",
+            File("src/debug/AndroidManifest.xml").exists() || File("app/src/debug/AndroidManifest.xml").exists()
+        )
+        val debugReceiver = listOf(
+            File("src/debug/java/$pkgPath/overlay/DebugLayoutPreviewReceiver.kt"),
+            File("app/src/debug/java/$pkgPath/overlay/DebugLayoutPreviewReceiver.kt")
+        )
+        assertFalse("exported preview receiver must be removed", debugReceiver.any { it.exists() })
+        assertFalse(
+            "main manifest must not declare a preview receiver",
             text("src/main/AndroidManifest.xml").contains("DebugLayoutPreviewReceiver")
         )
     }
 
     @Test
-    fun theDebugManifestDeclaresOnlyThePreviewReceiver() {
-        val manifest = text("src/debug/AndroidManifest.xml")
-        assertTrue(manifest.contains("DebugLayoutPreviewReceiver"))
-        assertTrue(manifest.contains("android:exported=\"true\""))
-        assertTrue(manifest.contains("com.jubersaleem.mobilegamingstreamer.debug.LAYOUT_PREVIEW"))
-        // Only the receiver is added; no service, permission or activity.
-        assertFalse(manifest.contains("<service"))
-        assertFalse(manifest.contains("<activity"))
-        assertFalse(manifest.contains("<uses-permission"))
+    fun theServiceStaysUnexported() {
+        val manifest = text("src/main/AndroidManifest.xml")
+        val service = manifest.substringAfter("FloatingControlService", "")
+            .substringBefore("/>")
+        assertTrue("FloatingControlService must be declared", service.isNotEmpty())
+        assertTrue("FloatingControlService must stay exported=false", service.contains("android:exported=\"false\""))
     }
 
     @Test

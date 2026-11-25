@@ -1413,11 +1413,12 @@ class FloatingControlService : Service() {
         const val ACTION_SHOW = "com.jubersaleem.mobilegamingstreamer.action.SHOW_FLOATING_CONTROLS"
 
         /**
-         * Debug builds only (see [isDebuggableBuild] and the debug-source-set
-         * receiver). Shows the horizontal bar as a layout preview with NO
-         * broadcast. It is never LIVE, shows no stream metrics, and drops
-         * FLAG_SECURE so the UI QA capture can see it. The real bar is
-         * unchanged and stays FLAG_SECURE.
+         * Debug builds only (see [isDebuggableBuild]). Shows the horizontal bar
+         * as a layout preview with NO broadcast. It is never LIVE, shows no
+         * stream metrics, and drops FLAG_SECURE so the UI QA capture can see it.
+         * The real bar is unchanged and stays FLAG_SECURE. The service is not
+         * exported; the UI QA driver starts it with `run-as <debug package>`,
+         * which runs as the app's own uid.
          */
         const val ACTION_DEBUG_LAYOUT_PREVIEW =
             "com.jubersaleem.mobilegamingstreamer.action.DEBUG_LAYOUT_PREVIEW"
