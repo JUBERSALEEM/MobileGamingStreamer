@@ -55,10 +55,11 @@ MARK_AUDIO = ["Choose what your stream hears", "Studio voice chain"]
 # Not the Settings row subtitle ("Link YouTube and Twitch to read...").
 MARK_ACCOUNTS = ["Link streaming accounts to read and answer live chat.", "Twitch OAuth client ID", "Custom RTMP destinations"]
 MARK_OUTPUT = ["Resolution, frame rate, orientation and bitrate are saved per destination"]
-MARK_BROADCAST = ["Title and description go to YouTube."]
+# Body text too: the page header is off-screen when the page is scrolled.
+MARK_BROADCAST = ["Title and description go to YouTube.", "Description (sent to YouTube)", "Local-only presets (not sent)"]
 MARK_APPEARANCE = ["Claymorphism, your way", "The choice is saved on this device"]
 MARK_ADVANCED = ["Only settings the engine actually honours."]
-MARK_DIAGNOSTICS = ["Measured values from the live session."]
+MARK_DIAGNOSTICS = ["Measured values from the live session.", "Dropped video frames", "Stream keys, tokens and credentials are never shown here."]
 
 # Dark/Light screens required by the approved plan (file stem -> filename).
 REQUIRED = [
@@ -305,6 +306,7 @@ def ensure_text_visible(text: str, max_swipes: int = 8) -> None:
 
     Plain text is not enough: the same words also appear in non-clickable
     header cards near the top of the page, which would stop the scroll early."""
+    scroll_to_top()  # rows above the current position must be reachable too
     for _ in range(max_swipes + 1):
         root = dump_root()
         if clickable_visible(root, text):
@@ -568,6 +570,7 @@ def overlay_pass(theme: str) -> None:
     The button is the app's real entry point and reflects the permission."""
     try:
         go_settings()
+        ensure_text_visible("Advanced Settings")
         tap_text("Advanced Settings")
         wait_for_marker(MARK_ADVANCED)
         wait_stable_text()
