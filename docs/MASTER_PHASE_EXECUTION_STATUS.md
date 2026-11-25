@@ -20,7 +20,7 @@ BLOCKED**
 | 2 | Independent dual-output engine | CODE VERIFIED, not wired at the time | `25ab82e` | `45464625494` | `45464625799` |
 | 3 | Assignment, endpoints, service integration | CODE VERIFIED, integrated | `acdfe88` | `45468795830` | `45468795702` |
 | 4 | Settings, platform management, dashboard | CODE VERIFIED · INTEGRATION TESTED (emulator) | `84cdd5d` | success `45488434053` | success `45488434041` |
-| 5 | Regression and reliability | in progress | `1178753` | success `45530047257` | success `45530047149` |
+| 5 | Regression and reliability | CODE VERIFIED | `eadb0fa` | success `45531515668` | success `45531515689` |
 | 6 | Device acceptance and release readiness | not started | — | — | — |
 
 ---
@@ -191,9 +191,22 @@ provides for the area's real owners.
 
 ## Phase 5 — regression and reliability
 
-### Defect found and fixed
+### Defects found and fixed
 
-**The dual engine teardown blocked the main looper.** `release()` joined
+**1. A failed dual start muted the fallback stream.** The audio source
+belongs to the service and is shared with the RootEncoder fallback path,
+but `startAudio()` runs before `start()` returns and `stopAudio()`
+released the source unconditionally. So a failed dual start released the
+source, the service fell back to the shared path, and the stream went out
+with no audio and no error. Fixed with an explicit ownership rule
+(`audioOwned`): the engine releases the source only if it started it.
+Two related leaks closed at the same time — `prepareAudioEncoder` failing
+after a successful `init()` left the audio input allocated, and a throw
+between `encoder.start()` and `source.start()` leaked the encoder.
+`start()` now also refuses a video-only dual session so the caller can
+fall back.
+
+**2. The dual engine teardown blocked the main looper.** `release()` joined
 the render thread for up to 1.5 s and then issued EGL teardown, while both
 of its callers (`stopBroadcast` and the failed-start fallback) run on
 `Looper.getMainLooper()`. On a slow render-thread exit that is an ANR, and
