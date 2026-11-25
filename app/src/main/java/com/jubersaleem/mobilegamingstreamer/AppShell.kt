@@ -44,7 +44,6 @@ import com.jubersaleem.mobilegamingstreamer.destinations.ScalingMode
 import com.jubersaleem.mobilegamingstreamer.product.DestinationSettingsSection
 import com.jubersaleem.mobilegamingstreamer.product.OrientationLanesCard
 import com.jubersaleem.mobilegamingstreamer.destinations.DestinationReadiness
-import DestinationSettingsSection
 import com.jubersaleem.mobilegamingstreamer.studio.accounts.AccountLinkStatus
 import com.jubersaleem.mobilegamingstreamer.studio.accounts.accountLinkStatus
 import androidx.compose.ui.Alignment

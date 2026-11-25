@@ -48,3 +48,35 @@ def main() -> int:
 
 if __name__ == "__main__":
     sys.exit(main())
+
+
+def _check_import_syntax(paths):
+    """Catch imports that cannot possibly resolve.
+
+    A rewrite that turns a fully-qualified call into a short name has more
+    than once produced a line like `import Foo` with no package. That is a
+    compile error CI catches minutes later; it costs nothing to catch it
+    here instead.
+    """
+    bad = []
+    for path in paths:
+        try:
+            with open(path, encoding="utf-8") as handle:
+                for number, line in enumerate(handle, 1):
+                    text = line.strip()
+                    if not text.startswith("import "):
+                        continue
+                    target = text[len("import "):]
+                    if target.startswith("static "):
+                        continue
+                    if " as " in target:
+                        target = target.split(" as ")[0]
+                    target = target.rstrip(";").strip()
+                    # A resolvable import names a package: at least one dot,
+                    # unless it is a top-level object/class in the root
+                    # package, which this project does not use.
+                    if "." not in target:
+                        bad.append((path, number, text))
+        except OSError:
+            continue
+    return bad
