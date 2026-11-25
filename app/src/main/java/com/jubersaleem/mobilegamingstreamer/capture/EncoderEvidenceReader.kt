@@ -48,8 +48,16 @@ object EncoderEvidenceReader {
         null
     }
 
+    /**
+     * Simultaneous-instance hint: `MediaCodecInfo.CodecCapabilities.getMaxSupportedInstances()`
+     * (added in API 23; this app's minSdk is 29). It is declared on CodecCapabilities, not on
+     * VideoCapabilities. The platform documents it as a hint for an upper bound. A missing or
+     * non-positive answer is null (UNKNOWN), never a substituted limit.
+     */
     private fun maxInstances(info: MediaCodecInfo): Int? = try {
-        info.getCapabilitiesForType(MediaFormat.MIMETYPE_VIDEO_AVC).videoCapabilities?.maxSupportedInstances
+        info.getCapabilitiesForType(MediaFormat.MIMETYPE_VIDEO_AVC)
+            .maxSupportedInstances
+            .takeIf { it > 0 }
     } catch (_: Exception) {
         null
     }
