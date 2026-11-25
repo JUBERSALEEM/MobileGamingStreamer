@@ -52,6 +52,24 @@ class FloatingPillTest {
     }
 
     @Test
+    fun theMeasurementSampleIsWorstCaseAndOnlyTheDebugPreviewUsesIt() {
+        val now = 10_000_000L
+        val sample = LiveDashboardState.measurementSample(FloatingStatus.LIVE, now)
+        assertEquals("99.9K", LiveDashboardState.formatCount(sample.messages))
+        assertEquals("12.3K", LiveDashboardState.formatCount(sample.watching))
+        assertEquals("1:12:34", FloatingMetrics.pillDuration(sample.liveSinceMs, now))
+        assertEquals("LIVE", sample.chipWord())
+        assertEquals(null, LiveDashboardState.measurementSample(FloatingStatus.IDLE, now).messages)
+
+        val service = java.io.File("src/main/java/com/jubersaleem/mobilegamingstreamer/overlay/FloatingControlService.kt").readText()
+        val sampleAt = service.indexOf("LiveDashboardState.measurementSample(")
+        val realAt = service.indexOf("view.render(\n            LiveDashboardState(")
+        assertTrue("the sample is used", sampleAt > 0)
+        assertTrue("the real bar is rendered from live data, not the sample", realAt > sampleAt)
+        assertTrue("the sample is only reached from the debug preview", service.substring(0, sampleAt).contains("if (layoutPreview) {"))
+    }
+
+    @Test
     fun thePillNeverShowsAStopButton() {
         // The compact pill's only controls are the icon and the expand target.
         // Stop is in the card, behind confirmation. This reads the view source.

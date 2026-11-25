@@ -64,6 +64,8 @@ class FloatingControlService : Service() {
     /** Debug-only layout preview. Always false in a release build. */
     private var layoutPreview = false
     private var layoutPreviewDark: Boolean? = null
+    /** Debug-only: a sample state to measure, or null for the plain preview. */
+    private var layoutSample: FloatingStatus? = null
     private val configCallbacks = object : ComponentCallbacks {
         override fun onConfigurationChanged(newConfig: Configuration) {
             // Post so the new display metrics are settled before measuring.
@@ -937,6 +939,9 @@ class FloatingControlService : Service() {
             "light" -> false
             else -> null
         }
+        layoutSample = FloatingStatus.values().firstOrNull {
+            it.name.equals(intent.getStringExtra(EXTRA_PREVIEW_STATE), ignoreCase = true)
+        }
         // Rebuild in place when the bar exists; otherwise create it once.
         if (compact != null) rebuildDashboard() else createCompact(overlayWindowType(), dashboardWindowFlags())
         if (intent.getBooleanExtra(EXTRA_PREVIEW_HIDE, false)) compact?.visibility = View.GONE else showCompact()
@@ -946,6 +951,7 @@ class FloatingControlService : Service() {
     private fun leaveLayoutPreview() {
         layoutPreview = false
         layoutPreviewDark = null
+        layoutSample = null
         if (compact != null) rebuildDashboard()
     }
 
@@ -1013,8 +1019,15 @@ class FloatingControlService : Service() {
     private fun renderDashboard() {
         val view = liveDashboardView ?: return
         if (layoutPreview) {
-            // Layout preview: no broadcast exists, so nothing is claimed.
-            view.render(LiveDashboardState.layoutPreview(), System.currentTimeMillis())
+            // Layout preview: no broadcast exists, so nothing is claimed. A
+            // labelled measurement sample is used only when one was asked for.
+            val now = System.currentTimeMillis()
+            val sample = layoutSample
+            view.render(
+                if (sample == null) LiveDashboardState.layoutPreview()
+                else LiveDashboardState.measurementSample(sample, now),
+                now
+            )
             resizeCompactToContent()
             return
         }
@@ -1542,6 +1555,7 @@ class FloatingControlService : Service() {
             "com.jubersaleem.mobilegamingstreamer.action.DEBUG_LAYOUT_PREVIEW"
         const val EXTRA_PREVIEW_THEME = "preview_theme"
         const val EXTRA_PREVIEW_HIDE = "preview_hide"
+        const val EXTRA_PREVIEW_STATE = "preview_state"
         const val BAR_LOG_TAG = "OverlayBar"
         const val KEY_BUBBLE_DISMISSED = "floating_bubble_dismissed"
         const val KEY_SPEAKER_MUTE_OWNED = "speaker_mute_owned"

@@ -106,6 +106,29 @@ data class LiveDashboardState(
             fps = 0
         )
 
+        /**
+         * A labelled, worst-case sample for measuring the pill in the DEBUG
+         * layout preview only. The real bar never uses it. Values are the
+         * widest a live pill shows: 99.9K messages, 12.3K watching, 1:12:34.
+         */
+        fun measurementSample(status: FloatingStatus, nowMs: Long): LiveDashboardState {
+            val active = status != FloatingStatus.IDLE
+            val live = status == FloatingStatus.LIVE || status == FloatingStatus.STOPPING
+            return LiveDashboardState(
+                streaming = active,
+                live = live,
+                title = "Measurement sample",
+                channel = "Debug only",
+                messages = if (active) 99_900L else null,
+                watching = if (active) 12_345L else null,
+                liveSinceMs = if (live) nowMs - 4_354_000L else null,
+                floatingStatus = status,
+                game = "",
+                resolution = "",
+                fps = 0
+            )
+        }
+
         /** Shown instead of a duration before LIVE is confirmed. */
         const val NOT_LIVE = "--:--"
 
