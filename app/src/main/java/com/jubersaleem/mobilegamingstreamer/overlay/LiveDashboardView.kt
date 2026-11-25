@@ -38,7 +38,8 @@ class LiveDashboardView(
     private val onTap: () -> Unit,
     private val onStop: () -> Unit,
     private val onChat: () -> Unit,
-    private val onSettings: () -> Unit
+    private val onSettings: () -> Unit,
+    private val onIconTap: () -> Unit = onSettings
 ) {
     /** The pill root (add to the WindowManager). */
     val root: LinearLayout = LinearLayout(context).apply {
@@ -79,8 +80,11 @@ class LiveDashboardView(
     }
 
     init {
-        // ---- 1. app icon ------------------------------------------------
-        root.addView(buildAppIcon(context), fixed(metrics.iconPx))
+        // ---- 1. app icon (tap opens the expanded dashboard) -------------
+        val iconView = buildAppIcon(context)
+        iconView.isClickable = true
+        iconView.setOnClickListener { onIconTap() }
+        root.addView(iconView, fixed(metrics.iconPx))
         root.addView(space(metrics.gapTightPx))
         // ---- 2. LIVE indicator ------------------------------------------
         val liveBlock = LinearLayout(context).apply {
@@ -125,9 +129,19 @@ class LiveDashboardView(
         val controls = LiveDashboardControls.of(state)
         titleLabel.text = state.title.ifBlank { "Mobile Gaming Streamer" }
         // Two lines of context only when there is something true to say.
+        // Game, destination, resolution and fps ride the same line so the
+        // pill stays one row without new columns (which would overflow).
+        val qualityPart = when {
+            state.resolution.isNotBlank() && state.fps > 0 -> "${state.resolution}${state.fps}"
+            state.resolution.isNotBlank() -> state.resolution
+            state.fps > 0 -> "${state.fps}fps"
+            else -> null
+        }
         val parts = listOfNotNull(
             state.statusLine().takeIf { it.isNotBlank() },
             state.channel.takeIf { it.isNotBlank() },
+            state.game.takeIf { it.isNotBlank() },
+            qualityPart,
             ("started " + LiveDashboardState.formatClock(state.startedAtMs))
                 .takeIf { state.startedAtMs != null && state.startedAtMs > 0L }
         )

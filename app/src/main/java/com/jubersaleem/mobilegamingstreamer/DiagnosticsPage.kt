@@ -1,0 +1,127 @@
+package com.jubersaleem.mobilegamingstreamer
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+/**
+ * Stream Diagnostics: genuine telemetry only.
+ *
+ * Every value comes from real service state passed in by the shell.
+ * Unavailable metrics show "—", never an invented number. No stream keys,
+ * tokens, passwords or credentials are ever shown here.
+ */
+@Composable
+fun DiagnosticsPage(
+    capturePhase: String,
+    broadcastActive: Boolean,
+    broadcastStarting: Boolean,
+    status: String,
+    liveBitrate: Long,
+    outputsLine: String,
+    droppedVideo: Long,
+    droppedAudio: Long,
+    outputFps: Int,
+    reconnectsPrimary: Int,
+    reconnectsSecondary: Int,
+    micMuted: Boolean,
+    streamAudioMuted: Boolean,
+    audioCaptureActive: Boolean,
+    encoderOk: Boolean,
+    networkOk: Boolean,
+    health: String,
+    onBack: () -> Unit
+) {
+    val p = LocalMgsPalette.current
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        ClayButton(
+            label = "BACK TO SETTINGS",
+            onClick = onBack,
+            style = ClayButtonStyle.Raised,
+            icon = Icons.AutoMirrored.Rounded.ArrowBack,
+            modifier = Modifier.fillMaxWidth()
+        )
+        ClayPageHeader(
+            eyebrow = "Settings · Diagnostics",
+            title = "Stream diagnostics",
+            subtitle = "Measured values from the live session. Unavailable metrics show —."
+        )
+        ClaySurface(shape = RoundedCornerShape(28.dp)) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                ClaySectionLabel("Session")
+                ClayKeyValueRow("Capture phase", capturePhase)
+                ClayKeyValueRow(
+                    "Broadcast",
+                    when {
+                        broadcastActive -> "LIVE"
+                        broadcastStarting -> "STARTING"
+                        else -> "STOPPED"
+                    }
+                )
+                ClayKeyValueRow("Status", status)
+                ClayKeyValueRow("Health", health.ifBlank { "—" })
+                ClayKeyValueRow("Outputs", outputsLine.ifBlank { "—" })
+            }
+        }
+        ClaySurface(shape = RoundedCornerShape(28.dp)) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                ClaySectionLabel("Video / network")
+                ClayKeyValueRow(
+                    "Video bitrate",
+                    if (liveBitrate > 0) "${liveBitrate / 1000} kbps" else "—"
+                )
+                ClayKeyValueRow(
+                    "Output FPS",
+                    if (outputFps > 0) outputFps.toString() else "—"
+                )
+                ClayKeyValueRow("Dropped video frames", droppedVideo.toString())
+                ClayKeyValueRow("Dropped audio frames", droppedAudio.toString())
+                ClayKeyValueRow(
+                    "Reconnects (primary / secondary)",
+                    "$reconnectsPrimary / $reconnectsSecondary"
+                )
+                ClayKeyValueRow("Encoder", if (encoderOk) "OK" else "—")
+                ClayKeyValueRow("Network", if (networkOk) "OK" else "—")
+            }
+        }
+        ClaySurface(shape = RoundedCornerShape(28.dp)) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                ClaySectionLabel("Audio")
+                ClayKeyValueRow("Microphone", if (micMuted) "MUTED" else "LIVE")
+                ClayKeyValueRow("Game audio", if (streamAudioMuted) "MUTED" else "LIVE")
+                ClayKeyValueRow(
+                    "Audio capture",
+                    if (audioCaptureActive) "ACTIVE" else "INACTIVE"
+                )
+            }
+        }
+        Text(
+            text = "Stream keys, tokens and credentials are never shown here. " +
+                "YouTube ingest and viewer-side health are not visible to the app — " +
+                "confirm them in YouTube Studio.",
+            color = p.muted,
+            fontSize = 10.sp,
+            lineHeight = 14.sp,
+            fontFamily = FontFamily.Default
+        )
+    }
+}

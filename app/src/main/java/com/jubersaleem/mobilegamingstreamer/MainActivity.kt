@@ -120,7 +120,10 @@ class MainActivity : ComponentActivity() {
     private var pendingCrashReport by mutableStateOf<String?>(null)
     private var status by mutableStateOf("Ready to stream")
     private var liveBitrate by mutableStateOf(0L)
-    private var page by mutableStateOf("STUDIO")
+    private var page by mutableStateOf("STREAM")
+    private var themeMode by mutableStateOf(ThemeMode.SYSTEM)
+    private var broadcastMetadata by mutableStateOf(BroadcastMetadata())
+    private var metadataPresets by mutableStateOf<List<MetadataPreset>>(emptyList())
     private var showStreamKeyDialog by mutableStateOf(false)
     private var captureActive by mutableStateOf(false)
     private var broadcastActive by mutableStateOf(false)
@@ -913,19 +916,43 @@ class MainActivity : ComponentActivity() {
         directPrivacy = appPreferences.getString("direct_privacy", "unlisted")
             ?.takeIf { YouTubeDirectApi.Privacy.isValid(it) }
             ?: "unlisted"
+        // Appearance + broadcast metadata (persistent, local-only).
+        themeMode = ThemePrefs.decode(
+            appPreferences.getString(ThemePrefs.KEY_THEME_MODE, null)
+        )
+        val (loadedMeta, loadedPresets) = BroadcastMetadataCodec.decode(
+            appPreferences.getString(BroadcastMetadataCodec.PREFS_KEY, null)
+        )
+        broadcastMetadata = loadedMeta.copy(
+            title = directTitle,
+            privacy = directPrivacy
+        )
+        metadataPresets = loadedPresets
         // M2: pre-flight encoder support (background; UI fail-open).
         refreshEncoderSupport()
         setContent {
-            MgsTheme {
-                BackHandler(enabled = page != "STUDIO") {
-                    // R1 back order: editor -> Scenes Home -> Studio
+            MgsTheme(
+                darkTheme = ThemePrefs.isDark(
+                    themeMode,
+                    androidx.compose.foundation.isSystemInDarkTheme()
+                )
+            ) {
+                BackHandler(enabled = page != "STREAM") {
+                    // R1 back order: editor -> Scenes Home -> Stream
                     // (R6-R8 sheets plug in before the editor step).
                     if (page == "SCENES" && studioNav.handleBack()) {
                         syncSceneRoute()
                     } else {
                         page = when (page) {
-                            "ABOUT", "TERMS", "PRIVACY", "ACCOUNTS" -> "SETTINGS"
-                            else -> "STUDIO"
+                            "ABOUT", "TERMS", "PRIVACY", "ACCOUNTS",
+                            SettingsRoutes.OUTPUT_LAYOUT,
+                            SettingsRoutes.BROADCAST_MANAGER,
+                            SettingsRoutes.APEARANCE,
+                            SettingsRoutes.ADVANCED,
+                            SettingsRoutes.DIAGNOSTICS -> "SETTINGS"
+                            SettingsRoutes.OUTPUT_ENGINEERING -> "STREAM"
+                            "STUDIO", "TOOLS" -> "STREAM"
+                            else -> "STREAM"
                         }
                         persistNav()
                     }
@@ -1045,7 +1072,24 @@ class MainActivity : ComponentActivity() {
                         importRoomSources = (MAX_STORED_SOURCES - sceneSources.size).coerceAtLeast(0),
                         importRoomCollections =
                             (MAX_STORED_COLLECTIONS - sceneCollections.size).coerceAtLeast(0),
-                        importRoomThemes = (MAX_STORED_THEMES - sceneThemes.size).coerceAtLeast(0)
+                        importRoomThemes = (MAX_STORED_THEMES - sceneThemes.size).coerceAtLeast(0),
+                        themeMode = themeMode,
+                        broadcastMetadata = broadcastMetadata,
+                        metadataPresets = metadataPresets,
+                        destinationSummary = buildDestinationSummary(),
+                        preflight = buildPreflight(),
+                        activeSceneName = scenes.firstOrNull { it.id == activeSceneId }?.name,
+                        sceneStatusLine = buildSceneStatusLine(),
+                        outputLayoutDestinations = buildOutputLayoutDestinations(),
+                        diagOutputsLine = outputsLine,
+                        diagDroppedVideo = telemetryDroppedVideo,
+                        diagDroppedAudio = telemetryDroppedAudio,
+                        diagOutputFps = outputFps,
+                        diagReconnectsPrimary = reconnectsPrimary,
+                        diagReconnectsSecondary = reconnectsSecondary,
+                        diagEncoderOk = telemetryEncoderOk,
+                        diagNetworkOk = telemetryNetworkOk,
+                        diagHealth = streamHealth
                     ),
                     actions = StudioActions(
                         onPageChange = { target -> page = target; persistNav() },
@@ -1346,7 +1390,60 @@ class MainActivity : ComponentActivity() {
                         onLayerShadowColor = { sceneId, layerId, color ->
                             updateLayer(sceneId, layerId) { it.copy(shadowColor = color) }
                         },
-                        onDismissSceneError = { sceneError = null }
+                        onDismissSceneError = { sceneError = null },
+                        onThemeModeChange = { mode ->
+                            themeMode = mode
+                            appPreferences.edit()
+                                .putString(ThemePrefs.KEY_THEME_MODE, ThemePrefs.encode(mode))
+                                .apply()
+                        },
+                        onMetadataChange = { meta ->
+                            broadcastMetadata = meta
+                            directTitle = meta.title
+                            directPrivacy = meta.privacy
+                            appPreferences.edit()
+                                .putString(
+                                    BroadcastMetadataCodec.PREFS_KEY,
+                                    BroadcastMetadataCodec.encode(meta, metadataPresets)
+                                )
+                                .putString("direct_title", meta.title)
+                                .putString("direct_privacy", meta.privacy)
+                                .apply()
+                        },
+                        onSaveMetadataPreset = { name ->
+                            val id = "preset-" + System.currentTimeMillis()
+                            metadataPresets = metadataPresets + MetadataPreset(id, name, broadcastMetadata)
+                            appPreferences.edit()
+                                .putString(
+                                    BroadcastMetadataCodec.PREFS_KEY,
+                                    BroadcastMetadataCodec.encode(broadcastMetadata, metadataPresets)
+                                )
+                                .apply()
+                        },
+                        onApplyMetadataPreset = { id ->
+                            metadataPresets.firstOrNull { it.id == id }?.let { preset ->
+                                broadcastMetadata = preset.metadata
+                                directTitle = preset.metadata.title
+                                directPrivacy = preset.metadata.privacy
+                                appPreferences.edit()
+                                    .putString(
+                                        BroadcastMetadataCodec.PREFS_KEY,
+                                        BroadcastMetadataCodec.encode(preset.metadata, metadataPresets)
+                                    )
+                                    .putString("direct_title", preset.metadata.title)
+                                    .putString("direct_privacy", preset.metadata.privacy)
+                                    .apply()
+                            }
+                        },
+                        onDeleteMetadataPreset = { id ->
+                            metadataPresets = metadataPresets.filterNot { it.id == id }
+                            appPreferences.edit()
+                                .putString(
+                                    BroadcastMetadataCodec.PREFS_KEY,
+                                    BroadcastMetadataCodec.encode(broadcastMetadata, metadataPresets)
+                                )
+                                .apply()
+                        }
                     ),
                     editorState = editorState
                 )
@@ -2058,6 +2155,161 @@ class MainActivity : ComponentActivity() {
             youTubeLinked = isYouTubeLinked(),
             youTubeChannelMissing = isYouTubeChannelMissing()
         )
+    }
+
+    /** Stream control centre: destination summary from real selection + profiles. */
+    private fun buildDestinationSummary(): List<DestinationSummaryRow> {
+        val selection = currentLiveSelection()
+        val profiles = destinationProfiles()
+        val rows = mutableListOf<DestinationSummaryRow>()
+        if (selection.youtube) {
+            val profile = profiles[CustomDestinationPolicy.YOUTUBE_ID] ?: DestinationProfile()
+            val linked = isYouTubeLinked()
+            rows.add(
+                DestinationSummaryRow(
+                    name = "YouTube",
+                    detail = profile.label() + if (linked) " · Connected" else " · Not connected",
+                    chip = if (linked) "ON" else "OFF",
+                    tone = if (linked) ClayTone.Active else ClayTone.Idle
+                )
+            )
+        }
+        selection.customIds.forEach { id ->
+            val custom = customDestinations.firstOrNull { it.id == id }
+            val profile = profiles[id] ?: DestinationProfile()
+            val hasKey = hasCustomKey(id)
+            val validUrl = custom != null && StreamUrlValidator.isValidRtmpServerUrl(custom.serverUrl)
+            val ready = validUrl && hasKey
+            rows.add(
+                DestinationSummaryRow(
+                    name = custom?.displayName() ?: id,
+                    detail = profile.label() + when {
+                        !validUrl -> " · Invalid URL"
+                        !hasKey -> " · Key missing"
+                        else -> " · Ready"
+                    },
+                    chip = if (ready) "ON" else "OFF",
+                    tone = if (ready) ClayTone.Active else ClayTone.Warning
+                )
+            )
+        }
+        return rows
+    }
+
+    /** Stream control centre: pre-flight from real permissions + service state. */
+    private fun buildPreflight(): List<PreflightRow> {
+        val micOk = checkSelfPermission(Manifest.permission.RECORD_AUDIO) ==
+            PackageManager.PERMISSION_GRANTED
+        val blockReason = computeGoLiveBlockReason()
+        val encoderOk = VideoCapabilityGate.isSupported(
+            profileSupport, quality, fps.toIntOrNull() ?: 30
+        )
+        return listOf(
+            PreflightRow(
+                "Screen capture",
+                if (captureActive || broadcastActive) "ACTIVE" else "READY",
+                if (captureActive || broadcastActive) ClayTone.Live else ClayTone.Idle
+            ),
+            PreflightRow(
+                "Microphone",
+                if (micOk) "GRANTED" else "MISSING",
+                if (micOk) ClayTone.Active else ClayTone.Warning
+            ),
+            PreflightRow(
+                "Audio config",
+                audioMode,
+                ClayTone.Idle
+            ),
+            PreflightRow(
+                "Destinations",
+                if (blockReason == null) "READY" else "BLOCKED",
+                if (blockReason == null) ClayTone.Active else ClayTone.Warning
+            ),
+            PreflightRow(
+                "Encoder",
+                if (encoderOk) "SUPPORTED" else "CHECK",
+                if (encoderOk) ClayTone.Active else ClayTone.Warning
+            ),
+            PreflightRow(
+                "Service",
+                if (broadcastActive) "LIVE" else if (broadcastStarting) "STARTING" else "STOPPED",
+                if (broadcastActive) ClayTone.Live else ClayTone.Idle
+            )
+        )
+    }
+
+    private fun buildSceneStatusLine(): String {
+        val active = scenes.firstOrNull { it.id == activeSceneId }
+        if (active == null) return "No active scene"
+        return if (broadcastActive) "Active · on air" else "Active · standby"
+    }
+
+    /** Output Layout: one independent card per destination. */
+    private fun buildOutputLayoutDestinations(): List<OutputLayoutDestination> {
+        val selection = currentLiveSelection()
+        val profiles = destinationProfiles()
+        val out = mutableListOf<OutputLayoutDestination>()
+        // YouTube
+        run {
+            val profile = profiles[CustomDestinationPolicy.YOUTUBE_ID] ?: DestinationProfile()
+            val linked = isYouTubeLinked()
+            val selectable = linked
+            out.add(
+                OutputLayoutDestination(
+                    id = CustomDestinationPolicy.YOUTUBE_ID,
+                    name = "YouTube",
+                    initial = "YT",
+                    detail = if (linked) "Connected" else "Not connected — connect in Accounts",
+                    chip = when {
+                        !linked -> "OFF"
+                        selection.youtube -> "ON"
+                        else -> "OFF"
+                    },
+                    chipTone = when {
+                        !linked -> ClayTone.Warning
+                        selection.youtube -> ClayTone.Active
+                        else -> ClayTone.Idle
+                    },
+                    enabled = selection.youtube,
+                    selectable = selectable,
+                    profile = profile
+                )
+            )
+        }
+        // Custom RTMP destinations
+        customDestinations.forEach { custom ->
+            val profile = profiles[custom.id] ?: DestinationProfile()
+            val validUrl = StreamUrlValidator.isValidRtmpServerUrl(custom.serverUrl)
+            val hasKey = hasCustomKey(custom.id)
+            val selectable = validUrl && hasKey
+            val enabled = selection.customIds.contains(custom.id)
+            out.add(
+                OutputLayoutDestination(
+                    id = custom.id,
+                    name = custom.displayName(),
+                    initial = custom.displayName().take(2).uppercase(),
+                    detail = when {
+                        !validUrl -> "Invalid server URL"
+                        !hasKey -> "Stream key missing"
+                        else -> "Server and key saved"
+                    },
+                    chip = when {
+                        !selectable -> "OFF"
+                        enabled -> "ON"
+                        else -> "OFF"
+                    },
+                    chipTone = when {
+                        !selectable -> ClayTone.Warning
+                        enabled -> ClayTone.Active
+                        else -> ClayTone.Idle
+                    },
+                    enabled = enabled,
+                    selectable = selectable,
+                    profile = profile
+                )
+            )
+        }
+        return out
     }
 
     /**

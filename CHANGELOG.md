@@ -1,3 +1,19 @@
+## 0.5.27-dev — Claymorphism UI redesign: control centre, Output Layout, Broadcast Manager, themes, diagnostics
+
+### Added
+- **Compact Stream control centre.** The Stream tab now shows destination summary, broadcast info, current scene, pre-flight readiness and GO LIVE — technical settings moved to Output Layout / Output Engineering.
+- **Output Layout (Settings → Output Layout).** Independent expandable cards per destination with the exact Settings pill toggle, per-destination resolution, frame rate, orientation, bitrate and scaling, plus encoder selection. OFF excludes from GO LIVE; ON but disconnected retains settings but is not ready.
+- **Metadata / Broadcast Manager (Settings → Metadata).** Title, description and privacy are sent to YouTube via the existing `liveBroadcasts.insert` (same OAuth grant, no new scopes). Tags, category, game name and thumbnail are local-only presets (the broadcast API has no fields for them). RTMP sends no metadata — the UI says so.
+- **Persistent Appearance (Settings → Appearance).** Dark, Light and System clay themes, saved on device and applied app-wide via the existing complete palettes.
+- **Stream Diagnostics (Settings → Diagnostics).** Genuine session telemetry (capture, bitrate, FPS, drops, reconnects, encoder/network, audio) with "—" for unavailable metrics. No keys, tokens or credentials shown.
+- **Advanced Settings (Settings → Advanced).** Bitrate governor, I-frame interval and visual-mode link — only settings the engine honours.
+- **Floating bar enhancements.** App icon tap opens the expanded dashboard; game, destination, resolution and FPS ride the pill's info line without new columns. Dragging, position persistence and `FLAG_SECURE` capture exclusion were already present and are preserved.
+
+### Reported limitations
+- Streaming start remains **NOT VERIFIED** on a physical device (user-reported: combined workflow not starting). The UI shows only genuine service-confirmed states and never fabricates LIVE, FPS, bitrate or viewer counts.
+- YouTube tags/category/game/thumbnail cannot be sent via `liveBroadcasts.insert`; they are local presets only.
+- Dual-output with different profiles remains refused by the engine (same-profile multi-destination only) — unchanged from 0.5.26.
+
 ## 0.5.26-dev — Per-destination output settings + single-row live dashboard
 
 ### Added

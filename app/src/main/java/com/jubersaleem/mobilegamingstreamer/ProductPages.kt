@@ -31,6 +31,11 @@ fun SettingsPage(
     onTerms: () -> Unit,
     onPrivacy: () -> Unit,
     onAbout: () -> Unit,
+    onOutputLayout: () -> Unit = {},
+    onBroadcastManager: () -> Unit = {},
+    onAppearance: () -> Unit = {},
+    onAdvanced: () -> Unit = {},
+    onDiagnostics: () -> Unit = {},
     /**
      * Phase 4: the streaming-destination section.
      *
@@ -106,6 +111,40 @@ fun SettingsPage(
                 title = "Accounts & Integrations",
                 subtitle = "Link YouTube and Twitch to read and answer live chat.",
                 onClick = onAccounts
+            )
+        }
+
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            ClaySectionLabel("Streaming setup")
+            ClayMenuRow(
+                icon = Icons.Rounded.Person,
+                title = "Output Layout",
+                subtitle = "Per-platform resolution, frame rate, orientation and bitrate.",
+                onClick = onOutputLayout
+            )
+            ClayMenuRow(
+                icon = Icons.Rounded.Person,
+                title = "Metadata / Broadcast Manager",
+                subtitle = "Title, description, tags, category, game and presets.",
+                onClick = onBroadcastManager
+            )
+            ClayMenuRow(
+                icon = Icons.Rounded.Person,
+                title = "Appearance",
+                subtitle = "Dark, Light or System clay theme.",
+                onClick = onAppearance
+            )
+            ClayMenuRow(
+                icon = Icons.Rounded.Person,
+                title = "Advanced Settings",
+                subtitle = "Bitrate governor, keyframes and encoder options.",
+                onClick = onAdvanced
+            )
+            ClayMenuRow(
+                icon = Icons.Rounded.Person,
+                title = "Stream Diagnostics",
+                subtitle = "Measured session telemetry. No secrets shown.",
+                onClick = onDiagnostics
             )
         }
 

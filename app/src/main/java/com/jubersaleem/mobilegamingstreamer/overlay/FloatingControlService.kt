@@ -636,7 +636,7 @@ class FloatingControlService : Service() {
             context = this,
             metrics = metrics,
             onTap = {
-                // Tap the pill to fold it back to the bubble (the inverse
+                // Tap the pill body to fold it back to the bubble (the inverse
                 // of tapping the bubble to expand).
                 dashUserHidden = true
                 showBubble()
@@ -650,7 +650,10 @@ class FloatingControlService : Service() {
             // messages, send). The pill's CHAT button raises it rather
             // than inventing a second, lesser chat surface.
             onChat = { showPanel() },
-            onSettings = { showPanel() }
+            onSettings = { showPanel() },
+            // Tapping the app icon opens the large floating dashboard
+            // (the full panel). Collapsing returns to this pill.
+            onIconTap = { showPanel() }
         )
         liveDashboardView = view
         renderDashboard()
@@ -714,10 +717,32 @@ class FloatingControlService : Service() {
                 messages = currentMessageCount(),
                 watching = if (statsConcurrent >= 0) statsConcurrent else null,
                 views = if (statsTotal >= 0) statsTotal else null,
-                liveSinceMs = if (directLiveConfirmed && liveStartMs > 0) liveStartMs else null
+                liveSinceMs = if (directLiveConfirmed && liveStartMs > 0) liveStartMs else null,
+                game = currentGameLabel(),
+                resolution = currentResolutionLabel(),
+                fps = lastFps
             ),
             nowMs = System.currentTimeMillis()
         )
+    }
+
+    /** Game identity from broadcast metadata prefs; blank = unknown. */
+    private fun currentGameLabel(): String {
+        return try {
+            getSharedPreferences("mgs_preferences", MODE_PRIVATE)
+                .getString("broadcast_game", "")
+                ?.takeIf { it.isNotBlank() } ?: ""
+        } catch (_: Exception) {
+            ""
+        }
+    }
+
+    /** Resolution from the outputs line (e.g. "1440p"); blank = unknown. */
+    private fun currentResolutionLabel(): String {
+        val line = outputsLine.ifBlank { return "" }
+        // outputsLine looks like "YouTube · 1440p60" — extract the rung.
+        val match = Regex("(720p|1080p|1440p)").find(line)
+        return match?.value ?: ""
     }
 
     /** Destination line for the pill (name + resolved profile). */

@@ -45,7 +45,13 @@ data class LiveDashboardState(
      */
     val liveSinceMs: Long? = null,
     /** Preview bitmap holder id (0 = show the honest placeholder). */
-    val previewToken: Int = 0
+    val previewToken: Int = 0,
+    /** Game identity (e.g. "BGMI"); blank = unknown, shown as "—". */
+    val game: String = "",
+    /** Output resolution label (e.g. "1440p"); blank = unknown. */
+    val resolution: String = "",
+    /** Output frame rate (e.g. 60); 0 = unknown, shown as "—". */
+    val fps: Int = 0
 ) {
     /** Duration line: only ticks once LIVE has been confirmed. */
     fun durationText(nowMs: Long): String {

@@ -75,19 +75,28 @@ import com.jubersaleem.mobilegamingstreamer.studio.accounts.AccountsPage
 import com.jubersaleem.mobilegamingstreamer.studio.home.ScenesHomeScreen
 import com.jubersaleem.mobilegamingstreamer.studio.navigation.SceneStudioRoute
 
-/** The clay navigation dock entries. */
+/** The clay navigation dock entries (Stream, Scenes, Audio, Settings). */
 private val clayNavItems = listOf(
-    ClayNavItem("STUDIO", "Studio", Icons.Rounded.Home),
     ClayNavItem("STREAM", "Stream", Icons.Rounded.PlayArrow),
     ClayNavItem("SCENES", "Scenes", Icons.Rounded.Layers),
     ClayNavItem("AUDIO", "Audio", Icons.Rounded.GraphicEq),
-    ClayNavItem("TOOLS", "Tools", Icons.Rounded.Build),
     ClayNavItem("SETTINGS", "Settings", Icons.Rounded.Settings)
 )
 
+/** Settings sub-routes (not in the dock; reached from Settings). */
+object SettingsRoutes {
+    const val ACCOUNTS = "ACCOUNTS"
+    const val OUTPUT_LAYOUT = "OUTPUT_LAYOUT"
+    const val BROADCAST_MANAGER = "BROADCAST_MANAGER"
+    const val APPEARANCE = "APPEARANCE"
+    const val ADVANCED = "ADVANCED"
+    const val DIAGNOSTICS = "DIAGNOSTICS"
+    const val OUTPUT_ENGINEERING = "OUTPUT_ENGINEERING"
+}
+
 /** Everything the shell renders, owned by the activity and pushed down. */
 data class StudioUiState(
-    val page: String = "STUDIO",
+    val page: String = "STREAM",
     val status: String = "Ready to stream",
     val captureActive: Boolean = false,
     val broadcastActive: Boolean = false,
@@ -153,7 +162,29 @@ data class StudioUiState(
     val importRoomScenes: Int = 0,
     val importRoomSources: Int = 0,
     val importRoomCollections: Int = 0,
-    val importRoomThemes: Int = 0
+    val importRoomThemes: Int = 0,
+    /** Appearance: persistent theme mode. */
+    val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    /** Broadcast metadata + presets (local persistence, YouTube title/desc/privacy sent). */
+    val broadcastMetadata: BroadcastMetadata = BroadcastMetadata(),
+    val metadataPresets: List<MetadataPreset> = emptyList(),
+    /** Stream control centre summaries (derived from real state). */
+    val destinationSummary: List<DestinationSummaryRow> = emptyList(),
+    val preflight: List<PreflightRow> = emptyList(),
+    val activeSceneName: String? = null,
+    val sceneStatusLine: String = "—",
+    /** Output Layout destinations (independent profiles). */
+    val outputLayoutDestinations: List<OutputLayoutDestination> = emptyList(),
+    /** Diagnostics telemetry (genuine values; "—" when unavailable). */
+    val diagOutputsLine: String = "",
+    val diagDroppedVideo: Long = 0L,
+    val diagDroppedAudio: Long = 0L,
+    val diagOutputFps: Int = 0,
+    val diagReconnectsPrimary: Int = 0,
+    val diagReconnectsSecondary: Int = 0,
+    val diagEncoderOk: Boolean = false,
+    val diagNetworkOk: Boolean = false,
+    val diagHealth: String = ""
 )
 
 /** Callbacks the shell triggers, implemented by the activity. */
@@ -271,7 +302,14 @@ data class StudioActions(
     val onLayerCornerRadius: (String, String, Int) -> Unit = { _, _, _ -> },
     val onLayerShadowOffset: (String, String, Int) -> Unit = { _, _, _ -> },
     val onLayerShadowColor: (String, String, Int) -> Unit = { _, _, _ -> },
-    val onDismissSceneError: () -> Unit = {}
+    val onDismissSceneError: () -> Unit = {},
+    /** Appearance: persistent theme mode. */
+    val onThemeModeChange: (ThemeMode) -> Unit = { _ -> },
+    /** Broadcast metadata + presets. */
+    val onMetadataChange: (BroadcastMetadata) -> Unit = { _ -> },
+    val onSaveMetadataPreset: (String) -> Unit = { _ -> },
+    val onApplyMetadataPreset: (String) -> Unit = { _ -> },
+    val onDeleteMetadataPreset: (String) -> Unit = { _ -> }
 )
 
 /**
@@ -435,6 +473,11 @@ fun StudioShell(
                 when (state.page) {
                     "SETTINGS" -> SettingsPage(
                         onAccounts = { actions.onPageChange(AccountsHub.ROUTE) },
+                        onOutputLayout = { actions.onPageChange(SettingsRoutes.OUTPUT_LAYOUT) },
+                        onBroadcastManager = { actions.onPageChange(SettingsRoutes.BROADCAST_MANAGER) },
+                        onAppearance = { actions.onPageChange(SettingsRoutes.APEARANCE) },
+                        onAdvanced = { actions.onPageChange(SettingsRoutes.ADVANCED) },
+                        onDiagnostics = { actions.onPageChange(SettingsRoutes.DIAGNOSTICS) },
                         onTerms = { actions.onPageChange("TERMS") },
                         onPrivacy = { actions.onPageChange("PRIVACY") },
                         onAbout = { actions.onPageChange("ABOUT") },
@@ -541,6 +584,61 @@ fun StudioShell(
                         onToggleCustomDestination = actions.onToggleCustomDestination,
                         onToggleYouTubeSelection = actions.onToggleYouTubeSelection
                     )
+                    SettingsRoutes.OUTPUT_LAYOUT -> OutputLayoutPage(
+                        destinations = state.outputLayoutDestinations,
+                        onBack = { actions.onPageChange("SETTINGS") },
+                        onToggle = { id, on ->
+                            if (id == CustomDestinationPolicy.YOUTUBE_ID) {
+                                actions.onToggleYouTubeSelection(on)
+                            } else {
+                                actions.onToggleCustomDestination(id, on)
+                            }
+                        },
+                        onSaveProfile = actions.onSaveDestinationProfile
+                    )
+                    SettingsRoutes.BROADCAST_MANAGER -> BroadcastManagerPage(
+                        metadata = state.broadcastMetadata,
+                        presets = state.metadataPresets,
+                        onBack = { actions.onPageChange("SETTINGS") },
+                        onMetadataChange = actions.onMetadataChange,
+                        onSavePreset = actions.onSaveMetadataPreset,
+                        onApplyPreset = actions.onApplyMetadataPreset,
+                        onDeletePreset = actions.onDeleteMetadataPreset
+                    )
+                    SettingsRoutes.APEARANCE -> AppearancePage(
+                        mode = state.themeMode,
+                        onModeChange = actions.onThemeModeChange,
+                        onBack = { actions.onPageChange("SETTINGS") }
+                    )
+                    SettingsRoutes.ADVANCED -> AdvancedSettingsPage(
+                        abrEnabled = state.streamQuality.abrEnabled,
+                        onAbrChange = actions.onAbrChange,
+                        iframeSeconds = state.streamQuality.iframeSeconds,
+                        onIframeChange = actions.onIframeChange,
+                        visualModeLabel = state.visualMode.name,
+                        onOpenOutputEngineering = { actions.onPageChange(SettingsRoutes.OUTPUT_ENGINEERING) },
+                        onBack = { actions.onPageChange("SETTINGS") }
+                    )
+                    SettingsRoutes.DIAGNOSTICS -> DiagnosticsPage(
+                        capturePhase = state.capturePhase,
+                        broadcastActive = state.broadcastActive,
+                        broadcastStarting = state.broadcastStarting,
+                        status = state.status,
+                        liveBitrate = state.liveBitrate,
+                        outputsLine = state.diagOutputsLine,
+                        droppedVideo = state.diagDroppedVideo,
+                        droppedAudio = state.diagDroppedAudio,
+                        outputFps = state.diagOutputFps,
+                        reconnectsPrimary = state.diagReconnectsPrimary,
+                        reconnectsSecondary = state.diagReconnectsSecondary,
+                        micMuted = state.streamQuality.micMuted,
+                        streamAudioMuted = state.streamAudioMuted,
+                        audioCaptureActive = state.audioCaptureActive,
+                        encoderOk = state.diagEncoderOk,
+                        networkOk = state.diagNetworkOk,
+                        health = state.diagHealth,
+                        onBack = { actions.onPageChange("SETTINGS") }
+                    )
                     "ABOUT" -> AboutPage(
                         onTerms = { actions.onPageChange("TERMS") },
                         onPrivacy = { actions.onPageChange("PRIVACY") }
@@ -555,7 +653,28 @@ fun StudioShell(
                         body = PrivacyText,
                         onBack = { actions.onPageChange("SETTINGS") }
                     )
-                    "STREAM" -> StreamWorkspacePage(
+                    "STREAM" -> StreamControlCentrePage(
+                        status = state.status,
+                        broadcastActive = state.broadcastActive,
+                        broadcastStarting = state.broadcastStarting,
+                        captureActive = state.captureActive,
+                        canGoLive = state.canGoLive,
+                        goLiveBlockReason = state.goLiveBlockReason,
+                        outputPlanLine = state.outputPlanLine,
+                        destinationSummary = state.destinationSummary,
+                        broadcastTitle = state.broadcastMetadata.title,
+                        gameName = state.broadcastMetadata.gameName,
+                        activeSceneName = state.activeSceneName,
+                        sceneStatus = state.sceneStatusLine,
+                        preflight = state.preflight,
+                        onGoLive = actions.onGoLive,
+                        onStopLive = actions.onStopLive,
+                        onOpenOutputLayout = { actions.onPageChange(SettingsRoutes.OUTPUT_LAYOUT) },
+                        onOpenBroadcastManager = { actions.onPageChange(SettingsRoutes.BROADCAST_MANAGER) },
+                        onOpenSceneDesigner = { actions.onPageChange("SCENES") },
+                        onOpenOutputEngineering = { actions.onPageChange(SettingsRoutes.OUTPUT_ENGINEERING) }
+                    )
+                    SettingsRoutes.OUTPUT_ENGINEERING -> StreamWorkspacePage(
                         server = state.server,
                         onServer = actions.onServerChange,
                         key = state.key,
