@@ -70,6 +70,30 @@ class FloatingPillTest {
     }
 
     @Test
+    fun whenTooWideTheStatisticsAreHiddenInPriorityOrderAndTheChipIconAndExpandAreNever() {
+        val view = java.io.File("src/main/java/com/jubersaleem/mobilegamingstreamer/overlay/LiveDashboardView.kt").readText()
+        // MSGS goes first, then WATCHING, then TIME. These are the only ones hidden.
+        assertTrue(view.contains("listOf(messagesView, watchingView, timeView)"))
+        val hideLoop = view.substringAfter("fun pillWidthPx(").substringBefore("private fun measureRow(")
+        assertFalse("the chip is never hidden", hideLoop.contains("chipView"))
+        assertFalse("the icon is never hidden", hideLoop.contains("iconView"))
+        assertFalse("the expand control is never hidden", hideLoop.contains("expandView"))
+    }
+
+    @Test
+    fun theGapsAreStartMarginsSoAHiddenStatisticLeavesNoGap() {
+        val view = java.io.File("src/main/java/com/jubersaleem/mobilegamingstreamer/overlay/LiveDashboardView.kt").readText()
+        assertTrue(view.contains("marginStart = metrics.gapTightPx"))
+        assertFalse("no spacer views that would stay when a statistic is hidden", view.contains("space("))
+    }
+
+    @Test
+    fun thePillIsAlwaysTheCompactMetricSet() {
+        val service = java.io.File("src/main/java/com/jubersaleem/mobilegamingstreamer/overlay/FloatingControlService.kt").readText()
+        assertTrue(service.contains("LiveDashboardMetrics.forDensity(density, expanded = false, colors = colors)"))
+    }
+
+    @Test
     fun thePillNeverShowsAStopButton() {
         // The compact pill's only controls are the icon and the expand target.
         // Stop is in the card, behind confirmation. This reads the view source.

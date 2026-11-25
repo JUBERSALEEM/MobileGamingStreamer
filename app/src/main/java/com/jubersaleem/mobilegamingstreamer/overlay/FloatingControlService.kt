@@ -796,12 +796,9 @@ class FloatingControlService : Service() {
         val isDark = dashboardIsDark()
         val colors = DashboardColors.forTheme(isDark)
         val available = OverlayBarFit.availablePx(screenW, density)
-        // Narrow screens get the tighter metrics. The pill is one row either way.
-        val metrics = LiveDashboardMetrics.forDensity(
-            density,
-            expanded = LiveDashboardMetrics.chooseMode((screenW / density).toInt()),
-            colors = colors
-        )
+        // The pill is the compact widget at every screen width. Its row is
+        // fitted to the screen by LiveDashboardView, not by a larger metric set.
+        val metrics = LiveDashboardMetrics.forDensity(density, expanded = false, colors = colors)
         val view = buildDashboard(metrics)
         prime(view)
         val root = view.root

@@ -18,27 +18,26 @@ import kotlin.math.min
  * The compact floating pill: one row, content-sized.
  *
  * ```
- * [APP ICON]  [ LIVE ]  12 viewers  24:18  (›)
+ * [APP ICON]  [ LIVE ]  MSGS 12  WATCHING 1.2K  TIME 24:18  (›)
  * ```
  *
- * - Left: the real launcher icon.
- * - Centre: a status chip (the six broadcast states, from the service), then
- *   the viewer count and elapsed time. Each of those two is added only when
- *   the real value exists; an unavailable value is omitted, not shown as "—",
- *   so the pill does not reserve room for it.
- * - Tapping the icon or the expand control opens the card.
- * - Tapping the pill body folds it back to the bubble (the inverse of the
- *   bubble's tap-to-expand). Stop is never reached from the body.
+ * - Left: the real launcher icon. Tapping it opens the card.
+ * - The status chip: one of the six broadcast states, from the service.
+ * - Three statistics: MSGS, WATCHING, TIME. Each is shown only when its value
+ *   is real. An unavailable value is omitted, not shown as a placeholder.
+ * - Right: the expand control, which opens the card.
+ * - Tapping the pill body folds it back to the bubble.
  *
- * There is no title column, no word-based Stop and no reserved-width columns.
- * Stop lives only in the expanded card, behind the two-tap confirmation.
+ * The row never exceeds the screen. When the content would be wider than
+ * [pillWidthPx] allows, statistics are hidden in priority order (MSGS first,
+ * then WATCHING, then TIME) until it fits. The chip, the icon and the expand
+ * control are never hidden, so the pill can always be opened and folded.
  *
- * The width is the measured width of this row ([pillWidthPx]). The service
- * re-measures after every render, so the pill grows and shrinks with its
- * content and never has a fixed screen width.
+ * Gaps are start margins on each child, not spacer views. A hidden child's
+ * margin is ignored by the layout, so hiding a statistic leaves no gap.
  *
- * The view renders a [LiveDashboardState] and computes nothing else: the
- * wording is in [FloatingMetrics] and the status word in [LiveDashboardState].
+ * Stop is not on the pill. It is only in the expanded card, behind the
+ * two-tap confirmation.
  */
 class LiveDashboardView(
     private val context: Context,
@@ -58,7 +57,7 @@ class LiveDashboardView(
         background = rounded(dp(9f), 0x40000000)
     }
 
-    /** The three statistics the pill lists: MSGS, WATCHING, TIME. Each is hidden until it is real. */
+    /** The statistics, in the order they are listed. Each is hidden until its value is real. */
     private val messagesView: TextView = stat()
     private val watchingView: TextView = stat()
     private val timeView: TextView = stat()
@@ -70,7 +69,7 @@ class LiveDashboardView(
         setOnClickListener { onExpand() }
     }
 
-    /** The pill root (add to the WindowManager). */
+    /** The pill root (add to the WindowManager). Body tap folds to the bubble. */
     val root: LinearLayout = LinearLayout(context).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
@@ -82,44 +81,46 @@ class LiveDashboardView(
         isClickable = true
         setOnClickListener { onFold() }
         addView(iconView, LinearLayout.LayoutParams(metrics.iconPx, metrics.iconPx))
-        addView(space(metrics.gapTightPx))
-        addView(chipView, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(18f)))
-        addView(space(metrics.gapTightPx))
-        addView(messagesView, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        addView(space(metrics.gapTightPx))
-        addView(watchingView, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        addView(space(metrics.gapTightPx))
-        addView(timeView, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        addView(space(metrics.gapTightPx))
-        addView(expandView, LinearLayout.LayoutParams(metrics.heightPx, metrics.heightPx))
+        addView(chipView, gapped(ViewGroup.LayoutParams.WRAP_CONTENT, dp(18f)))
+        addView(messagesView, gapped(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        addView(watchingView, gapped(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        addView(timeView, gapped(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        addView(expandView, gapped(metrics.heightPx, metrics.heightPx))
     }
 
     /**
-     * The pill's own width: the measured row, capped at [maxPx]. Measured
-     * with no size constraint, so the answer is the content, not the screen.
+     * The pill's own width, fitted to [maxPx].
+     *
+     * Measured with no size constraint, so the answer is the content. If the
+     * content is wider than [maxPx], statistics are hidden lowest-priority
+     * first until it fits. The returned width is never more than [maxPx].
      */
     fun pillWidthPx(maxPx: Int): Int {
-        root.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
-        return min(root.measuredWidth, maxPx)
+        for (stat in listOf(messagesView, watchingView, timeView)) {
+            if (measureRow() <= maxPx) break
+            stat.visibility = View.GONE
+        }
+        return min(measureRow(), maxPx)
     }
 
-    /** Debug-preview diagnostics: the measured content and what was shown. */
+    private fun measureRow(): Int {
+        root.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
+        return root.measuredWidth
+    }
+
+    /** Debug-preview diagnostics: the measured content and which statistics are showing. */
     fun layoutReport(maxPx: Int): String {
-        val width = root.width
-        val content = pillWidthPx(Int.MAX_VALUE)
-        return "window=${width}x${root.height} content=$content maxPx=$maxPx " +
-            "chip=${chipView.text} msgs=${messagesView.visibility == View.VISIBLE} " +
-            "watching=${watchingView.visibility == View.VISIBLE} " +
-            "time=${timeView.visibility == View.VISIBLE} " +
+        val content = measureRow()
+        return "window=${root.width}x${root.height} content=$content maxPx=$maxPx " +
+            "chip=${chipView.text} msgs=${shown(messagesView)} " +
+            "watching=${shown(watchingView)} time=${shown(timeView)} " +
             "clipped=${content > maxPx}"
     }
 
     /** Render one state snapshot. Shows only real values; never invents one. */
     fun render(state: LiveDashboardState, nowMs: Long) {
-        val word = state.chipWord()
-        chipView.text = word
+        chipView.text = state.chipWord()
         chipView.background = rounded(dp(9f), chipColor(state))
-
         show(messagesView, FloatingMetrics.pillStat("MSGS", state.messages))
         show(watchingView, FloatingMetrics.pillStat("WATCHING", state.watching))
         show(timeView, FloatingMetrics.pillDuration(state.liveSinceMs, nowMs)?.let { "TIME $it" })
@@ -130,11 +131,7 @@ class LiveDashboardView(
         view.visibility = if (value != null) View.VISIBLE else View.GONE
     }
 
-    private fun stat(): TextView = text("", metrics.statValueSp, bold = true).apply {
-        setTextColor(metrics.primaryTextColor)
-        maxLines = 1
-        visibility = View.GONE
-    }
+    private fun shown(view: View): Boolean = view.visibility == View.VISIBLE
 
     private fun chipColor(state: LiveDashboardState): Int {
         val alpha = 0x40000000
@@ -147,6 +144,10 @@ class LiveDashboardView(
     }
 
     // ---- builders -------------------------------------------------------
+
+    /** A row child with the standard gap before it. */
+    private fun gapped(width: Int, height: Int): LinearLayout.LayoutParams =
+        LinearLayout.LayoutParams(width, height).apply { marginStart = metrics.gapTightPx }
 
     /** The real launcher icon. Falls back to a plain round badge if it cannot load. */
     private fun buildAppIcon(): View {
@@ -165,7 +166,6 @@ class LiveDashboardView(
                 background = rounded(metrics.iconPx / 2, metrics.iconBackground)
             }
         }
-        // The icon opens the card; it is not a second fold target.
         view.contentDescription = "Mobile Gaming Streamer"
         view.isClickable = true
         view.setOnClickListener { onExpand() }
@@ -184,9 +184,10 @@ class LiveDashboardView(
         }
     }
 
-    /** Fixed horizontal gap (a real child, so it occupies width). */
-    private fun space(px: Int): View = View(context).also {
-        it.layoutParams = LinearLayout.LayoutParams(px, 1)
+    private fun stat(): TextView = text("", metrics.statValueSp, bold = true).apply {
+        setTextColor(metrics.primaryTextColor)
+        maxLines = 1
+        visibility = View.GONE
     }
 
     private fun dp(value: Float): Int = Math.round(value * density)

@@ -125,7 +125,7 @@ class FloatingCardStructureTest {
         val compact = member(service, "private fun createCompact(")
         assertTrue("the width is the measured row, capped to the screen", compact.contains("CompactPillFit.widthPx(view.pillWidthPx(available), screenW, density)"))
         assertTrue("the usable width leaves a screen margin", compact.contains("OverlayBarFit.availablePx"))
-        val measure = member(read("overlay/LiveDashboardView.kt"), "fun pillWidthPx(")
+        val measure = member(read("overlay/LiveDashboardView.kt"), "private fun measureRow(")
         assertTrue("content is measured without a size constraint", measure.contains("View.MeasureSpec.UNSPECIFIED"))
         assertFalse("no fixed info-column width", read("overlay/LiveDashboardView.kt").contains("INFO_MAX_DP"))
         assertFalse("no preferred-width strip", compact.contains("choice.widthPx"))

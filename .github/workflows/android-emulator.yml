@@ -295,11 +295,14 @@ jobs:
               adb logcat -c 2>/dev/null || true
               adb shell run-as "$PKG" am startservice --user 0 -n "$SVC" -a "$ACT" --es preview_theme "$theme" $EXTRA >/dev/null 2>&1
               sleep 3
-              LINE=$(adb logcat -d -s OverlayBar 2>&1 | grep "layout window=" | tail -1 | tr '\r\n' '  ' | sed 's/%/%25/g' | cut -c1-300)
+              LINE=$(adb logcat -d -s OverlayBar 2>&1 | grep -o 'layout window=.*' | tail -1 | tr -d '\r' | sed 's/^layout //' | cut -c1-200)
               echo "theme=$theme state=$state ${LINE:-none}" >> "$MATRIX"
-              echo "::notice::MATRIX theme=$theme state=$state ${LINE:-none}"
             done
           done
+          # One notice for the whole matrix: GitHub drops notices beyond a few
+          # per step, so the lines are joined with %0A inside one message.
+          NOTE=$(sed 's/%/%25/g' "$MATRIX" | awk 'BEGIN{ORS="%0A"} {print}')
+          echo "::notice::MATRIX%0A${NOTE}"
           exit 0
 
       - name: Run instrumented tests
