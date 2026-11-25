@@ -22,7 +22,10 @@ private val STARTING_KEYWORDS = listOf(
     "waiting for",
     "stream key accepted",
     "reconnect",
-    "60 fps unavailable"
+    "60 fps unavailable",
+    // A dual session with some outputs still connecting or dropped. It is
+    // running but never LIVE, so every "running" check must include it.
+    BroadcastStatusMessages.PARTLY_LIVE_PREFIX
 )
 
 private val ERROR_KEYWORDS = listOf(
@@ -70,6 +73,15 @@ object BroadcastStatusMessages {
     const val SCENE_SWITCHED = "Scene switched"
     const val SCENE_SWITCH_FAILED = "Scene switch failed • Keeping current video"
     const val UNABLE_TO_START_PREFIX = "Unable to start: "
+
+    /**
+     * A dual session where at least one output is delivering and at least one
+     * is not. It is never reported as LIVE. The prefix lets the overlay show a
+     * PARTIAL state with a working stop control.
+     */
+    const val PARTLY_LIVE_PREFIX = "Partly live"
+
+    fun partlyLive(live: Int, total: Int): String = "$PARTLY_LIVE_PREFIX ($live of $total)"
 
     /** Transitional encoder-ready line with the active profile label. */
     fun encoderReadyMessage(profileLabel: String): String =

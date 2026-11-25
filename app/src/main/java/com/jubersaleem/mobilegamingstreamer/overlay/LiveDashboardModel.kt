@@ -81,6 +81,7 @@ data class LiveDashboardState(
         floatingStatus == FloatingStatus.STOPPING -> "STOPPING"
         floatingStatus == FloatingStatus.ERROR -> "ERROR"
         floatingStatus == FloatingStatus.RECONNECTING -> "RECONNECTING"
+        floatingStatus == FloatingStatus.PARTIAL -> "PARTLY LIVE"
         !streaming -> "Stopped"
         live -> if (destinations.isBlank()) "LIVE" else "LIVE · $destinations"
         else -> if (destinations.isBlank()) "CONNECTING" else "CONNECTING · $destinations"

@@ -517,6 +517,17 @@ internal class DualOutputEngine(
 
         override fun onDisconnect() {
             Log.i(TAG, "[$id] disconnected")
+            // A transport that drops while this output is still active is a
+            // failure of this output only. Before this fix the model kept the
+            // output LIVE after its socket had gone. A deliberate stop has
+            // already moved the output to STOPPED (or the engine is released),
+            // so it is ignored here and is not reported as a fault.
+            if (released.get()) return
+            val current = state.byId(id) ?: return
+            if (!current.state.isActive) return
+            Log.w(TAG, "[$id] transport dropped while ${current.state}")
+            mutate { it.fail(id, FailureReason.TRANSPORT_FAILED) }
+            callbacks.onPipelineFailed(id, FailureReason.TRANSPORT_FAILED)
         }
 
         override fun onAuthError() {

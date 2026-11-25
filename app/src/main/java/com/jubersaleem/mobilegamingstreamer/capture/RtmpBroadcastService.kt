@@ -2218,6 +2218,9 @@ class RtmpBroadcastService : Service() {
             )
         }
 
+        // A new session identity for this engine. Its callbacks are accepted
+        // only while this token is the current one.
+        val sessionToken = dualGate.begin()
         val engine = DualOutputEngine(
             inputs = inputs,
             audioSource = audioSource,
@@ -2225,7 +2228,7 @@ class RtmpBroadcastService : Service() {
             audioSampleRate = 48_000,
             mediaProjection = projection,
             densityDpi = densityDpi,
-            callbacks = dualCallbacks
+            callbacks = SessionScopedCallbacks(dualGate, sessionToken, DualCallbacks(sessionToken))
         )
         activeDualEngine = engine
 
@@ -2245,6 +2248,9 @@ class RtmpBroadcastService : Service() {
             } catch (_: Throwable) {
             }
             activeDualEngine = null
+            // Callbacks from the refused engine must not reach any later session.
+            dualGate.invalidate()
+            dualOverallLive = false
             val reason = if (summary.isBlank()) {
                 "the outputs could not all start together"
             } else {
@@ -2255,6 +2261,7 @@ class RtmpBroadcastService : Service() {
 
         dualLabels = inputs.associate { it.id to it.label }
         dualFullyLive = false
+        dualOverallLive = false
         // Not live yet. LIVE is published only when a transport actually connects.
         streamingConfirmed = false
         display = null
@@ -2310,14 +2317,29 @@ class RtmpBroadcastService : Service() {
         )
     }
 
-    /** Callbacks from the dual engine, marshalled onto the service handler. */
-    private val dualCallbacks = object : DualOutputEngine.Callbacks {
+    /**
+     * Session identity for the dual engine. A new engine takes a new token, and
+     * releasing the engine invalidates it. Any callback still queued from an old
+     * engine is dropped before it can change this session's state.
+     */
+    private val dualGate = DualSessionGate()
+
+    /** True only when every dual output is LIVE. [update] reads this in dual mode. */
+    @Volatile
+    private var dualOverallLive = false
+
+    /** Callbacks from one dual session, marshalled onto the service handler. */
+    private inner class DualCallbacks(private val token: Long) : DualOutputEngine.Callbacks {
         override fun onPipelineLive(id: String) {
-            handler.post { recomputeDualAggregate() }
+            handler.post {
+                if (!dualGate.accepts(token)) return@post
+                recomputeDualAggregate()
+            }
         }
 
         override fun onPipelineFailed(id: String, reason: FailureReason) {
             handler.post {
+                if (!dualGate.accepts(token)) return@post
                 val label = dualLabels[id] ?: id
                 recordDiagnostic(
                     DiagnosticEventId.SECONDARY_FAILED,
@@ -2345,11 +2367,17 @@ class RtmpBroadcastService : Service() {
         }
 
         override fun onRenderFps(fps: Double) {
-            handler.post { currentDualFps = fps }
+            handler.post {
+                if (!dualGate.accepts(token)) return@post
+                currentDualFps = fps
+            }
         }
 
         override fun onAllPipelinesEnded() {
-            handler.post { recomputeDualAggregate() }
+            handler.post {
+                if (!dualGate.accepts(token)) return@post
+                recomputeDualAggregate()
+            }
         }
     }
 
@@ -2366,25 +2394,71 @@ class RtmpBroadcastService : Service() {
         val total = lifecycle.pipelines.size
         val live = lifecycle.pipelines.count { it.state == PipelineState.LIVE }
         if (lifecycle.allLive) dualFullyLive = true
-        val message = when {
-            lifecycle.allLive -> "LIVE · " + lifecycle.describe()
-            live > 0 -> "Partly live ($live of $total) · " + lifecycle.describe()
-            // Connected but no media yet: say exactly that, never "live".
-            lifecycle.pipelines.any { it.state == PipelineState.CONNECTED } ->
-                "Connected, waiting for media · " + lifecycle.describe()
-            else -> BroadcastStatusMessages.CONNECTING
+        // The session is LIVE only when every output is LIVE. Startup completion
+        // decides only whether a partly live set is still connecting (rolled back
+        // by the startup rule) or a running PARTIAL session that keeps going.
+        val overall = lifecycle.sessionOverall(startupComplete = dualFullyLive)
+        val message = when (overall) {
+            SessionOverall.LIVE -> "LIVE · " + lifecycle.describe()
+            SessionOverall.PARTIAL ->
+                BroadcastStatusMessages.partlyLive(live, total) + " · " + lifecycle.describe()
+            SessionOverall.ENDED -> "All outputs ended · " + lifecycle.describe()
+            SessionOverall.CONNECTING -> when {
+                // Never the word "live" on its own while startup is incomplete.
+                live > 0 -> "Connecting, $live of $total live · " + lifecycle.describe()
+                // Connected but no media yet: say exactly that.
+                lifecycle.pipelines.any { it.state == PipelineState.CONNECTED } ->
+                    "Connected, waiting for media · " + lifecycle.describe()
+                else -> BroadcastStatusMessages.CONNECTING
+            }
         }
-        // Before startup completes, a partly connected set is NOT live: the
-        // session still has to bring every output up or it is rolled back.
-        // After that, a partial loss keeps the session live with a named count.
-        val isLive = dualFullyLive && live > 0
+        dualOverallLive = overall == SessionOverall.LIVE
         streamingConfirmed = live > 0
-        publishState(isLive, message, 0L)
+        publishState(dualOverallLive, message, 0L)
+        // update() reads [dualOverallLive] in dual mode, so it cannot overwrite
+        // the aggregate with the single-output formula.
         update(message)
     }
 
     @Volatile
     private var currentDualFps: Double = 0.0
+
+    /**
+     * Each dual feed's own state, taken from the dual lifecycle. The single-output
+     * primary is never set on the dual path, so it cannot report the real state.
+     */
+    private fun dualOutputStatuses(): List<OutputAggregate.OutputStatus> {
+        val engine = activeDualEngine ?: return emptyList()
+        return engine.lifecycle().pipelines.map { pipeline ->
+            val state = when (pipeline.state) {
+                PipelineState.IDLE -> OutputAggregate.OutputState.IDLE
+                PipelineState.STARTING, PipelineState.CONNECTED -> OutputAggregate.OutputState.CONNECTING
+                PipelineState.LIVE -> OutputAggregate.OutputState.LIVE
+                PipelineState.FAILED -> OutputAggregate.OutputState.FAILED
+                PipelineState.STOPPED -> OutputAggregate.OutputState.STOPPED
+            }
+            OutputAggregate.OutputStatus(
+                label = dualLabels[pipeline.id] ?: pipeline.id,
+                state = state,
+                detail = pipeline.failure?.describe() ?: ""
+            )
+        }
+    }
+
+    /**
+     * The per-output aggregate for the status line, notification and saved state.
+     * Dual sessions report every feed; the single-output path is unchanged.
+     */
+    private fun currentOutputAggregate(): OutputAggregate.Aggregate {
+        val statuses = dualOutputStatuses()
+        return if (statuses.isNotEmpty()) {
+            OutputAggregate.combineAll(statuses.first(), statuses.drop(1))
+        } else {
+            OutputAggregate.combineAll(
+                primaryOutputStatus(), listOf(secondaryOutputStatus()) + extraOutputStatuses()
+            )
+        }
+    }
 
     /**
      * N4: attach the second output to the running encoder (one
@@ -3224,6 +3298,10 @@ class RtmpBroadcastService : Service() {
      * destroyed surface.
      */
     private fun releaseDualEngine() {
+        // End the session identity first, so no callback from this engine can
+        // be applied after the release, even if one is already queued.
+        dualGate.invalidate()
+        dualOverallLive = false
         val engine = activeDualEngine ?: return
         activeDualEngine = null
         try {
@@ -3461,8 +3539,15 @@ class RtmpBroadcastService : Service() {
         // bytes). Empty in single/dual sessions — the formula below
         // reduces exactly to history there.
         val extrasLive = extraSlots.any { it.confirmed }
-        val live = primaryLive || secondaryLive || extrasLive ||
-            (captureInterrupted && primarySettled && secondarySettled)
+        // Dual sessions: the aggregate decides, and it is LIVE only when every
+        // output is LIVE. The single-output flags are never set on that path,
+        // so using them here would overwrite the aggregate with "not live".
+        val live = if (activeDualEngine != null) {
+            dualOverallLive
+        } else {
+            primaryLive || secondaryLive || extrasLive ||
+                (captureInterrupted && primarySettled && secondarySettled)
+        }
         var text = message
         if (!secondaryStreamUrl.isNullOrBlank() || extraSlots.isNotEmpty()) {
             // Multi-output sessions name every extra output on each
@@ -3507,11 +3592,12 @@ class RtmpBroadcastService : Service() {
         val streamMuted = getSharedPreferences(STATE_PREFS, Context.MODE_PRIVATE)
             .getBoolean(KEY_STREAM_AUDIO_MUTED, false)
         // N4/N6 dashboard truth, computed once per publish.
-        val primary = primaryOutputStatus()
-        val secondary = secondaryOutputStatus()
-        val aggregate = OutputAggregate.combineAll(
-            primary, listOf(secondary) + extraOutputStatuses()
-        )
+        // Dual sessions: the first two feeds are the primary and secondary
+        // slots, reporting their own lifecycle state.
+        val dualStatuses = dualOutputStatuses()
+        val primary = dualStatuses.getOrNull(0) ?: primaryOutputStatus()
+        val secondary = dualStatuses.getOrNull(1) ?: secondaryOutputStatus()
+        val aggregate = currentOutputAggregate()
         val measuredBps = abrPolicy.measuredBps.toLong().coerceAtLeast(0L)
         // K9: the service owns the live bit (same truth as the status
         // broadcast); the provider half persists so a recreated UI shows
@@ -3631,9 +3717,7 @@ class RtmpBroadcastService : Service() {
         // N6: elapsed-time chronometer from the session wall epoch
         // (set once per session — reconnects never reset it) plus an
         // expanded view with the actual destinations and status.
-        val aggregate = OutputAggregate.combineAll(
-            primaryOutputStatus(), listOf(secondaryOutputStatus()) + extraOutputStatuses()
-        )
+        val aggregate = currentOutputAggregate()
         val destinations = buildString {
             append(primaryLabel)
             if (!secondaryStreamUrl.isNullOrBlank()) append(" + $secondaryLabel")

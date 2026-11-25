@@ -1323,6 +1323,7 @@ class FloatingControlService : Service() {
         ) directPhaseDetail else broadcastMessage
         statusLabel?.text = when (status) {
             FloatingStatus.LIVE -> "● LIVE  •  $message"
+            FloatingStatus.PARTIAL -> "◐ PARTLY LIVE  •  $message"
             FloatingStatus.STOPPING -> "■ STOPPING  •  $message"
             FloatingStatus.RECONNECTING -> "↻ RECONNECTING  •  $message"
             FloatingStatus.STARTING -> "◌ CONNECTING  •  $message"
@@ -1332,6 +1333,7 @@ class FloatingControlService : Service() {
         statusLabel?.setTextColor(
             when (status) {
                 FloatingStatus.LIVE -> clayPalette.secondary.toArgb()
+                FloatingStatus.PARTIAL -> clayPalette.warning.toArgb()
                 FloatingStatus.ERROR -> clayPalette.danger.toArgb()
                 FloatingStatus.STARTING, FloatingStatus.RECONNECTING, FloatingStatus.STOPPING -> clayPalette.warning.toArgb()
                 FloatingStatus.IDLE -> clayPalette.muted.toArgb()
@@ -1343,12 +1345,14 @@ class FloatingControlService : Service() {
                 status == FloatingStatus.STOPPING -> "STOPPING…"
                 armed -> "TAP AGAIN TO CONFIRM STOP"
                 status == FloatingStatus.LIVE -> "■  STOP LIVE STREAM"
+                status == FloatingStatus.PARTIAL -> "■  STOP STREAM"
                 status == FloatingStatus.STARTING || status == FloatingStatus.RECONNECTING -> "×  CANCEL STARTUP"
                 status == FloatingStatus.ERROR -> "↻  RETRY / OPEN SETUP"
                 else -> "↗  OPEN BROADCAST SETUP"
             }
             background = overlayButtonBackground(
-                if (status == FloatingStatus.LIVE || status == FloatingStatus.STARTING ||
+                if (status == FloatingStatus.LIVE || status == FloatingStatus.PARTIAL ||
+                    status == FloatingStatus.STARTING ||
                     status == FloatingStatus.RECONNECTING || status == FloatingStatus.STOPPING ||
                     status == FloatingStatus.ERROR
                 ) clayPalette.danger.toArgb() else clayPalette.accent.toArgb()

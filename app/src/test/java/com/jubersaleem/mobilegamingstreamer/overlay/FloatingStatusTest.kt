@@ -1,8 +1,11 @@
 package com.jubersaleem.mobilegamingstreamer.overlay
 
+import com.jubersaleem.mobilegamingstreamer.BroadcastStatusKind
+import com.jubersaleem.mobilegamingstreamer.BroadcastStatusMessages
 import com.jubersaleem.mobilegamingstreamer.classifyBroadcastStatus
 import com.jubersaleem.mobilegamingstreamer.isStartingBroadcastMessage
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Test
 
 class FloatingStatusTest {
@@ -58,5 +61,41 @@ class FloatingStatusTest {
         assertEquals("RECONNECTING", LiveDashboardState(streaming = true, floatingStatus = FloatingStatus.RECONNECTING).statusLine())
         // Streaming but not confirmed live: CONNECTING, never LIVE.
         assertEquals("CONNECTING", LiveDashboardState(streaming = true, live = false).statusLine())
+    }
+
+    // ---- Dual sessions: a partly live session is never LIVE ----------------
+
+    private val partlyMessage =
+        BroadcastStatusMessages.partlyLive(1, 2) +
+            " · horizontal: live 8000 kbps • vertical: failed (the stream connection dropped)"
+
+    @Test
+    fun aPartlyLiveSessionIsPartialNotLive() {
+        assertEquals(FloatingStatus.PARTIAL, status(partlyMessage, active = false))
+    }
+
+    @Test
+    fun aPartlyLiveSessionKeepsAStopControl() {
+        // Still on the air: a confirmed stop must reach STOPPING, not be dropped.
+        assertEquals(FloatingStatus.STOPPING, status(partlyMessage, active = false, stopRequested = true))
+    }
+
+    @Test
+    fun aPartlyLiveSessionWordedAsAFailureIsStillPartialNotError() {
+        assertEquals(FloatingStatus.PARTIAL, status(partlyMessage, active = false))
+        val kind = classifyBroadcastStatus(partlyMessage, active = false, starting = true)
+        assertEquals(BroadcastStatusKind.STARTING, kind)
+    }
+
+    @Test
+    fun aConnectingDualSessionIsStartingNotPartial() {
+        val message = "Connecting, 1 of 2 live · horizontal: live 8000 kbps • vertical: connecting…"
+        assertEquals(FloatingStatus.STARTING, status(message, active = false))
+    }
+
+    @Test
+    fun onlyAnActiveSessionReportsLive() {
+        assertFalse(status(partlyMessage, active = false) == FloatingStatus.LIVE)
+        assertEquals(FloatingStatus.LIVE, status("LIVE · horizontal: live • vertical: live", active = true))
     }
 }

@@ -1,6 +1,7 @@
 package com.jubersaleem.mobilegamingstreamer.overlay
 
 import com.jubersaleem.mobilegamingstreamer.BroadcastStatusKind
+import com.jubersaleem.mobilegamingstreamer.BroadcastStatusMessages
 import com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle
 
 /**
@@ -8,7 +9,7 @@ import com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle
  * source: the service's broadcast status (active flag and status message)
  * or a stop the user has confirmed. Nothing is inferred from a timer.
  */
-enum class FloatingStatus { IDLE, STARTING, RECONNECTING, LIVE, STOPPING, ERROR }
+enum class FloatingStatus { IDLE, STARTING, RECONNECTING, LIVE, PARTIAL, STOPPING, ERROR }
 
 /**
  * Maps the broadcast status to a floating state.
@@ -28,6 +29,13 @@ fun floatingStatusFor(
 ): FloatingStatus = when {
     active && stopRequested -> FloatingStatus.STOPPING
     active -> FloatingStatus.LIVE
+    // A dual session with some outputs live and some not. It is never LIVE, and
+    // it keeps a stop control because it is still on the air. Matched by the
+    // service's message prefix before the keyword classifier, which could read
+    // the failed output's wording as an error.
+    message.startsWith(BroadcastStatusMessages.PARTLY_LIVE_PREFIX) && stopRequested ->
+        FloatingStatus.STOPPING
+    message.startsWith(BroadcastStatusMessages.PARTLY_LIVE_PREFIX) -> FloatingStatus.PARTIAL
     kind == BroadcastStatusKind.STARTING && stopRequested -> FloatingStatus.STOPPING
     kind == BroadcastStatusKind.STARTING && message.contains("reconnect", ignoreCase = true) ->
         FloatingStatus.RECONNECTING
@@ -64,6 +72,7 @@ fun FloatingStatus.label(): String = when (this) {
     FloatingStatus.STARTING -> "STARTING"
     FloatingStatus.RECONNECTING -> "RECONNECTING"
     FloatingStatus.LIVE -> "LIVE"
+    FloatingStatus.PARTIAL -> "PARTLY LIVE"
     FloatingStatus.STOPPING -> "STOPPING"
     FloatingStatus.ERROR -> "ERROR"
 }
