@@ -380,20 +380,21 @@ class DualOutputPipelineTest {
     }
 
     @Test
-    fun destinationsPerPipelineMapsSocketsToEncoders() {
-        // Two destinations that want the same portrait output share one
-        // encoder but keep two independent sockets.
+    fun aDualDecisionHasOneEncoderPerDestinationNotSharedByProfile() {
+        // Identical profiles are not merged onto one encoder by default. In a
+        // dual session each destination is its own pipeline, so each has its
+        // own encoder and its own socket.
         val decision = DualOutputPlan.decide(
             listOf(
                 assignment("youtube", "YouTube", landscape1440()),
-                assignment("default", "RTMP A", portrait1080()),
-                assignment("d2", "RTMP B", portrait1080())
+                assignment("default", "RTMP", portrait1080())
             )
         ).getOrThrow()
         assertEquals(DualOutputPlan.EngineMode.DUAL_PIPELINE, decision.mode)
-        val groups = DualOutputPlan.destinationsPerPipeline(decision)
-        assertEquals(2, groups.size)
-        assertTrue(groups.any { it.containsAll(listOf("default", "d2")) })
-        assertNotNull(groups.firstOrNull { it.contains("youtube") })
+        assertEquals(2, DualOutputPlan.pipelinesOf(decision).size)
+        assertEquals(
+            decision.assignments.map { it.destinationId },
+            DualOutputPlan.pipelinesOf(decision).map { it.destinationId }
+        )
     }
 }

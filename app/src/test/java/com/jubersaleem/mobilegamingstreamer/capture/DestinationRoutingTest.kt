@@ -216,15 +216,13 @@ class DestinationRoutingTest {
     @Test
     fun aDestinationIsNeverGivenAnotherDestinationsProfile() {
         // Every bound output must carry exactly the profile it asked for.
-        // Two distinct outputs; a third destination sharing YouTube's output.
         val requested = listOf(
             req("youtube", "YouTube", landscape()),
-            req("default", "RTMP", portrait()),
-            req("third", "Other", landscape())
+            req("default", "RTMP", portrait())
         )
         val routed = DestinationRouting.route(requested)
         assertTrue(routed.isStartable)
-        assertEquals(3, routed.bound.size)
+        assertEquals(2, routed.bound.size)
         val asked = requested.associate { it.destinationId to it.profile }
         for (bound in routed.bound) {
             assertEquals("profile swapped for ${bound.label}", asked.getValue(bound.destinationId), bound.profile)

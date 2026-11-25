@@ -177,10 +177,9 @@ object DualOutputPlan {
     }
 
     /**
-     * Group assignments into the pipelines the engine will actually open.
-     *
-     * Destinations that want the same output share one pipeline (and one
-     * encoder). Only valid for a [Decision] that already succeeded.
+     * The pipelines the engine opens: one per destination. Identical profiles
+     * are NOT merged onto one encoder. Only valid for a [Decision] that already
+     * succeeded.
      */
     fun pipelinesOf(decision: Decision): List<Assignment> {
         if (!decision.isDual) return listOfNotNull(
@@ -188,25 +187,6 @@ object DualOutputPlan {
                 Assignment(it.destinationId, it.label, decision.sharedProfile ?: it.profile)
             }
         )
-        val out = mutableListOf<Assignment>()
-        for (assignment in decision.assignments) {
-            if (out.none { sameRendering(it.profile, assignment.profile) }) {
-                out.add(assignment)
-            }
-        }
-        return out
-    }
-
-    /**
-     * Which destinations share each pipeline (for honest reporting: a
-     * pipeline can carry more than one socket).
-     */
-    fun destinationsPerPipeline(decision: Decision): List<List<String>> {
-        val pipelines = pipelinesOf(decision)
-        return pipelines.map { pipeline ->
-            decision.assignments
-                .filter { sameRendering(it.profile, pipeline.profile) }
-                .map { it.destinationId }
-        }
+        return decision.assignments
     }
 }
