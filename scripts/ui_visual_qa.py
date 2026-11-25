@@ -684,8 +684,11 @@ def bar_broadcast(theme: str, hide: bool = False) -> None:
     """Start the debug layout preview through run-as (debug package only).
 
     `am startservice` prints "Starting service" on success and "Error" or an
-    exception on failure. A background-start refusal is reported as an error."""
-    args = ["shell", "run-as", PKG, "am", "startservice", "-n", BAR_SERVICE,
+    exception on failure. `--user 0` is required: without it, run-as calls the
+    service as user -2 (current), and the shell is refused with
+    "Permission Denial ... requires INTERACT_ACROSS_USERS" (seen on the CI
+    emulator, run 45585611445)."""
+    args = ["shell", "run-as", PKG, "am", "startservice", "--user", "0", "-n", BAR_SERVICE,
             "-a", BAR_ACTION, "--es", "preview_theme", theme.lower()]
     if hide:
         args += ["--ez", "preview_hide", "true"]

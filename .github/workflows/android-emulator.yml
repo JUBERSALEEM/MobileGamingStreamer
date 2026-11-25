@@ -255,7 +255,7 @@ jobs:
             adb shell appops set "$PKG" SYSTEM_ALERT_WINDOW allow 2>&1 || true
             adb logcat -c 2>/dev/null || true
             echo "== run-as start (dark)"
-            START=$(adb shell run-as "$PKG" am startservice -n "$SVC" -a "$ACT" --es preview_theme dark 2>&1)
+            START=$(adb shell run-as "$PKG" am startservice --user 0 -n "$SVC" -a "$ACT" --es preview_theme dark 2>&1)
             echo "$START"
             sleep 8
             echo "== window"
