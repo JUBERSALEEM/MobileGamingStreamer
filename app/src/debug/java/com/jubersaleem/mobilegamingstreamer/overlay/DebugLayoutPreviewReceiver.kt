@@ -14,7 +14,8 @@ import android.content.pm.ApplicationInfo
  * build that is not debuggable.
  *
  * Usage (adb):
- *   am broadcast -n <pkg>/.overlay.DebugLayoutPreviewReceiver \
+ *   am broadcast -n com.jubersaleem.mobilegamingstreamer.debug/
+ *     com.jubersaleem.mobilegamingstreamer.overlay.DebugLayoutPreviewReceiver \
  *     -a com.jubersaleem.mobilegamingstreamer.debug.LAYOUT_PREVIEW \
  *     --es preview_theme dark [--ez preview_hide true]
  */
