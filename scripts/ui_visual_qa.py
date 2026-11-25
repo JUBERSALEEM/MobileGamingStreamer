@@ -30,10 +30,12 @@ import json
 import os
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import time
 import xml.etree.ElementTree as ET
+import zlib
 from datetime import datetime, timezone
 
 PKG = os.environ.get("MGS_PACKAGE", "com.jubersaleem.mobilegamingstreamer.debug")
@@ -177,13 +179,27 @@ def visible_sample(root: ET.Element | None, limit: int = 400) -> str:
     return " | ".join(seen[:limit])
 
 
+def scroll_to_top(swipes: int = 6) -> None:
+    """Pages keep their scroll position across navigation, so the header with
+    the page's title can be off-screen. Swipe down to the top."""
+    for _ in range(swipes):
+        width, height = screen_size(dump_root())
+        adb("shell", "input", "swipe", str(width // 2), str(int(height * 0.30)),
+            str(width // 2), str(int(height * 0.92)), "300", timeout=30)
+        time.sleep(0.4)
+
+
 def wait_for_marker(marker, timeout: float = 20.0) -> ET.Element:
     deadline = time.time() + timeout
     root = None
+    scrolled = False
     while time.time() < deadline:
         root = dump_root()
         if contains_marker(root, marker):
             return root
+        if not scrolled:
+            scrolled = True
+            scroll_to_top()
         time.sleep(0.8)
     save_debug_dump(f"missing-{safe(marker_label(marker))}", root)
     if not failure_sample:
@@ -327,13 +343,16 @@ def go_settings() -> None:
 
 
 def selected_state(root: ET.Element, option: str) -> bool | None:
-    """True if the option node (or an ancestor) reports selected=true."""
+    """True if the option (or an ancestor) reports it is chosen.
+
+    ClayOptionGroup uses selectable(role = RadioButton), which Compose exposes
+    as checked="true" (not selected="true"). Both are accepted."""
     matches = find_nodes(root, option)
     if not matches:
         return None
     for node, ancestors in matches:
         for candidate in (node, *reversed(ancestors)):
-            if candidate.get("selected") == "true":
+            if candidate.get("selected") == "true" or candidate.get("checked") == "true":
                 return True
     return False
 
@@ -386,19 +405,80 @@ def stable_capture(path: str, timeout: float = 25.0) -> tuple[bytes, bool]:
     return data, stable
 
 
+def _unfilter(ftype: int, line: bytearray, prev: bytearray, bpp: int) -> bytearray:
+    """PNG scanline unfilter (filter types 0-4)."""
+    if ftype == 0:
+        return line
+    out = bytearray(len(line))
+    for i, x in enumerate(line):
+        a = out[i - bpp] if i >= bpp else 0
+        b = prev[i]
+        if ftype == 1:
+            out[i] = (x + a) & 0xFF
+        elif ftype == 2:
+            out[i] = (x + b) & 0xFF
+        elif ftype == 3:
+            out[i] = (x + ((a + b) >> 1)) & 0xFF
+        elif ftype == 4:
+            c = prev[i - bpp] if i >= bpp else 0
+            p = a + b - c
+            pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
+            pred = a if (pa <= pb and pa <= pc) else (b if pb <= pc else c)
+            out[i] = (x + pred) & 0xFF
+        else:
+            raise ValueError(f"unknown PNG filter {ftype}")
+    return out
+
+
+def png_mean_luminance(path: str) -> float | None:
+    """Mean Rec.709 luma (0..1) of an 8-bit RGB/RGBA non-interlaced PNG.
+
+    Pure standard library, sampled every 8th row and column. Returns None when
+    the file cannot be read, so the theme check is reported as unverified."""
+    try:
+        with open(path, "rb") as handle:
+            data = handle.read()
+        if data[:8] != b"\x89PNG\r\n\x1a\n":
+            return None
+        pos, idat, header = 8, [], None
+        while pos + 8 <= len(data):
+            length = int.from_bytes(data[pos:pos + 4], "big")
+            kind = data[pos + 4:pos + 8]
+            body = data[pos + 8:pos + 8 + length]
+            pos += 12 + length
+            if kind == b"IHDR":
+                header = struct.unpack(">IIBBBBB", body)
+            elif kind == b"IDAT":
+                idat.append(body)
+            elif kind == b"IEND":
+                break
+        if header is None:
+            return None
+        width, height, depth, colour, _, _, interlace = header
+        if depth != 8 or interlace != 0 or colour not in (2, 6):
+            return None
+        bpp = 3 if colour == 2 else 4
+        raw = zlib.decompress(b"".join(idat))
+        stride = width * bpp
+        prev = bytearray(stride)
+        total, count, index = 0.0, 0, 0
+        for y in range(height):
+            ftype = raw[index]
+            line = bytearray(raw[index + 1:index + 1 + stride])
+            index += 1 + stride
+            cur = _unfilter(ftype, line, prev, bpp)
+            if y % 8 == 0:
+                for x in range(0, stride - bpp + 1, bpp * 8):
+                    total += 0.2126 * cur[x] + 0.7152 * cur[x + 1] + 0.0722 * cur[x + 2]
+                    count += 1
+            prev = cur
+        return (total / count) / 255.0 if count else None
+    except (OSError, ValueError, zlib.error, struct.error):
+        return None
+
+
 def mean_luminance(path: str) -> float | None:
-    for tool in (["convert"], ["magick"]):
-        cmd = tool + [path, "-colorspace", "Gray", "-format", "%[fx:mean]", "info:"]
-        try:
-            res = subprocess.run(cmd, capture_output=True, timeout=90)
-        except FileNotFoundError:
-            continue
-        if res.returncode == 0:
-            try:
-                return float(res.stdout.decode().strip())
-            except ValueError:
-                return None
-    return None
+    return png_mean_luminance(path)
 
 
 def add_record(theme: str, screen: str, status: str, **fields) -> None:
@@ -422,6 +502,9 @@ def capture_screen(theme: str, screen: str, marker: str, *, selected_option: str
     try:
         root = wait_stable_text()
         if not contains_marker(root, marker):
+            scroll_to_top()
+            root = wait_stable_text()
+        if not contains_marker(root, marker):
             raise RuntimeError(f"marker {marker!r} not visible at capture time")
         selected = selected_state(root, selected_option) if selected_option else None
         _, stable = stable_capture(file_path)
@@ -429,8 +512,13 @@ def capture_screen(theme: str, screen: str, marker: str, *, selected_option: str
         theme_ok = None
         if expect_theme and luminance is not None:
             theme_ok = (luminance > 0.5) if theme == "Light" else (luminance < 0.5)
-        theme_active = (theme_ok is not False) and (selected is not False)
-        status = "captured" if (theme_active or not expect_theme) else "captured_theme_mismatch"
+        theme_active = (theme_ok is True) and (selected is not False)
+        if not expect_theme:
+            status = "captured"
+        elif theme_ok is None:
+            status = "captured_theme_unverified"
+        else:
+            status = "captured" if theme_active else "captured_theme_mismatch"
         add_record(
             theme, screen, status, file=file_rel.replace(os.sep, "/"), marker=marker_label(marker),
             marker_visible=True, pixel_stable=stable,
