@@ -123,6 +123,17 @@ internal class DualOutputEngine(
     private var scratchSurface: EGLSurface = EGL14.EGL_NO_SURFACE
     /** The session's single VirtualDisplay when this engine owns capture. */
     private var virtualDisplay: android.hardware.display.VirtualDisplay? = null
+
+    /**
+     * True once THIS engine has started the shared audio source.
+     *
+     * The audio source is owned by the service, which also hands it to the
+     * shared RootEncoder path. The engine may only release it if the
+     * engine actually took it over. Without this flag a failed dual start
+     * released the source and the fallback then tried to stream from a
+     * released source -- silence, with no error surfaced.
+     */
+    private var audioOwned = false
     /** Guards the frame-available handshake between producer and renderer. */
     private val frameAvailableLock = Object()
     @Volatile private var frameAvailable = false
@@ -339,7 +350,14 @@ internal class DualOutputEngine(
             state = state.start(input.id)
             bringUp(input, sourceWidth, sourceHeight)
         }
-        startAudio()
+        // Audio is part of the session: if the shared source could not be
+        // started, the caller must be told so it can fall back to the
+        // proven path rather than silently delivering a video-only stream.
+        if (audioSource != null && !startAudio()) {
+            Log.e(TAG, "shared audio could not start; refusing the dual session")
+            releaseInternal(blocking = false)
+            return false
+        }
         return true
     }
 
@@ -548,35 +566,57 @@ internal class DualOutputEngine(
      * silent-but-live stream is better than no stream, and the caller
      * decides how to surface it.
      */
-    private fun startAudio() {
-        val source = audioSource ?: return
+    private fun startAudio(): Boolean {
+        val source = audioSource ?: return true
         try {
             if (!source.init(audioSampleRate, true, false, false)) {
-                Log.w(TAG, "audio source init failed; streaming video only")
-                return
+                Log.w(TAG, "audio source init failed")
+                return false
             }
             val encoder = AudioEncoder(audioDataCallback)
             if (!encoder.prepareAudioEncoder(audioBitrate, audioSampleRate, true)) {
+                // init() succeeded, so the source holds real resources.
+                // Release it here: no frames will ever be pulled from it,
+                // and leaving it initialized leaks the audio input.
                 Log.w(TAG, "audio encoder prepare failed; streaming video only")
-                return
+                try {
+                    source.release()
+                } catch (_: Exception) {
+                }
+                return false
             }
+            // Take ownership BEFORE starting anything, so a throw halfway
+            // through still releases whatever was acquired.
+            audioOwned = true
             audioEncoder = encoder
             encoder.start(com.pedro.common.TimeUtils.getCurrentTimeMicro())
             source.start(microphoneCallback)
             Log.i(TAG, "shared audio encode started: $audioSampleRate Hz, ${audioBitrate / 1000} kbps")
+            return true
         } catch (error: Exception) {
             Log.w(TAG, "audio start failed: " + (error.message ?: "unknown"))
+            // Undo a partial start instead of leaking the encoder or the
+            // source; stopAudio() honours audioOwned.
+            stopAudio()
+            return false
         }
     }
 
     private fun stopAudio() {
-        try {
-            audioSource?.stop()
-        } catch (_: Exception) {
-        }
-        try {
-            audioSource?.release()
-        } catch (_: Exception) {
+        // Only touch the shared source if this engine took it over. When a
+        // dual start failed before starting audio, the service keeps using
+        // the same source for the shared fallback path, and releasing it
+        // here would silently mute that stream.
+        if (audioOwned) {
+            try {
+                audioSource?.stop()
+            } catch (_: Exception) {
+            }
+            try {
+                audioSource?.release()
+            } catch (_: Exception) {
+            }
+            audioOwned = false
         }
         try {
             audioEncoder?.stop()
