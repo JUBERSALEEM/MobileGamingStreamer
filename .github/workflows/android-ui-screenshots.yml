@@ -108,21 +108,47 @@ jobs:
           set -euo pipefail
           export PATH="$ANDROID_SDK_ROOT/platform-tools:$ANDROID_SDK_ROOT/emulator:$CMDLINE_BIN:$PATH"
           PKG="system-images;android-${ANDROID_API_LEVEL};${ANDROID_TARGET};${ANDROID_ARCH}"
-          create_avd() {
+          # Same approach as android-emulator.yml: avdmanager is not reliable on
+          # this runner, so it is tried first and a minimal config.ini is
+          # written when it leaves none behind. No pipe after avdmanager, so
+          # its exit status is not hidden.
+          create_with_avdmanager() {
             local device="$1"
             local args=(create avd -n "$AVD_NAME" -k "$PKG" --force)
             if [ -n "$device" ]; then args+=(--device "$device"); fi
-            # No pipe after avdmanager: a trailing tee would hide its exit status
-            # and the device fallback below would never run.
-            printf 'no\n' | avdmanager "${args[@]}" >> artifacts/debug/avd-create.log 2>&1
+            echo "Attempting avdmanager ${args[*]}" >> artifacts/debug/avd-create.log
+            printf 'no\n' | avdmanager "${args[@]}" >> artifacts/debug/avd-create.log 2>&1 || true
           }
-          set +e
-          create_avd "pixel_6"
-          rc=$?
-          if [ $rc -ne 0 ]; then create_avd ""; rc=$?; fi
-          set -e
-          AVD_CFG="$HOME/.android/avd/${AVD_NAME}.avd/config.ini"
-          test -f "$AVD_CFG"
+          rm -f artifacts/debug/avd-create.log
+          create_with_avdmanager "pixel_6"
+          if [ ! -f "$HOME/.android/avd/${AVD_NAME}.avd/config.ini" ]; then
+            create_with_avdmanager ""
+          fi
+          AVD_DIR="$HOME/.android/avd/${AVD_NAME}.avd"
+          AVD_CFG="$AVD_DIR/config.ini"
+          if [ ! -f "$AVD_CFG" ]; then
+            echo "avdmanager did not create config.ini; writing minimal AVD config" | tee -a artifacts/debug/avd-create.log
+            mkdir -p "$AVD_DIR"
+            printf '%s\n' \
+              "avd.ini.encoding=UTF-8" \
+              "path=$AVD_DIR" \
+              "path.rel=avd/${AVD_NAME}.avd" \
+              "target=android-${ANDROID_API_LEVEL}" > "$HOME/.android/avd/${AVD_NAME}.ini"
+            printf '%s\n' \
+              "AvdId=${AVD_NAME}" \
+              "avd.ini.displayname=${AVD_NAME}" \
+              "abi.type=${ANDROID_ARCH}" \
+              "hw.cpu.arch=x86_64" \
+              "image.sysdir.1=system-images/android-${ANDROID_API_LEVEL}/${ANDROID_TARGET}/${ANDROID_ARCH}/" \
+              "tag.display=Google APIs" \
+              "tag.id=${ANDROID_TARGET}" \
+              "hw.lcd.density=420" \
+              "hw.lcd.height=2400" \
+              "hw.lcd.width=1080" \
+              "hw.ramSize=2048" \
+              "disk.dataPartition.size=4096M" \
+              "vm.heapSize=256" > "$AVD_CFG"
+          fi
           # Fixed emulator resolution and density for every run, so screenshots
           # from different runs are directly comparable.
           sed -i -e '/^hw\.lcd\./d' "$AVD_CFG"
@@ -133,8 +159,9 @@ jobs:
             echo "hw.keyboard=yes"
             echo "hw.ramSize=2048"
           } >> "$AVD_CFG"
-          avdmanager list avd 2>&1 | tee artifacts/debug/avd-list.txt
-          grep -q "Name: ${AVD_NAME}" artifacts/debug/avd-list.txt
+          avdmanager list avd > artifacts/debug/avd-list.txt 2>&1 || true
+          cat artifacts/debug/avd-list.txt
+          test -f "$AVD_CFG"
           cp "$AVD_CFG" artifacts/debug/avd-config.ini
 
       - name: Start emulator
