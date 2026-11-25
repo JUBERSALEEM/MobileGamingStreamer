@@ -877,6 +877,8 @@ class MainActivity : ComponentActivity() {
             decodeSceneStudioRoute(navLoaded.route, scenes.map { it.id })
         )
         sceneRoute = studioNav.current
+        // The floating card's Settings action asks for a page. Unknown values are ignored.
+        applyRequestedPage(intent)
         editorState.restore(
             decodeEditorSelections(navLoaded.selections)
                 .filterKeys { id -> scenes.any { it.id == id } }
@@ -2526,6 +2528,21 @@ class MainActivity : ComponentActivity() {
     private fun syncSceneRoute() {
         sceneRoute = studioNav.current
         persistNav()
+    }
+
+    /** Opens the page the floating card asked for (see FloatingControlService.EXTRA_OPEN_PAGE). */
+    private fun applyRequestedPage(launchIntent: Intent?) {
+        val requested = launchIntent?.getStringExtra(FloatingControlService.EXTRA_OPEN_PAGE) ?: return
+        if (requested in knownStudioPages) {
+            page = requested
+            persistNav()
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        applyRequestedPage(intent)
     }
 
     private fun persistNav() {

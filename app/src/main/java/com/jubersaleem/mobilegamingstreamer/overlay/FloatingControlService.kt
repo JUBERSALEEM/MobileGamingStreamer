@@ -31,12 +31,10 @@ import android.widget.Toast
 import com.jubersaleem.mobilegamingstreamer.R
 import com.jubersaleem.mobilegamingstreamer.ThemePrefs
 import com.jubersaleem.mobilegamingstreamer.AudioRouteLabels
-import com.jubersaleem.mobilegamingstreamer.formatSessionElapsed
 import com.jubersaleem.mobilegamingstreamer.capture.RtmpBroadcastService
 import com.jubersaleem.mobilegamingstreamer.chat.ChatManagerHolder
 import com.jubersaleem.mobilegamingstreamer.classifyBroadcastStatus
 import com.jubersaleem.mobilegamingstreamer.isStartingBroadcastMessage
-import com.jubersaleem.mobilegamingstreamer.capture.DeviceVitals
 import com.jubersaleem.mobilegamingstreamer.capture.SpeakerMutePolicy
 import com.jubersaleem.mobilegamingstreamer.capture.SpeakerMuteState
 import com.jubersaleem.mobilegamingstreamer.capture.VitalFormats
@@ -74,6 +72,15 @@ class FloatingControlService : Service() {
         override fun onLowMemory() {}
     }
     private val dimRunnable = Runnable { bubble?.alpha = 0.38f }
+
+    /** Refreshes the card's duration once a second while the card is visible. Stops itself when hidden. */
+    private val sessionTicker = object : Runnable {
+        override fun run() {
+            if (panel?.visibility != View.VISIBLE) return
+            renderSession()
+            handler.postDelayed(this, 1000L)
+        }
+    }
     private var statusReceiverRegistered = false
     private var stopButton: Button? = null
     private var speakerSwitch: PillSwitchView? = null
@@ -122,14 +129,17 @@ class FloatingControlService : Service() {
     private var liveStartMs = 0L
     /** Direct broadcast title (from the Direct metadata prefs). */
     private var streamTitle = ""
-    private var sessOutputsLabel: TextView? = null
-    private var sessBitrateLabel: TextView? = null
-    private var sessHealthLabel: TextView? = null
-    private var sessStatsLabel: TextView? = null
-    private var sessVitalsLabel: TextView? = null
+    // Expanded-card metric values and labels (null while the card is not built).
+    private var metricViewers: TextView? = null
+    private var metricChat: TextView? = null
+    private var metricDuration: TextView? = null
+    private var metricResolution: TextView? = null
+    private var metricFps: TextView? = null
+    private var metricBitrate: TextView? = null
+    private var connectionLabel: TextView? = null
+    private var destinationLabel: TextView? = null
+    private var chatSectionView: View? = null
     private var lastVitalsMs = 0L
-    private var cpuBaseline: DeviceVitals.CpuBaseline? = null
-    private var vitalsText = ""
 
     private val broadcastReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -489,49 +499,78 @@ class FloatingControlService : Service() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(12), dp(10), dp(12), dp(12))
         }
+
+        // Header: real launcher icon, app title and destination, collapse, hide.
         val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        val title = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            addView(ImageView(this@FloatingControlService).apply {
-                // The real launcher icon, inside the card (not a separate bubble).
-                setImageDrawable(packageManager.getApplicationIcon(applicationInfo))
-                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            }, LinearLayout.LayoutParams(dp(28), dp(28)).apply { rightMargin = dp(8) })
-            addView(TextView(this@FloatingControlService).apply {
-                text = "Mobile Gaming Streamer"
-                setTextColor(clayPalette.text.toArgb())
-                textSize = 13f
-                typeface = Typeface.DEFAULT_BOLD
-                maxLines = 1
-                ellipsize = android.text.TextUtils.TruncateAt.END
-            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        header.addView(ImageView(this).apply {
+            setImageDrawable(packageManager.getApplicationIcon(applicationInfo))
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }, LinearLayout.LayoutParams(dp(32), dp(32)).apply { rightMargin = dp(10) })
+        val titles = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        titles.addView(TextView(this).apply {
+            text = "Mobile Gaming Streamer"
+            setTextColor(clayPalette.text.toArgb())
+            textSize = 13f
+            typeface = Typeface.DEFAULT_BOLD
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+        })
+        destinationLabel = TextView(this).apply {
+            text = FloatingMetrics.UNAVAILABLE
+            setTextColor(clayPalette.muted.toArgb())
+            textSize = 10f
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
         }
-        val minimize = clayOverlayButton("—", 14f).apply {
+        titles.addView(destinationLabel)
+        header.addView(titles, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        header.addView(clayOverlayButton("—", 14f).apply {
             contentDescription = "Minimize floating controls"
             setOnClickListener { panel?.visibility = View.GONE; bubble?.visibility = View.VISIBLE; scheduleDim() }
-        }
-        header.addView(title, LinearLayout.LayoutParams(0, dp(48), 1f))
-        header.addView(minimize, LinearLayout.LayoutParams(dp(48), dp(48)))
-        header.addView(clayOverlayButton("×", 14f).apply { contentDescription = "Hide floating controls"; setOnClickListener { dismissBubbleByDrag() } }, LinearLayout.LayoutParams(dp(48), dp(48)))
+        }, LinearLayout.LayoutParams(dp(48), dp(48)))
+        header.addView(clayOverlayButton("×", 14f).apply {
+            contentDescription = "Hide floating controls"
+            setOnClickListener { dismissBubbleByDrag() }
+        }, LinearLayout.LayoutParams(dp(48), dp(48)))
         content.addView(header)
 
+        // Status: the state word and the service's own message.
         val status = TextView(this).apply {
-            text = "Broadcast setup ready"
+            text = "○ IDLE"
             setTextColor(clayPalette.muted.toArgb())
             textSize = 11f
             typeface = Typeface.MONOSPACE
-            setPadding(0, dp(3), 0, dp(8))
+            setPadding(0, dp(4), 0, dp(6))
         }
         statusLabel = status
         content.addView(status)
-        val label = TextView(this).apply {
-            text = "VIDEO BITRATE"
+
+        // Live statistics: viewers, chat, duration. Each is "—" until real.
+        content.addView(sectionLabel("LIVE"))
+        val liveRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        metricViewers = addMetricTile(liveRow, "VIEWERS")
+        metricChat = addMetricTile(liveRow, "CHAT")
+        metricDuration = addMetricTile(liveRow, "DURATION")
+        content.addView(liveRow)
+
+        // Stream info: resolution, frame rate, bitrate, and the connection line.
+        content.addView(sectionLabel("STREAM"))
+        val infoRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        metricResolution = addMetricTile(infoRow, "RESOLUTION")
+        metricFps = addMetricTile(infoRow, "FPS")
+        metricBitrate = addMetricTile(infoRow, "BITRATE")
+        content.addView(infoRow)
+        connectionLabel = TextView(this).apply {
+            text = FloatingMetrics.UNAVAILABLE
             setTextColor(clayPalette.muted.toArgb())
             textSize = 10f
-            typeface = Typeface.DEFAULT_BOLD
+            typeface = Typeface.MONOSPACE
+            setPadding(dp(2), dp(4), 0, dp(4))
         }
-        content.addView(label)
+        content.addView(connectionLabel)
+
+        // Video bitrate requests (real requests to the encoder, not indicators).
+        content.addView(sectionLabel("VIDEO BITRATE REQUEST"))
         val bitrateRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         listOf(4000, 6000, 8000, 12000, 16000, 18000).forEach { kbps ->
             val button = clayOverlayButton("${kbps / 1000}M", 10f).apply {
@@ -546,21 +585,8 @@ class FloatingControlService : Service() {
         }
         content.addView(bitrateRow)
 
-        // N5/N6 session dashboard (measured truth, refreshed per publish).
-        val sessTitle = TextView(this).apply {
-            text = "SESSION"
-            setTextColor(clayPalette.muted.toArgb())
-            textSize = 10f
-            typeface = Typeface.DEFAULT_BOLD
-            setPadding(0, dp(6), 0, 0)
-        }
-        content.addView(sessTitle)
-        sessOutputsLabel = sessLine(content)
-        sessBitrateLabel = sessLine(content)
-        sessHealthLabel = sessLine(content)
-        sessStatsLabel = sessLine(content)
-        sessVitalsLabel = sessLine(content)
-
+        // Controls: three pill switches, each with its real ON/OFF state.
+        content.addView(sectionLabel("CONTROLS"))
         val speakerSw = pillSwitch().apply {
             contentDescription = "Local speaker"
             onCheckedChange = { _ -> toggleSpeakerMute() }
@@ -576,8 +602,8 @@ class FloatingControlService : Service() {
             }
         }
         streamAudioSwitch = streamSw
-        // N6 independent mic mute (mic leg only; game keeps flowing).
         content.addView(toggleRow("Stream audio", "Game and microphone in the stream.", streamSw))
+        // N6 independent mic mute (mic leg only; game keeps flowing).
         val micSw = pillSwitch().apply {
             contentDescription = "Microphone"
             onCheckedChange = { on ->
@@ -589,6 +615,20 @@ class FloatingControlService : Service() {
         micSwitch = micSw
         content.addView(toggleRow("Microphone", "Mutes only the mic. Game audio keeps flowing.", micSw))
 
+        // Actions: Chat reveals the chat section below; Settings opens the app's
+        // Settings page. Both are real navigation, not decoration.
+        val actionRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        actionRow.addView(clayOverlayButton("CHAT", 11f).apply {
+            contentDescription = "Show live chat"
+            setOnClickListener { revealChatSection() }
+        }, LinearLayout.LayoutParams(0, dp(48), 1f).apply { rightMargin = dp(4) })
+        actionRow.addView(clayOverlayButton("SETTINGS", 11f).apply {
+            contentDescription = "Open Settings in the app"
+            setOnClickListener { openAppPage(PAGE_SETTINGS) }
+        }, LinearLayout.LayoutParams(0, dp(48), 1f).apply { leftMargin = dp(4) })
+        content.addView(actionRow)
+
+        // Stop: two taps while live or starting (see StopConfirmation).
         val stop = clayOverlayButton("", 12f).apply {
             setTextColor(clayPalette.onPrimary.toArgb())
             setOnClickListener {
@@ -614,23 +654,19 @@ class FloatingControlService : Service() {
                         text = "CANCELLING…"
                         RtmpBroadcastService.requestStop(this@FloatingControlService)
                     }
-                    else -> {
-                        val launch = Intent(this@FloatingControlService, com.jubersaleem.mobilegamingstreamer.MainActivity::class.java)
-                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                        startActivity(launch)
-                    }
+                    else -> openAppPage(null)
                 }
             }
         }
         stopButton = stop
-        content.addView(stop)
+        content.addView(stop, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(48)).apply { topMargin = dp(6) })
 
-        // L4b native chat (account linking + live messages + send).
-        // Kept below primary live controls so status/viewer/audio/stop
-        // remain visible when the panel is expanded.
+        // L4b native chat (account linking + live messages + send), below the controls.
         val controller = OverlayChatController(this, ChatManagerHolder.get(this))
         chatController = controller
-        content.addView(controller.buildSection())
+        val chatSection = controller.buildSection()
+        chatSectionView = chatSection
+        content.addView(chatSection)
         val footer = TextView(this).apply {
             setTextColor(clayPalette.disabled.toArgb())
             textSize = 9f
@@ -663,6 +699,62 @@ class FloatingControlService : Service() {
         root.visibility = View.GONE
         wm.addView(root, lp)
         attachWindowDrag(header, root, lp, dp(320), dp(520))
+    }
+
+    /** A small section label inside the card (not a card of its own). */
+    private fun sectionLabel(text: String): TextView = TextView(this).apply {
+        this.text = text
+        setTextColor(clayPalette.muted.toArgb())
+        textSize = 10f
+        typeface = Typeface.DEFAULT_BOLD
+        setPadding(dp(2), dp(8), 0, dp(4))
+    }
+
+    /** One metric cell: caption above the value. Returns the value view. */
+    private fun addMetricTile(row: LinearLayout, caption: String): TextView {
+        val cell = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(8), dp(6), dp(8), dp(6))
+            background = overlayButtonBackground(clayPalette.inset.toArgb())
+        }
+        cell.addView(TextView(this).apply {
+            text = caption
+            setTextColor(clayPalette.muted.toArgb())
+            textSize = 9f
+            typeface = Typeface.DEFAULT_BOLD
+            maxLines = 1
+        })
+        val value = TextView(this).apply {
+            text = FloatingMetrics.UNAVAILABLE
+            setTextColor(clayPalette.text.toArgb())
+            textSize = 15f
+            typeface = Typeface.DEFAULT_BOLD
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+        }
+        cell.addView(value)
+        row.addView(cell, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+            setMargins(dp(2), dp(2), dp(2), dp(2))
+        })
+        return value
+    }
+
+    /** Scrolls the card to the chat section. The chat section is already part of the card. */
+    private fun revealChatSection() {
+        val scroll = panel as? ScrollView ?: return
+        val section = chatSectionView ?: return
+        scroll.smoothScrollTo(0, section.top)
+    }
+
+    /**
+     * Opens the app, optionally on one of its pages. The app reads [EXTRA_OPEN_PAGE]
+     * and ignores unknown values.
+     */
+    private fun openAppPage(page: String?) {
+        val launch = Intent(this, com.jubersaleem.mobilegamingstreamer.MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        if (page != null) launch.putExtra(EXTRA_OPEN_PAGE, page)
+        startActivity(launch)
     }
 
 
@@ -925,8 +1017,10 @@ class FloatingControlService : Service() {
                 channel = currentChannelLabel(),
                 startedAtMs = sessionWallStart,
                 messages = currentMessageCount(),
-                watching = if (statsConcurrent >= 0) statsConcurrent else null,
-                views = if (statsTotal >= 0) statsTotal else null,
+                // Viewer and view counts are only real while the broadcast is active.
+                // The stats prefs can hold the last session's numbers.
+                watching = if (broadcastActive && statsConcurrent >= 0) statsConcurrent else null,
+                views = if (broadcastActive && statsTotal >= 0) statsTotal else null,
                 liveSinceMs = if (directLiveConfirmed && liveStartMs > 0) liveStartMs else null,
                 game = currentGameLabel(),
                 resolution = currentResolutionLabel(),
@@ -1024,6 +1118,8 @@ class FloatingControlService : Service() {
         renderSpeakerState()
         renderSession()
         panel?.visibility = View.VISIBLE
+        handler.removeCallbacks(sessionTicker)
+        handler.post(sessionTicker)
     }
 
     private fun createDismissTarget(type: Int) {
@@ -1071,8 +1167,7 @@ class FloatingControlService : Service() {
         stopButton = null; speakerSwitch = null; streamAudioSwitch = null; micSwitch = null
         statusLabel = null; footerLabel = null
         liveDashboardView = null
-        sessOutputsLabel = null; sessBitrateLabel = null; sessHealthLabel = null
-        sessStatsLabel = null; sessVitalsLabel = null
+        clearMetricViews()
     }
 
     // Removing the app task must not stop an active broadcast. The RTMP
@@ -1166,7 +1261,7 @@ class FloatingControlService : Service() {
     private fun renderSpeakerState() {
         val audio = getSystemService(Context.AUDIO_SERVICE) as AudioManager
         val muted = SpeakerMutePolicy.displayMuted(audio.getStreamVolume(AudioManager.STREAM_MUSIC))
-        speakerSwitch?.setChecked(!muted)
+        speakerSwitch?.setChecked(FloatingToggles.speakerSwitchOn(muted))
     }
 
     /**
@@ -1198,7 +1293,7 @@ class FloatingControlService : Service() {
     }
 
     private fun renderStreamAudioState() {
-        streamAudioSwitch?.setChecked(!streamAudioMuted)
+        streamAudioSwitch?.setChecked(FloatingToggles.streamAudioSwitchOn(streamAudioMuted))
         renderFooter()
         renderFooter()
     }
@@ -1209,33 +1304,7 @@ class FloatingControlService : Service() {
      * carries no mic.
      */
     private fun renderMicState() {
-        micSwitch?.setChecked(!micMuted)
-    }
-
-    /** N5 compact lines: status + outputs + the bitrate triple + the session mini-line. */
-    /**
-     * Compact session mini-line: watching now, chat this session,
-     * elapsed — each honest about absence (same "—"/"counting…"
-     * vocabulary as the full session panel). Refreshes on every
-     * status tick, like the rest of the compact.
-     */
-    private fun sessionMiniLine(): String {
-        val watching = when {
-            statsConcurrent >= 0L -> "$statsConcurrent watching"
-            statsAt > 0L -> "Viewers unavailable"
-            broadcastActive || broadcastStarting -> "Viewers loading"
-            else -> "Viewers unavailable"
-        }
-        val elapsed = formatSessionElapsed(sessionWallStart, System.currentTimeMillis())
-        return "$watching • ${chatTotalCount()} chat • live $elapsed"
-    }
-
-    private fun chatTotalCount(): Long {
-        return try {
-            ChatManagerHolder.get(this).sessionMessageCounts().values.sum()
-        } catch (_: Exception) {
-            0L
-        }
+        micSwitch?.setChecked(FloatingToggles.microphoneSwitchOn(micMuted))
     }
 
     /**
@@ -1244,73 +1313,27 @@ class FloatingControlService : Service() {
      * stats carry their poll time, vitals tag estimates, and
      * ingest/viewer-side health stays honestly out of reach.
      */
+    /** Pushes the real session values into the card's metric cells. */
     private fun renderSession() {
-        sessOutputsLabel?.text = "Outputs: " + outputsLine.ifBlank { "—" } +
-            " • retries $reconnectsPrimary/$reconnectsSecondary"
-        sessBitrateLabel?.text = if (appliedBitrate > 0 || requestedBitrate > 0) {
-            "Bitrate req ${requestedBitrate / 1000} • applied ${appliedBitrate / 1000}" +
-                (if (measuredBitrate > 0L) " • measured ${measuredBitrate / 1000} kbps" else " kbps") +
-                (if (abrProof.isNotBlank()) "\nLast change: $abrProof" else "")
-        } else {
-            "Bitrate: —"
-        }
-        sessHealthLabel?.text = "Drops V/A $droppedVideo/$droppedAudio" +
-            " • 2nd $secondaryDroppedVideo/$secondaryDroppedAudio" +
-            (if (lastFps > 0) " • $lastFps fps" else "")
-        val elapsed = formatSessionElapsed(sessionWallStart, System.currentTimeMillis())
-        sessStatsLabel?.text = "Watching: " + statsLine() + " • Live: " + elapsed + " • Chat: " + chatCountsLine()
-        sessVitalsLabel?.text = "Device: " + vitalsLine()
+        val now = System.currentTimeMillis()
+        val active = broadcastActive
+        val liveSince = if (directLiveConfirmed && liveStartMs > 0L) liveStartMs else null
+        metricViewers?.text = FloatingMetrics.viewers(active, statsConcurrent)
+        metricChat?.text = FloatingMetrics.chatMessages(currentMessageCount())
+        metricDuration?.text = FloatingMetrics.duration(liveSince, now)
+        metricResolution?.text = FloatingMetrics.resolution(active, currentResolutionLabel())
+        metricFps?.text = FloatingMetrics.fps(active, lastFps)
+        metricBitrate?.text = FloatingMetrics.bitrate(active, measuredBitrate)
+        connectionLabel?.text = "Connection  " +
+            FloatingMetrics.connection(outputsLine, reconnectsPrimary, reconnectsSecondary)
+        destinationLabel?.text = outputsLine.ifBlank { FloatingMetrics.UNAVAILABLE }
     }
 
-    private fun statsLine(): String {
-        if (statsConcurrent >= 0L) {
-            val total = if (statsTotal >= 0L) " • ${statsTotal} views total" else ""
-            val age = if (statsAt > 0L) {
-                val secs = ((System.currentTimeMillis() - statsAt) / 1000L).coerceAtLeast(0L)
-                " (${secs}s ago)"
-            } else ""
-            return "$statsConcurrent watching$total$age"
-        }
-        if (statsAt > 0L) return "Unavailable"
-        if (broadcastActive || broadcastStarting) return "Loading"
-        return "Unavailable"
-    }
-
-    private fun chatCountsLine(): String {
-        return try {
-            val counts = ChatManagerHolder.get(this).sessionMessageCounts()
-            if (counts.isEmpty()) "0" else counts.entries.joinToString(" ") {
-                "${it.key.name.take(2)}:${it.value}"
-            }
-        } catch (_: Exception) {
-            "—"
-        }
-    }
-
-    /** Device vitals, refreshed at most every 10s (PSS reads cost). */
-    private fun vitalsLine(): String {
-        val now = android.os.SystemClock.elapsedRealtime()
-        if (now - lastVitalsMs < 10_000L && vitalsText.isNotBlank()) return vitalsText
-        lastVitalsMs = now
-        vitalsText = try {
-            val (pss, avail, _) = DeviceVitals.readMemory(this)
-            val (level, temp) = DeviceVitals.readBattery(this)
-            val thermal = DeviceVitals.readThermal(this)
-            val baseline = cpuBaseline ?: DeviceVitals.cpuBaseline().also { cpuBaseline = it }
-            val cpu = DeviceVitals.cpuPercentSince(baseline)
-            if (cpu != null) cpuBaseline = DeviceVitals.cpuBaseline()
-            "mem " + (if (pss != null && avail != null) {
-                "${VitalFormats.bytesLabel(pss)} app / ${VitalFormats.bytesLabel(avail)} free"
-            } else {
-                VitalFormats.UNAVAILABLE
-            }) + " • batt " + VitalFormats.batteryLevelLabel(level) +
-                " " + VitalFormats.batteryTempLabel(temp) +
-                " • thermal " + (if (thermal != null) VitalFormats.thermalLabel(thermal) else VitalFormats.UNAVAILABLE) +
-                " • cpu " + VitalFormats.cpuLabel(cpu)
-        } catch (_: Exception) {
-            VitalFormats.UNAVAILABLE
-        }
-        return vitalsText
+    /** Drops the card's metric references when the card is torn down. */
+    private fun clearMetricViews() {
+        metricViewers = null; metricChat = null; metricDuration = null
+        metricResolution = null; metricFps = null; metricBitrate = null
+        connectionLabel = null; destinationLabel = null; chatSectionView = null
     }
 
     /**
@@ -1386,18 +1409,6 @@ class FloatingControlService : Service() {
             setStroke(dp(1), clayPalette.edge.toArgb())
         }
 
-    /** Small monospace dashboard line inside the session section. */
-    private fun sessLine(content: LinearLayout): TextView {
-        val line = TextView(this).apply {
-            setTextColor(clayPalette.muted.toArgb())
-            textSize = 10f
-            typeface = Typeface.MONOSPACE
-            setPadding(0, dp(1), 0, dp(1))
-        }
-        content.addView(line)
-        return line
-    }
-
     /** Dark clay platform button used by the overlay controls. */
     /** An iOS-style pill switch in the current theme's clay colours. */
     private fun pillSwitch(): PillSwitchView = PillSwitchView(
@@ -1412,27 +1423,44 @@ class FloatingControlService : Service() {
     )
 
     /** A label with a one-line description on the left and a switch on the right. */
-    private fun toggleRow(title: String, detail: String, sw: PillSwitchView): LinearLayout =
-        LinearLayout(this).apply {
+    private fun toggleRow(title: String, detail: String, sw: PillSwitchView): LinearLayout {
+        val stateText = TextView(this).apply {
+            setTextColor(clayPalette.text.toArgb())
+            textSize = 10f
+            typeface = Typeface.DEFAULT_BOLD
+            minWidth = dp(30)
+            gravity = Gravity.END
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+        sw.stateLabel = stateText
+        stateText.text = FloatingToggles.onOffLabel(sw.isOn)
+        val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, dp(6), 0, dp(6))
-            addView(LinearLayout(this@FloatingControlService).apply {
-                orientation = LinearLayout.VERTICAL
-                addView(TextView(this@FloatingControlService).apply {
-                    text = title
-                    setTextColor(clayPalette.text.toArgb())
-                    textSize = 13f
-                    typeface = Typeface.DEFAULT_BOLD
-                })
-                addView(TextView(this@FloatingControlService).apply {
-                    text = detail
-                    setTextColor(clayPalette.muted.toArgb())
-                    textSize = 10f
-                })
-            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            addView(sw, LinearLayout.LayoutParams(dp(52), dp(30)))
+            minimumHeight = dp(48)
+            setPadding(dp(2), dp(4), 0, dp(4))
+            // The whole row is the touch target; the switch still reports its own state.
+            isClickable = true
+            setOnClickListener { sw.performClick() }
         }
+        row.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(TextView(this@FloatingControlService).apply {
+                text = title
+                setTextColor(clayPalette.text.toArgb())
+                textSize = 13f
+                typeface = Typeface.DEFAULT_BOLD
+            })
+            addView(TextView(this@FloatingControlService).apply {
+                text = detail
+                setTextColor(clayPalette.muted.toArgb())
+                textSize = 10f
+            })
+        }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        row.addView(stateText, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(6) })
+        row.addView(sw, LinearLayout.LayoutParams(dp(52), dp(30)))
+        return row
+    }
 
     private fun clayOverlayButton(label: String, textSize: Float = 11f): Button =
         Button(this).apply {
@@ -1478,6 +1506,10 @@ class FloatingControlService : Service() {
         const val KEY_DASHBOARD_LEFT = "dashboard_left"
         const val KEY_DASHBOARD_TOP = "dashboard_top"
         const val ACTION_SHOW = "com.jubersaleem.mobilegamingstreamer.action.SHOW_FLOATING_CONTROLS"
+
+        /** Extra on the launch intent: an app page the app should open (e.g. "SETTINGS"). */
+        const val EXTRA_OPEN_PAGE = "com.jubersaleem.mobilegamingstreamer.extra.OPEN_PAGE"
+        const val PAGE_SETTINGS = "SETTINGS"
 
         /**
          * Debug builds only (see [isDebuggableBuild]). Shows the horizontal bar
@@ -1526,11 +1558,7 @@ class FloatingControlService : Service() {
         statusLabel = null
         footerLabel = null
         liveDashboardView = null
-        sessOutputsLabel = null
-        sessBitrateLabel = null
-        sessHealthLabel = null
-        sessStatsLabel = null
-        sessVitalsLabel = null
+        clearMetricViews()
         super.onDestroy()
     }
 }

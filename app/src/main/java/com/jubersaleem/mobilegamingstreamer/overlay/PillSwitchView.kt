@@ -5,6 +5,7 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
 import android.view.View
+import android.widget.TextView
 import android.view.accessibility.AccessibilityNodeInfo
 
 /**
@@ -32,6 +33,13 @@ class PillSwitchView(
 
     var onCheckedChange: ((Boolean) -> Unit)? = null
 
+    /** Optional text beside the switch that shows "ON" or "OFF" for the real state. */
+    var stateLabel: TextView? = null
+        set(value) {
+            field = value
+            refreshStateLabel()
+        }
+
     private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val knobPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -55,6 +63,11 @@ class PillSwitchView(
         if (on == isOn) return
         isOn = on
         invalidate()
+        refreshStateLabel()
+    }
+
+    private fun refreshStateLabel() {
+        stateLabel?.text = FloatingToggles.onOffLabel(isOn)
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {

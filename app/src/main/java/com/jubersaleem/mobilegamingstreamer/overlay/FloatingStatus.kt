@@ -34,3 +34,13 @@ fun floatingStatusFor(
     kind == BroadcastStatusKind.ERROR -> FloatingStatus.ERROR
     else -> FloatingStatus.IDLE
 }
+
+/** The word the card and tests show for each state. */
+fun FloatingStatus.label(): String = when (this) {
+    FloatingStatus.IDLE -> "IDLE"
+    FloatingStatus.STARTING -> "STARTING"
+    FloatingStatus.RECONNECTING -> "RECONNECTING"
+    FloatingStatus.LIVE -> "LIVE"
+    FloatingStatus.STOPPING -> "STOPPING"
+    FloatingStatus.ERROR -> "ERROR"
+}

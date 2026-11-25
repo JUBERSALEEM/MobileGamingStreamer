@@ -306,9 +306,11 @@ class PhaseNStructureTest {
             "viewer stats must be bound from the polled Direct stats",
             overlay.contains("statsConcurrent")
         )
-        // The full panel (which owns chat text and the session line)
+        // The full panel (which owns chat text and the session metrics)
         // must still exist: the redesign replaced the compact surface,
-        // not the controls.
-        assertTrue(overlay.contains("sessionMiniLine()"))
+        // not the controls. The session line is now the card's viewer tile
+        // (FloatingControlService.createPanel); the dead sessionMiniLine helper
+        // was removed with the card redesign.
+        assertTrue(overlay.contains("metricViewers = addMetricTile("))
     }
 }
