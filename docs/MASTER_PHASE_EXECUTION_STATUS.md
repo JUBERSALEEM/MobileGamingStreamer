@@ -21,7 +21,7 @@ BLOCKED**
 | 3 | Assignment, endpoints, service integration | CODE VERIFIED, integrated | `acdfe88` | `45468795830` | `45468795702` |
 | 4 | Settings, platform management, dashboard | CODE VERIFIED · INTEGRATION TESTED (emulator) | `84cdd5d` | success `45488434053` | success `45488434041` |
 | 5 | Regression and reliability | CODE VERIFIED | `eadb0fa` | success `45531515668` | success `45531515689` |
-| 6 | Device acceptance and release readiness | not started | — | — | — |
+| 6 | Device acceptance and release readiness | AUTOMATED CHECKS COMPLETE · DEVICE NOT VERIFIED | `7ed54c7` | success `45534138152` | success `45534138155` |
 
 ---
 
@@ -245,3 +245,119 @@ user stopped the session, and now returns while `stopping`.
 | Network interruption | `StreamTelemetryTest`, `StreamSessionDiagnosticsTest` | covered |
 | Background / foreground | `StreamContinuityTest`, `StreamingLifecycleStructureTest` | covered |
 | Backward compatibility | E2E flow (single destination is always SHARED) | covered |
+
+
+---
+
+# Phase 6 — release readiness
+
+## What is verified
+
+At `7ed54c7`, Development CI `45534138152` passed every gate that
+matters for build integrity:
+
+| Step | Result |
+|---|---|
+| Run unit tests | success |
+| Verify unit tests executed | success |
+| Run Android lint | success |
+| Build Android release APK | success |
+| Build Android debug APK | success |
+
+Emulator `45534138155`: APK built, installed, launched, instrumented
+tests passed.
+
+Local source audits: `scripts/verify_release_readiness.py` passed;
+`scripts/check_duplicate_imports.py` passed across 334 Kotlin files.
+
+## What is NOT verified — and cannot be from here
+
+**No physical device was available in this environment.** Per the
+standing instruction, nothing below is recorded as passed.
+
+| Check | Status |
+|---|---|
+| Two hardware encoders open and run together | NOT VERIFIED |
+| Both `eglCreateWindowSurface` calls succeed | NOT VERIFIED |
+| Each server receives its own resolution | NOT VERIFIED |
+| A/V sync across two encoders over 30+ minutes | NOT VERIFIED |
+| Thermal / frame-rate behaviour on the S25 Ultra | NOT VERIFIED |
+| Overlay drag feel, readability at real densities | NOT VERIFIED |
+| Encoder/EGL cleanup observed on device | NOT VERIFIED |
+
+`docs/PHASE6_MANUAL_DEVICE_TESTS.md` contains the exact procedure, the
+observed-result standard for each section, and a defect-reproduction
+table mapping every problem reported against this build to the step that
+checks it.
+
+---
+
+## Final completion report
+
+1. **Phase 3 — destination assignment, endpoints, service integration.**
+Complete. `DestinationRouting` binds each destination to its endpoint and
+route; `DestinationPlanCodec` v2 carries endpoints across the process
+boundary; `startDualIfPlanned()` starts the engine and owns the single
+`VirtualDisplay`, and returns false for every not-applicable case so the
+single-destination path is untouched. CI + emulator green.
+
+2. **Phase 3 — one capture owner.** Complete. The engine creates the
+session's only `VirtualDisplay`; for a dual session `display`
+(RootEncoder) stays null for the whole session, so the two owners are
+structurally exclusive rather than merely sequenced.
+
+3. **Phase 3 — independence is all-or-nothing.** Deliberate, documented,
+and driven by the fact that the two paths have different capture owners.
+A device that cannot encode every distinct output degrades the whole
+session and reports `Degradation.CapabilityFallback` rather than dropping
+an output or lying about the resolution.
+
+4. **Phase 4 — Settings, toggles, no false states.** Complete.
+`DestinationReadiness` is the single tested truth for connected / enabled
+/ selected; Facebook and Twitch are `ComingSoon` with toggles forced off
+and inert; no reason string can contain a URL or key. Rendered in the
+real Settings page, wired to `ChatBus`/`ChatManagerHolder` so it agrees
+with the accounts page.
+
+5. **Phase 4 — two orientation patterns driving the real pipeline.**
+Complete. `OrientationAssignment` models two lanes, either platform in
+either (both orders tested); moving a platform persists that destination's
+real profile, which is what GO LIVE reads.
+
+6. **Phase 4 — floating dashboard.** Complete at the code level: real
+launcher icon, preview thumbnail removed, controls given real touch
+targets, and drag/persistence/rotation built on one tested geometry core
+with every window moved to `TOP|START` so the stored numbers are the
+offsets. Feel and readability remain device checks.
+
+7. **Phase 5 — regression and reliability.** Complete. Three genuine
+defects were found and fixed (main-looper ANR on teardown; a failed dual
+start releasing the shared audio source so the fallback stream went
+silent; late callbacks repainting LIVE over a stopped session), plus two
+audio-path leaks. 30 new tests cover the end-to-end orientation path and
+partial-failure reporting.
+
+8. **Tests were never weakened to pass.** Three failures were diagnosed as
+pre-existing flakiness in chat and Robolectric-screenshot tests that this
+branch never touched, and were recorded rather than edited. Every
+legitimate failure was fixed in the code.
+
+9. **Secret handling.** Plan v2 carries stream keys, so it is the one
+payload that must never be logged: `describeSafe()` is the only log-safe
+form on every type that could reach a log, `BoundOutput.toString()` is
+overridden, and tests assert that no description in the routing, plan,
+readiness, lane or lifecycle paths contains a URL or `key=`.
+
+10. **Verification labels applied honestly.** CODE VERIFIED, UNIT TESTED,
+INTEGRATION TESTED (emulator) and CI VERIFIED are claimed where they were
+earned. PHYSICAL DEVICE VERIFIED is claimed nowhere. Every on-device
+behaviour the directive lists is explicitly NOT VERIFIED, with the
+procedure to close it written down.
+
+11. **Outstanding work to finish this release.** The S25 Ultra run in
+`docs/PHASE6_MANUAL_DEVICE_TESTS.md`, sections 1–9. In priority order:
+section 2 (two different resolutions arriving at two servers) is the only
+proof that Phase 3 works; section 4 (killing one output leaves the other
+live) is the acceptance criterion most likely to hide a defect; section 5
+guards the audio-ownership fix; section 7 closes the four dashboard
+defects; section 9 is the regression list for everything reported.
