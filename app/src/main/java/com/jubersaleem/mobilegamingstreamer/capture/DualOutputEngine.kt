@@ -236,7 +236,11 @@ internal class DualOutputEngine(
         }
         if (!glOk.get()) {
             Log.e(TAG, "GL setup failed on render thread")
-            release()
+            // The render thread has already exited, so there is nothing to
+            // join: tear down inline. Queuing via releaseAsync here would
+            // also be wrong, because the caller falls back to the shared
+            // path immediately and must not overlap with GL teardown.
+            releaseInternal(blocking = false)
             return false
         }
         Log.i(TAG, "engine started: ${pipelines.size} pipeline(s), source ${sourceWidth}x$sourceHeight")
@@ -445,7 +449,7 @@ internal class DualOutputEngine(
             val texture = surfaceTexture ?: break
 
             // 1. Wait for the producer (VirtualDisplay) to signal a frame.
-            //    Bounded so release() can always stop this thread.
+            //    Bounded so teardown can always stop this thread.
             val gotFrame = synchronized(frameAvailableLock) {
                 if (!frameAvailable && running.get()) {
                     try {
