@@ -70,6 +70,9 @@ import com.jubersaleem.mobilegamingstreamer.destinations.LiveSelection
 import com.jubersaleem.mobilegamingstreamer.destinations.LiveSelectionCodec
 import com.jubersaleem.mobilegamingstreamer.destinations.LiveSelectionPolicy
 import com.jubersaleem.mobilegamingstreamer.destinations.OutputRef
+import com.jubersaleem.mobilegamingstreamer.destinations.PlannedEndpoint
+import com.jubersaleem.mobilegamingstreamer.destinations.YouTubeDualStreamPolicy
+import com.jubersaleem.mobilegamingstreamer.destinations.YouTubeDualVerticalSettings
 import com.jubersaleem.mobilegamingstreamer.overlay.FloatingControlService
 import com.jubersaleem.mobilegamingstreamer.scene.ALL_SCENES_COLLECTION_ID
 import com.jubersaleem.mobilegamingstreamer.scene.DEFAULT_SCENE_ID
@@ -241,6 +244,8 @@ class MainActivity : ComponentActivity() {
      * "login doesn't connect / GO LIVE stays blocked" symptom.
      */
     private var authGateTick by mutableStateOf(0)
+    /** Bumped after the Dual-stream vertical settings change, to recompose the UI. */
+    private var dualVerticalTick by mutableStateOf(0)
     private var audioMode by mutableStateOf("BALANCED")
     private var pendingLive by mutableStateOf(false)
     private var pendingReauth by mutableStateOf(false)
@@ -649,7 +654,7 @@ class MainActivity : ComponentActivity() {
             // to primary/secondary/extras; single/dual selections
             // reproduce the historical handoff exactly.
             val selection = currentLiveSelection()
-            val outputs = LiveSelectionPolicy.orderedOutputs(selection, customDestinations)
+            val outputs = planOutputs(selection)
             val direct = if (selection.youtube) provisioned else null
             val manualUrl = server.trimEnd('/') + "/" + key.trim()
             val primaryOutput = outputs.firstOrNull()
@@ -1040,6 +1045,9 @@ class MainActivity : ComponentActivity() {
                         customDestinations = customDestinations,
                         liveSelection = currentLiveSelection(),
                         customDestinationKeys = customDestinations.associate { it.id to hasCustomKey(it.id) },
+                        youTubeDualVertical = dualVerticalTick.let {
+                            YouTubeDualVerticalSettings.read(this@MainActivity)
+                        },
                         // Stage 0: the per-destination profiles the editor
                         // edits, and the pre-GO-LIVE compatibility line
                         // computed from the same plan GO LIVE builds.
@@ -1245,6 +1253,9 @@ class MainActivity : ComponentActivity() {
                             toggleCustomDestinationSelection(id, selected)
                         },
                         onToggleYouTubeSelection = { selected -> toggleYouTubeSelection(selected) },
+                        onToggleYouTubeDualVertical = { on -> setYouTubeDualVerticalEnabled(on) },
+                        onSaveYouTubeDualVertical = { server, key -> saveYouTubeDualVertical(server, key) },
+                        onClearYouTubeDualKey = { clearYouTubeDualKey() },
                         onSaveDestinationProfile = { id, profile ->
                             saveDestinationProfile(id, profile)
                         },
@@ -1679,9 +1690,7 @@ class MainActivity : ComponentActivity() {
         // profile is authoritative (that is the whole point of Part B);
         // the global picker is only a fallback for a session that
         // somehow has no stored profile for it.
-        val youTubeSelected = LiveSelectionPolicy.orderedOutputs(
-            currentLiveSelection(), customDestinations
-        ).any { it.isYouTube }
+        val youTubeSelected = planOutputs(currentLiveSelection()).any { it.isYouTube }
         val directProfile = if (youTubeSelected) {
             destinationProfiles()[CustomDestinationPolicy.YOUTUBE_ID]
         } else {
@@ -1889,9 +1898,10 @@ class MainActivity : ComponentActivity() {
         // (set by resolveDestinationPlan just before this call). Saved profiles are
         // the fallback only.
         val selected = liveSelectedProfiles
+        val dualActive = outputs.any { it.id == YouTubeDualVerticalSettings.OUTPUT_ID }
         val pairs = outputs.map { output ->
             val id = if (output.isYouTube) CustomDestinationPolicy.YOUTUBE_ID else output.id
-            output.label to (selected[id] ?: profiles[id] ?: DestinationProfile(
+            output.label to (dualProfileOverride(output, dualActive) ?: selected[id] ?: profiles[id] ?: DestinationProfile(
                 orientation = if (orientation == "PORTRAIT") {
                     OutputOrientation.PORTRAIT
                 } else {
@@ -1936,9 +1946,10 @@ class MainActivity : ComponentActivity() {
             )
         }
         val profiles = destinationProfiles()
+        val dualActive = outputs.any { it.id == YouTubeDualVerticalSettings.OUTPUT_ID }
         val requestedRaw = outputs.map { output ->
             val id = if (output.isYouTube) CustomDestinationPolicy.YOUTUBE_ID else output.id
-            val profile = profiles[id] ?: DestinationProfile(
+            val profile = dualProfileOverride(output, dualActive) ?: profiles[id] ?: DestinationProfile(
                 orientation = if (orientation == "PORTRAIT") {
                     OutputOrientation.PORTRAIT
                 } else {
@@ -1950,6 +1961,10 @@ class MainActivity : ComponentActivity() {
             val url = when {
                 output.isYouTube && directRtmpUrl != null -> directRtmpUrl
                 output.isYouTube -> ""
+                // The vertical feed never falls back to the generic manual URL:
+                // a missing second key stops the session by name instead.
+                output.id == YouTubeDualVerticalSettings.OUTPUT_ID ->
+                    YouTubeDualVerticalSettings.publishUrl(this).orEmpty()
                 else -> customOutputUrl(output) ?: manualUrl
             }
             DestinationRouting.Requested(
@@ -1958,6 +1973,23 @@ class MainActivity : ComponentActivity() {
                 profile = profile,
                 endpointConfigured = url.isNotBlank()
             ) to url
+        }
+        // Preflight over the complete endpoints, before routing. A blank URL is
+        // left to the routing check, which names the missing destination.
+        val planned = outputs.zip(requestedRaw).map { (output, entry) ->
+            PlannedEndpoint(output.label, plannedRole(output), entry.second)
+        }
+        if (planned.none { it.url.isBlank() }) {
+            YouTubeDualStreamPolicy.preflight(planned)?.let { reason ->
+                CrashCapture.crumb(this, "ingest preflight refused")
+                return LiveRouting(
+                    DestinationRouting.Routed(
+                        emptyList(),
+                        DestinationRouting.Refusal.IngestConflict(reason)
+                    ),
+                    DestinationPlanCodec.Decoded(emptyList<DestinationPlanCodec.Entry>())
+                )
+            }
         }
         // Step 2: the streaming mode turns each saved profile into the configuration
         // this device advertises. A selection that cannot run stops the session with a
@@ -2135,19 +2167,17 @@ class MainActivity : ComponentActivity() {
      * the whole point of saving profiles independently.
      */
     private fun outputPlanPreview(): String? {
-        val outputs = LiveSelectionPolicy.orderedOutputs(
-            currentLiveSelection(),
-            customDestinations
-        )
+        val outputs = planOutputs(currentLiveSelection())
         if (outputs.isEmpty()) return null
         val profiles = destinationProfiles()
+        val dualActive = outputs.any { it.id == YouTubeDualVerticalSettings.OUTPUT_ID }
         val pairs = outputs.map { output ->
             val id = if (output.isYouTube) {
                 CustomDestinationPolicy.YOUTUBE_ID
             } else {
                 output.id
             }
-            output.label to (profiles[id] ?: DestinationProfile())
+            output.label to (dualProfileOverride(output, dualActive) ?: profiles[id] ?: DestinationProfile())
         }
         val built = LiveOutputPlan.build(pairs)
         built.getOrNull()?.let { return it.describe() }
@@ -2247,6 +2277,29 @@ class MainActivity : ComponentActivity() {
         getSharedPreferences(StreamDestinationPolicy.PREFS_NAME, MODE_PRIVATE).edit()
             .putString(StreamDestinationPolicy.KEY_SELECTED, destination.name)
             .apply()
+    }
+
+    /** Enable or disable the YouTube Dual-stream vertical feed. */
+    private fun setYouTubeDualVerticalEnabled(on: Boolean) {
+        YouTubeDualVerticalSettings.setEnabled(this, on)
+        dualVerticalTick += 1
+    }
+
+    /**
+     * Save the vertical RTMPS URL and second key. Returns the named error for
+     * the settings page, or null. The key is written only to the vault.
+     */
+    private fun saveYouTubeDualVertical(server: String, secondKey: String): String? {
+        val error = YouTubeDualVerticalSettings.save(this, server, secondKey)
+        dualVerticalTick += 1
+        status = error ?: "YouTube vertical feed saved"
+        return error
+    }
+
+    private fun clearYouTubeDualKey() {
+        YouTubeDualVerticalSettings.clearKey(this)
+        dualVerticalTick += 1
+        status = "YouTube vertical key removed"
     }
 
     /** Toggle the YouTube leg in the GO LIVE multi-select. */
@@ -2601,8 +2654,45 @@ class MainActivity : ComponentActivity() {
         status = "Destination deleted"
     }
 
+    /**
+     * The GO LIVE outputs for [selection]: the YouTube and custom outputs in
+     * order, plus the YouTube Dual-stream vertical feed when it is enabled.
+     */
+    private fun planOutputs(selection: LiveSelection): List<OutputRef> {
+        val base = LiveSelectionPolicy.orderedOutputs(selection, customDestinations)
+        if (!selection.youtube || !YouTubeDualVerticalSettings.isEnabled(this)) return base
+        return base + OutputRef(
+            id = YouTubeDualVerticalSettings.OUTPUT_ID,
+            label = YouTubeDualVerticalSettings.OUTPUT_LABEL,
+            serverUrl = "",
+            isYouTube = false
+        )
+    }
+
+    /**
+     * Dual-stream profiles. When the vertical feed is active the horizontal
+     * YouTube feed is 2560x1440 at 60 fps and the vertical is 1080x1920 at
+     * 60 fps, composed independently. Null leaves the saved profile in charge.
+     */
+    private fun dualProfileOverride(output: OutputRef, dualActive: Boolean): DestinationProfile? =
+        when {
+            output.id == YouTubeDualVerticalSettings.OUTPUT_ID ->
+                YouTubeDualStreamPolicy.VERTICAL_PROFILE
+            output.isYouTube && dualActive -> YouTubeDualStreamPolicy.HORIZONTAL_PROFILE
+            else -> null
+        }
+
+    private fun plannedRole(output: OutputRef): PlannedEndpoint.Role = when {
+        output.id == YouTubeDualVerticalSettings.OUTPUT_ID -> PlannedEndpoint.Role.DUAL_VERTICAL
+        output.isYouTube -> PlannedEndpoint.Role.DIRECT_YOUTUBE
+        else -> PlannedEndpoint.Role.CUSTOM
+    }
+
     /** Full publish URL for one resolved custom output (null when keyless). */
     private fun customOutputUrl(output: OutputRef): String? {
+        if (output.id == YouTubeDualVerticalSettings.OUTPUT_ID) {
+            return YouTubeDualVerticalSettings.publishUrl(this)
+        }
         if (output.isYouTube) return null
         // The legacy default rides the LIVE Stream-page fields (which
         // GO LIVE just validated + vaulted); every other record rides

@@ -1,0 +1,90 @@
+package com.jubersaleem.mobilegamingstreamer.destinations
+
+import java.io.File
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * Pins the YouTube Dual-stream wiring in the GO LIVE path. Source-level, so a
+ * refactor that silently drops the preflight, the vertical fallback guard, or
+ * the key-logging rule fails the build.
+ */
+class YouTubeDualWiringStructureTest {
+
+    private fun src(path: String): String {
+        val candidates = listOf(
+            File("app/src/main/java/com/jubersaleem/mobilegamingstreamer/$path"),
+            File("src/main/java/com/jubersaleem/mobilegamingstreamer/$path")
+        )
+        val file = candidates.firstOrNull { it.isFile }
+            ?: throw AssertionError("missing source: $path")
+        return file.readText()
+    }
+
+    @Test
+    fun goLiveUsesVerticalAwarePlanning() {
+        val activity = src("MainActivity.kt")
+        assertTrue(activity.contains("val outputs = planOutputs(selection)"))
+        assertTrue(activity.contains("private fun planOutputs(selection: LiveSelection)"))
+        assertTrue(activity.contains("YouTubeDualVerticalSettings.isEnabled(this)"))
+    }
+
+    @Test
+    fun preflightRunsBeforeRoutingAndRefusesByName() {
+        val activity = src("MainActivity.kt")
+        val preflight = activity.indexOf("YouTubeDualStreamPolicy.preflight(planned)")
+        val route = activity.indexOf("DestinationRouting.route(", startIndex = preflight)
+        assertTrue("preflight call missing", preflight > 0)
+        assertTrue("preflight must come before routing", route > preflight)
+        assertTrue(activity.contains("DestinationRouting.Refusal.IngestConflict(reason)"))
+    }
+
+    @Test
+    fun verticalNeverFallsBackToManualUrl() {
+        val activity = src("MainActivity.kt")
+        val start = activity.indexOf("private fun resolveDestinationPlan(")
+        assertTrue(start > 0)
+        val body = activity.substring(start, activity.indexOf("private fun customOutputUrl", start))
+        val verticalBranch = body.indexOf("output.id == YouTubeDualVerticalSettings.OUTPUT_ID ->")
+        val fallback = body.indexOf("else -> customOutputUrl(output) ?: manualUrl")
+        assertTrue("vertical URL branch missing", verticalBranch > 0)
+        assertTrue("generic fallback missing", fallback > verticalBranch)
+    }
+
+    @Test
+    fun verticalUrlComesOnlyFromTheVault() {
+        val settings = src("destinations/YouTubeDualVerticalSettings.kt")
+        assertTrue(settings.contains("StreamKeyVault.saveSecret("))
+        assertTrue(settings.contains("StreamKeyVault.loadSecret("))
+        // The second key is never written to preferences.
+        assertFalse(settings.contains("putString(SLOT_KEY"))
+        assertFalse(settings.contains("putString(KEY_KEY"))
+    }
+
+    @Test
+    fun noLoggingOfKeysOrUrlsInDualCode() {
+        for (file in listOf(
+            "destinations/YouTubeDualStream.kt",
+            "destinations/YouTubeDualVerticalSettings.kt",
+            "studio/accounts/AccountsPage.kt"
+        )) {
+            val text = src(file)
+            assertFalse("$file logs", Regex("""\b(Log|println|Timber)\.""").containsMatchIn(text))
+        }
+    }
+
+    @Test
+    fun endpointDescriptionRedactsUrl() {
+        val endpoint = PlannedEndpoint("Label", PlannedEndpoint.Role.CUSTOM, "rtmp://x/live/secret")
+        assertFalse(endpoint.toString().contains("secret"))
+    }
+
+    @Test
+    fun accountsPageHasDualStreamSection() {
+        val page = src("studio/accounts/AccountsPage.kt")
+        assertTrue(page.contains("YouTubeDualVerticalSection("))
+        assertTrue(page.contains("YouTubeDualStreamPolicy\n                .STUDIO_SETUP_STEPS") ||
+            page.contains("YouTubeDualStreamPolicy.STUDIO_SETUP_STEPS"))
+    }
+}

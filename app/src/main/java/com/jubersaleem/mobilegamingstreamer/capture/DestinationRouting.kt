@@ -94,6 +94,15 @@ object DestinationRouting {
                     "or lower frame rate for $label."
         }
 
+        /**
+         * Two targets would publish to the same YouTube ingest or stream key,
+         * or a destination is set up in a way YouTube rejects. The reason
+         * names the destinations and never includes a URL or key.
+         */
+        data class IngestConflict(val reason: String) : Refusal {
+            override fun describe(): String = reason
+        }
+
         /** More distinct output profiles than the engine runs at once. */
         data class TooManyOutputs(
             val count: Int,

@@ -128,6 +128,13 @@ data class StudioUiState(
     val customDestinations: List<com.jubersaleem.mobilegamingstreamer.destinations.CustomRtmpDestination> = emptyList(),
     val liveSelection: com.jubersaleem.mobilegamingstreamer.destinations.LiveSelection = com.jubersaleem.mobilegamingstreamer.destinations.LiveSelection(),
     val customDestinationKeys: Map<String, Boolean> = emptyMap(),
+    /** YouTube Dual-stream vertical feed setup. Holds no key material. */
+    val youTubeDualVertical: com.jubersaleem.mobilegamingstreamer.destinations.YouTubeDualVerticalSettings.Snapshot =
+        com.jubersaleem.mobilegamingstreamer.destinations.YouTubeDualVerticalSettings.Snapshot(
+            enabled = false,
+            serverUrl = "",
+            keySaved = false
+        ),
     /** Stage 0 editor model: destination id → its own saved profile. */
     val destinationProfiles: Map<String, com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfile> = emptyMap(),
     /**
@@ -225,6 +232,10 @@ data class StudioActions(
     val onDeleteCustomDestination: (String) -> Unit = { _ -> },
     val onToggleCustomDestination: (String, Boolean) -> Unit = { _, _ -> },
     val onToggleYouTubeSelection: (Boolean) -> Unit = { _ -> },
+    val onToggleYouTubeDualVertical: (Boolean) -> Unit = { _ -> },
+    /** Returns the named error to show, or null when saved. */
+    val onSaveYouTubeDualVertical: (String, String) -> String? = { _, _ -> null },
+    val onClearYouTubeDualKey: () -> Unit = {},
     /** Stage 0: save ONE destination's own output profile. */
     val onSaveDestinationProfile: (
         String,
@@ -586,7 +597,11 @@ fun StudioShell(
                         onUpdateCustomDestination = actions.onUpdateCustomDestination,
                         onDeleteCustomDestination = actions.onDeleteCustomDestination,
                         onToggleCustomDestination = actions.onToggleCustomDestination,
-                        onToggleYouTubeSelection = actions.onToggleYouTubeSelection
+                        onToggleYouTubeSelection = actions.onToggleYouTubeSelection,
+                        youTubeDualVertical = state.youTubeDualVertical,
+                        onToggleYouTubeDualVertical = actions.onToggleYouTubeDualVertical,
+                        onSaveYouTubeDualVertical = actions.onSaveYouTubeDualVertical,
+                        onClearYouTubeDualKey = actions.onClearYouTubeDualKey
                     )
                     SettingsRoutes.OUTPUT_LAYOUT -> OutputLayoutPage(
                         destinations = state.outputLayoutDestinations,

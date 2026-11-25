@@ -68,7 +68,16 @@ fun AccountsPage(
     onUpdateCustomDestination: (String, String, String, String?) -> Unit = { _, _, _, _ -> },
     onDeleteCustomDestination: (String) -> Unit = {},
     onToggleCustomDestination: (String, Boolean) -> Unit = { _, _ -> },
-    onToggleYouTubeSelection: (Boolean) -> Unit = {}
+    onToggleYouTubeSelection: (Boolean) -> Unit = {},
+    youTubeDualVertical: com.jubersaleem.mobilegamingstreamer.destinations.YouTubeDualVerticalSettings.Snapshot =
+        com.jubersaleem.mobilegamingstreamer.destinations.YouTubeDualVerticalSettings.Snapshot(
+            enabled = false,
+            serverUrl = "",
+            keySaved = false
+        ),
+    onToggleYouTubeDualVertical: (Boolean) -> Unit = {},
+    onSaveYouTubeDualVertical: (String, String) -> String? = { _, _ -> null },
+    onClearYouTubeDualKey: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val manager = remember { ChatManagerHolder.get(context) }
@@ -252,6 +261,13 @@ fun AccountsPage(
                 }
             }
         }
+
+        YouTubeDualVerticalSection(
+            snapshot = youTubeDualVertical,
+            onToggle = onToggleYouTubeDualVertical,
+            onSave = onSaveYouTubeDualVertical,
+            onClearKey = onClearYouTubeDualKey
+        )
 
         ComingSoonSection()
         Text(
@@ -757,6 +773,128 @@ private fun CustomRtmpDestinationsSection(
                     }
                 }
             }
+        }
+    }
+}
+
+/**
+ * YouTube Dual-stream: the 9:16 vertical feed on the same broadcast. The
+ * second stream key is entered here by hand because the Data API does not
+ * expose it. The key is written only to encrypted storage and never shown.
+ */
+@Composable
+private fun YouTubeDualVerticalSection(
+    snapshot: com.jubersaleem.mobilegamingstreamer.destinations.YouTubeDualVerticalSettings.Snapshot,
+    onToggle: (Boolean) -> Unit,
+    onSave: (String, String) -> String?,
+    onClearKey: () -> Unit
+) {
+    val p = LocalMgsPalette.current
+    var serverText by remember(snapshot.serverUrl) { mutableStateOf(snapshot.serverUrl) }
+    var keyText by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    val ready = snapshot.enabled && snapshot.keySaved && snapshot.serverUrl.isNotBlank()
+    ClaySurface(shape = RoundedCornerShape(28.dp)) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    ClaySectionLabel("YouTube Dual-stream (vertical)")
+                    Text(
+                        text = "Adds a 9:16 vertical feed to the same YouTube broadcast. The horizontal " +
+                            "feed keeps the primary key. The vertical feed uses YouTube's second stream key.",
+                        color = p.muted,
+                        fontSize = 12.sp,
+                        lineHeight = 18.sp
+                    )
+                }
+                ClayStatusPill(
+                    label = if (ready) "READY" else "NEEDS SETUP",
+                    tone = if (ready) ClayTone.Active else ClayTone.Warning
+                )
+            }
+
+            ClayButton(
+                label = if (snapshot.enabled) "VERTICAL FEED: ON" else "VERTICAL FEED: OFF",
+                onClick = {
+                    error = null
+                    onToggle(!snapshot.enabled)
+                },
+                style = if (snapshot.enabled) ClayButtonStyle.Filled else ClayButtonStyle.Raised,
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            Text(
+                text = "Setup in YouTube Studio (required; the second key cannot be created by the app):",
+                color = p.text,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                lineHeight = 18.sp
+            )
+            com.jubersaleem.mobilegamingstreamer.destinations.YouTubeDualStreamPolicy
+                .STUDIO_SETUP_STEPS.forEachIndexed { index, step ->
+                    Text(
+                        text = "${index + 1}. $step",
+                        color = p.muted,
+                        fontSize = 11.sp,
+                        lineHeight = 16.sp
+                    )
+                }
+
+            ClayTextField(
+                value = serverText,
+                onValueChange = { serverText = it; error = null },
+                label = "Vertical RTMPS Stream URL (rtmps://)",
+                mono = true
+            )
+            ClayTextField(
+                value = keyText,
+                onValueChange = { keyText = it; error = null },
+                label = if (snapshot.keySaved) {
+                    "Second stream key (leave blank to keep the saved key)"
+                } else {
+                    "Second stream key"
+                },
+                password = true,
+                mono = true
+            )
+            error?.let {
+                Text(text = it, color = p.danger, fontSize = 12.sp, lineHeight = 18.sp)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ClayButton(
+                    label = "SAVE",
+                    onClick = {
+                        val result = onSave(serverText, keyText)
+                        error = result
+                        if (result == null) keyText = ""
+                    },
+                    style = ClayButtonStyle.Raised,
+                    modifier = Modifier.weight(1f)
+                )
+                if (snapshot.keySaved) {
+                    ClayButton(
+                        label = "REMOVE KEY",
+                        onClick = {
+                            onClearKey()
+                            keyText = ""
+                        },
+                        style = ClayButtonStyle.Raised,
+                        icon = Icons.Rounded.Delete
+                    )
+                }
+            }
+            Text(
+                text = "Stream keys are stored encrypted on this device and never shown after saving. " +
+                    "A vertical feed cannot be added after the broadcast has started.",
+                color = p.muted,
+                fontSize = 11.sp,
+                lineHeight = 16.sp
+            )
         }
     }
 }

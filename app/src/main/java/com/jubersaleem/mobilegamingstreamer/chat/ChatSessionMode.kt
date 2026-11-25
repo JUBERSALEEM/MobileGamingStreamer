@@ -77,7 +77,9 @@ data class ChatSessionMode(
                 if (authority.isBlank()) return false
                 val host = authority.substringAfterLast("@").substringBefore(":")
                     .trim().lowercase()
-                host == "a.rtmp.youtube.com" || host == "b.rtmp.youtube.com"
+                host == "a.rtmp.youtube.com" || host == "b.rtmp.youtube.com" ||
+                    // RTMPS ingest (the Dual-stream vertical URL from Live Control Room).
+                    host == "a.rtmps.youtube.com" || host == "b.rtmps.youtube.com"
             } catch (_: Exception) {
                 false
             }
