@@ -24,6 +24,20 @@ object FloatingMetrics {
 
     fun chatMessages(count: Long?): String = LiveDashboardState.formatCount(count)
 
+    /**
+     * One labelled pill statistic, such as "WATCHING 1.2K", or null when the
+     * value is not real. The pill omits an unavailable statistic rather than
+     * reserving room for it or showing a placeholder.
+     */
+    fun pillStat(label: String, value: Long?): String? =
+        if (value == null || value < 0L) null
+        else label + " " + LiveDashboardState.formatCount(value)
+
+    /** The pill's elapsed time since the YouTube-confirmed live start, or null before then. */
+    fun pillDuration(liveStartMs: Long?, nowMs: Long): String? =
+        if (liveStartMs == null || liveStartMs <= 0L) null
+        else LiveDashboardState.formatDuration(nowMs - liveStartMs)
+
     fun duration(liveStartMs: Long?, nowMs: Long): String =
         if (liveStartMs == null || liveStartMs <= 0L) UNAVAILABLE
         else LiveDashboardState.formatDuration(nowMs - liveStartMs)

@@ -1,10 +1,10 @@
 package com.jubersaleem.mobilegamingstreamer.overlay
 
 import android.content.Context
+import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
-import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
@@ -12,315 +12,167 @@ import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
-import kotlin.math.ceil
+import kotlin.math.min
 
 /**
- * Part D: the single-row floating live dashboard.
- *
- * One continuous horizontal pill, exactly as specified:
+ * The compact floating pill: one row, content-sized.
  *
  * ```
- * (icon) [LIVE · title · channel · started] | MSGS WATCHING VIEWS TIME | (controls)
+ * [APP ICON]  [ LIVE ]  12 viewers  24:18  (›)
  * ```
  *
- * Layout discipline (pinned by [LiveDashboardLayoutTest]):
- * - a SINGLE row: every child is a direct child of one horizontal
- *   [LinearLayout], so nothing can wrap onto a second line;
- * - no cards: statistics are plain text columns separated by hairlines,
- *   never boxed;
- * - sizes are asked for through [LiveDashboardMetrics] so the row can
- *   shrink (compact mode) instead of overflowing a narrow screen.
+ * - Left: the real launcher icon.
+ * - Centre: a status chip (the six broadcast states, from the service), then
+ *   the viewer count and elapsed time. Each of those two is added only when
+ *   the real value exists; an unavailable value is omitted, not shown as "—",
+ *   so the pill does not reserve room for it.
+ * - Tapping the icon or the expand control opens the card.
+ * - Tapping the pill body folds it back to the bubble (the inverse of the
+ *   bubble's tap-to-expand). Stop is never reached from the body.
  *
- * The view renders a [LiveDashboardState] and computes nothing: every
- * number and every honesty rule lives in the pure model, which is
- * unit-tested without Android.
+ * There is no title column, no word-based Stop and no reserved-width columns.
+ * Stop lives only in the expanded card, behind the two-tap confirmation.
+ *
+ * The width is the measured width of this row ([pillWidthPx]). The service
+ * re-measures after every render, so the pill grows and shrinks with its
+ * content and never has a fixed screen width.
+ *
+ * The view renders a [LiveDashboardState] and computes nothing else: the
+ * wording is in [FloatingMetrics] and the status word in [LiveDashboardState].
  */
-/** Widest the pill's title/channel column may grow, in dp. */
-private const val INFO_MAX_DP = 132
-
 class LiveDashboardView(
     private val context: Context,
     private val metrics: LiveDashboardMetrics,
-    private val onTap: () -> Unit,
-    private val onStop: () -> Unit,
-    private val onSettings: () -> Unit,
-    private val onIconTap: () -> Unit = onSettings
+    private val onExpand: () -> Unit,
+    private val onFold: () -> Unit
 ) {
+    private val density = context.resources.displayMetrics.density
+
+    private val iconView: View = buildAppIcon()
+
+    private val chipView: TextView = text("", metrics.liveTextSp, bold = true).apply {
+        setTextColor(metrics.primaryTextColor)
+        gravity = Gravity.CENTER
+        setPadding(dp(6f), 0, dp(6f), 0)
+        minHeight = dp(18f)
+        background = rounded(dp(9f), 0x40000000)
+    }
+
+    /** The three statistics the pill lists: MSGS, WATCHING, TIME. Each is hidden until it is real. */
+    private val messagesView: TextView = stat()
+    private val watchingView: TextView = stat()
+    private val timeView: TextView = stat()
+
+    /** The round expand target at the pill's right end. */
+    private val expandView: View = ChevronView(context, metrics.primaryTextColor).apply {
+        isClickable = true
+        contentDescription = "Expand floating controls"
+        setOnClickListener { onExpand() }
+    }
+
     /** The pill root (add to the WindowManager). */
     val root: LinearLayout = LinearLayout(context).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
-        setPadding(metrics.padHPx, metrics.padVPx, metrics.padHPx, metrics.padVPx)
+        setPadding(metrics.padHPx, metrics.padVPx, 0, metrics.padVPx)
         // The glass is the background drawable's own alpha. No elevation:
-        // a shadow on a translucent outline reads as a grey box, and the
-        // hairline stroke already defines the edge.
+        // a shadow on a translucent outline reads as a grey box.
         background = capsule(metrics.surfaceColor)
         elevation = 0f
         isClickable = true
-        setOnClickListener { onTap() }
-    }
-
-    private val liveDot: View = View(context).apply {
-        background = GradientDrawable().apply {
-            shape = GradientDrawable.OVAL
-            setColor(metrics.liveColor)
-        }
-    }
-    private val liveLabel = text(context, "LIVE", metrics.liveTextSp, bold = true)
-        .apply { setTextColor(metrics.primaryTextColor) }
-    private val titleLabel = text(context, "", metrics.titleSp, bold = true)
-        .apply {
-            setTextColor(metrics.primaryTextColor)
-            maxLines = 1
-            ellipsize = TextUtils.TruncateAt.END
-        }
-    private val subLabel = text(context, "", metrics.subSp, bold = false)
-        .apply {
-            setTextColor(metrics.secondaryTextColor)
-            maxLines = 1
-            ellipsize = TextUtils.TruncateAt.END
-        }
-
-    private val messagesValue = statValue(context)
-    private val watchingValue = statValue(context)
-    private val timeValue = statValue(context)
-
-    private val stopButton = controlButton(context, "STOP", metrics.primaryTextColor, onStop)
-    private val settingsButton = controlButton(context, "⋮", metrics.secondaryTextColor, onSettings)
-
-    /** Vertical hairline between sections. */
-    private fun separator(): View = View(context).apply {
-        background = GradientDrawable().apply { setColor(metrics.separatorColor) }
-    }
-
-    /** The one flexible child: it gives up width first. */
-    private var infoColumn: View? = null
-
-    init {
-        // ---- 1. app icon (tap opens the expanded dashboard) -------------
-        val iconView = buildAppIcon(context)
-        iconView.isClickable = true
-        iconView.setOnClickListener { onIconTap() }
-        root.addView(iconView, fixed(metrics.iconPx))
-        root.addView(space(metrics.gapTightPx))
-        // ---- 2. LIVE indicator ------------------------------------------
-        val liveBlock = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_VERTICAL
-            addView(liveDot, fixed(metrics.liveDotPx).also { it.gravity = Gravity.CENTER })
-            addView(liveLabel)
-        }
-        root.addView(liveBlock)
-        root.addView(space(metrics.gapPx))
-        // ---- 3/4/5. title + channel + started (flexible) ---------------
-        val info = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            addView(titleLabel)
-            addView(subLabel)
-        }
-        infoColumn = info
-        root.addView(info, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        root.addView(space(metrics.gapPx))
-        // A stream-preview thumbnail used to sit here. It never showed a
-        // real frame on the overlay path (the honest placeholder was the
-        // only state ever rendered), it made the pill look like a media
-        // widget rather than a control surface, and it stole the width the
-        // STOP / CHAT / settings buttons needed to stay readable. Removed;
-        // the freed width goes to the controls below.
-        // ---- 7. separator -----------------------------------------------
-        root.addView(space(metrics.gapTightPx))
-        root.addView(separator(), separatorParams())
-        // ---- 8/9/10/11. statistics, all on the SAME row -----------------
-        root.addView(statColumn(context, "MSGS", messagesValue, "9999"))
-        root.addView(statColumn(context, "WATCHING", watchingValue, "99.9K"))
-        root.addView(statColumn(context, "TIME", timeValue, "00:00:00"))
-        // ---- controls ----------------------------------------------------
-        // Wrap-content, sized by their text and a minimum touch target. The
-        // previous fixed 24dp square cut the CHAT and STOP labels in half.
-        root.addView(space(metrics.gapTightPx))
-        root.addView(settingsButton, controlParams())
-        root.addView(stopButton, controlParams())
+        setOnClickListener { onFold() }
+        addView(iconView, LinearLayout.LayoutParams(metrics.iconPx, metrics.iconPx))
+        addView(space(metrics.gapTightPx))
+        addView(chipView, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(18f)))
+        addView(space(metrics.gapTightPx))
+        addView(messagesView, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        addView(space(metrics.gapTightPx))
+        addView(watchingView, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        addView(space(metrics.gapTightPx))
+        addView(timeView, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        addView(space(metrics.gapTightPx))
+        addView(expandView, LinearLayout.LayoutParams(metrics.heightPx, metrics.heightPx))
     }
 
     /**
-     * Width this row needs, measured from the real views. The information
-     * column is excluded and replaced by [infoPx], so the caller can ask
-     * for the minimum and for the preferred width.
-     */
-    /**
-     * The pill's own width: the info column at its real text width, plus the
-     * other children, capped at [maxPx]. A pill sized to its content does not
-     * stretch across the screen.
+     * The pill's own width: the measured row, capped at [maxPx]. Measured
+     * with no size constraint, so the answer is the content, not the screen.
      */
     fun pillWidthPx(maxPx: Int): Int {
-        val info = infoColumn
-        val infoNatural = if (info == null) {
-            0
-        } else {
-            info.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
-            // The info column is kept between its minimum and a cap: a long
-            // channel/game line ellipsizes instead of stretching the pill.
-            val density = context.resources.displayMetrics.density
-            info.measuredWidth.coerceIn(
-                OverlayBarFit.infoMinPx(density),
-                (INFO_MAX_DP * density).toInt()
-            )
-        }
-        return minOf(contentWidthPx(infoNatural), maxPx)
+        root.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
+        return min(root.measuredWidth, maxPx)
     }
 
-    fun contentWidthPx(infoPx: Int): Int {
-        var total = root.paddingLeft + root.paddingRight
-        for (index in 0 until root.childCount) {
-            val child = root.getChildAt(index)
-            if (child === infoColumn || child.visibility == View.GONE) continue
-            // A fixed width (spacers, icon, live dot) is read from its
-            // params: an unmeasured View reports 0, which would undercount.
-            val fixedWidth = child.layoutParams?.width ?: 0
-            if (fixedWidth > 0) {
-                total += fixedWidth
-            } else {
-                child.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
-                total += child.measuredWidth
-            }
-        }
-        return total + infoPx
+    /** Debug-preview diagnostics: the measured content and what was shown. */
+    fun layoutReport(maxPx: Int): String {
+        val width = root.width
+        val content = pillWidthPx(Int.MAX_VALUE)
+        return "window=${width}x${root.height} content=$content maxPx=$maxPx " +
+            "chip=${chipView.text} msgs=${messagesView.visibility == View.VISIBLE} " +
+            "watching=${watchingView.visibility == View.VISIBLE} " +
+            "time=${timeView.visibility == View.VISIBLE} " +
+            "clipped=${content > maxPx}"
     }
 
-    /**
-     * Debug-preview diagnostics: where the last child ends compared with the
-     * window edge, and whether the info column got less than its minimum.
-     * Logged only in the layout preview; it changes nothing on screen.
-     */
-    fun layoutReport(): String {
-        val visible = (0 until root.childCount).map { root.getChildAt(it) }
-            .filter { it.visibility != View.GONE }
-        val last = visible.lastOrNull()
-        val infoPx = infoColumn?.width ?: 0
-        val minPx = OverlayBarFit.infoMinPx(context.resources.displayMetrics.density)
-        val rightEdge = last?.right ?: 0
-        val limit = root.width - root.paddingRight
-        return "window=${root.width}x${root.height} info=$infoPx infoMin=$minPx " +
-            "rightEdge=$rightEdge limit=$limit clipped=${rightEdge > limit} " +
-            "infoCompressed=${infoPx < minPx}"
-    }
-
-    /** Render one state snapshot. Never invents a value. */
+    /** Render one state snapshot. Shows only real values; never invents one. */
     fun render(state: LiveDashboardState, nowMs: Long) {
-        val controls = LiveDashboardControls.of(state)
-        titleLabel.text = state.title.ifBlank { "Mobile Gaming Streamer" }
-        // Two lines of context only when there is something true to say.
-        // Game, destination, resolution and fps ride the same line so the
-        // pill stays one row without new columns (which would overflow).
-        val qualityPart = when {
-            state.resolution.isNotBlank() && state.fps > 0 -> "${state.resolution}${state.fps}"
-            state.resolution.isNotBlank() -> state.resolution
-            state.fps > 0 -> "${state.fps}fps"
-            else -> null
+        val word = state.chipWord()
+        chipView.text = word
+        chipView.background = rounded(dp(9f), chipColor(state))
+
+        show(messagesView, FloatingMetrics.pillStat("MSGS", state.messages))
+        show(watchingView, FloatingMetrics.pillStat("WATCHING", state.watching))
+        show(timeView, FloatingMetrics.pillDuration(state.liveSinceMs, nowMs)?.let { "TIME $it" })
+    }
+
+    private fun show(view: TextView, value: String?) {
+        view.text = value ?: ""
+        view.visibility = if (value != null) View.VISIBLE else View.GONE
+    }
+
+    private fun stat(): TextView = text("", metrics.statValueSp, bold = true).apply {
+        setTextColor(metrics.primaryTextColor)
+        maxLines = 1
+        visibility = View.GONE
+    }
+
+    private fun chipColor(state: LiveDashboardState): Int {
+        val alpha = 0x40000000
+        val base = when (state.chipWord()) {
+            "LIVE" -> metrics.liveColor
+            "ERROR" -> metrics.dangerColor
+            else -> metrics.secondaryTextColor
         }
-        val parts = listOfNotNull(
-            state.statusLine().takeIf { it.isNotBlank() },
-            state.channel.takeIf { it.isNotBlank() },
-            state.game.takeIf { it.isNotBlank() },
-            qualityPart,
-            ("started " + LiveDashboardState.formatClock(state.startedAtMs))
-                .takeIf { state.startedAtMs != null && state.startedAtMs > 0L }
-        )
-        subLabel.text = parts.joinToString(" · ")
-        subLabel.visibility = if (subLabel.text.isNullOrBlank()) View.GONE else View.VISIBLE
-
-        // LIVE reflects only a confirmed live claim.
-        liveLabel.visibility = if (state.live) View.VISIBLE else View.GONE
-        liveDot.visibility = if (state.live) View.VISIBLE else View.GONE
-
-        messagesValue.text = LiveDashboardState.formatCount(state.messages)
-        watchingValue.text = LiveDashboardState.formatCount(state.watching)
-        timeValue.text = state.durationText(nowMs)
-
-        applyAvailable(messagesValue, state.messages != null)
-        applyAvailable(watchingValue, state.watching != null)
-        applyAvailable(timeValue, state.liveSinceMs != null)
-
-        stopButton.isEnabled = controls.canStop
-        stopButton.alpha = if (controls.canStop) 1f else 0.35f
-        settingsButton.visibility =
-            if (controls.canOpenSettings) View.VISIBLE else View.GONE
+        return (base and 0x00FFFFFF) or alpha
     }
 
     // ---- builders -------------------------------------------------------
 
-    /**
-     * The real launcher icon.
-     *
-     * This used to draw a literal "M" in a rounded box, which is why the
-     * dashboard did not look like the app it controls. Resolving
-     * `applicationInfo.icon` means it follows the manifest — including a
-     * themed/adaptive icon — instead of duplicating brand artwork here.
-     *
-     * Falls back to the previous glyph only if the icon cannot be loaded,
-     * so a packaging problem degrades the look but never crashes the
-     * overlay.
-     */
-    private fun buildAppIcon(context: Context): View {
-        val holder = LinearLayout(context).apply {
-            gravity = Gravity.CENTER
-        }
+    /** The real launcher icon. Falls back to a plain round badge if it cannot load. */
+    private fun buildAppIcon(): View {
         val icon = try {
             context.packageManager.getApplicationIcon(context.applicationInfo)
         } catch (_: Exception) {
             null
         }
-        if (icon != null) {
-            val size = metrics.iconPx
-            val image = ImageView(context).apply {
+        val view: View = if (icon != null) {
+            ImageView(context).apply {
                 setImageDrawable(icon)
                 scaleType = ImageView.ScaleType.FIT_CENTER
-                layoutParams = LinearLayout.LayoutParams(size, size)
-                contentDescription = "Mobile Gaming Streamer"
             }
-            holder.addView(image)
-            return holder
+        } else {
+            View(context).apply {
+                background = rounded(metrics.iconPx / 2, metrics.iconBackground)
+            }
         }
-        holder.background = rounded(metrics.iconPx / 2, metrics.iconBackground)
-        val glyph = text(context, "M", (metrics.titleSp + 2), bold = true).apply {
-            setTextColor(metrics.primaryTextColor)
-        }
-        holder.addView(glyph)
-        return holder
+        // The icon opens the card; it is not a second fold target.
+        view.contentDescription = "Mobile Gaming Streamer"
+        view.isClickable = true
+        view.setOnClickListener { onExpand() }
+        return view
     }
 
-    /**
-     * One statistic column. Its value is reserved at [sample], the widest
-     * text the value can show, so the window width measured at build time
-     * still holds when the numbers change (no reflow, no clipping).
-     */
-    private fun statColumn(context: Context, label: String, value: TextView, sample: String): View {
-        val labelWidth = measureText(label, metrics.statLabelSp, bold = false, spacing = 0.06f)
-        value.minWidth = maxOf(measureText(sample, metrics.statValueSp, bold = true), labelWidth)
-        return LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(metrics.statPadHPx, 0, metrics.statPadHPx, 0)
-            addView(value)
-            addView(text(context, label, metrics.statLabelSp, bold = false).apply {
-                setTextColor(metrics.secondaryTextColor)
-                letterSpacing = 0.06f
-            })
-        }
-    }
-
-    /** Width in px of [value] at [sp] (scaled density), as the text will draw. */
-    private fun measureText(value: String, sp: Int, bold: Boolean, spacing: Float = 0f): Int {
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            textSize = sp * context.resources.displayMetrics.scaledDensity
-            typeface = if (bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
-            letterSpacing = spacing
-        }
-        return ceil(paint.measureText(value)).toInt()
-    }
-
-    private fun text(context: Context, value: String, sp: Int, bold: Boolean): TextView {
-        val density = context.resources.displayMetrics.density
+    private fun text(value: String, sp: Int, bold: Boolean): TextView {
         return TextView(context).apply {
             text = value
             setTextSize(TypedValue.COMPLEX_UNIT_SP, sp.toFloat())
@@ -332,54 +184,14 @@ class LiveDashboardView(
         }
     }
 
-    private fun statValue(context: Context): TextView =
-        text(context, LiveDashboardState.UNAVAILABLE, metrics.statValueSp, bold = true)
-            .apply { setTextColor(metrics.primaryTextColor) }
-
-    private fun controlButton(
-        context: Context,
-        label: String,
-        color: Int,
-        action: () -> Unit
-    ): TextView = text(context, label, metrics.controlSp, bold = true).apply {
-        setTextColor(color)
-        gravity = Gravity.CENTER
-        isClickable = true
-        // A text-only control is hard to hit on a small overlay window, so
-        // each one gets a real touch target and a little breathing room
-        // instead of being as large as its glyphs.
-        setPadding(metrics.controlPadHPx, metrics.controlPadVPx, metrics.controlPadHPx, metrics.controlPadVPx)
-        minWidth = metrics.controlMinWidthPx
-        minHeight = metrics.controlMinHeightPx
-        setOnClickListener { action() }
-    }
-
-    private fun controlParams() = LinearLayout.LayoutParams(
-        ViewGroup.LayoutParams.WRAP_CONTENT,
-        ViewGroup.LayoutParams.WRAP_CONTENT
-    ).also { it.gravity = Gravity.CENTER_VERTICAL }
-
-    private fun applyAvailable(view: TextView, available: Boolean) {
-        view.alpha = if (available) 1f else 0.45f
-    }
-
-    private fun separatorParams() = LinearLayout.LayoutParams(
-        metrics.hairlinePx,
-        metrics.separatorHeightPx
-    ).also { it.gravity = Gravity.CENTER_VERTICAL }
-
     /** Fixed horizontal gap (a real child, so it occupies width). */
     private fun space(px: Int): View = View(context).also {
         it.layoutParams = LinearLayout.LayoutParams(px, 1)
     }
 
-    private fun fixed(size: Int) = LinearLayout.LayoutParams(size, size)
+    private fun dp(value: Float): Int = Math.round(value * density)
 
-    /**
-     * Clay capsule: fully rounded ends (half the pill height), a translucent
-     * fill and a light-to-shade rim. Half the pill height comes from the
-     * metrics, not the view, which is still 0 at build time.
-     */
+    /** Clay capsule: fully rounded ends, translucent fill and a light-to-shade rim. */
     private fun capsule(color: Int): ClayCapsuleDrawable = ClayCapsuleDrawable(
         fillColor = color,
         rimLight = metrics.rimLightColor,
@@ -394,4 +206,22 @@ class LiveDashboardView(
         setColor(color)
     }
 
+    /** A small down-chevron, drawn so it needs no icon asset. */
+    private class ChevronView(context: Context, color: Int) : View(context) {
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+            strokeWidth = context.resources.displayMetrics.density * 2f
+            this.color = color
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            val cx = width / 2f
+            val cy = height / 2f
+            val s = min(width, height) * 0.16f
+            canvas.drawLine(cx - s, cy - s / 2f, cx, cy + s / 2f, paint)
+            canvas.drawLine(cx, cy + s / 2f, cx + s, cy - s / 2f, paint)
+        }
+    }
 }

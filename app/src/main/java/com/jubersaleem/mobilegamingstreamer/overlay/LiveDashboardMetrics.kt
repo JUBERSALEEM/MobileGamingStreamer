@@ -75,16 +75,6 @@ data class LiveDashboardMetrics(
         const val COMPACT_WIDTH_DP = 300
 
         /**
-         * Information column (title, channel, start time) widths, in dp.
-         * The column is the only flexible part of the bar: it shrinks to
-         * [INFO_MIN_DP] before anything else is squeezed, and the bar's
-         * window width is measured from the real content, not guessed.
-         */
-        const val INFO_MIN_DP = 88
-        const val INFO_PREFERRED_EXPANDED_DP = 170
-        const val INFO_PREFERRED_COMPACT_DP = 140
-
-        /**
          * Pick a mode for the available screen width.
          *
          * Compact is chosen when the full row would not fit with the

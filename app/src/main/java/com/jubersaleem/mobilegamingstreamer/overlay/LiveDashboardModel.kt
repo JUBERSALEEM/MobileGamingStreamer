@@ -64,6 +64,17 @@ data class LiveDashboardState(
         return formatDuration(nowMs - since)
     }
 
+    /**
+     * The one-word status for the compact pill's chip. The six states come from
+     * the service's floating status. LIVE appears only when the service reports
+     * an active broadcast. Without a status, the flags decide: never LIVE unless live.
+     */
+    fun chipWord(): String = floatingStatus?.label() ?: when {
+        live -> "LIVE"
+        streaming -> "STARTING"
+        else -> "IDLE"
+    }
+
     /** Compact destination/status line for the info column. */
     fun statusLine(): String = when {
         floatingStatus == FloatingStatus.STOPPING -> "STOPPING"

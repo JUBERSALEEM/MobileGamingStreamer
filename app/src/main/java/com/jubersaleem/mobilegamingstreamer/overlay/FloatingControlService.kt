@@ -394,7 +394,14 @@ class FloatingControlService : Service() {
         createPanel(type, secureFlags)
     }
 
-    private fun attachWindowDrag(handle: View, windowView: View, lp: WindowManager.LayoutParams, widthPx: Int, heightPx: Int) {
+    private fun attachWindowDrag(
+        handle: View,
+        windowView: View,
+        lp: WindowManager.LayoutParams,
+        widthPx: Int,
+        heightPx: Int,
+        widthOf: (() -> Int)? = null
+    ) {
         handle.setOnTouchListener(object : View.OnTouchListener {
             private var downRawX = 0f
             private var downRawY = 0f
@@ -425,7 +432,7 @@ class FloatingControlService : Service() {
                             dy = dy.toInt(),
                             screenWidth = bounds.width(),
                             screenHeight = bounds.height(),
-                            width = widthPx,
+                            width = widthOf?.invoke() ?: widthPx,
                             height = heightPx
                         )
                         lp.x = moved.left
@@ -787,34 +794,17 @@ class FloatingControlService : Service() {
         val isDark = dashboardIsDark()
         val colors = DashboardColors.forTheme(isDark)
         val available = OverlayBarFit.availablePx(screenW, density)
-        // The reference rule picks the first candidate; the real rows are
-        // then measured, so the choice follows the content, not a guess.
-        val preferExpanded = LiveDashboardMetrics.chooseMode((screenW / density).toInt())
-        // Each candidate is rendered before it is measured, so hidden
-        // controls (CHAT, SETTINGS, LIVE) do not count toward the width.
-        val expandedBuild = if (preferExpanded) buildDashboard(density, true, colors) else null
-        expandedBuild?.let { prime(it.view) }
-        val compactBuild = buildDashboard(density, false, colors).also { prime(it.view) }
-        val choice = OverlayBarFit.choose(
-            availablePx = available,
-            expandedNeedPx = expandedBuild?.view?.contentWidthPx(OverlayBarFit.infoMinPx(density))
-                ?: Int.MAX_VALUE,
-            expandedPrefPx = expandedBuild?.view?.contentWidthPx(
-                OverlayBarFit.infoPreferredPx(true, density)
-            ) ?: 0,
-            compactNeedPx = compactBuild.view.contentWidthPx(OverlayBarFit.infoMinPx(density)),
-            compactPrefPx = compactBuild.view.contentWidthPx(OverlayBarFit.infoPreferredPx(false, density))
+        // Narrow screens get the tighter metrics. The pill is one row either way.
+        val metrics = LiveDashboardMetrics.forDensity(
+            density,
+            expanded = LiveDashboardMetrics.chooseMode((screenW / density).toInt()),
+            colors = colors
         )
-        val chosen = if (choice.expanded && expandedBuild != null) expandedBuild else compactBuild
-        val metrics = chosen.metrics
-        val view = chosen.view
-        dashSnapshot = DashSnapshot(density, screenW, screenH, isDark)
+        val view = buildDashboard(metrics)
         prime(view)
         val root = view.root
-        // Both modes are sized to their measured content, capped at the
-        // available width. The bar no longer stretches to the preferred width,
-        // so it is a content-sized pill rather than a screen-width strip.
-        val width = view.pillWidthPx(available)
+        // Content-sized: the window is the measured row, capped at the screen.
+        val width = CompactPillFit.widthPx(view.pillWidthPx(available), screenW, density)
         val height = metrics.heightPx
         val lp = WindowManager.LayoutParams(
             width,
@@ -823,10 +813,9 @@ class FloatingControlService : Service() {
             flags,
             PixelFormat.TRANSLUCENT
         ).apply {
-            // TOP|START, not CENTER_HORIZONTAL. Under centre gravity x is
-            // an offset from the centre, so every drag clamp was written
-            // against the wrong origin. A left/top frame makes drag, clamp
-            // and persistence all mean the same thing.
+            // TOP|START, not CENTER_HORIZONTAL. Under centre gravity x is an
+            // offset from the centre, so drag, clamp and persistence would not
+            // share one origin. A left/top frame keeps them consistent.
             gravity = Gravity.TOP or Gravity.START
             x = ((screenW - width) / 2).coerceAtLeast(0)
             y = dp(120)
@@ -845,11 +834,51 @@ class FloatingControlService : Service() {
         lp.y = restoredCompact.top
         compactParams = lp
         compact = root
+        dashSnapshot = DashSnapshot(density, screenW, screenH, isDark)
         root.visibility = View.GONE
         wm.addView(root, lp)
-        if (layoutPreview) logLayoutPreview(view, root, lp, metrics.expanded, screenW, screenH, density, isDark, colors)
-        // Draggable by the whole pill (the reference has no title bar).
-        attachWindowDrag(root, root, lp, width, height)
+        if (layoutPreview) logLayoutPreview(view, root, lp, metrics.expanded, screenW, screenH, density, isDark, colors, available)
+        // Draggable by the whole pill. The clamp reads the live width, because
+        // the pill is resized to its content after each render.
+        attachWindowDrag(root, root, lp, width, height, widthOf = { compactParams?.width ?: width })
+        handler.removeCallbacks(pillTicker)
+        handler.post(pillTicker)
+    }
+
+    /**
+     * Re-measures the pill after its content changed and resizes the window to
+     * match. The pill is kept on screen, and its position is saved if it moved.
+     * A no-op when the width did not change.
+     */
+    private fun resizeCompactToContent() {
+        val view = liveDashboardView ?: return
+        val lp = compactParams ?: return
+        val root = compact ?: return
+        val density = resources.displayMetrics.density
+        val screenW = screenWidthPx()
+        val screenH = screenHeightPx()
+        val available = OverlayBarFit.availablePx(screenW, density)
+        val width = CompactPillFit.widthPx(view.pillWidthPx(available), screenW, density)
+        if (width == lp.width) return
+        lp.width = width
+        val clamped = OverlayPosition(lp.x, lp.y).clamp(screenW, screenH, width, lp.height)
+        lp.x = clamped.left
+        lp.y = clamped.top
+        try { wm.updateViewLayout(root, lp) } catch (_: Exception) {}
+        try {
+            bubblePrefs.edit().putInt(KEY_DASHBOARD_LEFT, lp.x).putInt(KEY_DASHBOARD_TOP, lp.y).apply()
+        } catch (_: Exception) {
+        }
+    }
+
+    /** Refreshes the pill once a second, so the duration is current. Stops when the pill is gone. */
+    private val pillTicker = object : Runnable {
+        override fun run() {
+            if (compact != null) {
+                renderDashboard()
+                handler.postDelayed(this, 1000L)
+            }
+        }
     }
 
     /** Make [view] the bar the service renders, and render it now. */
@@ -858,33 +887,20 @@ class FloatingControlService : Service() {
         renderDashboard()
     }
 
-    /** One row at one mode: the view and the metrics it was built with. */
-    private class DashboardBuild(val view: LiveDashboardView, val metrics: LiveDashboardMetrics)
-
-    private fun buildDashboard(density: Float, expanded: Boolean, colors: DashboardColors): DashboardBuild {
-        val metrics = LiveDashboardMetrics.forDensity(density, expanded, colors)
-        val view = LiveDashboardView(
+    /** The compact pill view with the metrics it was built with. */
+    private fun buildDashboard(metrics: LiveDashboardMetrics): LiveDashboardView =
+        LiveDashboardView(
             context = this,
             metrics = metrics,
-            onTap = {
-                // Tap the pill body to fold it back to the bubble (the inverse
-                // of tapping the bubble to expand).
+            // The icon and the expand control open the card. Stop is only in
+            // the card, behind the two-tap confirmation.
+            onExpand = { showPanel() },
+            // Body tap folds back to the bubble, as before.
+            onFold = {
                 dashUserHidden = true
                 showBubble()
-            },
-            // Stop from the pill opens the card, where the two-tap confirmation
-            // applies. A pill tap never stops a broadcast on its own.
-            onStop = { showPanel() },
-            // The real chat UI lives in the full panel (linking, live
-            // messages, send). The pill's CHAT button raises it rather
-            // than inventing a second, lesser chat surface.
-            onSettings = { showPanel() },
-            // Tapping the app icon opens the large floating dashboard
-            // (the full panel). Collapsing returns to this pill.
-            onIconTap = { showPanel() }
+            }
         )
-        return DashboardBuild(view, metrics)
-    }
 
     /** Light or Dark, from the app's own theme choice (System follows the OS). */
     private fun dashboardIsDark(): Boolean {
@@ -958,7 +974,8 @@ class FloatingControlService : Service() {
         screenH: Int,
         density: Float,
         dark: Boolean,
-        colors: DashboardColors
+        colors: DashboardColors,
+        maxPx: Int
     ) {
         Log.i(
             BAR_LOG_TAG,
@@ -968,7 +985,7 @@ class FloatingControlService : Service() {
         root.viewTreeObserver.addOnGlobalLayoutListener(object : ViewTreeObserver.OnGlobalLayoutListener {
             override fun onGlobalLayout() {
                 root.viewTreeObserver.removeOnGlobalLayoutListener(this)
-                Log.i(BAR_LOG_TAG, "layout ${view.layoutReport()}")
+                Log.i(BAR_LOG_TAG, "layout ${view.layoutReport(maxPx)}")
             }
         })
     }
@@ -998,6 +1015,7 @@ class FloatingControlService : Service() {
         if (layoutPreview) {
             // Layout preview: no broadcast exists, so nothing is claimed.
             view.render(LiveDashboardState.layoutPreview(), System.currentTimeMillis())
+            resizeCompactToContent()
             return
         }
         view.render(
@@ -1019,6 +1037,7 @@ class FloatingControlService : Service() {
                 messages = currentMessageCount(),
                 // Viewer and view counts are only real while the broadcast is active.
                 // The stats prefs can hold the last session's numbers.
+                messages = currentMessageCount(),
                 watching = if (broadcastActive && statsConcurrent >= 0) statsConcurrent else null,
                 views = if (broadcastActive && statsTotal >= 0) statsTotal else null,
                 liveSinceMs = if (directLiveConfirmed && liveStartMs > 0) liveStartMs else null,
@@ -1028,6 +1047,7 @@ class FloatingControlService : Service() {
             ),
             nowMs = System.currentTimeMillis()
         )
+        resizeCompactToContent()
     }
 
     /** Game identity from the saved broadcast metadata; blank = unknown. */

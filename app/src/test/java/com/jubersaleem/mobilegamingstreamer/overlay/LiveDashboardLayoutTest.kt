@@ -69,10 +69,10 @@ class LiveDashboardLayoutTest {
             // so height must be a positive, even-ish value.
             assertTrue(metrics.heightPx > 0)
             assertTrue("pill needs real height: ${metrics.heightPx}", metrics.heightPx >= 40)
-            // Height is always smaller than the minimum information column
-            // at this density, so the shape reads as a horizontal pill.
+            // A horizontal pill: its height is under three icon heights, so it
+            // reads as a row and not a tall card.
             assertTrue(
-                metrics.heightPx < LiveDashboardMetrics.INFO_MIN_DP * 3
+                metrics.heightPx < metrics.iconPx * 3
             )
         }
     }

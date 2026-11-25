@@ -115,7 +115,7 @@ class FloatingCardStructureTest {
 
     @Test
     fun theCompactPillNeverStopsDirectly() {
-        assertTrue("pill Stop opens the card", service.contains("onStop = { showPanel() }"))
+        assertTrue("the pill's expand target opens the card", service.contains("onExpand = { showPanel() }"))
         val compact = member(service, "private fun createCompact(")
         assertFalse("pill must not call requestStop", compact.contains("requestStop"))
     }
@@ -123,13 +123,28 @@ class FloatingCardStructureTest {
     @Test
     fun thePillIsSizedToItsContent() {
         val compact = member(service, "private fun createCompact(")
-        assertTrue("collapsed pill width comes from its content", compact.contains("view.pillWidthPx(available)"))
-        val pillWidth = member(read("overlay/LiveDashboardView.kt"), "fun pillWidthPx(")
-        assertTrue("width is capped to the available width", pillWidth.contains("minOf(contentWidthPx(infoNatural), maxPx)"))
-        assertTrue("the title/channel column is capped, so long text cannot stretch the pill", pillWidth.contains("INFO_MAX_DP"))
-        assertTrue("the title/channel column keeps its minimum", pillWidth.contains("OverlayBarFit.infoMinPx(density)"))
-        assertTrue("both modes use the measured content width", compact.contains("val width = view.pillWidthPx(available)"))
+        assertTrue("the width is the measured row, capped to the screen", compact.contains("CompactPillFit.widthPx(view.pillWidthPx(available), screenW, density)"))
+        assertTrue("the usable width leaves a screen margin", compact.contains("OverlayBarFit.availablePx"))
+        val measure = member(read("overlay/LiveDashboardView.kt"), "fun pillWidthPx(")
+        assertTrue("content is measured without a size constraint", measure.contains("View.MeasureSpec.UNSPECIFIED"))
+        assertFalse("no fixed info-column width", read("overlay/LiveDashboardView.kt").contains("INFO_MAX_DP"))
         assertFalse("no preferred-width strip", compact.contains("choice.widthPx"))
+    }
+
+    @Test
+    fun thePillResizesToItsContentAfterEveryRender() {
+        val resize = member(service, "private fun resizeCompactToContent(")
+        assertTrue("the window is updated in place", resize.contains("wm.updateViewLayout(root, lp)"))
+        assertTrue("the position stays on screen after a resize", resize.contains("clamp(screenW, screenH, width, lp.height)"))
+        assertTrue("a width change is the only thing that resizes", resize.contains("if (width == lp.width) return"))
+        val render = member(service, "private fun renderDashboard(")
+        assertTrue("every render re-measures the pill", render.contains("resizeCompactToContent()"))
+    }
+
+    @Test
+    fun theDragClampUsesTheLiveWidthBecauseThePillResizes() {
+        assertTrue("drag reads the current width, not a fixed one", service.contains("widthOf?.invoke()"))
+        assertTrue("the pill passes its live width to the drag", service.contains("widthOf = { compactParams?.width ?: width }"))
     }
 
     @Test
