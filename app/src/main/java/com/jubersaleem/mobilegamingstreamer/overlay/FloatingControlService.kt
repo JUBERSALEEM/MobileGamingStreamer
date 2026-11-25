@@ -811,9 +811,10 @@ class FloatingControlService : Service() {
         dashSnapshot = DashSnapshot(density, screenW, screenH, isDark)
         prime(view)
         val root = view.root
-        // The collapsed pill is sized to its content; only the expanded row
-        // uses the preferred width.
-        val width = if (choice.expanded) choice.widthPx else view.pillWidthPx(available)
+        // Both modes are sized to their measured content, capped at the
+        // available width. The bar no longer stretches to the preferred width,
+        // so it is a content-sized pill rather than a screen-width strip.
+        val width = view.pillWidthPx(available)
         val height = metrics.heightPx
         val lp = WindowManager.LayoutParams(
             width,

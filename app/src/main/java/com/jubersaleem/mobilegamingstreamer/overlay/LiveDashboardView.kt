@@ -158,9 +158,13 @@ class LiveDashboardView(
             0
         } else {
             info.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
-            // The info column is capped: a long channel/game line ellipsizes instead
-            // of stretching the whole pill across the screen.
-            minOf(info.measuredWidth, (INFO_MAX_DP * context.resources.displayMetrics.density).toInt())
+            // The info column is kept between its minimum and a cap: a long
+            // channel/game line ellipsizes instead of stretching the pill.
+            val density = context.resources.displayMetrics.density
+            info.measuredWidth.coerceIn(
+                OverlayBarFit.infoMinPx(density),
+                (INFO_MAX_DP * density).toInt()
+            )
         }
         return minOf(contentWidthPx(infoNatural), maxPx)
     }

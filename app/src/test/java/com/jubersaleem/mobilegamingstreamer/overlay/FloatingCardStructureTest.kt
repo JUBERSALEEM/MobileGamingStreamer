@@ -127,6 +127,10 @@ class FloatingCardStructureTest {
         val pillWidth = member(read("overlay/LiveDashboardView.kt"), "fun pillWidthPx(")
         assertTrue("width is capped to the available width", pillWidth.contains("minOf(contentWidthPx(infoNatural), maxPx)"))
         assertTrue("the title/channel column is capped, so long text cannot stretch the pill", pillWidth.contains("INFO_MAX_DP"))
+        assertTrue("the title/channel column keeps its minimum", pillWidth.contains("OverlayBarFit.infoMinPx(density)"))
+        val compact = member(service, "private fun createCompact(")
+        assertTrue("both modes use the measured content width", compact.contains("val width = view.pillWidthPx(available)"))
+        assertFalse("no preferred-width strip", compact.contains("choice.widthPx"))
     }
 
     @Test
