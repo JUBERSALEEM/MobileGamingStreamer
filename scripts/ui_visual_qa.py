@@ -244,7 +244,7 @@ def tap_xy(x: int, y: int) -> None:
     adb("shell", "input", "tap", str(x), str(y))
 
 
-CONTENT_BOTTOM = 0.82  # fraction of screen height above the bottom nav dock
+CONTENT_BOTTOM = 0.86  # fraction of screen height above the bottom nav dock (the scroll area ends there)
 
 
 def is_clickable(node: ET.Element, ancestors: tuple) -> bool:
@@ -315,7 +315,8 @@ def ensure_text_visible(text: str, max_swipes: int = 8) -> None:
         adb("shell", "input", "swipe", str(width // 2), str(int(height * 0.78)),
             str(width // 2), str(int(height * 0.32)), "350", timeout=30)
         time.sleep(0.8)
-    raise TimeoutError(f"clickable row not reachable by scrolling: {text!r}")
+    raise TimeoutError(
+        f"clickable row not reachable by scrolling: {text!r}; on screen: {visible_sample(dump_root(), 60)}")
 
 
 def back_to(marker: str, attempts: int = 3) -> None:
