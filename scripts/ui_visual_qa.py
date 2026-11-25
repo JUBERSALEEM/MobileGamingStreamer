@@ -328,7 +328,12 @@ def back_to(marker: str, attempts: int = 3) -> None:
         else:
             adb("shell", "input", "keyevent", "4")
         time.sleep(0.8)
-    wait_for_marker(marker, timeout=20)
+    # Never raise here: callers are not all inside a try. A miss is logged and
+    # the next step fails on its own (and is recorded as such).
+    try:
+        wait_for_marker(marker, timeout=20)
+    except TimeoutError as error:
+        log(f"back_to: {error}")
 
 
 def go_settings() -> None:
@@ -824,17 +829,26 @@ def main() -> int:
         log(f"app did not reach the Stream screen: {error}")
     # Test setup only: allow the overlay (permission flow is not exercised here).
     adb("shell", "appops", "set", PKG, "SYSTEM_ALERT_WINDOW", "allow", timeout=30)
-    run_theme("Dark", "DARK")
-    run_theme("Light", "LIGHT")
-    collect_run_metadata()
-    summarize_for_annotations()
-    logcat = adb_text("logcat", "-d", "-v", "time", timeout=120)
-    with open(os.path.join(DEBUG, "logcat-end.txt"), "w", encoding="utf-8") as fh:
-        fh.write(logcat)
-    crashes = [line for line in logcat.splitlines() if f"Process: {PKG}," in line]
-    run_meta["fatal_exceptions_in_logcat"] = len(crashes)
-    write_manifest()
-    ok = required_ok() and not crashes
+    aborted = None
+    try:
+        run_theme("Dark", "DARK")
+        run_theme("Light", "LIGHT")
+    except Exception as error:  # noqa: BLE001 - reported below, outputs still written
+        aborted = f"{type(error).__name__}: {error}"
+        log(f"run aborted: {aborted}")
+        annotate("error", "UI QA aborted", aborted)
+    finally:
+        # Always leave the outcome in the annotations and the manifest.
+        collect_run_metadata()
+        summarize_for_annotations()
+        logcat = adb_text("logcat", "-d", "-v", "time", timeout=120)
+        with open(os.path.join(DEBUG, "logcat-end.txt"), "w", encoding="utf-8") as fh:
+            fh.write(logcat)
+        crashes = [line for line in logcat.splitlines() if f"Process: {PKG}," in line]
+        run_meta["fatal_exceptions_in_logcat"] = len(crashes)
+        run_meta["aborted"] = aborted
+        write_manifest()
+    ok = aborted is None and required_ok() and not crashes
     log(f"required screens captured: {ok}; fatal exceptions: {len(crashes)}")
     return 0 if ok else 1
 
