@@ -1,0 +1,117 @@
+name: Publish pre-release from a verified build
+
+# Manual only. Publishes the APK produced by ONE successful android-build.yml
+# run as a GitHub pre-release. It rebuilds nothing and reruns no tests, so it
+# never produces a second build of the code. It refuses to publish unless the
+# source run succeeded, was built from the stated commit, and the tag does not
+# already exist.
+on:
+  workflow_dispatch:
+    inputs:
+      source_run_id:
+        description: 'Successful "Android CI and APK Release" run that built the APK'
+        required: true
+        type: string
+      source_sha:
+        description: 'Commit that run built (must equal the run head SHA)'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+  actions: read
+
+concurrency:
+  group: publish-prerelease
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify source run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ inputs.source_run_id }}
+          SHA: ${{ inputs.source_sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          RUN_JSON="$(gh api "repos/$REPO/actions/runs/$RUN_ID")"
+          PATH_NAME="$(jq -r .path <<<"$RUN_JSON")"
+          CONCLUSION="$(jq -r .conclusion <<<"$RUN_JSON")"
+          HEAD_SHA="$(jq -r .head_sha <<<"$RUN_JSON")"
+          RUN_NUMBER="$(jq -r .run_number <<<"$RUN_JSON")"
+          echo "source: path=$PATH_NAME run_number=$RUN_NUMBER conclusion=$CONCLUSION head=$HEAD_SHA"
+          test "$PATH_NAME" = ".github/workflows/android-build.yml" || { echo "::error::Source run is not android-build.yml"; exit 1; }
+          test "$CONCLUSION" = "success" || { echo "::error::Source run did not succeed ($CONCLUSION)"; exit 1; }
+          test "$HEAD_SHA" = "$SHA" || { echo "::error::Source run built $HEAD_SHA, not $SHA"; exit 1; }
+          echo "RUN_NUMBER=$RUN_NUMBER" >> "$GITHUB_ENV"
+
+      - name: Check out the built commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.source_sha }}
+          fetch-depth: 1
+
+      - name: Download the APK from the source run
+        uses: actions/download-artifact@v4
+        with:
+          name: MobileGamingStreamer-Arena-release.apk
+          path: dist/apk
+          run-id: ${{ inputs.source_run_id }}
+          github-token: ${{ github.token }}
+
+      - name: Create pre-release with the APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ inputs.source_sha }}
+          RUN_ID: ${{ inputs.source_run_id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION_NAME="$(sed -n 's/^[[:space:]]*versionName = "\([^"]*\)"/\1/p' app/build.gradle.kts | head -n 1)"
+          VERSION_CODE="$(sed -n 's/^[[:space:]]*versionCode = \([0-9][0-9]*\)/\1/p' app/build.gradle.kts | head -n 1)"
+          TAG="v${VERSION_NAME}-release.${RUN_NUMBER}"
+          APK="$(find dist/apk -type f -name '*.apk' | head -n 1)"
+          test -n "$APK" && test -s "$APK" || { echo "::error::No APK in the downloaded artifact"; exit 1; }
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "::error::Release $TAG already exists; refusing to overwrite it"
+            exit 1
+          fi
+          APK_SHA256="$(sha256sum "$APK" | cut -d' ' -f1)"
+          APK_NAME="$(basename "$APK")"
+          NOTES_FILE="$(mktemp)"
+          cat > "$NOTES_FILE" <<EOF
+          MobileGamingStreamer ${VERSION_NAME} (versionCode ${VERSION_CODE}), release variant. PRE-RELEASE TEST BUILD.
+
+          Not production-ready. Physical-device acceptance is NOT DEVICE VERIFIED. Streaming start and
+          dual-output (YouTube + Custom RTMP) behaviour are unverified on a phone.
+
+          Commit: ${SHA}
+          Built by: ${REPO} android-build.yml run ${RUN_ID} (run number ${RUN_NUMBER})
+          https://github.com/${REPO}/actions/runs/${RUN_ID}
+
+          APK: ${APK_NAME}
+          SHA-256: ${APK_SHA256}
+
+          Signing: repository pinned development key. Updates install only over builds signed with the same key.
+
+          Changes in this build (see CHANGELOG.md, 0.5.27-dev, "Fixed"):
+          - LIVE is shown only after media has been sent, not on connection.
+          - Static screens keep feeding the encoders.
+          - Microphone access is checked before a dual start, with a clear message.
+          - Failure messages name the destination and the next step.
+
+          Install: verify the SHA-256, copy the APK to the phone, and open it with the package installer.
+          EOF
+          gh release create "$TAG" --target "$SHA" --prerelease \
+            --title "MobileGamingStreamer v${VERSION_NAME} — pre-release test build (run ${RUN_NUMBER})" \
+            --notes-file "$NOTES_FILE" \
+            "$APK"
+          TAG_SHA="$(gh api "repos/$REPO/commits/$TAG" --jq .sha)"
+          test "$TAG_SHA" = "$SHA" || { echo "::error::Tag $TAG points at $TAG_SHA, not $SHA"; exit 1; }
+          gh release view "$TAG" --json tagName,url,isPrerelease,targetCommitish,assets \
+            --jq '{tag: .tagName, url: .url, prerelease: .isPrerelease, assets: [.assets[].name]}'
