@@ -80,12 +80,14 @@ class LiveDashboardLayoutTest {
     @Test
     fun theBarSurfaceIsGenuinelyTranslucentInBothThemes() {
         // Real transparency so the game stays visible behind the bar. The
-        // range is 50–70% opaque: below 0x80 the text loses contrast, and
-        // above 0xB3 the game is hidden. Only the surface is translucent;
-        // the text and icons stay fully opaque.
+        // range is 50–75% opaque. Below 0x80 the text loses contrast on a
+        // bright game frame. Above 0xC0 the game is hidden. Light is 0xB3 and
+        // Dark is 0xC0: OverlayLegibilityTest needs 0xC0 for Dark text to reach
+        // 4.5:1 over a white frame. Only the surface is translucent; the text
+        // and icons stay fully opaque.
         for (palette in listOf(DashboardColors.LIGHT, DashboardColors.DARK)) {
             val alpha = (palette.surface ushr 24) and 0xFF
-            assertTrue("surface alpha=$alpha must be 0x80..0xB3", alpha in 0x80..0xB3)
+            assertTrue("surface alpha=$alpha must be 0x80..0xC0", alpha in 0x80..0xC0)
             assertEquals(0xFF, (palette.primaryText ushr 24) and 0xFF)
             assertEquals(0xFF, (palette.secondaryText ushr 24) and 0xFF)
         }
@@ -96,9 +98,11 @@ class LiveDashboardLayoutTest {
         // Dark text on the light glass, light text on the dark glass.
         assertTrue((DashboardColors.LIGHT.primaryText ushr 16 and 0xFF) < 0x40)
         assertTrue((DashboardColors.DARK.primaryText ushr 16 and 0xFF) > 0xE0)
-        // A clear, saturated LIVE red in both themes.
-        assertTrue((colors.live ushr 16 and 0xFF) > 0xC0)
-        assertTrue((colors.live and 0xFF) < 0x60)
+        // A saturated LIVE red in both themes. The Light ink is deepened for
+        // contrast, so this checks hue (red leads green and blue), not brightness.
+        val lightLive = colors.live
+        val lightRed = (lightLive ushr 16) and 0xFF
+        assertTrue(lightRed - maxOf((lightLive ushr 8) and 0xFF, lightLive and 0xFF) > 0x60)
         assertTrue((DashboardColors.DARK.live ushr 16 and 0xFF) > 0xC0)
     }
 
