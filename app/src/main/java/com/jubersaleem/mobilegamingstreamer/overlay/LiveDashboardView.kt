@@ -149,6 +149,22 @@ class LiveDashboardView(
      * column is excluded and replaced by [infoPx], so the caller can ask
      * for the minimum and for the preferred width.
      */
+    /**
+     * The pill's own width: the info column at its real text width, plus the
+     * other children, capped at [maxPx]. A pill sized to its content does not
+     * stretch across the screen.
+     */
+    fun pillWidthPx(maxPx: Int): Int {
+        val info = infoColumn
+        val infoNatural = if (info == null) {
+            0
+        } else {
+            info.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
+            info.measuredWidth
+        }
+        return minOf(contentWidthPx(infoNatural), maxPx)
+    }
+
     fun contentWidthPx(infoPx: Int): Int {
         var total = root.paddingLeft + root.paddingRight
         for (index in 0 until root.childCount) {

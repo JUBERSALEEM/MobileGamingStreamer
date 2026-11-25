@@ -77,7 +77,7 @@ class FloatingControlService : Service() {
     private val dimRunnable = Runnable { bubble?.alpha = 0.38f }
     private var statusReceiverRegistered = false
     private var stopButton: Button? = null
-    private var speakerButton: Button? = null
+    private var speakerSwitch: PillSwitchView? = null
     private var statusLabel: TextView? = null
     private var footerLabel: TextView? = null
     private var broadcastActive = false
@@ -86,8 +86,9 @@ class FloatingControlService : Service() {
     private var micSource = AudioRouteLabels.SOURCE_NONE
     private var speakerMuteState = SpeakerMuteState()
     private var streamAudioMuted = false
-    private var streamAudioButton: Button? = null
-    private var micButton: Button? = null
+    private var streamAudioSwitch: PillSwitchView? = null
+    private var micSwitch: PillSwitchView? = null
+    private val stopConfirm = StopConfirmation()
     // N5/N6 dashboard truth (every status publish carries these).
     private var outputsLine = ""
     private var requestedBitrate = 0
@@ -487,15 +488,22 @@ class FloatingControlService : Service() {
             setPadding(dp(12), dp(10), dp(12), dp(12))
         }
         val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        val title = TextView(this).apply {
-            text = "MGS  STREAM CONTROLS"
-            setTextColor(clayPalette.text.toArgb())
-            textSize = 12f
-            typeface = Typeface.DEFAULT_BOLD
-        }
-        val minimize = clayOverlayButton("—", 14f).apply {
-            contentDescription = "Minimize floating controls"
-            setOnClickListener { panel?.visibility = View.GONE; bubble?.visibility = View.VISIBLE; scheduleDim() }
+        val title = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(ImageView(this@FloatingControlService).apply {
+                // The real launcher icon, inside the card (not a separate bubble).
+                setImageDrawable(packageManager.getApplicationIcon(applicationInfo))
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            }, LinearLayout.LayoutParams(dp(28), dp(28)).apply { rightMargin = dp(8) })
+            addView(TextView(this@FloatingControlService).apply {
+                text = "Mobile Gaming Streamer"
+                setTextColor(clayPalette.text.toArgb())
+                textSize = 13f
+                typeface = Typeface.DEFAULT_BOLD
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         }
         header.addView(title, LinearLayout.LayoutParams(0, dp(48), 1f))
         header.addView(minimize, LinearLayout.LayoutParams(dp(48), dp(48)))
@@ -547,34 +555,45 @@ class FloatingControlService : Service() {
         sessStatsLabel = sessLine(content)
         sessVitalsLabel = sessLine(content)
 
-        val speaker = clayOverlayButton("", 11f).apply {
-            setOnClickListener { toggleSpeakerMute() }
+        val speakerSw = pillSwitch().apply {
+            contentDescription = "Local speaker"
+            onCheckedChange = { _ -> toggleSpeakerMute() }
         }
-        speakerButton = speaker
-        content.addView(speaker)
-        val streamAudio = clayOverlayButton("", 11f).apply {
-            setOnClickListener {
-                streamAudioMuted = !streamAudioMuted
+        speakerSwitch = speakerSw
+        content.addView(toggleRow("Local speaker", "Mutes this device only. Stream audio is unaffected.", speakerSw))
+        val streamSw = pillSwitch().apply {
+            contentDescription = "Stream audio"
+            onCheckedChange = { on ->
+                streamAudioMuted = !on
                 RtmpBroadcastService.requestStreamAudioMuted(this@FloatingControlService, streamAudioMuted)
                 renderStreamAudioState()
             }
         }
-        streamAudioButton = streamAudio
-        content.addView(streamAudio)
-        // N6 independent mic mute (mic leg only; game keeps flowing).
-        val mic = clayOverlayButton("", 11f).apply {
-            setOnClickListener {
-                micMuted = !micMuted
+        streamAudioSwitch = streamSw
+        content.addView(toggleRow("Stream audio", "Game and microphone in the stream.", streamSw))
+        val micSw = pillSwitch().apply {
+            contentDescription = "Microphone"
+            onCheckedChange = { on ->
+                micMuted = !on
                 RtmpBroadcastService.requestMicMuted(this@FloatingControlService, micMuted)
                 renderMicState()
             }
         }
-        micButton = mic
-        content.addView(mic)
+        micSwitch = micSw
+        content.addView(toggleRow("Microphone", "Mutes only the mic. Game audio keeps flowing.", micSw))
 
         val stop = clayOverlayButton("", 12f).apply {
             setTextColor(clayPalette.onPrimary.toArgb())
             setOnClickListener {
+                if (broadcastActive || broadcastStarting) {
+                    val now = android.os.SystemClock.elapsedRealtime()
+                    if (!stopConfirm.onTap(now)) {
+                        // First tap: arm, show the confirm label, and clear it when the window closes.
+                        renderBroadcastState()
+                        handler.postDelayed({ renderBroadcastState() }, StopConfirmation.WINDOW_MS + 50L)
+                        return@setOnClickListener
+                    }
+                }
                 when {
                     broadcastActive -> {
                         isEnabled = false
@@ -691,7 +710,9 @@ class FloatingControlService : Service() {
         dashSnapshot = DashSnapshot(density, screenW, screenH, isDark)
         prime(view)
         val root = view.root
-        val width = choice.widthPx
+        // The collapsed pill is sized to its content; only the expanded row
+        // uses the preferred width.
+        val width = if (choice.expanded) choice.widthPx else view.pillWidthPx(available)
         val height = metrics.heightPx
         val lp = WindowManager.LayoutParams(
             width,
@@ -1036,7 +1057,7 @@ class FloatingControlService : Service() {
         panel?.let { try { wm.removeView(it) } catch (_: Exception) { } }; panel = null
         compact?.let { try { wm.removeView(it) } catch (_: Exception) { } }; compact = null
         bubble?.let { try { wm.removeView(it) } catch (_: Exception) { } }; bubble = null
-        stopButton = null; speakerButton = null; streamAudioButton = null; micButton = null
+        stopButton = null; speakerSwitch = null; streamAudioSwitch = null; micSwitch = null
         statusLabel = null; footerLabel = null
         liveDashboardView = null
         sessOutputsLabel = null; sessBitrateLabel = null; sessHealthLabel = null
@@ -1110,6 +1131,8 @@ class FloatingControlService : Service() {
         stopButton?.apply {
             isEnabled = true
             text = when {
+                (broadcastActive || broadcastStarting) && stopConfirm.isArmed(android.os.SystemClock.elapsedRealtime()) ->
+                    "TAP AGAIN TO CONFIRM STOP"
                 broadcastActive -> "■  STOP LIVE STREAM"
                 broadcastStarting -> "×  CANCEL STARTUP"
                 errorState -> "↻  RETRY / OPEN SETUP"
@@ -1125,16 +1148,7 @@ class FloatingControlService : Service() {
     private fun renderSpeakerState() {
         val audio = getSystemService(Context.AUDIO_SERVICE) as AudioManager
         val muted = SpeakerMutePolicy.displayMuted(audio.getStreamVolume(AudioManager.STREAM_MUSIC))
-        speakerButton?.apply {
-            text = if (muted) "◖))  LOCAL SPEAKER MUTED  •  TAP TO UNMUTE" else "◖))  LOCAL SPEAKER ON  •  TAP TO MUTE"
-            contentDescription = if (muted) {
-                "Local speaker is muted. Tap to restore the previous volume. Stream audio is unaffected."
-            } else {
-                "Local speaker is on. Tap to mute this device only. Stream audio is unaffected."
-            }
-            background = overlayButtonBackground(if (muted) clayPalette.danger.toArgb() else clayPalette.accent.toArgb())
-            setTextColor(clayPalette.onPrimary.toArgb())
-        }
+        speakerSwitch?.setChecked(!muted)
     }
 
     /**
@@ -1166,11 +1180,8 @@ class FloatingControlService : Service() {
     }
 
     private fun renderStreamAudioState() {
-        streamAudioButton?.apply {
-            text = if (streamAudioMuted) "STREAM AUDIO MUTED • TAP TO UNMUTE" else "STREAM AUDIO ON • TAP TO MUTE"
-            background = overlayButtonBackground(if (streamAudioMuted) clayPalette.danger.toArgb() else clayPalette.secondary.toArgb())
-            setTextColor(clayPalette.onPrimary.toArgb())
-        }
+        streamAudioSwitch?.setChecked(!streamAudioMuted)
+        renderFooter()
         renderFooter()
     }
 
@@ -1180,16 +1191,7 @@ class FloatingControlService : Service() {
      * carries no mic.
      */
     private fun renderMicState() {
-        micButton?.apply {
-            text = if (micMuted) "MIC MUTED • GAME AUDIO CONTINUES • TAP TO UNMUTE" else "MIC LIVE • TAP TO MUTE (GAME KEEPS FLOWING)"
-            contentDescription = if (micMuted) {
-                "Microphone is muted. Game audio still streams. Tap to unmute the microphone."
-            } else {
-                "Microphone is live. Tap to mute only the microphone."
-            }
-            background = overlayButtonBackground(if (micMuted) clayPalette.danger.toArgb() else clayPalette.secondary.toArgb())
-            setTextColor(clayPalette.onPrimary.toArgb())
-        }
+        micSwitch?.setChecked(!micMuted)
     }
 
     /** N5 compact lines: status + outputs + the bitrate triple + the session mini-line. */
@@ -1379,6 +1381,41 @@ class FloatingControlService : Service() {
     }
 
     /** Dark clay platform button used by the overlay controls. */
+    /** An iOS-style pill switch in the current theme's clay colours. */
+    private fun pillSwitch(): PillSwitchView = PillSwitchView(
+        this,
+        onColor = clayPalette.secondary.toArgb(),
+        offColor = clayPalette.inset.toArgb(),
+        knobOnColor = clayPalette.surface.toArgb(),
+        knobOffColor = clayPalette.text.toArgb(),
+        rimColor = clayPalette.disabled.toArgb(),
+        widthPx = dp(52),
+        heightPx = dp(30)
+    )
+
+    /** A label with a one-line description on the left and a switch on the right. */
+    private fun toggleRow(title: String, detail: String, sw: PillSwitchView): LinearLayout =
+        LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(6), 0, dp(6))
+            addView(LinearLayout(this@FloatingControlService).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(TextView(this@FloatingControlService).apply {
+                    text = title
+                    setTextColor(clayPalette.text.toArgb())
+                    textSize = 13f
+                    typeface = Typeface.DEFAULT_BOLD
+                })
+                addView(TextView(this@FloatingControlService).apply {
+                    text = detail
+                    setTextColor(clayPalette.muted.toArgb())
+                    textSize = 10f
+                })
+            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            addView(sw, LinearLayout.LayoutParams(dp(52), dp(30)))
+        }
+
     private fun clayOverlayButton(label: String, textSize: Float = 11f): Button =
         Button(this).apply {
             text = label
@@ -1465,9 +1502,9 @@ class FloatingControlService : Service() {
         compact = null
         bubble = null
         stopButton = null
-        speakerButton = null
-        streamAudioButton = null
-        micButton = null
+        speakerSwitch = null
+        streamAudioSwitch = null
+        micSwitch = null
         statusLabel = null
         footerLabel = null
         liveDashboardView = null
