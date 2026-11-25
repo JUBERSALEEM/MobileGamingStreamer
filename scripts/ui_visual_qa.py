@@ -225,6 +225,9 @@ def tap_xy(x: int, y: int) -> None:
     adb("shell", "input", "tap", str(x), str(y))
 
 
+CONTENT_BOTTOM = 0.82  # fraction of screen height above the bottom nav dock
+
+
 def is_clickable(node: ET.Element, ancestors: tuple) -> bool:
     return any(n.get("clickable") == "true" for n in (node, *ancestors))
 
@@ -247,7 +250,8 @@ def pick_target(root: ET.Element, text: str, dock: bool):
     if dock:
         hits = [h for h in hits if center(h[0])[1] > 0.85 * height]
     else:
-        hits = [h for h in hits if 0 <= center(h[0])[1] <= height]
+        # Content taps stay above the bottom dock (dock taps use dock=True).
+        hits = [h for h in hits if 0 <= center(h[0])[1] <= CONTENT_BOTTOM * height]
     clickable = [h for h in hits if is_clickable(*h)]
     chosen = clickable or hits
     if not chosen:
@@ -268,17 +272,30 @@ def tap_text(text: str, *, dock: bool = False, timeout: float = 20.0) -> None:
     raise TimeoutError(f"no tappable node with text {text!r}")
 
 
-def ensure_text_visible(text: str, max_swipes: int = 5) -> None:
-    """Scroll the current page until `text` is on screen (never taps blind)."""
+def clickable_visible(root: ET.Element, text: str) -> bool:
+    """A clickable element (or its merged row) carrying `text` is on screen."""
+    _, height = screen_size(root)
+    return any(
+        center(node) is not None and 0 <= center(node)[1] <= CONTENT_BOTTOM * height
+        and is_clickable(node, ancestors)
+        for node, ancestors in find_nodes(root, text, exact=False)
+    )
+
+
+def ensure_text_visible(text: str, max_swipes: int = 8) -> None:
+    """Scroll the current page until a clickable row with `text` is on screen.
+
+    Plain text is not enough: the same words also appear in non-clickable
+    header cards near the top of the page, which would stop the scroll early."""
     for _ in range(max_swipes + 1):
         root = dump_root()
-        if find_nodes(root, text):
+        if clickable_visible(root, text):
             return
         width, height = screen_size(root)
         adb("shell", "input", "swipe", str(width // 2), str(int(height * 0.78)),
             str(width // 2), str(int(height * 0.32)), "350", timeout=30)
         time.sleep(0.8)
-    raise TimeoutError(f"text not reachable by scrolling: {text!r}")
+    raise TimeoutError(f"clickable row not reachable by scrolling: {text!r}")
 
 
 def back_to(marker: str, attempts: int = 3) -> None:
@@ -459,6 +476,7 @@ def overlay_pass(theme: str) -> None:
         tap_text("Advanced Settings")
         wait_for_marker(MARK_ADVANCED)
         wait_stable_text()
+        ensure_text_visible("FLOATING CONTROLS")
         before = screencap_bytes()
         tap_text("FLOATING CONTROLS")
     except Exception as error:  # noqa: BLE001
@@ -536,6 +554,7 @@ def overlay_pass(theme: str) -> None:
 def select_theme(theme: str, option: str) -> None:
     """Settings -> Appearance -> option. The change is made in the app UI."""
     go_settings()
+    ensure_text_visible("Appearance")
     tap_text("Appearance")
     wait_for_marker(MARK_APPEARANCE)
     tap_text(option)
