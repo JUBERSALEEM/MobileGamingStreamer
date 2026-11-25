@@ -720,8 +720,38 @@ internal class DualOutputEngine(
         pipeline.output.release()
     }
 
-    /** Full teardown of the engine (session stop). */
-    fun release() {
+    /**
+     * Non-blocking teardown, safe from the main thread.
+     *
+     * Marks the engine stopped and wakes the renderer synchronously, then
+     * hands the blocking part (joining the render thread, then EGL
+     * teardown) to a short-lived background thread. Returns immediately.
+     *
+     * Because the stop is synchronous, a concurrent start sees a stopped
+     * engine rather than a half-live one; because the expensive part is
+     * off the caller's thread, calling this from a broadcast service
+     * lifecycle callback cannot produce an ANR.
+     */
+    fun releaseAsync() {
+        // Stop accepting frames and wake the renderer FIRST, on the
+        // caller's thread, so no new frame work starts behind our back.
+        running.set(false)
+        synchronized(frameAvailableLock) {
+            frameAvailableLock.notifyAll()
+        }
+        // The GL teardown must not run on the main looper: it joins the
+        // render thread and then issues EGL calls. Hand the whole sequence
+        // to a short-lived background thread.
+        Thread({
+            try {
+                releaseInternal(blocking = true)
+            } catch (error: Throwable) {
+                Log.e(TAG, "async engine release failed", error)
+            }
+        }, "DualOutputEngine-release").start()
+    }
+
+    private fun releaseInternal(blocking: Boolean) {
         running.set(false)
         // Release capture BEFORE the GL objects it renders into.
         try {
@@ -734,10 +764,12 @@ internal class DualOutputEngine(
         synchronized(frameAvailableLock) {
             frameAvailableLock.notifyAll()
         }
-        try {
-            renderThread?.join(1_500)
-        } catch (_: InterruptedException) {
-            Thread.currentThread().interrupt()
+        if (blocking) {
+            try {
+                renderThread?.join(1_500)
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+            }
         }
         renderThread = null
 

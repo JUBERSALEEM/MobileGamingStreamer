@@ -2175,8 +2175,9 @@ class RtmpBroadcastService : Service() {
         }
         if (!started) {
             // Release whatever the failed attempt created, then fall back.
+            // Async for the same reason: this is the main looper.
             try {
-                engine.release()
+                engine.releaseAsync()
             } catch (_: Throwable) {
             }
             activeDualEngine = null
@@ -2230,6 +2231,9 @@ class RtmpBroadcastService : Service() {
 
     /** Honest per-output status while the dual engine is running. */
     private fun recomputeDualAggregate() {
+        // A late callback from an engine this service already released
+        // must never repaint "LIVE" over a stopped session.
+        if (stopping) return
         val engine = activeDualEngine ?: return
         val lifecycle = engine.lifecycle()
         val message = "LIVE · " + lifecycle.describe()
@@ -3066,8 +3070,11 @@ class RtmpBroadcastService : Service() {
         val engine = activeDualEngine ?: return
         activeDualEngine = null
         try {
-            engine.release()
-            Log.i(TAG, "dual engine released")
+            // releaseAsync, not release: this runs on the main looper from
+            // stopBroadcast/onDestroy, and release() joins the render
+            // thread for up to 1.5 s. Blocking here would be an ANR.
+            engine.releaseAsync()
+            Log.i(TAG, "dual engine release requested")
         } catch (error: Throwable) {
             Log.e(TAG, "dual engine release failed", error)
         }
