@@ -147,6 +147,9 @@ data class PipelineSet(
     /** True while at least one pipeline is still delivering. */
     val anyLive: Boolean get() = pipelines.any { it.state == PipelineState.LIVE }
 
+    /** Every output connected. False for an empty set, so it never reads as success. */
+    val allLive: Boolean get() = pipelines.isNotEmpty() && pipelines.all { it.state == PipelineState.LIVE }
+
     /** True when every pipeline has ended (failed or stopped). */
     val allEnded: Boolean get() = pipelines.all { it.state.isTerminal }
 

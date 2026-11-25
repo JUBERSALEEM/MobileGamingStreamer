@@ -66,22 +66,19 @@ internal class DualOutputEngine(
     private val callbacks: Callbacks
 ) {
     /**
-     * INTEGRATION STATUS — read this before assuming it runs.
+     * INTEGRATION STATUS.
      *
-     * This engine is complete and self-contained, but it is NOT yet
-     * reachable from the service. It owns its own VirtualDisplay, and the
-     * live service still hands capture to RootEncoder's `ScreenSource`
-     * (which creates the one VirtualDisplay itself). Only one of the two
-     * may own capture, so switching paths is a service-lifecycle change
-     * that cannot be validated without a device.
+     * This engine is the independent-output path. GO LIVE reaches it whenever
+     * the selected destinations want different outputs (see
+     * DestinationRouting). It is the ONLY capture owner for such a session:
+     * it creates the single VirtualDisplay, and RootEncoder's ScreenSource is
+     * not started. Startup is all-or-nothing: every selected output must get
+     * its encoder, or the session does not start. After startup, one output
+     * failing stays isolated to that output.
      *
-     * It is therefore built and left unwired rather than half-wired:
-     *   - single/identical-output sessions keep the proven MultiRtmpStream
-     *     path, untouched, as they must;
-     *     (Phase 3 added those: see DestinationPlanCodec.)
-     *
-     * Do not describe dual output as working until a device shows two
-     * different resolutions arriving at two servers.
+     * Still unverified on hardware. Do not describe independent output as
+     * working until a device shows each resolution and frame rate arriving at
+     * its own server.
      */
     /**
      * One pipeline's inputs: its own output profile (→ its own encoder
@@ -249,8 +246,8 @@ internal class DualOutputEngine(
             Log.e(TAG, "GL setup failed on render thread")
             // The render thread has already exited, so there is nothing to
             // join: tear down inline. Queuing via releaseAsync here would
-            // also be wrong, because the caller falls back to the shared
-            // path immediately and must not overlap with GL teardown.
+            // also be wrong, because the caller fails the session immediately
+            // and must not overlap with GL teardown.
             releaseInternal(blocking = false)
             return false
         }
@@ -350,6 +347,23 @@ internal class DualOutputEngine(
             state = state.start(input.id)
             bringUp(input, sourceWidth, sourceHeight)
         }
+        // All-or-nothing at startup. The caller asked for every destination
+        // in this session; if any one could not get its encoder, the session
+        // does not start. Reporting success here would show LIVE for a
+        // session that is silently missing a destination the user selected.
+        // (A failure AFTER startup is different: it stays isolated to that
+        // output, see onPipelineFailed.)
+        val notStarted = inputs.filter { input ->
+            state.byId(input.id)?.state?.isTerminal != false
+        }
+        if (notStarted.isNotEmpty()) {
+            Log.e(
+                TAG,
+                "refusing dual session: not started: " + notStarted.joinToString { it.id }
+            )
+            return false
+        }
+
         // Audio is part of the session: if the shared source could not be
         // started, the caller must be told so it can fall back to the
         // proven path rather than silently delivering a video-only stream.

@@ -652,16 +652,29 @@ class MainActivity : ComponentActivity() {
             // and the plan refuses a combination this engine genuinely
             // cannot honour (one shared encoder). The plan's profile —
             // not a global setting — drives the encoder intent below.
-            val plan = resolveOutputPlan(outputs)
-            // Phase 3: resolve each destination's endpoint ONCE here, from
-            // exactly the same sources the primary/secondary/extra extras
-            // use, so the v2 plan can never disagree with them.
-            val v2Plan = resolveDestinationPlan(
+            // Route FIRST. Each distinct output profile gets its own pipeline,
+            // fed by one shared capture owner. Only a selection where every
+            // destination wants the same output uses the one-encoder plan.
+            // A refusal names the destination and what must change.
+            // Phase 3: each endpoint is resolved ONCE, from the same sources
+            // the primary/secondary/extra extras use, so the v2 plan can never
+            // disagree with them.
+            val liveRouting = resolveDestinationPlan(
                 outputs = outputs,
                 directRtmpUrl = direct?.rtmpUrl,
                 manualUrl = manualUrl
             )
-            if (plan == null) {
+            val routed = liveRouting.routed
+            routed.refusal?.let { refusal ->
+                status = refusal.describe()
+                CrashCapture.crumb(this, "output routing refused")
+                broadcastStarting = false
+                startupGate.cancel()
+                return@registerForActivityResult
+            }
+            val independent = routed.usesIndependentPipelines
+            val plan: LiveOutputPlan? = if (independent) null else resolveOutputPlan(outputs)
+            if (!independent && plan == null) {
                 // resolveOutputPlan already set an actionable status line.
                 broadcastStarting = false
                 // Kill the startup token so a later consent completion
@@ -669,13 +682,18 @@ class MainActivity : ComponentActivity() {
                 startupGate.cancel()
                 return@registerForActivityResult
             }
+            // The scalar extras only feed the shared path. A pipelined session
+            // is driven entirely by the v2 plan, so they carry the first
+            // destination's values for display and are never used to encode.
+            val scalarProfile = plan?.encoderProfile ?: routed.bound.first().profile
+            val v2Plan = liveRouting.decoded
             val liveIntent = Intent(this, RtmpBroadcastService::class.java).apply {
                 action = RtmpBroadcastService.ACTION_START
                 putExtra(RtmpBroadcastService.EXTRA_RESULT_CODE, result.resultCode)
                 putExtra(RtmpBroadcastService.EXTRA_RESULT_DATA, data)
                 putExtra(RtmpBroadcastService.EXTRA_STREAM_URL, primaryUrl)
-                putExtra(RtmpBroadcastService.EXTRA_QUALITY, plan.qualityIntent())
-                putExtra(RtmpBroadcastService.EXTRA_FPS, plan.fpsIntent())
+                putExtra(RtmpBroadcastService.EXTRA_QUALITY, plan?.qualityIntent() ?: scalarProfile.quality)
+                putExtra(RtmpBroadcastService.EXTRA_FPS, plan?.fpsIntent() ?: scalarProfile.fps)
                 // M3/M4: manual workspace selections (service clamps both).
                 putExtra(
                     RtmpBroadcastService.EXTRA_STREAM_BITRATE,
@@ -685,7 +703,11 @@ class MainActivity : ComponentActivity() {
                     RtmpBroadcastService.EXTRA_IFRAME_SECONDS,
                     iframeSeconds.toIntOrNull() ?: 0
                 )
-                putExtra(RtmpBroadcastService.EXTRA_ORIENTATION, plan.orientationIntent())
+                putExtra(
+                    RtmpBroadcastService.EXTRA_ORIENTATION,
+                    plan?.orientationIntent()
+                        ?: if (scalarProfile.orientation == OutputOrientation.PORTRAIT) "PORTRAIT" else "LANDSCAPE"
+                )
                 // Stage 0: the service CONSUMES this (live output plan
                 // codec v1) and derives the encoder input from it, so
                 // there is one authoritative plan instead of a prose
@@ -696,10 +718,11 @@ class MainActivity : ComponentActivity() {
                 // instead of inferring everything from scalars. The v1
                 // extra is kept: the service reads v2 first and falls
                 // back, so an older build of either side still works.
-                putExtra(
-                    RtmpBroadcastService.EXTRA_OUTPUT_PLAN,
-                    LiveOutputPlanCodec.encode(plan)
-                )
+                // v1 describes ONE shared encoder. A pipelined session has none,
+                // so it is omitted and the v2 plan below is authoritative.
+                plan?.let {
+                    putExtra(RtmpBroadcastService.EXTRA_OUTPUT_PLAN, LiveOutputPlanCodec.encode(it))
+                }
                 putExtra(
                     RtmpBroadcastService.EXTRA_OUTPUT_PLAN_V2,
                     DestinationPlanCodec.encode(v2Plan)
@@ -1850,22 +1873,32 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** The routing decision plus its encoded v2 plan, from one resolution of each endpoint. */
+    private class LiveRouting(
+        val routed: DestinationRouting.Routed,
+        val decoded: DestinationPlanCodec.Decoded
+    )
+
     /**
      * Phase 3: build the per-destination plan (endpoints + routes).
      *
      * Routes are decided by [DestinationRouting], the same pure logic the
      * tests cover, so the app and the service cannot disagree about which
-     * destinations get their own encoder. When routing refuses (an
-     * unsupported combination) the returned plan is empty and the caller
-     * still stops at `plan == null` above, so no misleading session can
-     * start.
+     * destinations get their own pipeline. A refusal is returned to the
+     * caller, which stops GO LIVE with the named reason.
      */
     private fun resolveDestinationPlan(
         outputs: List<OutputRef>,
         directRtmpUrl: String?,
         manualUrl: String
-    ): DestinationPlanCodec.Decoded {
-        if (outputs.isEmpty()) return DestinationPlanCodec.Decoded(emptyList<DestinationPlanCodec.Entry>())
+    ): LiveRouting {
+        val empty = DestinationPlanCodec.Decoded(emptyList<DestinationPlanCodec.Entry>())
+        if (outputs.isEmpty()) {
+            return LiveRouting(
+                DestinationRouting.Routed(emptyList(), DestinationRouting.Refusal.NoDestinations),
+                empty
+            )
+        }
         val profiles = destinationProfiles()
         val requested = outputs.map { output ->
             val id = if (output.isYouTube) CustomDestinationPolicy.YOUTUBE_ID else output.id
@@ -1890,8 +1923,11 @@ class MainActivity : ComponentActivity() {
                 endpointConfigured = url.isNotBlank()
             ) to url
         }
-        val routed = DestinationRouting.route(requested.map { it.first })
-        if (!routed.isStartable) return DestinationPlanCodec.Decoded(emptyList<DestinationPlanCodec.Entry>())
+        val routed = DestinationRouting.route(
+            requested.map { it.first },
+            capabilityProbe = liveCapabilityProbe()
+        )
+        if (!routed.isStartable) return LiveRouting(routed, empty)
         val urlById = requested.associate { (req, url) -> req.destinationId to url }
         val bound = routed.bound.map { item ->
             DestinationPlanCodec.BoundOutput(
@@ -1901,10 +1937,29 @@ class MainActivity : ComponentActivity() {
                 url = urlById[item.destinationId].orEmpty()
             )
         }
-        return DestinationPlanCodec.build(
-            bound,
-            labels = requested.map { it.first }.associate { it.destinationId to it.label }
+        return LiveRouting(
+            routed,
+            DestinationPlanCodec.build(
+                bound,
+                labels = requested.map { it.first }.associate { it.destinationId to it.label }
+            )
         )
+    }
+
+    /**
+     * Whether this device can encode one profile. Read once per resolution
+     * from the platform codec list, so the refusal happens before the service
+     * is started rather than after it.
+     */
+    private fun liveCapabilityProbe(): (DestinationProfile) -> Boolean {
+        val encoders = EncoderCapabilityProbe.listSurfaceAvcEncoders()
+        return { profile ->
+            val (w, h) = profile.dimensions()
+            encoders.isNotEmpty() &&
+                EncoderCapabilityProbe.isComboSupported(
+                    encoders, w, h, DestinationProfileRules.snapFps(profile.fps)
+                )
+        }
     }
 
     private fun provisioningNowIso(): String {
@@ -2038,7 +2093,14 @@ class MainActivity : ComponentActivity() {
             output.label to (profiles[id] ?: DestinationProfile())
         }
         val built = LiveOutputPlan.build(pairs)
-        return built.getOrNull()?.describe()
+        built.getOrNull()?.let { return it.describe() }
+        // Differing outputs run on their own pipelines. Any invalid profile
+        // still yields no preview.
+        if (pairs.any { DestinationProfileRules.validate(it.second) != null }) return null
+        return pairs.joinToString(" + ") { (label, profile) ->
+            val (w, h) = profile.dimensions()
+            "$label ${w}x$h · own encoder"
+        }
     }
 
     /** Persist the destination records (key-free; keys live in vault slots). */

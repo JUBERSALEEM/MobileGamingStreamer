@@ -2118,32 +2118,24 @@ class RtmpBroadcastService : Service() {
         val independent = plan.pipelineEntries
         if (independent.isEmpty()) return false
 
-        // Every independent entry needs an endpoint; a destination with
-        // none would silently vanish from the broadcast.
-        if (independent.any { it.url.isBlank() }) {
-            recordDiagnostic(
-                DiagnosticEventId.SESSION_STARTED,
-                "dual output refused: an independent destination has no endpoint"
-            )
-            return false
+        // From here the plan REQUIRES its own pipelines. Every failure ends the
+        // session with a named reason. It never falls back to the shared encoder,
+        // because that would send one destination another destination's profile.
+        independent.firstOrNull { it.url.isBlank() }?.let { entry ->
+            return refuseDualStart("${entry.label} has no stream URL")
         }
 
-        // Refuse if this device cannot actually open the encoders the plan
-        // asks for. Falling back keeps the user streaming.
         val encoders = EncoderCapabilityProbe.listSurfaceAvcEncoders()
-        if (encoders.isEmpty()) return false
-        val unsupported = independent.firstOrNull { entry ->
+        if (encoders.isEmpty()) return refuseDualStart("this device has no hardware H.264 encoder")
+        independent.firstOrNull { entry ->
             val (w, h) = entry.dimensions()
             !EncoderCapabilityProbe.isComboSupported(
                 encoders, w, h, DestinationProfileRules.snapFps(entry.fps)
             )
-        }
-        if (unsupported != null) {
-            recordDiagnostic(
-                DiagnosticEventId.PROFILE_FALLBACK,
-                "dual output not supported for " + unsupported.describeSafe()
-            )
-            return false
+        }?.let { entry ->
+            val (w, h) = entry.dimensions()
+            val fps = DestinationProfileRules.snapFps(entry.fps)
+            return refuseDualStart("${entry.label} needs ${w}x$h at $fps fps, which this device cannot encode")
         }
 
         val (screenWidth, screenHeight, _) = screenMetrics()
@@ -2177,28 +2169,57 @@ class RtmpBroadcastService : Service() {
             false
         }
         if (!started) {
-            // Release whatever the failed attempt created, then fall back.
-            // Async for the same reason: this is the main looper.
+            // The engine refuses unless EVERY output got its encoder. Release
+            // what it created, then fail the session with the reason. Async for
+            // the same reason as before: this is the main looper.
             try {
                 engine.releaseAsync()
             } catch (_: Throwable) {
             }
             activeDualEngine = null
-            return false
+            return refuseDualStart("the outputs could not all start together, so nothing was started")
         }
 
-        streamingConfirmed = true
+        dualLabels = inputs.associate { it.id to it.label }
+        dualFullyLive = false
+        // Not live yet. LIVE is published only when a transport actually connects.
+        streamingConfirmed = false
         display = null
         captureState = CaptureSessionPolicy.onCaptureStarted(captureState)
-        val message = "LIVE · " + inputs.joinToString(" + ") { input ->
-            val (w, h) = input.profile.dimensions()
-            input.label + " " + w + "x" + h
-        }
-        publishState(true, message, 0L)
-        update(message)
-        recordDiagnostic(DiagnosticEventId.SESSION_STARTED, "dual output: " + plan.describeSafe())
-        Log.i(TAG, "dual output started: " + plan.describeSafe())
+        handler.postDelayed(dualStartupDeadline, STARTUP_TIMEOUT_MS)
+        publishState(false, BroadcastStatusMessages.CONNECTING, 0L)
+        update(BroadcastStatusMessages.CONNECTING)
+        recordDiagnostic(DiagnosticEventId.SESSION_STARTED, "dual output starting: " + plan.describeSafe())
+        Log.i(TAG, "dual output starting: " + plan.describeSafe())
         return true
+    }
+
+    /** Fail a session whose plan needs independent outputs. Always returns true (handled). */
+    private fun refuseDualStart(reason: String): Boolean {
+        recordDiagnostic(DiagnosticEventId.PROFILE_FALLBACK, "dual output refused: $reason")
+        Log.e(TAG, "dual output refused: $reason")
+        stopBroadcast(BroadcastStatusMessages.UNABLE_TO_START_PREFIX + reason)
+        return true
+    }
+
+    /** Dual label per pipeline id, for every status line that names an output. */
+    private var dualLabels: Map<String, String> = emptyMap()
+
+    /** True once every dual output has connected at least once. */
+    private var dualFullyLive = false
+
+    /**
+     * Dual startup deadline. Every selected output must connect inside the
+     * window. If one is still not live when it closes, the whole session
+     * stops and the message names the outputs that did not connect.
+     */
+    private val dualStartupDeadline = Runnable {
+        val engine = activeDualEngine ?: return@Runnable
+        if (stopping || dualFullyLive) return@Runnable
+        val missing = engine.lifecycle().pipelines
+            .filter { it.state != PipelineState.LIVE }
+            .joinToString(", ") { dualLabels[it.id] ?: it.id }
+        stopBroadcast(BroadcastStatusMessages.UNABLE_TO_START_PREFIX + "not connected in time: $missing")
     }
 
     /** Callbacks from the dual engine, marshalled onto the service handler. */
@@ -2209,14 +2230,26 @@ class RtmpBroadcastService : Service() {
 
         override fun onPipelineFailed(id: String, reason: FailureReason) {
             handler.post {
+                val label = dualLabels[id] ?: id
                 recordDiagnostic(
                     DiagnosticEventId.SECONDARY_FAILED,
-                    "output $id failed: " + reason.describe()
+                    "output $label failed: " + reason.describe()
                 )
-                recomputeDualAggregate()
-                // One destination failing must not end the session while
-                // another is still delivering.
                 val engine = activeDualEngine
+                // Startup rule: until every selected destination has connected
+                // once, the requested set is incomplete. Roll the whole session
+                // back with a clear reason, rather than keep a partial stream.
+                if (engine != null && !dualFullyLive && !stopping) {
+                    stopBroadcast(
+                        BroadcastStatusMessages.UNABLE_TO_START_PREFIX +
+                            "$label did not connect (${reason.describe()}). " +
+                            "Every selected destination must connect, so the session was stopped."
+                    )
+                    return@post
+                }
+                // After startup, one destination failing must not end the
+                // session while another is still delivering.
+                recomputeDualAggregate()
                 if (engine != null && !engine.lifecycle().sessionShouldContinue) {
                     stopBroadcast("All outputs stopped: " + reason.describe())
                 }
@@ -2232,15 +2265,26 @@ class RtmpBroadcastService : Service() {
         }
     }
 
-    /** Honest per-output status while the dual engine is running. */
+    /**
+     * Honest per-output status while the dual engine runs. LIVE only when
+     * every output is connected. A partial state names how many are live.
+     */
     private fun recomputeDualAggregate() {
         // A late callback from an engine this service already released
         // must never repaint "LIVE" over a stopped session.
         if (stopping) return
         val engine = activeDualEngine ?: return
         val lifecycle = engine.lifecycle()
-        val message = "LIVE · " + lifecycle.describe()
-        publishState(lifecycle.anyLive, message, 0L)
+        val total = lifecycle.pipelines.size
+        val live = lifecycle.pipelines.count { it.state == PipelineState.LIVE }
+        if (lifecycle.allLive) dualFullyLive = true
+        val message = when {
+            lifecycle.allLive -> "LIVE · " + lifecycle.describe()
+            live > 0 -> "Partly live ($live of $total) · " + lifecycle.describe()
+            else -> BroadcastStatusMessages.CONNECTING
+        }
+        streamingConfirmed = live > 0
+        publishState(live > 0, message, 0L)
         update(message)
     }
 
@@ -3105,6 +3149,7 @@ class RtmpBroadcastService : Service() {
         stopping = true
         CrashCapture.crumb(this, "service stop")
         handler.removeCallbacks(startupTimeout)
+        handler.removeCallbacks(dualStartupDeadline)
         handler.removeCallbacks(streamHealthWatchdog)
         handler.removeCallbacks(sessionHeartbeat)
         handler.removeCallbacks(secondaryReconnectRunnable)

@@ -1,6 +1,7 @@
 package com.jubersaleem.mobilegamingstreamer
 
 import java.io.File
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -32,19 +33,23 @@ class ArenaIndependentDestinationsStructureTest {
         val activity = src("MainActivity.kt")
         assertTrue(
             "GO LIVE must resolve a per-destination plan",
-            activity.contains("val plan = resolveOutputPlan(outputs)")
+            activity.contains("val plan: LiveOutputPlan? = if (independent) null else resolveOutputPlan(outputs)")
+        )
+        assertTrue(
+            "GO LIVE routes before it plans, with the real capability probe",
+            activity.contains("capabilityProbe = liveCapabilityProbe()")
         )
         // The encoder intent must come from the PLAN, not the old
         // global pickers. Leaving the globals here would silently
         // ignore the per-destination settings.
         assertTrue(
-            activity.contains("EXTRA_QUALITY, plan.qualityIntent()")
+            activity.contains("EXTRA_QUALITY, plan?.qualityIntent()")
         )
         assertTrue(
-            activity.contains("EXTRA_FPS, plan.fpsIntent()")
+            activity.contains("EXTRA_FPS, plan?.fpsIntent()")
         )
         assertTrue(
-            activity.contains("EXTRA_ORIENTATION, plan.orientationIntent()")
+            activity.contains("plan?.orientationIntent()")
         )
         assertFalse(
             "the global quality picker must no longer drive the encoder",
@@ -98,7 +103,7 @@ class ArenaIndependentDestinationsStructureTest {
         assertTrue(service.contains("const val EXTRA_OUTPUT_PLAN"))
         assertTrue(
             "the activity must send the encoded plan",
-            activity.contains("LiveOutputPlanCodec.encode(plan)")
+            activity.contains("LiveOutputPlanCodec.encode(it)")
         )
         // …and the service must actually READ it. The old build wrote a
         // prose string that nothing consumed: that is the dead path this
@@ -193,5 +198,46 @@ class ArenaIndependentDestinationsStructureTest {
         assertFalse(overlay.contains("compactStatusLabel"))
         assertFalse(overlay.contains("compactOutputsLabel"))
         assertFalse(overlay.contains("compactBitrateLabel"))
+    }
+
+    /** Structure pin: LIVE must come from a connected transport, never from start(). */
+    @Test
+    fun aDualStartNeverPublishesLiveBeforeATransportConnects() {
+        val service = src("capture/RtmpBroadcastService.kt")
+        val start = service.indexOf("private fun startDualIfPlanned(")
+        val end = service.indexOf("private fun refuseDualStart(")
+        assertTrue(start > 0 && end > start)
+        val body = service.substring(start, end)
+        assertFalse("start() must not publish LIVE", body.contains("publishState(true"))
+        assertFalse("start() must not publish a LIVE message", body.contains("\"LIVE"))
+    }
+
+    /**
+     * Structure pin: once the plan needs independent outputs, a failure must
+     * not fall back to the shared encoder. Only the two guards that run BEFORE
+     * the plan is known to need pipelines may return false.
+     */
+    @Test
+    fun aDualStartFailureNeverFallsBackToTheSharedEncoder() {
+        val service = src("capture/RtmpBroadcastService.kt")
+        val start = service.indexOf("private fun startDualIfPlanned(")
+        val end = service.indexOf("private fun refuseDualStart(")
+        val body = service.substring(start, end)
+        assertEquals("unexpected early return false", 2, body.split("return false").size - 1)
+        assertTrue(body.contains("refuseDualStart(\"the outputs could not all start together"))
+    }
+
+    @Test
+    fun theEngineStartsOnlyIfEveryOutputGetsItsEncoder() {
+        val engine = src("capture/DualOutputEngine.kt")
+        assertTrue(engine.contains("if (notStarted.isNotEmpty())"))
+    }
+
+    @Test
+    fun theRouterHasNoSameLayoutRefusalAndNoSilentFallback() {
+        val routing = src("capture/DestinationRouting.kt")
+        assertFalse(routing.contains("SameLayoutConflict"))
+        assertFalse(routing.contains("CapabilityFallback"))
+        assertFalse(routing.contains("degradedTo"))
     }
 }

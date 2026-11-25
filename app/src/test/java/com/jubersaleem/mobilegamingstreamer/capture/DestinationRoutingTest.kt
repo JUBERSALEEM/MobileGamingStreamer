@@ -119,9 +119,10 @@ class DestinationRoutingTest {
     }
 
     @Test
-    fun eachIndependentOutputIsListedOnceEvenWithSeveralSockets() {
-        // YouTube landscape + two RTMP sockets that both want portrait:
-        // two encoders, three sockets.
+    fun twoSocketsOnOnePortraitProfileAreNotSharedAcrossAnIndependentEncoder() {
+        // Profile sharing is not the default assumption. Each destination on
+        // the independent path gets its own encoder and socket. Three of them
+        // is over the verified ceiling, so the session is refused, not merged.
         val routed = DestinationRouting.route(
             listOf(
                 req("youtube", "YouTube", landscape()),
@@ -129,12 +130,11 @@ class DestinationRoutingTest {
                 req("d2", "RTMP B", portrait())
             )
         )
-        assertTrue(routed.isStartable)
-        assertEquals(2, DestinationRouting.independentOutputs(routed).size)
-        assertEquals(3, routed.bound.size)
+        assertFalse(routed.isStartable)
+        assertTrue(routed.bound.isEmpty())
+        val refusal = routed.refusal as DestinationRouting.Refusal.TooManyOutputs
+        assertEquals(3, refusal.count)
     }
-
-    // ---- refusals: specific, named, never a silent drop --------------
 
     @Test
     fun aSelectedDestinationWithoutAnEndpointRefusesTheWholeSession() {
@@ -171,23 +171,68 @@ class DestinationRoutingTest {
     }
 
     @Test
-    fun twoDifferentOutputsOnTheSameLayoutAreRefusedWithBothNames() {
+    fun twoDifferentOutputsOnTheSameLayoutEachGetTheirOwnPipeline() {
+        // Landscape 1440p60 and landscape 1080p30 are both LANDSCAPE. Orientation
+        // no longer decides independence: each destination keeps its own profile
+        // and its own encoder, fed by the one capture owner.
+        val youtube = landscape()
+        val backup = DestinationProfile(
+            orientation = OutputOrientation.LANDSCAPE,
+            quality = "1080p",
+            fps = 30
+        )
         val routed = DestinationRouting.route(
             listOf(
-                req("youtube", "YouTube", landscape()),
-                req("default", "Backup", landscape().copy(scaling = ScalingMode.FILL))
+                req("youtube", "YouTube", youtube),
+                req("default", "Backup", backup)
             )
         )
-        assertFalse(routed.isStartable)
-        val message = routed.refusal!!.describe()
-        assertTrue(message.contains("YouTube"))
-        assertTrue(message.contains("Backup"))
-        assertTrue(message.contains("LANDSCAPE"))
-        assertTrue(message.contains("one encoder"))
+        assertTrue(routed.isStartable)
+        assertNull(routed.refusal)
+        assertTrue(routed.usesIndependentPipelines)
+        val byId = routed.bound.associateBy { it.destinationId }
+        assertEquals(youtube, byId.getValue("youtube").profile)
+        assertEquals(backup, byId.getValue("default").profile)
+        assertEquals(2560 to 1440, byId.getValue("youtube").dimensions())
+        assertEquals(1920 to 1080, byId.getValue("default").dimensions())
     }
 
     @Test
-    fun moreDistinctOutputsThanTheEngineOpensAreRefused() {
+    fun portrait1080p60WithPortrait720p30IsIndependentWithEachOwnRate() {
+        val first = portrait()
+        val second = portrait().copy(quality = "720p", fps = 30)
+        val routed = DestinationRouting.route(
+            listOf(req("a", "Portrait A", first), req("b", "Portrait B", second))
+        )
+        assertTrue(routed.isStartable)
+        assertTrue(routed.usesIndependentPipelines)
+        val byId = routed.bound.associateBy { it.destinationId }
+        assertEquals(first, byId.getValue("a").profile)
+        assertEquals(second, byId.getValue("b").profile)
+        assertEquals(1080 to 1920, byId.getValue("a").dimensions())
+        assertEquals(30, byId.getValue("b").profile.fps)
+    }
+
+    @Test
+    fun aDestinationIsNeverGivenAnotherDestinationsProfile() {
+        // Every bound output must carry exactly the profile it asked for.
+        // Two distinct outputs; a third destination sharing YouTube's output.
+        val requested = listOf(
+            req("youtube", "YouTube", landscape()),
+            req("default", "RTMP", portrait()),
+            req("third", "Other", landscape())
+        )
+        val routed = DestinationRouting.route(requested)
+        assertTrue(routed.isStartable)
+        assertEquals(3, routed.bound.size)
+        val asked = requested.associate { it.destinationId to it.profile }
+        for (bound in routed.bound) {
+            assertEquals("profile swapped for ${bound.label}", asked.getValue(bound.destinationId), bound.profile)
+        }
+    }
+
+    @Test
+    fun moreDistinctOutputsThanTheEngineRunsAreRefusedAndNameTheExtra() {
         val routed = DestinationRouting.route(
             listOf(
                 req("youtube", "YouTube", landscape()),
@@ -196,15 +241,31 @@ class DestinationRoutingTest {
             )
         )
         assertFalse(routed.isStartable)
+        assertTrue(routed.bound.isEmpty())
+        val refusal = routed.refusal as DestinationRouting.Refusal.TooManyOutputs
+        assertEquals(3, refusal.count)
+        assertEquals(DualOutputPlan.MAX_INDEPENDENT_PIPELINES, refusal.max)
         val message = routed.refusal!!.describe()
-        // "Portrait A" and "Portrait B" are both on the PORTRAIT layout
-        // with different settings, so the layout conflict is the specific,
-        // actionable reason -- and it is reported before the generic
-        // "too many encoders" ceiling.
-        assertTrue(message.contains("Portrait A"))
+        // Only the destination over the limit is named as the blocker.
         assertTrue(message.contains("Portrait B"))
-        assertTrue(message.contains("PORTRAIT"))
-        assertTrue(message.contains("one encoder"))
+        assertFalse(message.contains("YouTube"))
+    }
+
+    @Test
+    fun theCeilingCountsEncodersNotDistinctProfiles() {
+        // Two destinations on the same output plus one different output would
+        // open three encoders, one per destination. That is over the ceiling.
+        val routed = DestinationRouting.route(
+            listOf(
+                req("a", "A", landscape()),
+                req("b", "B", landscape()),
+                req("c", "C", portrait())
+            )
+        )
+        assertFalse(routed.isStartable)
+        val refusal = routed.refusal as DestinationRouting.Refusal.TooManyOutputs
+        assertEquals(3, refusal.count)
+        assertEquals("C", refusal.extraLabels.single())
     }
 
     @Test
@@ -227,11 +288,10 @@ class DestinationRoutingTest {
     // ---- capability honesty -----------------------------------------
 
     @Test
-    fun aDeviceThatRefusesOneSizeFallsBackToTheSharedEncoderForEveryone() {
-        // The destination must still stream, and independence is
-        // ALL-OR-NOTHING: the two paths have different capture owners, so
-        // running one on each would mean two owners of one capture
-        // session. The whole session degrades, and says so.
+    fun aDistinctOutputTheDeviceCannotEncodeIsRefusedByName() {
+        // Independence is all-or-nothing. A destination the device cannot
+        // encode refuses the WHOLE session, naming it. The session must not
+        // quietly start on the shared encoder at another destination's profile.
         val routed = DestinationRouting.route(
             listOf(
                 req("youtube", "YouTube", landscape()),
@@ -239,22 +299,21 @@ class DestinationRoutingTest {
             ),
             capabilityProbe = { profile -> profile.orientation != OutputOrientation.PORTRAIT }
         )
-        assertTrue(routed.isStartable)
-        assertFalse("must not claim independence", routed.usesIndependentPipelines)
-        assertEquals(2, routed.bound.size)
-        assertTrue(routed.bound.all { it.route == DestinationRouting.Route.SHARED_ENCODER })
-        assertEquals(
-            DestinationRouting.Degradation.CapabilityFallback,
-            routed.degradation
-        )
-        assertTrue(routed.degradation!!.describe().contains("independent"))
+        assertFalse(routed.isStartable)
+        assertTrue(routed.bound.isEmpty())
+        assertNull(routed.sharedProfile)
+        val refusal = routed.refusal as DestinationRouting.Refusal.UnsupportedOutput
+        assertEquals("RTMP", refusal.label)
+        assertEquals(1080, refusal.width)
+        assertEquals(1920, refusal.height)
+        val message = routed.refusal!!.describe()
+        assertTrue(message.contains("RTMP"))
+        assertTrue(message.contains("1080x1920"))
+        assertTrue(message.contains("Nothing was lowered"))
     }
 
     @Test
-    fun aDegradedSessionReportsTheResolutionItIsReallySending() {
-        // The portrait destination asked for 1080x1920 but will really be
-        // sent the landscape encode. sharedProfile must report the truth,
-        // or the session lies about its own output.
+    fun aRefusedSessionNeverReportsASharedEncoderSizeItDoesNotSend() {
         val routed = DestinationRouting.route(
             listOf(
                 req("youtube", "YouTube", landscape()),
@@ -262,14 +321,8 @@ class DestinationRoutingTest {
             ),
             capabilityProbe = { profile -> profile.orientation != OutputOrientation.PORTRAIT }
         )
-        assertEquals(2560 to 1440, routed.sharedProfile!!.dimensions())
-
-        // And the per-destination line names both what was asked for and
-        // what is being sent.
-        val rtmp = routed.bound.first { it.destinationId == "default" }
-        val line = rtmp.describe()
-        assertTrue(line.contains("1080x1920") || line.contains("asked for"))
-        assertTrue(line.contains("shared encoder"))
+        assertFalse(routed.describe().contains("shared encoder"))
+        assertFalse(routed.describe().contains("own encoder"))
     }
 
     @Test

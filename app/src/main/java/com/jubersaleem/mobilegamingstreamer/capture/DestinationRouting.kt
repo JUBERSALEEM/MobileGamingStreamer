@@ -4,32 +4,21 @@ import com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfile
 import com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfileRules
 
 /**
- * Phase 3: bind a destination to its endpoint and its output profile, and
- * decide which engine each destination needs.
+ * Bind each destination to its endpoint and its output profile, and decide
+ * which engine it needs. Every destination keeps its own profile.
  *
- * ## Why this exists separately from [DualOutputPlan]
+ * ## Routing rules
  *
- * [DualOutputPlan] answers "how many encoders does this session need and
- * what may they do". It deliberately knows nothing about URLs, because a
- * pure plan test must never need a stream key. This class adds the two
- * things the service actually needs to act:
- *
- *  1. **which endpoint goes with which profile** — without this the
- *     service can only prepare ONE encoder and fan it to every socket,
- *     which is exactly the non-independent behaviour Phase 2 replaced;
- *  2. **the refusal reasons in user terms**, naming the destination and
- *     the field that disagrees.
- *
- * ## The honesty rule this class enforces
- *
- * A destination is only put on the independent path when BOTH:
- *  - its profile genuinely differs from the others in what gets encoded
- *    (size / rate / framing), and
- *  - the device reported that its size+rate is encodable.
- *
- * If either is false the destination still streams — it must never be
- * silently dropped — but it is routed to the shared encoder and the
- * session reports that honestly instead of claiming independence.
+ * - One output profile for the whole selection: the proven shared encoder
+ *   (one capture, one encoder, N sockets). This keeps single-destination and
+ *   matching-destination sessions on the path that already runs.
+ * - Two or more DIFFERENT output profiles: every distinct profile gets its
+ *   own independent pipeline (its own transform, encoder and transport) fed
+ *   by one shared capture owner. Orientation does not decide this. Two
+ *   landscape outputs of different size or frame rate are independent too.
+ * - A distinct profile the device cannot encode is REFUSED, naming that
+ *   destination. Nothing is silently lowered and nothing is quietly moved
+ *   onto another destination's encoder.
  *
  * Pure Kotlin, no Android types, no secrets. Exhaustively unit tested.
  */
@@ -47,22 +36,14 @@ object DestinationRouting {
     /**
      * One destination ready to start.
      *
-     * Deliberately does NOT hold the URL: the caller passes endpoints to
-     * the service, and keeping keys out of a value class that gets logged
-     * is one less way to leak them.
+     * Deliberately does NOT hold the URL: keeping keys out of a value class
+     * that gets logged is one less way to leak them.
      */
     data class Bound(
         val destinationId: String,
         val label: String,
         val profile: DestinationProfile,
-        val route: Route,
-        /**
-         * Non-null when this destination ASKED for its own encoder but the
-         * device could not provide one, so the session's shared encoder
-         * is used instead. Carries the profile actually being encoded so
-         * the UI can say what the viewer will really get.
-         */
-        val degradedTo: DestinationProfile? = null
+        val route: Route
     ) {
         val orientationWord: String
             get() = if (profile.orientation.name == "PORTRAIT") "PORTRAIT" else "LANDSCAPE"
@@ -72,18 +53,12 @@ object DestinationRouting {
         /** Honest one-liner. Never contains a URL or key. */
         fun describe(): String {
             val (w, h) = dimensions()
-            val degraded = degradedTo
-            if (degraded != null) {
-                val (dw, dh) = degraded.dimensions()
-                return "$label asked for ${orientationWord} ${w}x$h · using the shared " +
-                    "encoder at $dw" + "x" + dh
-            }
             val how = if (route == Route.INDEPENDENT_PIPELINE) "own encoder" else "shared encoder"
             return "$label $orientationWord ${w}x$h · $how"
         }
     }
 
-    /** Why a session cannot start as requested. */
+    /** Why a session cannot start as requested. Each names what must change. */
     sealed interface Refusal {
         fun describe(): String
 
@@ -104,20 +79,32 @@ object DestinationRouting {
         }
 
         /**
-         * Two destinations need the same layout but different encodings.
-         * One layout owns one encoder, so this cannot be honoured.
+         * A destination needs its own encoder at a size or rate this device
+         * cannot encode. Refused, never lowered or merged.
          */
-        data class SameLayoutConflict(
-            val aLabel: String,
-            val bLabel: String,
-            val orientation: String
+        data class UnsupportedOutput(
+            val label: String,
+            val width: Int,
+            val height: Int,
+            val fps: Int
         ) : Refusal {
             override fun describe(): String =
-                "\"$aLabel\" and \"$bLabel\" are both on the $orientation layout but need " +
-                    "different output settings. A layout drives one encoder — give them the " +
-                    "same settings, or move one to the other layout."
+                "$label: this device cannot encode ${width}x$height at $fps fps alongside the " +
+                    "other destination. Nothing was lowered for you. Choose a smaller resolution " +
+                    "or lower frame rate for $label."
         }
 
+        /** More distinct output profiles than the engine runs at once. */
+        data class TooManyOutputs(
+            val count: Int,
+            val max: Int,
+            val extraLabels: List<String>
+        ) : Refusal {
+            override fun describe(): String =
+                "$count destinations need their own encoder, but this build runs at most " +
+                    "$max at once (" + extraLabels.joinToString(", ") + " over the limit). " +
+                    "Stream the extra destinations in a separate session."
+        }
     }
 
     /**
@@ -134,46 +121,20 @@ object DestinationRouting {
         val endpointConfigured: Boolean
     )
 
-    /** A session that runs, but not exactly as asked. */
-    enum class Degradation {
-        /**
-         * The destinations wanted different outputs but the device could
-         * not encode all of them, so one shared encode serves everyone.
-         */
-        CapabilityFallback;
-
-        /** One short line for the dashboard. Never a silent downgrade. */
-        fun describe(): String = when (this) {
-            CapabilityFallback ->
-                "This device can't run two independent encoders for these settings. " +
-                    "Streaming them from one encoder instead."
-        }
-    }
-
-    /**
-     * Result of routing: what will actually run, and what was refused.
-     */
+    /** Result of routing: what will run, or why it cannot. */
     data class Routed(
         val bound: List<Bound>,
         /** Non-null only when the session must not start at all. */
-        val refusal: Refusal?,
-        /** Non-null when the session starts but not as requested. */
-        val degradation: Degradation? = null
+        val refusal: Refusal?
     ) {
         val isStartable: Boolean get() = refusal == null && bound.isNotEmpty()
+
         val usesIndependentPipelines: Boolean
             get() = bound.any { it.route == Route.INDEPENDENT_PIPELINE }
-        /**
-         * The profile the shared encoder is really prepared with.
-         *
-         * When degraded this is the profile the device CAN encode — the
-         * first destination's — not the one each destination asked for.
-         * Reporting the requested profile here would make the session lie
-         * about the resolution it is sending.
-         */
+
+        /** The profile the shared encoder is prepared with, or null when nothing shares. */
         val sharedProfile: DestinationProfile?
-            get() = bound.firstOrNull { it.route == Route.SHARED_ENCODER }
-                ?.let { it.degradedTo ?: it.profile }
+            get() = bound.firstOrNull { it.route == Route.SHARED_ENCODER }?.profile
 
         /** Dashboard line, honest about who shares. */
         fun describe(): String = bound.joinToString(" + ") { it.describe() }
@@ -182,10 +143,9 @@ object DestinationRouting {
     /**
      * Route a session.
      *
-     * @param capabilityProbe given a profile, true when the device reports
-     *   that size+rate is encodable. Injected so the decision is testable
-     *   without a device, and so the real caller can pass
-     *   `EncoderCapabilityProbe.isComboSupported(...)`.
+     * @param capabilityProbe true when the device reports that a profile is
+     *   encodable. Applied to every distinct profile of an INDEPENDENT
+     *   session. The shared single-output path keeps its existing checks.
      */
     fun route(
         requested: List<Requested>,
@@ -208,12 +168,6 @@ object DestinationRouting {
         }
 
         // Group by the profile that would actually be encoded.
-        //
-        // There are exactly two orientations, and the same-layout check
-        // below refuses two different encodings inside one orientation.
-        // So this can produce at most two groups -- precisely the two
-        // pipeline slots DualOutputPlan defines. No separate "too many
-        // outputs" refusal is needed, and one would be unreachable code.
         val groups = mutableListOf<MutableList<Requested>>()
         for (item in requested) {
             val match = groups.firstOrNull { group ->
@@ -222,67 +176,44 @@ object DestinationRouting {
             if (match != null) match.add(item) else groups.add(mutableListOf(item))
         }
 
-        // One layout owns one encoder: two different encodings cannot sit
-        // on the same orientation.
-        for ((orientation, inLayout) in requested.groupBy { it.profile.orientation }) {
-            if (inLayout.size < 2) continue
-            val first = inLayout.first()
-            for (other in inLayout.drop(1)) {
-                if (!DualOutputPlan.sameRendering(first.profile, other.profile)) {
-                    return Routed(
-                        emptyList(),
-                        Refusal.SameLayoutConflict(first.label, other.label, orientation.name)
-                    )
-                }
-            }
-        }
-
-        val bound = mutableListOf<Bound>()
+        // Everything agrees: the proven shared path. A single destination, or
+        // several that want the same output, never enter the independent engine.
         if (groups.size == 1) {
-            // Everything agrees: the proven shared path. This is the
-            // compatibility guarantee — a single destination, or several
-            // that want the same output, never enter the new engine.
-            for (item in groups.single()) {
-                bound.add(Bound(item.destinationId, item.label, item.profile, Route.SHARED_ENCODER))
+            val bound = groups.single().map {
+                Bound(it.destinationId, it.label, it.profile, Route.SHARED_ENCODER)
             }
             return Routed(bound, null)
         }
 
-        // Several distinct outputs. Independence is ALL-OR-NOTHING.
-        //
-        // This is not a convenience: the two paths have different capture
-        // owners. The independent engine owns the single VirtualDisplay;
-        // the shared path hands capture to RootEncoder's ScreenSource.
-        // Running some destinations on each would mean two owners of one
-        // capture session, which is exactly what must never happen. So if
-        // the device cannot encode EVERY distinct output, the whole
-        // session uses the shared encoder and the degradation is reported
-        // honestly rather than half-delivered.
-        val supported = groups.all { group -> capabilityProbe(group.first().profile) }
-        if (!supported) {
-            val encoderProfile = groups.first().first().profile
-            for (group in groups) {
-                for (item in group) {
-                    bound.add(
-                        Bound(
-                            item.destinationId,
-                            item.label,
-                            item.profile,
-                            Route.SHARED_ENCODER,
-                            degradedTo = encoderProfile
-                        )
-                    )
-                }
-            }
-            return Routed(bound, null, degradation = Degradation.CapabilityFallback)
+        // Several distinct outputs: independent pipelines. The engine opens one
+        // encoder and one socket PER DESTINATION, so the ceiling counts
+        // destinations, not distinct profiles. Only the verified number runs.
+        val max = DualOutputPlan.MAX_INDEPENDENT_PIPELINES
+        if (requested.size > max) {
+            val extras = requested.drop(max).map { it.label }
+            return Routed(
+                emptyList(),
+                Refusal.TooManyOutputs(requested.size, max, extras)
+            )
         }
 
+        // Every distinct profile must be encodable on this device. Refuse the
+        // first one that is not, by name. Never fall back to the shared encoder.
         for (group in groups) {
-            for (item in group) {
-                bound.add(
-                    Bound(item.destinationId, item.label, item.profile, Route.INDEPENDENT_PIPELINE)
+            val profile = group.first().profile
+            if (!capabilityProbe(profile)) {
+                val (w, h) = profile.dimensions()
+                return Routed(
+                    emptyList(),
+                    Refusal.UnsupportedOutput(
+                        group.first().label, w, h, DestinationProfileRules.snapFps(profile.fps)
+                    )
                 )
             }
+        }
+
+        val bound = groups.flatten().map {
+            Bound(it.destinationId, it.label, it.profile, Route.INDEPENDENT_PIPELINE)
         }
         return Routed(bound, null)
     }

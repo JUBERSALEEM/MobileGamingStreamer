@@ -106,30 +106,18 @@ object DualOutputPlan {
          */
         data class TooManyIndependentOutputs(val count: Int, val max: Int) : Blocker {
             fun describe(): String =
-                "This device can drive $max independent encoder(s), but $count destinations " +
-                    "need different output settings. Give them the same settings, or stream " +
-                    "those destinations one after the other."
-        }
-
-        /** Two destinations want the same encoder slot but different video. */
-        data class DuplicateOrientation(
-            val aLabel: String,
-            val bLabel: String,
-            val orientation: String
-        ) : Blocker {
-            fun describe(): String =
-                "\"$aLabel\" and \"$bLabel\" are both assigned to the $orientation layout " +
-                    "but need different settings. A layout drives one encoder, so they must match, " +
-                    "or move one to the other layout."
+                "$count destinations need their own independent encoder, but this build " +
+                    "runs at most $max at once. Stream the extra destinations in a separate session."
         }
     }
 
     /**
-     * Independent encoders this build will ever open at once.
+     * Independent encoders this build opens at once.
      *
-     * Two: one landscape layout, one portrait layout. This is a *design*
-     * limit (two named layouts), not a claim about what hardware can
-     * sustain — that remains a device-verification question.
+     * Two: the YouTube + custom RTMP pair the directive requires. This is the
+     * concurrency this build is allowed to attempt. It is NOT a claim about
+     * what the hardware sustains. Each pipeline's own startup is what proves
+     * or refutes it on a given device.
      */
     const val MAX_INDEPENDENT_PIPELINES = 2
 
@@ -167,41 +155,16 @@ object DualOutputPlan {
             )
         }
 
-        // Differing outputs: every distinct output needs its own encoder.
-        val distinct = mutableListOf<DestinationProfile>()
-        for (assignment in assignments) {
-            if (distinct.none { sameRendering(it, assignment.profile) }) {
-                distinct.add(assignment.profile)
-            }
-        }
-        if (distinct.size > MAX_INDEPENDENT_PIPELINES) {
+        // Differing outputs: each destination gets its own encoder and socket,
+        // so the ceiling counts destinations (the same rule as DestinationRouting).
+        if (assignments.size > MAX_INDEPENDENT_PIPELINES) {
             return Result.failure(
                 IllegalArgumentException(
                     Blocker.TooManyIndependentOutputs(
-                        distinct.size, MAX_INDEPENDENT_PIPELINES
+                        assignments.size, MAX_INDEPENDENT_PIPELINES
                     ).describe()
                 )
             )
-        }
-
-        // Two destinations may share a layout, but only if they want the
-        // same thing. Two DIFFERENT outputs in the same orientation would
-        // otherwise silently share one encoder.
-        val byOrientation = assignments.groupBy { it.profile.orientation }
-        for ((orientation, group) in byOrientation) {
-            if (group.size < 2) continue
-            val first = group.first()
-            for (other in group.drop(1)) {
-                if (!sameRendering(first.profile, other.profile)) {
-                    return Result.failure(
-                        IllegalArgumentException(
-                            Blocker.DuplicateOrientation(
-                                first.label, other.label, orientation.name
-                            ).describe()
-                        )
-                    )
-                }
-            }
         }
 
         return Result.success(

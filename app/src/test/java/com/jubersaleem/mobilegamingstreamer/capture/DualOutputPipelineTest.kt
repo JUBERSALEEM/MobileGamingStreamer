@@ -126,26 +126,25 @@ class DualOutputPipelineTest {
 
     @Test
     fun sameSizeButDifferentFramingIsNotSilentlyShared() {
-        // Both ask for 1440p60 landscape, but one wants the whole frame
-        // and the other wants a filled crop. One encoder cannot produce
-        // both, so this must NOT be reported as a shared encode.
+        // Both ask for 1440p60 landscape, but one wants the whole frame and
+        // the other wants a filled crop. One encoder cannot produce both, so
+        // they must NOT be reported as a shared encode. Each gets its own
+        // pipeline, so each keeps its own framing.
         val fitted = landscape1440()
         val filled = landscape1440().copy(scaling = ScalingMode.FILL)
         assertFalse(DualOutputPlan.sameRendering(fitted, filled))
 
-        // Both are assigned to the SAME landscape layout, and one layout
-        // drives one encoder. Refusing with a specific message is the
-        // correct outcome: silently sharing would drop one framing.
         val result = DualOutputPlan.decide(
             listOf(
                 assignment("youtube", "YouTube", fitted),
                 assignment("default", "Backup", filled)
             )
         )
-        assertTrue(result.isFailure)
-        val msg = result.exceptionOrNull()!!.message.orEmpty()
-        assertTrue(msg.contains("LANDSCAPE"))
-        assertTrue(msg.contains("one encoder"))
+        val decision = result.getOrThrow()
+        assertEquals(DualOutputPlan.EngineMode.DUAL_PIPELINE, decision.mode)
+        val byId = DualOutputPlan.pipelinesOf(decision).associateBy { it.id }
+        assertEquals(ScalingMode.FILL, byId.getValue("default").profile.scaling)
+        assertEquals(ScalingMode.FIT, byId.getValue("youtube").profile.scaling)
     }
 
     @Test
@@ -187,8 +186,10 @@ class DualOutputPipelineTest {
     // ---- refusal instead of silent downgrade ------------------------
 
     @Test
-    fun twoDifferentOutputsInTheSameLayoutAreRefusedNotSilentlyMerged() {
-        val other  = DestinationProfile(
+    fun twoDifferentOutputsInTheSameLayoutGetTheirOwnPipelines() {
+        // Orientation does not decide independence. Each distinct output is
+        // its own pipeline, and nothing is silently merged onto one encoder.
+        val other = DestinationProfile(
             orientation = OutputOrientation.LANDSCAPE,
             quality = "1080p",
             fps = 30
@@ -199,12 +200,11 @@ class DualOutputPipelineTest {
                 assignment("default", "Backup", other)
             )
         )
-        assertTrue("must refuse", result.isFailure)
-        val msg = result.exceptionOrNull()!!.message.orEmpty()
-        assertTrue(msg.contains("YouTube"))
-        assertTrue(msg.contains("Backup"))
-        assertTrue(msg.contains("LANDSCAPE"))
-        assertTrue(msg.contains("one encoder"))
+        val decision = result.getOrThrow()
+        assertEquals(DualOutputPlan.EngineMode.DUAL_PIPELINE, decision.mode)
+        val byId = DualOutputPlan.pipelinesOf(decision).associateBy { it.id }
+        assertEquals(landscape1440(), byId.getValue("youtube").profile)
+        assertEquals(other, byId.getValue("default").profile)
     }
 
     @Test
