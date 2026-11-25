@@ -38,8 +38,12 @@ import com.jubersaleem.mobilegamingstreamer.chat.ChatManagerHolder
 import com.jubersaleem.mobilegamingstreamer.chat.ChatConnectionState
 import com.jubersaleem.mobilegamingstreamer.chat.ChatProviderId
 import com.jubersaleem.mobilegamingstreamer.destinations.CustomDestinationPolicy
+import com.jubersaleem.mobilegamingstreamer.destinations.OrientationAssignment
+import com.jubersaleem.mobilegamingstreamer.destinations.OutputOrientation
+import com.jubersaleem.mobilegamingstreamer.destinations.ScalingMode
+import com.jubersaleem.mobilegamingstreamer.product.OrientationLanesCard
 import com.jubersaleem.mobilegamingstreamer.destinations.DestinationReadiness
-import com.jubersaleem.mobilegamingstreamer.product.DestinationSettingsSection
+import DestinationSettingsSection
 import com.jubersaleem.mobilegamingstreamer.studio.accounts.AccountLinkStatus
 import com.jubersaleem.mobilegamingstreamer.studio.accounts.accountLinkStatus
 import androidx.compose.ui.Alignment
@@ -593,16 +597,15 @@ fun StudioShell(
                         onDirectPrivacy = actions.onDirectPrivacyChange,
                         onMicMuted = actions.onMicMuteChange,
                         orientationLanes = {
-                            // The assignment is DERIVED from the
-                            // destinations the user has actually selected,
-                            // so a platform that is not part of this
-                            // broadcast cannot appear in a group.
+                            // The assignment is DERIVED from the destinations
+                            // the user actually selected, so a platform that
+                            // is not part of this broadcast cannot appear in
+                            // a group.
                             val selected = buildList {
                                 if (state.liveSelection.youtube) {
                                     add(
-                                        "youtube" to
-                                            com.jubersaleem.mobilegamingstreamer.destinations
-                                                .CustomDestinationPolicy.YOUTUBE_LABEL
+                                        CustomDestinationPolicy.YOUTUBE_ID to
+                                            CustomDestinationPolicy.YOUTUBE_LABEL
                                     )
                                 }
                                 state.liveSelection.customIds.forEach { id ->
@@ -611,27 +614,62 @@ fun StudioShell(
                                     add(id to label)
                                 }
                             }
+
+                            // Seed each lane from the destination's SAVED
+                            // profile, not from a blanket default: a
+                            // destination the user already set to portrait
+                            // must appear in the portrait group.
+                            fun seeded(): List<OrientationAssignment.Assignment> =
+                                selected.map { (id, label) ->
+                                    val saved = state.destinationProfiles[id]
+                                    val lane = if (saved?.orientation ==
+                                        OutputOrientation.PORTRAIT
+                                    ) {
+                                        OrientationAssignment.Lane.PORTRAIT
+                                    } else {
+                                        OrientationAssignment.Lane.LANDSCAPE
+                                    }
+                                    OrientationAssignment.Assignment(
+                                        destinationId = id,
+                                        label = label,
+                                        lane = lane,
+                                        quality = saved?.quality ?: state.quality,
+                                        fps = saved?.fps ?: (state.fps.toIntOrNull() ?: 30),
+                                        scaling = saved?.scaling
+                                            ?: if (lane == OrientationAssignment.Lane.PORTRAIT) {
+                                                ScalingMode.FILL
+                                            } else {
+                                                ScalingMode.FIT
+                                            }
+                                    )
+                                }
+
                             var assignments by remember(selected) {
-                                mutableStateOf(
-                                    com.jubersaleem.mobilegamingstreamer.destinations
-                                        .OrientationAssignment.defaultAssignment(
-                                            destinationIds = selected,
-                                            quality = state.quality,
-                                            fps = state.fps.toIntOrNull() ?: 30
-                                        )
-                                )
+                                mutableStateOf(seeded())
                             }
-                            val evaluated = com.jubersaleem.mobilegamingstreamer.destinations
-                                .OrientationAssignment.evaluate(assignments)
-                            com.jubersaleem.mobilegamingstreamer.product.OrientationLanesCard(
+                            val evaluated = OrientationAssignment.evaluate(assignments)
+                            OrientationLanesCard(
                                 assignments = assignments,
                                 conflict = evaluated.conflict?.describe(),
                                 usesBothOrientations = evaluated.usesBothOrientations,
                                 onMove = { destinationId, lane ->
-                                    assignments = com.jubersaleem.mobilegamingstreamer.destinations
-                                        .OrientationAssignment.moveTo(
-                                            assignments, destinationId, lane
-                                        )
+                                    val moved = OrientationAssignment.moveTo(
+                                        assignments, destinationId, lane
+                                    )
+                                    assignments = moved
+                                    // Persist so the lane actually drives
+                                    // the encoder: GO LIVE reads each
+                                    // destination's saved profile through
+                                    // resolveOutputPlan(), so writing the
+                                    // profile here is what makes the choice
+                                    // real rather than decorative.
+                                    moved.firstOrNull { it.destinationId == destinationId }
+                                        ?.let { assignment ->
+                                            actions.onSaveDestinationProfile(
+                                                assignment.destinationId,
+                                                assignment.toProfile()
+                                            )
+                                        }
                                 }
                             )
                         }
