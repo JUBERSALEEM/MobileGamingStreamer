@@ -278,6 +278,8 @@ jobs:
           echo "start=$STARTED" >> "$OUT"
           echo "RUN_AS_PREVIEW=$VERDICT" >> "$OUT"
           echo "::notice::RUN_AS_PREVIEW=$VERDICT start=$STARTED"
+          SNIP=$(printf '%s' "$START" | tr '\r\n' '  ' | sed 's/%/%25/g' | cut -c1-700)
+          echo "::notice::run-as output: $SNIP"
           exit 0
 
       - name: Run instrumented tests
