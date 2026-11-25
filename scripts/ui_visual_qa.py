@@ -45,11 +45,13 @@ DUMP_REMOTE = "/sdcard/mgs_ui_qa.xml"
 # Screen markers. Each entry lists text that only that page shows (taken from
 # the page source). Any one of them is enough, so a single title that the
 # dump does not expose does not block the capture.
-MARK_SETTINGS = ["Your studio, your rules", "Appearance, legal pages and privacy controls"]
+# Not "Stream Diagnostics" (the Diagnostics page title differs only by case).
+MARK_SETTINGS = ["Your studio, your rules", "Metadata / Broadcast Manager", "Advanced Settings"]
 MARK_STREAM = ["Control centre", "Destinations, readiness and GO LIVE", "Pre-flight readiness"]
 MARK_SCENES = ["Pick a scene to edit", "Collections are saved views over your scenes"]
 MARK_AUDIO = ["Choose what your stream hears", "Studio voice chain"]
-MARK_ACCOUNTS = ["Link streaming accounts to read and answer live chat."]
+# Not the Settings row subtitle ("Link YouTube and Twitch to read...").
+MARK_ACCOUNTS = ["Link streaming accounts to read and answer live chat.", "Twitch OAuth client ID", "Custom RTMP destinations"]
 MARK_OUTPUT = ["Resolution, frame rate, orientation and bitrate are saved per destination"]
 MARK_BROADCAST = ["Title and description go to YouTube."]
 MARK_APPEARANCE = ["Claymorphism, your way", "The choice is saved on this device"]
@@ -699,11 +701,19 @@ def summarize_for_annotations() -> None:
     for r in records:
         counts[r["status"]] = counts.get(r["status"], 0) + 1
     annotate("notice", "UI QA status", "; ".join(f"{k}={v}" for k, v in sorted(counts.items())))
+    captured = [
+        f"{r['theme']}/{r['screen']} lum={r.get('mean_luminance')} sel={r.get('option_selected')}"
+        for r in records if r["status"] in ("captured", "captured_extra")
+    ]
+    annotate("notice", "captured screens", "; ".join(captured) or "none")
     for r in records:
-        if r["status"] not in ("captured", "captured_extra", "captured_extra_no_overlay_pixels",
-                               "captured_no_overlay_pixels"):
-            annotate("warning", f"{r['theme']} {r['screen']}",
-                     f"{r['status']}: {r.get('reason', '')}")
+        if r["status"] in ("captured", "captured_extra", "captured_extra_no_overlay_pixels",
+                           "captured_no_overlay_pixels"):
+            continue
+        detail = r.get("reason") or (
+            f"mean_luminance={r.get('mean_luminance')} option_selected={r.get('option_selected')} "
+            f"option={r.get('selected_option')} theme_luminance_ok={r.get('theme_luminance_ok')}")
+        annotate("warning", f"{r['theme']} {r['screen']}", f"{r['status']}: {detail}")
     if failure_sample:
         annotate("error", "first failure - on screen", failure_sample[0])
 
