@@ -552,8 +552,13 @@ class YouTubeChatProvider(
                                 host.postState(
                                     id, ChatConnectionState.ERROR,
                                     "The YouTube live chat was not found after several checks. " +
-                                        "The broadcast may have ended or chat changed."
+                                        "The broadcast may have ended or chat changed. " +
+                                        apiErrorLine(page.error)
                                 )
+                                return
+                            }
+                            ChatRecoveryPolicy.Action.NOT_FOUND_UNEXPLAINED -> {
+                                host.postState(id, ChatConnectionState.ERROR, apiErrorLine(page.error))
                                 return
                             }
                             ChatRecoveryPolicy.Action.CHAT_ENDED -> {

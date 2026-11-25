@@ -22,6 +22,12 @@ object ChatRecoveryPolicy {
         RE_RESOLVE,
         /** Not-found persisted through every re-resolution: terminal for this session. */
         GIVE_UP_NOT_FOUND,
+        /**
+         * A 404 with no chat-not-found reason. It does not prove the chat ID
+         * is wrong, so it is not re-resolved in a loop. It is terminal and
+         * the worker shows the HTTP diagnostic.
+         */
+        NOT_FOUND_UNEXPLAINED,
         /** The chat ended with its broadcast: terminal. */
         CHAT_ENDED,
         /** Live chat is disabled on the broadcast: terminal until re-enabled. */
@@ -46,9 +52,11 @@ object ChatRecoveryPolicy {
             error.isAuth() -> Action.AUTH
             error.isChatEnded() -> Action.CHAT_ENDED
             error.isChatDisabled() -> Action.CHAT_DISABLED
-            error.isChatNotFound() || error.isNotFound() ->
+            // Only the explicit chat-not-found reason proves the ID is unknown.
+            error.isChatNotFound() ->
                 if (notFoundRetriesSoFar < MAX_CHAT_NOT_FOUND_RETRIES) Action.RE_RESOLVE
                 else Action.GIVE_UP_NOT_FOUND
+            error.isNotFound() -> Action.NOT_FOUND_UNEXPLAINED
             else -> Action.BACKOFF
         }
     }

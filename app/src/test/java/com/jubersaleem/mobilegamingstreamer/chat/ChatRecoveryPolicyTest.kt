@@ -27,10 +27,12 @@ class ChatRecoveryPolicyTest {
         )
     }
 
+    /** A 404 without the chat-not-found reason is not proof the ID is wrong: terminal, not a loop. */
     @Test
-    fun a_bare_404_is_treated_as_not_found_too() {
-        assertEquals(Action.RE_RESOLVE, ChatRecoveryPolicy.forMessagesError(err(404, "notFound"), 0))
-        assertEquals(Action.RE_RESOLVE, ChatRecoveryPolicy.forMessagesError(err(404, ""), 0))
+    fun aBare404WithoutTheChatNotFoundReasonIsTerminalNotALoop() {
+        assertEquals(Action.NOT_FOUND_UNEXPLAINED, ChatRecoveryPolicy.forMessagesError(err(404, "notFound"), 0))
+        assertEquals(Action.NOT_FOUND_UNEXPLAINED, ChatRecoveryPolicy.forMessagesError(err(404, ""), 0))
+        assertEquals(Action.NOT_FOUND_UNEXPLAINED, ChatRecoveryPolicy.forMessagesError(err(404, "unknown"), 0))
     }
 
     @Test
