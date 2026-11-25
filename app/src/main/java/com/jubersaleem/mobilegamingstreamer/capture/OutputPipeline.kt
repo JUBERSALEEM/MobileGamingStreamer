@@ -53,8 +53,18 @@ class OutputPipeline(
      * media. The library counter only moves once its sender is running, so a
      * frame dropped before publish is never counted.
      */
-    private val onMediaSent: (() -> Unit)? = null
+    private val onMediaSent: (() -> Unit)? = null,
+    /**
+     * The workspace I-frame interval, in seconds, as requested. This pipeline
+     * owns its own copy: the value is coerced to the supported 1–4 s window
+     * here, so a bad request never reaches MediaCodec, and no other pipeline
+     * shares this encoder's configuration.
+     */
+    requestedIframeSeconds: Int = EncoderConfig.DEFAULT_IFRAME_SECONDS
 ) {
+    /** The interval this encoder is configured with (1–4 s, default 2). */
+    val iframeSeconds: Int = EncoderConfig.iframeOrDefault(requestedIframeSeconds)
+
     /** Drain-thread only. Makes the media callback fire exactly once. */
     private var mediaReported = false
 
@@ -101,6 +111,7 @@ class OutputPipeline(
      */
     fun startEncoder(): Surface? {
         if (codec != null) return inputSurface
+        Log.i(TAG, "[$id] encoder I-frame interval configured: ${iframeSeconds}s")
         val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height).apply {
             setInteger(
                 MediaFormat.KEY_COLOR_FORMAT,
@@ -108,7 +119,9 @@ class OutputPipeline(
             )
             setInteger(MediaFormat.KEY_BIT_RATE, bitrateBps)
             setInteger(MediaFormat.KEY_FRAME_RATE, fps)
-            setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 2)
+            // Requested per pipeline from the workspace setting. Whether the
+            // hardware honours it is device-verified only, not assumed here.
+            setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, iframeSeconds)
             if (android.os.Build.VERSION.SDK_INT >= 29) {
                 setInteger(
                     MediaFormat.KEY_BITRATE_MODE,

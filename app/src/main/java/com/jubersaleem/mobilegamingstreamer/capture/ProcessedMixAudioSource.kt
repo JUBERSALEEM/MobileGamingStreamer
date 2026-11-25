@@ -22,6 +22,13 @@ class ProcessedMixAudioSource(
 ) : AudioSource() {
  private val micFrames=ArrayBlockingQueue<Frame>(4);private val gameFrames=ArrayBlockingQueue<Frame>(4)
  private var voiceChain:VoiceOptimizer?=null
+
+ /**
+  * The leg that failed in the most recent create(), or null when it succeeded
+  * or has not run. Reset on every create() so a stale failure never leaks.
+  */
+ @Volatile var failedLeg: AudioLeg? = null
+  private set
  private var micManager:SafeMicrophoneManager?=null
  @Volatile private var preferredInput:AudioDeviceInfo?=null
  @Volatile private var output:GetMicrophoneData?=null
@@ -47,13 +54,15 @@ class ProcessedMixAudioSource(
  override fun create(sampleRate:Int,isStereo:Boolean,echoCanceler:Boolean,noiseSuppressor:Boolean):Boolean{
   // A second create() without an intervening release must never stack duplicate platform effects.
   releaseAudioEffects()
+  failedLeg=null
   voiceChain=VoiceOptimizer(sampleRate,if(isStereo)2 else 1,MIC_HIGHPASS_HZ)
   val accessibilityService = MgsMicAccessibilityService.instance
   micManager = accessibilityService?.createMicrophoneManager(micCallback) ?: SafeMicrophoneManager(micCallback)
-  val mic = micManager ?: return false
+  val mic = micManager ?: run { failedLeg=AudioLeg.MICROPHONE; return false }
   preferredInput?.let { mic.setPreferredDevice(it) }
   if(!mic.createMicrophone(microphoneAudioSource,sampleRate,isStereo,false,false)){
    Log.e(TAG,"Mic AudioRecord init failed source="+microphoneAudioSource+" accessibility="+(accessibilityService != null))
+   failedLeg=AudioLeg.MICROPHONE
    releaseResources()
    return false
   }
@@ -78,7 +87,7 @@ class ProcessedMixAudioSource(
   }
   if(includeGamePlayback){
    val cfg=AudioPlaybackCaptureConfiguration.Builder(projection).addMatchingUsage(AudioAttributes.USAGE_MEDIA).addMatchingUsage(AudioAttributes.USAGE_GAME).addMatchingUsage(AudioAttributes.USAGE_UNKNOWN).build()
-   if(!gameManager.createInternalMicrophone(cfg,sampleRate,isStereo,false,false)){Log.e(TAG,"Playback AudioRecord init failed");releaseResources();return false}
+   if(!gameManager.createInternalMicrophone(cfg,sampleRate,isStereo,false,false)){Log.e(TAG,"Playback AudioRecord init failed");failedLeg=AudioLeg.GAME_AUDIO;releaseResources();return false}
   }
   Log.i(TAG,"Split inputs ready rate="+sampleRate+" game="+includeGamePlayback+" micSource="+microphoneAudioSource+" accessibility="+(accessibilityService != null)+" preserveSpeaker="+preserveSpeakerPlayback+" AEC="+(aec?.enabled==true)+" NS="+(ns?.enabled==true)+" voiceChain=gate+agc+compressor+presence highpass="+MIC_HIGHPASS_HZ+"Hz playbackDSP=off")
   return true

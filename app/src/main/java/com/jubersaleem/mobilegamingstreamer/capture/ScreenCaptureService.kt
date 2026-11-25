@@ -29,6 +29,9 @@ import com.jubersaleem.mobilegamingstreamer.MainActivity
 class ScreenCaptureService : Service() {
     private var projection: MediaProjection? = null
     private var virtualDisplay: VirtualDisplay? = null
+
+    /** This test's claim on the screen capture; released with its resources. */
+    private var diagnosticCaptureTicket: Long? = null
     private var videoEncoder: H264SurfaceEncoder? = null
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -52,6 +55,16 @@ class ScreenCaptureService : Service() {
             stopSelf()
             return
         }
+
+        // Single capture owner (Directive Priority 3): the capture test never
+        // runs beside a broadcast. It refuses before any projection exists.
+        val ticket = CaptureOwnership.gate.acquire(CaptureOwner.DIAGNOSTIC)
+        if (ticket == null) {
+            Log.w(TAG, "capture test refused: another screen capture is running")
+            stopSelf()
+            return
+        }
+        diagnosticCaptureTicket = ticket
 
         try {
             startForeground(
@@ -162,6 +175,8 @@ class ScreenCaptureService : Service() {
     }
 
     private fun releaseCaptureResources() {
+        diagnosticCaptureTicket?.let { CaptureOwnership.gate.release(it) }
+        diagnosticCaptureTicket = null
         virtualDisplay?.release()
         virtualDisplay = null
         videoEncoder?.stop()

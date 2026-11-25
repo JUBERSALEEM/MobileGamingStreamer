@@ -115,6 +115,14 @@ class RtmpBroadcastService : Service() {
      * the two capture owners are structurally exclusive.
      */
     private var activeDualEngine: DualOutputEngine? = null
+
+    /**
+     * This session's claim on the screen capture (Directive Priority 3). Held
+     * for the whole session, including a revoked projection awaiting
+     * reauthorization, so no other capture can run beside it. Released only
+     * when the session ends (stopBroadcast, onDestroy).
+     */
+    private var broadcastCaptureTicket: Long? = null
     private var primaryLabel = "Stream"
     private var secondaryLabel = "Stream 2"
     private var primaryConfirmed = false
@@ -1431,6 +1439,25 @@ class RtmpBroadcastService : Service() {
             stopSelf()
             return
         }
+        // Single capture owner, checked BEFORE any session state is touched.
+        // A duplicate START while a live broadcast holds the capture must not
+        // replace or stop that session. A diagnostic capture holds no broadcast,
+        // so that case is refused visibly, as the other refusals are.
+        when (CaptureOwnership.gate.holder()) {
+            null -> Unit
+            CaptureOwner.BROADCAST -> {
+                Log.w(TAG, "duplicate START refused: a broadcast already holds the screen capture")
+                return
+            }
+            CaptureOwner.DIAGNOSTIC -> {
+                stopBroadcast(
+                    BroadcastStatusMessages.UNABLE_TO_START_PREFIX +
+                        "the screen capture test is running. Stop it, then start again",
+                    armStopLatch = false
+                )
+                return
+            }
+        }
         CrashCapture.crumb(this, "service start received")
         // Invalidate old ownership BEFORE releasing previous resources:
         // release() itself triggers an async library onDisconnect that must
@@ -1705,6 +1732,8 @@ class RtmpBroadcastService : Service() {
                         Log.w(TAG, "Error releasing disconnected stream", error)
                     }
                     releaseProjection()
+                    // The session ends here (stopSelf below): free its capture claim.
+                    releaseCaptureOwnership()
                     val terminalMessage = BroadcastStatusMessages.DISCONNECTED
                     recordDiagnostic(DiagnosticEventId.STREAM_STOPPED, terminalMessage)
                     logTerminalReport(terminalMessage)
@@ -1826,6 +1855,19 @@ class RtmpBroadcastService : Service() {
             val mediaProjection = projectionManager.getMediaProjection(resultCode, resultData)
                 ?: throw IllegalStateException("Android did not provide a MediaProjection session")
             activeProjection = mediaProjection
+            // Single capture owner: refuse before any VirtualDisplay exists when
+            // another capture (for example the diagnostic test) already holds it.
+            val ticket = CaptureOwnership.gate.acquire(CaptureOwner.BROADCAST)
+            if (ticket == null) {
+                Log.e(TAG, "capture refused: another screen capture is running")
+                stopBroadcast(
+                    BroadcastStatusMessages.UNABLE_TO_START_PREFIX +
+                        "another screen capture is running. Stop it, then start again",
+                    armStopLatch = false
+                )
+                return
+            }
+            broadcastCaptureTicket = ticket
             captureState = CaptureSessionPolicy.onCaptureStarted(captureState)
             // Per-session callback: captures this session's token so a stale
             // onStop queued from a revoked previous projection cannot stop a
@@ -2162,12 +2204,17 @@ class RtmpBroadcastService : Service() {
         val sourceWidth = if (screenWidth % 2 == 0) screenWidth else screenWidth - 1
         val sourceHeight = if (screenHeight % 2 == 0) screenHeight else screenHeight - 1
 
+        // The workspace I-frame setting applies to every output. Each output
+        // gets its own copy in its own PipelineInput, and each encoder is
+        // configured from that copy, so no output's setting overwrites another's.
+        val iframeSeconds = EncoderConfig.iframeOrDefault(intent.getIntExtra(EXTRA_IFRAME_SECONDS, 0))
         val inputs = independent.map { entry ->
             DualOutputEngine.PipelineInput(
                 id = entry.destinationId,
                 label = entry.label,
                 profile = entry.toProfile(),
-                url = entry.url
+                url = entry.url,
+                iframeSeconds = iframeSeconds
             )
         }
 
@@ -3289,6 +3336,7 @@ class RtmpBroadcastService : Service() {
             Log.w(TAG, "Error while releasing RTMP stream", error)
         }
         releaseProjection()
+        releaseCaptureOwnership()
         recordDiagnostic(DiagnosticEventId.STREAM_STOPPED, message)
         logTerminalReport(message)
         publishState(false, message, 0L)
@@ -3354,6 +3402,13 @@ class RtmpBroadcastService : Service() {
             }
             else -> false
         }
+    }
+
+    /** Frees this session's capture claim. Only the ticket it acquired can free it. */
+    private fun releaseCaptureOwnership() {
+        val ticket = broadcastCaptureTicket ?: return
+        broadcastCaptureTicket = null
+        CaptureOwnership.gate.release(ticket)
     }
 
     private fun releaseProjection() {
@@ -3661,6 +3716,7 @@ class RtmpBroadcastService : Service() {
         activeMicSource = AudioRouteLabels.SOURCE_NONE
         activeHeadset = false
         releaseProjection()
+        releaseCaptureOwnership()
         // Publish before halting so the destruction event preserves the
         // terminal verdict already published by stopBroadcast/onDisconnect
         // (or the last live state when the system kills an active session)

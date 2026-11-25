@@ -88,7 +88,9 @@ internal class DualOutputEngine(
         val id: String,
         val label: String,
         val profile: DestinationProfile,
-        val url: String
+        val url: String,
+        /** This output's own requested I-frame interval (workspace setting). */
+        val iframeSeconds: Int = EncoderConfig.DEFAULT_IFRAME_SECONDS
     )
 
     interface Callbacks {
@@ -147,6 +149,9 @@ internal class DualOutputEngine(
      * released source -- silence, with no error surfaced.
      */
     private var audioOwned = false
+
+    /** The audio leg that failed in the last startAudio(), for an honest refusal. */
+    @Volatile private var audioFailureLeg: AudioLeg? = null
     /** Guards the frame-available handshake between producer and renderer. */
     private val frameAvailableLock = Object()
     @Volatile private var frameAvailable = false
@@ -211,6 +216,9 @@ internal class DualOutputEngine(
 
     private val audioDataCallback = object : GetAudioData {
         override fun getAudioData(audioBuffer: java.nio.ByteBuffer, info: android.media.MediaCodec.BufferInfo) {
+            // Once release has begun, transports are being torn down. A late
+            // buffer must not reach them or fault an output during a stop.
+            if (released.get()) return
             // Same buffer to every live transport; each client clones it
             // into its own queue (RootEncoder 2.8.1 BaseSender).
             for (pipeline in pipelines) {
@@ -414,9 +422,7 @@ internal class DualOutputEngine(
         // proven path rather than silently delivering a video-only stream.
         if (audioSource != null && !startAudio()) {
             Log.e(TAG, "shared audio could not start; refusing the dual session")
-            refusal = "microphone or game audio did not start. Check that microphone " +
-                "access is allowed for this app and that no other app is recording audio, " +
-                "then start again"
+            refusal = AudioStartFailure.refusalText(audioFailureLeg)
             // The render thread is already running here, so teardown must use
             // the async path that stops it and joins it first. An inline
             // release would destroy EGL while the renderer still draws.
@@ -449,7 +455,8 @@ internal class DualOutputEngine(
             encoderName = input.profile.encoderName,
             checker = pipelineChecker(input.id),
             onFatal = { message -> outputFaulted(input.id, message) },
-            onMediaSent = { promoteToLive(input.id) }
+            onMediaSent = { promoteToLive(input.id) },
+            requestedIframeSeconds = input.iframeSeconds
         )
 
         val encoderSurface = output.startEncoder()
@@ -675,9 +682,12 @@ internal class DualOutputEngine(
      */
     private fun startAudio(): Boolean {
         val source = audioSource ?: return true
+        audioFailureLeg = null
         try {
             if (!source.init(audioSampleRate, true, false, false)) {
                 Log.w(TAG, "audio source init failed")
+                // The mixed source knows which leg failed (microphone or game audio).
+                audioFailureLeg = (source as? ProcessedMixAudioSource)?.failedLeg
                 return false
             }
             val encoder = AudioEncoder(audioDataCallback)
@@ -686,6 +696,7 @@ internal class DualOutputEngine(
                 // Release it here: no frames will ever be pulled from it,
                 // and leaving it initialized leaks the audio input.
                 Log.w(TAG, "audio encoder prepare failed; streaming video only")
+                audioFailureLeg = AudioLeg.ENCODER
                 try {
                     source.release()
                 } catch (_: Exception) {
@@ -750,6 +761,7 @@ internal class DualOutputEngine(
      * to flow yet) and not treated as a fault, so startup is not broken.
      */
     private fun audioDeliveryFailed(id: String, error: Exception) {
+        if (released.get()) return
         val message = error.message ?: error.javaClass.simpleName
         val lifecycle = state.byId(id) ?: return
         if (lifecycle.state != PipelineState.LIVE) {
@@ -765,6 +777,8 @@ internal class DualOutputEngine(
      * output is failed. The session continues only if another output still runs.
      */
     private fun outputFaulted(id: String, message: String) {
+        // Faults that arrive during teardown are part of the stop, not failures.
+        if (released.get()) return
         val lifecycle = state.byId(id) ?: return
         if (!lifecycle.state.isActive) return
         Log.e(TAG, "[$id] output faulted: $message")
@@ -941,6 +955,11 @@ internal class DualOutputEngine(
         } catch (_: Exception) {
         }
         virtualDisplay = null
+        // Stop the shared audio encoder BEFORE the transports it feeds are
+        // released. Otherwise a buffer can reach a released RtmpClient, which
+        // fails an output during a deliberate stop. `released` is already set,
+        // so any late callback is dropped by the guards above.
+        stopAudio()
         // Wake the renderer out of its bounded frame wait so teardown is
         // prompt instead of up to FRAME_WAIT_MS late.
         synchronized(frameAvailableLock) {
@@ -986,7 +1005,6 @@ internal class DualOutputEngine(
             }
         }
 
-        stopAudio()
         captureSurface?.release()
         captureSurface = null
         surfaceTexture?.release()
