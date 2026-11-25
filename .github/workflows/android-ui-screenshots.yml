@@ -8,10 +8,9 @@ name: Android UI Visual QA
 # Development CI jobs are not changed. The emulator setup below mirrors
 # android-emulator.yml.
 
+# Pushes no longer start this workflow. The owner authorises each run
+# explicitly (workflow_dispatch). Restore the push trigger only by decision.
 on:
-  push:
-    branches:
-      - 'arena/**'
   workflow_dispatch:
 
 permissions:
