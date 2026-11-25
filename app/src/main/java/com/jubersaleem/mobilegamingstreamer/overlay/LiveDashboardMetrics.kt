@@ -57,9 +57,6 @@ data class LiveDashboardMetrics(
     val iconBackground: Int,
     val previewPlaceholderColor: Int
 ) {
-    /** Approximate width the pill occupies at this density. */
-    val expandedWidthPx: Int get() = if (expanded) EXPANDED_WIDTH_DP * 3 else COMPACT_WIDTH_DP * 3
-
     /** Alias used by the view for readability. */
     val iconBackgroundColor: Int get() = iconBackground
 
@@ -69,6 +66,16 @@ data class LiveDashboardMetrics(
 
         /** Narrow-screen width: same row, tighter. */
         const val COMPACT_WIDTH_DP = 300
+
+        /**
+         * Information column (title, channel, start time) widths, in dp.
+         * The column is the only flexible part of the bar: it shrinks to
+         * [INFO_MIN_DP] before anything else is squeezed, and the bar's
+         * window width is measured from the real content, not guessed.
+         */
+        const val INFO_MIN_DP = 88
+        const val INFO_PREFERRED_EXPANDED_DP = 170
+        const val INFO_PREFERRED_COMPACT_DP = 140
 
         /**
          * Pick a mode for the available screen width.
@@ -186,18 +193,36 @@ data class DashboardColors(
 ) {
     companion object {
         /**
-         * The reference palette: translucent white glass, dark text,
-         * muted secondary labels, a clear red LIVE dot.
+         * Light glass: a 60% white surface over the game (the game shows
+         * through), dark text. The surface alpha is on the BACKGROUND only;
+         * the text and icons stay fully opaque.
          */
         val LIGHT = DashboardColors(
-            surface = 0xF2FFFFFF.toInt(),
+            surface = 0x99FFFFFF.toInt(),
             primaryText = 0xFF14181F.toInt(),
-            secondaryText = 0xFF6B7480.toInt(),
-            separator = 0x1F14181F,
+            secondaryText = 0xFF3F4754.toInt(),
+            separator = 0x2914181F,
             live = 0xFFE5252A.toInt(),
             danger = 0xFFC62828.toInt(),
             iconBackground = 0xFF1F2733.toInt(),
             previewPlaceholder = 0xFFE3E7EC.toInt()
         )
+
+        /**
+         * Dark glass: a 64% near-black surface with light text. Follows the
+         * app's Dark theme so the bar matches the rest of the app.
+         */
+        val DARK = DashboardColors(
+            surface = 0xA3101418.toInt(),
+            primaryText = 0xFFF4F6FA.toInt(),
+            secondaryText = 0xFFC3CAD6.toInt(),
+            separator = 0x33FFFFFF,
+            live = 0xFFFF4D52.toInt(),
+            danger = 0xFFFF6B6B.toInt(),
+            iconBackground = 0xFF2A3140.toInt(),
+            previewPlaceholder = 0xFF2A3140.toInt()
+        )
+
+        fun forTheme(isDark: Boolean): DashboardColors = if (isDark) DARK else LIGHT
     }
 }

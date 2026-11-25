@@ -6,6 +6,8 @@ import android.content.Intent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.IntentFilter
+import android.content.ComponentCallbacks
+import android.content.res.Configuration
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
 import android.graphics.Typeface
@@ -26,6 +28,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import com.jubersaleem.mobilegamingstreamer.R
+import com.jubersaleem.mobilegamingstreamer.ThemePrefs
 import com.jubersaleem.mobilegamingstreamer.AudioRouteLabels
 import com.jubersaleem.mobilegamingstreamer.BroadcastStatusKind
 import com.jubersaleem.mobilegamingstreamer.formatSessionElapsed
@@ -53,6 +56,16 @@ class FloatingControlService : Service() {
     private var dismissingBubble = false
     private var panelParams: WindowManager.LayoutParams? = null
     private var compactParams: WindowManager.LayoutParams? = null
+    private var dashWindowType: Int = 0
+    private var dashWindowFlags: Int = 0
+    private var dashSnapshot: DashSnapshot? = null
+    private val configCallbacks = object : ComponentCallbacks {
+        override fun onConfigurationChanged(newConfig: Configuration) {
+            // Post so the new display metrics are settled before measuring.
+            handler.post { refreshDashboardForDisplay() }
+        }
+        override fun onLowMemory() {}
+    }
     private val dimRunnable = Runnable { bubble?.alpha = 0.38f }
     private var statusReceiverRegistered = false
     private var stopButton: Button? = null
@@ -173,6 +186,7 @@ class FloatingControlService : Service() {
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(broadcastReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
         else registerReceiver(broadcastReceiver, filter)
         statusReceiverRegistered = true
+        registerComponentCallbacks(configCallbacks)
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -191,6 +205,7 @@ class FloatingControlService : Service() {
         if (prefs.getBoolean(KEY_BUBBLE_DISMISSED, false)) { stopSelf(); return START_NOT_STICKY }
         refreshBroadcastState()
         if (bubble == null) createBubble()
+        refreshDashboardForDisplay()
         try {
             ChatManagerHolder.get(this).startAll()
         } catch (_: Exception) {
@@ -353,7 +368,7 @@ class FloatingControlService : Service() {
         createPanel(type, secureFlags)
     }
 
-    private fun attachWindowDrag(handle: View, windowView: View, lp: WindowManager.LayoutParams, widthDp: Int, heightDp: Int) {
+    private fun attachWindowDrag(handle: View, windowView: View, lp: WindowManager.LayoutParams, widthPx: Int, heightPx: Int) {
         handle.setOnTouchListener(object : View.OnTouchListener {
             private var downRawX = 0f
             private var downRawY = 0f
@@ -384,8 +399,8 @@ class FloatingControlService : Service() {
                             dy = dy.toInt(),
                             screenWidth = bounds.width(),
                             screenHeight = bounds.height(),
-                            width = dp(widthDp),
-                            height = dp(heightDp)
+                            width = widthPx,
+                            height = heightPx
                         )
                         lp.x = moved.left
                         lp.y = moved.top
@@ -605,7 +620,7 @@ class FloatingControlService : Service() {
         panel = root
         root.visibility = View.GONE
         wm.addView(root, lp)
-        attachWindowDrag(header, root, lp, 320, 520)
+        attachWindowDrag(header, root, lp, dp(320), dp(520))
     }
 
 
@@ -630,10 +645,86 @@ class FloatingControlService : Service() {
      * dropping a statistic.
      */
     private fun createCompact(type: Int, flags: Int) {
+        dashWindowType = type
+        dashWindowFlags = flags
         val density = resources.displayMetrics.density
-        val screenDp = resources.displayMetrics.widthPixels / density
-        val expanded = LiveDashboardMetrics.chooseMode(screenDp.toInt())
-        val metrics = LiveDashboardMetrics.forDensity(density, expanded, DashboardColors.LIGHT)
+        val screenW = screenWidthPx()
+        val screenH = screenHeightPx()
+        val isDark = dashboardIsDark()
+        val colors = DashboardColors.forTheme(isDark)
+        val available = OverlayBarFit.availablePx(screenW, density)
+        // The reference rule picks the first candidate; the real rows are
+        // then measured, so the choice follows the content, not a guess.
+        val preferExpanded = LiveDashboardMetrics.chooseMode((screenW / density).toInt())
+        // Each candidate is rendered before it is measured, so hidden
+        // controls (CHAT, SETTINGS, LIVE) do not count toward the width.
+        val expandedBuild = if (preferExpanded) buildDashboard(density, true, colors) else null
+        expandedBuild?.let { prime(it.view) }
+        val compactBuild = buildDashboard(density, false, colors).also { prime(it.view) }
+        val choice = OverlayBarFit.choose(
+            availablePx = available,
+            expandedNeedPx = expandedBuild?.view?.contentWidthPx(OverlayBarFit.infoMinPx(density))
+                ?: Int.MAX_VALUE,
+            expandedPrefPx = expandedBuild?.view?.contentWidthPx(
+                OverlayBarFit.infoPreferredPx(true, density)
+            ) ?: 0,
+            compactNeedPx = compactBuild.view.contentWidthPx(OverlayBarFit.infoMinPx(density)),
+            compactPrefPx = compactBuild.view.contentWidthPx(OverlayBarFit.infoPreferredPx(false, density))
+        )
+        val chosen = if (choice.expanded && expandedBuild != null) expandedBuild else compactBuild
+        val metrics = chosen.metrics
+        val view = chosen.view
+        dashSnapshot = DashSnapshot(density, screenW, screenH, isDark)
+        prime(view)
+        val root = view.root
+        val width = choice.widthPx
+        val height = metrics.heightPx
+        val lp = WindowManager.LayoutParams(
+            width,
+            height,
+            type,
+            flags,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            // TOP|START, not CENTER_HORIZONTAL. Under centre gravity x is
+            // an offset from the centre, so every drag clamp was written
+            // against the wrong origin. A left/top frame makes drag, clamp
+            // and persistence all mean the same thing.
+            gravity = Gravity.TOP or Gravity.START
+            x = ((screenW - width) / 2).coerceAtLeast(0)
+            y = dp(120)
+        }
+        // A restored position can be impossible after rotation, so it is
+        // clamped onto the current display rather than trusted blindly.
+        val restoredCompact = OverlayPosition.restore(
+            savedLeft = bubblePrefs.getInt(KEY_DASHBOARD_LEFT, -1).takeIf { it >= 0 },
+            savedTop = bubblePrefs.getInt(KEY_DASHBOARD_TOP, -1).takeIf { it >= 0 },
+            screenWidth = screenW,
+            screenHeight = screenH,
+            width = width,
+            height = height
+        )
+        lp.x = restoredCompact.left
+        lp.y = restoredCompact.top
+        compactParams = lp
+        compact = root
+        root.visibility = View.GONE
+        wm.addView(root, lp)
+        // Draggable by the whole pill (the reference has no title bar).
+        attachWindowDrag(root, root, lp, width, height)
+    }
+
+    /** Make [view] the bar the service renders, and render it now. */
+    private fun prime(view: LiveDashboardView) {
+        liveDashboardView = view
+        renderDashboard()
+    }
+
+    /** One row at one mode: the view and the metrics it was built with. */
+    private class DashboardBuild(val view: LiveDashboardView, val metrics: LiveDashboardMetrics)
+
+    private fun buildDashboard(density: Float, expanded: Boolean, colors: DashboardColors): DashboardBuild {
+        val metrics = LiveDashboardMetrics.forDensity(density, expanded, colors)
         val view = LiveDashboardView(
             context = this,
             metrics = metrics,
@@ -657,48 +748,34 @@ class FloatingControlService : Service() {
             // (the full panel). Collapsing returns to this pill.
             onIconTap = { showPanel() }
         )
-        liveDashboardView = view
-        renderDashboard()
-        val root = view.root
-        val lp = WindowManager.LayoutParams(
-            metrics.expandedWidthPx,
-            metrics.heightPx,
-            type,
-            flags,
-            PixelFormat.TRANSLUCENT
-        ).apply {
-            // TOP|START, not CENTER_HORIZONTAL. Under centre gravity x is
-            // an offset from the centre, so every drag clamp below was
-            // written against the wrong origin and the dashboard could
-            // not be parked where the user put it. A left/top frame makes
-            // drag, clamp and persistence all mean the same thing.
-            gravity = Gravity.TOP or Gravity.START
-            x = ((screenWidthPx() - metrics.expandedWidthPx) / 2).coerceAtLeast(0)
-            y = dp(120)
-        }
-        // A restored position can be impossible after rotation, so it is
-        // clamped onto the current display rather than trusted blindly.
-        val restoredCompact = OverlayPosition.restore(
-            savedLeft = bubblePrefs.getInt(KEY_DASHBOARD_LEFT, -1).takeIf { it >= 0 },
-            savedTop = bubblePrefs.getInt(KEY_DASHBOARD_TOP, -1).takeIf { it >= 0 },
-            screenWidth = screenWidthPx(),
-            screenHeight = screenHeightPx(),
-            width = metrics.expandedWidthPx,
-            height = metrics.heightPx
-        )
-        lp.x = restoredCompact.left
-        lp.y = restoredCompact.top
-        compactParams = lp
-        compact = root
-        root.visibility = View.GONE
-        wm.addView(root, lp)
-        // Draggable by the whole pill (the reference has no title bar).
-        // The helper takes dp, while the metrics are already in px.
-        attachWindowDrag(
-            root, root, lp,
-            (metrics.expandedWidthPx / density).toInt(),
-            (metrics.heightPx / density).toInt()
-        )
+        return DashboardBuild(view, metrics)
+    }
+
+    /** Light or Dark, from the app's own theme choice (System follows the OS). */
+    private fun dashboardIsDark(): Boolean {
+        val mode = ThemePrefs.decode(bubblePrefs.getString(ThemePrefs.KEY_THEME_MODE, null))
+        val systemDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+            Configuration.UI_MODE_NIGHT_YES
+        return ThemePrefs.isDark(mode, systemDark)
+    }
+
+    /**
+     * Rebuild the bar when the display or the theme changed since it was
+     * measured (rotation, density, window size, Light/Dark). The saved
+     * position is restored and clamped; visibility is kept.
+     */
+    private fun refreshDashboardForDisplay() {
+        val current = compact ?: return
+        val density = resources.displayMetrics.density
+        val snapshot = DashSnapshot(density, screenWidthPx(), screenHeightPx(), dashboardIsDark())
+        if (snapshot == dashSnapshot) return
+        val wasVisible = current.visibility == View.VISIBLE
+        try { wm.removeView(current) } catch (_: Exception) { }
+        compact = null
+        compactParams = null
+        liveDashboardView = null
+        createCompact(dashWindowType, dashWindowFlags)
+        compact?.visibility = if (wasVisible) View.VISIBLE else View.GONE
     }
 
     /** Push the current service truth into the dashboard. */
@@ -803,6 +880,8 @@ class FloatingControlService : Service() {
         handler.removeCallbacks(dimRunnable)
         panel?.visibility = View.GONE
         bubble?.visibility = View.GONE
+        // Picks up a Light/Dark change made since the bar was built.
+        refreshDashboardForDisplay()
         renderDashboard()
         compact?.visibility = View.VISIBLE
     }
@@ -1244,6 +1323,7 @@ class FloatingControlService : Service() {
     }
 
     override fun onDestroy() {
+        try { unregisterComponentCallbacks(configCallbacks) } catch (_: Exception) { }
         restoreSpeakerVolumeIfOwned()
         if (statusReceiverRegistered) {
             try { unregisterReceiver(broadcastReceiver) } catch (_: IllegalArgumentException) { }
@@ -1278,3 +1358,11 @@ class FloatingControlService : Service() {
         super.onDestroy()
     }
 }
+
+/** The display and theme a dashboard bar was measured for. */
+private data class DashSnapshot(
+    val density: Float,
+    val screenWidthPx: Int,
+    val screenHeightPx: Int,
+    val isDark: Boolean
+)

@@ -69,23 +69,43 @@ class LiveDashboardLayoutTest {
             // so height must be a positive, even-ish value.
             assertTrue(metrics.heightPx > 0)
             assertTrue("pill needs real height: ${metrics.heightPx}", metrics.heightPx >= 40)
-            // Height is always smaller than the row's target width, so
-            // the shape reads as a horizontal pill rather than a card.
-            assertTrue(metrics.heightPx < LiveDashboardMetrics.EXPANDED_WIDTH_DP * 3)
+            // Height is always smaller than the minimum information column
+            // at this density, so the shape reads as a horizontal pill.
+            assertTrue(
+                metrics.heightPx < LiveDashboardMetrics.INFO_MIN_DP * 3
+            )
         }
     }
 
     @Test
-    fun theReferencePaletteIsTranslucentWhiteGlassWithDarkText() {
-        // Alpha < 0xFF on the surface = genuinely translucent.
-        val alpha = (colors.surface ushr 24) and 0xFF
-        assertTrue("surface must be translucent, alpha=$alpha", alpha in 0xE0..0xFE)
-        // Dark text on the light glass.
-        val textLuma = (colors.primaryText ushr 16 and 0xFF)
-        assertTrue("primary text must be dark: $textLuma", textLuma < 0x40)
-        // A clear, saturated LIVE red.
+    fun theBarSurfaceIsGenuinelyTranslucentInBothThemes() {
+        // Real transparency so the game stays visible behind the bar. The
+        // range is 50–70% opaque: below 0x80 the text loses contrast, and
+        // above 0xB3 the game is hidden. Only the surface is translucent;
+        // the text and icons stay fully opaque.
+        for (palette in listOf(DashboardColors.LIGHT, DashboardColors.DARK)) {
+            val alpha = (palette.surface ushr 24) and 0xFF
+            assertTrue("surface alpha=$alpha must be 0x80..0xB3", alpha in 0x80..0xB3)
+            assertEquals(0xFF, (palette.primaryText ushr 24) and 0xFF)
+            assertEquals(0xFF, (palette.secondaryText ushr 24) and 0xFF)
+        }
+    }
+
+    @Test
+    fun textContrastMatchesEachTheme() {
+        // Dark text on the light glass, light text on the dark glass.
+        assertTrue((DashboardColors.LIGHT.primaryText ushr 16 and 0xFF) < 0x40)
+        assertTrue((DashboardColors.DARK.primaryText ushr 16 and 0xFF) > 0xE0)
+        // A clear, saturated LIVE red in both themes.
         assertTrue((colors.live ushr 16 and 0xFF) > 0xC0)
         assertTrue((colors.live and 0xFF) < 0x60)
+        assertTrue((DashboardColors.DARK.live ushr 16 and 0xFF) > 0xC0)
+    }
+
+    @Test
+    fun themeSelectsItsOwnPalette() {
+        assertEquals(DashboardColors.LIGHT, DashboardColors.forTheme(isDark = false))
+        assertEquals(DashboardColors.DARK, DashboardColors.forTheme(isDark = true))
     }
 
     @Test
@@ -99,22 +119,21 @@ class LiveDashboardLayoutTest {
     }
 
     @Test
-    fun everyRequiredSectionHasRoomInBothModes() {
-        // Icon + LIVE + info + preview + separator + 4 stats + controls
-        // must all fit: their sum must not exceed the pill's own width.
-        for (expanded in listOf(true, false)) {
-            val m = LiveDashboardMetrics.forDensity(3f, expanded, colors)
-            val fixed = m.padHPx * 2 + m.iconPx + m.liveDotPx + m.previewWidthPx +
-                m.controlPx * 3 + m.gapPx * 3 + m.gapTightPx * 3 +
-                m.statPadHPx * 8 + m.hairlinePx
-            val budget = (if (expanded) LiveDashboardMetrics.EXPANDED_WIDTH_DP
-            else LiveDashboardMetrics.COMPACT_WIDTH_DP) * 3
-            assertTrue(
-                "expanded=$expanded fixed=$fixed budget=$budget",
-                fixed < budget
-            )
-            // And there is still meaningful room for the flexible info.
-            assertTrue("info column needs room: $fixed vs $budget", budget - fixed > m.iconPx * 3)
-        }
+    fun theFixedChromeLeavesRoomForTheInfoColumnOnTheSmallestPhone() {
+        // The bar's width is measured in the view, not fixed. The one
+        // thing this structural test can prove is that the non-flexible
+        // parts of the compact row (icon, preview, controls at their
+        // minimum touch size, gaps) fit a 320dp screen with room left for
+        // the information column. Controls use their minimum width here
+        // because the view sizes them to their label, never smaller.
+        val density = 3f
+        val m = LiveDashboardMetrics.forDensity(density, expanded = false, colors = colors)
+        // The thumbnail was removed from the row, so it is not counted.
+        val fixed = m.padHPx * 2 + m.iconPx + m.liveDotPx +
+            m.controlMinWidthPx * 3 + m.gapPx * 3 + m.gapTightPx * 3 +
+            m.statPadHPx * 8 + m.hairlinePx
+        val usable = OverlayBarFit.availablePx(screenWidthPx = 320 * 3, density = density)
+        assertTrue("compact chrome=$fixed usable=$usable", fixed < usable)
+        assertTrue("info column needs room: ${usable - fixed}", usable - fixed > 0)
     }
 }

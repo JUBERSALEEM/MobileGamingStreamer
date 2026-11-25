@@ -1,8 +1,10 @@
 package com.jubersaleem.mobilegamingstreamer.overlay
 
 import android.content.Context
+import android.graphics.Paint
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
@@ -10,6 +12,7 @@ import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import kotlin.math.ceil
 
 /**
  * Part D: the single-row floating live dashboard.
@@ -46,8 +49,11 @@ class LiveDashboardView(
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
         setPadding(metrics.padHPx, metrics.padVPx, metrics.padHPx, metrics.padVPx)
+        // The glass is the background drawable's own alpha. No elevation:
+        // a shadow on a translucent outline reads as a grey box, and the
+        // hairline stroke already defines the edge.
         background = capsule(metrics.surfaceColor)
-        elevation = metrics.elevationPx.toFloat()
+        elevation = 0f
         isClickable = true
         setOnClickListener { onTap() }
     }
@@ -61,9 +67,17 @@ class LiveDashboardView(
     private val liveLabel = text(context, "LIVE", metrics.liveTextSp, bold = true)
         .apply { setTextColor(metrics.liveColor) }
     private val titleLabel = text(context, "", metrics.titleSp, bold = true)
-        .apply { setTextColor(metrics.primaryTextColor); maxLines = 1 }
+        .apply {
+            setTextColor(metrics.primaryTextColor)
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        }
     private val subLabel = text(context, "", metrics.subSp, bold = false)
-        .apply { setTextColor(metrics.secondaryTextColor); maxLines = 1 }
+        .apply {
+            setTextColor(metrics.secondaryTextColor)
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        }
 
     private val messagesValue = statValue(context)
     private val watchingValue = statValue(context)
@@ -78,6 +92,9 @@ class LiveDashboardView(
     private fun separator(): View = View(context).apply {
         background = GradientDrawable().apply { setColor(metrics.separatorColor) }
     }
+
+    /** The one flexible child: it gives up width first. */
+    private var infoColumn: View? = null
 
     init {
         // ---- 1. app icon (tap opens the expanded dashboard) -------------
@@ -101,6 +118,7 @@ class LiveDashboardView(
             addView(titleLabel)
             addView(subLabel)
         }
+        infoColumn = info
         root.addView(info, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         root.addView(space(metrics.gapPx))
         // A stream-preview thumbnail used to sit here. It never showed a
@@ -113,15 +131,40 @@ class LiveDashboardView(
         root.addView(space(metrics.gapTightPx))
         root.addView(separator(), separatorParams())
         // ---- 8/9/10/11. statistics, all on the SAME row -----------------
-        root.addView(statColumn(context, "MSGS", messagesValue))
-        root.addView(statColumn(context, "WATCHING", watchingValue))
-        root.addView(statColumn(context, "VIEWS", viewsValue))
-        root.addView(statColumn(context, "TIME", timeValue))
+        root.addView(statColumn(context, "MSGS", messagesValue, "9999"))
+        root.addView(statColumn(context, "WATCHING", watchingValue, "99.9K"))
+        root.addView(statColumn(context, "VIEWS", viewsValue, "99.9K"))
+        root.addView(statColumn(context, "TIME", timeValue, "00:00:00"))
         // ---- controls ----------------------------------------------------
+        // Wrap-content, sized by their text and a minimum touch target. The
+        // previous fixed 24dp square cut the CHAT and STOP labels in half.
         root.addView(space(metrics.gapTightPx))
-        root.addView(chatButton, fixed(metrics.controlPx))
-        root.addView(settingsButton, fixed(metrics.controlPx))
-        root.addView(stopButton, fixed(metrics.controlPx))
+        root.addView(chatButton, controlParams())
+        root.addView(settingsButton, controlParams())
+        root.addView(stopButton, controlParams())
+    }
+
+    /**
+     * Width this row needs, measured from the real views. The information
+     * column is excluded and replaced by [infoPx], so the caller can ask
+     * for the minimum and for the preferred width.
+     */
+    fun contentWidthPx(infoPx: Int): Int {
+        var total = root.paddingLeft + root.paddingRight
+        for (index in 0 until root.childCount) {
+            val child = root.getChildAt(index)
+            if (child === infoColumn || child.visibility == View.GONE) continue
+            // A fixed width (spacers, icon, live dot) is read from its
+            // params: an unmeasured View reports 0, which would undercount.
+            val fixedWidth = child.layoutParams?.width ?: 0
+            if (fixedWidth > 0) {
+                total += fixedWidth
+            } else {
+                child.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
+                total += child.measuredWidth
+            }
+        }
+        return total + infoPx
     }
 
     /** Render one state snapshot. Never invents a value. */
@@ -169,9 +212,6 @@ class LiveDashboardView(
             if (controls.canOpenSettings) View.VISIBLE else View.GONE
     }
 
-    /** Total width the pill wants, used to pick compact mode. */
-    fun desiredWidthPx(): Int = metrics.expandedWidthPx
-
     // ---- builders -------------------------------------------------------
 
     /**
@@ -214,7 +254,14 @@ class LiveDashboardView(
         return holder
     }
 
-    private fun statColumn(context: Context, label: String, value: TextView): View {
+    /**
+     * One statistic column. Its value is reserved at [sample], the widest
+     * text the value can show, so the window width measured at build time
+     * still holds when the numbers change (no reflow, no clipping).
+     */
+    private fun statColumn(context: Context, label: String, value: TextView, sample: String): View {
+        val labelWidth = measureText(label, metrics.statLabelSp, bold = false, spacing = 0.06f)
+        value.minWidth = maxOf(measureText(sample, metrics.statValueSp, bold = true), labelWidth)
         return LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
@@ -227,12 +274,26 @@ class LiveDashboardView(
         }
     }
 
+    /** Width in px of [value] at [sp] (scaled density), as the text will draw. */
+    private fun measureText(value: String, sp: Int, bold: Boolean, spacing: Float = 0f): Int {
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            textSize = sp * context.resources.displayMetrics.scaledDensity
+            typeface = if (bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+            letterSpacing = spacing
+        }
+        return ceil(paint.measureText(value)).toInt()
+    }
+
     private fun text(context: Context, value: String, sp: Int, bold: Boolean): TextView {
+        val density = context.resources.displayMetrics.density
         return TextView(context).apply {
             text = value
             setTextSize(TypedValue.COMPLEX_UNIT_SP, sp.toFloat())
             typeface = if (bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
             includeFontPadding = false
+            // A soft shadow keeps the text legible over bright game frames
+            // without an opaque backing. The text itself stays fully opaque.
+            setShadowLayer(3f * density, 0f, 1f * density, 0x66000000)
         }
     }
 
@@ -257,6 +318,11 @@ class LiveDashboardView(
         minHeight = metrics.controlMinHeightPx
         setOnClickListener { action() }
     }
+
+    private fun controlParams() = LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.WRAP_CONTENT,
+        ViewGroup.LayoutParams.WRAP_CONTENT
+    ).also { it.gravity = Gravity.CENTER_VERTICAL }
 
     private fun applyAvailable(view: TextView, available: Boolean) {
         view.alpha = if (available) 1f else 0.45f
