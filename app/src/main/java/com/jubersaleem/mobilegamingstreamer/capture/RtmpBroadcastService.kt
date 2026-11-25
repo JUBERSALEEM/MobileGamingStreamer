@@ -3382,6 +3382,7 @@ class RtmpBroadcastService : Service() {
             .putLong(KEY_ABR_PROOF_MS, abrLastProofMs)
             .putBoolean(KEY_MIC_MUTED, micMuted)
             .putInt(KEY_OUTPUT_FPS, lastOutputFps)
+            .putString(KEY_OUTPUT_RESOLUTION, activeProfileQuality)
             .putLong(KEY_SESSION_WALL_START, sessionWallStartMs)
             .putLong(KEY_STATS_CONCURRENT, directStatsConcurrent ?: -1L)
             .putLong(KEY_STATS_TOTAL, directStatsTotal ?: -1L)
@@ -3786,6 +3787,8 @@ class RtmpBroadcastService : Service() {
         const val KEY_ABR_PROOF = "abr_proof"
         const val KEY_ABR_PROOF_MS = "abr_proof_ms"
         const val KEY_OUTPUT_FPS = "output_fps"
+        /** Resolution rung the encoder was actually prepared with (e.g. "1440p"). */
+        const val KEY_OUTPUT_RESOLUTION = "output_resolution"
         const val KEY_SESSION_WALL_START = "session_wall_start"
         const val KEY_STATS_CONCURRENT = "stats_concurrent"
         const val KEY_STATS_TOTAL = "stats_total"

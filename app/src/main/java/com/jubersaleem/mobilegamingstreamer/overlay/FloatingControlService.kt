@@ -75,6 +75,8 @@ class FloatingControlService : Service() {
     private var abrProof = ""
     private var micMuted = false
     private var lastFps = 0
+    /** Encoder resolution rung as persisted by the capture service. */
+    private var prefsResolution = ""
     private var reconnectsPrimary = 0
     private var reconnectsSecondary = 0
     private var droppedVideo = 0L
@@ -720,29 +722,32 @@ class FloatingControlService : Service() {
                 liveSinceMs = if (directLiveConfirmed && liveStartMs > 0) liveStartMs else null,
                 game = currentGameLabel(),
                 resolution = currentResolutionLabel(),
-                fps = lastFps
+                fps = if (broadcastActive || broadcastStarting) lastFps else 0
             ),
             nowMs = System.currentTimeMillis()
         )
     }
 
-    /** Game identity from broadcast metadata prefs; blank = unknown. */
+    /** Game identity from the saved broadcast metadata; blank = unknown. */
     private fun currentGameLabel(): String {
+        if (!broadcastActive && !broadcastStarting) return ""
         return try {
-            getSharedPreferences("mgs_preferences", MODE_PRIVATE)
-                .getString("broadcast_game", "")
-                ?.takeIf { it.isNotBlank() } ?: ""
+            val raw = getSharedPreferences("mgs_preferences", MODE_PRIVATE)
+                .getString(com.jubersaleem.mobilegamingstreamer.BroadcastMetadataCodec.PREFS_KEY, null)
+            com.jubersaleem.mobilegamingstreamer.BroadcastMetadataCodec.decode(raw).first.gameName
         } catch (_: Exception) {
             ""
         }
     }
 
-    /** Resolution from the outputs line (e.g. "1440p"); blank = unknown. */
+    /**
+     * Resolution rung the encoder was actually prepared with, persisted by
+     * the capture service. Blank unless a broadcast is active or starting,
+     * so an idle overlay never shows a stale or default value.
+     */
     private fun currentResolutionLabel(): String {
-        val line = outputsLine.ifBlank { return "" }
-        // outputsLine looks like "YouTube · 1440p60" — extract the rung.
-        val match = Regex("(720p|1080p|1440p)").find(line)
-        return match?.value ?: ""
+        if (!broadcastActive && !broadcastStarting) return ""
+        return prefsResolution
     }
 
     /** Destination line for the pill (name + resolved profile). */
@@ -892,6 +897,7 @@ class FloatingControlService : Service() {
         measuredBitrate = prefs.getLong(RtmpBroadcastService.KEY_MEASURED_BITRATE, 0L)
         abrProof = prefs.getString(RtmpBroadcastService.KEY_ABR_PROOF, "").orEmpty()
         lastFps = prefs.getInt(RtmpBroadcastService.KEY_OUTPUT_FPS, 0)
+        prefsResolution = prefs.getString(RtmpBroadcastService.KEY_OUTPUT_RESOLUTION, "").orEmpty()
         reconnectsPrimary = prefs.getInt(RtmpBroadcastService.KEY_RECONNECTS_PRIMARY, 0)
         reconnectsSecondary = prefs.getInt(RtmpBroadcastService.KEY_RECONNECTS_SECONDARY, 0)
         droppedVideo = prefs.getLong(RtmpBroadcastService.KEY_DROPPED_VIDEO, 0L)
