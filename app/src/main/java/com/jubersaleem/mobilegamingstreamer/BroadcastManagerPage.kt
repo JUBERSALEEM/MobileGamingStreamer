@@ -126,7 +126,7 @@ fun BroadcastManagerPage(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     ClayTextField(
                         value = presetName,
-                        onValueChange = presetName::set,
+                        onValueChange = { presetName = it },
                         label = "Preset name",
                         modifier = Modifier.weight(1f)
                     )

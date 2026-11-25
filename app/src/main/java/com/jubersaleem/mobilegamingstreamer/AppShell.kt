@@ -475,7 +475,7 @@ fun StudioShell(
                         onAccounts = { actions.onPageChange(AccountsHub.ROUTE) },
                         onOutputLayout = { actions.onPageChange(SettingsRoutes.OUTPUT_LAYOUT) },
                         onBroadcastManager = { actions.onPageChange(SettingsRoutes.BROADCAST_MANAGER) },
-                        onAppearance = { actions.onPageChange(SettingsRoutes.APEARANCE) },
+                        onAppearance = { actions.onPageChange(SettingsRoutes.APPEARANCE) },
                         onAdvanced = { actions.onPageChange(SettingsRoutes.ADVANCED) },
                         onDiagnostics = { actions.onPageChange(SettingsRoutes.DIAGNOSTICS) },
                         onTerms = { actions.onPageChange("TERMS") },
@@ -605,7 +605,7 @@ fun StudioShell(
                         onApplyPreset = actions.onApplyMetadataPreset,
                         onDeletePreset = actions.onDeleteMetadataPreset
                     )
-                    SettingsRoutes.APEARANCE -> AppearancePage(
+                    SettingsRoutes.APPEARANCE -> AppearancePage(
                         mode = state.themeMode,
                         onModeChange = actions.onThemeModeChange,
                         onBack = { actions.onPageChange("SETTINGS") }

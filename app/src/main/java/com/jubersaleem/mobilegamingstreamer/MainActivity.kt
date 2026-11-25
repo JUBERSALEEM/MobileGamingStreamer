@@ -947,7 +947,7 @@ class MainActivity : ComponentActivity() {
                             "ABOUT", "TERMS", "PRIVACY", "ACCOUNTS",
                             SettingsRoutes.OUTPUT_LAYOUT,
                             SettingsRoutes.BROADCAST_MANAGER,
-                            SettingsRoutes.APEARANCE,
+                            SettingsRoutes.APPEARANCE,
                             SettingsRoutes.ADVANCED,
                             SettingsRoutes.DIAGNOSTICS -> "SETTINGS"
                             SettingsRoutes.OUTPUT_ENGINEERING -> "STREAM"
