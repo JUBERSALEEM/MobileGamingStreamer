@@ -944,7 +944,7 @@ class MainActivity : ComponentActivity() {
                         syncSceneRoute()
                     } else {
                         page = when (page) {
-                            "ABOUT", "TERMS", "PRIVACY", "ACCOUNTS",
+                            "ABOUT", "TERMS", "PRIVACY", "ACCOUNTS" -> "SETTINGS"
                             SettingsRoutes.OUTPUT_LAYOUT,
                             SettingsRoutes.BROADCAST_MANAGER,
                             SettingsRoutes.APPEARANCE,
