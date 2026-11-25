@@ -224,7 +224,11 @@ class ArenaIndependentDestinationsStructureTest {
         val end = service.indexOf("private fun refuseDualStart(")
         val body = service.substring(start, end)
         assertEquals("unexpected early return false", 2, body.split("return false").size - 1)
-        assertTrue(body.contains("refuseDualStart(\"the outputs could not all start together"))
+        // A refused start must name each refused destination (engine summary)
+        // and release what the engine created. It must not use a generic line.
+        assertTrue(body.contains("engine.refusalSummary()"))
+        assertTrue(body.contains("engine.releaseAsync()"))
+        assertTrue(body.contains("refuseDualStart(\"\$reason. Nothing was started.\")"))
     }
 
     @Test
