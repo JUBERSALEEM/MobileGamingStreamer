@@ -236,44 +236,49 @@ jobs:
 
       - name: Verify debug run-as layout preview (evidence only)
         # Starts the debug-only bar preview through run-as, the route used by
-        # scripts/ui_visual_qa.py. It records what Android reports and whether
-        # the bar lays out. It takes no screenshot and starts no broadcast.
-        # continue-on-error keeps the smoke job green; the verdict is written to
-        # artifacts/debug/run-as-preview.txt either way.
+        # scripts/ui_visual_qa.py. Records what Android reports and whether the
+        # bar lays out. Takes no screenshot and starts no broadcast. Every adb
+        # call is guarded and the step always exits 0; the verdict is written to
+        # artifacts/debug/run-as-preview.txt and published as a ::notice.
         continue-on-error: true
         run: |
-          set -uo pipefail
-          export PATH="$ANDROID_SDK_ROOT/platform-tools:$PATH"
+          set +e
+          export PATH="${ANDROID_SDK_ROOT:-}/platform-tools:$PATH"
           PKG=com.jubersaleem.mobilegamingstreamer.debug
           SVC=$PKG/com.jubersaleem.mobilegamingstreamer.overlay.FloatingControlService
           ACT=com.jubersaleem.mobilegamingstreamer.action.DEBUG_LAYOUT_PREVIEW
           OUT=artifacts/debug/run-as-preview.txt
           mkdir -p artifacts/debug
+          : > "$OUT"
           {
             echo "== appops SYSTEM_ALERT_WINDOW"
-            adb shell appops set "$PKG" SYSTEM_ALERT_WINDOW allow 2>&1
-            adb logcat -c || true
+            adb shell appops set "$PKG" SYSTEM_ALERT_WINDOW allow 2>&1 || true
+            adb logcat -c 2>/dev/null || true
             echo "== run-as start (dark)"
             START=$(adb shell run-as "$PKG" am startservice -n "$SVC" -a "$ACT" --es preview_theme dark 2>&1)
             echo "$START"
             sleep 8
             echo "== window"
-            adb shell dumpsys window windows 2>&1 | grep -i "$PKG" | head -5 || true
+            adb shell dumpsys window windows 2>&1 | grep -i "$PKG" | head -5
             echo "== OverlayBar"
-            adb logcat -d -s OverlayBar 2>&1 | tail -30 || true
-          } > "$OUT" 2>&1
-          if echo "$START" | grep -q "Starting service" && ! echo "$START" | grep -qi "error\|exception"; then
-            echo "start=accepted" | tee -a "$OUT"
+            adb logcat -d -s OverlayBar 2>&1 | tail -30
+          } >> "$OUT" 2>&1
+          if printf '%s' "$START" | grep -q "Starting service" && ! printf '%s' "$START" | grep -qi "error\\|exception"; then
+            STARTED=accepted
           else
-            echo "start=refused" | tee -a "$OUT"
+            STARTED=refused
           fi
           if grep -q "layout window=" "$OUT"; then
-            echo "RUN_AS_PREVIEW=overlay-laid-out" | tee -a "$OUT"
-          elif grep -q "start=accepted" "$OUT"; then
-            echo "RUN_AS_PREVIEW=start-accepted-but-no-layout-log" | tee -a "$OUT"
+            VERDICT=overlay-laid-out
+          elif [ "$STARTED" = accepted ]; then
+            VERDICT=start-accepted-but-no-layout-log
           else
-            echo "RUN_AS_PREVIEW=not-started" | tee -a "$OUT"
+            VERDICT=not-started
           fi
+          echo "start=$STARTED" >> "$OUT"
+          echo "RUN_AS_PREVIEW=$VERDICT" >> "$OUT"
+          echo "::notice::RUN_AS_PREVIEW=$VERDICT start=$STARTED"
+          exit 0
 
       - name: Run instrumented tests
         run: |
