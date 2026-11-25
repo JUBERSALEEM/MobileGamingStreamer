@@ -22,7 +22,13 @@ import com.jubersaleem.mobilegamingstreamer.capture.BitratePolicy
 import com.jubersaleem.mobilegamingstreamer.capture.CaptureConsent
 import com.jubersaleem.mobilegamingstreamer.capture.CapturePhase
 import com.jubersaleem.mobilegamingstreamer.capture.CaptureSessionPolicy
+import com.jubersaleem.mobilegamingstreamer.capture.DeviceEncoderEvidence
 import com.jubersaleem.mobilegamingstreamer.capture.EncoderCapabilityProbe
+import com.jubersaleem.mobilegamingstreamer.capture.EncoderEvidenceReader
+import com.jubersaleem.mobilegamingstreamer.capture.StreamRequest
+import com.jubersaleem.mobilegamingstreamer.capture.StreamingMode
+import com.jubersaleem.mobilegamingstreamer.capture.StreamingModeCodec
+import com.jubersaleem.mobilegamingstreamer.capture.StreamingProfileSelector
 import com.jubersaleem.mobilegamingstreamer.capture.MgsMicAccessibilityService
 import com.jubersaleem.mobilegamingstreamer.capture.RtmpBroadcastService
 import com.jubersaleem.mobilegamingstreamer.capture.ScreenCaptureService
@@ -151,6 +157,12 @@ class MainActivity : ComponentActivity() {
     // until the user picks), I-frame interval, pre-flight support
     // (fail-open until the probe reports), and live telemetry.
     private var streamBitrateMbps by mutableStateOf("8")
+    /** Step 2 streaming mode. AUTO by default; read at GO LIVE, never while live. */
+    private var streamingMode by mutableStateOf(StreamingMode.AUTO)
+    /** Selected configuration per destination for the GO LIVE being resolved. */
+    private var liveSelectedProfiles: Map<String, DestinationProfile> = emptyMap()
+    /** Platform codec read once per process. Read-only; runs no encoder test. */
+    private val encoderEvidence: DeviceEncoderEvidence by lazy { EncoderEvidenceReader.read() }
     private var iframeSeconds by mutableStateOf("2")
     private var profileSupport by mutableStateOf(VideoCapabilityGate.allSupported())
     private var streamHealth by mutableStateOf(StreamHealth.UNKNOWN.name)
@@ -695,9 +707,12 @@ class MainActivity : ComponentActivity() {
                 putExtra(RtmpBroadcastService.EXTRA_QUALITY, plan?.qualityIntent() ?: scalarProfile.quality)
                 putExtra(RtmpBroadcastService.EXTRA_FPS, plan?.fpsIntent() ?: scalarProfile.fps)
                 // M3/M4: manual workspace selections (service clamps both).
+                // Step 2: the shared encoder runs the SELECTED configuration's bitrate,
+                // the same value the summary shows. The global manual field no longer
+                // overrides it, so the summary and the stream cannot disagree.
                 putExtra(
                     RtmpBroadcastService.EXTRA_STREAM_BITRATE,
-                    (streamBitrateMbps.toIntOrNull() ?: 0) * 1_000_000
+                    (routed.sharedProfile?.effectiveVideoBitrateKbps() ?: 0) * 1_000
                 )
                 putExtra(
                     RtmpBroadcastService.EXTRA_IFRAME_SECONDS,
@@ -934,6 +949,7 @@ class MainActivity : ComponentActivity() {
         // migration inside); the legacy fields above stay authoritative
         // for the Stream page until the multi-select UI lands.
         loadCustomDestinations()
+        loadStreamingMode()
         // N3/N6: governor switch + Direct broadcast metadata (validated).
         abrEnabled = appPreferences.getBoolean("abr_enabled", true)
         directTitle = appPreferences.getString("direct_title", "Mobile Gaming Streamer")
@@ -1106,6 +1122,7 @@ class MainActivity : ComponentActivity() {
                         activeSceneName = scenes.firstOrNull { it.id == activeSceneId }?.name,
                         sceneStatusLine = buildSceneStatusLine(),
                         outputLayoutDestinations = buildOutputLayoutDestinations(),
+                        streamingMode = streamingMode,
                         diagOutputsLine = outputsLine,
                         diagDroppedVideo = telemetryDroppedVideo,
                         diagDroppedAudio = telemetryDroppedAudio,
@@ -1217,6 +1234,7 @@ class MainActivity : ComponentActivity() {
                         onSaveDestinationProfile = { id, profile ->
                             saveDestinationProfile(id, profile)
                         },
+                        onSelectStreamingMode = { mode -> setStreamingMode(mode) },
                         onVisualModeChange = {
                             visualMode = it
                             pushVisualQuality()
@@ -1853,9 +1871,13 @@ class MainActivity : ComponentActivity() {
         outputs: List<OutputRef>
     ): LiveOutputPlan? {
         val profiles = destinationProfiles()
+        // Step 2: the configuration selected by the streaming mode for this GO LIVE
+        // (set by resolveDestinationPlan just before this call). Saved profiles are
+        // the fallback only.
+        val selected = liveSelectedProfiles
         val pairs = outputs.map { output ->
             val id = if (output.isYouTube) CustomDestinationPolicy.YOUTUBE_ID else output.id
-            output.label to (profiles[id] ?: DestinationProfile(
+            output.label to (selected[id] ?: profiles[id] ?: DestinationProfile(
                 orientation = if (orientation == "PORTRAIT") {
                     OutputOrientation.PORTRAIT
                 } else {
@@ -1900,7 +1922,7 @@ class MainActivity : ComponentActivity() {
             )
         }
         val profiles = destinationProfiles()
-        val requested = outputs.map { output ->
+        val requestedRaw = outputs.map { output ->
             val id = if (output.isYouTube) CustomDestinationPolicy.YOUTUBE_ID else output.id
             val profile = profiles[id] ?: DestinationProfile(
                 orientation = if (orientation == "PORTRAIT") {
@@ -1922,6 +1944,27 @@ class MainActivity : ComponentActivity() {
                 profile = profile,
                 endpointConfigured = url.isNotBlank()
             ) to url
+        }
+        // Step 2: the streaming mode turns each saved profile into the configuration
+        // this device advertises. A selection that cannot run stops the session with a
+        // named reason. Nothing is lowered silently: each change is shown before start.
+        val report = StreamingProfileSelector.selectAll(
+            requests = requestedRaw.map { (req, _) ->
+                StreamRequest(req.destinationId, req.label, req.profile)
+            },
+            mode = streamingMode,
+            evidence = encoderEvidence
+        )
+        report.refusal()?.let { (label, reason) ->
+            return LiveRouting(
+                DestinationRouting.Routed(emptyList(), DestinationRouting.Refusal.InvalidProfile(label, reason)),
+                empty
+            )
+        }
+        val selectedById = report.selections.mapNotNull { s -> s.selected?.let { s.destinationId to it } }.toMap()
+        liveSelectedProfiles = selectedById
+        val requested = requestedRaw.map { (req, url) ->
+            req.copy(profile = selectedById[req.destinationId] ?: req.profile) to url
         }
         val routed = DestinationRouting.route(
             requested.map { it.first },
@@ -2373,7 +2416,43 @@ class MainActivity : ComponentActivity() {
                 )
             )
         }
-        return out
+        // Step 2: show what the current mode would run for each destination, so the
+        // card can state requested versus selected before the user goes live.
+        return out.map { dest ->
+            dest.copy(
+                selection = StreamingProfileSelector.selectOne(
+                    destinationId = dest.id,
+                    label = dest.name,
+                    requested = dest.profile,
+                    mode = streamingMode,
+                    evidence = encoderEvidence
+                )
+            )
+        }
+    }
+
+    private fun loadStreamingMode() {
+        streamingMode = StreamingModeCodec.decode(
+            getSharedPreferences(StreamDestinationPolicy.PREFS_NAME, MODE_PRIVATE)
+                .getString(StreamingModeCodec.PREFS_KEY, null)
+        )
+    }
+
+    /**
+     * Persist the mode. Saved destination profiles are never touched, so switching
+     * modes never changes custom values. A running broadcast keeps its encoders.
+     */
+    private fun setStreamingMode(mode: StreamingMode) {
+        streamingMode = mode
+        getSharedPreferences(StreamDestinationPolicy.PREFS_NAME, MODE_PRIVATE)
+            .edit()
+            .putString(StreamingModeCodec.PREFS_KEY, StreamingModeCodec.encode(mode))
+            .apply()
+        status = if (broadcastActive) {
+            "${mode.label} saved. The running broadcast keeps its settings; the mode applies at the next GO LIVE."
+        } else {
+            "${mode.label} selected. It applies at the next GO LIVE."
+        }
     }
 
     /**

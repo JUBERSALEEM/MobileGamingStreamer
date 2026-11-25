@@ -21,6 +21,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.jubersaleem.mobilegamingstreamer.capture.StreamingMode
+import com.jubersaleem.mobilegamingstreamer.capture.StreamingSelection
 import com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfile
 import com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfileRules
 import com.jubersaleem.mobilegamingstreamer.destinations.OutputOrientation
@@ -46,7 +48,9 @@ fun OutputLayoutPage(
     destinations: List<OutputLayoutDestination>,
     onBack: () -> Unit,
     onToggle: (String, Boolean) -> Unit,
-    onSaveProfile: (String, DestinationProfile) -> Unit
+    onSaveProfile: (String, DestinationProfile) -> Unit,
+    streamingMode: StreamingMode = StreamingMode.AUTO,
+    onSelectMode: (StreamingMode) -> Unit = {}
 ) {
     val p = LocalMgsPalette.current
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -61,6 +65,20 @@ fun OutputLayoutPage(
             eyebrow = "Settings · Output Layout",
             title = "Each platform, its own output",
             subtitle = "Resolution, frame rate, orientation and bitrate are saved per destination. Changing one never touches another."
+        )
+        ClayOptionGroup(
+            title = "Streaming mode",
+            options = StreamingMode.entries.map { it.label },
+            selected = streamingMode.label,
+            onSelect = { label ->
+                StreamingMode.entries.firstOrNull { it.label == label }?.let(onSelectMode)
+            }
+        )
+        Text(
+            text = modeDescription(streamingMode),
+            color = p.muted,
+            fontSize = 11.sp,
+            lineHeight = 15.sp
         )
         destinations.forEach { dest ->
             OutputLayoutCard(
@@ -88,8 +106,25 @@ data class OutputLayoutDestination(
     val chipTone: ClayTone,
     val enabled: Boolean,
     val selectable: Boolean,
-    val profile: DestinationProfile
+    val profile: DestinationProfile,
+    /** What the current mode would run for this destination. Null when not computed. */
+    val selection: StreamingSelection? = null
 )
+
+/** Plain-language description of each mode. Describes behaviour, never codec internals. */
+private fun modeDescription(mode: StreamingMode): String = when (mode) {
+    StreamingMode.AUTO ->
+        "Recommended. Uses the best setting this device advertises, up to each destination's saved values. " +
+            "Keeps your frame rate first. Any step-down is shown on the destination card before you go live."
+    StreamingMode.HIGH_QUALITY ->
+        "Keeps the highest resolution this device advertises, up to your saved values, with the top bitrate " +
+            "for that setting. 2K60 is used only when this device advertises it."
+    StreamingMode.PERFORMANCE ->
+        "Steady pacing: 30 fps and up to 1080p, with a sustainable bitrate. Frame pacing on your device is not measured here."
+    StreamingMode.CUSTOM ->
+        "Uses exactly the values you saved for each destination. Anything this device cannot run is rejected " +
+            "before start, with the closest compatible setting. Your saved values are never rewritten."
+}
 
 @Composable
 private fun OutputLayoutCard(
@@ -121,6 +156,16 @@ private fun OutputLayoutCard(
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold
                     )
+                    dest.selection?.let { sel ->
+                        Text(
+                            text = sel.summaryLine(),
+                            color = p.primaryInk,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            lineHeight = 14.sp
+                        )
+                        Text(text = sel.reason, color = p.muted, fontSize = 10.sp, lineHeight = 14.sp)
+                    }
                 }
                 ClayStatusPill(label = dest.chip, tone = dest.chipTone)
             }

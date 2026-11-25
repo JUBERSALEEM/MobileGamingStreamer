@@ -175,6 +175,9 @@ data class StudioUiState(
     val sceneStatusLine: String = "—",
     /** Output Layout destinations (independent profiles). */
     val outputLayoutDestinations: List<OutputLayoutDestination> = emptyList(),
+    /** Step 2 streaming mode (AUTO by default). */
+    val streamingMode: com.jubersaleem.mobilegamingstreamer.capture.StreamingMode =
+        com.jubersaleem.mobilegamingstreamer.capture.StreamingMode.AUTO,
     /** Diagnostics telemetry (genuine values; "—" when unavailable). */
     val diagOutputsLine: String = "",
     val diagDroppedVideo: Long = 0L,
@@ -228,6 +231,8 @@ data class StudioActions(
         String,
         com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfile
     ) -> Unit = { _, _ -> },
+    /** Step 2: choose Auto, High Quality, Performance or Custom. */
+    val onSelectStreamingMode: (com.jubersaleem.mobilegamingstreamer.capture.StreamingMode) -> Unit = {},
     val onVisualModeChange: (VisualQualityMode) -> Unit = {},
     val onVisualCustomChange: (VisualQualitySettings) -> Unit = {},
     val onVisualReset: () -> Unit = {},
@@ -586,6 +591,8 @@ fun StudioShell(
                     )
                     SettingsRoutes.OUTPUT_LAYOUT -> OutputLayoutPage(
                         destinations = state.outputLayoutDestinations,
+                        streamingMode = state.streamingMode,
+                        onSelectMode = actions.onSelectStreamingMode,
                         onBack = { actions.onPageChange("SETTINGS") },
                         onToggle = { id, on ->
                             if (id == CustomDestinationPolicy.YOUTUBE_ID) {
