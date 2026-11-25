@@ -280,6 +280,10 @@ jobs:
           echo "::notice::RUN_AS_PREVIEW=$VERDICT start=$STARTED"
           SNIP=$(printf '%s' "$START" | tr '\r\n' '  ' | sed 's/%/%25/g' | cut -c1-700)
           echo "::notice::run-as output: $SNIP"
+          LAYOUT=$(grep "layout window=" "$OUT" | tail -1 | tr '\r\n' '  ' | sed 's/%/%25/g' | cut -c1-400)
+          MEASURE=$(grep "measure expanded=" "$OUT" | tail -1 | tr '\r\n' '  ' | sed 's/%/%25/g' | cut -c1-400)
+          echo "::notice::OverlayBar layout: ${LAYOUT:-none}"
+          echo "::notice::OverlayBar measure: ${MEASURE:-none}"
           exit 0
 
       - name: Run instrumented tests
