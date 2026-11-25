@@ -20,7 +20,7 @@ BLOCKED**
 | 2 | Independent dual-output engine | CODE VERIFIED, not wired at the time | `25ab82e` | `45464625494` | `45464625799` |
 | 3 | Assignment, endpoints, service integration | CODE VERIFIED, integrated | `acdfe88` | `45468795830` | `45468795702` |
 | 4 | Settings, platform management, dashboard | CODE VERIFIED · INTEGRATION TESTED (emulator) | `84cdd5d` | success `45488434053` | success `45488434041` |
-| 5 | Regression and reliability | not started | — | — | — |
+| 5 | Regression and reliability | in progress | `1178753` | success `45530047257` | success `45530047149` |
 | 6 | Device acceptance and release readiness | not started | — | — | — |
 
 ---
@@ -185,3 +185,50 @@ first (no overlap with this branch's files), then re-run to confirm
 flakiness. A genuine defect would have been fixed in the code; changing a
 chat test to make an unrelated phase pass would destroy the signal it
 provides for the area's real owners.
+
+
+---
+
+## Phase 5 — regression and reliability
+
+### Defect found and fixed
+
+**The dual engine teardown blocked the main looper.** `release()` joined
+the render thread for up to 1.5 s and then issued EGL teardown, while both
+of its callers (`stopBroadcast` and the failed-start fallback) run on
+`Looper.getMainLooper()`. On a slow render-thread exit that is an ANR, and
+`onDestroy` made it worse. Fixed by `releaseAsync()`, which stops the
+engine synchronously and hands the blocking part to a background thread;
+the blocking public method was **removed** so the ANR cannot be
+reintroduced. A second, related bug: `recomputeDualAggregate()` could
+repaint `LIVE · …` from a late `onAllPipelinesEnded` callback after the
+user stopped the session, and now returns while `stopping`.
+
+### New regression tests
+
+| File | Proves |
+|---|---|
+| `EndToEndOrientationFlowTest` (16 assertions) | the orientation picked in the UI is the orientation the service decodes, through lanes → profiles → routing → plan v2 → decode |
+| `PartialFailureReportingTest` (12 tests) | partial failure, reconnect and stop are reported honestly; a half-failed session never describes itself as simply live |
+
+### Scenario coverage matrix
+
+| Scenario | Where | Status |
+|---|---|---|
+| Single destination | `DualOutputPipelineTest`, `MultiOutputCompatibilityTest`, E2E flow | covered |
+| YouTube only | `LiveOutputPlanTest`, E2E flow | covered |
+| RTMP only | `LiveOutputPlanTest`, E2E flow | covered |
+| YT landscape + RTMP portrait | `OrientationAssignmentTest`, E2E flow | covered |
+| Reversed assignment | `OrientationAssignmentTest`, E2E flow | covered |
+| Profile persistence | `DestinationProfilePersistenceTest` | covered |
+| Endpoint validation | `DestinationReadinessTest`, `DestinationRoutingTest` | covered |
+| Connect / disconnect | `AccountLinkStateTest`, `DestinationReadinessTest` | covered |
+| Enable / disable | `DestinationReadinessTest` | covered |
+| Audio / mic | `MicrophoneAudioSourcePolicyTest`, `MicrophoneAudioDspTest` | covered |
+| A/V sync | single timestamp shared by both pipelines (Phase 2 design) | NOT VERIFIED on device |
+| Independent failure / recovery | `PartialFailureReportingTest`, `DualOutputPipelineTest` | covered |
+| Encoder lifecycle / cleanup | `PartialFailureReportingTest`, engine teardown | covered (device pending) |
+| Dashboard drag / persistence / rotation | `OverlayPositionTest` | covered (feel pending) |
+| Network interruption | `StreamTelemetryTest`, `StreamSessionDiagnosticsTest` | covered |
+| Background / foreground | `StreamContinuityTest`, `StreamingLifecycleStructureTest` | covered |
+| Backward compatibility | E2E flow (single destination is always SHARED) | covered |
