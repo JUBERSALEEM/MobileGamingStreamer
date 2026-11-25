@@ -142,7 +142,7 @@ class DualOutputPipelineTest {
         )
         val decision = result.getOrThrow()
         assertEquals(DualOutputPlan.EngineMode.DUAL_PIPELINE, decision.mode)
-        val byId = DualOutputPlan.pipelinesOf(decision).associateBy { it.id }
+        val byId = DualOutputPlan.pipelinesOf(decision).associateBy { it.destinationId }
         assertEquals(ScalingMode.FILL, byId.getValue("default").profile.scaling)
         assertEquals(ScalingMode.FIT, byId.getValue("youtube").profile.scaling)
     }
@@ -202,7 +202,7 @@ class DualOutputPipelineTest {
         )
         val decision = result.getOrThrow()
         assertEquals(DualOutputPlan.EngineMode.DUAL_PIPELINE, decision.mode)
-        val byId = DualOutputPlan.pipelinesOf(decision).associateBy { it.id }
+        val byId = DualOutputPlan.pipelinesOf(decision).associateBy { it.destinationId }
         assertEquals(landscape1440(), byId.getValue("youtube").profile)
         assertEquals(other, byId.getValue("default").profile)
     }
