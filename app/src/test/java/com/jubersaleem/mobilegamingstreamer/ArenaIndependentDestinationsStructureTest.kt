@@ -188,7 +188,7 @@ class ArenaIndependentDestinationsStructureTest {
     fun theCompactDashboardIsTheSingleRowView() {
         val overlay = src("overlay/FloatingControlService.kt")
         assertTrue(overlay.contains("LiveDashboardView("))
-        assertTrue(overlay.contains("LiveDashboardMetrics.chooseMode("))
+        assertTrue(overlay.contains("LiveDashboardMetrics.forDensity(density, expanded = false"))
         // The old stacked text rows must be gone, not merely hidden.
         assertFalse(overlay.contains("compactStatusLabel"))
         assertFalse(overlay.contains("compactOutputsLabel"))
