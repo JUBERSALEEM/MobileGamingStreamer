@@ -1132,7 +1132,7 @@ internal class DualOutputEngine(
             scheduler = null
             outputs.values.map { output -> Pair(output, output.supersedeTransport()) }
         }
-        for ((output, old) in superseded) output.closeTransport(old)
+        // Sockets stay open until the audio producer has stopped (below).
         // Release capture BEFORE the GL objects it renders into.
         try {
             virtualDisplay?.release()
@@ -1144,6 +1144,8 @@ internal class DualOutputEngine(
         // fails an output during a deliberate stop. `released` is already set,
         // so any late callback is dropped by the guards above.
         stopAudio()
+        // Only now close the superseded sockets: the producer is gone first.
+        for ((output, old) in superseded) output.closeTransport(old)
         // Wake the renderer out of its bounded frame wait so teardown is
         // prompt instead of up to FRAME_WAIT_MS late.
         synchronized(frameAvailableLock) {
