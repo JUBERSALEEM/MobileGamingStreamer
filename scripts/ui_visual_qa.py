@@ -33,6 +33,7 @@ import shutil
 import struct
 import subprocess
 import sys
+import statistics
 import time
 import xml.etree.ElementTree as ET
 import zlib
@@ -647,6 +648,311 @@ def overlay_pass(theme: str) -> None:
 
 
 # --------------------------------------------------------------------------
+# Horizontal bar: DEBUG layout preview (no broadcast, never LIVE)
+# --------------------------------------------------------------------------
+#
+# The real bar exists only during a real broadcast, and this workflow must not
+# start one. The debug build alone carries a receiver that shows the bar as a
+# layout preview: explicitly not broadcasting, no metrics, no LIVE. In that
+# preview only, the window drops FLAG_SECURE so screencap can see it. The
+# release bar keeps FLAG_SECURE. Every record below says so.
+
+BAR_RECEIVER = f"{PKG}/com.jubersaleem.mobilegamingstreamer.overlay.DebugLayoutPreviewReceiver"
+BAR_ACTION = "com.jubersaleem.mobilegamingstreamer.debug.LAYOUT_PREVIEW"
+BAR_TAG = "OverlayBar"
+BAR_STATUS = "captured_layout_preview"
+PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+# Median per-channel error (0..255) allowed between the shown bar and the
+# blend predicted from the hidden capture and the configured alpha.
+BAR_BLEND_MEDIAN_MAX = 12.0
+BAR_NOTE = ("Debug layout preview: no broadcast is running, the state is not LIVE and shows no "
+            "metrics. FLAG_SECURE is dropped for this capture only; the release bar keeps it.")
+
+
+def _wh(value: str) -> tuple[int, int]:
+    width, height = value.split("x", 1)
+    return int(width), int(height)
+
+
+def bar_clear_log() -> None:
+    adb("logcat", "-c", timeout=30)
+
+
+def bar_broadcast(theme: str, hide: bool = False) -> None:
+    args = ["shell", "am", "broadcast", "-n", BAR_RECEIVER, "-a", BAR_ACTION,
+            "--es", "preview_theme", theme.lower()]
+    if hide:
+        args += ["--ez", "preview_hide", "true"]
+    out = adb_text(*args, timeout=60)
+    if "Broadcast completed" not in out:
+        raise RuntimeError(f"debug preview broadcast not delivered: {out.strip()[:300]}")
+
+
+def bar_event(kind: str, timeout: float = 25.0) -> dict[str, str] | None:
+    """Latest `OverlayBar` log line of [kind] ('measure', 'layout', 'dragged')."""
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        out = adb_text("logcat", "-d", "-s", f"{BAR_TAG}:I", timeout=60)
+        found = None
+        for line in out.splitlines():
+            if f"{BAR_TAG}: " not in line:
+                continue
+            body = line.split(f"{BAR_TAG}: ", 1)[-1]
+            if body.startswith(kind + " "):
+                found = body
+        if found is not None:
+            fields = {}
+            for token in found.split():
+                if "=" in token:
+                    key, value = token.split("=", 1)
+                    fields[key] = value
+            return fields
+        time.sleep(1.0)
+    return None
+
+
+def _png_raw(path: str):
+    """(width, height, bytes-per-pixel, unfiltered rows) or None."""
+    with open(path, "rb") as handle:
+        data = handle.read()
+    if data[:8] != PNG_SIGNATURE:
+        return None
+    pos, idat, header = 8, [], None
+    while pos + 8 <= len(data):
+        length = int.from_bytes(data[pos:pos + 4], "big")
+        kind = data[pos + 4:pos + 8]
+        body = data[pos + 8:pos + 8 + length]
+        pos += 12 + length
+        if kind == b"IHDR":
+            header = struct.unpack(">IIBBBBB", body)
+        elif kind == b"IDAT":
+            idat.append(body)
+        elif kind == b"IEND":
+            break
+    if header is None:
+        return None
+    width, height, depth, colour, _, _, interlace = header
+    if depth != 8 or interlace != 0 or colour not in (2, 6):
+        return None
+    bpp = 3 if colour == 2 else 4
+    return width, height, bpp, zlib.decompress(b"".join(idat))
+
+
+def png_region_rgb(path: str, rect: tuple[int, int, int, int], step: int = 3):
+    """RGB samples (every [step] pixels) inside rect=(x0, y0, x1, y1). None if unreadable."""
+    try:
+        decoded = _png_raw(path)
+    except (OSError, ValueError, zlib.error, struct.error):
+        return None
+    if decoded is None:
+        return None
+    width, height, bpp, raw = decoded
+    x0, y0, x1, y1 = rect
+    x0, y0 = max(0, x0), max(0, y0)
+    x1, y1 = min(width, x1), min(height, y1)
+    stride = width * bpp
+    prev = bytearray(stride)
+    index = 0
+    out = []
+    for y in range(height):
+        ftype = raw[index]
+        line = bytearray(raw[index + 1:index + 1 + stride])
+        index += 1 + stride
+        cur = _unfilter(ftype, line, prev, bpp)
+        if y0 <= y < y1 and (y - y0) % step == 0:
+            for x in range(x0, x1, step):
+                offset = x * bpp
+                out.append((cur[offset], cur[offset + 1], cur[offset + 2]))
+        prev = cur
+    return out
+
+
+def bar_blend_check(shown_path: str, hidden_path: str, rect, surface_argb: int) -> dict:
+    """Is the bar translucent? Each shown pixel should equal the alpha blend of the
+    bar surface over the same pixel in the bar-hidden capture. The median error must
+    be small, and smaller than the error for an opaque bar (the surface colour alone)."""
+    shown = png_region_rgb(shown_path, rect)
+    hidden = png_region_rgb(hidden_path, rect)
+    if not shown or not hidden or len(shown) != len(hidden):
+        return {"verified": False, "reason": "could not decode the bar captures"}
+    alpha = ((surface_argb >> 24) & 0xFF) / 255.0
+    sr, sg, sb = (surface_argb >> 16) & 0xFF, (surface_argb >> 8) & 0xFF, surface_argb & 0xFF
+    translucent_error, opaque_error = [], []
+    for (r, g, b), (hr, hg, hb) in zip(shown, hidden):
+        pr = alpha * sr + (1 - alpha) * hr
+        pg = alpha * sg + (1 - alpha) * hg
+        pb = alpha * sb + (1 - alpha) * hb
+        translucent_error.append((abs(r - pr) + abs(g - pg) + abs(b - pb)) / 3)
+        opaque_error.append((abs(r - sr) + abs(g - sg) + abs(b - sb)) / 3)
+    median_t = statistics.median(translucent_error)
+    median_o = statistics.median(opaque_error)
+    return {
+        "alpha": round(alpha, 3),
+        "median_error_translucent": round(median_t, 2),
+        "median_error_if_opaque": round(median_o, 2),
+        "samples": len(shown),
+        "verified": median_t <= BAR_BLEND_MEDIAN_MAX and median_t < median_o,
+    }
+
+
+def bar_preview_pass(theme: str) -> None:
+    """Debug layout preview of the horizontal bar, in the current theme.
+
+    Captures: shown (portrait), hidden, dragged, restored after a force-stop,
+    reopened (hide then show), and landscape after rotation. Each measured value
+    comes from the service's own OverlayBar log lines and is written to the run
+    summary. Nothing is claimed beyond what the measurements show."""
+    shots = os.path.join(OUT, "MobileGamingStreamer-UI-Screenshots", theme)
+    os.makedirs(shots, exist_ok=True)
+    checks: list[tuple[str, bool, str]] = []
+
+    def rel(name: str) -> str:
+        return f"MobileGamingStreamer-UI-Screenshots/{theme}/{name}.png"
+
+    def capture(name: str, note: str, **fields) -> None:
+        _, stable = stable_capture(os.path.join(shots, f"{name}.png"))
+        add_record(theme, name, BAR_STATUS, file=rel(name), pixel_stable=stable,
+                   note=f"{BAR_NOTE} {note}", **fields)
+
+    def fail(name: str, reason: str) -> None:
+        add_record(theme, name, "not_captured", reason=reason, file=rel(name))
+        checks.append((name, False, reason))
+
+    try:
+        adb("shell", "settings", "put", "system", "accelerometer_rotation", "0", timeout=30)
+        adb("shell", "settings", "put", "system", "user_rotation", "0", timeout=30)
+        time.sleep(1.5)
+        density_match = re.search(r"Physical density:\s*(\d+)", adb_text("shell", "wm", "density"))
+        density = (int(density_match.group(1)) if density_match else 420) / 160.0
+
+        # 1. Shown, portrait.
+        bar_clear_log()
+        bar_broadcast(theme)
+        measure = bar_event("measure")
+        layout = bar_event("layout")
+        if measure is None:
+            fail("OverlayBarPreviewShown", "no OverlayBar measurement after the debug preview broadcast")
+            return
+        window_w, window_h = _wh(measure["window"])
+        x, y = int(measure["x"]), int(measure["y"])
+        surface = int(measure["surface"], 16)
+        capture("OverlayBarPreviewShown",
+                f"expanded={measure['expanded']} window={window_w}x{window_h} at x={x} y={y}",
+                measured=measure, layout=layout or {})
+        height_ok = window_h in {round(56 * density), round(46 * density)}
+        checks.append(("height matches the design (56 or 46 dp)", height_ok,
+                       f"window height {window_h}px at density {density:.2f}"))
+        if layout:
+            checks.append(("no clipping at the window edge", layout.get("clipped") == "false",
+                           f"rightEdge={layout.get('rightEdge')} limit={layout.get('limit')}"))
+            checks.append(("info column not compressed below its minimum",
+                           layout.get("infoCompressed") == "false",
+                           f"info={layout.get('info')} infoMin={layout.get('infoMin')}"))
+        else:
+            checks.append(("layout reported after show", False, "no OverlayBar layout line"))
+
+        # 2. Hidden (same content, bar removed) for the transparency check.
+        bar_broadcast(theme, hide=True)
+        time.sleep(2.0)
+        hidden_data, _ = stable_capture(os.path.join(shots, "OverlayBarPreviewHidden.png"))
+        add_record(theme, "OverlayBarPreviewHidden", BAR_STATUS, file=rel("OverlayBarPreviewHidden"),
+                   note=f"{BAR_NOTE} Reference frame with the bar hidden, for the transparency check.")
+        blend = bar_blend_check(
+            os.path.join(shots, "OverlayBarPreviewShown.png"),
+            os.path.join(shots, "OverlayBarPreviewHidden.png"),
+            (x, y, x + window_w, y + window_h), surface)
+        checks.append((
+            "background shows through the bar (translucent)", bool(blend.get("verified")),
+            f"median error translucent={blend.get('median_error_translucent')} "
+            f"vs opaque={blend.get('median_error_if_opaque')} alpha={blend.get('alpha')} "
+            f"samples={blend.get('samples', 0)} {blend.get('reason', '')}".strip()))
+
+        # 3. Drag: move the bar by a known offset.
+        bar_clear_log()
+        bar_broadcast(theme)
+        if bar_event("measure") is None:
+            raise RuntimeError("bar did not reappear before the drag")
+        width_px, height_px = window_w, window_h
+        dx, dy = -int(width_px * 0.25), int(height_px * 3.0)
+        start_x, start_y = x + width_px // 2, y + height_px // 2
+        adb("shell", "input", "swipe", str(start_x), str(start_y),
+            str(start_x + dx), str(start_y + dy), "600", timeout=60)
+        time.sleep(1.5)
+        dragged = bar_event("dragged")
+        dragged_xy = (int(dragged["x"]), int(dragged["y"])) if dragged else None
+        capture("OverlayBarPreviewDragged", "after a drag",
+                measured=dragged or {})
+        expected = (x + dx, y + dy)
+        moved_ok = dragged_xy is not None and all(
+            abs(a - b) <= 12 for a, b in zip(dragged_xy, expected))
+        checks.append(("drag moves the bar by the gesture", moved_ok,
+                       f"from ({x},{y}) expected {expected} got {dragged_xy}"))
+
+        # 4. Restored: force-stop removes the overlay; the saved position comes back.
+        adb("shell", "am", "force-stop", PKG, timeout=60)
+        time.sleep(1.5)
+        bar_clear_log()
+        bar_broadcast(theme)
+        restored = bar_event("measure")
+        restored_xy = (int(restored["x"]), int(restored["y"])) if restored else None
+        capture("OverlayBarPreviewRestored", "after force-stop and relaunch",
+                measured=restored or {})
+        checks.append(("saved position restored after a process restart",
+                       restored_xy == dragged_xy and dragged_xy is not None,
+                       f"dragged {dragged_xy} restored {restored_xy}"))
+
+        # 5. Reopened: hide (minimise) then show again; position and size unchanged.
+        bar_broadcast(theme, hide=True)
+        time.sleep(1.0)
+        bar_clear_log()
+        bar_broadcast(theme)
+        reopened = bar_event("measure")
+        reopened_xy = (int(reopened["x"]), int(reopened["y"])) if reopened else None
+        reopened_size = _wh(reopened["window"]) if reopened else None
+        capture("OverlayBarPreviewReopened", "after hide and show",
+                measured=reopened or {})
+        checks.append(("position and size stable across hide and reopen",
+                       reopened_xy == restored_xy and reopened_size == (window_w, window_h),
+                       f"restored {restored_xy} reopened {reopened_xy} size {reopened_size}"))
+
+        # 6. Landscape: rotate, the service must rebuild the bar for the new screen.
+        bar_clear_log()
+        adb("shell", "settings", "put", "system", "user_rotation", "1", timeout=30)
+        time.sleep(3.0)
+        landscape = bar_event("measure", timeout=30)
+        landscape_layout = bar_event("layout", timeout=30)
+        capture("OverlayBarPreviewLandscape", "after rotating to landscape",
+                measured=landscape or {}, layout=landscape_layout or {})
+        if landscape is None:
+            checks.append(("bar rebuilt for landscape", False, "no new measurement after rotation"))
+        else:
+            land_w, land_h = _wh(landscape["window"])
+            screen_w, screen_h = _wh(landscape["screen"])
+            checks.append(("bar rebuilt for landscape", screen_w > screen_h,
+                           f"screen={screen_w}x{screen_h} window={land_w}x{land_h}"))
+            if landscape_layout:
+                checks.append(("no clipping in landscape", landscape_layout.get("clipped") == "false",
+                               f"rightEdge={landscape_layout.get('rightEdge')} limit={landscape_layout.get('limit')}"))
+    except Exception as error:  # noqa: BLE001
+        add_record(theme, "OverlayBarPreview", "not_captured",
+                   reason=f"bar layout preview failed: {error}",
+                   file=f"MobileGamingStreamer-UI-Screenshots/{theme}/OverlayBarPreviewShown.png")
+        checks.append(("bar preview pass completed", False, str(error)))
+    finally:
+        try:
+            adb("shell", "settings", "put", "system", "user_rotation", "0", timeout=30)
+            adb("shell", "settings", "put", "system", "accelerometer_rotation", "1", timeout=30)
+        except Exception:  # noqa: BLE001
+            pass
+        relaunch_app()
+        run_meta[f"{theme}_bar_preview_checks"] = [
+            {"check": name, "passed": ok, "detail": detail} for name, ok, detail in checks]
+        for name, ok, detail in checks:
+            annotate("notice" if ok else "warning", f"{theme} bar preview: {'PASS' if ok else 'FAIL'}",
+                     f"{name} -- {detail}")
+
+
+# --------------------------------------------------------------------------
 # Passes
 # --------------------------------------------------------------------------
 
@@ -723,6 +1029,7 @@ def run_theme(theme: str, option: str) -> None:
         for name in OVERLAY:
             add_record(theme, name, "not_captured", reason=f"overlay step failed: {error}",
                        file=f"MobileGamingStreamer-UI-Screenshots/{theme}/{name}.png")
+    bar_preview_pass(theme)
 
 
 # --------------------------------------------------------------------------
@@ -805,7 +1112,7 @@ def summarize_for_annotations() -> None:
     annotate("notice", "captured screens", "; ".join(captured) or "none")
     for r in records:
         if r["status"] in ("captured", "captured_extra", "captured_extra_no_overlay_pixels",
-                           "captured_no_overlay_pixels"):
+                           "captured_no_overlay_pixels", BAR_STATUS):
             continue
         detail = r.get("reason") or (
             f"mean_luminance={r.get('mean_luminance')} option_selected={r.get('option_selected')} "
