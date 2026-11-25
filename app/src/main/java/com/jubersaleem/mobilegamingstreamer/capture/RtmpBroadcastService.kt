@@ -1498,6 +1498,9 @@ class RtmpBroadcastService : Service() {
         try {
             ChatManagerHolder.resetChatCountsIfPresent()
         } catch (_: Exception) { }
+        try {
+            com.jubersaleem.mobilegamingstreamer.chat.ChatBus.resetSessionCounts()
+        } catch (_: Exception) { }
         display?.let { previous ->
             try { previous.release() } catch (_: Exception) { }
             display = null

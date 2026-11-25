@@ -44,6 +44,30 @@ class ChatReceivedCounterTest {
         assertEquals(3L, ChatBus.current.totalReceived())
     }
 
+    /**
+     * The pill's MESSAGES figure must count THIS session only. The bus is
+     * process-wide, so a second stream in the same process would otherwise
+     * start from the previous total. History stays in the ring.
+     */
+    @Test
+    fun aNewSessionCountsFromZeroButKeepsTheHistory() {
+        ChatBus.postMessage(message("a"))
+        ChatBus.postMessage(message("b"))
+        ChatBus.resetSessionCounts()
+        assertEquals(0L, ChatBus.current.totalReceived())
+        assertEquals(2, ChatBus.current.messages.size)
+        ChatBus.postMessage(message("c"))
+        assertEquals(1L, ChatBus.current.totalReceived())
+    }
+
+    /** The service must actually call the session reset at start. */
+    @Test
+    fun theBroadcastServiceResetsTheCountAtSessionStart() {
+        val service = java.io.File("src/main/java/com/jubersaleem/mobilegamingstreamer/capture/RtmpBroadcastService.kt")
+            .readText()
+        assertTrue(service.contains("ChatBus.resetSessionCounts()"))
+    }
+
     @Test
     fun theCounterKeepsClimbingPastTheRingCap() {
         val cap = ChatModelLimits.MAX_MESSAGES_PER_PROVIDER

@@ -123,4 +123,17 @@ object ChatBus {
     fun reset() {
         snapshot = Snapshot()
     }
+
+    /**
+     * Zero the per-provider received counts at a new broadcast session.
+     * The message ring is kept, so the chat list still shows history.
+     * Without this the dashboard's MESSAGES figure carried the previous
+     * stream's total into the next one in the same process.
+     */
+    fun resetSessionCounts() {
+        try {
+            snapshot = snapshot.copy(receivedCounts = emptyMap())
+        } catch (_: Exception) {
+        }
+    }
 }
