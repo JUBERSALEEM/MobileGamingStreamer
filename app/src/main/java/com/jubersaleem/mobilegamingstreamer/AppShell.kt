@@ -617,7 +617,9 @@ fun StudioShell(
                         onIframeChange = actions.onIframeChange,
                         visualModeLabel = state.visualMode.name,
                         onOpenOutputEngineering = { actions.onPageChange(SettingsRoutes.OUTPUT_ENGINEERING) },
-                        onBack = { actions.onPageChange("SETTINGS") }
+                        onBack = { actions.onPageChange("SETTINGS") },
+                        floatingControlsAvailable = state.floatingControlsAvailable,
+                        onEnableFloatingControls = actions.onEnableFloatingControls
                     )
                     SettingsRoutes.DIAGNOSTICS -> DiagnosticsPage(
                         capturePhase = state.capturePhase,
