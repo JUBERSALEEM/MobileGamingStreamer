@@ -45,7 +45,7 @@ fun MiniScenePreview(scene: StreamScene, modifier: Modifier = Modifier) {
     Canvas(
         modifier = modifier
             .aspectRatio(if (portrait) 9f / 16f else 16f / 9f)
-            .clayInsetModifier(RoundedCornerShape(14.dp), rim = false)
+            .then(clayInsetModifier(RoundedCornerShape(14.dp), rim = false))
     ) {
         if (boxes == null) return@Canvas
         for (box in boxes) {
