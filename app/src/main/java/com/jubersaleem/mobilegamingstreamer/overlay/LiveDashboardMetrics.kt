@@ -1,7 +1,6 @@
 package com.jubersaleem.mobilegamingstreamer.overlay
 
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.toArgb
 import com.jubersaleem.mobilegamingstreamer.ClayPalette
 import com.jubersaleem.mobilegamingstreamer.ClayDarkPalette
 import com.jubersaleem.mobilegamingstreamer.MgsPalette
@@ -228,20 +227,31 @@ data class DashboardColors(
          */
         fun fromPalette(p: MgsPalette, surfaceAlpha: Int): DashboardColors = DashboardColors(
             surface = withAlpha(p.surface, surfaceAlpha),
-            primaryText = p.text.toArgb(),
-            secondaryText = p.text.toArgb(),
+            primaryText = argbOf(p.text),
+            secondaryText = argbOf(p.text),
             separator = withAlpha(p.edge, 0x66),
-            live = p.primaryInk.toArgb(),
-            danger = p.danger.toArgb(),
-            iconBackground = p.primary.toArgb(),
-            previewPlaceholder = p.surfaceDeep.toArgb(),
+            live = argbOf(p.primaryInk),
+            danger = argbOf(p.danger),
+            iconBackground = argbOf(p.primary),
+            previewPlaceholder = argbOf(p.surfaceDeep),
             rimLight = withAlpha(p.highlight, 0xCC),
             rimShade = withAlpha(p.clayEdge, 0x66)
         )
 
         private fun withAlpha(color: Color, alpha: Int): Int =
-            (alpha shl 24) or (color.toArgb() and 0xFFFFFF)
+            (alpha shl 24) or (argbOf(color) and 0xFFFFFF)
 
         fun forTheme(isDark: Boolean): DashboardColors = if (isDark) DARK else LIGHT
     }
 }
+
+/**
+ * ARGB from a Compose colour, with no android.graphics call. Plain JVM unit
+ * tests build the palette through this, and Compose's own toArgb is not
+ * available there.
+ */
+internal fun argbOf(color: Color): Int =
+    ((color.alpha * 255f + 0.5f).toInt() shl 24) or
+        ((color.red * 255f + 0.5f).toInt() shl 16) or
+        ((color.green * 255f + 0.5f).toInt() shl 8) or
+        (color.blue * 255f + 0.5f).toInt()
