@@ -1037,7 +1037,6 @@ class FloatingControlService : Service() {
                 messages = currentMessageCount(),
                 // Viewer and view counts are only real while the broadcast is active.
                 // The stats prefs can hold the last session's numbers.
-                messages = currentMessageCount(),
                 watching = if (broadcastActive && statsConcurrent >= 0) statsConcurrent else null,
                 views = if (broadcastActive && statsTotal >= 0) statsTotal else null,
                 liveSinceMs = if (directLiveConfirmed && liveStartMs > 0) liveStartMs else null,
