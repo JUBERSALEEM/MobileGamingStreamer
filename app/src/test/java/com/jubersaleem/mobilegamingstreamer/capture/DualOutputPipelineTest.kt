@@ -261,7 +261,7 @@ class DualOutputPipelineTest {
     @Test
     fun onePipelineFailingLeavesTheOtherLive() {
         var set = set().startAll()
-        set = set.onLive("landscape").onLive("portrait")
+        set = set.onConnected("landscape").onMediaSent("landscape").onConnected("portrait").onMediaSent("portrait")
         assertEquals(PipelineState.LIVE, set.byId("landscape")!!.state)
         assertEquals(PipelineState.LIVE, set.byId("portrait")!!.state)
 
@@ -279,7 +279,7 @@ class DualOutputPipelineTest {
 
     @Test
     fun stoppingOnePipelineDoesNotStopTheOther() {
-        var set = set().startAll().onLive("landscape").onLive("portrait")
+        var set = set().startAll().onConnected("landscape").onMediaSent("landscape").onConnected("portrait").onMediaSent("portrait")
         set = set.stop("portrait")
         assertEquals(PipelineState.STOPPED, set.byId("portrait")!!.state)
         assertEquals(PipelineState.LIVE, set.byId("landscape")!!.state)
@@ -288,12 +288,12 @@ class DualOutputPipelineTest {
 
     @Test
     fun onePipelineCanReconnectWhileTheOtherStaysLive() {
-        var set = set().startAll().onLive("landscape").onLive("portrait")
+        var set = set().startAll().onConnected("landscape").onMediaSent("landscape").onConnected("portrait").onMediaSent("portrait")
         set = set.fail("portrait", FailureReason.TRANSPORT_FAILED)
         set = set.start("portrait")            // retry
         assertEquals(PipelineState.STARTING, set.byId("portrait")!!.state)
         assertEquals(PipelineState.LIVE, set.byId("landscape")!!.state)
-        set = set.onLive("portrait")
+        set = set.onConnected("portrait").onMediaSent("portrait")
         assertEquals(PipelineState.LIVE, set.byId("portrait")!!.state)
         assertEquals(PipelineState.LIVE, set.byId("landscape")!!.state)
         // A restart is counted, for honest telemetry.
@@ -302,7 +302,7 @@ class DualOutputPipelineTest {
 
     @Test
     fun theSessionEndsOnlyWhenNoPipelineIsLeft() {
-        var set = set().startAll().onLive("landscape").onLive("portrait")
+        var set = set().startAll().onConnected("landscape").onMediaSent("landscape").onConnected("portrait").onMediaSent("portrait")
         set = set.fail("portrait", FailureReason.TRANSPORT_FAILED)
         assertFalse("one failure must not end the session", set.allEnded)
         set = set.fail("landscape", FailureReason.CAPTURE_LOST)
@@ -314,7 +314,7 @@ class DualOutputPipelineTest {
     fun aLateCallbackFromAStoppedPipelineCannotResurrectItAsFailed() {
         // A stopped pipeline's socket may still fire a failure. Reporting
         // that as a fault would misdescribe a deliberate stop.
-        var set = set().startAll().onLive("landscape")
+        var set = set().startAll().onConnected("landscape").onMediaSent("landscape")
         set = set.stop("landscape")
         set = set.fail("landscape", FailureReason.TRANSPORT_FAILED)
         assertEquals(PipelineState.STOPPED, set.byId("landscape")!!.state)
@@ -331,7 +331,7 @@ class DualOutputPipelineTest {
 
     @Test
     fun describeReportsEachOutputHonestly() {
-        var set = set().startAll().onLive("landscape").onLive("portrait")
+        var set = set().startAll().onConnected("landscape").onMediaSent("landscape").onConnected("portrait").onMediaSent("portrait")
         set = set.fail("portrait", FailureReason.ENCODER_UNAVAILABLE)
         val line = set.describe()
         assertTrue(line.contains("landscape: live"))

@@ -9,6 +9,14 @@
 - **Advanced Settings (Settings → Advanced).** Bitrate governor, I-frame interval and visual-mode link — only settings the engine honours.
 - **Floating bar enhancements.** App icon tap opens the expanded dashboard; game, destination, resolution and FPS ride the pill's info line without new columns. Dragging, position persistence and `FLAG_SECURE` capture exclusion were already present and are preserved.
 
+### Fixed (dual-output startup, pre-release build)
+- **LIVE now requires media.** A destination shows LIVE only after its RTMP publish is accepted and video has actually been written to its socket. An accepted connection alone shows "connected, waiting for media".
+- **Static screens keep feeding the encoders.** The last frame is re-sent at no less than 10 per second, and presentation times stay monotonic on one clock, so an output no longer stalls when the screen does not change.
+- **Microphone access is checked before a dual session starts,** and the message names the step to take.
+- **Failure messages name the destination and say what to check** (stream URL and key, network, lower resolution or frame rate, screen capture). Secrets and URLs are never shown.
+- **The startup deadline names each destination** as "did not connect" or "connected but sent no video".
+- Audio capture start failures in a dual session now name the microphone and the other-app check instead of a generic refusal.
+
 ### Reported limitations
 - Streaming start remains **NOT VERIFIED** on a physical device (user-reported: combined workflow not starting). The UI shows only genuine service-confirmed states and never fabricates LIVE, FPS, bitrate or viewer counts.
 - YouTube tags/category/game/thumbnail cannot be sent via `liveBroadcasts.insert`; they are local presets only.

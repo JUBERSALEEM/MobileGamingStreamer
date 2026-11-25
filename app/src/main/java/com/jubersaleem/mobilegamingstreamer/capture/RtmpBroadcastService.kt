@@ -2125,6 +2125,18 @@ class RtmpBroadcastService : Service() {
         val independent = plan.pipelineEntries
         if (independent.isEmpty()) return false
 
+        // Preflight: the shared audio source opens a microphone AudioRecord in
+        // every audio mode. Refuse here, with the step to take, instead of an
+        // audio start failure further down that names no cause.
+        if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) !=
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            return refuseDualStart(
+                "microphone access is not allowed for this app. Allow it in Android " +
+                    "settings, then start again"
+            )
+        }
+
         // From here the plan REQUIRES its own pipelines. Every failure ends the
         // session with a named reason. It never falls back to the shared encoder,
         // because that would send one destination another destination's profile.
@@ -2188,7 +2200,7 @@ class RtmpBroadcastService : Service() {
             val reason = if (summary.isBlank()) {
                 "the outputs could not all start together"
             } else {
-                "these outputs did not start: $summary"
+                "could not start: $summary"
             }
             return refuseDualStart("$reason. Nothing was started.")
         }
@@ -2234,8 +2246,20 @@ class RtmpBroadcastService : Service() {
         if (stopping || dualFullyLive) return@Runnable
         val missing = engine.lifecycle().pipelines
             .filter { it.state != PipelineState.LIVE }
-            .joinToString(", ") { dualLabels[it.id] ?: it.id }
-        stopBroadcast(BroadcastStatusMessages.UNABLE_TO_START_PREFIX + "not connected in time: $missing")
+            .joinToString(", ") { pipeline ->
+                val label = dualLabels[pipeline.id] ?: pipeline.id
+                val detail = if (pipeline.state == PipelineState.CONNECTED) {
+                    "connected but sent no video"
+                } else {
+                    "did not connect"
+                }
+                "$label ($detail)"
+            }
+        stopBroadcast(
+            BroadcastStatusMessages.UNABLE_TO_START_PREFIX +
+                "not live in time: $missing. Check each destination's stream URL and key " +
+                "and the network, then start again."
+        )
     }
 
     /** Callbacks from the dual engine, marshalled onto the service handler. */
@@ -2258,8 +2282,8 @@ class RtmpBroadcastService : Service() {
                 if (engine != null && !dualFullyLive && !stopping) {
                     stopBroadcast(
                         BroadcastStatusMessages.UNABLE_TO_START_PREFIX +
-                            "$label did not connect (${reason.describe()}). " +
-                            "Every selected destination must connect, so the session was stopped."
+                            "$label did not start (${reason.describe()}). ${reason.recovery()} " +
+                            "Every selected destination must go live, so the session was stopped."
                     )
                     return@post
                 }
@@ -2297,6 +2321,9 @@ class RtmpBroadcastService : Service() {
         val message = when {
             lifecycle.allLive -> "LIVE · " + lifecycle.describe()
             live > 0 -> "Partly live ($live of $total) · " + lifecycle.describe()
+            // Connected but no media yet: say exactly that, never "live".
+            lifecycle.pipelines.any { it.state == PipelineState.CONNECTED } ->
+                "Connected, waiting for media · " + lifecycle.describe()
             else -> BroadcastStatusMessages.CONNECTING
         }
         // Before startup completes, a partly connected set is NOT live: the

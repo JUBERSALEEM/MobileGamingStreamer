@@ -92,7 +92,10 @@ internal class DualOutputEngine(
     )
 
     interface Callbacks {
-        /** A pipeline reached LIVE (its transport connected). */
+        /**
+         * A pipeline reached LIVE: its transport connected AND media has been
+         * sent. Never fired for a bare connection.
+         */
         fun onPipelineLive(id: String)
 
         /** A pipeline failed on its own. The sibling must keep going. */
@@ -163,7 +166,34 @@ internal class DualOutputEngine(
     )
 
     private val pipelines = mutableListOf<Pipeline>()
-    private var state = PipelineSet(inputs.map { PipelineLifecycle(it.id) })
+    /**
+     * Per-pipeline state. Written from the caller's thread, the connect
+     * callbacks and the drain threads, so every write goes through [mutate]
+     * and is serialised by [stateLock]. Reads see an immutable snapshot.
+     */
+    @Volatile private var state = PipelineSet(inputs.map { PipelineLifecycle(it.id) })
+    private val stateLock = Any()
+
+    private fun mutate(change: (PipelineSet) -> PipelineSet): PipelineSet = synchronized(stateLock) {
+        val next = change(state)
+        state = next
+        next
+    }
+
+    /**
+     * Media reached the transport for this pipeline. Promotes CONNECTED to
+     * LIVE and reports it once. Returns false for every other state, so a
+     * late media callback after a stop or failure changes nothing.
+     */
+    private fun promoteToLive(id: String): Boolean {
+        val promoted = synchronized(stateLock) {
+            val before = state.byId(id)?.state
+            state = state.onMediaSent(id)
+            before == PipelineState.CONNECTED && state.byId(id)?.state == PipelineState.LIVE
+        }
+        if (promoted) callbacks.onPipelineLive(id)
+        return promoted
+    }
 
     // ---- audio: encoded ONCE, fanned out ----------------------------
     // Encoding audio per pipeline would capture the microphone twice and
@@ -358,7 +388,7 @@ internal class DualOutputEngine(
         for (input in inputs) {
             val lifecycle = state.byId(input.id) ?: continue
             if (lifecycle.state.isTerminal) continue
-            state = state.start(input.id)
+            mutate { it.start(input.id) }
             bringUp(input, sourceWidth, sourceHeight)
         }
         // All-or-nothing at startup. The caller asked for every destination
@@ -384,7 +414,9 @@ internal class DualOutputEngine(
         // proven path rather than silently delivering a video-only stream.
         if (audioSource != null && !startAudio()) {
             Log.e(TAG, "shared audio could not start; refusing the dual session")
-            refusal = "the shared audio source could not start"
+            refusal = "microphone or game audio did not start. Check that microphone " +
+                "access is allowed for this app and that no other app is recording audio, " +
+                "then start again"
             // The render thread is already running here, so teardown must use
             // the async path that stops it and joins it first. An inline
             // release would destroy EGL while the renderer still draws.
@@ -400,7 +432,7 @@ internal class DualOutputEngine(
         if (resolution !is OutputTransform.Result.Success) {
             val reason = (resolution as OutputTransform.Result.Failure).rejection
             Log.e(TAG, "[${input.id}] transform refused: ${reason.message()}")
-            state = state.fail(input.id, FailureReason.INTERNAL)
+            mutate { it.fail(input.id, FailureReason.INTERNAL) }
             callbacks.onPipelineFailed(input.id, FailureReason.INTERNAL)
             return
         }
@@ -416,7 +448,8 @@ internal class DualOutputEngine(
             bitrateBps = input.profile.effectiveVideoBitrateKbps() * 1000,
             encoderName = input.profile.encoderName,
             checker = pipelineChecker(input.id),
-            onFatal = { message -> outputFaulted(input.id, message) }
+            onFatal = { message -> outputFaulted(input.id, message) },
+            onMediaSent = { promoteToLive(input.id) }
         )
 
         val encoderSurface = output.startEncoder()
@@ -424,7 +457,7 @@ internal class DualOutputEngine(
             // Honest, explicit failure for THIS pipeline only. No silent
             // downgrade to a smaller size, and the sibling is untouched.
             Log.e(TAG, "[${input.id}] encoder unavailable at ${outW}x$outH")
-            state = state.fail(input.id, FailureReason.ENCODER_UNAVAILABLE)
+            mutate { it.fail(input.id, FailureReason.ENCODER_UNAVAILABLE) }
             callbacks.onPipelineFailed(input.id, FailureReason.ENCODER_UNAVAILABLE)
             return
         }
@@ -435,7 +468,7 @@ internal class DualOutputEngine(
         if (windowSurface == null || windowSurface == EGL14.EGL_NO_SURFACE) {
             Log.e(TAG, "[${input.id}] eglCreateWindowSurface failed")
             output.release()
-            state = state.fail(input.id, FailureReason.ENCODER_UNAVAILABLE)
+            mutate { it.fail(input.id, FailureReason.ENCODER_UNAVAILABLE) }
             callbacks.onPipelineFailed(input.id, FailureReason.ENCODER_UNAVAILABLE)
             return
         }
@@ -462,15 +495,16 @@ internal class DualOutputEngine(
         }
 
         override fun onConnectionSuccess() {
-            state = state.onLive(id)
+            // The transport accepted the publish. That is NOT live: LIVE waits
+            // for media actually sent (see promoteToLive).
+            mutate { it.onConnected(id) }
             pipelines.firstOrNull { it.id == id }?.let { sendAudioConfigTo(it) }
-            callbacks.onPipelineLive(id)
         }
 
         override fun onConnectionFailed(reason: String) {
             // One transport failing is reported for THAT output only.
             Log.w(TAG, "[$id] connection failed: $reason")
-            state = state.fail(id, FailureReason.TRANSPORT_FAILED)
+            mutate { it.fail(id, FailureReason.TRANSPORT_FAILED) }
             callbacks.onPipelineFailed(id, FailureReason.TRANSPORT_FAILED)
         }
 
@@ -480,7 +514,7 @@ internal class DualOutputEngine(
 
         override fun onAuthError() {
             Log.w(TAG, "[$id] auth error")
-            state = state.fail(id, FailureReason.TRANSPORT_FAILED)
+            mutate { it.fail(id, FailureReason.TRANSPORT_FAILED) }
             callbacks.onPipelineFailed(id, FailureReason.TRANSPORT_FAILED)
         }
 
@@ -496,6 +530,10 @@ internal class DualOutputEngine(
 
     private fun renderLoop() {
         var frames = 0L
+        // Render-thread only. See the presentation block below.
+        var hasLatchedFrame = false
+        var lastPtsNs = 0L
+        var lastPresentNs = 0L
         var windowStart = android.os.SystemClock.elapsedRealtime()
         while (running.get()) {
             val texture = surfaceTexture ?: break
@@ -515,26 +553,37 @@ internal class DualOutputEngine(
                 fresh
             }
             if (!running.get()) break
-            if (!gotFrame) continue
 
-            // 2. Consume exactly the frame that was signalled.
-            try {
-                texture.updateTexImage()
-            } catch (_: Exception) {
-                // Surface abandoned during teardown.
-                break
+            // 2. A new capture frame is latched and presented. Without one, the
+            //    last latched frame is presented again once the repeat interval
+            //    has elapsed, so the encoders keep receiving input on a static
+            //    screen. Before any frame has arrived, the surface is cleared.
+            val nowNs = System.nanoTime()
+            if (gotFrame) {
+                try {
+                    texture.updateTexImage()
+                } catch (_: Exception) {
+                    // Surface abandoned during teardown.
+                    break
+                }
+                hasLatchedFrame = true
+            } else if (!FramePacing.isRepeatDue(nowNs, lastPresentNs)) {
+                continue
             }
-            val timestampNs = texture.timestamp
+            // Monotonic presentation time on one clock for every frame.
+            val ptsNs = FramePacing.nextPresentationNs(nowNs, lastPtsNs)
+            lastPtsNs = ptsNs
+            lastPresentNs = nowNs
 
-            // 3. Draw it into every live pipeline with its own transform.
+            // 3. Present into every live pipeline with its own transform.
             var drewAny = false
             for (pipeline in snapshot()) {
                 if (EGL14.eglMakeCurrent(
                         eglDisplay, pipeline.eglSurface, pipeline.eglSurface, eglContext
                     )
                 ) {
-                    drawPipeline(pipeline)
-                    EGLExt.eglPresentationTimeANDROID(eglDisplay, pipeline.eglSurface, timestampNs)
+                    if (hasLatchedFrame) drawPipeline(pipeline) else clearPipeline(pipeline)
+                    EGLExt.eglPresentationTimeANDROID(eglDisplay, pipeline.eglSurface, ptsNs)
                     if (!EGL14.eglSwapBuffers(eglDisplay, pipeline.eglSurface)) {
                         Log.w(TAG, "[${pipeline.id}] swapBuffers failed")
                     }
@@ -551,6 +600,17 @@ internal class DualOutputEngine(
                 windowStart = now
             }
         }
+    }
+
+    /**
+     * Clear this pipeline's canvas to opaque black. Used only before the
+     * first capture frame, so the encoder gets defined pixels instead of
+     * undefined texture contents.
+     */
+    private fun clearPipeline(pipeline: Pipeline) {
+        GLES20.glViewport(0, 0, pipeline.placement.outputWidth, pipeline.placement.outputHeight)
+        GLES20.glClearColor(0f, 0f, 0f, 1f)
+        GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
     }
 
     private fun drawPipeline(pipeline: Pipeline) {
@@ -695,7 +755,7 @@ internal class DualOutputEngine(
         val lifecycle = state.byId(id) ?: return
         if (!lifecycle.state.isActive) return
         Log.e(TAG, "[$id] output faulted: $message")
-        state = state.fail(id, FailureReason.INTERNAL)
+        mutate { it.fail(id, FailureReason.INTERNAL) }
         callbacks.onPipelineFailed(id, FailureReason.INTERNAL)
     }
 
@@ -786,7 +846,7 @@ internal class DualOutputEngine(
      * per draw and tolerates the removed surface being gone.
      */
     fun stopPipeline(id: String) {
-        state = state.stop(id)
+        mutate { it.stop(id) }
         // Removing from `pipelines` under the lock makes the very next
         // render pass skip it. If that was the last output, the session
         // is over and the loop exits.
@@ -936,7 +996,7 @@ internal class DualOutputEngine(
         scratchSurface = EGL14.EGL_NO_SURFACE
         eglDisplay = EGL14.EGL_NO_DISPLAY
         eglContext = EGL14.EGL_NO_CONTEXT
-        state = state.stopAll()
+        mutate { it.stopAll() }
         callbacks.onAllPipelinesEnded()
         Log.i(TAG, "engine released")
     }
@@ -945,7 +1005,10 @@ internal class DualOutputEngine(
         const val TAG = "MGS-DualEngine"
         /** EGL_RECORDABLE_ANDROID (0x3142): required for codec input surfaces. */
         const val EGL_RECORDABLE_ANDROID = 0x3142
-        /** Upper bound on waiting for a producer frame before re-checking. */
-        const val FRAME_WAIT_MS = 250L
+        /**
+         * Upper bound on waiting for a producer frame before re-checking. Kept
+         * well under [FramePacing.REPEAT_INTERVAL_NS] so repeats are not late.
+         */
+        const val FRAME_WAIT_MS = 50L
     }
 }

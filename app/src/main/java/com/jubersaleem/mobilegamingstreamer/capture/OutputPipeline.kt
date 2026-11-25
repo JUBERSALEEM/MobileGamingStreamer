@@ -45,8 +45,19 @@ class OutputPipeline(
      * Called when the drain loop dies while this pipeline is still running.
      * Without it a dead loop leaves the output reporting LIVE with no media.
      */
-    private val onFatal: ((String) -> Unit)? = null
+    private val onFatal: ((String) -> Unit)? = null,
+    /**
+     * Called once, on the drain thread, when the transport reports that a
+     * video frame has actually been written to the socket. This is the only
+     * evidence that lets a pipeline report LIVE: a connection alone is not
+     * media. The library counter only moves once its sender is running, so a
+     * frame dropped before publish is never counted.
+     */
+    private val onMediaSent: (() -> Unit)? = null
 ) {
+    /** Drain-thread only. Makes the media callback fire exactly once. */
+    private var mediaReported = false
+
     private var codec: MediaCodec? = null
     private var inputSurface: Surface? = null
     private var drainThread: Thread? = null
@@ -215,6 +226,10 @@ class OutputPipeline(
                                 buffer.limit(info.offset + info.size)
                                 client.sendVideo(buffer, info)
                                 frameCount++
+                                if (!mediaReported && client.sentVideoFrames > 0L) {
+                                    mediaReported = true
+                                    onMediaSent?.invoke()
+                                }
                             }
                         }
                         active.releaseOutputBuffer(index, false)

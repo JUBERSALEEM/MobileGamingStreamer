@@ -53,8 +53,14 @@ class LiveOutputPlanTest {
         assertEquals(9_000, plan.bitrateKbpsIntent())
     }
 
+    /**
+     * Scope: this is the legacy single-encoder plan (v1), which cannot express
+     * two orientations. It is NOT the GO LIVE rule. The real dual-output path
+     * (DestinationPlanCodec v2) runs both as independent pipelines, so this
+     * refusal does not stop a YouTube + Custom RTMP session from starting.
+     */
     @Test
-    fun twoDifferentOutputsAreRefusedBeforeAnythingStarts() {
+    fun legacySharedPlanRefusesDifferentOrientationOutputs() {
         val result = LiveOutputPlan.build(
             listOf("YouTube" to youtube1440(), "Custom RTMP" to rtmpPortrait())
         )

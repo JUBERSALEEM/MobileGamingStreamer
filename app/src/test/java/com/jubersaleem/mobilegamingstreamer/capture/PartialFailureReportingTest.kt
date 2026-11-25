@@ -24,7 +24,8 @@ class PartialFailureReportingTest {
             set = when (state) {
                 // LIVE and FAILED are only reachable through STARTING,
                 // which is the real sequence.
-                PipelineState.LIVE -> set.start(id).onLive(id)
+                PipelineState.LIVE -> set.start(id).onConnected(id).onMediaSent(id)
+                PipelineState.CONNECTED -> set.start(id).onConnected(id)
                 PipelineState.STARTING -> set.start(id)
                 PipelineState.STOPPED -> set.stop(id)
                 PipelineState.FAILED -> set.start(id).fail(id, FailureReason.TRANSPORT_FAILED)
@@ -84,7 +85,7 @@ class PartialFailureReportingTest {
     fun aSuccessfulReconnectRestoresBothOutputsAndClearsTheFailure() {
         var set = dual("yt" to PipelineState.LIVE, "rtmp" to PipelineState.FAILED)
         set = set.start("rtmp")
-        set = set.onLive("rtmp")
+        set = set.onConnected("rtmp").onMediaSent("rtmp")
         assertTrue(set.anyLive)
         assertEquals(PipelineState.LIVE, set.stateOf("rtmp").state)
         assertEquals("a recovered output carries no stale failure", null, set.stateOf("rtmp").failure)
