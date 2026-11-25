@@ -1,118 +1,144 @@
-# Master Completion Audit (Phase 2)
+# Master Completion Audit
 
-Branch: `arena/42b54d32-mobilegamingstreamer`
-Base for this audit: `51c9b39` (publish-only workflow commit on top of `25b65c7`, the CI-tested app code).
-Method: read-only source inspection plus the RootEncoder 2.8.1 source tree. No code was changed by this audit.
+Branch: `arena/42b54d32-mobilegamingstreamer` (protected `arena/6bf9f13d-mobilegamingstreamer` untouched).
+Scope: source audit against the master completion directive, plus the real-time
+delivery and capture-ownership corrections made in this pass.
 
-## Status legend
+## 0. Baseline (verified at the start of this pass)
 
-- **COMPLETE**: source implements the requirement. Still not proof of device or receiver behaviour.
-- **PARTIAL**: some of the requirement exists in source; a named gap remains.
-- **MISSING**: no source for the requirement was found.
-- **INCORRECT**: source exists but contradicts the requirement.
-- **BLOCKED**: cannot be verified or completed in this environment.
-
-## Environment (Phase 9)
-
-| Tool | Present in sandbox | Consequence |
-|---|---|---|
-| `java` / `javac` | No | Kotlin/Java cannot be compiled locally. |
-| `gradle` | No | Gradle build cannot run locally. |
-| Android SDK (`ANDROID_HOME`) | Unset | No device or emulator from the sandbox. |
-
-Any change made in this environment is unverified by compilation until a CI run passes.
-
-## Findings by phase
-
-### Phase 2 – Dual-output real-time pacing
-
-| Requirement | Status | Evidence (source) | Gap |
-|---|---|---|---|
-| Single capture owner | PARTIAL | `capture/DualOutputEngine.kt` drives GL frames; `RtmpBroadcastService.kt` also owns secondary startup. | Ownership is split across two classes. Not proven single-owner. |
-| Independent per-output encoders | PARTIAL | `DualOutputEngine` creates `OutputPipeline` per output (`OutputPipeline.kt`). | Needs review of shared surfaces per output. |
-| Real-time pacing (no faster-than-realtime) | BLOCKED (unverified) | Video PTS comes from `eglPresentationTimeANDROID(ptsNs)` with `System.nanoTime()` (`DualOutputEngine.kt:561-586`). Audio is started with `TimeUtils.getCurrentTimeMicro()` (`DualOutputEngine.kt:686`). RootEncoder `TimeUtils` uses `elapsedRealtimeNanos()`, so both are boot-relative. | Origins look consistent, but this is a source reading. The "faster than realtime" warning is not proven fixed. Needs device logs. |
-| Audio encoder start | PARTIAL | `AudioEncoder.start(presentTimeUs)` sets the base PTS; `calculatePts` in CLOCK mode is `frame.ts - presentTimeUs` (RootEncoder `AudioEncoder.java`). | No explicit check that the mic source is initialised before `start` beyond `prepareAudioEncoder` success. |
-| Permission and source checks before startup | PARTIAL | Audio path returns false and releases the source when `prepareAudioEncoder` fails (`DualOutputEngine.kt:686` area). | Permission check before startup not confirmed in this pass. |
-| Explicit encoder refusal (no silent swallow) | PARTIAL | `audio start failed` path logs and returns false; `stopAudio()` is called. | Errors are logged, not surfaced as typed per-destination results. |
-| Typed per-destination results | MISSING | No typed result type per destination was found in this pass. | Needs a new type and wiring. |
-| No async teardown race | PARTIAL | `stopLatch` and `stopConfirm` exist in `RtmpBroadcastService.kt`. | Not verified against the teardown sequence in this pass. |
-
-### Phase 3 – Hardware capability management
-
-| Requirement | Status | Evidence (source) | Gap |
-|---|---|---|---|
-| Auto / High Quality / Performance / Custom modes | MISSING | No enum or UI with these four modes was found. | Build from scratch. |
-| Existing quality mode | PARTIAL | `capture/VisualQuality.kt`: `VisualQualityMode { STANDARD, ENHANCED, CUSTOM }`. This is a visual filter setting, not a hardware profile. | Different concept. Must not be relabelled as the new profiles. |
-| Dual-output mode model | PARTIAL | `capture/DualOutputPlan.kt`: `EngineMode`, `isDual`. | No profile selection feeds it. |
-| Single-output 2K60 preserved | UNVERIFIED | Not checked in this pass. | Requires a regression check. |
-| No silent downgrade; show requested and selected profile | MISSING | No requested/selected profile display was found. | Build from scratch. |
-
-### Phase 4 – Floating UI (exactly two styles)
-
-| Requirement | Status | Evidence (source) | Gap |
-|---|---|---|---|
-| Normal pill: one row, 7 elements (icon, LIVE/status, WATCHING, VIEWS, MSGS, TIME, expand) | SUPERSEDED (step 1) | Earlier audit said INCORRECT, based on a stale comment in `createCompact`. The live pill is `LiveDashboardView`. Before step 1 it omitted VIEWS, omitted unavailable values instead of showing "—", and hid metrics to fit. Step 1 rewrote it to seven elements from `FloatingPillLayout`, all always visible. | Build and device verification pending. |
-| Unavailable values show "—" | PARTIAL | `LiveDashboardModel.kt` and `FloatingMetrics.kt` document "—" for unknown values. | Needs check for every element of the pill. |
-| Expanded card: listed fields and actions | PARTIAL | Card exists in `FloatingControlService.kt`. | Field list not verified against the directive in this pass. |
-| Stop requires two-step confirmation | PARTIAL | `stopConfirm.isArmed` and arm-then-confirm logic exist (`FloatingControlService.kt` around lines 647 and 1253). | Confirm it covers the pill and the card on every path. |
-| No third floating style | UNVERIFIED | Not checked. | Requires review. |
-
-### Phase 5 – Redesign of 12 screens
-
-| Screen | Status | Evidence (source) |
-|---|---|---|
-| Stream, Scenes, Scene Designer, Audio, Settings, Accounts, Output Layout, Broadcast Manager, Appearance, Advanced Settings, Diagnostics, expanded dashboard | PARTIAL / not redesigned | `studio/` contains `accounts`, `canvas`, `chat`, `components`, `editor`, `home`, `inspector`, `layers`, `live`, `navigation`, `sources`, `themes`. Light/Dark/System exists (`ThemePrefs.kt`, `ThemeMode { SYSTEM, LIGHT, DARK }`). No evidence of the ThemeStudio-9 Claymorphism redesign was found. |
-
-Status: **MISSING** as a redesign. Theme mode support exists.
-
-### Phase 6 – Chat regression
-
-| Requirement | Status | Evidence (source) |
-|---|---|---|
-| liveChatNotFound recovery | PARTIAL | `chat/YouTubeChatApi.kt` detects `liveChatNotFound` (`isChatNotFound`). `chat/ChatRecoveryPolicy.kt` documents 404 / `liveChatNotFound` handling. |
-| Page-token reset | UNVERIFIED | Not checked in this pass. |
-| Bounded retries | UNVERIFIED | Not checked in this pass. |
-| No duplicate pollers | UNVERIFIED | Not checked in this pass. |
-| Twitch preserved | UNVERIFIED | Not checked in this pass. |
-| No YouTube lookup for RTMP-only | UNVERIFIED | Not checked in this pass. |
-| Current-stream-only MSGS counter | UNVERIFIED | `FloatingMetrics.kt` and `LiveDashboardModel.kt` describe MSGS. Scoping to the current stream not confirmed. |
-
-### Phase 7 – Preflight and first-run guidance
-
-| Requirement | Status |
+| Item | Value |
 |---|---|
-| Preflight checks | UNVERIFIED (not inspected in this pass) |
-| First-run guidance | UNVERIFIED |
-| Destination-specific failure messages with no key or token exposure | UNVERIFIED |
+| Starting HEAD | `43cd011` (remote HEAD identical, clean tree) |
+| Previous pre-release tag | `v0.5.27-release.602` → `25b65c7` |
+| Previous release | GitHub pre-release, asset `MobileGamingStreamer-0.5.27-release.apk` (58,622,738 bytes). Preserved, not modified. |
+| Publish workflow | `.github/workflows/android-prerelease-publish.yml` |
+| Latest successful CI on `43cd011` | Development CI `45657006787` (success), Emulator Smoke `45657006640` (success) |
+| Commits after `25b65c7` before this pass | 8 (`51c9b39`, `a20fc8f`, `7919cb1`, `66c2117`, `6c4d72e`, `66416c1`, `3dd8395`, `43cd011`) |
+| Earlier CI failures fixed | `3dd8395` (`maxSupportedInstances` on `VideoCapabilities`, API error), `43cd011` (`setStreamingMode` JVM clash) |
 
-### Phase 8 – Test traceability
+The previous release APK was built from `25b65c7`. It contains the
+faster-than-realtime defects described in §2.1 and must not be treated as the
+current implementation.
 
-| Requirement | Status |
-|---|---|
-| Requirement → source → test → evidence matrix | MISSING (not created) |
+## 1. Environment and verification limits
 
-### Phase 9 – Local verification
+| Tool | Available | Consequence |
+|---|---|---|
+| Gradle / Android SDK / Compose | No. `services.gradle.org`, `dl.google.com`, `maven.google.com` and Maven Central fail the TLS handshake from the sandbox. | Gradle tasks cannot run locally. CI is the only build signal. |
+| Kotlin 2.2.20 compiler (npm) and JDK 25 (pip `jdk4py`) | Yes | Pure, Android-free Kotlin compiles and runs locally with minimal JUnit 4 stubs. |
+| RootEncoder 2.8.1 source (codeload) | Yes | Library behaviour was read from source, not assumed. |
+| Device / receiver | No | No physical or receiver-side evidence exists from this environment. |
 
-See the Environment table above. Compilation is **not** verified locally.
+Local test results in this pass use the stubs for `org.junit`. They are
+not the real JUnit runner. CI runs the real suites.
 
-### Phase 10–11 – Physical acceptance and release
+## 2. Status legend
 
-| Requirement | Status |
-|---|---|
-| Samsung Galaxy S25 Ultra acceptance | BLOCKED (no device access from the sandbox) |
-| Phone-only installation and acceptance instructions | MISSING (not written) |
-| New pre-release with direct APK, with "Pre-release test build. Physical Samsung Galaxy S25 Ultra acceptance pending." | MISSING (not created) |
+- **COMPLETE**: implemented in source and covered by a test. Still not proof of device or receiver behaviour.
+- **PARTIAL**: part of the requirement exists; a named gap remains.
+- **MISSING**: no source found.
+- **INCORRECT**: source exists and contradicts the requirement.
+- **BLOCKED**: cannot be verified or completed from this environment.
 
-Existing release `v0.5.27-release.602` (target `25b65c7`) must be preserved unchanged.
+## 3. Findings and corrections in this pass
 
-### Phase 13 – Final engineering report
+### 3.1 Real-time delivery (commit `cd307bf`)
 
-Not produced. Current verdict if the report were written now: **IMPLEMENTATION INCOMPLETE**.
+Two independent causes of "encoder is sending data faster than realtime", both
+confirmed by reading the code:
 
-## Summary
+1. **Unpaced presentation.** `DualOutputEngine.renderLoop` presented every
+   latched capture frame to every output. A 120 Hz panel therefore fed a
+   60 FPS output at twice its frame rate and its bitrate.
+   *Fix:* `capture/OutputFramePacing.kt`. Each output is presented at its own
+   configured FPS, with a minimum gap of 4/5 of the period to absorb jitter.
+   The 10 FPS repeat floor for static screens is kept.
+2. **Unbounded backlog flushed in bursts.** RootEncoder 2.8.1
+   `BaseSender` writes frames as fast as the socket accepts, with no pacing.
+   Its `StreamBlockingQueue(400)` tail-drops at 400 items. After a stall, the
+   backlog flushes in a burst.
+   *Fix:* `capture/VideoBacklogPolicy.kt`. Video is withheld above a
+   one-second high-water mark, a keyframe is requested, and sending resumes
+   only at a keyframe below the low-water mark. Audio is never dropped. The
+   library queue is resized to two seconds of media (`OutputPipeline.connect`).
 
-- Confirmed COMPLETE: none at the directive level.
-- Confirmed INCORRECT: floating pill row includes extra elements beyond the required seven.
-- Confirmed MISSING: hardware profiles (Auto/High Quality/Performance/Custom), typed per-destination results, the 12-screen redesign, the test traceability matrix, phone-only instructions, and the new pre-release.
-- BLOCKED: physical S25 Ultra acceptance and any compilation claim, since no JDK, Gradle, or Android SDK is available.
-- The directive is not complete. Implementing the remaining phases in one pass is not safe without compilation, so they must be sequenced and verified in CI.
+**Residual limitation:** after a stall, up to about one second of
+already-captured media can still flush at socket speed. Removing that
+completely requires an app-side real-time release queue. It is not yet
+implemented and is listed in §7.
+
+Tests: `OutputFramePacingTest` (10), `VideoBacklogPolicyTest` (8, including a
+4-second stall simulation), `FramePacingTest` (7, existing). Mutation check:
+restoring the always-present rule fails 4 pacing tests.
+
+### 3.2 Capture ownership (commit `bd196a1`)
+
+`ScreenCaptureService` is the Diagnostics "H.264 capture test". It requests its
+own `MediaProjection` and creates its own `VirtualDisplay`. START TEST was
+disabled only while `broadcastActive`, not while `broadcastStarting`. A consent
+prompt requested earlier could also start the test after a broadcast began.
+*Fix:* both entry points refuse while a broadcast is active or starting, and
+the consent-result branch checks again before starting the service.
+Pinned by `RealtimeAndCaptureOwnershipStructureTest` (6 source-tree tests).
+
+## 4. Requirement matrix
+
+| # | Requirement | Status | Source | Evidence | Limitation / required correction |
+|---|---|---|---|---|---|
+| 2.1 | Single MediaProjection / capture owner | PARTIAL | `DualOutputEngine.createVirtualDisplay` (dual path); `RtmpBroadcastService` → RootEncoder `ScreenSource` / `scene/SceneSource.kt:166` (single path); `ScreenCaptureService` (diagnostic) | Structure pins for the diagnostic guard | Three `VirtualDisplay` creation sites. Mutual exclusion of the dual and single paths per session is not proven by a test. Correction: one owner object plus a test. |
+| 2.2 | Shared capture fan-out, per-output GL transform | PARTIAL | `DualOutputEngine.drawPipeline`, `OutputTransform.kt` | Transform geometry tests exist from earlier phases | Device output not verified. |
+| 2.3 | Frame timestamps and monotonic time base | COMPLETE (source) | `FramePacing.nextPresentationNs`, `System.nanoTime` in `renderLoop`, `FramePacingTest` | `FramePacingTest` (7) | Device audio/video sync not verified. |
+| 2.4 | Frame pacing per output | COMPLETE (source), device pending | `OutputFramePacing.kt`, `DualOutputEngine.renderLoop` | `OutputFramePacingTest` (10) | Receiver-side confirmation pending. |
+| 2.5 | Encoder input/output and drain | PARTIAL | `OutputPipeline.kt` (`startEncoder`, `drain`) | Compile-checked by CI only | H.264 I-frame interval is hard-coded to 2 s in the dual path (`KEY_I_FRAME_INTERVAL, 2`). It does not follow the workspace I-frame setting. Correction required. |
+| 2.6 | RTMP delivery and queue limits | COMPLETE (source), residual burst | `VideoBacklogPolicy.kt`, `OutputPipeline.connect` | `VideoBacklogPolicyTest` (8) | See §3.1 residual limitation. |
+| 2.7 | Audio encode and routing | PARTIAL | `DualOutputEngine.startAudio` / `getAudioData` (one AAC encode fanned out to each output) | Earlier mic-preflight commit `25b65c7` | Per-source failure reporting (microphone vs game audio) not verified. Audio refusal teardown ordering not re-verified. |
+| 2.8 | Destination routing and independent outputs | PARTIAL | `DestinationRouting.kt`, `DualOutputPlan.kt` | 17 routing tests (earlier phase) | Dual path's per-output independence is source-level only. |
+| 2.9 | DualOutputEngine lifecycle and failure isolation | PARTIAL | `DualOutputEngine.kt` (`FailureReason`, `onPipelineFailed`, `stopPipeline`) | Structure tests | Typed failure per output exists. Stage-by-stage states (capture, encoder, connect, first frame, first packet, LIVE) are not all modelled. |
+| 2.10 | PipelineLifecycle and RtmpBroadcastService | PARTIAL | `RtmpBroadcastService.kt` (3,926 lines), `PipelineLifecycle.kt` | Lifecycle commit `6c4d72e` (CI passed) | Not re-audited line by line in this pass. Async-teardown race remains a documented risk. |
+| 2.11 | ScreenCaptureService / diagnostic capture | PARTIAL | `ScreenCaptureService.kt`, `MainActivity.kt` | §3.2 | Diagnostic capture is still a second owner when no broadcast runs. Acceptable only with the guard. |
+| 2.12 | H.264 diagnostics | PARTIAL | `H264SurfaceEncoder.kt`, `DiagnosticsPage.kt` | Earlier tests | Not verified on device. |
+| 3.1 | Single-output 2K60 preserved | PARTIAL | `StreamingProfileSelector.kt` (`ALL_RUNGS`, rung ladder) | `StreamingProfileSelectorTest` (58 across selector and honesty) | Requires device verification on the S25 Ultra. |
+| 3.2 | AUTO / HIGH QUALITY / PERFORMANCE / CUSTOM modes | PARTIAL | `StreamingProfileSelector.kt` (`StreamingMode`), `BitratePolicy.kt` | Selector tests | Mode selection UI and requested-vs-selected display not fully verified. |
+| 3.3 | HIGH QUALITY uses range maximum; explicit in-range value kept | COMPLETE (selector) | `StreamingProfileSelector.bitrateKbps` | `highQualityUsesTheRungMaximumBitrate` and related tests | Bitrate passed into `OutputPipeline` from the selected profile not re-verified end to end. |
+| 3.4 | Concurrent encoder capacity; UNKNOWN when missing | COMPLETE (source) | `EncoderEvidenceReader.kt` (`maxSupportedInstances` on `CodecCapabilities`, API 23, positive values only), `advertisedInstanceCeiling` returns null when any encoder is unknown | `CapabilityHonestyTest` | Android API calls are verified only by CI compile, not on device. |
+| 3.5 | Never silent downgrade; explanations | PARTIAL | `StreamingProfileSelector` (`blocked`, `describe`) | Selector tests | Pre-flight result display per destination not fully verified. |
+| 4.x | Floating pill: 7 elements, one row, no hidden metrics | PARTIAL | `FloatingControlService.kt`, `overlay/*` (step 1 commit `7919cb1`) | Emulator width matrix from earlier commits | Device verification pending. |
+| 4.y | Expanded floating card: fields and actions | PARTIAL | `FloatingControlService.kt` | Not re-verified field by field in this pass | Requires review against §5.3 of the directive. |
+| 4.z | Floating STARTING / CONNECTING lifecycle | PARTIAL | `DirectLiveConfirmation.kt`, `RtmpBroadcastService` (`6c4d72e`) | `DirectLiveConfirmationTest` (5) | Device verification pending. |
+| 5 | Redesign of 12 screens | MISSING | `studio/*`, `*Page.kt` | None | Theme tokens exist. Screen-level redesign not done. |
+| 5.theme | Light / Dark / System appearance | PARTIAL | `ThemePrefs.kt`, `ThemeMode` | Existing | Functional. Deliberate Light and Dark design not verified. |
+| 6 | Chat recovery (liveChatNotFound, bounded retries, binding) | PARTIAL | `chat/YouTubeChatApi.kt`, `chat/ChatRecoveryPolicy.kt` (commits `481a7c8`, `eccf6c8`) | Earlier tests | Not re-audited in this pass. Twitch regression not re-verified. |
+| 7 | Pre-flight and first-run guidance | PARTIAL | `destinations/DestinationReadiness.kt`, mic preflight `25b65c7` | Readiness tests (earlier) | First-run guidance text not verified. |
+| 8 | Test traceability matrix | PARTIAL | This document (§4) | — | Only the rows above have traceability. Other directive areas are not yet covered. |
+| 9 | Local build verification | BLOCKED | — | CI only | Gradle unavailable in sandbox. |
+| 10 | Physical S25 Ultra acceptance | BLOCKED | — | None | Requires the user to install the APK and test. |
+| 11 | New pre-release with direct APK | MISSING | — | — | Not created. Final CI must pass on the exact final commit, and the implementation is not complete (see §6). |
+
+## 5. Known incorrect or misleading items
+
+- The dual-output H.264 I-frame interval is hard-coded to 2 s (`OutputPipeline`). It ignores the workspace setting. Incorrect against the requirement that settings are honoured.
+- The Diagnostics capture test was able to start a second `VirtualDisplay` beside a live broadcast. Fixed in `bd196a1`.
+- The previous release `v0.5.27-release.602` was built before the pacing fix. It is stale.
+- `DualRtmpStreamClient.kt` wraps two RootEncoder clients. Its use on the current paths has not been confirmed. Dead-path removal requires proof of non-use first.
+
+## 6. Verdict
+
+**IMPLEMENTATION INCOMPLETE.**
+
+The directive's mandatory scope is not finished. Phases 3 (hardware profile UI and
+modes), 4 (floating card verification), 5 (twelve-screen redesign), 7 (first-run
+guidance), and the traceability matrix remain partial or missing. Physical
+acceptance is blocked on the user's device. No new release is published, because a
+pre-release for an incomplete implementation would mislead testers.
+
+## 7. Outstanding work
+
+1. App-side real-time release queue so that a stall never flushes more than real-time media.
+2. Single capture-owner object with a test for dual-versus-single mutual exclusion.
+3. Dual-path I-frame interval follows the workspace setting.
+4. Per-source audio failure reporting (microphone vs game audio) and audio refusal teardown ordering.
+5. Expanded floating card field-by-field verification against §5.3.
+6. Twelve-screen Claymorphism redesign (Stream, Scenes, Scene Designer, Audio, Settings, Accounts, Output Layout, Broadcast Manager, Appearance, Advanced, Diagnostics, expanded dashboard).
+7. First-run guidance and pre-flight result presentation per destination.
+8. Chat regression audit (§6 of the directive) with evidence.
+9. Physical acceptance on Samsung Galaxy S25 Ultra by the user, using a phone-installable APK and phone-only steps.
