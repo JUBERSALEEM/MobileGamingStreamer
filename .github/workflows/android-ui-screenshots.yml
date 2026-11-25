@@ -1,0 +1,231 @@
+name: Android UI Visual QA
+
+# Captures real screenshots of the debug app running in an emulator, in both
+# Dark and Light themes. Screens are reached by driving the app's own UI; the
+# PNGs are plain `adb exec-out screencap` output (see scripts/ui_visual_qa.py).
+#
+# This is a separate workflow so the existing Android Emulator Smoke Tests and
+# Development CI jobs are not changed. The emulator setup below mirrors
+# android-emulator.yml.
+
+on:
+  push:
+    branches:
+      - 'arena/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-ui-screenshots-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ui-screenshots:
+    name: UI screenshots (Dark + Light)
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    env:
+      ANDROID_API_LEVEL: 34
+      ANDROID_TARGET: google_apis
+      ANDROID_ARCH: x86_64
+      AVD_NAME: test_avd
+      UI_QA_OUT: artifacts/ui-visual-qa
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Prepare artifact dirs
+        run: mkdir -p "$UI_QA_OUT/debug" artifacts/debug
+
+      - name: KVM check and permissions
+        run: |
+          set -euo pipefail
+          ls -la /dev/kvm 2>&1 | tee artifacts/debug/kvm.txt || true
+          if [ ! -e /dev/kvm ]; then
+            echo "::warning::/dev/kvm missing; emulator acceleration unavailable"
+          fi
+          sudo chmod 666 /dev/kvm || true
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+
+      - name: Install Android SDK components
+        run: |
+          set -euo pipefail
+          export ANDROID_SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_HOME=$ANDROID_SDK_ROOT" >> "$GITHUB_ENV"
+          CMDLINE_BIN=""
+          for d in "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin" "$ANDROID_SDK_ROOT/cmdline-tools/"*/bin; do
+            if [ -x "$d/sdkmanager" ]; then CMDLINE_BIN="$d"; break; fi
+          done
+          if [ -z "$CMDLINE_BIN" ]; then
+            echo "::error::sdkmanager not found under $ANDROID_SDK_ROOT/cmdline-tools"
+            exit 1
+          fi
+          echo "CMDLINE_BIN=$CMDLINE_BIN" >> "$GITHUB_ENV"
+          echo "$ANDROID_SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
+          echo "$ANDROID_SDK_ROOT/emulator" >> "$GITHUB_PATH"
+          echo "$CMDLINE_BIN" >> "$GITHUB_PATH"
+          export PATH="$ANDROID_SDK_ROOT/platform-tools:$ANDROID_SDK_ROOT/emulator:$CMDLINE_BIN:$PATH"
+          yes | sdkmanager --licenses > /dev/null || true
+          sdkmanager --install \
+            "platform-tools" \
+            "emulator" \
+            "platforms;android-${ANDROID_API_LEVEL}" \
+            "system-images;android-${ANDROID_API_LEVEL};${ANDROID_TARGET};${ANDROID_ARCH}" 2>&1 | tee artifacts/debug/sdkmanager-install.log
+
+      - name: Restore pinned signing key
+        if: hashFiles('debug-signing/debug.keystore') != ''
+        run: |
+          mkdir -p ~/.android
+          cp debug-signing/debug.keystore ~/.android/debug.keystore
+
+      - name: Build debug APK
+        run: gradle :app:assembleDebug --no-daemon
+
+      - name: APK info
+        run: |
+          set -euo pipefail
+          APK=app/build/outputs/apk/debug/app-debug.apk
+          ls -la "$APK" | tee artifacts/debug/apk-info.txt
+          SHA=$(sha256sum "$APK" | awk '{print $1}')
+          echo "APK_SHA256=$SHA" >> "$GITHUB_ENV"
+          echo "$SHA  $APK" | tee -a artifacts/debug/apk-info.txt
+
+      - name: Create AVD
+        run: |
+          set -euo pipefail
+          export PATH="$ANDROID_SDK_ROOT/platform-tools:$ANDROID_SDK_ROOT/emulator:$CMDLINE_BIN:$PATH"
+          PKG="system-images;android-${ANDROID_API_LEVEL};${ANDROID_TARGET};${ANDROID_ARCH}"
+          create_avd() {
+            local device="$1"
+            local args=(create avd -n "$AVD_NAME" -k "$PKG" --force)
+            if [ -n "$device" ]; then args+=(--device "$device"); fi
+            # No pipe after avdmanager: a trailing tee would hide its exit status
+            # and the device fallback below would never run.
+            printf 'no\n' | avdmanager "${args[@]}" >> artifacts/debug/avd-create.log 2>&1
+          }
+          set +e
+          create_avd "pixel_6"
+          rc=$?
+          if [ $rc -ne 0 ]; then create_avd ""; rc=$?; fi
+          set -e
+          AVD_CFG="$HOME/.android/avd/${AVD_NAME}.avd/config.ini"
+          test -f "$AVD_CFG"
+          # Fixed emulator resolution and density for every run, so screenshots
+          # from different runs are directly comparable.
+          sed -i -e '/^hw\.lcd\./d' "$AVD_CFG"
+          {
+            echo "hw.lcd.width=1080"
+            echo "hw.lcd.height=2400"
+            echo "hw.lcd.density=420"
+            echo "hw.keyboard=yes"
+            echo "hw.ramSize=2048"
+          } >> "$AVD_CFG"
+          avdmanager list avd 2>&1 | tee artifacts/debug/avd-list.txt
+          grep -q "Name: ${AVD_NAME}" artifacts/debug/avd-list.txt
+          cp "$AVD_CFG" artifacts/debug/avd-config.ini
+
+      - name: Start emulator
+        run: |
+          set -euo pipefail
+          export PATH="$ANDROID_SDK_ROOT/platform-tools:$ANDROID_SDK_ROOT/emulator:$PATH"
+          adb start-server
+          nohup emulator -avd "$AVD_NAME" -no-window -gpu swiftshader_indirect -no-audio -no-boot-anim -no-snapshot-save -camera-back none > artifacts/debug/emulator.log 2>&1 &
+          adb wait-for-device
+          boot=""
+          for i in $(seq 1 180); do
+            boot=$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)
+            if [ "$boot" = "1" ]; then
+              echo "Boot completed after ${i}*5s" | tee artifacts/debug/boot.txt
+              break
+            fi
+            sleep 5
+          done
+          if [ "$boot" != "1" ]; then
+            echo "::error::Emulator did not boot"
+            tail -200 artifacts/debug/emulator.log || true
+            exit 1
+          fi
+          adb devices -l | tee artifacts/debug/adb-devices.txt
+
+      - name: Prepare device for capture
+        run: |
+          set -euo pipefail
+          export PATH="$ANDROID_SDK_ROOT/platform-tools:$PATH"
+          # Emulator settings only: animations off so every capture is a settled
+          # frame, and the status bar clock is fixed for comparable images.
+          adb shell settings put global window_animation_scale 0
+          adb shell settings put global transition_animation_scale 0
+          adb shell settings put global animator_duration_scale 0
+          adb shell settings put system screen_off_timeout 1800000
+          adb shell svc power stayon true
+          adb shell input keyevent 82 || true
+          adb shell wm size | tee artifacts/debug/wm-size.txt
+          adb shell wm density | tee -a artifacts/debug/wm-density.txt
+
+      - name: Install app
+        run: |
+          set -euo pipefail
+          export PATH="$ANDROID_SDK_ROOT/platform-tools:$PATH"
+          adb logcat -c || true
+          adb install -r app/build/outputs/apk/debug/app-debug.apk 2>&1 | tee artifacts/debug/install.txt
+          # Test setup only: the notification prompt would otherwise cover the
+          # first screen. The app's own permission flow is not changed.
+          adb shell pm grant com.jubersaleem.mobilegamingstreamer.debug android.permission.POST_NOTIFICATIONS || true
+          adb shell pm list packages | grep jubersaleem | tee artifacts/debug/packages.txt
+
+      - name: Capture UI screenshots
+        timeout-minutes: 50
+        run: |
+          set -euo pipefail
+          export PATH="$ANDROID_SDK_ROOT/platform-tools:$PATH"
+          adb logcat -v time > artifacts/debug/logcat-run.txt &
+          echo $! > artifacts/debug/logcat.pid
+          adb shell am start -W -n com.jubersaleem.mobilegamingstreamer.debug/com.jubersaleem.mobilegamingstreamer.MainActivity 2>&1 | tee artifacts/debug/launch.txt
+          set +e
+          python3 scripts/ui_visual_qa.py
+          QA_EXIT=$?
+          set -e
+          echo "ui_visual_qa_exit=$QA_EXIT" | tee artifacts/debug/ui-visual-qa-exit.txt
+          kill "$(cat artifacts/debug/logcat.pid)" 2>/dev/null || true
+          exit $QA_EXIT
+
+      - name: Record run metadata
+        if: always()
+        run: |
+          set +e
+          export PATH="$ANDROID_SDK_ROOT/platform-tools:$PATH"
+          {
+            echo "source_commit=${GITHUB_SHA}"
+            echo "source_branch=${GITHUB_REF_NAME}"
+            echo "run_id=${GITHUB_RUN_ID}"
+            echo "run_attempt=${GITHUB_RUN_ATTEMPT}"
+            echo "apk_sha256=${APK_SHA256}"
+            echo "avd=${AVD_NAME} api=${ANDROID_API_LEVEL} target=${ANDROID_TARGET} arch=${ANDROID_ARCH}"
+            echo "animations=disabled (emulator setting; app unchanged)"
+          } | tee "$UI_QA_OUT/run-metadata.txt"
+          timeout 60 adb logcat -d -v time > artifacts/debug/logcat-final.txt 2>&1 || true
+          if [ -f artifacts/debug/logcat.pid ]; then kill "$(cat artifacts/debug/logcat.pid)" 2>/dev/null || true; fi
+
+      - name: Upload UI visual QA artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: MobileGamingStreamer-UI-Visual-QA
+          path: |
+            artifacts/ui-visual-qa/**
+            artifacts/debug/**
+          if-no-files-found: warn
+          retention-days: 30

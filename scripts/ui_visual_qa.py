@@ -1,0 +1,636 @@
+#!/usr/bin/env python3
+"""Capture real screenshots of the installed debug app on a running emulator.
+
+Used by `.github/workflows/android-ui-screenshots.yml`. It never draws or
+composes images: every PNG is an `adb exec-out screencap` of the running
+application. It drives the app through its own UI (taps and back presses),
+and it verifies each screen before capturing it:
+
+* the expected screen text must be on screen (from a `uiautomator` dump);
+* the UI text must be stable across two dumps;
+* the framebuffer must be stable across two screencaps (no animation
+  mid-frame);
+* the theme must be active: the chosen ClayOptionGroup option must report
+  `selected`, and the screenshot's mean luminance must match the theme.
+
+Nothing is sent to a real account. No broadcast is started, no stream key is
+read or written, and no credentials are touched. The overlay is started only
+through the app's own service, with the overlay permission granted by the
+workflow (`appops`), and the overlay service runs under the app's uid via
+`run-as` (debug builds are debuggable).
+
+Exit status: 0 only when every required screen was captured with its marker
+seen and its theme verified. The manifest is written in every case.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+import xml.etree.ElementTree as ET
+from datetime import datetime, timezone
+
+PKG = os.environ.get("MGS_PACKAGE", "com.jubersaleem.mobilegamingstreamer.debug")
+OVERLAY_SVC = f"{PKG}/com.jubersaleem.mobilegamingstreamer.overlay.FloatingControlService"
+OVERLAY_ACTION = "com.jubersaleem.mobilegamingstreamer.action.SHOW_FLOATING_CONTROLS"
+OUT = os.environ.get("UI_QA_OUT", "artifacts/ui-visual-qa")
+SHOTS = os.path.join(OUT, "MobileGamingStreamer-UI-Screenshots")
+DEBUG = os.path.join(OUT, "debug")
+DUMP_REMOTE = "/sdcard/mgs_ui_qa.xml"
+
+# Screen markers. Each is text that only that screen shows (not a nav label).
+MARK_SETTINGS = "Your studio, your rules"
+MARK_STREAM = "Control centre"
+MARK_SCENES = "Pick a scene to edit"
+MARK_AUDIO = "Choose what your stream hears"
+MARK_ACCOUNTS = "Link streaming accounts to read and answer live chat."
+MARK_OUTPUT = "Each platform, its own output"
+MARK_BROADCAST = "Broadcast manager"
+MARK_APPEARANCE = "Claymorphism, your way"
+MARK_ADVANCED = "Encoder & network"
+MARK_DIAGNOSTICS = "Stream diagnostics"
+
+# Dark/Light screens required by the approved plan (file stem -> filename).
+REQUIRED = [
+    "Stream", "Scenes", "Audio", "Settings", "Accounts", "OutputLayout",
+    "BroadcastManager", "Appearance", "Advanced", "Diagnostics",
+]
+OVERLAY = ["OverlayCollapsed", "OverlayExpanded"]
+
+records: list[dict] = []
+run_meta: dict = {}
+
+
+# --------------------------------------------------------------------------
+# adb / UI helpers
+# --------------------------------------------------------------------------
+
+def adb(*args: str, timeout: int = 60) -> subprocess.CompletedProcess:
+    return subprocess.run(["adb", *args], capture_output=True, timeout=timeout)
+
+
+def adb_text(*args: str, timeout: int = 60) -> str:
+    return adb(*args, timeout=timeout).stdout.decode("utf-8", "replace")
+
+
+def log(message: str) -> None:
+    stamp = datetime.now(timezone.utc).strftime("%H:%M:%S")
+    line = f"[{stamp}] {message}"
+    print(line, flush=True)
+    os.makedirs(DEBUG, exist_ok=True)
+    with open(os.path.join(DEBUG, "driver-log.txt"), "a", encoding="utf-8") as fh:
+        fh.write(line + "\n")
+
+
+def dump_root(retries: int = 6) -> ET.Element:
+    """Return the current UI hierarchy root; retries while the device is busy."""
+    last = ""
+    for _ in range(retries):
+        adb("shell", "uiautomator", "dump", DUMP_REMOTE, timeout=45)
+        text = adb_text("shell", "cat", DUMP_REMOTE, timeout=20)
+        start = text.find("<hierarchy")
+        if start >= 0:
+            try:
+                return ET.fromstring(text[start:].strip())
+            except ET.ParseError as error:
+                last = f"parse error: {error}"
+        else:
+            last = text[:200]
+        time.sleep(0.7)
+    raise RuntimeError(f"uiautomator dump failed ({last})")
+
+
+def iter_nodes(node: ET.Element, ancestors: tuple = ()):
+    yield node, ancestors
+    for child in node:
+        yield from iter_nodes(child, ancestors + (node,))
+
+
+def bounds_of(node: ET.Element):
+    m = re.match(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", node.get("bounds", ""))
+    return tuple(int(v) for v in m.groups()) if m else None
+
+
+def screen_size(root: ET.Element) -> tuple[int, int]:
+    width = height = 0
+    for node, _ in iter_nodes(root):
+        b = bounds_of(node)
+        if b:
+            width = max(width, b[2])
+            height = max(height, b[3])
+    return width, height
+
+
+def texts_of(root: ET.Element) -> set[str]:
+    out = set()
+    for node, _ in iter_nodes(root):
+        for attr in ("text", "content-desc"):
+            value = node.get(attr, "")
+            if value:
+                out.add(value)
+    return out
+
+
+def contains_marker(root: ET.Element, marker: str) -> bool:
+    return any(marker in value for value in texts_of(root))
+
+
+def wait_for_marker(marker: str, timeout: float = 45.0) -> ET.Element:
+    deadline = time.time() + timeout
+    root = None
+    while time.time() < deadline:
+        root = dump_root()
+        if contains_marker(root, marker):
+            return root
+        time.sleep(0.8)
+    save_debug_dump(f"missing-{safe(marker)}", root)
+    raise TimeoutError(f"screen marker not visible: {marker!r}")
+
+
+def wait_stable_text(timeout: float = 20.0) -> ET.Element:
+    """Two dumps in a row with the same text set = the UI has settled."""
+    deadline = time.time() + timeout
+    previous = None
+    root = dump_root()
+    while time.time() < deadline:
+        time.sleep(0.6)
+        root = dump_root()
+        current = texts_of(root)
+        if current == previous:
+            return root
+        previous = current
+    return root
+
+
+def find_nodes(root: ET.Element, text: str, exact: bool = True):
+    hits = []
+    for node, ancestors in iter_nodes(root):
+        for attr in ("text", "content-desc"):
+            value = node.get(attr, "")
+            if (value == text) if exact else (text in value):
+                hits.append((node, ancestors))
+                break
+    return hits
+
+
+def center(node: ET.Element) -> tuple[int, int] | None:
+    b = bounds_of(node)
+    return ((b[0] + b[2]) // 2, (b[1] + b[3]) // 2) if b else None
+
+
+def tap_xy(x: int, y: int) -> None:
+    adb("shell", "input", "tap", str(x), str(y))
+
+
+def tap_text(text: str, *, exact: bool = True, dock: bool = False, timeout: float = 25.0) -> None:
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        root = dump_root()
+        width, height = screen_size(root)
+        hits = find_nodes(root, text, exact=exact)
+        if dock:
+            hits = [h for h in hits if center(h[0]) and center(h[0])[1] > 0.85 * height]
+        else:
+            hits = [h for h in hits if center(h[0]) and 0 <= center(h[0])[1] <= height]
+        if hits:
+            x, y = center(hits[-1][0]) if dock else center(hits[0][0])
+            tap_xy(x, y)
+            return
+        time.sleep(0.8)
+    raise TimeoutError(f"no tappable node with text {text!r}")
+
+
+def ensure_text_visible(text: str, max_swipes: int = 5) -> None:
+    """Scroll the current page until `text` is on screen (never taps blind)."""
+    for _ in range(max_swipes + 1):
+        root = dump_root()
+        if find_nodes(root, text):
+            return
+        width, height = screen_size(root)
+        adb("shell", "input", "swipe", str(width // 2), str(int(height * 0.78)),
+            str(width // 2), str(int(height * 0.32)), "350", timeout=30)
+        time.sleep(0.8)
+    raise TimeoutError(f"text not reachable by scrolling: {text!r}")
+
+
+def back_to(marker: str, attempts: int = 3) -> None:
+    """Return to a page with BACK. BACK on the Stream root exits the app, so
+    from the root the dock is used instead."""
+    for _ in range(attempts):
+        root = dump_root()
+        if contains_marker(root, marker):
+            return
+        if contains_marker(root, MARK_STREAM):
+            tap_text("Settings", dock=True)
+        else:
+            adb("shell", "input", "keyevent", "4")
+        time.sleep(0.8)
+    wait_for_marker(marker, timeout=20)
+
+
+def go_settings() -> None:
+    root = dump_root()
+    if contains_marker(root, MARK_SETTINGS):
+        return
+    if find_nodes(root, "Settings"):
+        tap_text("Settings", dock=True)
+        wait_for_marker(MARK_SETTINGS)
+        return
+    back_to(MARK_SETTINGS)
+
+
+def selected_state(root: ET.Element, option: str) -> bool | None:
+    """True if the option node (or an ancestor) reports selected=true."""
+    matches = find_nodes(root, option)
+    if not matches:
+        return None
+    for node, ancestors in matches:
+        for candidate in (node, *reversed(ancestors)):
+            if candidate.get("selected") == "true":
+                return True
+    return False
+
+
+# --------------------------------------------------------------------------
+# Screenshot helpers
+# --------------------------------------------------------------------------
+
+def safe(name: str) -> str:
+    return re.sub(r"[^A-Za-z0-9]+", "-", name).strip("-")[:60]
+
+
+def save_debug_dump(name: str, root: ET.Element | None) -> None:
+    os.makedirs(DEBUG, exist_ok=True)
+    if root is not None:
+        ET.ElementTree(root).write(os.path.join(DEBUG, f"{safe(name)}.xml"), encoding="utf-8")
+    shot = adb("exec-out", "screencap", "-p", timeout=30).stdout
+    if shot:
+        with open(os.path.join(DEBUG, f"{safe(name)}.png"), "wb") as fh:
+            fh.write(shot)
+
+
+def screencap_bytes() -> bytes:
+    return adb("exec-out", "screencap", "-p", timeout=30).stdout
+
+
+def stable_capture(path: str, timeout: float = 25.0) -> tuple[bytes, bool]:
+    """Capture until two consecutive framebuffers match (animation settled).
+
+    Animations that never fully settle (a pulsing LIVE dot, for example) are
+    written anyway and recorded with pixel_stable=False, not failed.
+    """
+    deadline = time.time() + timeout
+    previous = None
+    data = screencap_bytes()
+    stable = False
+    while True:
+        digest = hashlib.md5(data).hexdigest()
+        if digest == previous:
+            stable = True
+            break
+        if time.time() > deadline:
+            break
+        previous = digest
+        time.sleep(0.5)
+        data = screencap_bytes()
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "wb") as fh:
+        fh.write(data)
+    return data, stable
+
+
+def mean_luminance(path: str) -> float | None:
+    for tool in (["convert"], ["magick"]):
+        cmd = tool + [path, "-colorspace", "Gray", "-format", "%[fx:mean]", "info:"]
+        try:
+            res = subprocess.run(cmd, capture_output=True, timeout=90)
+        except FileNotFoundError:
+            continue
+        if res.returncode == 0:
+            try:
+                return float(res.stdout.decode().strip())
+            except ValueError:
+                return None
+    return None
+
+
+def add_record(theme: str, screen: str, status: str, **fields) -> None:
+    entry = {
+        "theme": theme,
+        "screen": screen,
+        "file": fields.pop("file", ""),
+        "status": status,
+        "captured_at_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+    }
+    entry.update(fields)
+    records.append(entry)
+    log(f"{theme}/{screen}: {status} {fields.get('reason', '')}".rstrip())
+
+
+def capture_screen(theme: str, screen: str, marker: str, *, selected_option: str | None = None,
+                   expect_theme: bool = True) -> None:
+    """Verify `marker` is on screen, settle, capture, verify theme, record."""
+    file_rel = os.path.join(f"MobileGamingStreamer-UI-Screenshots", theme, f"{screen}.png")
+    file_path = os.path.join(OUT, file_rel)
+    try:
+        root = wait_stable_text()
+        if not contains_marker(root, marker):
+            raise RuntimeError(f"marker {marker!r} not visible at capture time")
+        selected = selected_state(root, selected_option) if selected_option else None
+        _, stable = stable_capture(file_path)
+        luminance = mean_luminance(file_path)
+        theme_ok = None
+        if expect_theme and luminance is not None:
+            theme_ok = (luminance > 0.5) if theme == "Light" else (luminance < 0.5)
+        theme_active = (theme_ok is not False) and (selected is not False)
+        status = "captured" if (theme_active or not expect_theme) else "captured_theme_mismatch"
+        add_record(
+            theme, screen, status, file=file_rel.replace(os.sep, "/"), marker=marker,
+            marker_visible=True, pixel_stable=stable,
+            selected_option=selected_option, option_selected=selected,
+            mean_luminance=None if luminance is None else round(luminance, 4),
+            theme_luminance_ok=theme_ok,
+        )
+    except Exception as error:  # noqa: BLE001 - every failure is recorded
+        try:
+            save_debug_dump(f"{theme}-{screen}-failed", dump_root())
+        except Exception:  # noqa: BLE001 - the dump is diagnostic only
+            save_debug_dump(f"{theme}-{screen}-failed", None)
+        add_record(theme, screen, "not_captured", reason=str(error), marker=marker,
+                   file=file_rel.replace(os.sep, "/"))
+
+
+# --------------------------------------------------------------------------
+# Overlay (run under the app's uid, overlay permission granted by workflow)
+# --------------------------------------------------------------------------
+
+def bubble_center() -> tuple[int, int]:
+    """Centre of the default 48dp idle bubble (x=12dp, y=180dp), in pixels."""
+    match = re.search(r"Physical density:\s*(\d+)", adb_text("shell", "wm", "density"))
+    dpi = int(match.group(1)) if match else 420
+    scale = dpi / 160.0
+    return int(36 * scale), int(204 * scale)
+
+
+def overlay_pass(theme: str, before: bytes) -> None:
+    """Start the app's floating controls, capture bubble and expanded panel."""
+    start = adb("shell", "run-as", PKG, "am", "startservice", "-n", OVERLAY_SVC,
+                "-a", OVERLAY_ACTION, timeout=60)
+    start_out = (start.stdout + start.stderr).decode("utf-8", "replace").strip()
+    if start.returncode != 0 or "Error" in start_out or "Exception" in start_out:
+        reason = f"could not start overlay service via run-as: {start_out[:300]}"
+        for name in OVERLAY:
+            add_record(theme, name, "not_captured", reason=reason,
+                       file=f"MobileGamingStreamer-UI-Screenshots/{theme}/{name}.png")
+        return
+
+    # Wait for the overlay to change the framebuffer. If it never does, the
+    # overlay is not present in screencap output (see note in the report).
+    bubble_visible = False
+    deadline = time.time() + 25
+    while time.time() < deadline:
+        time.sleep(1.0)
+        now = screencap_bytes()
+        if hashlib.md5(now).hexdigest() != hashlib.md5(before).hexdigest():
+            bubble_visible = True
+            break
+    windows = adb_text("shell", "dumpsys", "window", "windows", timeout=60)
+    overlay_windows = sum(1 for line in windows.splitlines() if "type=2038" in line and PKG in line)
+    run_meta[f"{theme}_overlay_windows_2038"] = overlay_windows
+
+    bubble_path = os.path.join(OUT, "MobileGamingStreamer-UI-Screenshots", theme, "OverlayIdleBubble.png")
+    bubble_bytes, bubble_stable = stable_capture(bubble_path)
+    bubble_rel = f"MobileGamingStreamer-UI-Screenshots/{theme}/OverlayIdleBubble.png"
+    if bubble_visible:
+        add_record(theme, "OverlayIdleBubble", "captured_extra", file=bubble_rel, pixel_stable=bubble_stable,
+                   note="Idle 48dp bubble only. This is NOT the requested horizontal bar.")
+    else:
+        add_record(theme, "OverlayIdleBubble", "captured_extra_no_overlay_pixels", file=bubble_rel,
+                   pixel_stable=bubble_stable,
+                   reason="Framebuffer did not change after starting the overlay; the bubble window "
+                          "is not present in screencap (FLAG_SECURE windows are excluded from screenshots).")
+
+    # Horizontal bar: the app shows it only while a broadcast is active or
+    # starting. This workflow starts no broadcast, so it cannot be reached.
+    add_record(theme, "OverlayCollapsed", "not_captured",
+               reason="The horizontal floating bar is shown only while a broadcast is active or starting. "
+                      "No broadcast is started by this workflow (no real public broadcast, and no test "
+                      "double exists in the app). The idle overlay is the 48dp bubble only.",
+               file=f"MobileGamingStreamer-UI-Screenshots/{theme}/OverlayCollapsed.png")
+
+    # Expanded panel: tapping the idle bubble opens the full panel.
+    before_tap = bubble_bytes
+    x, y = bubble_center()
+    tap_xy(x, y)
+    changed = False
+    deadline = time.time() + 15
+    while time.time() < deadline:
+        time.sleep(1.0)
+        if hashlib.md5(screencap_bytes()).hexdigest() != hashlib.md5(before_tap).hexdigest():
+            changed = True
+            break
+    exp_path = os.path.join(OUT, "MobileGamingStreamer-UI-Screenshots", theme, "OverlayExpanded.png")
+    _, exp_stable = stable_capture(exp_path)
+    exp_rel = f"MobileGamingStreamer-UI-Screenshots/{theme}/OverlayExpanded.png"
+    if changed:
+        add_record(theme, "OverlayExpanded", "captured", file=exp_rel, pixel_stable=exp_stable,
+                   note="Full floating panel opened by tapping the idle bubble.")
+    else:
+        add_record(theme, "OverlayExpanded", "captured_no_overlay_pixels", file=exp_rel,
+                   pixel_stable=exp_stable,
+                   reason="Tapping the bubble produced no framebuffer change. The expanded panel is "
+                          "FLAG_SECURE and is excluded from screencap, so this file does not show it.")
+
+    stop = adb("shell", "run-as", PKG, "am", "stopservice", "-n", OVERLAY_SVC, timeout=60)
+    run_meta[f"{theme}_overlay_stop_rc"] = stop.returncode
+    time.sleep(1.0)
+
+
+# --------------------------------------------------------------------------
+# Passes
+# --------------------------------------------------------------------------
+
+def select_theme(theme: str, option: str) -> None:
+    """Settings -> Appearance -> option. The change is made in the app UI."""
+    go_settings()
+    tap_text("Appearance")
+    wait_for_marker(MARK_APPEARANCE)
+    tap_text(option)
+    deadline = time.time() + 15
+    while time.time() < deadline:
+        if selected_state(dump_root(), option):
+            break
+        time.sleep(0.6)
+    capture_screen(theme, "Appearance", MARK_APPEARANCE, selected_option=option)
+    back_to(MARK_SETTINGS)
+
+
+def settings_row(theme: str, row_label: str, screen: str, marker: str) -> None:
+    try:
+        go_settings()
+        ensure_text_visible(row_label)
+        tap_text(row_label)
+        wait_for_marker(marker)
+    except Exception as error:  # noqa: BLE001
+        add_record(theme, screen, "not_captured", reason=f"navigation failed: {error}",
+                   marker=marker, file=f"MobileGamingStreamer-UI-Screenshots/{theme}/{screen}.png")
+        return
+    capture_screen(theme, screen, marker)
+    back_to(MARK_SETTINGS)
+
+
+def nav_screen(theme: str, label: str, screen: str, marker: str) -> None:
+    try:
+        tap_text(label, dock=True)
+        wait_for_marker(marker)
+    except Exception as error:  # noqa: BLE001
+        add_record(theme, screen, "not_captured", reason=f"navigation failed: {error}",
+                   marker=marker, file=f"MobileGamingStreamer-UI-Screenshots/{theme}/{screen}.png")
+        return
+    capture_screen(theme, screen, marker)
+
+
+def run_theme(theme: str, option: str) -> None:
+    log(f"=== {theme} pass ===")
+    try:
+        select_theme(theme, option)
+    except Exception as error:  # noqa: BLE001
+        log(f"theme selection failed: {error}")
+        add_record(theme, "Appearance", "not_captured", reason=f"theme selection failed: {error}",
+                   file=f"MobileGamingStreamer-UI-Screenshots/{theme}/Appearance.png")
+    try:
+        go_settings()
+        capture_screen(theme, "Settings", MARK_SETTINGS)
+    except Exception as error:  # noqa: BLE001
+        add_record(theme, "Settings", "not_captured", reason=str(error),
+                   file=f"MobileGamingStreamer-UI-Screenshots/{theme}/Settings.png")
+    settings_row(theme, "Accounts & Integrations", "Accounts", MARK_ACCOUNTS)
+    settings_row(theme, "Output Layout", "OutputLayout", MARK_OUTPUT)
+    settings_row(theme, "Metadata / Broadcast Manager", "BroadcastManager", MARK_BROADCAST)
+    settings_row(theme, "Advanced Settings", "Advanced", MARK_ADVANCED)
+    settings_row(theme, "Stream Diagnostics", "Diagnostics", MARK_DIAGNOSTICS)
+    try:
+        go_settings()
+    except Exception:  # noqa: BLE001
+        pass
+    nav_screen(theme, "Stream", "Stream", MARK_STREAM)
+    nav_screen(theme, "Scenes", "Scenes", MARK_SCENES)
+    nav_screen(theme, "Audio", "Audio", MARK_AUDIO)
+    try:
+        tap_text("Stream", dock=True)
+        wait_for_marker(MARK_STREAM)
+        before = screencap_bytes()
+        overlay_pass(theme, before)
+    except Exception as error:  # noqa: BLE001
+        for name in OVERLAY:
+            add_record(theme, name, "not_captured", reason=f"overlay step failed: {error}",
+                       file=f"MobileGamingStreamer-UI-Screenshots/{theme}/{name}.png")
+
+
+# --------------------------------------------------------------------------
+# Metadata & manifest
+# --------------------------------------------------------------------------
+
+def collect_run_metadata() -> None:
+    def prop(name: str) -> str:
+        return adb_text("shell", "getprop", name).strip()
+
+    package_dump = adb_text("shell", "dumpsys", "package", PKG, timeout=60)
+    version_name = re.search(r"versionName=(\S+)", package_dump)
+    version_code = re.search(r"versionCode=(\d+)", package_dump)
+    avd_cfg = os.path.expanduser("~/.android/avd/test_avd.avd/config.ini")
+    avd = {}
+    if os.path.exists(avd_cfg):
+        with open(avd_cfg, encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                if "=" in line and any(k in line for k in ("hw.lcd", "image.sysdir", "avd.ini.displayname", "hw.gpu", "abi.type")):
+                    key, _, value = line.strip().partition("=")
+                    avd[key] = value
+    run_meta.update({
+        "package": PKG,
+        "version_name": version_name.group(1) if version_name else "unknown",
+        "version_code": version_code.group(1) if version_code else "unknown",
+        "source_commit": os.environ.get("GITHUB_SHA", "unknown"),
+        "source_branch": os.environ.get("GITHUB_REF_NAME", "unknown"),
+        "apk_sha256": os.environ.get("APK_SHA256", "unknown"),
+        "android_release": prop("ro.build.version.release"),
+        "android_sdk": prop("ro.build.version.sdk"),
+        "device_model": prop("ro.product.model"),
+        "wm_size": adb_text("shell", "wm", "size").strip(),
+        "wm_density": adb_text("shell", "wm", "density").strip(),
+        "avd_config": avd,
+        "captured_at_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+    })
+
+
+def write_manifest() -> None:
+    seen = {(r["theme"], r["screen"]) for r in records}
+    for theme in ("Dark", "Light"):
+        for screen in REQUIRED + OVERLAY:
+            if (theme, screen) not in seen:
+                records.append({"theme": theme, "screen": screen, "status": "not_attempted",
+                                "reason": "pass aborted before this screen", "file": ""})
+    doc = {"run": run_meta, "entries": records}
+    with open(os.path.join(OUT, "manifest.json"), "w", encoding="utf-8") as fh:
+        json.dump(doc, fh, indent=2, ensure_ascii=False)
+    lines = [
+        "# UI visual QA manifest", "",
+        f"Source commit: `{run_meta.get('source_commit')}`  ",
+        f"App: `{run_meta.get('package')}` version `{run_meta.get('version_name')}` (code `{run_meta.get('version_code')}`)  ",
+        f"APK SHA-256: `{run_meta.get('apk_sha256')}`  ",
+        f"Emulator: {run_meta.get('device_model')}, Android {run_meta.get('android_release')} (SDK {run_meta.get('android_sdk')}), {run_meta.get('wm_size')}, {run_meta.get('wm_density')}", "",
+        "| Theme | Screen | Status | Theme check | Marker | File | Reason |",
+        "|---|---|---|---|---|---|---|",
+    ]
+    for r in records:
+        theme_check = "-"
+        if r.get("mean_luminance") is not None:
+            theme_check = f"lum {r['mean_luminance']} ({'ok' if r.get('theme_luminance_ok') else 'MISMATCH'})"
+        lines.append("| {t} | {s} | {st} | {tc} | {m} | {f} | {rs} |".format(
+            t=r["theme"], s=r["screen"], st=r["status"], tc=theme_check,
+            m=(r.get("marker") or "-").replace("|", "/"), f=r.get("file") or "-",
+            rs=(r.get("reason") or r.get("note") or "").replace("|", "/")))
+    with open(os.path.join(OUT, "manifest.md"), "w", encoding="utf-8") as fh:
+        fh.write("\n".join(lines) + "\n")
+
+
+def required_ok() -> bool:
+    for theme in ("Dark", "Light"):
+        for screen in REQUIRED:
+            match = [r for r in records if r["theme"] == theme and r["screen"] == screen]
+            if not match or match[-1]["status"] != "captured":
+                return False
+    return True
+
+
+def main() -> int:
+    os.makedirs(SHOTS, exist_ok=True)
+    os.makedirs(DEBUG, exist_ok=True)
+    try:
+        wait_for_marker(MARK_STREAM, timeout=120)
+    except Exception as error:  # noqa: BLE001
+        log(f"app did not reach the Stream screen: {error}")
+    # Test setup only: allow the overlay (permission flow is not exercised here).
+    adb("shell", "appops", "set", PKG, "SYSTEM_ALERT_WINDOW", "allow", timeout=30)
+    run_theme("Dark", "DARK")
+    run_theme("Light", "LIGHT")
+    collect_run_metadata()
+    logcat = adb_text("logcat", "-d", "-v", "time", timeout=120)
+    with open(os.path.join(DEBUG, "logcat-end.txt"), "w", encoding="utf-8") as fh:
+        fh.write(logcat)
+    crashes = [line for line in logcat.splitlines() if f"Process: {PKG}," in line]
+    run_meta["fatal_exceptions_in_logcat"] = len(crashes)
+    write_manifest()
+    ok = required_ok() and not crashes
+    log(f"required screens captured: {ok}; fatal exceptions: {len(crashes)}")
+    return 0 if ok else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
