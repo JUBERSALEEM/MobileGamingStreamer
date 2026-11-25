@@ -41,6 +41,7 @@ import com.jubersaleem.mobilegamingstreamer.destinations.CustomDestinationPolicy
 import com.jubersaleem.mobilegamingstreamer.destinations.OrientationAssignment
 import com.jubersaleem.mobilegamingstreamer.destinations.OutputOrientation
 import com.jubersaleem.mobilegamingstreamer.destinations.ScalingMode
+import com.jubersaleem.mobilegamingstreamer.product.DestinationSettingsSection
 import com.jubersaleem.mobilegamingstreamer.product.OrientationLanesCard
 import com.jubersaleem.mobilegamingstreamer.destinations.DestinationReadiness
 import DestinationSettingsSection
