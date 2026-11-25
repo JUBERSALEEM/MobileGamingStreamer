@@ -320,7 +320,7 @@ class OutputPipeline(
     fun supersedeTransport(): RtmpClient = synchronized(transportLock) {
         generation += 1
         suspended = true
-        client
+        activeClient
     }
 
     /** Close a client returned by [supersedeTransport]. Safe to call with any client. */
