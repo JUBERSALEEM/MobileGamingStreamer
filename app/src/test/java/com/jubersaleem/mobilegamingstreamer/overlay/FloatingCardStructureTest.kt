@@ -126,6 +126,17 @@ class FloatingCardStructureTest {
         assertTrue("collapsed pill width comes from its content", compact.contains("view.pillWidthPx(available)"))
         val pillWidth = member(read("overlay/LiveDashboardView.kt"), "fun pillWidthPx(")
         assertTrue("width is capped to the available width", pillWidth.contains("minOf(contentWidthPx(infoNatural), maxPx)"))
+        assertTrue("the title/channel column is capped, so long text cannot stretch the pill", pillWidth.contains("INFO_MAX_DP"))
+    }
+
+    @Test
+    fun thePillShowsOnlyTheStatisticsItNeedsAndNoSecondChatControl() {
+        val view = read("overlay/LiveDashboardView.kt")
+        assertFalse("pill must not carry a total-views column", view.contains("\"VIEWS\""))
+        assertFalse("pill must not carry a second chat control (the card has Chat)", view.contains("\"CHAT\""))
+        assertTrue("chat count stays on the pill", view.contains("\"MSGS\""))
+        assertTrue("viewers stay on the pill", view.contains("\"WATCHING\""))
+        assertTrue("duration stays on the pill", view.contains("\"TIME\""))
     }
 
     @Test

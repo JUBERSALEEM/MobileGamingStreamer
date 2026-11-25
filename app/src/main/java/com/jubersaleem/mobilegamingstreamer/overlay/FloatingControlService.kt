@@ -877,7 +877,6 @@ class FloatingControlService : Service() {
             // The real chat UI lives in the full panel (linking, live
             // messages, send). The pill's CHAT button raises it rather
             // than inventing a second, lesser chat surface.
-            onChat = { showPanel() },
             onSettings = { showPanel() },
             // Tapping the app icon opens the large floating dashboard
             // (the full panel). Collapsing returns to this pill.

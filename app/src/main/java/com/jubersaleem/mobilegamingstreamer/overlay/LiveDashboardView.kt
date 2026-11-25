@@ -35,12 +35,14 @@ import kotlin.math.ceil
  * number and every honesty rule lives in the pure model, which is
  * unit-tested without Android.
  */
+/** Widest the pill's title/channel column may grow, in dp. */
+private const val INFO_MAX_DP = 132
+
 class LiveDashboardView(
     private val context: Context,
     private val metrics: LiveDashboardMetrics,
     private val onTap: () -> Unit,
     private val onStop: () -> Unit,
-    private val onChat: () -> Unit,
     private val onSettings: () -> Unit,
     private val onIconTap: () -> Unit = onSettings
 ) {
@@ -81,11 +83,9 @@ class LiveDashboardView(
 
     private val messagesValue = statValue(context)
     private val watchingValue = statValue(context)
-    private val viewsValue = statValue(context)
     private val timeValue = statValue(context)
 
     private val stopButton = controlButton(context, "STOP", metrics.primaryTextColor, onStop)
-    private val chatButton = controlButton(context, "CHAT", metrics.secondaryTextColor, onChat)
     private val settingsButton = controlButton(context, "⋮", metrics.secondaryTextColor, onSettings)
 
     /** Vertical hairline between sections. */
@@ -133,13 +133,11 @@ class LiveDashboardView(
         // ---- 8/9/10/11. statistics, all on the SAME row -----------------
         root.addView(statColumn(context, "MSGS", messagesValue, "9999"))
         root.addView(statColumn(context, "WATCHING", watchingValue, "99.9K"))
-        root.addView(statColumn(context, "VIEWS", viewsValue, "99.9K"))
         root.addView(statColumn(context, "TIME", timeValue, "00:00:00"))
         // ---- controls ----------------------------------------------------
         // Wrap-content, sized by their text and a minimum touch target. The
         // previous fixed 24dp square cut the CHAT and STOP labels in half.
         root.addView(space(metrics.gapTightPx))
-        root.addView(chatButton, controlParams())
         root.addView(settingsButton, controlParams())
         root.addView(stopButton, controlParams())
     }
@@ -160,7 +158,9 @@ class LiveDashboardView(
             0
         } else {
             info.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
-            info.measuredWidth
+            // The info column is capped: a long channel/game line ellipsizes instead
+            // of stretching the whole pill across the screen.
+            minOf(info.measuredWidth, (INFO_MAX_DP * context.resources.displayMetrics.density).toInt())
         }
         return minOf(contentWidthPx(infoNatural), maxPx)
     }
@@ -231,17 +231,14 @@ class LiveDashboardView(
 
         messagesValue.text = LiveDashboardState.formatCount(state.messages)
         watchingValue.text = LiveDashboardState.formatCount(state.watching)
-        viewsValue.text = LiveDashboardState.formatCount(state.views)
         timeValue.text = state.durationText(nowMs)
 
         applyAvailable(messagesValue, state.messages != null)
         applyAvailable(watchingValue, state.watching != null)
-        applyAvailable(viewsValue, state.views != null)
         applyAvailable(timeValue, state.liveSinceMs != null)
 
         stopButton.isEnabled = controls.canStop
         stopButton.alpha = if (controls.canStop) 1f else 0.35f
-        chatButton.visibility = if (controls.canOpenChat) View.VISIBLE else View.GONE
         settingsButton.visibility =
             if (controls.canOpenSettings) View.VISIBLE else View.GONE
     }
