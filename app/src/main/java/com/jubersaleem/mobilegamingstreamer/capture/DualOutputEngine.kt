@@ -188,7 +188,8 @@ internal class DualOutputEngine(
                 if (lifecycle == null || !lifecycle.state.isActive) continue
                 try {
                     pipeline.output.sendAudio(audioBuffer, info)
-                } catch (_: Exception) {
+                } catch (error: Exception) {
+                    audioDeliveryFailed(pipeline.id, error)
                 }
             }
         }
@@ -414,7 +415,8 @@ internal class DualOutputEngine(
                 .DestinationProfileRules.snapFps(input.profile.fps),
             bitrateBps = input.profile.effectiveVideoBitrateKbps() * 1000,
             encoderName = input.profile.encoderName,
-            checker = pipelineChecker(input.id)
+            checker = pipelineChecker(input.id),
+            onFatal = { message -> outputFaulted(input.id, message) }
         )
 
         val encoderSurface = output.startEncoder()
@@ -663,8 +665,38 @@ internal class DualOutputEngine(
         if (audioEncoder == null) return
         try {
             pipeline.output.sendAudioInfo()
-        } catch (_: Exception) {
+        } catch (error: Exception) {
+            audioDeliveryFailed(pipeline.id, error)
         }
+    }
+
+    /**
+     * Audio could not reach one output. Never swallowed: a live output that
+     * cannot take audio is a broken stream, so it fails and is reported.
+     * Before the transport is live, the send is logged (nothing is expected
+     * to flow yet) and not treated as a fault, so startup is not broken.
+     */
+    private fun audioDeliveryFailed(id: String, error: Exception) {
+        val message = error.message ?: error.javaClass.simpleName
+        val lifecycle = state.byId(id) ?: return
+        if (lifecycle.state != PipelineState.LIVE) {
+            Log.w(TAG, "[$id] audio not yet deliverable: $message")
+            return
+        }
+        Log.e(TAG, "[$id] audio delivery failed: $message")
+        outputFaulted(id, "audio delivery failed: $message")
+    }
+
+    /**
+     * One output faulted after it was live (or while starting). Only that
+     * output is failed. The session continues only if another output still runs.
+     */
+    private fun outputFaulted(id: String, message: String) {
+        val lifecycle = state.byId(id) ?: return
+        if (!lifecycle.state.isActive) return
+        Log.e(TAG, "[$id] output faulted: $message")
+        state = state.fail(id, FailureReason.INTERNAL)
+        callbacks.onPipelineFailed(id, FailureReason.INTERNAL)
     }
 
     private fun initEgl(): Boolean {

@@ -40,7 +40,12 @@ class OutputPipeline(
     val fps: Int,
     val bitrateBps: Int,
     val encoderName: String,
-    private val checker: ConnectChecker
+    private val checker: ConnectChecker,
+    /**
+     * Called when the drain loop dies while this pipeline is still running.
+     * Without it a dead loop leaves the output reporting LIVE with no media.
+     */
+    private val onFatal: ((String) -> Unit)? = null
 ) {
     private var codec: MediaCodec? = null
     private var inputSurface: Surface? = null
@@ -235,13 +240,21 @@ class OutputPipeline(
                     }
                 }
             } catch (error: IllegalStateException) {
-                if (running.get()) lastError = "drain failed: " + (error.message ?: "state")
+                reportDrainDeath("drain failed: " + (error.message ?: "state"))
                 break
             } catch (error: RuntimeException) {
-                if (running.get()) lastError = "drain failed: " + (error.message ?: "runtime")
+                reportDrainDeath("drain failed: " + (error.message ?: "runtime"))
                 break
             }
         }
+    }
+
+    private fun reportDrainDeath(message: String) {
+        // Only a death while still running is a fault. Release sets running
+        // false first, so an orderly stop never reaches the callback.
+        if (!running.get()) return
+        lastError = message
+        onFatal?.invoke(message)
     }
 
     /** Stop the transport and release the encoder. Safe to call twice. */
