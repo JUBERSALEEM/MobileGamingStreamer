@@ -167,6 +167,24 @@ class LiveDashboardView(
         return total + infoPx
     }
 
+    /**
+     * Debug-preview diagnostics: where the last child ends compared with the
+     * window edge, and whether the info column got less than its minimum.
+     * Logged only in the layout preview; it changes nothing on screen.
+     */
+    fun layoutReport(): String {
+        val visible = (0 until root.childCount).map { root.getChildAt(it) }
+            .filter { it.visibility != View.GONE }
+        val last = visible.lastOrNull()
+        val infoPx = infoColumn?.width ?: 0
+        val minPx = OverlayBarFit.infoMinPx(context.resources.displayMetrics.density)
+        val rightEdge = last?.right ?: 0
+        val limit = root.width - root.paddingRight
+        return "window=${root.width}x${root.height} info=$infoPx infoMin=$minPx " +
+            "rightEdge=$rightEdge limit=$limit clipped=${rightEdge > limit} " +
+            "infoCompressed=${infoPx < minPx}"
+    }
+
     /** Render one state snapshot. Never invents a value. */
     fun render(state: LiveDashboardState, nowMs: Long) {
         val controls = LiveDashboardControls.of(state)

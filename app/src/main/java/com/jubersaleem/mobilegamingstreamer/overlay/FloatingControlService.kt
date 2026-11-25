@@ -19,6 +19,7 @@ import android.provider.Settings
 import android.util.Log
 import android.view.Gravity
 import android.view.MotionEvent
+import android.view.ViewTreeObserver
 import android.view.View
 import android.view.WindowManager
 import android.widget.Button
@@ -59,6 +60,9 @@ class FloatingControlService : Service() {
     private var dashWindowType: Int = 0
     private var dashWindowFlags: Int = 0
     private var dashSnapshot: DashSnapshot? = null
+    /** Debug-only layout preview. Always false in a release build. */
+    private var layoutPreview = false
+    private var layoutPreviewDark: Boolean? = null
     private val configCallbacks = object : ComponentCallbacks {
         override fun onConfigurationChanged(newConfig: Configuration) {
             // Post so the new display metrics are settled before measuring.
@@ -197,6 +201,11 @@ class FloatingControlService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
+        if (intent?.action == ACTION_DEBUG_LAYOUT_PREVIEW) {
+            if (isDebuggableBuild()) handleLayoutPreview(intent) else stopSelf()
+            return START_NOT_STICKY
+        }
+        if (layoutPreview) leaveLayoutPreview()
         val prefs = getSharedPreferences("mgs_preferences", MODE_PRIVATE)
         // Direct broadcast title for the pill's info column (the same
         // prefs key the Direct metadata UI owns; blank = app name).
@@ -420,6 +429,7 @@ class FloatingControlService : Service() {
                                         .apply()
                                 } catch (_: Exception) {
                                 }
+                                if (layoutPreview) Log.i(BAR_LOG_TAG, "dragged x=${lp.x} y=${lp.y}")
                             }
                             return true
                         }
@@ -710,6 +720,7 @@ class FloatingControlService : Service() {
         compact = root
         root.visibility = View.GONE
         wm.addView(root, lp)
+        if (layoutPreview) logLayoutPreview(view, root, lp, metrics.expanded, screenW, screenH, density, isDark, colors)
         // Draggable by the whole pill (the reference has no title bar).
         attachWindowDrag(root, root, lp, width, height)
     }
@@ -753,10 +764,89 @@ class FloatingControlService : Service() {
 
     /** Light or Dark, from the app's own theme choice (System follows the OS). */
     private fun dashboardIsDark(): Boolean {
+        layoutPreviewDark?.let { return it }
         val mode = ThemePrefs.decode(bubblePrefs.getString(ThemePrefs.KEY_THEME_MODE, null))
         val systemDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
             Configuration.UI_MODE_NIGHT_YES
         return ThemePrefs.isDark(mode, systemDark)
+    }
+
+    /** Runtime gate: true only for debuggable (debug) builds. */
+    private fun isDebuggableBuild(): Boolean =
+        (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
+
+    private fun overlayWindowType(): Int =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY else WindowManager.LayoutParams.TYPE_PHONE
+
+    /**
+     * The real bar is FLAG_SECURE, so it is kept out of screenshots and
+     * screen capture. Only the debug layout preview drops that flag.
+     */
+    private fun dashboardWindowFlags(): Int {
+        val base = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+        return if (layoutPreview) base else base or WindowManager.LayoutParams.FLAG_SECURE
+    }
+
+    private fun handleLayoutPreview(intent: Intent) {
+        wm = getSystemService(WINDOW_SERVICE) as WindowManager
+        layoutPreview = true
+        layoutPreviewDark = when (intent.getStringExtra(EXTRA_PREVIEW_THEME)) {
+            "dark" -> true
+            "light" -> false
+            else -> null
+        }
+        // Rebuild in place when the bar exists; otherwise create it once.
+        if (compact != null) rebuildDashboard() else createCompact(overlayWindowType(), dashboardWindowFlags())
+        if (intent.getBooleanExtra(EXTRA_PREVIEW_HIDE, false)) compact?.visibility = View.GONE else showCompact()
+    }
+
+    /** Back to the real bar: rebuild it with its FLAG_SECURE window. */
+    private fun leaveLayoutPreview() {
+        layoutPreview = false
+        layoutPreviewDark = null
+        if (compact != null) rebuildDashboard()
+    }
+
+    /** Remove and re-create the bar with the current flags and theme. */
+    private fun rebuildDashboard() {
+        val current = compact
+        if (current != null) {
+            try { wm.removeView(current) } catch (_: Exception) { }
+        }
+        compact = null
+        compactParams = null
+        liveDashboardView = null
+        dashSnapshot = null
+        val type = if (dashWindowType != 0) dashWindowType else overlayWindowType()
+        val wasVisible = current?.visibility == View.VISIBLE
+        createCompact(type, dashboardWindowFlags())
+        compact?.visibility = if (wasVisible || layoutPreview) View.VISIBLE else View.GONE
+    }
+
+    private fun logLayoutPreview(
+        view: LiveDashboardView,
+        root: View,
+        lp: WindowManager.LayoutParams,
+        expanded: Boolean,
+        screenW: Int,
+        screenH: Int,
+        density: Float,
+        dark: Boolean,
+        colors: DashboardColors
+    ) {
+        Log.i(
+            BAR_LOG_TAG,
+            "measure expanded=$expanded dark=$dark density=$density screen=${screenW}x$screenH " +
+                "window=${lp.width}x${lp.height} x=${lp.x} y=${lp.y} surface=${Integer.toHexString(colors.surface)}"
+        )
+        root.viewTreeObserver.addOnGlobalLayoutListener(object : ViewTreeObserver.OnGlobalLayoutListener {
+            override fun onGlobalLayout() {
+                root.viewTreeObserver.removeOnGlobalLayoutListener(this)
+                Log.i(BAR_LOG_TAG, "layout ${view.layoutReport()}")
+            }
+        })
     }
 
     /**
@@ -781,6 +871,11 @@ class FloatingControlService : Service() {
     /** Push the current service truth into the dashboard. */
     private fun renderDashboard() {
         val view = liveDashboardView ?: return
+        if (layoutPreview) {
+            // Layout preview: no broadcast exists, so nothing is claimed.
+            view.render(LiveDashboardState.layoutPreview(), System.currentTimeMillis())
+            return
+        }
         view.render(
             LiveDashboardState(
                 streaming = broadcastActive || broadcastStarting,
@@ -1316,6 +1411,19 @@ class FloatingControlService : Service() {
         const val KEY_DASHBOARD_LEFT = "dashboard_left"
         const val KEY_DASHBOARD_TOP = "dashboard_top"
         const val ACTION_SHOW = "com.jubersaleem.mobilegamingstreamer.action.SHOW_FLOATING_CONTROLS"
+
+        /**
+         * Debug builds only (see [isDebuggableBuild] and the debug-source-set
+         * receiver). Shows the horizontal bar as a layout preview with NO
+         * broadcast. It is never LIVE, shows no stream metrics, and drops
+         * FLAG_SECURE so the UI QA capture can see it. The real bar is
+         * unchanged and stays FLAG_SECURE.
+         */
+        const val ACTION_DEBUG_LAYOUT_PREVIEW =
+            "com.jubersaleem.mobilegamingstreamer.action.DEBUG_LAYOUT_PREVIEW"
+        const val EXTRA_PREVIEW_THEME = "preview_theme"
+        const val EXTRA_PREVIEW_HIDE = "preview_hide"
+        const val BAR_LOG_TAG = "OverlayBar"
         const val KEY_BUBBLE_DISMISSED = "floating_bubble_dismissed"
         const val KEY_SPEAKER_MUTE_OWNED = "speaker_mute_owned"
         const val KEY_SPEAKER_PREVIOUS_VOLUME = "speaker_previous_music_volume"

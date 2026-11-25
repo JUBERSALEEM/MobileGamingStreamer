@@ -67,6 +67,26 @@ data class LiveDashboardState(
     }
 
     companion object {
+        /**
+         * The debug layout preview state. It is explicitly not broadcasting:
+         * no LIVE, no counts, no FPS, no destination. Only the layout is real.
+         */
+        fun layoutPreview(): LiveDashboardState = LiveDashboardState(
+            streaming = false,
+            live = false,
+            destinations = "",
+            title = "Layout preview",
+            channel = "Not broadcasting",
+            startedAtMs = null,
+            messages = null,
+            watching = null,
+            views = null,
+            liveSinceMs = null,
+            game = "",
+            resolution = "",
+            fps = 0
+        )
+
         /** Shown instead of a duration before LIVE is confirmed. */
         const val NOT_LIVE = "--:--"
 
