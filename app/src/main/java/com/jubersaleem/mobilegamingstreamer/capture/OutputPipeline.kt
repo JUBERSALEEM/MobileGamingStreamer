@@ -122,7 +122,7 @@ class OutputPipeline(
     /** Media is withheld while true: an outage is in progress or no transport is up. */
     @Volatile private var suspended = false
 
-    @Volatile private var client: RtmpClient = RtmpClient(gatedChecker(INITIAL_GENERATION))
+    @Volatile private var activeClient: RtmpClient = RtmpClient(gatedChecker(INITIAL_GENERATION))
 
     @Volatile private var sentSpsPps = false
 
@@ -231,7 +231,7 @@ class OutputPipeline(
      * `BaseSender.sendMediaFrame`), so sharing it is safe.
      */
     fun sendAudio(buffer: ByteBuffer, info: MediaCodec.BufferInfo) {
-        client.sendAudio(buffer, info)
+        activeClient.sendAudio(buffer, info)
     }
 
     /**
@@ -243,13 +243,26 @@ class OutputPipeline(
      * ByteBuffer overload, so the encoder's csd-0 must NOT be passed here.
      */
     fun sendAudioInfo() {
-        client.setAudioCodec(com.pedro.common.AudioCodec.AAC)
-        client.setAudioInfo(SAMPLE_RATE, true)
+        activeClient.setAudioCodec(com.pedro.common.AudioCodec.AAC)
+        activeClient.setAudioInfo(SAMPLE_RATE, true)
+    }
+
+    private fun configure(client: RtmpClient) {
+        client.setVideoCodec(VideoCodec.H264)
+        client.setVideoResolution(width, height)
+        client.setFps(fps)
+        // Bound the library queue to the backlog policy's window. The library default
+        // (400 items) lets a stall build a burst several seconds long.
+        try {
+            client.resizeCache(VideoBacklogPolicy.queueCapacityFor(fps))
+        } catch (error: RuntimeException) {
+            Log.w(TAG, "[$id] could not bound transport queue: ${error.message}")
+        }
     }
 
     /** Connect the first transport. Generation [INITIAL_GENERATION]. */
     fun connect(url: String) {
-        val current = client
+        val current = activeClient
         configure(current)
         current.connect(url)
     }
@@ -268,30 +281,30 @@ class OutputPipeline(
             } else {
                 val gen = generation + 1
                 generation = gen
-                val fresh = RtmpClient(gatedChecker(gen))
-                configure(fresh)
+                val client = RtmpClient(gatedChecker(gen))
+                configure(client)
                 // Declare the video before connecting: the new transport must not
                 // wait for the codec to re-announce SPS/PPS, which it does once.
                 val sps = cachedSps
                 val pps = cachedPps
                 if (sps != null && pps != null) {
-                    fresh.setVideoInfo(ByteBuffer.wrap(sps), ByteBuffer.wrap(pps), null)
+                    client.setVideoInfo(ByteBuffer.wrap(sps), ByteBuffer.wrap(pps), null)
                 }
-                client = fresh
-                Pair(gen, fresh)
+                activeClient = client
+                Pair(gen, client)
             }
         }
         if (opened == null) return NO_TRANSPORT
-        val (gen, fresh) = opened
+        val (gen, client) = opened
         try {
-            fresh.connect(url)
+            client.connect(url)
         } catch (error: RuntimeException) {
             // Reported as a failed attempt of THIS generation, never silently dropped.
             transport.onTransportLost(gen, FailureReason.TRANSPORT_FAILED, "connect call failed")
         }
         // A release that began while connect was running may have missed this
         // client. Close it here so no socket outlives the pipeline.
-        if (closed) closeTransport(fresh)
+        if (closed) closeTransport(client)
         return gen
     }
 
@@ -335,7 +348,7 @@ class OutputPipeline(
 
     fun disconnect() {
         try {
-            client.disconnect()
+            activeClient.disconnect()
         } catch (_: Exception) {
         }
     }
@@ -347,19 +360,6 @@ class OutputPipeline(
                 putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0)
             })
         } catch (_: Exception) {
-        }
-    }
-
-    private fun configure(target: RtmpClient) {
-        target.setVideoCodec(VideoCodec.H264)
-        target.setVideoResolution(width, height)
-        target.setFps(fps)
-        // Bound the library queue to the backlog policy's window. The library default
-        // (400 items) lets a stall build a burst several seconds long.
-        try {
-            target.resizeCache(VideoBacklogPolicy.queueCapacityFor(fps))
-        } catch (error: RuntimeException) {
-            Log.w(TAG, "[$id] could not bound transport queue: ${error.message}")
         }
     }
 
@@ -449,16 +449,16 @@ class OutputPipeline(
                                 } else if (awaitingKeyframe && !isKeyframe) {
                                     // A new transport starts only on a keyframe.
                                 } else {
-                                    val target = client
+                                    val client = activeClient
                                     // Bounded backlog: a stalled transport must not flush
                                     // seconds of stale video in a burst after it recovers.
-                                    when (backlog.onVideoFrame(target.getItemsInCache(), isKeyframe)) {
+                                    when (backlog.onVideoFrame(client.getItemsInCache(), isKeyframe)) {
                                         VideoBacklogPolicy.Action.SEND -> {
                                             awaitingKeyframe = false
                                             buffer.position(info.offset)
                                             buffer.limit(info.offset + info.size)
-                                            target.sendVideo(buffer, info)
-                                            if (!mediaReported && target.sentVideoFrames > 0L) {
+                                            client.sendVideo(buffer, info)
+                                            if (!mediaReported && client.sentVideoFrames > 0L) {
                                                 mediaReported = true
                                                 onMediaSent?.invoke(current)
                                             }
@@ -490,7 +490,7 @@ class OutputPipeline(
                             cachedPps = copyOf(pps)
                             if (!sentSpsPps) {
                                 // H.264 requires both; 2.8.1 throws if pps is null.
-                                client.setVideoInfo(sps, pps, null)
+                                activeClient.setVideoInfo(sps, pps, null)
                                 sentSpsPps = true
                             }
                         } else if (sps != null && pps == null) {
