@@ -505,6 +505,10 @@ class FloatingControlService : Service() {
                 ellipsize = android.text.TextUtils.TruncateAt.END
             }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         }
+        val minimize = clayOverlayButton("—", 14f).apply {
+            contentDescription = "Minimize floating controls"
+            setOnClickListener { panel?.visibility = View.GONE; bubble?.visibility = View.VISIBLE; scheduleDim() }
+        }
         header.addView(title, LinearLayout.LayoutParams(0, dp(48), 1f))
         header.addView(minimize, LinearLayout.LayoutParams(dp(48), dp(48)))
         header.addView(clayOverlayButton("×", 14f).apply { contentDescription = "Hide floating controls"; setOnClickListener { dismissBubbleByDrag() } }, LinearLayout.LayoutParams(dp(48), dp(48)))
@@ -570,6 +574,7 @@ class FloatingControlService : Service() {
             }
         }
         streamAudioSwitch = streamSw
+        // N6 independent mic mute (mic leg only; game keeps flowing).
         content.addView(toggleRow("Stream audio", "Game and microphone in the stream.", streamSw))
         val micSw = pillSwitch().apply {
             contentDescription = "Microphone"
