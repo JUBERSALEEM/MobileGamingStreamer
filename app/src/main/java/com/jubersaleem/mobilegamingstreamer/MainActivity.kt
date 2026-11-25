@@ -864,6 +864,12 @@ class MainActivity : ComponentActivity() {
             }
             pendingLive = false
         } else {
+            // The capture test creates its own VirtualDisplay. A broadcast owns the
+            // session's single capture, so the test must never run beside it.
+            if (broadcastActive || broadcastStarting) {
+                status = "Capture test not started: a broadcast is running. Stop it first."
+                return@registerForActivityResult
+            }
             val testIntent = Intent(this, ScreenCaptureService::class.java).apply {
                 action = ScreenCaptureService.ACTION_START
                 putExtra(ScreenCaptureService.EXTRA_RESULT_CODE, result.resultCode)
@@ -1148,8 +1154,13 @@ class MainActivity : ComponentActivity() {
                             }
                         },
                         onStartCaptureTest = {
-                            pendingLive = false
-                            requestProjection()
+                            // Never ask for a second capture consent while a broadcast owns capture.
+                            if (broadcastActive || broadcastStarting) {
+                                status = "Capture test not started: a broadcast is running. Stop it first."
+                            } else {
+                                pendingLive = false
+                                requestProjection()
+                            }
                         },
                         onStopCaptureTest = {
                             startService(
