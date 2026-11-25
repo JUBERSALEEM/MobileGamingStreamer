@@ -533,7 +533,8 @@ internal class DualOutputEngine(
         // Render-thread only. See the presentation block below.
         var hasLatchedFrame = false
         var lastPtsNs = 0L
-        var lastPresentNs = 0L
+        // Last presentation per output id. Each output is paced to its own frame rate.
+        val lastPresentNs = HashMap<String, Long>()
         var windowStart = android.os.SystemClock.elapsedRealtime()
         while (running.get()) {
             val texture = surfaceTexture ?: break
@@ -567,17 +568,28 @@ internal class DualOutputEngine(
                     break
                 }
                 hasLatchedFrame = true
-            } else if (!FramePacing.isRepeatDue(nowNs, lastPresentNs)) {
-                continue
             }
+            // 2b. Each output is presented at its own configured frame rate. A
+            //     new capture frame that arrives sooner than an output's period
+            //     is skipped for that output only; the latch above keeps the
+            //     newest content for its next due presentation.
+            val due = snapshot().filter { pipeline ->
+                OutputFramePacing.isPresentDue(
+                    nowNs = nowNs,
+                    lastPresentNs = lastPresentNs[pipeline.id] ?: 0L,
+                    periodNs = OutputFramePacing.periodNsFor(pipeline.output.fps),
+                    hasNewFrame = gotFrame
+                )
+            }
+            if (due.isEmpty()) continue
+
             // Monotonic presentation time on one clock for every frame.
             val ptsNs = FramePacing.nextPresentationNs(nowNs, lastPtsNs)
             lastPtsNs = ptsNs
-            lastPresentNs = nowNs
 
-            // 3. Present into every live pipeline with its own transform.
+            // 3. Present into every due pipeline with its own transform.
             var drewAny = false
-            for (pipeline in snapshot()) {
+            for (pipeline in due) {
                 if (EGL14.eglMakeCurrent(
                         eglDisplay, pipeline.eglSurface, pipeline.eglSurface, eglContext
                     )
@@ -587,6 +599,7 @@ internal class DualOutputEngine(
                     if (!EGL14.eglSwapBuffers(eglDisplay, pipeline.eglSurface)) {
                         Log.w(TAG, "[${pipeline.id}] swapBuffers failed")
                     }
+                    lastPresentNs[pipeline.id] = nowNs
                     drewAny = true
                 }
             }

@@ -58,6 +58,9 @@ class OutputPipeline(
     /** Drain-thread only. Makes the media callback fire exactly once. */
     private var mediaReported = false
 
+    /** Drain-thread only. Bounds this output's own transport backlog. */
+    private val backlog = VideoBacklogPolicy.forOutput(fps)
+
     private var codec: MediaCodec? = null
     private var inputSurface: Surface? = null
     private var drainThread: Thread? = null
@@ -180,8 +183,18 @@ class OutputPipeline(
         client.setVideoCodec(VideoCodec.H264)
         client.setVideoResolution(width, height)
         client.setFps(fps)
+        // Bound the library queue to the backlog policy's window. The library default
+        // (400 items) lets a stall build a burst several seconds long.
+        try {
+            client.resizeCache(VideoBacklogPolicy.queueCapacityFor(fps))
+        } catch (error: RuntimeException) {
+            Log.w(TAG, "[$id] could not bound transport queue: ${error.message}")
+        }
         client.connect(url)
     }
+
+    /** Video frames withheld by the backlog policy (diagnostics). */
+    val droppedVideoFrames: Long get() = backlog.droppedFrames
 
     fun disconnect() {
         try {
@@ -222,13 +235,25 @@ class OutputPipeline(
                                 // MediaCodec contract guarantees before
                                 // the first frame; that path sends them.
                             } else {
-                                buffer.position(info.offset)
-                                buffer.limit(info.offset + info.size)
-                                client.sendVideo(buffer, info)
                                 frameCount++
-                                if (!mediaReported && client.sentVideoFrames > 0L) {
-                                    mediaReported = true
-                                    onMediaSent?.invoke()
+                                val isKeyframe = (info.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME) != 0
+                                // Bounded backlog: a stalled transport must not flush
+                                // seconds of stale video in a burst after it recovers.
+                                when (backlog.onVideoFrame(client.getItemsInCache(), isKeyframe)) {
+                                    VideoBacklogPolicy.Action.SEND -> {
+                                        buffer.position(info.offset)
+                                        buffer.limit(info.offset + info.size)
+                                        client.sendVideo(buffer, info)
+                                        if (!mediaReported && client.sentVideoFrames > 0L) {
+                                            mediaReported = true
+                                            onMediaSent?.invoke()
+                                        }
+                                    }
+                                    VideoBacklogPolicy.Action.DROP -> Unit
+                                    VideoBacklogPolicy.Action.DROP_AND_REQUEST_KEYFRAME -> {
+                                        requestKeyframe()
+                                        Log.w(TAG, "[$id] transport backlog: video withheld until a keyframe")
+                                    }
                                 }
                             }
                         }
