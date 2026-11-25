@@ -1237,7 +1237,7 @@ class MainActivity : ComponentActivity() {
                         onSaveDestinationProfile = { id, profile ->
                             saveDestinationProfile(id, profile)
                         },
-                        onSelectStreamingMode = { mode -> setStreamingMode(mode) },
+                        onSelectStreamingMode = { mode -> saveStreamingMode(mode) },
                         onVisualModeChange = {
                             visualMode = it
                             pushVisualQuality()
@@ -2449,7 +2449,10 @@ class MainActivity : ComponentActivity() {
      * Persist the mode. Saved destination profiles are never touched, so switching
      * modes never changes custom values. A running broadcast keeps its encoders.
      */
-    private fun setStreamingMode(mode: StreamingMode) {
+    // Named saveStreamingMode, not setStreamingMode: the delegated `streamingMode`
+    // property already generates a setStreamingMode(StreamingMode) JVM setter, and
+    // a same-signature function is a platform declaration clash.
+    private fun saveStreamingMode(mode: StreamingMode) {
         streamingMode = mode
         getSharedPreferences(StreamDestinationPolicy.PREFS_NAME, MODE_PRIVATE)
             .edit()
