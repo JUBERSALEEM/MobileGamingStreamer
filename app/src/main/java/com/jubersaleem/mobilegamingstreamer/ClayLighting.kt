@@ -246,7 +246,7 @@ internal object ClayBevel {
 }
 
 /** One ProGlass DropShadowEffect. depthDp 0 is the ambient layer (no offset). */
-internal data class ClayShadowLayer(
+data class ClayShadowLayer(
     val blurDp: Double,
     val depthDp: Double,
     val directionDeg: Double,
@@ -258,7 +258,7 @@ internal data class ClayShadowLayer(
  * Only tokens that the ProGlass sources consume are present. The glow and
  * pressed-shade tokens have no consumer in the files read, so they are omitted.
  */
-internal data class ClayTokens(
+data class ClayTokens(
     val shadowColor: Int,
     val highlightColor: Int,
     val shadeColor: Int,

@@ -41,12 +41,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.dropShadow
-import androidx.compose.ui.draw.innerShadow
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -56,7 +52,6 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
-import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -84,11 +79,12 @@ data class ClayNavItem(
 )
 
 /**
- * Primary clay control. Filled buttons are sculpted electric-violet blocks
- * for the single most important action on a card, raised buttons are soft
- * light slabs for secondary actions and inset buttons are recessed wells for
- * tertiary actions. Every button meets the 48dp minimum touch target and
- * exposes its label to accessibility services.
+ * Primary clay control, following the ProGlass button template (Control rank).
+ * Filled buttons are the primary-colour block for the single most important
+ * action on a card. Raised buttons are soft surface slabs for secondary actions.
+ * Inset buttons are recessed wells for tertiary actions. Each button presses
+ * into a concave bevel, as in ProGlass. Every button meets the 48dp minimum
+ * touch target and exposes its label to accessibility services.
  */
 @Composable
 fun ClayButton(
@@ -109,73 +105,16 @@ fun ClayButton(
     )
     val shape = RoundedCornerShape(20.dp)
     val contentColor = if (style == ClayButtonStyle.Filled) p.onPrimary else p.text
-    val shadowRadius = if (pressed) 6.dp else 14.dp
-    val shadowOffset = DpOffset(if (pressed) 2.dp else 5.dp, if (pressed) 3.dp else 6.dp)
-    val liftOffset = DpOffset(if (pressed) (-2).dp else (-4).dp, if (pressed) (-2).dp else (-4).dp)
-    val sculpted = when (style) {
-        ClayButtonStyle.Filled -> Modifier
-            .dropShadow(
-                shape,
-                Shadow(
-                    radius = shadowRadius,
-                    color = p.clayShadow.copy(alpha = 0.62f),
-                    offset = shadowOffset
-                )
-            )
-            .dropShadow(
-                shape,
-                Shadow(
-                    radius = shadowRadius - 2.dp,
-                    color = Color.White.copy(alpha = 0.9f),
-                    offset = liftOffset
-                )
-            )
-        ClayButtonStyle.Raised -> Modifier
-            .dropShadow(
-                shape,
-                Shadow(
-                    radius = shadowRadius,
-                    color = p.clayShadow.copy(alpha = 0.55f),
-                    offset = shadowOffset
-                )
-            )
-            .dropShadow(
-                shape,
-                Shadow(
-                    radius = shadowRadius - 2.dp,
-                    color = Color.White.copy(alpha = 0.95f),
-                    offset = liftOffset
-                )
-            )
-        ClayButtonStyle.Inset -> Modifier
-            .clip(shape)
-            .background(p.inset, shape)
-            .innerShadow(
-                shape,
-                Shadow(
-                    radius = 8.dp,
-                    color = p.clayShadow.copy(alpha = 0.45f),
-                    offset = DpOffset(3.dp, 3.dp)
-                )
-            )
-            .innerShadow(
-                shape,
-                Shadow(
-                    radius = 7.dp,
-                    color = Color.White.copy(alpha = 0.85f),
-                    offset = DpOffset((-3).dp, (-3).dp)
-                )
-            )
+    // ProGlass button template: Control rank, concave while pressed (press inverts the bevel).
+    val relief = if (style == ClayButtonStyle.Inset || (pressed && enabled)) {
+        ClayRelief.Concave
+    } else {
+        ClayRelief.Convex
     }
-    val fill = when (style) {
-        ClayButtonStyle.Filled -> Brush.linearGradient(listOf(p.primary, p.primaryDeep))
-        ClayButtonStyle.Raised -> Brush.linearGradient(listOf(p.highlight, p.surface))
-        ClayButtonStyle.Inset -> Brush.linearGradient(listOf(p.inset, p.surfaceDeep))
-    }
-    val rim = when (style) {
-        ClayButtonStyle.Filled ->
-            Brush.linearGradient(listOf(Color.White.copy(alpha = 0.55f), p.primaryDeep))
-        else -> Brush.linearGradient(listOf(Color.White, p.clayEdge, Color.White))
+    val fillColor = when (style) {
+        ClayButtonStyle.Filled -> p.primary
+        ClayButtonStyle.Raised -> p.surface
+        ClayButtonStyle.Inset -> p.inset
     }
     Box(
         modifier = modifier
@@ -184,10 +123,15 @@ fun ClayButton(
                 scaleY = scale
                 alpha = if (enabled) 1f else 0.55f
             }
-            .then(sculpted)
+            .clayMaterial(
+                palette = p,
+                shape = shape,
+                fill = fillColor,
+                relief = relief,
+                rank = ClayRank.Control,
+                drop = style != ClayButtonStyle.Inset
+            )
             .clip(shape)
-            .background(fill, shape)
-            .border(1.dp, rim, shape)
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
@@ -313,39 +257,17 @@ fun ClayOptionGroup(
                         .alpha(if (enabled) 1f else 0.35f)
                         .then(
                             if (chosen) {
-                                Modifier
-                                    .dropShadow(
-                                        itemShape,
-                                        Shadow(
-                                            radius = 8.dp,
-                                            color = p.clayShadow.copy(alpha = 0.45f),
-                                            offset = DpOffset(3.dp, 4.dp)
-                                        )
-                                    )
-                                    .dropShadow(
-                                        itemShape,
-                                        Shadow(
-                                            radius = 7.dp,
-                                            color = Color.White.copy(alpha = 0.92f),
-                                            offset = DpOffset((-3).dp, (-3).dp)
-                                        )
-                                    )
+                                Modifier.clayMaterial(
+                                    palette = p,
+                                    shape = itemShape,
+                                    fill = p.surface,
+                                    rank = ClayRank.Control
+                                )
                             } else {
                                 Modifier
                             }
                         )
                         .clip(itemShape)
-                        .background(
-                            if (chosen) {
-                                Brush.linearGradient(listOf(p.highlight, p.surface))
-                            } else {
-                                Brush.linearGradient(listOf(Color.Transparent, Color.Transparent))
-                            },
-                            itemShape
-                        )
-                        .then(
-                            if (chosen) Modifier.border(1.dp, p.clayEdge.copy(alpha = 0.7f), itemShape) else Modifier
-                        )
                         .selectable(
                             selected = chosen,
                             enabled = enabled,
@@ -448,39 +370,17 @@ fun ClayNavDock(
                         .weight(1f)
                         .then(
                             if (chosen) {
-                                Modifier
-                                    .dropShadow(
-                                        itemShape,
-                                        Shadow(
-                                            radius = 7.dp,
-                                            color = p.clayShadow.copy(alpha = 0.42f),
-                                            offset = DpOffset(3.dp, 3.dp)
-                                        )
-                                    )
-                                    .dropShadow(
-                                        itemShape,
-                                        Shadow(
-                                            radius = 6.dp,
-                                            color = Color.White.copy(alpha = 0.95f),
-                                            offset = DpOffset((-3).dp, (-3).dp)
-                                        )
-                                    )
+                                Modifier.clayMaterial(
+                                    palette = p,
+                                    shape = itemShape,
+                                    fill = p.surface,
+                                    rank = ClayRank.Control
+                                )
                             } else {
                                 Modifier
                             }
                         )
                         .clip(itemShape)
-                        .background(
-                            if (chosen) {
-                                Brush.linearGradient(listOf(p.highlight, p.surface))
-                            } else {
-                                Brush.linearGradient(listOf(Color.Transparent, Color.Transparent))
-                            },
-                            itemShape
-                        )
-                        .then(
-                            if (chosen) Modifier.border(1.dp, p.clayEdge.copy(alpha = 0.65f), itemShape) else Modifier
-                        )
                         .selectable(selected = chosen, role = Role.Tab) { onSelect(item.route) }
                         .padding(vertical = 9.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -736,25 +636,8 @@ fun ClayIconBadge(
     Box(
         modifier = modifier
             .size(40.dp)
-            .dropShadow(
-                shape,
-                Shadow(
-                    radius = 10.dp,
-                    color = p.clayShadow.copy(alpha = 0.40f),
-                    offset = DpOffset(3.dp, 4.dp)
-                )
-            )
-            .dropShadow(
-                shape,
-                Shadow(
-                    radius = 8.dp,
-                    color = Color.White.copy(alpha = 0.9f),
-                    offset = DpOffset((-3).dp, (-4).dp)
-                )
-            )
-            .clip(shape)
-            .background(containerColor, shape)
-            .border(1.dp, Brush.linearGradient(listOf(p.edge, p.clayEdge, p.edge)), shape),
+            .clayMaterial(palette = p, shape = shape, fill = containerColor, rank = ClayRank.Control)
+            .clip(shape),
         contentAlignment = Alignment.Center
     ) {
         Icon(
