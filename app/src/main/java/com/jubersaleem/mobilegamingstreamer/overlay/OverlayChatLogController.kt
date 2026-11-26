@@ -48,7 +48,9 @@ class OverlayChatLogController(
     private val tick = object : Runnable {
         override fun run() {
             try {
-                refresh()
+                // Perf (device ask: lag-free overlay): a hidden window is
+                // re-rendered by no tick — refresh() resumes on show().
+                if (root?.visibility == View.VISIBLE) refresh()
             } catch (_: Exception) {
             }
             if (ticking) handler.postDelayed(this, TICK_MS)

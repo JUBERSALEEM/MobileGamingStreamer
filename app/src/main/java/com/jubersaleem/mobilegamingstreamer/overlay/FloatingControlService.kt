@@ -167,6 +167,10 @@ class FloatingControlService : Service() {
     private var connectionLabel: TextView? = null
     private var destinationLabel: TextView? = null
     private var chatSectionView: View? = null
+    /** Device ask: the big card is three tabs — STREAM / CHAT / SETUP. */
+    private var tabButtons: MutableMap<String, android.widget.Button> = mutableMapOf()
+    private var tabContainers: MutableMap<String, LinearLayout> = mutableMapOf()
+    private var activeTab: String = "STREAM"
     private var lastVitalsMs = 0L
 
     private val broadcastReceiver = object : BroadcastReceiver() {
@@ -625,8 +629,36 @@ class FloatingControlService : Service() {
         statusLabel = status
         content.addView(status)
 
+        // Device ask: the big card had "too many options" and chat was
+        // buried below the fold (invisible in landscape). Three plain
+        // tabs — STREAM / CHAT / SETUP — keep every control one tap
+        // away; the status line above stays global session truth.
+        val tabRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        listOf("STREAM", "CHAT", "SETUP").forEach { name ->
+            val button = clayOverlayButton(name, 10f).apply {
+                contentDescription = "$name tab"
+                setOnClickListener { switchToTab(name) }
+            }
+            tabButtons[name] = button
+            tabRow.addView(
+                button,
+                LinearLayout.LayoutParams(0, dp(40), 1f).apply { setMargins(dp(1), 0, dp(1), 0) }
+            )
+        }
+        content.addView(tabRow)
+
+        val tabStream = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val tabChat = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val tabSetup = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        tabContainers["STREAM"] = tabStream
+        tabContainers["CHAT"] = tabChat
+        tabContainers["SETUP"] = tabSetup
+        content.addView(tabStream)
+        content.addView(tabChat)
+        content.addView(tabSetup)
+
         // Stream title: the Direct title when one is set, otherwise "—".
-        content.addView(sectionLabel("TITLE"))
+        tabStream.addView(sectionLabel("TITLE"))
         metricTitle = TextView(this).apply {
             text = FloatingMetrics.UNAVAILABLE
             setTextColor(clayPalette.text.toArgb())
@@ -636,29 +668,29 @@ class FloatingControlService : Service() {
             ellipsize = android.text.TextUtils.TruncateAt.END
             setPadding(dp(2), 0, dp(2), 0)
         }
-        content.addView(metricTitle)
+        tabStream.addView(metricTitle)
 
         // Live statistics. Each is "—" until real. WATCHING is concurrent viewers;
         // LIKES is the video's accumulated like count; VIEWS is the total.
         // MESSAGES counts this session's chat only.
-        content.addView(sectionLabel("LIVE"))
+        tabStream.addView(sectionLabel("LIVE"))
         val liveRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         metricWatching = addMetricTile(liveRow, "WATCHING")
         metricLikes = addMetricTile(liveRow, "LIKES")
         metricViews = addMetricTile(liveRow, "VIEWS")
-        content.addView(liveRow)
+        tabStream.addView(liveRow)
         val liveRow2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         metricMessages = addMetricTile(liveRow2, "MESSAGES")
         metricDuration = addMetricTile(liveRow2, "DURATION")
-        content.addView(liveRow2)
+        tabStream.addView(liveRow2)
 
         // Stream info: resolution, frame rate, bitrate, and the connection line.
-        content.addView(sectionLabel("STREAM"))
+        tabStream.addView(sectionLabel("STREAM"))
         val infoRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         metricResolution = addMetricTile(infoRow, "RESOLUTION")
         metricFps = addMetricTile(infoRow, "FPS")
         metricBitrate = addMetricTile(infoRow, "BITRATE")
-        content.addView(infoRow)
+        tabStream.addView(infoRow)
         connectionLabel = TextView(this).apply {
             text = FloatingMetrics.UNAVAILABLE
             setTextColor(clayPalette.muted.toArgb())
@@ -666,68 +698,9 @@ class FloatingControlService : Service() {
             typeface = Typeface.MONOSPACE
             setPadding(dp(2), dp(4), 0, dp(4))
         }
-        content.addView(connectionLabel)
+        tabStream.addView(connectionLabel)
 
-        // Video bitrate requests (real requests to the encoder, not indicators).
-        content.addView(sectionLabel("VIDEO BITRATE REQUEST"))
-        val bitrateRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        listOf(4000, 6000, 8000, 12000, 16000, 18000).forEach { kbps ->
-            val button = clayOverlayButton("${kbps / 1000}M", 10f).apply {
-                contentDescription = "Request ${kbps} kilobits per second video"
-                setPadding(dp(1), 0, dp(1), 0)
-                setOnClickListener {
-                    RtmpBroadcastService.requestBitrate(this@FloatingControlService, kbps * 1000)
-                    status.text = "Requested ${kbps} kbps video"
-                }
-            }
-            bitrateRow.addView(button, LinearLayout.LayoutParams(0, dp(48), 1f))
-        }
-        content.addView(bitrateRow)
-
-        // Controls: three pill switches, each with its real ON/OFF state.
-        content.addView(sectionLabel("CONTROLS"))
-        val speakerSw = pillSwitch().apply {
-            contentDescription = "Local speaker"
-            onCheckedChange = { _ -> toggleSpeakerMute() }
-        }
-        speakerSwitch = speakerSw
-        content.addView(toggleRow("Local speaker", "Mutes this device only. Stream audio is unaffected.", speakerSw))
-        val streamSw = pillSwitch().apply {
-            contentDescription = "Stream audio"
-            onCheckedChange = { on ->
-                streamAudioMuted = !on
-                RtmpBroadcastService.requestStreamAudioMuted(this@FloatingControlService, streamAudioMuted)
-                renderStreamAudioState()
-            }
-        }
-        streamAudioSwitch = streamSw
-        content.addView(toggleRow("Stream audio", "Game and microphone in the stream.", streamSw))
-        // N6 independent mic mute (mic leg only; game keeps flowing).
-        val micSw = pillSwitch().apply {
-            contentDescription = "Microphone"
-            onCheckedChange = { on ->
-                micMuted = !on
-                RtmpBroadcastService.requestMicMuted(this@FloatingControlService, micMuted)
-                renderMicState()
-            }
-        }
-        micSwitch = micSw
-        content.addView(toggleRow("Microphone", "Mutes only the mic. Game audio keeps flowing.", micSw))
-
-        // Actions: Chat reveals the chat section below; Settings opens the app's
-        // Settings page. Both are real navigation, not decoration.
-        val actionRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        actionRow.addView(clayOverlayButton("CHAT", 11f).apply {
-            contentDescription = "Show live chat"
-            setOnClickListener { revealChatSection() }
-        }, LinearLayout.LayoutParams(0, dp(48), 1f).apply { rightMargin = dp(4) })
-        actionRow.addView(clayOverlayButton("SETTINGS", 11f).apply {
-            contentDescription = "Open Settings in the app"
-            setOnClickListener { openAppPage(PAGE_SETTINGS) }
-        }, LinearLayout.LayoutParams(0, dp(48), 1f).apply { leftMargin = dp(4) })
-        content.addView(actionRow)
-
-        // Stop: two taps while live or starting (see StopConfirmation).
+        // One tap STOP in the STREAM tab (two-tap confirm while live).
         val stop = clayOverlayButton("", 12f).apply {
             setTextColor(clayPalette.onPrimary.toArgb())
             setOnClickListener {
@@ -758,7 +731,61 @@ class FloatingControlService : Service() {
             }
         }
         stopButton = stop
-        content.addView(stop, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(48)).apply { topMargin = dp(6) })
+        tabStream.addView(stop, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(48)).apply { topMargin = dp(6) })
+
+        // SETUP tab: bitrate requests (real requests to the encoder, not indicators).
+        tabSetup.addView(sectionLabel("VIDEO BITRATE REQUEST"))
+        val bitrateRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        listOf(4000, 6000, 8000, 12000, 16000, 18000).forEach { kbps ->
+            val button = clayOverlayButton("${kbps / 1000}M", 10f).apply {
+                contentDescription = "Request ${kbps} kilobits per second video"
+                setPadding(dp(1), 0, dp(1), 0)
+                setOnClickListener {
+                    RtmpBroadcastService.requestBitrate(this@FloatingControlService, kbps * 1000)
+                    status.text = "Requested ${kbps} kbps video"
+                }
+            }
+            bitrateRow.addView(button, LinearLayout.LayoutParams(0, dp(48), 1f))
+        }
+        tabSetup.addView(bitrateRow)
+
+        // Controls: three pill switches, each with its real ON/OFF state.
+        tabSetup.addView(sectionLabel("CONTROLS"))
+        val speakerSw = pillSwitch().apply {
+            contentDescription = "Local speaker"
+            onCheckedChange = { _ -> toggleSpeakerMute() }
+        }
+        speakerSwitch = speakerSw
+        tabSetup.addView(toggleRow("Local speaker", "Mutes this device only. Stream audio is unaffected.", speakerSw))
+        val streamSw = pillSwitch().apply {
+            contentDescription = "Stream audio"
+            onCheckedChange = { on ->
+                streamAudioMuted = !on
+                RtmpBroadcastService.requestStreamAudioMuted(this@FloatingControlService, streamAudioMuted)
+                renderStreamAudioState()
+            }
+        }
+        streamAudioSwitch = streamSw
+        tabSetup.addView(toggleRow("Stream audio", "Game and microphone in the stream.", streamSw))
+        // N6 independent mic mute (mic leg only; game keeps flowing).
+        val micSw = pillSwitch().apply {
+            contentDescription = "Microphone"
+            onCheckedChange = { on ->
+                micMuted = !on
+                RtmpBroadcastService.requestMicMuted(this@FloatingControlService, micMuted)
+                renderMicState()
+            }
+        }
+        micSwitch = micSw
+        tabSetup.addView(toggleRow("Microphone", "Mutes only the mic. Game audio keeps flowing.", micSw))
+
+        // SETUP tab footer: SETTINGS opens the app; the footer shows the
+        // session hint line. (The old CHAT/SETTINGS action row is replaced
+        // by the tabs themselves.)
+        tabSetup.addView(clayOverlayButton("OPEN APP SETTINGS", 11f).apply {
+            contentDescription = "Open Settings in the app"
+            setOnClickListener { openAppPage(PAGE_SETTINGS) }
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(44)).apply { topMargin = dp(6) })
 
         // L4b native chat (account linking + live messages + send), below the controls.
         // The FLOAT control opens the layer-2b total-message chat window so the
@@ -767,7 +794,7 @@ class FloatingControlService : Service() {
         chatController = controller
         val chatSection = controller.buildSection()
         chatSectionView = chatSection
-        content.addView(chatSection)
+        tabChat.addView(chatSection)
         val footer = TextView(this).apply {
             setTextColor(clayPalette.disabled.toArgb())
             textSize = 9f
@@ -776,7 +803,8 @@ class FloatingControlService : Service() {
             setPadding(0, dp(8), 0, 0)
         }
         footerLabel = footer
-        content.addView(footer)
+        tabSetup.addView(footer)
+        applyTabStyles()
 
         // The chat section makes the panel taller than one screen on
         // small devices — scroll instead of clipping controls away.
@@ -859,11 +887,25 @@ class FloatingControlService : Service() {
         }
     }
 
-    /** Scrolls the card to the chat section. The chat section is already part of the card. */
-    private fun revealChatSection() {
-        val scroll = panel as? ScrollView ?: return
-        val section = chatSectionView ?: return
-        scroll.smoothScrollTo(0, section.top)
+    /** Show exactly one tab; the active button wears the accent colour. */
+    private fun switchToTab(name: String) {
+        activeTab = name
+        applyTabStyles()
+    }
+
+    private fun applyTabStyles() {
+        for ((name, button) in tabButtons) {
+            val active = name == activeTab
+            button.setTextColor(
+                (if (active) clayPalette.onPrimary else clayPalette.muted).toArgb()
+            )
+            button.background = overlayButtonBackground(
+                (if (active) clayPalette.primary else clayPalette.inset).toArgb()
+            )
+        }
+        for ((name, container) in tabContainers) {
+            container.visibility = if (name == activeTab) View.VISIBLE else View.GONE
+        }
     }
 
     /**

@@ -39,6 +39,17 @@ object VideoMetadataPlan {
     const val DEFAULT_CATEGORY_ID = "20" // Gaming
     const val GAME_DESCRIPTION_PREFIX = "🎮 Game: "
 
+    /**
+     * The games a mobile-gaming streamer actually plays, as one-tap
+     * quick picks for the game-name field (device ask: "in game
+     * category pubg bgmi and many other missing").
+     */
+    val GAME_QUICK_PICKS: List<String> = listOf(
+        "BGMI", "PUBG Mobile", "Free Fire MAX", "Valorant Mobile",
+        "Call of Duty: Warzone Mobile", "Fortnite", "Minecraft",
+        "GTA V", "Clash of Clans", "Ludo King", "Among Us", "Roblox"
+    )
+
     /** The metadata sent for one broadcast, as videos.update wants it. */
     data class VideoSnippetUpdate(
         val title: String,

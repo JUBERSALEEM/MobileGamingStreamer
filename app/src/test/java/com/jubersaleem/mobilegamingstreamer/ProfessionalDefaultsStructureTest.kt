@@ -58,9 +58,9 @@ class ProfessionalDefaultsStructureTest {
         )
         val theme = src("AppTheme.kt")
         assertTrue(
-            "the light surfaces must be warm cream, not lavender",
-            theme.contains("background = Color(0xFFF7F1E6)") &&
-                theme.contains("surface = Color(0xFFFBF5EA)")
+            "the light surfaces must be warm blush cream, not lavender",
+            theme.contains("background = Color(0xFFF6EBDD)") &&
+                theme.contains("surface = Color(0xFFFDF4E7)")
         )
     }
 
@@ -68,8 +68,9 @@ class ProfessionalDefaultsStructureTest {
     fun thePlateWashFollowsTheChoiceOnMainCards() {
         val theme = src("AppTheme.kt")
         assertTrue(
-            "the palette carries the card wash",
-            theme.contains("val cardTint: Color = Color.Transparent") &&
+            "the palette carries the card wash — the DEFAULT plate too (device ask)",
+            theme.contains("val cardTint: Color = Color(0x12C81E1E)") &&
+                theme.contains("cardTint = Color(0x1A8E1414)") &&
                 theme.contains(".then(Modifier.drawBehind { drawRect(p.cardTint) })")
         )
         val adapter = src("ColorPlateTheme.kt")

@@ -81,12 +81,17 @@ class FloatingCardStructureTest {
     }
 
     @Test
-    fun chatRevealsTheChatSectionInsideTheCard() {
-        assertTrue(panel.contains("revealChatSection()"))
-        val reveal = member(service, "private fun revealChatSection(")
-        assertTrue("must scroll the card, not open a second window", reveal.contains("smoothScrollTo(0, section.top)"))
-        assertFalse("must not create a second window", reveal.contains("wm.addView"))
+    fun theBigCardIsThreeTabsWithChatAlwaysReachable() {
+        // Device ask: the card had too many stacked options and the chat
+        // sat below the fold (invisible in landscape). The redesign is
+        // three plain tabs; the CHAT tab carries the card's own section.
+        assertTrue(panel.contains("listOf(\"STREAM\", \"CHAT\", \"SETUP\")"))
+        val switch = member(service, "private fun switchToTab(")
+        assertTrue("tab switch must not open a second window", !switch.contains("wm.addView"))
+        val styles = member(service, "private fun applyTabStyles(")
+        assertTrue("exactly one container visible per tab", styles.contains("if (name == activeTab) View.VISIBLE else View.GONE"))
         assertTrue("chat section is the one the card built", panel.contains("chatSectionView = chatSection"))
+        assertTrue("the chat tab hosts the section", panel.contains("tabChat.addView(chatSection)"))
     }
 
     @Test

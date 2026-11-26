@@ -1,3 +1,27 @@
+## 0.5.39-dev — Device feedback: quota truth, tabbed floating card, templates, new icon
+
+### Fixed
+- **False "quota limit reached" (device-reported).** The app's local safety cap was 1,000 units/day — a realistic day (provisioning + transitions + metadata + thumbnail + stats) peaks near 900, so GO LIVE could be refused while YouTube's real pool had balance (the Account ledger showed 569/10,000). The cap is now 3,000 (still far under Google's real 10,000/day), and the message says honestly that it is the APP's guardrail, not YouTube's own limit, with the ledger on the Account page.
+- **Lag-free overlay polish.** The floating chat log no longer re-renders while its window is hidden; renders resume on show.
+
+### Changed
+- **The floating big card is now three tabs — STREAM / CHAT / SETUP (device ask).** The old single tall card stacked stats, bitrate chips, controls and chat below the fold (chat invisible in landscape). STREAM keeps the live stats + one-tap STOP, CHAT carries the full chat (link, send, float-out), SETUP keeps bitrate requests, the three audio switches and app settings. The active tab wears the accent colour.
+- **Main cards now show the color wash even on the default plate (device ask: "cards didn't adapt").** A gentle rose wash (light) / deep rose (dark) is drawn over the clay material and under the content; picking a plate changes the wash. The light theme is also richer — warm blush paper, peach-cream cards, warmer accent soft, warm floating stat pills — with every text contrast value untouched.
+- **Thumbnail: pick up to 4 MB.** The chosen image is re-encoded and stepped down (JPEG quality ladder) to fit YouTube's hard 2 MB upload limit automatically; the sheet says exactly that.
+
+### Added
+- **10 broadcast templates seeded on first load (device ask).** BGMI Ranked/Custom Rooms, Free Fire, Valorant Mobile, Warzone Mobile, GTA V RP, Minecraft, Fortnite, Clash of Clans, Ludo King — each with title/description/hashtags/game preset. Flag-guarded: your own presets and deletions always win.
+- **Game quick picks.** The game-name field now offers one-tap picks for the games mobile streamers actually play (BGMI, PUBG Mobile, Free Fire MAX, Valorant Mobile, Warzone Mobile, Fortnite, Minecraft, GTA V, Clash of Clans, Ludo King, Among Us, Roblox).
+- **Professional defaults.** Fresh broadcasts now carry a default title, a description with hashtags, and a tag line before you edit anything.
+- **New app icon and brand mark** (the red gamepad + LIVE mark you supplied) across the launcher, in-app header, floating bubble and the status-bar silhouette.
+- **docs/SCENE_LAYOUT_PLAN.md** — the Streamlabs/OBS-pattern scene upgrade plan (source ordering, shared sources, transitions, Studio Mode, widget sources, graphics layers, stinger) as agreed groundwork; plan only, nothing shipped.
+
+### Compatibility
+- GO LIVE, dual streaming, destination cards/sheets, the layout card, adaptive bitrate and the 0.5.37/0.5.38 fixes are unchanged. Seeded templates appear only when you have no presets of your own.
+
+### Reported limitations
+- NOT DEVICE VERIFIED — the tabbed floating card in landscape, the richer light theme on a real screen, the new launcher icon, template seeding, and a real GO LIVE under the raised guardrail need a phone glance.
+
 ## 0.5.38-dev — Professional YouTube pipeline + white & cream by default
 
 ### Fixed

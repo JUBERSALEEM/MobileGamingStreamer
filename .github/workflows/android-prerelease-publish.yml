@@ -102,11 +102,19 @@ jobs:
           Changes in this build (see CHANGELOG.md, ${VERSION_NAME}-dev):
 
           Fixed:
-          - The GO LIVE plan line, profile rows and readiness on the
-            Live page now update the moment you change anything
-            (they used to trail on a background ticker).
+          - False "quota limit reached": the app's own safety cap was
+            1,000 units/day and a realistic day peaks near 900, so GO
+            LIVE could be refused while YouTube's real pool had
+            balance. The cap is now 3,000 and the message names the
+            app's guardrail honestly (it is NOT YouTube's limit).
+          - The floating chat log no longer re-renders while hidden
+            (lag-free overlay polish).
 
           Changed:
+          - Main cards show the color wash even on the default plate,
+            and the light theme is richer (warm blush paper, peach
+            cards, warm floating stat pills) with all contrast values
+            untouched.
           - 2K (1440p) 60 fps is the default quality; Auto selection
             still starts from what the device advertises, capped to
             your measured upload speed, and shows any step-down
@@ -120,6 +128,15 @@ jobs:
             immediately instead of silently enabling it.
 
           Added:
+          - The floating big card is three tabs (STREAM / CHAT /
+            SETUP): chat is always one tap away, in landscape too,
+            instead of buried below the fold.
+          - 10 broadcast templates seeded on first load (BGMI, Free
+            Fire, Valorant Mobile, Warzone, GTA V, Minecraft,
+            Fortnite, Clash, Ludo) plus game quick picks, default
+            title/description/hashtags, and a new app icon.
+          - Thumbnails accept picks up to 4 MB and are compressed to
+            YouTube's 2 MB automatically.
           - Professional YouTube metadata: for a new broadcast the
             app sends your description, tags, category and game name
             (as a tag + a Game line) via videos.update and your

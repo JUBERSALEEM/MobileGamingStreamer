@@ -1,6 +1,12 @@
 package com.jubersaleem.mobilegamingstreamer
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -127,6 +133,27 @@ fun YouTubeDestinationSheet(
                 },
                 label = "Game name (a tag + a \"Game:\" line in the description)"
             )
+            // Device ask: the games people actually play, as one-tap picks.
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                VideoMetadataPlan.GAME_QUICK_PICKS.forEach { game ->
+                    Text(
+                        text = game,
+                        color = if (metadata.gameName == game) p.primaryInk else p.muted,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(percent = 50))
+                            .background(if (metadata.gameName == game) p.primarySoft else p.inset)
+                            .clickable { onMetadataChange(metadata.copy(gameName = game)) }
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                    )
+                }
+            }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -143,7 +170,7 @@ fun YouTubeDestinationSheet(
                         text = if (thumbnailSet) {
                             "Custom thumbnail set — uploaded when the broadcast is created."
                         } else {
-                            "Pick a 16:9 image (≤2 MB) — uploaded with the broadcast."
+                            "Pick an image up to 4 MB — it is compressed to YouTube's 2 MB limit automatically."
                         },
                         color = p.muted,
                         fontSize = 10.sp

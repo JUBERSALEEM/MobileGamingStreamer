@@ -1000,6 +1000,24 @@ class MainActivity : ComponentActivity() {
             privacy = directPrivacy
         )
         metadataPresets = loadedPresets
+        // Device ask: 10 ready-to-use broadcast templates on first load.
+        // Seeded ONCE (flag-guarded): the user's own saves and deletions
+        // always win afterwards.
+        if (loadedPresets.isEmpty() &&
+            !appPreferences.getBoolean(BroadcastMetadataSeeder.SEEDED_FLAG, false)
+        ) {
+            metadataPresets = BroadcastMetadataSeeder.templates()
+            try {
+                appPreferences.edit()
+                    .putString(
+                        BroadcastMetadataCodec.PREFS_KEY,
+                        BroadcastMetadataCodec.encode(broadcastMetadata, metadataPresets)
+                    )
+                    .putBoolean(BroadcastMetadataSeeder.SEEDED_FLAG, true)
+                    .apply()
+            } catch (_: Exception) {
+            }
+        }
         // M2: pre-flight encoder support (background; UI fail-open).
         refreshEncoderSupport()
         setContent {
@@ -2020,9 +2038,16 @@ class MainActivity : ComponentActivity() {
             } else {
                 bitmap
             }
+            // The picker may hand over up to a 4 MB image (device ask);
+            // YouTube's upload ceiling is a hard 2 MB, so the stored copy
+            // steps the JPEG quality down until it fits (a re-encoded
+            // 1280px JPEG lands far below that in practice).
             val file = java.io.File(filesDir, "broadcast_thumbnail.jpg")
-            file.outputStream().use {
-                scaled.compress(android.graphics.Bitmap.CompressFormat.JPEG, 88, it)
+            for (quality in intArrayOf(88, 80, 72, 64, 56, 48)) {
+                file.outputStream().use {
+                    scaled.compress(android.graphics.Bitmap.CompressFormat.JPEG, quality, it)
+                }
+                if (file.length() <= 2_097_152L) break
             }
             if (scaled !== bitmap) bitmap.recycle()
             file.absolutePath

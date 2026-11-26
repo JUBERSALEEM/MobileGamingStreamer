@@ -22,9 +22,11 @@ package com.jubersaleem.mobilegamingstreamer
  * Pure Kotlin, no Android types, no secrets (no keys/tokens/URLs).
  */
 data class BroadcastMetadata(
-    val title: String = "Mobile Gaming Streamer",
-    val description: String = "",
-    val tags: String = "",
+    val title: String = "Live gameplay • Mobile Gaming Streamer",
+    val description: String = "🔴 Streaming mobile gameplay LIVE right now! " +
+        "Drop a like, follow and join the chat.\n\n" +
+        "#gaming #live #mobilegaming #esports #gamer",
+    val tags: String = "#gaming, #live, #mobilegaming, #esports",
     val category: String = "Gaming",
     val gameName: String = "BGMI",
     val thumbnailRef: String = "",

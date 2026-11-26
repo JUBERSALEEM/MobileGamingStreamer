@@ -319,8 +319,8 @@ data class DashboardColors(
             previewPlaceholder = argbOf(p.surfaceDeep),
             rimLight = withAlpha(p.highlight, 0xCC),
             rimShade = withAlpha(p.clayEdge, 0x66),
-            statPillTop = if (p.isDark) 0xFF252B3D.toInt() else 0xFFF1ECFB.toInt(),
-            statPillBottom = if (p.isDark) 0xFF171B26.toInt() else 0xFFDFD5F2.toInt()
+            statPillTop = if (p.isDark) 0xFF252B3D.toInt() else 0xFFFFF3E4.toInt(),
+            statPillBottom = if (p.isDark) 0xFF171B26.toInt() else 0xFFEFDBC2.toInt()
         )
 
         private fun withAlpha(color: Color, alpha: Int): Int =

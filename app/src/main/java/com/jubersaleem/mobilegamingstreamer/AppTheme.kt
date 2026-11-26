@@ -71,12 +71,12 @@ data class MgsPalette(
     /**
      * The dynamic plate wash for the MAIN CARDS (device ask: choosing a
      * color plate must be visible on the big surfaces too, not only the
-     * accents). The base clay palettes are transparent (no wash); a
-     * non-default plate supplies a gentle accent wash drawn OVER the
-     * clay material and UNDER the content, so text contrast is
-     * untouched.
+     * accents). Drawn OVER the clay material and UNDER the content, so
+     * text contrast is untouched. The base palettes carry a gentle
+     * default wash too (device-reported: fully transparent read as
+     * "no colour adaptation"); choosing a plate changes the wash.
      */
-    val cardTint: Color = Color.Transparent
+    val cardTint: Color = Color(0x12C81E1E)
 )
 
 /**
@@ -87,12 +87,12 @@ data class MgsPalette(
  */
 val ClayPalette = MgsPalette(
     isDark = false,
-    background = Color(0xFFF7F1E6),        // ApplicationBackground (warm paper)
-    backgroundDeep = Color(0xFFEBDFC9),    // SurfaceSecondary (cream)
-    surface = Color(0xFFFBF5EA),           // SurfacePrimary (card cream)
-    surfaceDeep = Color(0xFFEBDFC9),       // SurfaceSecondary
-    elevated = Color(0xFFFEFAF2),          // SurfaceElevated (near-white)
-    inset = Color(0xFFEBDFC9),             // SurfaceSecondary (wells)
+    background = Color(0xFFF6EBDD),        // ApplicationBackground (warm blush paper)
+    backgroundDeep = Color(0xFFEFD9C3),    // SurfaceSecondary (peach cream)
+    surface = Color(0xFFFDF4E7),           // SurfacePrimary (card cream)
+    surfaceDeep = Color(0xFFEFD9C3),       // SurfaceSecondary
+    elevated = Color(0xFFFFF7EC),          // SurfaceElevated (near-white)
+    inset = Color(0xFFEFD9C3),             // SurfaceSecondary (wells)
     highlight = Color(0xFFFFFFFF),         // ClayHighlightColor
     text = Color(0xFF1A1F4D),              // TextPrimary
     muted = Color(0xFF3A4270),             // TextSecondary
@@ -100,7 +100,7 @@ val ClayPalette = MgsPalette(
     primary = Color(0xFFC81E1E),           // AccentPrimary
     primaryDeep = Color(0xFF8E1414),       // AccentPressed
     primaryInk = Color(0xFFA81818),        // AccentPrimary, one shade deeper for text (7.5:1 on white)
-    primarySoft = Color(0xFFFFE8E0),       // AccentSoft
+    primarySoft = Color(0xFFFFD9CB),       // AccentSoft, warmed + richer (was FFE8E0)
     onPrimary = Color(0xFFFFFFFF),         // TextOnAccent
     secondary = Color(0xFF10603D),         // AccentSecondary, deepened for text (5.1:1 on the inset)
     secondaryDeep = Color(0xFF10603D),
@@ -161,7 +161,8 @@ val ClayDarkPalette = MgsPalette(
     clayShadow = Color(0xFF140E0C),        // ClayShadowColor
     clayEdge = Color(0xFFC8B8A8),          // ClayEdge
     clayHighlight = Color(0xFFC4A990),     // ClayHighlightColor
-    clay = ClayDarkTokens
+    clay = ClayDarkTokens,
+    cardTint = Color(0x1A8E1414)           // gentle rose wash on dark cards
 )
 
 val LocalMgsPalette = staticCompositionLocalOf { ClayPalette }
