@@ -29,6 +29,7 @@ import com.jubersaleem.mobilegamingstreamer.capture.EncoderEvidenceReader
 import com.jubersaleem.mobilegamingstreamer.capture.StreamRequest
 import com.jubersaleem.mobilegamingstreamer.capture.StreamingMode
 import com.jubersaleem.mobilegamingstreamer.capture.StreamingModeCodec
+import com.jubersaleem.mobilegamingstreamer.capture.NetworkMemory
 import com.jubersaleem.mobilegamingstreamer.capture.StreamingProfileSelector
 import com.jubersaleem.mobilegamingstreamer.capture.MgsMicAccessibilityService
 import com.jubersaleem.mobilegamingstreamer.capture.RtmpBroadcastService
