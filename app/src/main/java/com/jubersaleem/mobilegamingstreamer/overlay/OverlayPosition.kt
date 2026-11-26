@@ -110,11 +110,13 @@ data class OverlayPosition(val left: Int, val top: Int) {
          * screen centre BELOW this strip — while keeping the log on the
          * natural eye-line.
          */
-        fun topCenter(screenWidth: Int, width: Int, topPx: Int): OverlayPosition =
-            OverlayPosition(
-                left = ((screenWidth - width) / 2).coerceAtLeast(0),
-                top = topPx
-            ).clamp(screenWidth, Int.MAX_VALUE, width, Int.MAX_VALUE)
+        fun topCenter(screenWidth: Int, width: Int, topPx: Int): OverlayPosition {
+            val maxLeft = (screenWidth - width).coerceAtLeast(0)
+            return OverlayPosition(
+                left = ((screenWidth - width) / 2).coerceIn(0, maxLeft),
+                top = topPx.coerceAtLeast(0)
+            )
+        }
 
         /** Fraction of screen width used for the first-run left edge. */
         const val DEFAULT_LEFT_FRACTION = 0.04f
