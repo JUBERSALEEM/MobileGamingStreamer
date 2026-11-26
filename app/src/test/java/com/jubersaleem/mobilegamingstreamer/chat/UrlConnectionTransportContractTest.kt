@@ -1,6 +1,7 @@
 package com.jubersaleem.mobilegamingstreamer.chat
 
 import com.sun.net.httpserver.HttpExchange
+import com.sun.net.httpserver.HttpHandler
 import com.sun.net.httpserver.HttpServer
 import java.net.InetSocketAddress
 import java.util.concurrent.atomic.AtomicReference
@@ -40,23 +41,29 @@ class UrlConnectionTransportContractTest {
     ) {
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         val captured = AtomicReference<Captured?>(null)
-        server.createContext("/") { exchange ->
-            try {
-                val bytes = exchange.requestBody.readBytes()
-                captured.set(
-                    Captured(
-                        method = exchange.requestMethod,
-                        path = exchange.requestURI.toString(),
-                        contentType = exchange.requestHeaders.getFirst("Content-Type"),
-                        authorization = exchange.requestHeaders.getFirst("Authorization"),
-                        body = String(bytes, Charsets.UTF_8)
+        // Explicit SAM constructor: the createContext overloads block
+        // implicit SAM inference for the trailing lambda in some
+        // compiler configurations.
+        server.createContext(
+            "/",
+            HttpHandler { exchange ->
+                try {
+                    val bytes = exchange.requestBody.readBytes()
+                    captured.set(
+                        Captured(
+                            method = exchange.requestMethod,
+                            path = exchange.requestURI.toString(),
+                            contentType = exchange.requestHeaders.getFirst("Content-Type"),
+                            authorization = exchange.requestHeaders.getFirst("Authorization"),
+                            body = String(bytes, Charsets.UTF_8)
+                        )
                     )
-                )
-                handler(exchange)
-            } finally {
-                exchange.close()
+                    handler(exchange)
+                } finally {
+                    exchange.close()
+                }
             }
-        }
+        )
         server.start()
         val handle = ServerHandle("http://127.0.0.1:${server.address.port}", captured)
         try {
