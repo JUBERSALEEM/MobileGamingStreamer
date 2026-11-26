@@ -45,6 +45,7 @@ import androidx.compose.ui.graphics.toArgb
 import com.jubersaleem.mobilegamingstreamer.ClayPalette
 import com.jubersaleem.mobilegamingstreamer.ClayDarkPalette
 import com.jubersaleem.mobilegamingstreamer.ColorPlateRegistry
+import com.jubersaleem.mobilegamingstreamer.ColorPlateSpec
 import com.jubersaleem.mobilegamingstreamer.ColorPlateTheme
 import com.jubersaleem.mobilegamingstreamer.MgsPalette
 
