@@ -28,7 +28,8 @@ refuses with a named reason when:
 
 1. a URL is not a usable `rtmp://` or `rtmps://` address;
 2. the vertical feed is selected without the YouTube horizontal feed;
-3. the vertical feed uses YouTube's **backup** ingest (`b.`) or a non-YouTube host;
+3. the vertical feed uses YouTube's **primary** ingest (`a.`), which the horizontal feed
+   already uses, or its **backup** ingest (`b.`), or a non-YouTube host;
 4. the vertical feed has no stream key;
 5. two targets publish to the same URL or the same stream key;
 6. a generic Custom RTMP destination points at a YouTube ingest while the YouTube
@@ -55,7 +56,7 @@ Steps:
 1. Open the live stream in YouTube Studio and go to the Stream settings.
 2. Set the vertical preview's output to **Encoder** and choose the **RTMP(S)** protocol.
 3. Copy the **RTMPS** Stream URL from Live Control Room. It must start with `rtmps://`.
-4. Select the **second** stream key for the vertical feed and copy it. Do not use the backup URL.
+4. Select the **second** stream key for the vertical feed and copy it. Do not use the primary or backup URL for the vertical feed.
 5. Paste the RTMPS Stream URL and the second key into the app. The horizontal feed keeps the primary key.
 6. Add the vertical feed **before** the broadcast starts. YouTube does not accept it afterwards.
 
@@ -83,6 +84,12 @@ used alone (without the YouTube horizontal feed). It is refused only when it wou
 collide with the YouTube horizontal feed.
 
 ## Limitations
+
+- **Vertical destination (decision needed).** The vertical feed may not use the primary or backup
+  ingest. YouTube rejects a second ingestion on the primary URL ("More than one ingestion is using the
+  primary URL"), and its own message suggests sending one stream to the backup URL. Under the current rule,
+  no Live Control Room URL is accepted for the vertical feed, so dual-stream cannot be set up until the
+  rule is decided. Surfaced by a YouTube Studio screenshot on 2026-11-25.
 
 - **Autostart conflict (open).** YouTube Studio requires Autostart to be off before the
   vertical layout can be edited. The app creates broadcasts with `enableAutoStart: true`

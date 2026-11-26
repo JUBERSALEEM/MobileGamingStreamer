@@ -23,11 +23,15 @@ class YouTubeDualStreamTest {
     private val backupHost = "rtmp://b.rtmp.youtube.com/live2"
     private val rtmpsHost = "rtmps://a.rtmps.youtube.com:443/live2"
 
+    // Test stand-in for a valid, non-primary, non-backup YouTube RTMPS address.
+    // The real vertical URL is user-supplied from Live Control Room.
+    private val verticalHost = "rtmps://c.rtmps.youtube.com:443/live2"
+
     private fun direct(key: String = directKey) = PlannedEndpoint(
         "YouTube", PlannedEndpoint.Role.DIRECT_YOUTUBE, "$primaryHost/$key"
     )
 
-    private fun vertical(url: String = "$rtmpsHost/$verticalKey") = PlannedEndpoint(
+    private fun vertical(url: String = "$verticalHost/$verticalKey") = PlannedEndpoint(
         "YouTube vertical", PlannedEndpoint.Role.DUAL_VERTICAL, url
     )
 
@@ -84,6 +88,18 @@ class YouTubeDualStreamTest {
         assertTrue(reason!!.contains("backup ingest"))
     }
 
+    // The primary ingest is the horizontal feed's URL. A second ingestion on it is the
+    // "More than one ingestion is using the primary URL" failure, so the vertical is refused.
+    @Test
+    fun primaryIngestIsRejectedAsVertical() {
+        val reason = YouTubeDualStreamPolicy.preflight(
+            listOf(direct(), vertical("$rtmpsHost/$verticalKey"))
+        )
+        assertNotNull(reason)
+        assertTrue(reason!!.contains("primary ingest"))
+        assertFalse("reason must not echo a key", reason.contains(verticalKey))
+    }
+
     // Item 7: the vertical feed cannot start without the horizontal YouTube feed.
     @Test
     fun verticalWithoutHorizontalIsRefused() {
@@ -96,7 +112,7 @@ class YouTubeDualStreamTest {
     @Test
     fun verticalWithHorizontalKeyIsRefused() {
         val reason = YouTubeDualStreamPolicy.preflight(
-            listOf(direct(), vertical("$rtmpsHost/$directKey"))
+            listOf(direct(), vertical("$verticalHost/$directKey"))
         )
         assertNotNull(reason)
         assertTrue(reason!!.contains("same stream key"))
@@ -105,7 +121,7 @@ class YouTubeDualStreamTest {
     // Item 9: the vertical feed needs a key segment, not only a server.
     @Test
     fun verticalWithoutKeyIsRefused() {
-        val reason = YouTubeDualStreamPolicy.preflight(listOf(direct(), vertical(rtmpsHost)))
+        val reason = YouTubeDualStreamPolicy.preflight(listOf(direct(), vertical(verticalHost)))
         assertNotNull(reason)
         assertTrue(reason!!.contains("second stream key is missing"))
     }
@@ -124,7 +140,7 @@ class YouTubeDualStreamTest {
     @Test
     fun twoVerticalsAreRefused() {
         val second = PlannedEndpoint(
-            "Second vertical", PlannedEndpoint.Role.DUAL_VERTICAL, "$rtmpsHost/fake-third-key-0004"
+            "Second vertical", PlannedEndpoint.Role.DUAL_VERTICAL, "$verticalHost/fake-third-key-0004"
         )
         val reason = YouTubeDualStreamPolicy.preflight(listOf(direct(), vertical(), second))
         assertNotNull(reason)

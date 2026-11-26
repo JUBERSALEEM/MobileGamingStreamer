@@ -140,8 +140,8 @@ object YouTubeDualStreamPolicy {
         "Keep your encoder in standard dynamic range (SDR). This app sends SDR video only.",
         "Open the live stream in YouTube Studio and go to the Stream settings.",
         "Set the vertical preview's output to Encoder, and choose the RTMP(S) protocol.",
-        "Copy the RTMPS Stream URL from Live Control Room. It must start with rtmps://, not rtmp://.",
-        "Select the second stream key for the vertical feed and copy it. Do not use the backup URL.",
+        "Copy the RTMPS Stream URL from Live Control Room. It must start with rtmps://, not rtmp://. Do not use the primary or backup URL for the vertical feed.",
+        "Select the second stream key for the vertical feed and copy it.",
         "Paste the RTMPS Stream URL and the second key into this app. The horizontal feed keeps the primary key.",
         "Add the vertical feed before the broadcast starts. YouTube does not accept a new vertical stream after it has started."
     )
@@ -179,6 +179,9 @@ object YouTubeDualStreamPolicy {
                     "Dual-stream publishes both feeds to one broadcast."
             }
             when (YouTubeIngest.classify(vertical.url)) {
+                YouTubeIngest.Kind.PRIMARY ->
+                    return "${vertical.label} cannot use YouTube's primary ingest, which the horizontal feed " +
+                        "already uses. YouTube rejects a second ingestion on the primary URL."
                 YouTubeIngest.Kind.BACKUP ->
                     return "${vertical.label} cannot use YouTube's backup ingest. " +
                         "Copy the RTMPS Stream URL for the second key from Live Control Room."

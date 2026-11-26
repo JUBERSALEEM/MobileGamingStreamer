@@ -58,7 +58,10 @@ object YouTubeDualVerticalSettings {
     fun save(context: Context, serverUrl: String, secondKey: String): String? {
         val server = serverUrl.trim()
         when (YouTubeIngest.classify(server)) {
-            YouTubeIngest.Kind.PRIMARY, YouTubeIngest.Kind.OTHER_YOUTUBE -> Unit
+            YouTubeIngest.Kind.OTHER_YOUTUBE -> Unit
+            YouTubeIngest.Kind.PRIMARY ->
+                return "YouTube's primary ingest is already used by the horizontal feed, and YouTube " +
+                    "rejects a second ingestion on it. The vertical feed cannot use the primary or backup ingest."
             YouTubeIngest.Kind.BACKUP ->
                 return "YouTube's backup ingest cannot carry the vertical feed. " +
                     "Copy the RTMPS Stream URL from Live Control Room."
