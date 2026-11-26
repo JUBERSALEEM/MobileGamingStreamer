@@ -88,7 +88,7 @@ private fun audioModeDetail(mode: String): String = when (mode) {
 }
 
 /** True while the service reports a live broadcast with down/unconfirmed video. */
-private fun isCaptureInterruptedPhase(name: String): Boolean =
+internal fun isCaptureInterruptedPhase(name: String): Boolean =
     runCatching { CaptureSessionPolicy.isInterrupted(CapturePhase.valueOf(name)) }
         .getOrDefault(false)
 
@@ -99,7 +99,7 @@ private fun isCaptureInterruptedPhase(name: String): Boolean =
  * disables (an attach is already in flight).
  */
 @Composable
-private fun CaptureInterruptionBanner(
+internal fun CaptureInterruptionBanner(
     capturePhase: String,
     onReconnectCapture: () -> Unit
 ) {
@@ -397,13 +397,8 @@ fun StreamWorkspacePage(
     onFps: (String) -> Unit,
     orientation: String,
     onOrientation: (String) -> Unit,
-    audioMode: String,
     broadcastActive: Boolean,
     broadcastStarting: Boolean,
-    capturePhase: String,
-    onGoLive: () -> Unit,
-    onStopLive: () -> Unit,
-    onReconnectCapture: () -> Unit,
     qualityUi: StreamQualityUiState = StreamQualityUiState(),
     onIframe: (String) -> Unit = {},
     /** Streaming mode (moved here from the removed Output Layout page). */
@@ -420,8 +415,6 @@ fun StreamWorkspacePage(
      * Shown BEFORE the tap so a refused pairing is never a surprise.
      */
     outputPlanLine: String? = null,
-    canGoLive: Boolean = false,
-    goLiveBlockReason: String? = null,
     visualMode: VisualQualityMode = VisualQualityMode.STANDARD,
     visualCustom: VisualQualitySettings = VisualQualitySettings(),
     onVisualMode: (VisualQualityMode) -> Unit = {},
@@ -739,107 +732,6 @@ fun StreamWorkspacePage(
             }
         }
 
-        ClaySurface(shape = RoundedCornerShape(30.dp)) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                ClaySectionLabel("Audio source")
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .then(clayInsetModifier(RoundedCornerShape(20.dp)))
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    ClayIconBadge(
-                        icon = Icons.Rounded.Mic,
-                        containerColor = p.accentSoft,
-                        contentColor = p.accentDeep
-                    )
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        Text(
-                            text = audioModeLabel(audioMode),
-                            color = p.text,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = audioModeDetail(audioMode),
-                            color = p.muted,
-                            fontSize = 10.sp,
-                            lineHeight = 14.sp
-                        )
-                    }
-                    Icon(
-                        imageVector = Icons.Rounded.ScreenRotation,
-                        contentDescription = null,
-                        modifier = Modifier.size(20.dp),
-                        tint = p.muted
-                    )
-                }
-                Text(
-                    text = "Change the mix in the Audio tab.",
-                    color = p.muted,
-                    fontSize = 10.sp
-                )
-            }
-        }
-
-        ClaySurface(shape = RoundedCornerShape(30.dp)) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                ClaySectionLabel("Transport")
-                Text(
-                    text = if (broadcastActive) {
-                        "The broadcast is running. Stop it before starting a new session."
-                    } else {
-                        "Going live asks Android for capture consent — you pick Share One App or " +
-                        "Share Entire Screen in the system picker. If capture ends mid-stream, the " +
-                        "broadcast stays live until you reconnect capture or stop."
-                    },
-                    color = p.muted,
-                    fontSize = 11.sp,
-                    lineHeight = 16.sp
-                )
-                if (broadcastActive && isCaptureInterruptedPhase(capturePhase)) {
-                    CaptureInterruptionBanner(
-                        capturePhase = capturePhase,
-                        onReconnectCapture = onReconnectCapture
-                    )
-                }
-                DestinationGateLine(
-                    reason = goLiveBlockReason?.takeIf { !canGoLive && !broadcastActive && !broadcastStarting }
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    ClayButton(
-                        label = "GO LIVE",
-                        onClick = onGoLive,
-                        enabled = !broadcastActive && !broadcastStarting && canGoLive,
-                        icon = Icons.Rounded.PlayArrow,
-                        modifier = Modifier.weight(1f)
-                    )
-                    ClayButton(
-                        label = "STOP LIVE",
-                        onClick = onStopLive,
-                        enabled = broadcastActive || broadcastStarting,
-                        style = ClayButtonStyle.Raised,
-                        icon = Icons.Rounded.PowerSettingsNew,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-            }
-        }
     }
 }
 
@@ -871,18 +763,6 @@ private fun statsDashboardLine(concurrent: Long, total: Long, polledAt: Long): S
 
 /** Honest gate line above GO LIVE: why the selection cannot start yet. */
 @Composable
-private fun DestinationGateLine(reason: String?) {
-    if (reason == null) return
-    val p = LocalMgsPalette.current
-    Text(
-        text = reason,
-        color = p.muted,
-        fontSize = 11.sp,
-        lineHeight = 16.sp,
-        fontWeight = FontWeight.Bold
-    )
-}
-
 /**
  * Picture quality: Standard / Enhanced / Custom SDR grade selector.
  * Standard installs no filter (legacy path); Enhanced and Custom
@@ -1230,146 +1110,6 @@ fun AudioMixerPage(
                     onClick = onEnableAccessibility,
                     modifier = Modifier.fillMaxWidth()
                 )
-            }
-        }
-    }
-}
-
-/** Tools page: overlay controls, encoder test and system status. */
-@Composable
-fun ToolsPage(
-    captureActive: Boolean,
-    broadcastActive: Boolean,
-    broadcastStarting: Boolean,
-    floatingControlsAvailable: Boolean,
-    onEnableFloatingControls: () -> Unit,
-    onStartCaptureTest: () -> Unit,
-    onStopCaptureTest: () -> Unit
-) {
-    val p = LocalMgsPalette.current
-    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        ClayPageHeader(
-            eyebrow = "Tools",
-            title = "Studio utilities",
-            subtitle = "Overlay controls, encoder testing and live system status."
-        )
-
-        ClaySurface(shape = RoundedCornerShape(30.dp)) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(3.dp)
-                    ) {
-                        ClaySectionLabel("Floating controls")
-                        Text(
-                            text = "Broadcast overlay",
-                            color = p.text,
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.Black
-                        )
-                    }
-                    ClayStatusPill(
-                        label = if (floatingControlsAvailable) "READY" else "PERMISSION NEEDED",
-                        tone = if (floatingControlsAvailable) ClayTone.Active else ClayTone.Warning
-                    )
-                }
-                Text(
-                    text = "Optional: allow Display over other apps. Streaming does not depend on this permission; the small control bubble appears after video is actually being sent.",
-                    color = p.muted,
-                    fontSize = 11.sp,
-                    lineHeight = 16.sp
-                )
-                ClayButton(
-                    label = if (floatingControlsAvailable) {
-                        "SHOW FLOATING CONTROLS"
-                    } else {
-                        "ENABLE FLOATING CONTROLS"
-                    },
-                    onClick = onEnableFloatingControls,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-        }
-
-        ClaySurface(shape = RoundedCornerShape(30.dp)) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(3.dp)
-                    ) {
-                        ClaySectionLabel("Capture test")
-                        Text(
-                            text = "H.264 encoder only",
-                            color = p.text,
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.Black
-                        )
-                    }
-                    ClayIconBadge(
-                        icon = Icons.Rounded.Refresh,
-                        containerColor = p.accentSoft,
-                        contentColor = p.accentDeep
-                    )
-                }
-                Text(
-                    text = "Test the H.264 encoder without connecting to a streaming platform.",
-                    color = p.muted,
-                    fontSize = 11.sp,
-                    lineHeight = 16.sp
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    ClayButton(
-                        label = "START TEST",
-                        onClick = onStartCaptureTest,
-                        enabled = !captureActive && !broadcastActive,
-                        icon = Icons.Rounded.PlayArrow,
-                        modifier = Modifier.weight(1f)
-                    )
-                    ClayButton(
-                        label = "STOP TEST",
-                        onClick = onStopCaptureTest,
-                        enabled = captureActive,
-                        style = ClayButtonStyle.Raised,
-                        icon = Icons.Rounded.PowerSettingsNew,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-            }
-        }
-
-        ClaySurface(shape = RoundedCornerShape(30.dp)) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                ClaySectionLabel("System status")
-                Spacer(Modifier.height(2.dp))
-                ClayKeyValueRow("Screen capture", if (captureActive || broadcastActive) "ACTIVE" else "READY", captureActive || broadcastActive)
-                ClayKeyValueRow("H.264 encoder", if (captureActive || broadcastActive) "SESSION STARTED" else "READY", captureActive || broadcastActive)
-                ClayKeyValueRow(
-                    "RTMP transport",
-                    when {
-                        broadcastActive -> "STREAMING"
-                        broadcastStarting -> "CONNECTING"
-                        else -> "READY TO CONNECT"
-                    },
-                    broadcastActive || broadcastStarting
-                )
-                ClayKeyValueRow("Microphone / game audio", "DEVICE DEPENDENT")
             }
         }
     }

@@ -91,6 +91,34 @@ class StreamScreenStructureTest {
     }
 
     @Test
+    fun qualityPageHasNoSecondGoLiveOrAudioCopy() {
+        // Going live happens on the Stream tab only. The Audio tab owns the mix.
+        val pages = src("StudioPages.kt")
+        val start = pages.indexOf("fun StreamWorkspacePage(")
+        assertTrue(start >= 0)
+        val body = pages.substring(start, pages.indexOf("\n}\n", start))
+        assertFalse(body.contains("\"GO LIVE\""))
+        assertFalse(body.contains("\"STOP LIVE\""))
+        assertFalse(body.contains("ClaySectionLabel(\"Audio source\")"))
+        assertFalse(body.contains("ClaySectionLabel(\"Transport\")"))
+    }
+
+    @Test
+    fun unreachableToolsPageIsRemoved() {
+        // No code path sets the page to TOOLS; the nav has no Tools entry.
+        assertFalse(src("StudioPages.kt").contains("fun ToolsPage("))
+        assertFalse(src("AppShell.kt").contains("\"TOOLS\" -> ToolsPage("))
+    }
+
+    @Test
+    fun streamTabOffersCaptureReconnect() {
+        val stream = src("StreamControlCentre.kt")
+        assertTrue(stream.contains("CaptureInterruptionBanner("))
+        assertTrue(stream.contains("isCaptureInterruptedPhase(capturePhase)"))
+        assertTrue(src("AppShell.kt").contains("onReconnectCapture = actions.onReconnectCapture"))
+    }
+
+    @Test
     fun settingsDestinationsCardIsGone() {
         val shell = src("AppShell.kt")
         assertFalse("Settings must not render a second destinations card", shell.contains("destinations = {"))

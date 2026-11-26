@@ -48,6 +48,8 @@ fun StreamControlCentrePage(
     broadcastActive: Boolean,
     broadcastStarting: Boolean,
     captureActive: Boolean,
+    capturePhase: String,
+    onReconnectCapture: () -> Unit,
     canGoLive: Boolean,
     goLiveBlockReason: String?,
     outputPlanLine: String?,
@@ -153,6 +155,21 @@ fun StreamControlCentrePage(
                         color = p.dangerDeep,
                         fontSize = 11.sp,
                         lineHeight = 15.sp
+                    )
+                }
+            }
+        }
+
+        // Capture ended mid-stream: the one place to reconnect it.
+        if (broadcastActive && isCaptureInterruptedPhase(capturePhase)) {
+            ClaySurface(shape = RoundedCornerShape(28.dp)) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    CaptureInterruptionBanner(
+                        capturePhase = capturePhase,
+                        onReconnectCapture = onReconnectCapture
                     )
                 }
             }

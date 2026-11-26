@@ -559,6 +559,8 @@ fun StudioShell(
                         broadcastActive = state.broadcastActive,
                         broadcastStarting = state.broadcastStarting,
                         captureActive = state.captureActive,
+                        capturePhase = state.capturePhase,
+                        onReconnectCapture = actions.onReconnectCapture,
                         canGoLive = state.canGoLive,
                         goLiveBlockReason = state.goLiveBlockReason,
                         outputPlanLine = state.outputPlanLine,
@@ -593,21 +595,14 @@ fun StudioShell(
                         onOrientation = actions.onOrientationChange,
                         streamingMode = state.streamingMode,
                         onSelectStreamingMode = actions.onSelectStreamingMode,
-                        audioMode = state.audioMode,
                         broadcastActive = state.broadcastActive,
                         broadcastStarting = state.broadcastStarting,
-                        capturePhase = state.capturePhase,
-                        onGoLive = actions.onGoLive,
-                        onStopLive = actions.onStopLive,
-                        onReconnectCapture = actions.onReconnectCapture,
                         qualityUi = state.streamQuality,
                         onIframe = actions.onIframeChange,
                         customDestinations = state.customDestinations,
                         destinationProfiles = state.destinationProfiles,
                         onSaveDestinationProfile = actions.onSaveDestinationProfile,
                         outputPlanLine = state.outputPlanLine,
-                        canGoLive = state.canGoLive,
-                        goLiveBlockReason = state.goLiveBlockReason,
                         visualMode = state.visualMode,
                         visualCustom = state.visualCustom,
                         onVisualMode = actions.onVisualModeChange,
@@ -766,15 +761,6 @@ fun StudioShell(
                             )
                         }
                     }
-                    "TOOLS" -> ToolsPage(
-                        captureActive = state.captureActive,
-                        broadcastActive = state.broadcastActive,
-                        broadcastStarting = state.broadcastStarting,
-                        floatingControlsAvailable = state.floatingControlsAvailable,
-                        onEnableFloatingControls = actions.onEnableFloatingControls,
-                        onStartCaptureTest = actions.onStartCaptureTest,
-                        onStopCaptureTest = actions.onStopCaptureTest
-                    )
                     else -> StudioHomePage(
                         status = state.status,
                         captureActive = state.captureActive,

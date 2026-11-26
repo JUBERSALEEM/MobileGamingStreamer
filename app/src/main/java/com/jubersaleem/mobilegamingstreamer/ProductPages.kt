@@ -118,7 +118,7 @@ fun SettingsPage(
             ClayMenuRow(
                 icon = Icons.Rounded.Person,
                 title = "Advanced Settings",
-                subtitle = "Bitrate governor, keyframes and encoder options.",
+                subtitle = "Overlay bubble and floating controls.",
                 onClick = onAdvanced
             )
             ClayMenuRow(
