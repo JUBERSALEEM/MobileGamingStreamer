@@ -1,3 +1,23 @@
+## 0.5.38-dev — Professional YouTube pipeline + white & cream by default
+
+### Fixed
+- **The Live page's GO LIVE trigger and plan line update instantly (device-reported).** Derived values (GO LIVE plan line, per-destination profile rows, readiness gate, layout card) were re-derived on a 1.5 s background ticker while the user changed quality/profiles/destinations, so the page felt one beat behind. Every mutating action now re-derives the page the moment the change lands.
+
+### Changed
+- **2K (1440p) 60 fps is the default quality (device ask).** The Live page's default request and the default per-destination profile are now 2K60 instead of 1080p30. Auto selection still starts from what the device actually advertises — capped to the measured upload speed — so a capable device now opens at 2K60 and a weaker setup steps down with the reason shown before GO LIVE.
+- **The app opens WHITE & CREAM by default (device ask).** Fresh installs get the warm white/cream claymorphism paper (surfaces, cards and the 3D clay shadows retuned warm; text/semantic colours keep their tuned contrast). Dark remains a choice, and an explicitly saved System/Dark preference is still honoured.
+- **Main cards follow the color plates dynamically (device ask).** A chosen plate now washes the main cards with a gentle accent tint (drawn over the clay material, under the content — every text/status contrast unchanged); the default plate stays untinted.
+- **Enlisting a destination asks first (device ask).** Turning a destination card ON now opens its setup sheet immediately (keys/privacy/quality — the "ask"), instead of silently enabling it.
+
+### Added
+- **The professional YouTube metadata pipeline (device ask).** Until now the session shipped a hard-coded description and kept tags/category/game name/thumbnail local-only. For a NEW broadcast the app now writes the full metadata to YouTube: your description, tags, category (Gaming/Entertainment/Music/Education/People & Blogs/Science & Tech) and game name (a tag plus a visible "Game:" line in the description) via `videos.update`, and your custom thumbnail via `thumbnails.set` — both best-effort behind the same quota guardrail, never session-fatal. A REUSED broadcast keeps the title/description you tuned in YouTube Studio; only the thumbnail is still uploaded there. The YouTube sheet states exactly this and gained Category and Thumbnail controls (a picked image is re-encoded to ≤1280 px JPEG in app storage before upload; ≤2 MB enforced).
+
+### Compatibility
+- GO LIVE, dual streaming, destination cards/sheets, adaptive stats, LIKES, the layout card and the 0.5.37 fixes are unchanged. Existing users' saved theme/profiles/selections are respected.
+
+### Reported limitations
+- NOT DEVICE VERIFIED — the 2K60 default on real hardware, the white/cream look, the plate card wash, the enable-ask popup, and the metadata/thumbnail uploads on a real channel need a phone glance (quota: metadata write 50 + thumbnail 50 units per broadcast).
+
 ## 0.5.37-dev — Color plates + device-reported stream-start & crash fixes
 
 ### Fixed

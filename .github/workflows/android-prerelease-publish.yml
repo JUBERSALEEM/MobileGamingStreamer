@@ -102,33 +102,36 @@ jobs:
           Changes in this build (see CHANGELOG.md, ${VERSION_NAME}-dev):
 
           Fixed:
-          - A configuration change (rotation, fold, density) could
-            crash the app mid-stream: the floating dashboard's
-            rebuild ran on the main thread and an exception there
-            killed the process - overlay AND stream. The rebuild is
-            now fully guarded and the stream survives.
-          - Weak uplinks could never reach a sustainable bitrate
-            (device-reported: stuck CONNECTING, stream partially
-            started or not started). Auto bitrate now descends to the
-            global minimum under sustained starvation, descends fast
-            while LIVE is unconfirmed, and the LIVE confirmation
-            window follows the measured delivery (capped at 10
-            minutes) instead of a blind 3-minute failure. The waiting
-            status shows the measured send rate, so a slow upload is
-            visible instead of mysterious.
+          - The GO LIVE plan line, profile rows and readiness on the
+            Live page now update the moment you change anything
+            (they used to trail on a background ticker).
 
           Changed:
-          - ONE simple layout choice on the Control Centre: Landscape
-            (one wide stream), Portrait (one vertical) or Dual (wide
-            + vertical at once), in plain words with the active one
-            marked. It drives the same saved profiles as before;
-            every technical control is still on the advanced
-            workspace page.
-          - Auto quality starts at what your device advertises
-            capped to the upload speed it measured last session, and
-            the quality wording is plainer (the per-destination
-            editor is labelled advanced). All previous controls are
-            still there.
+          - 2K (1440p) 60 fps is the default quality; Auto selection
+            still starts from what the device advertises, capped to
+            your measured upload speed, and shows any step-down
+            before GO LIVE.
+          - The app opens WHITE & CREAM by default (warm clay paper);
+            Dark is still a choice and a saved System/Dark preference
+            is honoured.
+          - Main cards follow the chosen color plate with a gentle
+            wash; the default plate stays untinted.
+          - Turning a destination ON now opens its setup sheet
+            immediately instead of silently enabling it.
+
+          Added:
+          - Professional YouTube metadata: for a new broadcast the
+            app sends your description, tags, category and game name
+            (as a tag + a Game line) via videos.update and your
+            custom thumbnail via thumbnails.set - best-effort, never
+            session-fatal. A reused broadcast keeps the Studio
+            metadata you tuned there. The YouTube sheet gained
+            Category and Thumbnail controls.
+
+          (0.5.37 fixes carried in this build: guarded dashboard
+          rebuild, weak-uplink bitrate descent, adaptive LIVE
+          confirmation window, one simple Landscape/Portrait/Dual
+          layout choice on the Control Centre, color plates.)
 
           Added:
           - Color plates (Appearance > Color plate): six curated

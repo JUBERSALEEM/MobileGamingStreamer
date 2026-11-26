@@ -146,6 +146,9 @@ data class StudioUiState(
     val customDestinations: List<com.jubersaleem.mobilegamingstreamer.destinations.CustomRtmpDestination> = emptyList(),
     val liveSelection: com.jubersaleem.mobilegamingstreamer.destinations.LiveSelection = com.jubersaleem.mobilegamingstreamer.destinations.LiveSelection(),
     val customDestinationKeys: Map<String, Boolean> = emptyMap(),
+    /** True when the user picked a custom thumbnail for the broadcast. */
+    val thumbnailSet: Boolean = false,
+
     /** YouTube Dual-stream vertical feed setup. Holds no key material. */
     val youTubeDualVertical: com.jubersaleem.mobilegamingstreamer.destinations.YouTubeDualVerticalSettings.Snapshot =
         com.jubersaleem.mobilegamingstreamer.destinations.YouTubeDualVerticalSettings.Snapshot(
@@ -255,6 +258,8 @@ data class StudioActions(
     val onToggleCustomDestination: (String, Boolean) -> Unit = { _, _ -> },
     val onToggleYouTubeSelection: (Boolean) -> Unit = { _ -> },
     val onToggleYouTubeDualVertical: (Boolean) -> Unit = { _ -> },
+    val onPickThumbnail: () -> Unit = {},
+    val onClearThumbnail: () -> Unit = {},
     /** Returns the named error to show, or null when saved. */
     val onSaveYouTubeDualVertical: (String, String) -> String? = { _, _ -> null },
     val onClearYouTubeDualKey: () -> Unit = {},
@@ -733,6 +738,9 @@ fun StudioShell(
                         verticalEnabled = state.youTubeDualVertical.enabled,
                         verticalReady = state.youTubeDualVertical.serverUrl.isNotBlank() &&
                             state.youTubeDualVertical.keySaved,
+                        thumbnailSet = state.thumbnailSet,
+                        onPickThumbnail = actions.onPickThumbnail,
+                        onClearThumbnail = actions.onClearThumbnail,
                         youTubeLinked = ytLinkConnected,
                         onVerticalToggle = actions.onToggleYouTubeDualVertical,
                         onOpenAccounts = { actions.onPageChange("ACCOUNTS") },

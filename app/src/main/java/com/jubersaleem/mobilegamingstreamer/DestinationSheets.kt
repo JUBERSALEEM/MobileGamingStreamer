@@ -22,6 +22,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfile
+import com.jubersaleem.mobilegamingstreamer.direct.VideoMetadataPlan
 
 /**
  * One destination's setup sheet (redesign phases 3–4): tapping a
@@ -44,6 +45,9 @@ fun YouTubeDestinationSheet(
     presets: List<MetadataPreset>,
     verticalEnabled: Boolean,
     verticalReady: Boolean,
+    thumbnailSet: Boolean,
+    onPickThumbnail: () -> Unit,
+    onClearThumbnail: () -> Unit,
     linked: Boolean,
     quality: OutputLayoutDestination?,
     onMetadataChange: (BroadcastMetadata) -> Unit,
@@ -97,8 +101,14 @@ fun YouTubeDestinationSheet(
                 metadata.privacy,
                 { v -> onMetadataChange(metadata.copy(privacy = v)) }
             )
+            ClayOptionGroup(
+                "Category",
+                VideoMetadataPlan.CATEGORY_IDS.keys.toList(),
+                metadata.category,
+                { v -> onMetadataChange(metadata.copy(category = v)) }
+            )
             ClayGroove()
-            ClaySectionLabel("Local-only details (not sent)")
+            ClaySectionLabel("Discoverability (sent with new broadcasts)")
             ClayTextField(
                 value = metadata.tags,
                 onValueChange = {
@@ -106,7 +116,7 @@ fun YouTubeDestinationSheet(
                         metadata.copy(tags = BroadcastMetadata.cap(it, BroadcastMetadata.MAX_TAGS))
                     )
                 },
-                label = "Tags (local only)"
+                label = "Tags (comma separated)"
             )
             ClayTextField(
                 value = metadata.gameName,
@@ -115,14 +125,44 @@ fun YouTubeDestinationSheet(
                         metadata.copy(gameName = BroadcastMetadata.cap(it, BroadcastMetadata.MAX_GAME))
                     )
                 },
-                label = "Game name (local only)"
+                label = "Game name (a tag + a \"Game:\" line in the description)"
             )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Thumbnail",
+                        color = p.text,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = if (thumbnailSet) {
+                            "Custom thumbnail set — uploaded when the broadcast is created."
+                        } else {
+                            "Pick a 16:9 image (≤2 MB) — uploaded with the broadcast."
+                        },
+                        color = p.muted,
+                        fontSize = 10.sp
+                    )
+                }
+                ClayButton(label = "CHOOSE", onClick = onPickThumbnail, style = ClayButtonStyle.Raised)
+                if (thumbnailSet) {
+                    ClayButton(label = "CLEAR", onClick = onClearThumbnail, style = ClayButtonStyle.Inset)
+                }
+            }
             val metadataError = BroadcastMetadata.validate(metadata)
             if (metadataError != null) {
                 Text(text = metadataError, color = p.dangerDeep, fontSize = 11.sp)
             } else {
                 Text(
-                    text = "Saved on this device. Title, description and privacy are used for the next YouTube broadcast.",
+                    text = "Saved on this device. For a NEW broadcast, title, description, privacy, " +
+                        "tags, category, game name and the thumbnail are all sent to YouTube " +
+                        "(the game name becomes a tag plus a \"Game:\" line). A REUSED broadcast " +
+                        "keeps the title/description you set in YouTube Studio.",
                     color = p.muted,
                     fontSize = 10.sp
                 )

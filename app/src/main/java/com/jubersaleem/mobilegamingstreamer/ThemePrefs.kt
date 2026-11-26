@@ -15,7 +15,11 @@ object ThemePrefs {
     fun decode(raw: String?): ThemeMode = when (raw?.trim()?.uppercase()) {
         "LIGHT" -> ThemeMode.LIGHT
         "DARK" -> ThemeMode.DARK
-        else -> ThemeMode.SYSTEM
+        "SYSTEM" -> ThemeMode.SYSTEM
+        // Device ask: a fresh install opens white & cream. An absent
+        // value used to mean SYSTEM; LIGHT is the new default while an
+        // explicitly persisted SYSTEM choice keeps following the OS.
+        else -> ThemeMode.LIGHT
     }
 
     fun encode(mode: ThemeMode): String = mode.name

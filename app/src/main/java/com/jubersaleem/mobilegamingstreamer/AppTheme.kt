@@ -14,6 +14,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
@@ -66,18 +67,32 @@ data class MgsPalette(
     val clayShadow: Color,
     val clayEdge: Color,
     val clayHighlight: Color,
-    val clay: ClayTokens
+    val clay: ClayTokens,
+    /**
+     * The dynamic plate wash for the MAIN CARDS (device ask: choosing a
+     * color plate must be visible on the big surfaces too, not only the
+     * accents). The base clay palettes are transparent (no wash); a
+     * non-default plate supplies a gentle accent wash drawn OVER the
+     * clay material and UNDER the content, so text contrast is
+     * untouched.
+     */
+    val cardTint: Color = Color.Transparent
 )
 
-/** ProGlass Claymorphism Light. Sources: ThemeClaymorphism.Light.xaml and .Light.Extras.xaml. */
+/**
+ * ProGlass Claymorphism Light on warm WHITE & CREAM (device ask: the app
+ * opens on a white/cream paper by default; the plates tint the main
+ * cards dynamically). The text/semantic colours keep their tuned
+ * contrast values — only the surfaces moved from lavender to cream.
+ */
 val ClayPalette = MgsPalette(
     isDark = false,
-    background = Color(0xFFF3F0FB),        // ApplicationBackground
-    backgroundDeep = Color(0xFFD8D0EC),    // SurfaceSecondary
-    surface = Color(0xFFE4DCF4),           // SurfacePrimary
-    surfaceDeep = Color(0xFFD8D0EC),       // SurfaceSecondary
-    elevated = Color(0xFFEDE6FA),          // SurfaceElevated
-    inset = Color(0xFFD8D0EC),             // SurfaceSecondary (wells)
+    background = Color(0xFFF7F1E6),        // ApplicationBackground (warm paper)
+    backgroundDeep = Color(0xFFEBDFC9),    // SurfaceSecondary (cream)
+    surface = Color(0xFFFBF5EA),           // SurfacePrimary (card cream)
+    surfaceDeep = Color(0xFFEBDFC9),       // SurfaceSecondary
+    elevated = Color(0xFFFEFAF2),          // SurfaceElevated (near-white)
+    inset = Color(0xFFEBDFC9),             // SurfaceSecondary (wells)
     highlight = Color(0xFFFFFFFF),         // ClayHighlightColor
     text = Color(0xFF1A1F4D),              // TextPrimary
     muted = Color(0xFF3A4270),             // TextSecondary
@@ -102,9 +117,9 @@ val ClayPalette = MgsPalette(
     danger = Color(0xFFA11E2C),            // StatusError, deepened for text (5.2:1 on inset)
     dangerDeep = Color(0xFF9A1B28),
     dangerSoft = Color(0xFFFFD9DE),        // StatusErrorSurface
-    edge = Color(0xFFDDD6F0),              // BorderSubtle
-    clayShadow = Color(0xFFA89CBC),        // ClayShadowColor
-    clayEdge = Color(0xFF5A5478),          // ClayEdge
+    edge = Color(0xFFE0D4BE),              // BorderSubtle (warm)
+    clayShadow = Color(0xFFC2B49C),        // ClayShadowColor (warm sand)
+    clayEdge = Color(0xFF5F5648),          // ClayEdge (warm charcoal)
     clayHighlight = Color(0xFFFFFFFF),     // ClayHighlightColor
     clay = ClayLightTokens
 )
@@ -276,8 +291,20 @@ fun ClaySurface(
     depth: ClayDepth = ClayDepth.Medium,
     content: @Composable ColumnScope.() -> Unit
 ) {
+    val p = LocalMgsPalette.current
+    // The dynamic plate wash (device ask): drawn AFTER the clay material
+    // (over its fill, under the content), so the chosen plate is visible
+    // on the main cards while every text/status contrast stays exactly
+    // as tuned.
+    val tinted = if (p.cardTint == Color.Transparent) {
+        modifier.then(clayRaisedModifier(shape, depth))
+    } else {
+        modifier
+            .then(clayRaisedModifier(shape, depth))
+            .then(Modifier.drawBehind { drawRect(p.cardTint) })
+    }
     Column(
-        modifier = modifier.then(clayRaisedModifier(shape, depth)),
+        modifier = tinted,
         content = content
     )
 }

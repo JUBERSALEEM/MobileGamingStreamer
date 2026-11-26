@@ -99,8 +99,11 @@ object AudioCodecs {
  *   user is told instead of being sent something else.
  */
 object DestinationProfileRules {
-    const val DEFAULT_QUALITY = "1080p"
-    const val DEFAULT_FPS = 30
+    /** Device ask: the stock request is 2K60; the selector and the Auto
+     *  bitrate ladder step down from here when the device or the network
+     *  cannot carry it (shown before start, never silently). */
+    const val DEFAULT_QUALITY = "1440p"
+    const val DEFAULT_FPS = 60
     const val DEFAULT_AUDIO_KBPS = 128
     const val DEFAULT_SAMPLE_RATE = 48_000
 

@@ -175,8 +175,11 @@ class DestinationProfileEditorTest {
         // therefore starts from the default, never the dead profile.
         val retained = DestinationProfileCodec.retainOnly(stored, setOf(youtubeId))
         assertEquals(setOf(youtubeId), retained.keys)
+        // The default rung is 2K60 (device ask); the legacy fallback
+        // arguments here still land on the same default profile.
         assertEquals(DestinationProfile(), DestinationProfileCodec.profileOrDefault(
-            retained, "d123abc", "1080p", 30, true
+            retained, "d123abc", DestinationProfileRules.DEFAULT_QUALITY,
+            DestinationProfileRules.DEFAULT_FPS, true
         ))
     }
 

@@ -27,6 +27,10 @@ object ColorPlateTheme {
         return base.withPlate(spec)
     }
 
+    /** How strongly the plate washes the main cards. */
+    private const val CARD_TINT_ALPHA_LIGHT = 0.10f
+    private const val CARD_TINT_ALPHA_DARK = 0.16f
+
     /** The floating HUD badge gradient for a plate (top → mid → bottom ARGB). */
     fun hudBadge(plateId: String?): Triple<Int, Int, Int> {
         val spec = ColorPlateRegistry.resolve(plateId)
@@ -45,7 +49,8 @@ object ColorPlateTheme {
             secondaryInk = Color(spec.darkSecondaryInk),
             accent = Color(spec.darkAccent),
             accentDeep = Color(spec.darkAccentDeep),
-            accentSoft = Color(spec.darkAccentSoft)
+            accentSoft = Color(spec.darkAccentSoft),
+            cardTint = Color(spec.hudMid).copy(alpha = CARD_TINT_ALPHA_DARK)
         )
     } else {
         copy(
@@ -59,7 +64,8 @@ object ColorPlateTheme {
             secondaryInk = Color(spec.lightSecondaryInk),
             accent = Color(spec.lightAccent),
             accentDeep = Color(spec.lightAccentDeep),
-            accentSoft = Color(spec.lightAccentSoft)
+            accentSoft = Color(spec.lightAccentSoft),
+            cardTint = Color(spec.hudMid).copy(alpha = CARD_TINT_ALPHA_LIGHT)
         )
     }
 }

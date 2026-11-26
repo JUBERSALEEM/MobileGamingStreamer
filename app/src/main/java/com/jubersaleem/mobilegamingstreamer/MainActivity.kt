@@ -15,6 +15,7 @@ import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -55,6 +56,7 @@ import com.jubersaleem.mobilegamingstreamer.direct.DirectErrors
 import com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle
 import com.jubersaleem.mobilegamingstreamer.direct.DirectProvisioning
 import com.jubersaleem.mobilegamingstreamer.direct.DirectQuota
+import com.jubersaleem.mobilegamingstreamer.direct.VideoMetadataPlan
 import com.jubersaleem.mobilegamingstreamer.direct.YouTubeDirectApi
 import com.jubersaleem.mobilegamingstreamer.destinations.CustomDestinationCodec
 import com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfile
@@ -160,8 +162,8 @@ class MainActivity : ComponentActivity() {
     private var destination by mutableStateOf(StreamDestination.NONE)
     private var visualMode by mutableStateOf(VisualQualityMode.STANDARD)
     private var visualCustom by mutableStateOf(VisualQualitySettings())
-    private var quality by mutableStateOf("1080p")
-    private var fps by mutableStateOf("30")
+    private var quality by mutableStateOf("1440p")
+    private var fps by mutableStateOf("60")
     private var orientation by mutableStateOf("LANDSCAPE")
     // M2–M7 Phase M workspace state: manual bitrate (profile default
     // until the user picks), I-frame interval, pre-flight support
@@ -1001,6 +1003,25 @@ class MainActivity : ComponentActivity() {
         // M2: pre-flight encoder support (background; UI fail-open).
         refreshEncoderSupport()
         setContent {
+            // Custom broadcast thumbnail picker (professional metadata):
+            // a picked image is re-encoded (≤1280 px wide JPEG) into the
+            // app's own files, so the path survives and the upload reads
+            // exactly what the user chose — never a content-uri that
+            // expires after the picker process dies.
+            val thumbnailPicker = rememberLauncherForActivityResult(
+                ActivityResultContracts.GetContent()
+            ) { uri ->
+                if (uri != null) {
+                    val stored = runCatching { storePickedThumbnail(uri) }.getOrNull()
+                    if (stored != null) {
+                        broadcastMetadata = broadcastMetadata.copy(thumbnailRef = stored)
+                        authGateTick += 1
+                        status = "Custom thumbnail set — uploaded with the next broadcast."
+                    } else {
+                        status = "Could not read that image — try another one."
+                    }
+                }
+            }
             MgsTheme(
                 darkTheme = ThemePrefs.isDark(
                     themeMode,
@@ -1062,6 +1083,7 @@ class MainActivity : ComponentActivity() {
                         destination = destination,
                         customDestinations = liveCustomRecords(),
                         liveSelection = currentLiveSelection(),
+                        thumbnailSet = broadcastMetadata.thumbnailRef.isNotBlank(),
                         customDestinationKeys = liveCustomRecords().associate { it.id to hasCustomKey(it.id) },
                         youTubeDualVertical = dualVerticalTick.let {
                             YouTubeDualVerticalSettings.read(this@MainActivity)
@@ -1233,14 +1255,17 @@ class MainActivity : ComponentActivity() {
                         onQualityChange = {
                             quality = it
                             streamBitrateMbps = profileDefaultMbps(it, fps)
+                            authGateTick += 1
                         },
                         onFpsChange = {
                             fps = it
                             streamBitrateMbps = profileDefaultMbps(quality, it)
+                            authGateTick += 1
                         },
                         onOrientationChange = {
                             orientation = it
                             refreshEncoderSupport()
+                            authGateTick += 1
                         },
                         onIframeChange = { iframeSeconds = it },
                         // N3/N6: governor + Direct metadata (persisted) +
@@ -1263,26 +1288,62 @@ class MainActivity : ComponentActivity() {
                         onStreamAudioMuteChange = {
                             RtmpBroadcastService.requestStreamAudioMuted(this@MainActivity, it)
                         },
-                        onDestinationChange = { setLegacyDestination(it) },
-                        onSaveDestination = { saveDestination() },
+                        onDestinationChange = {
+                            setLegacyDestination(it)
+                            authGateTick += 1
+                        },
+                        onSaveDestination = {
+                            saveDestination()
+                            authGateTick += 1
+                        },
                         onAddCustomDestination = { name, server, key ->
                             addCustomDestination(name, server, key)
+                            authGateTick += 1
                         },
                         onUpdateCustomDestination = { id, name, server, key ->
                             updateCustomDestination(id, name, server, key)
+                            authGateTick += 1
                         },
-                        onDeleteCustomDestination = { id -> deleteCustomDestination(id) },
+                        onDeleteCustomDestination = { id ->
+                            deleteCustomDestination(id)
+                            authGateTick += 1
+                        },
                         onToggleCustomDestination = { id, selected ->
                             toggleCustomDestinationSelection(id, selected)
+                            authGateTick += 1
                         },
-                        onToggleYouTubeSelection = { selected -> toggleYouTubeSelection(selected) },
-                        onToggleYouTubeDualVertical = { on -> setYouTubeDualVerticalEnabled(on) },
-                        onSaveYouTubeDualVertical = { server, key -> saveYouTubeDualVertical(server, key) },
-                        onClearYouTubeDualKey = { clearYouTubeDualKey() },
+                        onToggleYouTubeSelection = {
+                            toggleYouTubeSelection(it)
+                            authGateTick += 1
+                        },
+                        onToggleYouTubeDualVertical = {
+                            setYouTubeDualVerticalEnabled(it)
+                            authGateTick += 1
+                        },
+                        onPickThumbnail = { thumbnailPicker.launch("image/*") },
+                        onClearThumbnail = {
+                            broadcastMetadata = broadcastMetadata.copy(thumbnailRef = "")
+                            authGateTick += 1
+                        },
+                        onSaveYouTubeDualVertical = {
+                            saveYouTubeDualVertical(server, key).let { _ -> authGateTick += 1 }
+                        },
+                        onClearYouTubeDualKey = {
+                            clearYouTubeDualKey()
+                            authGateTick += 1
+                        },
                         onSaveDestinationProfile = { id, profile ->
                             saveDestinationProfile(id, profile)
+                            // Device-reported: the GO LIVE plan line, the
+                            // profile rows and the layout card must update
+                            // the moment a save lands — not one and a half
+                            // seconds later on the auth ticker.
+                            authGateTick += 1
                         },
-                        onSelectStreamingMode = { mode -> saveStreamingMode(mode) },
+                        onSelectStreamingMode = {
+                            saveStreamingMode(mode)
+                            authGateTick += 1
+                        },
                         onVisualModeChange = {
                             visualMode = it
                             pushVisualQuality()
@@ -1712,6 +1773,11 @@ class MainActivity : ComponentActivity() {
         CrashCapture.crumb(this, "provisioning started")
         val title = directTitle.ifBlank { "Mobile Gaming Streamer" }
         val privacy = directPrivacy
+        // The professional metadata (description/tags/category/game/
+        // thumbnail) captured HERE, like the title — a mid-provisioning
+        // edit cannot desynchronize what the user saw from what YouTube
+        // receives.
+        val sessionMeta = broadcastMetadata
         // The rendition this session will actually encode, declared to
         // YouTube with the stream. Captured HERE (UI thread, before the
         // worker exists) so the same selection drives the encoder intent
@@ -1809,6 +1875,22 @@ class MainActivity : ComponentActivity() {
                             )
                         )
                         finishProvisioning(generation, outcome.provisioned, null)
+                        // Professional metadata: for a NEWLY created
+                        // broadcast, write the user's tags/category/game
+                        // name and upload a chosen thumbnail (best-effort,
+                        // behind the same guardrail — a refusal or a
+                        // network failure never fails the session). A
+                        // REUSED broadcast keeps the Studio metadata the
+                        // user may have tuned there; only the thumbnail
+                        // (which touches no snippet field) is still sent
+                        // when one was chosen.
+                        enrichBroadcast(
+                            token,
+                            outcome.provisioned.broadcastId,
+                            outcome.provisioned.reused,
+                            sessionMeta,
+                            title
+                        )
                     }
                     is DirectProvisioning.Outcome.Failed -> {
                         session = DirectLifecycle.reduce(session, DirectLifecycle.Event.Fail(outcome.failure))
@@ -1827,6 +1909,120 @@ class MainActivity : ComponentActivity() {
                 )
             }
         }, "MGS-Provision").also { it.isDaemon = true; it.start() }
+    }
+
+    /**
+     * Best-effort YouTube enrichment for the session just provisioned:
+     * tags, category, game name (+ visible "Game:" description line) on
+     * a fresh broadcast via videos.update, and a chosen custom
+     * thumbnail via thumbnails.set. Every failure is logged with its
+     * stage and never fails the session — the broadcast is already
+     * live-bound when this runs.
+     */
+    private fun enrichBroadcast(
+        accessToken: String,
+        broadcastId: String,
+        reused: Boolean,
+        metadata: com.jubersaleem.mobilegamingstreamer.BroadcastMetadata,
+        sessionTitle: String
+    ) {
+        try {
+            val snippet = VideoMetadataPlan.snippetFor(metadata, !reused, sessionTitle)
+            if (snippet != null) {
+                if (!directSpend(YouTubeDirectApi.COST_VIDEO_UPDATE)) {
+                    CrashCapture.crumb(this, "metadata videos.update skipped: quota guardrail")
+                } else {
+                    when (
+                        val result = YouTubeDirectApi.updateVideoSnippet(
+                            UrlConnectionTransport(), accessToken,
+                            broadcastId, snippet.title, snippet.description,
+                            snippet.tags, snippet.categoryId
+                        )
+                    ) {
+                        is YouTubeChatApi.ApiOutcome.Ok ->
+                            CrashCapture.crumb(this, "metadata sent: tags/category/game")
+                        is YouTubeChatApi.ApiOutcome.Error -> {
+                            directRefund(YouTubeDirectApi.COST_VIDEO_UPDATE)
+                            CrashCapture.crumb(
+                                this, "metadata videos.update failed: ${result.error.message}"
+                            )
+                        }
+                        YouTubeChatApi.ApiOutcome.TransportFailed -> {
+                            directRefund(YouTubeDirectApi.COST_VIDEO_UPDATE)
+                            CrashCapture.crumb(this, "metadata videos.update: network unreachable")
+                        }
+                    }
+                }
+            }
+            val thumbPath = VideoMetadataPlan.thumbnailFor(metadata, !reused)
+            if (thumbPath != null) {
+                val file = java.io.File(thumbPath)
+                if (file.isFile && file.length() > 0) {
+                    if (!directSpend(YouTubeDirectApi.COST_THUMBNAIL_SET)) {
+                        CrashCapture.crumb(this, "thumbnail thumbnails.set skipped: quota guardrail")
+                    } else {
+                        val bytes = file.readBytes()
+                        when (
+                            val result = YouTubeDirectApi.setThumbnail(
+                                UrlConnectionTransport(), accessToken,
+                                broadcastId, bytes, "image/jpeg"
+                            )
+                        ) {
+                            is YouTubeChatApi.ApiOutcome.Ok ->
+                                CrashCapture.crumb(this, "thumbnail uploaded")
+                            is YouTubeChatApi.ApiOutcome.Error -> {
+                                directRefund(YouTubeDirectApi.COST_THUMBNAIL_SET)
+                                CrashCapture.crumb(
+                                    this, "thumbnail thumbnails.set failed: ${result.error.message}"
+                                )
+                            }
+                            YouTubeChatApi.ApiOutcome.TransportFailed -> {
+                                directRefund(YouTubeDirectApi.COST_THUMBNAIL_SET)
+                                CrashCapture.crumb(this, "thumbnail: network unreachable")
+                            }
+                        }
+                    }
+                }
+            }
+        } catch (error: Exception) {
+            CrashCapture.crumb(this, "enrichment failed: ${error.javaClass.simpleName}")
+        }
+    }
+
+    /**
+     * Re-encode a picked gallery image into the app's own storage: bounds
+     * decode → sample to ≤1280 px wide → JPEG ~88. YouTube's thumbnail
+     * upload accepts ≤2 MB; a re-encode guarantees that AND survives the
+     * picker process. Returns the stored path, or null when unreadable.
+     */
+    private fun storePickedThumbnail(uri: android.net.Uri): String? = try {
+        val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        contentResolver.openInputStream(uri)?.use {
+            android.graphics.BitmapFactory.decodeStream(it, null, bounds)
+        } ?: return null
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        var sample = 1
+        while (bounds.outWidth / (sample * 2) >= 1280) sample *= 2
+        val bitmap = android.graphics.BitmapFactory.Options().run {
+            inSampleSize = sample
+            contentResolver.openInputStream(uri)?.use {
+                android.graphics.BitmapFactory.decodeStream(it, null, this)
+            }
+        } ?: return null
+        val scaled = if (bitmap.width > 1280) {
+            val ratio = 1280f / bitmap.width
+            android.graphics.Bitmap.createScaledBitmap(
+                bitmap, 1280, (bitmap.height * ratio).toInt().coerceAtLeast(1), true
+            )
+        } else {
+            bitmap
+        }
+        val file = java.io.File(filesDir, "broadcast_thumbnail.jpg")
+        file.outputStream().use { scaled.compress(android.graphics.Bitmap.CompressFormat.JPEG, 88, it) }
+        if (scaled !== bitmap) bitmap.recycle()
+        file.absolutePath
+    } catch (_: Exception) {
+        null
     }
 
     private fun finishProvisioning(

@@ -67,6 +67,10 @@ fun StreamControlCentrePage(
     /** Vertical-feed state for the YouTube/vertical sheets. */
     verticalEnabled: Boolean = false,
     verticalReady: Boolean = false,
+    /** Custom broadcast thumbnail (picked image, sent to YouTube). */
+    thumbnailSet: Boolean = false,
+    onPickThumbnail: () -> Unit = {},
+    onClearThumbnail: () -> Unit = {},
     youTubeLinked: Boolean = false,
     onVerticalToggle: (Boolean) -> Unit = {},
     onOpenAccounts: () -> Unit = {},
@@ -202,7 +206,14 @@ fun StreamControlCentrePage(
                     destinationCards.forEach { card ->
                         DestinationCardRow(
                             card = card,
-                            onToggle = { on -> onToggleDestination(card.id, on) },
+                            // Device ask: ENLISTING a destination must ask,
+                            // not silently enable — turning a card ON opens
+                            // its setup sheet (type/keys/quality) right
+                            // away; switching OFF stays a single tap.
+                            onToggle = { on ->
+                                if (on) openSheetId = card.id
+                                onToggleDestination(card.id, on)
+                            },
                             onOpen = { openSheetId = card.id }
                         )
                     }
@@ -350,6 +361,9 @@ fun StreamControlCentrePage(
                 presets = metadataPresets,
                 verticalEnabled = verticalEnabled,
                 verticalReady = verticalReady,
+                thumbnailSet = thumbnailSet,
+                onPickThumbnail = onPickThumbnail,
+                onClearThumbnail = onClearThumbnail,
                 linked = youTubeLinked,
                 quality = qualityDestinations.firstOrNull {
                     it.id == com.jubersaleem.mobilegamingstreamer.destinations.CustomDestinationPolicy.YOUTUBE_ID

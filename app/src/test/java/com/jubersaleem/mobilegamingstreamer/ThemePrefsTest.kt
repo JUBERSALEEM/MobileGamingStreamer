@@ -6,10 +6,20 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ThemePrefsTest {
-    @Test fun decodeDefaultsToSystem() {
-        assertEquals(ThemeMode.SYSTEM, ThemePrefs.decode(null))
-        assertEquals(ThemeMode.SYSTEM, ThemePrefs.decode(""))
-        assertEquals(ThemeMode.SYSTEM, ThemePrefs.decode("garbage"))
+    @Test fun decodeDefaultsToLight() {
+        // Device ask: the app opens white & cream by default; Dark is a
+        // user choice (or a system-wide override via the DARK value).
+        assertEquals(ThemeMode.LIGHT, ThemePrefs.decode(null))
+        assertEquals(ThemeMode.LIGHT, ThemePrefs.decode(""))
+        assertEquals(ThemeMode.LIGHT, ThemePrefs.decode("garbage"))
+        // An explicitly persisted SYSTEM choice keeps following the OS.
+        assertEquals(ThemeMode.SYSTEM, ThemePrefs.decode("system"))
+    }
+
+    @Test fun encodeRoundTripsEveryMode() {
+        for (mode in ThemeMode.values()) {
+            assertEquals(mode, ThemePrefs.decode(ThemePrefs.encode(mode)))
+        }
     }
 
     @Test fun decodeRecognisesLightAndDark() {
