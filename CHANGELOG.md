@@ -1,3 +1,14 @@
+## 0.5.31-dev — LIVE confirmation retries the whole window; pinch-to-zoom floating pill
+
+### Fixed
+- **"Waiting for YouTube LIVE confirmation (status=ready)" no longer hangs while the stream runs.** The LIVE-transition request budget was 5 attempts (~75 s) — and it was consumed even when the call was skipped by the quota guardrail or died on a network error. With an Autostart-off dual broadcast, the transitions could all fail while YouTube was still settling its ingest, after which the app polled "status=ready" until timeout with no transition ever succeeding. Transitions are now retried across the whole 180 s verification window (12 attempts, one per poll), and only a call YouTube actually answered consumes an attempt. Once the ingest settles, the next transition flips the broadcast live and the app confirms LIVE.
+
+### Added
+- **Pinch-to-zoom on the floating pill.** Two fingers pinch the pill bigger or smaller (0.8×–2.5×) in place — chrome and text zoom together, touch targets grow with them, and the size is remembered across sessions, rotations and rebuilds. The dense fit stage still watches the ZOOMED width, so all seven elements stay on screen at any zoom. Single-finger drag and tap behaviour are unchanged, and a pinch never accidentally folds the pill.
+
+### Reported limitations
+- **NOT DEVICE VERIFIED.** Both fixes are JVM-tested and structure-pinned; the LIVE flip and pinch ergonomics need a phone check on a dual broadcast.
+
 ## 0.5.30-dev — Floating HUD: 3D claymorphic per-stat pills, sized up
 
 ### Added

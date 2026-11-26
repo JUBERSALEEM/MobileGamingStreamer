@@ -101,15 +101,16 @@ jobs:
 
           Changes in this build (see CHANGELOG.md, ${VERSION_NAME}-dev):
 
-          Added:
-          - Floating HUD restyled to the claymorphic pack: rose clay icon
-            badge, separate 3D slate pills for LIVE / WATCHING / VIEWS /
-            MSGS / TIME, round clay expand button.
-          - Sized up for readability (50dp pill, 30dp badge, 13sp values).
-
           Fixed:
-          - (none — visual restyle; values, behaviour and the dense
-            fit-safety stage are unchanged)
+          - "Waiting for YouTube LIVE confirmation (status=ready)" no longer
+            hangs while the stream runs: the LIVE transition is retried
+            across the whole verification window, and skipped calls no
+            longer burn the retry budget. An Autostart-off dual broadcast
+            now flips live once the ingest settles.
+
+          Added:
+          - Pinch-to-zoom on the floating pill (0.8x-2.5x, remembered);
+            chrome and text zoom together, drag and tap unchanged.
 
           Install: verify the SHA-256, copy the APK to the phone, and open it with the package installer.
           EOF
