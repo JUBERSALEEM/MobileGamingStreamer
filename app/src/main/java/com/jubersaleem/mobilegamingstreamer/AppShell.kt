@@ -86,7 +86,6 @@ private val clayNavItems = listOf(
 /** Settings sub-routes (not in the dock; reached from Settings). */
 object SettingsRoutes {
     const val ACCOUNTS = "ACCOUNTS"
-    const val OUTPUT_LAYOUT = "OUTPUT_LAYOUT"
     const val BROADCAST_MANAGER = "BROADCAST_MANAGER"
     const val APPEARANCE = "APPEARANCE"
     const val ADVANCED = "ADVANCED"
@@ -175,12 +174,9 @@ data class StudioUiState(
     /** Broadcast metadata + presets (local persistence, YouTube title/desc/privacy sent). */
     val broadcastMetadata: BroadcastMetadata = BroadcastMetadata(),
     val metadataPresets: List<MetadataPreset> = emptyList(),
-    /** Stream control centre summaries (derived from real state). */
-    val destinationSummary: List<DestinationSummaryRow> = emptyList(),
-    val preflight: List<PreflightRow> = emptyList(),
     val activeSceneName: String? = null,
     val sceneStatusLine: String = "—",
-    /** Output Layout destinations (independent profiles). */
+    /** Stream tab destination rows (YouTube plus each RTMP record). */
     val outputLayoutDestinations: List<OutputLayoutDestination> = emptyList(),
     /** Step 2 streaming mode (AUTO by default). */
     val streamingMode: com.jubersaleem.mobilegamingstreamer.capture.StreamingMode =
@@ -490,7 +486,6 @@ fun StudioShell(
                 when (state.page) {
                     "SETTINGS" -> SettingsPage(
                         onAccounts = { actions.onPageChange(AccountsHub.ROUTE) },
-                        onOutputLayout = { actions.onPageChange(SettingsRoutes.OUTPUT_LAYOUT) },
                         onBroadcastManager = { actions.onPageChange(SettingsRoutes.BROADCAST_MANAGER) },
                         onAppearance = { actions.onPageChange(SettingsRoutes.APPEARANCE) },
                         onAdvanced = { actions.onPageChange(SettingsRoutes.ADVANCED) },
@@ -498,126 +493,13 @@ fun StudioShell(
                         onTerms = { actions.onPageChange("TERMS") },
                         onPrivacy = { actions.onPageChange("PRIVACY") },
                         onAbout = { actions.onPageChange("ABOUT") },
-                        destinations = {
-                            // Real state only, read exactly the way the
-                            // accounts page reads it, so the two pages
-                            // cannot disagree. Nothing here is fabricated:
-                            // an unknown connection stays UNVERIFIED and an
-                            // unvalidated URL stays MISSING/INVALID.
-                            val ctx = LocalContext.current
-                            val manager = remember {
-                                ChatManagerHolder.get(ctx)
-                            }
-                            var snap by remember {
-                                mutableStateOf(
-                                    ChatBus.current
-                                )
-                            }
-                            var ytAuth by remember {
-                                mutableStateOf(
-                                    manager.authState(
-                                        ChatProviderId.YOUTUBE
-                                    )
-                                )
-                            }
-                            LaunchedEffect(Unit) {
-                                while (true) {
-                                    try {
-                                        snap = ChatBus.current
-                                        ytAuth = manager.authState(
-                                            ChatProviderId.YOUTUBE
-                                        )
-                                    } catch (_: Exception) {
-                                    }
-                                    kotlinx.coroutines.delay(1_500L)
-                                }
-                            }
-                            val ytProvider = snap.providers[
-                                ChatProviderId.YOUTUBE
-                            ]
-                            val ytStatus =
-                                accountLinkStatus(
-                                    id = ChatProviderId.YOUTUBE,
-                                    enabled = true,
-                                    clientIdBlank = false,
-                                    auth = ytAuth,
-                                    conn = ytProvider?.state
-                                        ?: ChatConnectionState.DISCONNECTED,
-                                    channelMissing = snap.notes["YOUTUBE:channel_missing"] == "1"
-                                )
-                            val ytConnection =
-                                DestinationReadiness
-                                    .connectionFromLinkStatus(ytStatus)
-
-                            // The legacy custom destination is the one the
-                            // RTMP row manages; its key presence comes from
-                            // the vault-backed map, never from the field.
-                            val legacyId =
-                                CustomDestinationPolicy.LEGACY_ID
-                            val legacyDestination = state.customDestinations
-                                .firstOrNull { it.id == legacyId }
-                            val legacyHasKey = state.customDestinationKeys[legacyId] == true
-                            val legacyServerValid = legacyDestination != null &&
-                                StreamUrlValidator
-                                    .isValidRtmpServerUrl(legacyDestination.serverUrl)
-                            val rtmpState = when {
-                                legacyDestination == null ||
-                                    legacyDestination.serverUrl.isBlank() ->
-                                    DestinationReadiness.EndpointState.MISSING
-                                !legacyServerValid ->
-                                    DestinationReadiness.EndpointState.INVALID
-                                !legacyHasKey ->
-                                    DestinationReadiness.EndpointState.NO_KEY
-                                else ->
-                                    DestinationReadiness.EndpointState.VALID
-                            }
-
-                            DestinationSettingsSection(
-                                youTubeConnection = ytConnection,
-                                youTubeHasChannel = ytStatus !=
-                                    AccountLinkStatus.NO_CHANNEL,
-                                youTubeChannelTitle = null,
-                                youTubeEnabled = state.liveSelection.youtube,
-                                onYouTubeToggle = { on -> actions.onToggleYouTubeSelection(on) },
-                                onYouTubeConnect = { actions.onPageChange(AccountsHub.ROUTE) },
-                                onYouTubeDisconnect = { actions.onPageChange(AccountsHub.ROUTE) },
-                                rtmpEndpointState = rtmpState,
-                                rtmpName = legacyDestination?.name,
-                                rtmpEnabled = state.liveSelection.customIds.contains(legacyId),
-                                onRtmpToggle = { on -> actions.onToggleCustomDestination(legacyId, on) },
-                                onRtmpEdit = { actions.onPageChange(AccountsHub.ROUTE) },
-                                onRtmpValidate = { actions.onPageChange(AccountsHub.ROUTE) }
-                            )
-                        }
                     )
                     AccountsHub.ROUTE -> AccountsPage(
                         onBack = { actions.onPageChange("SETTINGS") },
-                        customDestinations = state.customDestinations,
-                        liveSelection = state.liveSelection,
-                        customDestinationKeys = state.customDestinationKeys,
-                        onAddCustomDestination = actions.onAddCustomDestination,
-                        onUpdateCustomDestination = actions.onUpdateCustomDestination,
-                        onDeleteCustomDestination = actions.onDeleteCustomDestination,
-                        onToggleCustomDestination = actions.onToggleCustomDestination,
-                        onToggleYouTubeSelection = actions.onToggleYouTubeSelection,
                         youTubeDualVertical = state.youTubeDualVertical,
                         onToggleYouTubeDualVertical = actions.onToggleYouTubeDualVertical,
                         onSaveYouTubeDualVertical = actions.onSaveYouTubeDualVertical,
                         onClearYouTubeDualKey = actions.onClearYouTubeDualKey
-                    )
-                    SettingsRoutes.OUTPUT_LAYOUT -> OutputLayoutPage(
-                        destinations = state.outputLayoutDestinations,
-                        streamingMode = state.streamingMode,
-                        onSelectMode = actions.onSelectStreamingMode,
-                        onBack = { actions.onPageChange("SETTINGS") },
-                        onToggle = { id, on ->
-                            if (id == CustomDestinationPolicy.YOUTUBE_ID) {
-                                actions.onToggleYouTubeSelection(on)
-                            } else {
-                                actions.onToggleCustomDestination(id, on)
-                            }
-                        },
-                        onSaveProfile = actions.onSaveDestinationProfile
                     )
                     SettingsRoutes.BROADCAST_MANAGER -> BroadcastManagerPage(
                         metadata = state.broadcastMetadata,
@@ -686,32 +568,37 @@ fun StudioShell(
                         canGoLive = state.canGoLive,
                         goLiveBlockReason = state.goLiveBlockReason,
                         outputPlanLine = state.outputPlanLine,
-                        destinationSummary = state.destinationSummary,
+                        destinations = state.outputLayoutDestinations,
+                        customDestinations = state.customDestinations,
+                        customDestinationKeys = state.customDestinationKeys,
                         broadcastTitle = state.broadcastMetadata.title,
                         gameName = state.broadcastMetadata.gameName,
                         activeSceneName = state.activeSceneName,
-                        sceneStatus = state.sceneStatusLine,
-                        preflight = state.preflight,
                         onGoLive = actions.onGoLive,
                         onStopLive = actions.onStopLive,
-                        onOpenOutputLayout = { actions.onPageChange(SettingsRoutes.OUTPUT_LAYOUT) },
+                        onToggleDestination = { id, on ->
+                            if (id == CustomDestinationPolicy.YOUTUBE_ID) {
+                                actions.onToggleYouTubeSelection(on)
+                            } else {
+                                actions.onToggleCustomDestination(id, on)
+                            }
+                        },
+                        onConnectYouTube = { actions.onPageChange(AccountsHub.ROUTE) },
+                        onAddCustomDestination = actions.onAddCustomDestination,
+                        onUpdateCustomDestination = actions.onUpdateCustomDestination,
+                        onDeleteCustomDestination = actions.onDeleteCustomDestination,
                         onOpenBroadcastManager = { actions.onPageChange(SettingsRoutes.BROADCAST_MANAGER) },
-                        onOpenSceneDesigner = { actions.onPageChange("SCENES") },
-                        onOpenOutputEngineering = { actions.onPageChange(SettingsRoutes.OUTPUT_ENGINEERING) }
+                        onOpenAdvanced = { actions.onPageChange(SettingsRoutes.OUTPUT_ENGINEERING) }
                     )
                     SettingsRoutes.OUTPUT_ENGINEERING -> StreamWorkspacePage(
-                        server = state.server,
-                        onServer = actions.onServerChange,
-                        key = state.key,
-                        onKey = actions.onKeyChange,
-                        rememberStreamKey = state.rememberStreamKey,
-                        onRememberStreamKey = actions.onRememberStreamKeyChange,
                         quality = state.quality,
                         onQuality = actions.onQualityChange,
                         fps = state.fps,
                         onFps = actions.onFpsChange,
                         orientation = state.orientation,
                         onOrientation = actions.onOrientationChange,
+                        streamingMode = state.streamingMode,
+                        onSelectStreamingMode = actions.onSelectStreamingMode,
                         audioMode = state.audioMode,
                         broadcastActive = state.broadcastActive,
                         broadcastStarting = state.broadcastStarting,
@@ -721,9 +608,6 @@ fun StudioShell(
                         onReconnectCapture = actions.onReconnectCapture,
                         qualityUi = state.streamQuality,
                         onIframe = actions.onIframeChange,
-                        destination = state.destination,
-                        onDestination = actions.onDestinationChange,
-                        onSaveDestination = actions.onSaveDestination,
                         customDestinations = state.customDestinations,
                         destinationProfiles = state.destinationProfiles,
                         onSaveDestinationProfile = actions.onSaveDestinationProfile,
@@ -736,8 +620,6 @@ fun StudioShell(
                         onVisualCustom = actions.onVisualCustomChange,
                         onVisualReset = actions.onVisualReset,
                         onAbr = actions.onAbrChange,
-                        onDirectTitle = actions.onDirectTitleChange,
-                        onDirectPrivacy = actions.onDirectPrivacyChange,
                         onMicMuted = actions.onMicMuteChange,
                         orientationLanes = {
                             // The assignment is DERIVED from the destinations

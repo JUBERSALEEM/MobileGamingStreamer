@@ -1003,7 +1003,6 @@ class MainActivity : ComponentActivity() {
                     } else {
                         page = when (page) {
                             "ABOUT", "TERMS", "PRIVACY", "ACCOUNTS" -> "SETTINGS"
-                            SettingsRoutes.OUTPUT_LAYOUT,
                             SettingsRoutes.BROADCAST_MANAGER,
                             SettingsRoutes.APPEARANCE,
                             SettingsRoutes.ADVANCED,
@@ -1138,8 +1137,6 @@ class MainActivity : ComponentActivity() {
                         themeMode = themeMode,
                         broadcastMetadata = broadcastMetadata,
                         metadataPresets = metadataPresets,
-                        destinationSummary = buildDestinationSummary(),
-                        preflight = buildPreflight(),
                         activeSceneName = scenes.firstOrNull { it.id == activeSceneId }?.name,
                         sceneStatusLine = buildSceneStatusLine(),
                         outputLayoutDestinations = buildOutputLayoutDestinations(),
@@ -2347,98 +2344,13 @@ class MainActivity : ComponentActivity() {
         )
     }
 
-    /** Stream control centre: destination summary from real selection + profiles. */
-    private fun buildDestinationSummary(): List<DestinationSummaryRow> {
-        val selection = currentLiveSelection()
-        val profiles = destinationProfiles()
-        val rows = mutableListOf<DestinationSummaryRow>()
-        if (selection.youtube) {
-            val profile = profiles[CustomDestinationPolicy.YOUTUBE_ID] ?: DestinationProfile()
-            val linked = isYouTubeLinked()
-            rows.add(
-                DestinationSummaryRow(
-                    name = "YouTube",
-                    detail = profile.label() + if (linked) " · Connected" else " · Not connected",
-                    chip = if (linked) "ON" else "OFF",
-                    tone = if (linked) ClayTone.Active else ClayTone.Idle
-                )
-            )
-        }
-        selection.customIds.forEach { id ->
-            val custom = customDestinations.firstOrNull { it.id == id }
-            val profile = profiles[id] ?: DestinationProfile()
-            val hasKey = hasCustomKey(id)
-            val validUrl = custom != null && StreamUrlValidator.isValidRtmpServerUrl(custom.serverUrl)
-            val ready = validUrl && hasKey
-            rows.add(
-                DestinationSummaryRow(
-                    name = custom?.displayName() ?: id,
-                    detail = profile.label() + when {
-                        !validUrl -> " · Invalid URL"
-                        !hasKey -> " · Key missing"
-                        else -> " · Ready"
-                    },
-                    chip = if (ready) "ON" else "OFF",
-                    tone = if (ready) ClayTone.Active else ClayTone.Warning
-                )
-            )
-        }
-        return rows
-    }
-
-    /** Stream control centre: pre-flight from real permissions + service state. */
-    private fun buildPreflight(): List<PreflightRow> {
-        val micOk = checkSelfPermission(Manifest.permission.RECORD_AUDIO) ==
-            PackageManager.PERMISSION_GRANTED
-        val blockReason = computeGoLiveBlockReason()
-        val encoderState = VideoCapabilityGate.stateOf(
-            profileStates, quality, fps.toIntOrNull() ?: 30
-        )
-        return listOf(
-            PreflightRow(
-                "Screen capture",
-                if (captureActive || broadcastActive) "ACTIVE" else "READY",
-                if (captureActive || broadcastActive) ClayTone.Live else ClayTone.Idle
-            ),
-            PreflightRow(
-                "Microphone",
-                if (micOk) "GRANTED" else "MISSING",
-                if (micOk) ClayTone.Active else ClayTone.Warning
-            ),
-            PreflightRow(
-                "Audio config",
-                audioMode,
-                ClayTone.Idle
-            ),
-            PreflightRow(
-                "Destinations",
-                if (blockReason == null) "READY" else "BLOCKED",
-                if (blockReason == null) ClayTone.Active else ClayTone.Warning
-            ),
-            PreflightRow(
-                "Encoder",
-                when (encoderState) {
-                    CapabilityState.SUPPORTED -> "SUPPORTED"
-                    CapabilityState.UNSUPPORTED -> "CHECK"
-                    else -> "UNVERIFIED"
-                },
-                if (encoderState == CapabilityState.SUPPORTED) ClayTone.Active else ClayTone.Warning
-            ),
-            PreflightRow(
-                "Service",
-                if (broadcastActive) "LIVE" else if (broadcastStarting) "STARTING" else "STOPPED",
-                if (broadcastActive) ClayTone.Live else ClayTone.Idle
-            )
-        )
-    }
-
     private fun buildSceneStatusLine(): String {
         val active = scenes.firstOrNull { it.id == activeSceneId }
         if (active == null) return "No active scene"
         return if (broadcastActive) "Active · on air" else "Active · standby"
     }
 
-    /** Output Layout: one independent card per destination. */
+    /** Stream tab: one row per destination (YouTube plus each RTMP record). */
     private fun buildOutputLayoutDestinations(): List<OutputLayoutDestination> {
         val selection = currentLiveSelection()
         val profiles = destinationProfiles()
@@ -2471,24 +2383,8 @@ class MainActivity : ComponentActivity() {
             )
         }
         // Custom RTMP destinations: the stored records plus the live Manual RTMP
-        // record. A Manual RTMP row always shows, even before a server is set,
-        // so the user can see what to fix.
+        // record. No placeholder row: the Stream tab offers ADD when none exist.
         val records = liveCustomRecords()
-        if (records.none { it.id == CustomDestinationPolicy.LEGACY_ID }) {
-            out.add(
-                OutputLayoutDestination(
-                    id = CustomDestinationPolicy.LEGACY_ID,
-                    name = CustomDestinationPolicy.LEGACY_NAME,
-                    initial = "MR",
-                    detail = "Server URL missing. Add it on the Stream page.",
-                    chip = "OFF",
-                    chipTone = ClayTone.Warning,
-                    enabled = false,
-                    selectable = false,
-                    profile = profiles[CustomDestinationPolicy.LEGACY_ID] ?: DestinationProfile()
-                )
-            )
-        }
         records.forEach { custom ->
             val profile = profiles[custom.id] ?: DestinationProfile()
             val validUrl = StreamUrlValidator.isValidRtmpServerUrl(custom.serverUrl)

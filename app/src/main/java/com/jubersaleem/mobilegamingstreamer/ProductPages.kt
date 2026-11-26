@@ -31,21 +31,10 @@ fun SettingsPage(
     onTerms: () -> Unit,
     onPrivacy: () -> Unit,
     onAbout: () -> Unit,
-    onOutputLayout: () -> Unit = {},
     onBroadcastManager: () -> Unit = {},
     onAppearance: () -> Unit = {},
     onAdvanced: () -> Unit = {},
     onDiagnostics: () -> Unit = {},
-    /**
-     * Phase 4: the streaming-destination section.
-     *
-     * A slot rather than a long parameter list: the section needs the real
-     * account and RTMP state, which the shell owns, and keeping the
-     * wiring at the call site means Settings cannot invent a state it does
-     * not have. Passing null (the default) renders the page exactly as
-     * before.
-     */
-    destinations: (@Composable () -> Unit)? = null
 ) {
     val p = LocalMgsPalette.current
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -54,8 +43,6 @@ fun SettingsPage(
             title = "Your studio, your rules",
             subtitle = "Appearance, legal pages and privacy controls for this device."
         )
-
-        destinations?.invoke()
 
         ClaySurface(shape = RoundedCornerShape(32.dp), depth = ClayDepth.Deep) {
             Column(
@@ -116,12 +103,6 @@ fun SettingsPage(
 
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             ClaySectionLabel("Streaming setup")
-            ClayMenuRow(
-                icon = Icons.Rounded.Person,
-                title = "Output Layout",
-                subtitle = "Per-platform resolution, frame rate, orientation and bitrate.",
-                onClick = onOutputLayout
-            )
             ClayMenuRow(
                 icon = Icons.Rounded.Person,
                 title = "Metadata / Broadcast Manager",

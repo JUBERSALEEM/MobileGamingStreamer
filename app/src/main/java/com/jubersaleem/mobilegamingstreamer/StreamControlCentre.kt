@@ -1,5 +1,6 @@
 package com.jubersaleem.mobilegamingstreamer
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -7,25 +8,39 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.Layers
-import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.jubersaleem.mobilegamingstreamer.capture.StreamingMode
+import com.jubersaleem.mobilegamingstreamer.destinations.CustomDestinationPolicy
+import com.jubersaleem.mobilegamingstreamer.destinations.CustomRtmpDestination
+import com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfile
+import com.jubersaleem.mobilegamingstreamer.product.MgsPillToggle
 
 /**
- * Compact Stream control centre (main Stream page).
+ * The Stream tab: one screen to go live.
  *
- * Shows only essential information: destination summary, broadcast info,
- * current scene, pre-flight readiness and the GO LIVE control. All values
- * come from real state passed in by the shell — nothing is invented.
- * Technical settings live in Output Layout / Output Engineering.
+ * Layout, top to bottom:
+ * 1. Status and GO LIVE / STOP.
+ * 2. Where to stream: one row per destination, each with a toggle.
+ *    YouTube is connected from Accounts. RTMP destinations are added,
+ *    edited and removed here, in one dialog.
+ * 3. Title and scene, with one edit link to the Broadcast Manager.
+ * 4. One link to quality and encoder settings.
+ *
+ * Every value comes from the shell's real state. Nothing is invented.
  */
 @Composable
 fun StreamControlCentrePage(
@@ -36,18 +51,21 @@ fun StreamControlCentrePage(
     canGoLive: Boolean,
     goLiveBlockReason: String?,
     outputPlanLine: String?,
-    destinationSummary: List<DestinationSummaryRow>,
+    destinations: List<OutputLayoutDestination>,
+    customDestinations: List<CustomRtmpDestination>,
+    customDestinationKeys: Map<String, Boolean>,
     broadcastTitle: String,
     gameName: String,
     activeSceneName: String?,
-    sceneStatus: String,
-    preflight: List<PreflightRow>,
     onGoLive: () -> Unit,
     onStopLive: () -> Unit,
-    onOpenOutputLayout: () -> Unit,
+    onToggleDestination: (String, Boolean) -> Unit,
+    onConnectYouTube: () -> Unit,
+    onAddCustomDestination: (String, String, String) -> Unit,
+    onUpdateCustomDestination: (String, String, String, String?) -> Unit,
+    onDeleteCustomDestination: (String) -> Unit,
     onOpenBroadcastManager: () -> Unit,
-    onOpenSceneDesigner: () -> Unit,
-    onOpenOutputEngineering: () -> Unit
+    onOpenAdvanced: () -> Unit
 ) {
     val p = LocalMgsPalette.current
     val kind = classifyBroadcastStatus(status, broadcastActive, broadcastStarting)
@@ -65,16 +83,22 @@ fun StreamControlCentrePage(
         broadcastStarting -> "CONNECTING"
         captureActive -> "CAPTURING"
         kind == BroadcastStatusKind.ERROR -> "ERROR"
-        else -> "STANDBY"
+        else -> "READY"
     }
+
+    // Editor state for the one RTMP dialog. `editingId` null = add.
+    var showEditor by remember { mutableStateOf(false) }
+    var editingId by remember { mutableStateOf<String?>(null) }
+    val editing = editingId?.let { id -> customDestinations.firstOrNull { it.id == id } }
+
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         ClayPageHeader(
             eyebrow = "Stream",
-            title = "Control centre",
-            subtitle = "Destinations, readiness and GO LIVE — nothing else."
+            title = "Go live",
+            subtitle = "Choose where to stream, then tap GO LIVE."
         )
 
-        // GO LIVE card (most important, first).
+        // 1. Status and GO LIVE.
         ClaySurface(shape = RoundedCornerShape(30.dp), depth = ClayDepth.Deep) {
             Column(
                 modifier = Modifier.fillMaxWidth().padding(16.dp),
@@ -82,7 +106,7 @@ fun StreamControlCentrePage(
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(modifier = Modifier.weight(1f)) {
-                        ClaySectionLabel("Broadcast")
+                        ClaySectionLabel("Status")
                         Text(
                             text = stateLabel,
                             color = p.text,
@@ -92,7 +116,7 @@ fun StreamControlCentrePage(
                     }
                     ClayStatusPill(label = stateLabel, tone = tone)
                 }
-                if (outputPlanLine != null) {
+                if (outputPlanLine != null && !broadcastActive) {
                     Text(
                         text = outputPlanLine,
                         color = p.warningDeep,
@@ -110,7 +134,7 @@ fun StreamControlCentrePage(
                 }
                 if (broadcastActive) {
                     ClayButton(
-                        label = "STOP BROADCAST",
+                        label = "STOP",
                         onClick = onStopLive,
                         style = ClayButtonStyle.Raised,
                         modifier = Modifier.fillMaxWidth()
@@ -134,178 +158,245 @@ fun StreamControlCentrePage(
             }
         }
 
-        // Destination summary.
+        // 2. Where to stream.
         ClaySurface(shape = RoundedCornerShape(28.dp)) {
             Column(
                 modifier = Modifier.fillMaxWidth().padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        ClaySectionLabel("Destinations")
-                        Text(
-                            text = "Where this stream goes",
-                            color = p.text,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Black
-                        )
-                    }
-                    ClayButton(
-                        label = "MANAGE",
-                        onClick = onOpenOutputLayout,
-                        style = ClayButtonStyle.Raised
+                ClaySectionLabel("Where to stream")
+                destinations.forEach { dest ->
+                    val isYouTube = dest.id == CustomDestinationPolicy.YOUTUBE_ID
+                    DestinationRow(
+                        dest = dest,
+                        onToggle = { on -> onToggleDestination(dest.id, on) },
+                        onOpen = {
+                            if (isYouTube) {
+                                if (!dest.selectable) onConnectYouTube()
+                            } else {
+                                editingId = dest.id
+                                showEditor = true
+                            }
+                        }
                     )
                 }
-                if (destinationSummary.isEmpty()) {
+                if (destinations.none { it.id != CustomDestinationPolicy.YOUTUBE_ID }) {
                     Text(
-                        text = "No destinations enabled. Open Output Layout to enable one.",
+                        text = "No RTMP destinations yet. Add Twitch, Kick, or your own RTMP server.",
+                        color = p.muted,
+                        fontSize = 11.sp,
+                        lineHeight = 15.sp
+                    )
+                }
+                ClayButton(
+                    label = "ADD RTMP DESTINATION",
+                    onClick = {
+                        editingId = null
+                        showEditor = true
+                    },
+                    style = ClayButtonStyle.Raised,
+                    icon = Icons.Rounded.Add,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
+
+        // 3. Title and scene.
+        ClaySurface(shape = RoundedCornerShape(28.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    ClaySectionLabel("Title")
+                    Text(
+                        text = broadcastTitle.ifBlank { "—" },
+                        color = p.text,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = "Game: ${gameName.ifBlank { "—" }} · Scene: ${activeSceneName ?: "none"}",
                         color = p.muted,
                         fontSize = 11.sp
                     )
-                } else {
-                    destinationSummary.forEach { row ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = row.name,
-                                    color = p.text,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                                Text(
-                                    text = row.detail,
-                                    color = p.muted,
-                                    fontSize = 11.sp
-                                )
-                            }
-                            ClayStatusPill(label = row.chip, tone = row.tone)
-                        }
-                    }
                 }
+                ClayButton(
+                    label = "EDIT",
+                    onClick = onOpenBroadcastManager,
+                    style = ClayButtonStyle.Raised,
+                    icon = Icons.Rounded.Edit
+                )
             }
         }
 
-        // Broadcast info + scene (two compact cards).
-        ClaySurface(shape = RoundedCornerShape(28.dp)) {
-            Column(
-                modifier = Modifier.fillMaxWidth().padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        ClaySectionLabel("Broadcast info")
-                        Text(
-                            text = broadcastTitle.ifBlank { "—" },
-                            color = p.text,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Text(
-                            text = "Game: ${gameName.ifBlank { "—" }}",
-                            color = p.muted,
-                            fontSize = 11.sp
-                        )
-                    }
-                    ClayButton(
-                        label = "EDIT",
-                        onClick = onOpenBroadcastManager,
-                        style = ClayButtonStyle.Raised,
-                        icon = Icons.Rounded.Edit
-                    )
-                }
-            }
-        }
+        // 4. Quality and encoder (advanced, one place).
+        ClayButton(
+            label = "QUALITY & ENCODER",
+            onClick = onOpenAdvanced,
+            style = ClayButtonStyle.Inset,
+            icon = Icons.Rounded.Speed,
+            modifier = Modifier.fillMaxWidth()
+        )
+    }
 
-        ClaySurface(shape = RoundedCornerShape(28.dp)) {
-            Column(
-                modifier = Modifier.fillMaxWidth().padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        ClaySectionLabel("Current scene")
-                        Text(
-                            text = activeSceneName ?: "No scene selected",
-                            color = p.text,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Text(
-                            text = sceneStatus,
-                            color = p.muted,
-                            fontSize = 11.sp
-                        )
-                    }
-                    ClayButton(
-                        label = "DESIGN",
-                        onClick = onOpenSceneDesigner,
-                        style = ClayButtonStyle.Raised,
-                        icon = Icons.Rounded.Layers
-                    )
-                }
-            }
-        }
+    if (showEditor) {
+        RtmpDestinationDialog(
+            existing = editing,
+            hasKey = editing?.let { customDestinationKeys[it.id] == true } == true,
+            onDismiss = { showEditor = false },
+            onAdd = { name, server, key -> onAddCustomDestination(name, server, key) },
+            onUpdate = { id, name, server, key -> onUpdateCustomDestination(id, name, server, key) },
+            onDelete = { id -> onDeleteCustomDestination(id) }
+        )
+    }
+}
 
-        // Pre-flight readiness.
-        ClaySurface(shape = RoundedCornerShape(28.dp)) {
-            Column(
-                modifier = Modifier.fillMaxWidth().padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                ClaySectionLabel("Pre-flight readiness")
-                preflight.forEach { row ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text(
-                            text = row.label,
-                            color = p.text,
-                            fontSize = 12.sp,
-                            modifier = Modifier.weight(1f)
-                        )
-                        ClayStatusPill(label = row.state, tone = row.tone)
-                    }
-                }
-            }
-        }
-
-        // Advanced links (kept off the main surface).
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ClayButton(
-                label = "OUTPUT ENGINEERING",
-                onClick = onOpenOutputEngineering,
-                style = ClayButtonStyle.Inset,
-                icon = Icons.Rounded.Speed,
-                modifier = Modifier.weight(1f)
+/** One destination row: name, real detail, and its on/off toggle. */
+@Composable
+private fun DestinationRow(
+    dest: OutputLayoutDestination,
+    onToggle: (Boolean) -> Unit,
+    onOpen: () -> Unit
+) {
+    val p = LocalMgsPalette.current
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Column(modifier = Modifier.weight(1f).clickable(onClick = onOpen)) {
+            Text(
+                text = dest.name,
+                color = p.text,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold
             )
-            ClayButton(
-                label = "SETTINGS",
-                onClick = onOpenOutputLayout,
-                style = ClayButtonStyle.Inset,
-                icon = Icons.Rounded.Settings,
-                modifier = Modifier.weight(1f)
+            Text(
+                text = dest.detail,
+                color = p.muted,
+                fontSize = 11.sp,
+                lineHeight = 15.sp
             )
+        }
+        MgsPillToggle(
+            checked = dest.enabled,
+            onCheckedChange = onToggle,
+            label = "Stream to ${dest.name}",
+            // A destination that is not ready can still be switched off.
+            enabled = dest.selectable || dest.enabled
+        )
+    }
+}
+
+/**
+ * Add or edit one RTMP destination. The key goes only to the encrypted
+ * vault and is never shown again. A blank key on edit keeps the saved one.
+ */
+@Composable
+private fun RtmpDestinationDialog(
+    existing: CustomRtmpDestination?,
+    hasKey: Boolean,
+    onDismiss: () -> Unit,
+    onAdd: (String, String, String) -> Unit,
+    onUpdate: (String, String, String, String?) -> Unit,
+    onDelete: (String) -> Unit
+) {
+    val p = LocalMgsPalette.current
+    var name by remember { mutableStateOf(existing?.name.orEmpty()) }
+    var server by remember { mutableStateOf(existing?.serverUrl.orEmpty()) }
+    var key by remember { mutableStateOf("") }
+    val serverOk = StreamUrlValidator.isValidRtmpServerUrl(server.trim())
+    val keyOk = key.isNotBlank() || (existing != null && hasKey)
+    ClayDialog(
+        title = if (existing != null) "Edit destination" else "Add RTMP destination",
+        onDismiss = onDismiss,
+        confirmLabel = if (existing != null) "SAVE" else "ADD",
+        confirmEnabled = serverOk && keyOk,
+        onConfirm = {
+            if (existing == null) {
+                onAdd(name, server.trim(), key)
+            } else {
+                onUpdate(existing.id, name, server.trim(), key.ifBlank { null })
+            }
+            onDismiss()
+        }
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            ClayTextField(
+                value = name,
+                onValueChange = { name = it },
+                label = "Name (for example Twitch or Kick)"
+            )
+            ClayTextField(
+                value = server,
+                onValueChange = { server = it },
+                label = "Server URL (rtmp:// or rtmps://)",
+                mono = true
+            )
+            ClayTextField(
+                value = key,
+                onValueChange = { key = it },
+                label = if (existing != null) "Stream key (blank keeps the saved key)" else "Stream key",
+                password = true,
+                mono = true
+            )
+            if (server.isNotBlank() && !serverOk) {
+                Text(
+                    text = "The server URL must start with rtmp:// or rtmps:// and include a host.",
+                    color = p.danger,
+                    fontSize = 11.sp,
+                    lineHeight = 15.sp
+                )
+            }
+            Text(
+                text = "Stream keys are stored encrypted on this device and never shown after saving.",
+                color = p.muted,
+                fontSize = 11.sp,
+                lineHeight = 16.sp
+            )
+            if (existing != null) {
+                ClayButton(
+                    label = "DELETE DESTINATION",
+                    onClick = {
+                        onDelete(existing.id)
+                        onDismiss()
+                    },
+                    style = ClayButtonStyle.Raised,
+                    icon = Icons.Rounded.Delete,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
         }
     }
 }
 
-/** One destination row on the Stream control centre. */
-data class DestinationSummaryRow(
+/** One destination row as the Stream tab sees it. */
+data class OutputLayoutDestination(
+    val id: String,
     val name: String,
+    val initial: String,
     val detail: String,
     val chip: String,
-    val tone: ClayTone
+    val chipTone: ClayTone,
+    val enabled: Boolean,
+    val selectable: Boolean,
+    val profile: DestinationProfile,
+    /** What the current mode would run for this destination. Null when not computed. */
+    val selection: com.jubersaleem.mobilegamingstreamer.capture.StreamingSelection? = null
 )
 
-/** One pre-flight readiness row. */
-data class PreflightRow(
-    val label: String,
-    val state: String,
-    val tone: ClayTone
-)
+/** Plain-language description of each streaming mode. Describes behaviour, never codec internals. */
+fun modeDescription(mode: StreamingMode): String = when (mode) {
+    StreamingMode.AUTO ->
+        "Recommended. Uses the best setting this device advertises, up to each destination's saved values. " +
+            "Keeps your frame rate first. Any step-down is shown on the destination card before you go live."
+    StreamingMode.HIGH_QUALITY ->
+        "Keeps the highest resolution this device advertises, up to your saved values, with the top bitrate " +
+            "for that setting. 2K60 is used only when this device advertises it."
+    StreamingMode.PERFORMANCE ->
+        "Steady pacing: 30 fps and up to 1080p, with a sustainable bitrate. Frame pacing on your device is not measured here."
+    StreamingMode.CUSTOM ->
+        "Uses exactly the values you saved for each destination. Anything this device cannot run is rejected " +
+            "before start, with the closest compatible setting. Your saved values are never rewritten."
+}
