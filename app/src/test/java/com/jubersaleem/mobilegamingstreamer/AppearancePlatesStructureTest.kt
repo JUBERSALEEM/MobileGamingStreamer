@@ -15,9 +15,15 @@ import org.junit.Test
 class AppearancePlatesStructureTest {
 
     private fun src(path: String): String {
-        val file = File("app/src/main/java/com/jubersaleem/mobilegamingstreamer/$path")
-        assertTrue("missing source: $path", file.isFile)
-        return file.readText()
+        // AGP runs unit tests with CWD = module dir; the kotlinc harness
+        // runs from the repo root. Accept both layouts like the other
+        // structure tests do.
+        val file = listOf(
+            File("app/src/main/java/com/jubersaleem/mobilegamingstreamer/$path"),
+            File("src/main/java/com/jubersaleem/mobilegamingstreamer/$path")
+        ).firstOrNull { it.isFile }
+        assertTrue("missing source: $path", file != null)
+        return file!!.readText()
     }
 
     @Test
