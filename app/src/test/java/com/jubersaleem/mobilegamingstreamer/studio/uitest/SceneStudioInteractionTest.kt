@@ -190,7 +190,10 @@ class SceneStudioInteractionTest {
         show(editorState(listOf(testScene("s1", "One"))), recordActions(log))
         compose.onNodeWithTag("scene_canvas").assertExists()
         compose.onNodeWithText("SAVED").assertExists()
-        compose.onNodeWithText("Portrait").performClick()
+        // The hub's segmented control sits above the editor, so the
+        // orientation row can start below the fold on short test
+        // windows — scroll it into view first (sibling convention).
+        compose.onNodeWithText("Portrait").performScrollTo().performClick()
         assertEquals(listOf("orient:s1=PORTRAIT"), log)
     }
 

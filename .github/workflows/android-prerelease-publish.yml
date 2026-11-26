@@ -99,11 +99,20 @@ jobs:
 
           Signing: repository pinned development key. Updates install only over builds signed with the same key.
 
-          Changes in this build (see CHANGELOG.md, 0.5.27-dev, "Fixed"):
-          - LIVE is shown only after media has been sent, not on connection.
-          - Static screens keep feeding the encoders.
-          - Microphone access is checked before a dual start, with a clear message.
-          - Failure messages name the destination and the next step.
+          Changes in this build (see CHANGELOG.md, ${VERSION_NAME}-dev):
+
+          Added:
+          - Three-page studio: Live, Studio (Scenes + Audio merged), Settings.
+          - QUICK AUDIO row on the Live page for fast mute control.
+          - Floating total-message chat window with connection dots.
+          - Dual broadcasts auto-reconnect with a bounded retry budget.
+
+          Fixed:
+          - Dual-session WATCHING / VIEWS / TIME update live again.
+          - PARTLY LIVE shown instead of a false ON AIR when one output is down.
+          - Reconnects re-send SPS/PPS so decoders lock on quickly.
+          - Floating pill resizes to its content and never clips.
+          - Chat header shows the session total messages.
 
           Install: verify the SHA-256, copy the APK to the phone, and open it with the package installer.
           EOF
