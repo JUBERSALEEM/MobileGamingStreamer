@@ -163,7 +163,7 @@ data class LiveDashboardMetrics(
             return if (expanded) {
                 LiveDashboardMetrics(
                     heightPx = dp(56f),
-                    padHPx = dp(10f),
+                    padHPx = dp(12f),
                     padVPx = dp(7f),
                     iconPx = dp(34f),
                     liveDotPx = dp(7f),
