@@ -30,7 +30,7 @@ class DirectQuotaReserveTest {
             assertNotNull("transition ${it + 1} must still be allowed", next)
             stored = next!!.second
         }
-        assertEquals(DirectQuota.DAY_CAP, DirectQuota.spentToday(stored, now))
+        assertEquals(statsCap + 5 * YouTubeDirectApi.COST_TRANSITION, DirectQuota.spentToday(stored, now))
     }
 
     @Test

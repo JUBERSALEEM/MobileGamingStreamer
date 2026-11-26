@@ -187,7 +187,9 @@ class PhaseNStructureTest {
         assertFalse("stats must never stop the session", stats.contains("stopBroadcast("))
         // Quota guardrail gates every control-plane call.
         assertTrue(service.contains("directSpend(YouTubeDirectApi.COST_TRANSITION)"))
-        assertTrue(stats.contains("::directSpend"))
+        // Stats spend through the reserve-capped guard, never the unguarded path.
+        assertTrue(stats.contains("::directStatsSpend"))
+        assertFalse(stats.contains("spend = ::directSpend\n"))
     }
 
     @Test
