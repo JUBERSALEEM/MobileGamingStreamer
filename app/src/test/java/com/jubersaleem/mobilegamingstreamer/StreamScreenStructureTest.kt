@@ -75,8 +75,12 @@ class StreamScreenStructureTest {
         // Bitrate governor, I-frame interval and Output Engineering live once,
         // on Stream > Quality & encoder (StreamWorkspacePage).
         val advanced = src("AdvancedSettingsPage.kt")
-        assertFalse(advanced.contains("Auto-adjust bitrate"))
-        assertFalse(advanced.contains("I-frame interval"))
+        // Match code tokens only: the KDoc may still name the moved settings.
+        assertFalse(advanced.contains("ClaySectionLabel(\"Bitrate governor\")"))
+        assertFalse(advanced.contains("ClaySectionLabel(\"I-frame interval\")"))
+        assertFalse(advanced.contains("ClayOptionGroup("))
+        assertFalse(advanced.contains("ClayToggleRow("))
+        assertFalse(advanced.contains("onAbrChange"))
         assertFalse(advanced.contains("OPEN OUTPUT ENGINEERING"))
         assertTrue("overlay controls stay on Settings > Advanced", advanced.contains("\"Floating controls\""))
         val pages = src("StudioPages.kt")
