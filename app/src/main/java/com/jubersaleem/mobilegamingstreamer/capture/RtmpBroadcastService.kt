@@ -3657,6 +3657,10 @@ class RtmpBroadcastService : Service() {
         streamingConfirmed = false
         primaryConfirmed = false
         secondaryConfirmed = false
+        // Batch 2: a STOP clears the session's LIVE confirmations and
+        // timestamps — the RTMP delivery proof must never survive into
+        // the stopped state (no stale LIVE pill, no running timer).
+        rtmpConfirmedAtMs = 0L
         secondaryBitrate = 0L
         lastBitrate = 0L
         val active = display
