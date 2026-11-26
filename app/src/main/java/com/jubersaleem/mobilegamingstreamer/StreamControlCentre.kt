@@ -1,6 +1,5 @@
 package com.jubersaleem.mobilegamingstreamer
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -21,8 +20,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -65,7 +62,6 @@ fun StreamControlCentrePage(
     onGoLive: () -> Unit,
     onStopLive: () -> Unit,
     onToggleDestination: (String, Boolean) -> Unit,
-    onSetOrientation: (String, Boolean) -> Unit,
     onConnectYouTube: () -> Unit,
     onAddCustomDestination: (String, String, String) -> Unit,
     onUpdateCustomDestination: (String, String, String, String?) -> Unit,
@@ -199,7 +195,6 @@ fun StreamControlCentrePage(
                     val isYouTube = dest.id == CustomDestinationPolicy.YOUTUBE_ID
                     DestinationRow(
                         dest = dest,
-                        onOrientation = { portrait -> onSetOrientation(dest.id, portrait) },
                         onToggle = { on -> onToggleDestination(dest.id, on) },
                         onOpen = {
                             if (isYouTube) {
@@ -288,7 +283,6 @@ fun StreamControlCentrePage(
 private fun DestinationRow(
     dest: OutputLayoutDestination,
     onToggle: (Boolean) -> Unit,
-    onOrientation: (Boolean) -> Unit,
     onOpen: () -> Unit
 ) {
     val p = LocalMgsPalette.current
@@ -310,19 +304,6 @@ private fun DestinationRow(
                 fontSize = 11.sp,
                 lineHeight = 15.sp
             )
-            OrientationSwitch(
-                portrait = dest.portrait,
-                canPortrait = dest.canSetPortrait,
-                onSelect = onOrientation
-            )
-            dest.portraitNote?.let { note ->
-                Text(
-                    text = note,
-                    color = p.muted,
-                    fontSize = 10.sp,
-                    lineHeight = 14.sp
-                )
-            }
         }
         MgsPillToggle(
             checked = dest.enabled,
@@ -416,40 +397,6 @@ private fun RtmpDestinationDialog(
     }
 }
 
-/**
- * Landscape | Portrait for one destination. Only the selected value is
- * highlighted; Portrait is dimmed while it cannot be chosen.
- */
-@Composable
-private fun OrientationSwitch(
-    portrait: Boolean,
-    canPortrait: Boolean,
-    onSelect: (Boolean) -> Unit
-) {
-    val p = LocalMgsPalette.current
-    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        listOf("Landscape" to false, "Portrait" to true).forEach { (label, value) ->
-            val selected = portrait == value
-            val enabled = !selected && (!value || canPortrait)
-            Text(
-                text = label,
-                color = when {
-                    selected -> p.accentDeep
-                    enabled -> p.text
-                    else -> p.muted.copy(alpha = 0.45f)
-                },
-                fontSize = 11.sp,
-                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(if (selected) p.accentSoft else Color.Transparent)
-                    .clickable(enabled = enabled) { onSelect(value) }
-                    .padding(horizontal = 8.dp, vertical = 5.dp)
-            )
-        }
-    }
-}
-
 /** One destination row as the Stream tab sees it. */
 data class OutputLayoutDestination(
     val id: String,
@@ -462,13 +409,7 @@ data class OutputLayoutDestination(
     val selectable: Boolean,
     val profile: DestinationProfile,
     /** What the current mode would run for this destination. Null when not computed. */
-    val selection: com.jubersaleem.mobilegamingstreamer.capture.StreamingSelection? = null,
-    /** Landscape (false) or Portrait (true) for this destination. */
-    val portrait: Boolean = false,
-    /** False when Portrait cannot be chosen yet (YouTube second key missing). */
-    val canSetPortrait: Boolean = true,
-    /** Short line under the switch, e.g. why Portrait is unavailable. */
-    val portraitNote: String? = null
+    val selection: com.jubersaleem.mobilegamingstreamer.capture.StreamingSelection? = null
 )
 
 /** Plain-language description of each streaming mode. Describes behaviour, never codec internals. */

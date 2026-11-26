@@ -58,8 +58,6 @@ import com.jubersaleem.mobilegamingstreamer.destinations.CustomDestinationCodec
 import com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfile
 import com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfileCodec
 import com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfileRules
-import com.jubersaleem.mobilegamingstreamer.destinations.LaneAutoQuality
-import com.jubersaleem.mobilegamingstreamer.destinations.ScalingMode
 import com.jubersaleem.mobilegamingstreamer.destinations.LiveOutputPlan
 import com.jubersaleem.mobilegamingstreamer.destinations.LiveOutputPlanCodec
 import com.jubersaleem.mobilegamingstreamer.capture.DestinationRouting
@@ -1261,7 +1259,6 @@ class MainActivity : ComponentActivity() {
                         onSaveDestinationProfile = { id, profile ->
                             saveDestinationProfile(id, profile)
                         },
-                        onSetDestinationOrientation = { id, portrait -> setDestinationOrientation(id, portrait) },
                         onSelectStreamingMode = { mode -> saveStreamingMode(mode) },
                         onVisualModeChange = {
                             visualMode = it
@@ -2293,46 +2290,6 @@ class MainActivity : ComponentActivity() {
     }
 
     /** Enable or disable the YouTube Dual-stream vertical feed. */
-    /** YouTube Portrait is the dual vertical copy. Returns (portrait, canSet, note). */
-    private fun youTubePortraitState(): Triple<Boolean, Boolean, String?> {
-        val snap = YouTubeDualVerticalSettings.read(this)
-        val on = snap.enabled
-        val ready = snap.keySaved && snap.serverUrl.isNotBlank()
-        val note = when {
-            on -> "Dual stream: a vertical copy goes out on your second key."
-            !ready -> "Add the second key in Accounts to enable Portrait."
-            else -> null
-        }
-        return Triple(on, ready || on, note)
-    }
-
-    /**
-     * Stream tab row switch: one destination's Landscape or Portrait.
-     * Quality is chosen automatically for the orientation. YouTube Portrait
-     * is refused until its second key is saved, so the switch never lies.
-     */
-    private fun setDestinationOrientation(id: String, portrait: Boolean) {
-        if (id == CustomDestinationPolicy.YOUTUBE_ID) {
-            val snap = YouTubeDualVerticalSettings.read(this)
-            if (portrait && !(snap.keySaved && snap.serverUrl.isNotBlank())) return
-            setYouTubeDualVerticalEnabled(portrait)
-            return
-        }
-        val current = destinationProfiles()[id] ?: DestinationProfile()
-        val (quality, fps) = LaneAutoQuality.forOrientation(portrait) { q, f ->
-            VideoCapabilityGate.stateOf(profileStates, q, f)
-        }
-        saveDestinationProfile(
-            id,
-            current.copy(
-                orientation = if (portrait) OutputOrientation.PORTRAIT else OutputOrientation.LANDSCAPE,
-                quality = quality,
-                fps = fps,
-                scaling = if (portrait) ScalingMode.FILL else ScalingMode.FIT
-            )
-        )
-    }
-
     private fun setYouTubeDualVerticalEnabled(on: Boolean) {
         YouTubeDualVerticalSettings.setEnabled(this, on)
         dualVerticalTick += 1
@@ -2402,7 +2359,6 @@ class MainActivity : ComponentActivity() {
         run {
             val profile = profiles[CustomDestinationPolicy.YOUTUBE_ID] ?: DestinationProfile()
             val linked = isYouTubeLinked()
-            val ytPortrait = youTubePortraitState()
             val selectable = linked
             out.add(
                 OutputLayoutDestination(
@@ -2422,9 +2378,6 @@ class MainActivity : ComponentActivity() {
                     },
                     enabled = selection.youtube,
                     selectable = selectable,
-                    portrait = ytPortrait.first,
-                    canSetPortrait = ytPortrait.second,
-                    portraitNote = ytPortrait.third,
                     profile = profile
                 )
             )
@@ -2460,7 +2413,6 @@ class MainActivity : ComponentActivity() {
                     },
                     enabled = enabled,
                     selectable = selectable,
-                    portrait = profile.orientation == OutputOrientation.PORTRAIT,
                     profile = profile
                 )
             )
