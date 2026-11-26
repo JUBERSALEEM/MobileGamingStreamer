@@ -445,7 +445,8 @@ class OverlayChatController(
         textSize = 11f
     }
 
-    private fun sectionLabel(text: String): View = TextView(service).apply {
+    /** TextView (not View): the header binds the session total into it. */
+    private fun sectionLabel(text: String): TextView = TextView(service).apply {
         this.text = text
         setTextColor(0xFF9C97B3.toInt())
         textSize = 10f
