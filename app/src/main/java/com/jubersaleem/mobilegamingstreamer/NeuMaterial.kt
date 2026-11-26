@@ -13,17 +13,18 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 
 /**
- * Neumorphic surface: one tone, an up-left light shadow and a down-right dark
- * shadow. Concave (inset) surfaces are a flat tone with the same two shadows drawn
- * inside the shape.
+ * Neumorphic surface: one tone, a light shadow up-left and a dark shadow down-right.
  *
- * Two shadows are needed, so this uses framework Paint.setShadowLayer, one layer
- * per shadow, which is why it is not Compose Modifier.shadow (one shadow only).
- * Inset shadows use a hole path (ring with an even-odd fill) clipped to the shape,
- * so only the shadow that falls inside the shape is visible.
+ * Depth is continuous, from [MgsSurfaceState.depth] (0 raised, 1 pressed-in). The
+ * outer shadows fade out as the inner shadows fade in, so a press visibly moves the
+ * light source across the surface, not just the shade. Concave relief is depth 1.
  *
- * No rim: neumorphism is defined by the shadows alone. Drawn behind content in
- * drawWithCache, so text is never inside a shadow.
+ * Two shadows need framework Paint.setShadowLayer, one layer each. Compose
+ * Modifier.shadow gives one shadow only, so it cannot produce this.
+ *
+ * A hybrid border (1dp) gives non-text contrast for the edge, following the
+ * accessibility guidance for neumorphism. Selected surfaces take an accent border.
+ * Drawn behind content in drawWithCache, so text is never inside a shadow.
  */
 fun Modifier.neumorphicMaterial(
     palette: MgsPalette,
@@ -33,14 +34,19 @@ fun Modifier.neumorphicMaterial(
     rank: ClayRank,
     lift: Boolean,
     drop: Boolean,
-    @Suppress("UNUSED_PARAMETER") rim: Boolean
+    rim: Boolean,
+    state: MgsSurfaceState
 ): Modifier {
+    val recipe = MgsStyleEngine.recipe(palette)
     val fillArgb = fill.toArgb()
     val lightArgb = palette.clayHighlight.copy(alpha = NeuTokens.LIGHT_ALPHA).toArgb()
     val darkArgb = palette.clayShadow.copy(alpha = NeuTokens.shadeAlpha(palette.isDark)).toArgb()
     val concave = relief == ClayRelief.Concave
     val raisedOffset = NeuTokens.offsetDp(rank, lift)
     val raisedBlur = NeuTokens.blurDp(rank, lift)
+    val depth = if (concave) 1f else state.depth
+    val selected = state.selected
+    val borderArgb = if (selected) recipe.accent.toArgb() else recipe.hybridBorder.toArgb()
     return this.drawWithCache {
         val density = this.density
         val dOff = raisedOffset * density
@@ -62,38 +68,53 @@ fun Modifier.neumorphicMaterial(
             style = Paint.Style.FILL
             color = fillArgb
         }
-        val lightShadow = shadowPaint(fillArgb, lightArgb, dBlur, -dOff, -dOff)
-        val darkShadow = shadowPaint(fillArgb, darkArgb, dBlur, dOff, dOff)
+        // Outer shadows: light up-left, dark down-right. Alpha is set per draw by depth.
+        val lightShadow = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; color = fillArgb }
+        val darkShadow = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; color = fillArgb }
         // Inner shadows: the ring's shadow falls onto the inside of the shape.
-        val innerDark = shadowPaint(black, darkArgb, iBlur, iOff, iOff)
-        val innerLight = shadowPaint(black, lightArgb, iBlur, -iOff, -iOff)
+        val innerDark = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; color = black }
+        val innerLight = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; color = black }
+        val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = (if (selected) MgsStyleEngine.SELECTED_BORDER_DP else MgsStyleEngine.HYBRID_BORDER_DP) * density
+            color = borderArgb
+        }
 
         onDrawBehind {
             val canvas = drawContext.canvas.nativeCanvas
-            if (concave) {
-                canvas.drawPath(path, fillPaint)
+            val raisedWeight = if (drop && !concave) 1f - depth else 0f
+            val insetWeight = depth
+
+            if (raisedWeight > WEIGHT_EPSILON) {
+                lightShadow.setShadowLayer(dBlur.coerceAtLeast(0.1f), -dOff, -dOff, argbWithWeight(lightArgb, raisedWeight))
+                darkShadow.setShadowLayer(dBlur.coerceAtLeast(0.1f), dOff, dOff, argbWithWeight(darkArgb, raisedWeight))
+                canvas.drawPath(path, lightShadow)
+                canvas.drawPath(path, darkShadow)
+            }
+            canvas.drawPath(path, fillPaint)
+            if (insetWeight > WEIGHT_EPSILON) {
+                innerDark.setShadowLayer(iBlur.coerceAtLeast(0.1f), iOff, iOff, argbWithWeight(darkArgb, insetWeight))
+                innerLight.setShadowLayer(iBlur.coerceAtLeast(0.1f), -iOff, -iOff, argbWithWeight(lightArgb, insetWeight))
                 canvas.save()
                 canvas.clipPath(path)
                 canvas.drawPath(ring, innerDark)
                 canvas.drawPath(ring, innerLight)
                 canvas.restore()
-            } else {
-                if (drop) {
-                    canvas.drawPath(path, lightShadow)
-                    canvas.drawPath(path, darkShadow)
-                }
-                canvas.drawPath(path, fillPaint)
+            }
+            if (rim) {
+                canvas.drawPath(path, borderPaint)
             }
         }
     }
 }
 
-private fun shadowPaint(paintArgb: Int, shadowArgb: Int, blurPx: Float, dx: Float, dy: Float): Paint =
-    Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL
-        color = paintArgb
-        setShadowLayer(blurPx.coerceAtLeast(0.1f), dx, dy, shadowArgb)
-    }
+private const val WEIGHT_EPSILON = 0.01f
+
+/** Scales the alpha of an ARGB colour by [weight] (0..1), keeping its RGB. */
+private fun argbWithWeight(argb: Int, weight: Float): Int {
+    val alpha = ((argb ushr 24) and 0xFF) * weight.coerceIn(0f, 1f)
+    return ((alpha.toInt() and 0xFF) shl 24) or (argb and 0x00FFFFFF)
+}
 
 private fun androidPath(outline: Outline): Path = Path().apply {
     when (outline) {

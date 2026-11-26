@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -103,10 +104,17 @@ fun ClayButton(
         animationSpec = tween(durationMillis = 130),
         label = "clayButtonScale"
     )
+    val pressFraction by animateFloatAsState(
+        targetValue = if (pressed && enabled) 1f else 0f,
+        animationSpec = tween(durationMillis = 130),
+        label = "clayButtonPress"
+    )
     val shape = RoundedCornerShape(20.dp)
     val contentColor = if (style == ClayButtonStyle.Filled) p.onPrimary else p.text
     // ProGlass button template: Control rank, concave while pressed (press inverts the bevel).
-    val relief = if (style == ClayButtonStyle.Inset || (pressed && enabled)) {
+    // Clay inverts the bevel on press. Glass and Neumorphism use [pressFraction] instead.
+    val isClay = p.material == MgsMaterial.CLAY
+    val relief = if (style == ClayButtonStyle.Inset || (isClay && pressed && enabled)) {
         ClayRelief.Concave
     } else {
         ClayRelief.Convex
@@ -129,7 +137,8 @@ fun ClayButton(
                 fill = fillColor,
                 relief = relief,
                 rank = ClayRank.Control,
-                drop = style != ClayButtonStyle.Inset
+                drop = style != ClayButtonStyle.Inset,
+                state = MgsSurfaceState(pressed = pressFraction)
             )
             .clip(shape)
             .clickable(
@@ -185,10 +194,15 @@ fun ClayTextField(
     leadingIcon: ImageVector? = null
 ) {
     val p = LocalMgsPalette.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val focused by interactionSource.collectIsFocusedAsState()
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
-        modifier = modifier.then(clayInsetModifier(RoundedCornerShape(18.dp), rim = false)),
+        modifier = modifier.then(
+            clayInsetModifier(RoundedCornerShape(18.dp), rim = false, state = MgsSurfaceState(focused = focused))
+        ),
+        interactionSource = interactionSource,
         singleLine = singleLine,
         textStyle = TextStyle(fontFamily = if (mono) FontFamily.Monospace else null),
         label = { Text(label, fontSize = 12.sp) },
@@ -261,7 +275,8 @@ fun ClayOptionGroup(
                                     palette = p,
                                     shape = itemShape,
                                     fill = p.surface,
-                                    rank = ClayRank.Control
+                                    rank = ClayRank.Control,
+                                    state = MgsSurfaceState(selected = true)
                                 )
                             } else {
                                 Modifier
@@ -305,7 +320,7 @@ fun ClayToggleRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .then(clayInsetModifier(RoundedCornerShape(20.dp)))
+            .then(clayInsetModifier(RoundedCornerShape(20.dp), state = MgsSurfaceState(selected = checked)))
             .toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange)
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -374,7 +389,8 @@ fun ClayNavDock(
                                     palette = p,
                                     shape = itemShape,
                                     fill = p.surface,
-                                    rank = ClayRank.Control
+                                    rank = ClayRank.Control,
+                                    state = MgsSurfaceState(selected = true)
                                 )
                             } else {
                                 Modifier
@@ -550,11 +566,24 @@ fun ClayMenuRow(
 ) {
     val p = LocalMgsPalette.current
     val shape = RoundedCornerShape(22.dp)
+    val source = remember { MutableInteractionSource() }
+    val rowPressed by source.collectIsPressedAsState()
+    val pressFraction by animateFloatAsState(
+        targetValue = if (rowPressed) 1f else 0f,
+        animationSpec = tween(durationMillis = 130),
+        label = "clayMenuPress"
+    )
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .then(clayRaisedModifier(shape, ClayDepth.Subtle))
-            .clickable(onClickLabel = title, role = Role.Button, onClick = onClick)
+            .then(clayRaisedModifier(shape, ClayDepth.Subtle, MgsSurfaceState(pressed = pressFraction)))
+            .clickable(
+                interactionSource = source,
+                indication = null,
+                onClickLabel = title,
+                role = Role.Button,
+                onClick = onClick
+            )
             .padding(horizontal = 14.dp, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -601,11 +630,24 @@ fun ClayIconButton(
 ) {
     val p = LocalMgsPalette.current
     val shape = RoundedCornerShape(16.dp)
+    val source = remember { MutableInteractionSource() }
+    val buttonPressed by source.collectIsPressedAsState()
+    val pressFraction by animateFloatAsState(
+        targetValue = if (buttonPressed) 1f else 0f,
+        animationSpec = tween(durationMillis = 130),
+        label = "clayIconPress"
+    )
     Box(
         modifier = modifier
             .size(48.dp)
-            .then(clayRaisedModifier(shape, ClayDepth.Subtle))
-            .clickable(onClickLabel = contentDescription, role = Role.Button, onClick = onClick),
+            .then(clayRaisedModifier(shape, ClayDepth.Subtle, MgsSurfaceState(pressed = pressFraction)))
+            .clickable(
+                interactionSource = source,
+                indication = null,
+                onClickLabel = contentDescription,
+                role = Role.Button,
+                onClick = onClick
+            ),
         contentAlignment = Alignment.Center
     ) {
         // R2: the description is a real content description (screen

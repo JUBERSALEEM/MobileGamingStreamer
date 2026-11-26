@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.Alignment
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material3.Text
@@ -42,7 +43,7 @@ fun AppearancePage(
         ClayPageHeader(
             eyebrow = "Settings · Appearance",
             title = "Theme engine, your way",
-            subtitle = "Pick a light or dark base and a surface style. The choices are saved on this device and apply to every card, section and icon."
+            subtitle = "Pick a light or dark base and a surface style. The choice is saved on this device and applies to every card, section, icon, button and field."
         )
         ClaySurface(shape = RoundedCornerShape(28.dp)) {
             Column(
@@ -69,6 +70,13 @@ fun AppearancePage(
                     ClaySwatch(p.secondary, Modifier.weight(1f))
                     ClaySwatch(p.accent, Modifier.weight(1f))
                 }
+                ClaySectionLabel("Surface states")
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    MgsStatePreview("REST", MgsSurfaceState.REST, Modifier.weight(1f))
+                    MgsStatePreview("PRESSED", MgsSurfaceState(pressed = 1f), Modifier.weight(1f))
+                    MgsStatePreview("SELECTED", MgsSurfaceState(selected = true), Modifier.weight(1f))
+                    MgsStatePreview("FOCUSED", MgsSurfaceState(focused = true), Modifier.weight(1f))
+                }
                 Text(
                     text = "Clay: raised, inflated surfaces with a lit top edge. " +
                         "Glass: translucent frosted surfaces over a soft colour field, " +
@@ -87,5 +95,21 @@ fun AppearancePage(
                 )
             }
         }
+    }
+}
+
+/** One surface in a fixed interaction state, so the style can be judged before it is used. */
+@Composable
+private fun MgsStatePreview(label: String, state: MgsSurfaceState, modifier: Modifier) {
+    val p = LocalMgsPalette.current
+    val shape = RoundedCornerShape(18.dp)
+    Column(
+        modifier = modifier
+            .then(clayRaisedModifier(shape, ClayDepth.Subtle, state))
+            .padding(vertical = 14.dp, horizontal = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Text(text = label, color = p.text, fontSize = 9.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
     }
 }

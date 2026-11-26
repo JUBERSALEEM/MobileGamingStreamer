@@ -234,7 +234,8 @@ fun MgsTheme(
 @Composable
 fun clayRaisedModifier(
     shape: RoundedCornerShape = RoundedCornerShape(24.dp),
-    depth: ClayDepth = ClayDepth.Medium
+    depth: ClayDepth = ClayDepth.Medium,
+    state: MgsSurfaceState = MgsSurfaceState.REST
 ): Modifier {
     val p = LocalMgsPalette.current
     val rank = if (depth == ClayDepth.Subtle) ClayRank.Control else ClayRank.Card
@@ -245,7 +246,8 @@ fun clayRaisedModifier(
             fill = p.surface,
             relief = ClayRelief.Convex,
             rank = rank,
-            lift = depth == ClayDepth.Deep
+            lift = depth == ClayDepth.Deep,
+            state = state
         )
         .clip(shape)
 }
@@ -254,7 +256,8 @@ fun clayRaisedModifier(
 @Composable
 fun clayInsetModifier(
     shape: RoundedCornerShape = RoundedCornerShape(16.dp),
-    rim: Boolean = true
+    rim: Boolean = true,
+    state: MgsSurfaceState = MgsSurfaceState.REST
 ): Modifier {
     val p = LocalMgsPalette.current
     return Modifier
@@ -265,7 +268,8 @@ fun clayInsetModifier(
             relief = ClayRelief.Concave,
             rank = ClayRank.Control,
             drop = false,
-            rim = rim
+            rim = rim,
+            state = state
         )
         .clip(shape)
 }

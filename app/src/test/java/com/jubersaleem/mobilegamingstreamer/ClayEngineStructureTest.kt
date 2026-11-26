@@ -24,7 +24,7 @@ class ClayEngineStructureTest {
     fun noClaySourceUsesAComposeShadowEffect() {
         listOf(
             "AppTheme.kt", "ClayComponents.kt", "ClayMaterial.kt", "ClayLighting.kt",
-            "GlassMaterial.kt", "NeuMaterial.kt", "MgsMaterialTokens.kt"
+            "GlassMaterial.kt", "NeuMaterial.kt", "MgsMaterialTokens.kt", "MgsStyleEngine.kt"
         ).forEach { name ->
             val source = text(name)
             assertFalse("$name must not call dropShadow", source.contains("dropShadow("))
@@ -67,5 +67,24 @@ class ClayEngineStructureTest {
         assertTrue(glass.contains("@RequiresApi(31)"))
         assertTrue(glass.contains("blurLayer.record("))
         assertTrue(glass.contains("drawMgsRootBackground"))
+    }
+
+    @Test
+    fun interactiveComponentsRenderTheirRealStates() {
+        // Every interactive clay component hands its live state to the engine, so
+        // press, selection and focus reach glass and neumorphism, not just clay.
+        val components = text("ClayComponents.kt")
+        assertTrue(components.contains("MgsSurfaceState(pressed = pressFraction)"))
+        assertTrue(components.contains("MgsSurfaceState(selected = true)"))
+        assertTrue(components.contains("MgsSurfaceState(selected = checked)"))
+        assertTrue(components.contains("MgsSurfaceState(focused = focused)"))
+        assertTrue(components.contains("collectIsFocusedAsState()"))
+    }
+
+    @Test
+    fun theFocusRingIsDrawnAboveTheMaterialForEveryStyle() {
+        val material = text("ClayMaterial.kt")
+        assertTrue(material.contains("surface.mgsFocusRing(palette, shape, state)"))
+        assertTrue(text("MgsStyleEngine.kt").contains("drawWithContent"))
     }
 }

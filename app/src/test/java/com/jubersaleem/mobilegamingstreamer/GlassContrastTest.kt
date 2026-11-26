@@ -6,10 +6,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * WCAG contrast for text on glass. A glass surface is its fill composited over the
- * ambient backdrop, and the backdrop is a colour spot over either the top or the
- * bottom of the root wash. This test checks every combination the material can
- * draw, using the same [GlassTokens] values that the drawing code reads.
+ * WCAG contrast for text on glass. A glass surface is its fill, then the accent
+ * tint when selected, then the sheen, composited over the ambient backdrop. This
+ * test checks every combination the material can draw, reading the same
+ * [GlassTokens] and [MgsStyleEngine] values that the drawing code reads.
  *
  * Body text and every status ink must reach 4.5:1 on every surface and base.
  */
@@ -40,17 +40,19 @@ class GlassContrastTest {
         return out
     }
 
+    private fun inks(p: MgsPalette): Map<String, Color> = mapOf(
+        "text" to p.text,
+        "muted" to p.muted,
+        "primaryInk" to p.primaryInk,
+        "secondaryInk" to p.secondaryInk,
+        "accent" to p.accent,
+        "danger" to p.danger,
+        "success" to p.success,
+        "warning" to p.warning
+    )
+
     private fun assertGlassTextPasses(name: String, p: MgsPalette) {
-        val inks = mapOf(
-            "text" to p.text,
-            "muted" to p.muted,
-            "primaryInk" to p.primaryInk,
-            "secondaryInk" to p.secondaryInk,
-            "accent" to p.accent,
-            "danger" to p.danger,
-            "success" to p.success,
-            "warning" to p.warning
-        )
+        val recipe = MgsStyleEngine.recipe(p)
         val fills = mapOf(
             "card" to Pair(p.surface, GlassTokens.fillAlpha(ClayRank.Card, p.isDark)),
             "control" to Pair(p.surface, GlassTokens.fillAlpha(ClayRank.Control, p.isDark)),
@@ -60,10 +62,23 @@ class GlassContrastTest {
         val failures = mutableListOf<String>()
         for ((fillName, fill) in fills) {
             for (under in backdrops(p)) {
-                val surface = GlassTokens.composite(fill.first, fill.second, under)
-                for ((inkName, ink) in inks) {
-                    val r = ratio(ink, surface)
-                    if (r < 4.5) failures += "$name $fillName $inkName = ${"%.2f".format(r)}"
+                val base = GlassTokens.composite(fill.first, fill.second, under)
+                // Rest: fill plus full-area sheen, the worst case for the top of the card.
+                val rest = GlassTokens.composite(Color.White, recipe.glassSheenAlpha, base)
+                for ((inkName, ink) in inks(p)) {
+                    val r = ratio(ink, rest)
+                    if (r < 4.5) failures += "$name $fillName rest $inkName = ${"%.2f".format(r)}"
+                }
+                // Selected: accent tint, then the same sheen.
+                val tinted = GlassTokens.composite(
+                    recipe.glassSelectedTint,
+                    recipe.glassSelectedTint.alpha,
+                    base
+                )
+                val selected = GlassTokens.composite(Color.White, recipe.glassSheenAlpha, tinted)
+                for ((inkName, ink) in inks(p)) {
+                    val r = ratio(ink, selected)
+                    if (r < 4.5) failures += "$name $fillName selected $inkName = ${"%.2f".format(r)}"
                 }
             }
         }

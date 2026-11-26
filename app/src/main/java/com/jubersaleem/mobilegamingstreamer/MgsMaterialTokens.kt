@@ -42,6 +42,19 @@ object GlassTokens {
         ClayRank.Chip -> 0.84f
     }
 
+    /**
+     * White sheen over the top of a glass surface. Light mode only. In dark mode a
+     * sheen lifts the fill enough to lower light text below 4.5:1 (GlassContrastTest),
+     * so dark glass uses the rim and edge highlight instead.
+     */
+    fun sheenAlpha(isDark: Boolean): Float = if (isDark) 0f else 0.30f
+
+    /** Accent tint on a selected glass surface. Light mode only, for the same contrast reason. */
+    fun selectedTintAlpha(isDark: Boolean): Float = if (isDark) 0f else 0.10f
+
+    /** Sheen is dimmed while pressed, so a pressed glass surface reads as pushed in. */
+    fun pressedSheenScale(pressed: Float): Float = 1f - 0.5f * pressed.coerceIn(0f, 1f)
+
     /** Opacity of the gradient rim (top-left highlight fading to the edge tone). */
     fun rimAlpha(isDark: Boolean): Float = if (isDark) 0.42f else 0.9f
 
@@ -93,6 +106,12 @@ object NeuTokens {
         rank == ClayRank.Control -> 8f
         else -> 4f
     }
+
+    /**
+     * Hybrid border on a neumorphic surface (research: shadow-only edges fail
+     * non-text contrast). Stronger in dark mode, where the shade is subtle.
+     */
+    fun hybridBorderAlpha(isDark: Boolean): Float = if (isDark) 0.30f else 0.22f
 
     /** Offset and blur of an inset (pressed or field) well, in dp. */
     const val INSET_OFFSET_DP = 3f

@@ -12,8 +12,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Outline
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.RenderEffect
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asComposeRenderEffect
@@ -31,18 +29,22 @@ import androidx.compose.ui.unit.dp
 import kotlin.math.max
 
 /**
- * Glass surface: a translucent tint over a blurred copy of the ambient backdrop,
- * with a gradient rim.
+ * Glass surface: a blurred copy of the ambient backdrop, a translucent fill, and
+ * light on the edges.
  *
- * Backdrop blur (API 31+) is a RenderEffect on a GraphicsLayer. The layer
- * re-draws the root backdrop at this surface's window position, so the blur
- * samples the same field the root shows, not the card's own content. Below API
- * 31 the blur is skipped and the surface is the translucent tint alone.
+ * Layers, back to front:
+ *  1. backdrop blur (API 31+): a RenderEffect layer that redraws the root backdrop
+ *     at this surface's window position, so the blur samples the same field the
+ *     root shows, not the card's own content. Below API 31 this layer is skipped.
+ *  2. translucent fill. Wells use a more opaque fill (GlassTokens.WELL_ALPHA).
+ *  3. selected: accent tint (light mode only, see GlassTokens).
+ *  4. sheen and specular highlight, light mode only, dimmed while pressed.
+ *  5. rim: a gradient edge that catches light top-left and fades bottom-right.
+ *     Selected surfaces get a solid accent rim instead.
  *
- * Limits, also recorded in docs/THEME_ENGINE.md: the backdrop is the static
- * ambient field, so content that scrolls behind a card is not blurred. A surface
- * inside a separate window (dialog, bottom sheet) samples that window's own
- * ambient, not the main window's.
+ * Limits, recorded in docs/THEME_ENGINE.md: the blur samples the static ambient
+ * field, not content that scrolls behind the card. A surface inside a separate
+ * window (dialog, sheet) samples that window's ambient field.
  *
  * Drawn in drawWithCache, behind the content, so text is never inside the effect.
  */
@@ -53,14 +55,18 @@ internal fun Modifier.glassMaterial(
     fill: Color,
     relief: ClayRelief,
     rank: ClayRank,
-    rim: Boolean
+    rim: Boolean,
+    state: MgsSurfaceState
 ): Modifier {
     val isDark = palette.isDark
+    val recipe = MgsStyleEngine.recipe(palette)
     val windowSize = LocalWindowInfo.current.containerSize
-    val insetWell = relief == ClayRelief.Concave
     // Window position of this surface, read at draw time so a scroll or move redraws the blur.
     val origin = remember { mutableStateOf(Offset.Zero) }
     val blurLayer = rememberGraphicsLayer()
+    val insetWell = relief == ClayRelief.Concave
+    val pressed = state.pressed.coerceIn(0f, 1f)
+    val selected = state.selected
     return this
         .onGloballyPositioned { coords -> origin.value = coords.positionInWindow() }
         .drawWithCache {
@@ -72,15 +78,28 @@ internal fun Modifier.glassMaterial(
             }
             val fillAlpha = if (insetWell) GlassTokens.WELL_ALPHA else GlassTokens.fillAlpha(rank, isDark)
             val fillColor = fill.copy(alpha = fillAlpha)
+            val sheen = recipe.glassSheenAlpha * GlassTokens.pressedSheenScale(pressed)
+            val rimWidth = 1.dp.toPx()
             val rimBrush = Brush.linearGradient(
                 colors = listOf(
-                    palette.highlight.copy(alpha = GlassTokens.rimAlpha(isDark)),
+                    palette.highlight.copy(alpha = minOf(1f, GlassTokens.rimAlpha(isDark) + 0.1f * pressed)),
                     palette.edge.copy(alpha = 0.12f)
                 ),
                 start = Offset.Zero,
                 end = Offset(size.width * 0.7f, size.height * 0.7f)
             )
-            val rimWidth = 1.dp.toPx()
+            val selectedRim = recipe.accent.copy(alpha = 0.9f)
+            val sheenBrush = Brush.verticalGradient(
+                colors = listOf(Color.White.copy(alpha = sheen), Color.Transparent),
+                startY = 0f,
+                endY = size.height * 0.55f
+            )
+            val specularBrush = Brush.radialGradient(
+                colors = listOf(Color.White.copy(alpha = sheen * 0.8f), Color.Transparent),
+                center = Offset(size.width * 0.2f, 0f),
+                radius = max(size.width, size.height) * 0.6f
+            )
+            val tint = recipe.glassSelectedTint
             val canvasSize = Size(windowSize.width.toFloat(), windowSize.height.toFloat())
             onDrawBehind {
                 val pos = origin.value
@@ -97,8 +116,21 @@ internal fun Modifier.glassMaterial(
                     clipPath(path) { drawLayer(blurLayer) }
                 }
                 drawPath(path, color = fillColor)
+                if (selected && tint.alpha > 0f) {
+                    drawPath(path, color = tint)
+                }
+                if (sheen > 0f) {
+                    clipPath(path) {
+                        drawRect(brush = sheenBrush, size = size)
+                        drawRect(brush = specularBrush, size = size)
+                    }
+                }
                 if (rim) {
-                    drawPath(path, brush = rimBrush, style = Stroke(width = rimWidth))
+                    if (selected) {
+                        drawPath(path, color = selectedRim, style = Stroke(width = MgsStyleEngine.SELECTED_BORDER_DP.dp.toPx()))
+                    } else {
+                        drawPath(path, brush = rimBrush, style = Stroke(width = rimWidth))
+                    }
                 }
             }
         }
@@ -144,14 +176,6 @@ fun DrawScope.drawMgsRootBackground(palette: MgsPalette, canvasSize: Size = size
                 )
             }
         }
-    }
-}
-
-private fun outlinePath(outline: Outline): Path = Path().apply {
-    when (outline) {
-        is Outline.Rounded -> addRoundRect(outline.roundRect)
-        is Outline.Rectangle -> addRect(outline.rect)
-        is Outline.Generic -> addPath(outline.path)
     }
 }
 

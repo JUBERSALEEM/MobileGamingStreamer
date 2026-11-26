@@ -52,11 +52,15 @@ fun Modifier.clayMaterial(
     rank: ClayRank = ClayRank.Card,
     lift: Boolean = false,
     drop: Boolean = true,
-    rim: Boolean = true
-): Modifier = when (palette.material) {
-    MgsMaterial.CLAY -> clayMaterialDrawn(palette, shape, fill, relief, rank, lift, drop, rim)
-    MgsMaterial.GLASS -> glassMaterial(palette, shape, fill, relief, rank, rim)
-    MgsMaterial.NEUMORPHISM -> neumorphicMaterial(palette, shape, fill, relief, rank, lift, drop, rim)
+    rim: Boolean = true,
+    state: MgsSurfaceState = MgsSurfaceState.REST
+): Modifier {
+    val surface = when (palette.material) {
+        MgsMaterial.CLAY -> clayMaterialDrawn(palette, shape, fill, relief, rank, lift, drop, rim)
+        MgsMaterial.GLASS -> glassMaterial(palette, shape, fill, relief, rank, rim, state)
+        MgsMaterial.NEUMORPHISM -> neumorphicMaterial(palette, shape, fill, relief, rank, lift, drop, rim, state)
+    }
+    return surface.mgsFocusRing(palette, shape, state)
 }
 
 private fun Modifier.clayMaterialDrawn(
