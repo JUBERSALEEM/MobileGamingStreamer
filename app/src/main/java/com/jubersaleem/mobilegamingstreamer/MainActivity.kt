@@ -635,7 +635,9 @@ class MainActivity : ComponentActivity() {
             // A deferred ask (permission was missing mid-startup) runs once
             // the flow settles and the app is foreground again — never
             // during a pending startup.
-            if (!pending) {
+            val settledNow = !(provisioning || broadcastStarting || pendingLive ||
+                awaitingYouTubeGrant || pendingReauth)
+            if (settledNow) {
                 floatingAskDeferred = false
                 if (!Settings.canDrawOverlays(this)) {
                     status = "Allow \"Display over other apps\" to see the floating " +
