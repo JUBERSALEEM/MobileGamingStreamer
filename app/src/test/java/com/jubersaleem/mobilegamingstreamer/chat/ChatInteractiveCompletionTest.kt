@@ -56,12 +56,15 @@ class ChatInteractiveCompletionTest {
             // Stopped (never started): no worker, nothing posted.
             assertNull(ChatBus.current.providers[ChatProviderId.YOUTUBE])
             mgr.interactiveGrant(ChatProviderId.YOUTUBE, "tok1")
-            // The grant lands AND the provider runs: start() posts
-            // CONNECTING synchronously, so no thread timing here.
+            // The grant lands AND the provider runs. start() posts CONNECTING
+            // synchronously, then its worker thread may already have posted its
+            // own first state (RECONNECTING while no broadcast is bound). Both
+            // mean "running"; the test is not about which one lands first.
             assertTrue(provider.authState is ChatDeviceAuth.State.Authorized)
-            assertEquals(
-                ChatConnectionState.CONNECTING,
-                ChatBus.current.providers[ChatProviderId.YOUTUBE]?.state
+            val state = ChatBus.current.providers[ChatProviderId.YOUTUBE]?.state
+            assertTrue(
+                "revived provider must be running, was $state",
+                state == ChatConnectionState.CONNECTING || state == ChatConnectionState.RECONNECTING
             )
         } finally {
             mgr.stopAll()
