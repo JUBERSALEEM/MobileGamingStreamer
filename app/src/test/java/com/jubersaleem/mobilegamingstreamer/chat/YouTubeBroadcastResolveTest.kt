@@ -224,13 +224,24 @@ class YouTubeBroadcastResolveTest {
     }
 
     @Test
-    fun parseApiErrorPreservesHttp404DiagnosticWhenBodyMissing() {
-        val error = YouTubeChatApi.parseApiError("", 404)
-        assertEquals(404, error.code)
-        assertEquals("unknown", error.reason)
-        assertTrue("must include HTTP 404 diagnostic, got: ${error.message}", error.message.contains("404"))
-        assertTrue("must explain empty body, got: ${error.message}", error.message.contains("empty response body"))
-        assertTrue(error.isNotFound())
+    fun aNonJsonBodyIsAGatewayInterceptionNotAChat404() {
+        // Reversed on device feedback: an empty or HTML body is NOT a
+        // YouTube API 404 — the path was intercepted (VPN/proxy). It must
+        // classify as a gateway error: retryable, honest line, no raw
+        // HTML/empty-body diagnostic, and never read as chat not-found.
+        for (body in listOf("", "<!DOCTYPE html><html>404</html>", "Not Found")) {
+            val error = YouTubeChatApi.parseApiError(body, 404)
+            assertEquals(404, error.code)
+            assertEquals("non_json_gateway", error.reason)
+            assertTrue("must include the HTTP code, got: ${error.message}", error.message.contains("404"))
+            assertTrue("must explain the interception, got: ${error.message}", error.message.contains("intercepting"))
+            assertTrue("never not-found", !error.isNotFound())
+            assertTrue("always gateway", error.isGateway())
+            assertEquals(
+                ChatRecoveryPolicy.Action.BACKOFF,
+                ChatRecoveryPolicy.forMessagesError(error, 0)
+            )
+        }
     }
 
     @Test
@@ -288,13 +299,18 @@ class YouTubeBroadcastResolveTest {
     }
 
     @Test
-    fun pollGenericHttp404IsTerminalAndDiagnostic() {
+    fun pollGateway404KeepsRetryingWithAnHonestLine() {
+        // Reversed on device feedback: a non-JSON 404 ("Not Found" HTML or
+        // text from a proxy) must NOT terminate the chat session — the old
+        // behaviour was the reported bug (ERROR with a raw diagnostic while
+        // the real cause was the network path). It retries with backoff and
+        // posts the honest gateway line instead of killing the session.
         val transport = FakeTransport(handler = { _, url ->
             when {
                 url.contains("channels?") -> ok("{\"items\":[{\"snippet\":{\"title\":\"Gamer One\"}}]}")
                 url.contains("liveBroadcasts") ->
                     ok("{\"items\":[{\"snippet\":{\"liveChatId\":\"chat9\"},\"status\":{\"lifeCycleStatus\":\"live\"}}]}")
-                url.contains("liveChatMessages") -> HttpTransport.Result(404, "Not Found")
+                url.contains("liveChatMessages") -> HttpTransport.Result(404, "<!DOCTYPE html>Not Found")
                 else -> HttpTransport.Result(404, "{}")
             }
         })
@@ -302,19 +318,36 @@ class YouTubeBroadcastResolveTest {
         val host = FakeHost()
         try {
             provider.start(host)
+            var sawReconnecting = false
+            var reconnectLine = ""
             var sawError = false
-            var errorReason = ""
-            val deadline = System.currentTimeMillis() + 5_000L
+            var errorLine = ""
+            // ~6 s of events (poll + first backoff) is plenty to see the
+            // honest RECONNECTING line and the absence of a terminal ERROR.
+            val deadline = System.currentTimeMillis() + 6_000L
             while (System.currentTimeMillis() < deadline) {
                 val event = host.events.poll(200, TimeUnit.MILLISECONDS) ?: continue
-                if (event.first == ChatConnectionState.ERROR) {
-                    sawError = true
-                    errorReason = event.second ?: ""
-                    break
+                when (event.first) {
+                    ChatConnectionState.RECONNECTING ->
+                        if (event.second?.contains("invalid response") == true) {
+                            sawReconnecting = true
+                            reconnectLine = event.second ?: ""
+                        }
+                    ChatConnectionState.ERROR -> {
+                        sawError = true
+                        errorLine = event.second ?: ""
+                    }
+                    else -> Unit
                 }
             }
-            assertTrue("generic HTTP 404 should be terminal ERROR, got: $errorReason", sawError)
-            assertTrue("must include HTTP 404 diagnostic, got: $errorReason", errorReason.contains("404"))
+            assertFalse(
+                "an intercepted 404 must NOT terminate the session, got: $errorLine",
+                sawError
+            )
+            assertTrue(
+                "must post the honest gateway line, got: $reconnectLine",
+                sawReconnecting && reconnectLine.contains("invalid response")
+            )
         } finally {
             provider.stop()
         }

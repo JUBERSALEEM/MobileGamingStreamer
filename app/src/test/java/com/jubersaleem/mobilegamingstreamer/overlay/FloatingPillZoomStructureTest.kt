@@ -71,11 +71,31 @@ class FloatingPillZoomStructureTest {
         )
         assertTrue(
             "creation must scale the window",
-            service.contains("Math.round(metrics.heightPx * dashZoom)")
+            service.contains("Math.round(metrics.heightPx * effective)")
         )
         assertTrue(
             "resize must scale the window",
-            service.contains("Math.round(compactBaseHeightPx * dashZoom)")
+            service.contains("Math.round(compactBaseHeightPx * effective)")
+        )
+    }
+
+    @Test
+    fun zoomSaturatesInsteadOfClipping() {
+        // Device-reported: pinching large clipped the scaled row. The
+        // effective zoom must be capped by the screen fit, while the
+        // requested zoom stays persisted (it saturates, never clips).
+        assertTrue(
+            "an effective-zoom cap must exist",
+            service.contains("private fun effectiveZoom(baseWidthPx: Int, screenW: Int): Float")
+        )
+        assertTrue(
+            "the cap is the screen fit over the unscaled row",
+            service.contains("min(dashZoom, screenW.toFloat() / baseWidthPx)")
+        )
+        assertTrue(
+            "all three size paths must use the effective zoom",
+            Regex("effectiveZoom\\(base, screenW\\)").findAll(service).count() == 2 &&
+                Regex("effectiveZoom\\(baseWidth, screenW\\)").findAll(service).count() == 1
         )
     }
 }

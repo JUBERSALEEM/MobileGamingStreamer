@@ -59,11 +59,15 @@ class LayoutPreviewStructureTest {
     }
 
     @Test
-    fun theRealBarStaysSecureAndOnlyThePreviewDropsTheFlag() {
+    fun noOverlayWindowIsSecureSoScreenshotsKeepWorking() {
+        // Reversed on device feedback: a FLAG_SECURE overlay makes several
+        // ROMs (Samsung) refuse screenshots while any overlay is visible.
+        // The user wants screenshots and full screen access, so NO overlay
+        // window may carry FLAG_SECURE (the preview needs no special case).
         val service = text("src/main/java/$pkgPath/overlay/FloatingControlService.kt")
-        assertTrue(
-            "release bar must keep FLAG_SECURE",
-            service.contains("return if (layoutPreview) base else base or WindowManager.LayoutParams.FLAG_SECURE")
+        assertFalse(
+            "overlay windows must never be FLAG_SECURE",
+            service.contains("WindowManager.LayoutParams.FLAG_SECURE")
         )
     }
 

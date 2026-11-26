@@ -95,7 +95,8 @@ class LiveDashboardView(
         addView(viewsCell, gapped(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         addView(msgsCell, gapped(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         addView(timeCell, gapped(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        addView(expandView, gapped(metrics.iconPx + dp(8f), metrics.iconPx + dp(8f)))
+        // A wider expand target: easier to hit while gaming (device ask).
+        addView(expandView, gapped(metrics.iconPx + dp(14f), metrics.iconPx + dp(8f)))
     }
 
     /**

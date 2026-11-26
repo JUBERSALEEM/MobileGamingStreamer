@@ -232,9 +232,16 @@ object YouTubeChatApi {
         /** D2: the chat id is unknown (wrong/rotated id — re-resolve). */
         fun isChatNotFound(): Boolean = reason == "liveChatNotFound"
 
+        /**
+         * The response body was not YouTube's JSON — an HTML 404 page or
+         * similar from a VPN/proxy/captive portal between the device and
+         * the API. Never terminal, never a not-found: bounded retry.
+         */
+        fun isGateway(): Boolean = reason == "non_json_gateway"
+
         /** D2: broadcast/stream/resource ids that no longer exist. */
         fun isNotFound(): Boolean =
-            code == 404 || reason == "notFound" || reason == "broadcastNotFound" ||
+            code == 404 && !isGateway() || reason == "notFound" || reason == "broadcastNotFound" ||
                 reason == "streamNotFound"
 
         /** D2: rate limiting (bounded retry; the request was refused unprocessed). */
@@ -290,11 +297,25 @@ object YouTubeChatApi {
     fun parseApiError(body: String, code: Int, endpoint: String = ""): ApiError {
         val root = JsonLite.parse(body)
         val err = root?.obj("error")
-        val errors = err?.arr("errors")?.firstOrNull()
-        val reason = errors?.str("reason") ?: err?.str("status") ?: "unknown"
-        val rawMessage = err?.str("message")
-            ?: root?.str("error_description")
-            ?: root?.str("message")
+        // YouTube's API answers errors as JSON. An HTML page (a DOCTYPE
+        // body) means the call never reached the API: a VPN, proxy or
+        // captive portal intercepted it. Dumping that HTML into the panel
+        // is noise; classify it as an intercepted path instead.
+        if (root == null || err == null) {
+            return ApiError(
+                code,
+                "non_json_gateway",
+                "The path to YouTube returned an invalid response (HTTP $code, not from the " +
+                    "YouTube API). A VPN, proxy or captive portal is likely intercepting the " +
+                    "connection — retrying.",
+                endpoint
+            )
+        }
+        val errors = err.arr("errors")?.firstOrNull()
+        val reason = errors?.str("reason") ?: err.str("status") ?: "unknown"
+        val rawMessage = err.str("message")
+            ?: root.str("error_description")
+            ?: root.str("message")
         val message = when {
             !rawMessage.isNullOrBlank() -> rawMessage
             body.isBlank() -> "YouTube API error (HTTP $code) with empty response body."

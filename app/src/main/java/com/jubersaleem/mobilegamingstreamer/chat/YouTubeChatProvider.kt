@@ -844,6 +844,12 @@ class YouTubeChatProvider(
                         ?: "YouTube sign-in expired — relink."
                     host.postState(id, ChatConnectionState.ERROR, reason)
                     null
+                } else if (resolved.error.isGateway()) {
+                    host.postState(
+                        id, ChatConnectionState.RECONNECTING,
+                        resolved.error.message
+                    )
+                    null
                 } else if (resolved.error.isChatEnded() || resolved.error.isChatDisabled() ||
                     resolved.error.isChatNotFound() || resolved.error.isNotFound()
                 ) {
@@ -924,6 +930,12 @@ class YouTubeChatProvider(
                     val reason = (authState as? ChatDeviceAuth.State.Failed)?.reason
                         ?: "YouTube sign-in expired — relink."
                     host.postState(id, ChatConnectionState.ERROR, reason)
+                    null
+                } else if (resolved.error.isGateway()) {
+                    host.postState(
+                        id, ChatConnectionState.RECONNECTING,
+                        resolved.error.message
+                    )
                     null
                 } else if (resolved.error.isChatEnded() || resolved.error.isChatDisabled() ||
                     resolved.error.isChatNotFound() || resolved.error.isNotFound()
@@ -1040,6 +1052,7 @@ class YouTubeChatProvider(
         return error.code in 400..499 &&
             !error.isAuth() &&
             !error.isQuota() &&
+            !error.isGateway() &&
             !error.isRateLimited() &&
             // Parameter rejections keep their dedicated retry path
             // (named as a request problem, never a re-auth ask).

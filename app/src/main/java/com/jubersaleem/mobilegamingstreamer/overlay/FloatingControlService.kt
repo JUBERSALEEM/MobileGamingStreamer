@@ -40,6 +40,7 @@ import com.jubersaleem.mobilegamingstreamer.capture.SpeakerMutePolicy
 import com.jubersaleem.mobilegamingstreamer.capture.SpeakerMuteState
 import com.jubersaleem.mobilegamingstreamer.capture.VitalFormats
 import kotlin.math.abs
+import kotlin.math.min
 import androidx.compose.ui.graphics.toArgb
 import com.jubersaleem.mobilegamingstreamer.ClayPalette
 import com.jubersaleem.mobilegamingstreamer.ClayDarkPalette
@@ -289,8 +290,12 @@ class FloatingControlService : Service() {
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
         val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY else WindowManager.LayoutParams.TYPE_PHONE
-        val secureFlags = WindowManager.LayoutParams.FLAG_SECURE or
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+        // No FLAG_SECURE: a secure window makes Samsung (and some other
+        // ROMs) refuse screenshots entirely while any overlay is visible,
+        // and the user explicitly wants screenshots and screen interaction
+        // to keep working. NOT_FOCUSABLE keeps the game in control of
+        // input; the overlay surfaces are touch-only.
+        val overlayFlags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
             WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
         val icon = ImageView(this).apply {
             setImageResource(R.drawable.ic_mgs_clay_mark)
@@ -416,7 +421,7 @@ class FloatingControlService : Service() {
                 return false
             }
         })
-        createPanel(type, secureFlags)
+        createPanel(type, overlayFlags)
     }
 
     private fun attachWindowDrag(
@@ -774,7 +779,10 @@ class FloatingControlService : Service() {
             addView(content)
         }
 
-        val lp = WindowManager.LayoutParams(dp(320), dp(520), type, flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv(), PixelFormat.TRANSLUCENT).apply {
+        val lp = // NOT_FOCUSABLE stays: the panel has no text field, so it never
+            // needs input focus — the game keeps receiving keys and touches
+            // outside the panel while it is open.
+        WindowManager.LayoutParams(dp(320), dp(520), type, flags, PixelFormat.TRANSLUCENT).apply {
             // TOP|START, matching the bubble: stored x/y are left/top
             // offsets, so the drag clamp means what it says.
             gravity = Gravity.TOP or Gravity.START
@@ -920,12 +928,16 @@ class FloatingControlService : Service() {
         }
         compactBaseHeightPx = metrics.heightPx
         val baseWidth = CompactPillFit.widthPx(view.pillWidthPx(available), screenW, density)
-        val width = (baseWidth * dashZoom).toInt().coerceIn(1, screenW)
-        val height = Math.round(metrics.heightPx * dashZoom).coerceAtLeast(1)
+        // The ZOOM the screen can actually show: a scaled row wider than the
+        // screen would be clipped (device-reported at high pinch). The
+        // requested zoom persists; it saturates here instead of clipping.
+        val effective = effectiveZoom(baseWidth, screenW)
+        val width = (baseWidth * effective).toInt().coerceIn(1, screenW)
+        val height = Math.round(metrics.heightPx * effective).coerceAtLeast(1)
         root.pivotX = 0f
         root.pivotY = 0f
-        root.scaleX = dashZoom
-        root.scaleY = dashZoom
+        root.scaleX = effective
+        root.scaleY = effective
         val lp = WindowManager.LayoutParams(
             width,
             height,
@@ -988,9 +1000,10 @@ class FloatingControlService : Service() {
             refreshDashboardForDisplay()
             return
         }
-        val width = ((CompactPillFit.widthPx(view.pillWidthPx(available), screenW, density)) * dashZoom)
-            .toInt().coerceIn(1, screenW)
-        val height = Math.round(compactBaseHeightPx * dashZoom).coerceAtLeast(1)
+        val base = CompactPillFit.widthPx(view.pillWidthPx(available), screenW, density)
+        val effective = effectiveZoom(base, screenW)
+        val width = (base * effective).toInt().coerceIn(1, screenW)
+        val height = Math.round(compactBaseHeightPx * effective).coerceAtLeast(1)
         if (width == lp.width && height == lp.height) return
         lp.width = width
         lp.height = height
@@ -1002,6 +1015,19 @@ class FloatingControlService : Service() {
             bubblePrefs.edit().putInt(KEY_DASHBOARD_LEFT, lp.x).putInt(KEY_DASHBOARD_TOP, lp.y).apply()
         } catch (_: Exception) {
         }
+    }
+
+    /**
+     * The zoom the screen can actually render: min(user zoom, screen fit).
+     * The requested [dashZoom] is persisted unchanged — beyond the cap it
+     * simply saturates instead of clipping the scaled row off the window.
+     * (The dense fit stage keeps working on the REQUESTED zoom, so pushing
+     * past the cap first engages the dense set, which shrinks the base and
+     * lets the requested zoom fit again.)
+     */
+    private fun effectiveZoom(baseWidthPx: Int, screenW: Int): Float {
+        if (baseWidthPx <= 0) return dashZoom
+        return min(dashZoom, screenW.toFloat() / baseWidthPx).coerceIn(ZOOM_MIN, ZOOM_MAX)
     }
 
     /**
@@ -1019,12 +1045,13 @@ class FloatingControlService : Service() {
         val screenH = screenHeightPx()
         val available = OverlayBarFit.availablePx(screenW, density)
         val base = CompactPillFit.widthPx(view.pillWidthPx(available), screenW, density)
+        val effective = effectiveZoom(base, screenW)
         root.pivotX = 0f
         root.pivotY = 0f
-        root.scaleX = dashZoom
-        root.scaleY = dashZoom
-        lp.width = (base * dashZoom).toInt().coerceIn(1, screenW)
-        lp.height = Math.round(compactBaseHeightPx * dashZoom).coerceAtLeast(1)
+        root.scaleX = effective
+        root.scaleY = effective
+        lp.width = (base * effective).toInt().coerceIn(1, screenW)
+        lp.height = Math.round(compactBaseHeightPx * effective).coerceAtLeast(1)
         val clamped = OverlayPosition(lp.x, lp.y).clamp(screenW, screenH, lp.width, lp.height)
         lp.x = clamped.left
         lp.y = clamped.top
@@ -1080,14 +1107,14 @@ class FloatingControlService : Service() {
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY else WindowManager.LayoutParams.TYPE_PHONE
 
     /**
-     * The real bar is FLAG_SECURE, so it is kept out of screenshots and
-     * screen capture. Only the debug layout preview drops that flag.
+     * NOT_FOCUSABLE + LAYOUT_IN_SCREEN, never FLAG_SECURE: a secure window
+     * makes several ROMs refuse screenshots while it is visible, and the
+     * user wants screenshots and full screen access with the overlays up.
+     * (The debug layout preview needs no special-casing any more.)
      */
-    private fun dashboardWindowFlags(): Int {
-        val base = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+    private fun dashboardWindowFlags(): Int =
+        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
             WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
-        return if (layoutPreview) base else base or WindowManager.LayoutParams.FLAG_SECURE
-    }
 
     private fun handleLayoutPreview(intent: Intent) {
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
@@ -1105,7 +1132,7 @@ class FloatingControlService : Service() {
         if (intent.getBooleanExtra(EXTRA_PREVIEW_HIDE, false)) compact?.visibility = View.GONE else showCompact()
     }
 
-    /** Back to the real bar: rebuild it with its FLAG_SECURE window. */
+    /** Back to the real bar: rebuild it with the (unsecured) overlay window. */
     private fun leaveLayoutPreview() {
         layoutPreview = false
         layoutPreviewDark = null
@@ -1287,7 +1314,8 @@ class FloatingControlService : Service() {
     /**
      * Show or hide the floating total-message chat window. Created lazily on
      * the first show, on the same window type as the other overlays, with the
-     * same FLAG_SECURE treatment: chat content is user content.
+     * same touch-only treatment. No FLAG_SECURE: screenshots must keep
+     * working with every overlay visible.
      */
     private fun toggleChatLog() {
         val existing = chatLog
@@ -1297,8 +1325,7 @@ class FloatingControlService : Service() {
         }
         val controller = existing ?: OverlayChatLogController(
             this, wm, overlayWindowType(),
-            WindowManager.LayoutParams.FLAG_SECURE or
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
         ).also { created ->
             chatLog = created
@@ -1769,11 +1796,11 @@ class FloatingControlService : Service() {
 
         /**
          * Debug builds only (see [isDebuggableBuild]). Shows the horizontal bar
-         * as a layout preview with NO broadcast. It is never LIVE, shows no
-         * stream metrics, and drops FLAG_SECURE so the UI QA capture can see it.
-         * The real bar is unchanged and stays FLAG_SECURE. The service is not
-         * exported; the UI QA driver starts it with `run-as <debug package>`,
-         * which runs as the app's own uid.
+         * as a layout preview with NO broadcast. It is never LIVE and shows no
+         * stream metrics. (The preview no longer needs a flag difference: no
+         * overlay window is FLAG_SECURE.) The service is not exported; the UI
+         * QA driver starts it with `run-as <debug package>`, which runs as the
+         * app's own uid.
          */
         const val ACTION_DEBUG_LAYOUT_PREVIEW =
             "com.jubersaleem.mobilegamingstreamer.action.DEBUG_LAYOUT_PREVIEW"

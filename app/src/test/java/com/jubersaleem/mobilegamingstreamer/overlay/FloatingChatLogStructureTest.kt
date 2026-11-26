@@ -91,8 +91,8 @@ class FloatingChatLogStructureTest {
             service.indexOf("private fun toggleChatLog()"),
             service.indexOf("controller.show()")
         )
-        assertTrue(
-            "chat content is FLAG_SECURE like the other overlay windows",
+        assertFalse(
+            "chat window must NOT be FLAG_SECURE (screenshots keep working)",
             block.contains("WindowManager.LayoutParams.FLAG_SECURE")
         )
         assertFalse(

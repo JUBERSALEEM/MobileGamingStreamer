@@ -87,4 +87,43 @@ private fun mainSource(path: String): String {
     )
     return candidates.firstOrNull { it.isFile }?.readText()
         ?: throw AssertionError("missing source: $path")
+
+    // ---- intercepted paths (HTML 404 from a VPN/proxy) ---------------------
+
+    /**
+     * Device-reported: an HTML 404 page (a DOCTYPE body) where YouTube's
+     * JSON error should be. The API never sends HTML — a VPN, proxy or
+     * captive portal intercepted the call. It says NOTHING about the chat,
+     * so it must retry with backoff and never halt the session.
+     */
+    @Test
+    fun aGatewayInterceptionRetriesInsteadOfDying() {
+        val gateway = YouTubeChatApi.parseApiError(
+            "<!DOCTYPE html><html lang=\"en\"><meta charset=\"utf-8\">…404 page…", 404
+        )
+        assertTrue("the HTML body must be classified as a gateway interception", gateway.isGateway())
+        assertEquals("reason must name the interception", "non_json_gateway", gateway.reason)
+        assertTrue("the raw HTML must never reach the user", !gateway.message.contains("<"))
+        assertEquals(
+            "an intercepted 404 must not read as a chat not-found",
+            false,
+            gateway.isNotFound()
+        )
+        assertEquals(
+            "the worker must keep retrying (BACKOFF), never terminate",
+            Action.BACKOFF,
+            ChatRecoveryPolicy.forMessagesError(gateway, 0)
+        )
+    }
+
+    @Test
+    fun realJsonErrorsStillParseAsBefore() {
+        val json = YouTubeChatApi.parseApiError(
+            "{\"error\":{\"code\":404,\"message\":\"chat gone\",\"errors\":[{\"reason\":\"liveChatNotFound\"}]}}",
+            404
+        )
+        assertEquals("liveChatNotFound", json.reason)
+        assertTrue(json.isChatNotFound())
+        assertEquals(Action.RE_RESOLVE, ChatRecoveryPolicy.forMessagesError(json, 0))
+    }
 }
