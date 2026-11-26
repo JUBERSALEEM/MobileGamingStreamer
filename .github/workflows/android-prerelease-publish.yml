@@ -102,24 +102,23 @@ jobs:
           Changes in this build (see CHANGELOG.md, ${VERSION_NAME}-dev):
 
           Added:
-          - LIKES, live-synced: the floating HUD shows a LIKES stat
-            beside WATCHING/VIEWS, read from the same stats poll
-            (zero extra quota, same adaptive pace). Also on the
-            expanded card and the Live page stats line. Display-only
-            (the Data API has no free like action).
-
-          Changed:
-          - Floating chat log defaults to TOP-CENTER: the old top-left
-            spot sat on BGMI's minimap and the moving aim cursor hid
-            it. Top-center is clear of the HUD furniture and the
-            cursor. Your saved drag position is re-defaulted once;
-            drag it anywhere and that persists as before.
+          - Color plates (Appearance > Color plate): six curated
+            accent palettes - Clay (default, the shipped look),
+            Violet, Ocean, Emerald, Sunset, Midnight - recolor the
+            accent system everywhere in one tap, in light and dark
+            mode: in-app buttons/switches/highlights, the floating
+            dashboard's LIVE dot, icon disc and brand badge, and the
+            glass edge on the floating chat log and chat cards.
+            Contrast is test-enforced, so readability never changes.
+            The choice persists and floating surfaces rebuild
+            instantly on change.
 
           Compatibility:
-          - The HUD pill now carries eight elements (WATCHING, LIKES,
-            VIEWS, MSGS, TIME) with the dense fit stage unchanged;
-            nothing is hidden. GO LIVE, dual streaming, destination
-            cards/sheets and the chat endpoint fix are unchanged.
+          - The default plate (Clay) reproduces the shipped palette
+            exactly - with no plate selected nothing changes
+            visually. GO LIVE, dual streaming, destination
+            cards/sheets, adaptive stats, LIKES and the top-center
+            chat default are unchanged.
 
           Install: verify the SHA-256, copy the APK to the phone, and open it with the package installer.
           EOF

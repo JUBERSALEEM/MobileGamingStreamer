@@ -133,6 +133,7 @@ class MainActivity : ComponentActivity() {
     private var liveBitrate by mutableStateOf(0L)
     private var page by mutableStateOf("STREAM")
     private var themeMode by mutableStateOf(ThemeMode.SYSTEM)
+    private var colorPlateId by mutableStateOf(ColorPlateRegistry.DEFAULT_ID)
     private var broadcastMetadata by mutableStateOf(BroadcastMetadata())
     private var metadataPresets by mutableStateOf<List<MetadataPreset>>(emptyList())
     private var showStreamKeyDialog by mutableStateOf(false)
@@ -985,6 +986,9 @@ class MainActivity : ComponentActivity() {
         themeMode = ThemePrefs.decode(
             appPreferences.getString(ThemePrefs.KEY_THEME_MODE, null)
         )
+        colorPlateId = ColorPlateRegistry.decode(
+            appPreferences.getString(ColorPlateRegistry.KEY_COLOR_PLATE, null)
+        )
         val (loadedMeta, loadedPresets) = BroadcastMetadataCodec.decode(
             appPreferences.getString(BroadcastMetadataCodec.PREFS_KEY, null)
         )
@@ -1000,7 +1004,8 @@ class MainActivity : ComponentActivity() {
                 darkTheme = ThemePrefs.isDark(
                     themeMode,
                     androidx.compose.foundation.isSystemInDarkTheme()
-                )
+                ),
+                colorPlateId = colorPlateId
             ) {
                 BackHandler(enabled = page != "STREAM") {
                     // R1 back order: editor -> Scenes Home -> Stream
@@ -1146,6 +1151,7 @@ class MainActivity : ComponentActivity() {
                             (MAX_STORED_COLLECTIONS - sceneCollections.size).coerceAtLeast(0),
                         importRoomThemes = (MAX_STORED_THEMES - sceneThemes.size).coerceAtLeast(0),
                         themeMode = themeMode,
+                        colorPlateId = colorPlateId,
                         broadcastMetadata = broadcastMetadata,
                         metadataPresets = metadataPresets,
                         destinationCards = buildDestinationCards(),
@@ -1479,6 +1485,15 @@ class MainActivity : ComponentActivity() {
                             themeMode = mode
                             appPreferences.edit()
                                 .putString(ThemePrefs.KEY_THEME_MODE, ThemePrefs.encode(mode))
+                                .apply()
+                        },
+                        onColorPlateChange = { plateId ->
+                            colorPlateId = ColorPlateRegistry.decode(plateId)
+                            appPreferences.edit()
+                                .putString(
+                                    ColorPlateRegistry.KEY_COLOR_PLATE,
+                                    ColorPlateRegistry.encode(colorPlateId)
+                                )
                                 .apply()
                         },
                         onMetadataChange = { meta ->

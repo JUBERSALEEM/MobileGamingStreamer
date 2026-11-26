@@ -44,6 +44,8 @@ import kotlin.math.min
 import androidx.compose.ui.graphics.toArgb
 import com.jubersaleem.mobilegamingstreamer.ClayPalette
 import com.jubersaleem.mobilegamingstreamer.ClayDarkPalette
+import com.jubersaleem.mobilegamingstreamer.ColorPlateRegistry
+import com.jubersaleem.mobilegamingstreamer.ColorPlateTheme
 import com.jubersaleem.mobilegamingstreamer.MgsPalette
 
 /** Compact recorder-style bubble. The expanded controls are shown only on user tap. */
@@ -901,7 +903,7 @@ class FloatingControlService : Service() {
         val screenW = screenWidthPx()
         val screenH = screenHeightPx()
         val isDark = dashboardIsDark()
-        val colors = DashboardColors.forTheme(isDark)
+        val colors = DashboardColors.forTheme(isDark, currentPlateSpec())
         val available = OverlayBarFit.availablePx(screenW, density)
         // The pill is the compact widget at every screen width. Its row is
         // fitted to the screen by LiveDashboardView, not by a larger metric set.
@@ -971,7 +973,7 @@ class FloatingControlService : Service() {
         lp.y = restoredCompact.top
         compactParams = lp
         compact = root
-        dashSnapshot = DashSnapshot(density, screenW, screenH, isDark, usedDense)
+        dashSnapshot = DashSnapshot(density, screenW, screenH, isDark, currentPlateId(), usedDense)
         root.visibility = View.GONE
         wm.addView(root, lp)
         if (layoutPreview) logLayoutPreview(view, root, lp, metrics.expanded, screenW, screenH, density, isDark, colors, available)
@@ -1094,6 +1096,22 @@ class FloatingControlService : Service() {
             }
         )
 
+    /**
+     * The active color plate (pure spec, see [ColorPlateRegistry]). Read
+     * from the SAME prefs file the Appearance page writes, so a plate
+     * change reaches the overlay without a restart: the dashboard
+     * rebuilds when the snapshot (which carries the plate id) changes.
+     */
+    internal fun currentPlateId(): String = ColorPlateRegistry.decode(
+        bubblePrefs.getString(ColorPlateRegistry.KEY_COLOR_PLATE, null)
+    )
+
+    internal fun currentPlateSpec(): ColorPlateSpec =
+        ColorPlateRegistry.resolve(currentPlateId())
+
+    /** The plate's HUD badge accent — the stroke the chat glass wears. */
+    internal fun plateAccentColor(): Int = currentPlateSpec().hudMid
+
     /** Light or Dark, from the app's own theme choice (System follows the OS). */
     private fun dashboardIsDark(): Boolean {
         layoutPreviewDark?.let { return it }
@@ -1194,7 +1212,9 @@ class FloatingControlService : Service() {
     private fun refreshDashboardForDisplay() {
         val current = compact ?: return
         val density = resources.displayMetrics.density
-        val snapshot = DashSnapshot(density, screenWidthPx(), screenHeightPx(), dashboardIsDark())
+        val snapshot = DashSnapshot(
+            density, screenWidthPx(), screenHeightPx(), dashboardIsDark(), currentPlateId()
+        )
         if (snapshot == dashSnapshot) return
         val wasVisible = current.visibility == View.VISIBLE
         try { wm.removeView(current) } catch (_: Exception) { }
@@ -1671,7 +1691,7 @@ class FloatingControlService : Service() {
      * violet literals so the panel and the bar share one set of tokens.
      */
     private val clayPalette: MgsPalette
-        get() = if (dashboardIsDark()) ClayDarkPalette else ClayPalette
+        get() = ColorPlateTheme.paletteFor(currentPlateId(), dashboardIsDark())
 
     /**
      * Dark graphite panel that stays readable over gameplay. The fills mirror
@@ -1857,12 +1877,14 @@ class FloatingControlService : Service() {
     }
 }
 
-/** The display, theme and fit stage a dashboard bar was measured for. */
+/** The display, theme, color plate and fit stage a dashboard bar was measured for. */
 private data class DashSnapshot(
     val density: Float,
     val screenWidthPx: Int,
     val screenHeightPx: Int,
     val isDark: Boolean,
+    /** The color plate this bar was built with (change = rebuild). */
+    val plateId: String = ColorPlateRegistry.DEFAULT_ID,
     /** True when the dense metric set built this bar (narrow-screen fit). */
     val dense: Boolean = false
 )

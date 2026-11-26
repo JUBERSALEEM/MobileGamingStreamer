@@ -3,6 +3,7 @@ package com.jubersaleem.mobilegamingstreamer.overlay
 import androidx.compose.ui.graphics.Color
 import com.jubersaleem.mobilegamingstreamer.ClayPalette
 import com.jubersaleem.mobilegamingstreamer.ClayDarkPalette
+import com.jubersaleem.mobilegamingstreamer.ColorPlateSpec
 import com.jubersaleem.mobilegamingstreamer.MgsPalette
 
 /**
@@ -318,14 +319,35 @@ data class DashboardColors(
             previewPlaceholder = argbOf(p.surfaceDeep),
             rimLight = withAlpha(p.highlight, 0xCC),
             rimShade = withAlpha(p.clayEdge, 0x66),
-            statPillTop = if (p === ClayDarkPalette) 0xFF252B3D.toInt() else 0xFFF1ECFB.toInt(),
-            statPillBottom = if (p === ClayDarkPalette) 0xFF171B26.toInt() else 0xFFDFD5F2.toInt()
+            statPillTop = if (p.isDark) 0xFF252B3D.toInt() else 0xFFF1ECFB.toInt(),
+            statPillBottom = if (p.isDark) 0xFF171B26.toInt() else 0xFFDFD5F2.toInt()
         )
 
         private fun withAlpha(color: Color, alpha: Int): Int =
             (alpha shl 24) or (argbOf(color) and 0xFFFFFF)
 
         fun forTheme(isDark: Boolean): DashboardColors = if (isDark) DARK else LIGHT
+
+        /**
+         * The dashboard colours for one theme + color plate: the plate
+         * re-skins the LIVE dot, the icon disc and the badge gradient
+         * (the accent surfaces the gamer sees). The glass surface, the
+         * text and the slate stat pills stay the pack's readability
+         * values — a plate never trades legibility for style.
+         */
+        fun forTheme(isDark: Boolean, plate: ColorPlateSpec?): DashboardColors {
+            if (plate == null || plate.isDefault) return forTheme(isDark)
+            val base = if (isDark) DARK else LIGHT
+            val primary = if (isDark) plate.darkPrimary else plate.lightPrimary
+            val primaryInk = if (isDark) plate.darkPrimaryInk else plate.lightPrimaryInk
+            return base.copy(
+                live = primaryInk,
+                iconBackground = primary,
+                iconPillTop = plate.hudTop,
+                iconPillMid = plate.hudMid,
+                iconPillBottom = plate.hudBottom
+            )
+        }
     }
 }
 

@@ -160,9 +160,11 @@ enum class ClayDepth { Subtle, Medium, Deep }
 @Composable
 fun MgsTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
+    /** The persisted color-plate id (see [ColorPlateRegistry]); default = shipped clay. */
+    colorPlateId: String = ColorPlateRegistry.DEFAULT_ID,
     content: @Composable () -> Unit
 ) {
-    val p = if (darkTheme) ClayDarkPalette else ClayPalette
+    val p = ColorPlateTheme.paletteFor(colorPlateId, darkTheme)
     val scheme = if (darkTheme) {
         darkColorScheme(
             primary = p.primary,

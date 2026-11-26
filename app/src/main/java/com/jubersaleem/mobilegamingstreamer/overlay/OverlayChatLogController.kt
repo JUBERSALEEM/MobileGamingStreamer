@@ -117,7 +117,8 @@ class OverlayChatLogController(
                 cornerRadius = dp(18).toFloat()
                 // Translucent dark clay: gameplay stays visible behind.
                 setColor(0xE614141C.toInt())
-                setStroke(dp(1), 0xFF4A4A5E.toInt())
+                // The active color plate tints the edge (system-wide feel).
+                setStroke(dp(1), service.plateAccentColor())
             }
             setPadding(dp(12), dp(10), dp(12), dp(12))
             visibility = View.GONE

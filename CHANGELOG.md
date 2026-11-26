@@ -1,3 +1,14 @@
+## 0.5.37-dev — Color plates: one accent personality, everywhere
+
+### Added
+- **Color plates (Appearance → Color plate).** Six curated accent palettes — Clay (default, the shipped rose), Violet, Ocean, Emerald, Sunset, Midnight — recolor the app's accent system in one tap, in both light and dark mode: in-app buttons, switches and highlights; the floating dashboard's LIVE dot, icon disc and brand badge gradient; and the glass edge stroke on the floating chat log and chat cards. Surfaces, text and semantic statuses stay ProGlass clay, so a plate changes the personality without ever trading readability (contrast is test-enforced: body text ≥4.5:1, labels on accent ≥3.0:1). The picker shows live swatch dots per plate, marks the active one, and the choice persists; floating surfaces rebuild the moment the plate changes.
+
+### Compatibility
+- The default plate (Clay) reproduces the shipped palette exactly — with no plate selected nothing changes visually. GO LIVE, dual streaming, destination cards/sheets, adaptive stats, LIKES and the top-center chat default are unchanged.
+
+### Reported limitations
+- NOT DEVICE VERIFIED — plate switching and the instant floating-dashboard/chat-glass rebuild need a phone glance.
+
 ## 0.5.36-dev — Live LIKES on the HUD + BGMI-safe chat position
 
 ### Added

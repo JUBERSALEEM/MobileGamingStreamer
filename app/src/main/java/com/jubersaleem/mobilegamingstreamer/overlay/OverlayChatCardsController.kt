@@ -233,7 +233,8 @@ class OverlayChatCardsController(
                 cornerRadius = dp(16).toFloat()
                 // Translucent dark clay (gameplay stays visible behind).
                 setColor(0xCC14141C.toInt())
-                setStroke(dp(1), 0xFF4A4A5E.toInt())
+                // The active color plate tints the edge (system-wide feel).
+                setStroke(dp(1), service.plateAccentColor())
             }
             isClickable = true
             isFocusable = false

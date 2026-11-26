@@ -188,6 +188,8 @@ data class StudioUiState(
     val importRoomThemes: Int = 0,
     /** Appearance: persistent theme mode. */
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    /** Appearance: the persisted color-plate id (see [ColorPlateRegistry]). */
+    val colorPlateId: String = ColorPlateRegistry.DEFAULT_ID,
     /** Broadcast metadata + presets (local persistence, YouTube title/desc/privacy sent). */
     val broadcastMetadata: BroadcastMetadata = BroadcastMetadata(),
     val metadataPresets: List<MetadataPreset> = emptyList(),
@@ -338,6 +340,8 @@ data class StudioActions(
     val onDismissSceneError: () -> Unit = {},
     /** Appearance: persistent theme mode. */
     val onThemeModeChange: (ThemeMode) -> Unit = { _ -> },
+    /** Appearance: switch the system-wide color plate. */
+    val onColorPlateChange: (String) -> Unit = { _ -> },
     /** Broadcast metadata + presets. */
     val onMetadataChange: (BroadcastMetadata) -> Unit = { _ -> },
     val onSaveMetadataPreset: (String) -> Unit = { _ -> },
@@ -633,6 +637,8 @@ fun StudioShell(
                     SettingsRoutes.APPEARANCE -> AppearancePage(
                         mode = state.themeMode,
                         onModeChange = actions.onThemeModeChange,
+                        colorPlateId = state.colorPlateId,
+                        onColorPlateChange = actions.onColorPlateChange,
                         onBack = { actions.onPageChange("SETTINGS") }
                     )
                     SettingsRoutes.ADVANCED -> AdvancedSettingsPage(
