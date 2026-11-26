@@ -34,8 +34,12 @@ import com.jubersaleem.mobilegamingstreamer.chat.YouTubeChatApi
  * spend from the Direct guardrail before every call.
  */
 object DirectStats {
-    /** Crawl pace: 1 unit/minute keeps a 2h session under 130 units. */
-    const val POLL_INTERVAL_MS = 60_000L
+    /**
+     * Viewer pace: one `videos.list` unit every 20 seconds, about 360 units
+     * for a 2-hour session. Was 60 s, which left the watching figure up to
+     * a minute stale. Chat polling (5 units per page) remains the larger cost.
+     */
+    const val POLL_INTERVAL_MS = 20_000L
     const val COST = 1
 
     data class Stats(

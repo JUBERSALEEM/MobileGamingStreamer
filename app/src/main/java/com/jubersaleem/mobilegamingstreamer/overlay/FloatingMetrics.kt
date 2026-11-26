@@ -32,6 +32,14 @@ object FloatingMetrics {
 
     fun chatMessages(count: Long?): String = LiveDashboardState.formatCount(count)
 
+    /**
+     * This session's message count for MESSAGES. [received] is null until chat
+     * has delivered at least one message. A connected chat with none yet is a
+     * real zero. A disconnected chat stays unknown, so the figure reads "—".
+     */
+    fun sessionMessages(chatConnected: Boolean, received: Long?): Long? =
+        received ?: if (chatConnected) 0L else null
+
     /** A pill count: the real value, or [UNAVAILABLE] when it is null or negative. Never zero by default. */
     fun pillCount(value: Long?): String = LiveDashboardState.formatCount(value?.takeIf { it >= 0L })
 

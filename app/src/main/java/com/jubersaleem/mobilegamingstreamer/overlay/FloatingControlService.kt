@@ -704,7 +704,10 @@ class FloatingControlService : Service() {
         chatController = controller
         val chatSection = controller.buildSection()
         chatSectionView = chatSection
-        content.addView(chatSection)
+        // Breathing room between the Stop control and the chat element.
+        content.addView(chatSection, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(12) })
         val footer = TextView(this).apply {
             setTextColor(clayPalette.disabled.toArgb())
             textSize = 9f
@@ -1157,10 +1160,11 @@ class FloatingControlService : Service() {
     private fun currentMessageCount(): Long? {
         if (!broadcastActive && !broadcastStarting) return null
         val chat = com.jubersaleem.mobilegamingstreamer.chat.ChatBus.current
-        // Null (not 0) until chat has actually delivered something, so
-        // the pill shows "—" rather than claiming zero messages.
-        if (chat.receivedCounts.isEmpty()) return null
-        return chat.totalReceived()
+        val connected = chat.providers.values.any {
+            it.state == com.jubersaleem.mobilegamingstreamer.chat.ChatConnectionState.LIVE
+        }
+        val received = if (chat.receivedCounts.isEmpty()) null else chat.totalReceived()
+        return FloatingMetrics.sessionMessages(connected, received)
     }
 
     /** Layer-2 cards ask before showing (the open panel already holds the log). */
