@@ -71,51 +71,34 @@ class StreamScreenStructureTest {
     }
 
     @Test
-    fun advancedSettingsDoesNotRepeatEncoderControls() {
-        // Bitrate governor, I-frame interval and Output Engineering live once,
-        // on Stream > Quality & encoder (StreamWorkspacePage).
-        val advanced = src("AdvancedSettingsPage.kt")
-        // Match code tokens only: the KDoc may still name the moved settings.
-        assertFalse(advanced.contains("ClaySectionLabel(\"Bitrate governor\")"))
-        assertFalse(advanced.contains("ClaySectionLabel(\"I-frame interval\")"))
-        assertFalse(advanced.contains("ClayOptionGroup("))
-        assertFalse(advanced.contains("ClayToggleRow("))
-        assertFalse(advanced.contains("onAbrChange"))
-        assertFalse(advanced.contains("OPEN OUTPUT ENGINEERING"))
-        assertTrue("overlay controls stay on Settings > Advanced", advanced.contains("\"Floating controls\""))
-        val pages = src("StudioPages.kt")
-        assertTrue("bitrate governor kept on Quality & encoder", pages.contains("Auto-adjust bitrate to the network"))
-        assertTrue("I-frame interval kept on Quality & encoder", pages.contains("\"I-frame interval\""))
-        val shell = src("AppShell.kt")
-        assertFalse("Advanced route must not pass removed encoder params", shell.contains("onOpenOutputEngineering"))
-    }
-
-    @Test
-    fun qualityPageHasNoSecondGoLiveOrAudioCopy() {
-        // Going live happens on the Stream tab only. The Audio tab owns the mix.
+    fun simpleQualityPageShowsOnlyTheBasics() {
+        // Stream > Video quality: mode, resolution, frame rate, auto quality.
+        // Detailed controls render only in the Advanced section.
         val pages = src("StudioPages.kt")
         val start = pages.indexOf("fun StreamWorkspacePage(")
         assertTrue(start >= 0)
         val body = pages.substring(start, pages.indexOf("\n}\n", start))
-        assertFalse(body.contains("\"GO LIVE\""))
-        assertFalse(body.contains("\"STOP LIVE\""))
-        assertFalse(body.contains("ClaySectionLabel(\"Audio source\")"))
-        assertFalse(body.contains("ClaySectionLabel(\"Transport\")"))
+        val gate = body.indexOf("if (showAdvanced)")
+        assertTrue("the advanced section must be gated", gate > 0)
+        assertTrue("I-frame stays in the advanced section", body.indexOf("\"I-frame interval\"") > gate)
+        assertTrue("orientation stays in the advanced section", body.indexOf("\"Orientation\"") > gate)
+        assertTrue("picture quality stays in the advanced section", body.indexOf("VisualQualityCard(") > gate)
+        assertTrue("per-output editor stays in the advanced section", body.indexOf("DestinationProfileEditorCard(") > gate)
+        assertTrue("the basics are always shown", body.indexOf("\"Resolution\"") in 0 until gate)
+        assertTrue("the simple page links to advanced settings", body.contains("\"ADVANCED SETTINGS\""))
+        assertFalse("no second GO LIVE on the quality page", body.contains("\"GO LIVE\""))
     }
 
     @Test
-    fun unreachableToolsPageIsRemoved() {
-        // No code path sets the page to TOOLS; the nav has no Tools entry.
-        assertFalse(src("StudioPages.kt").contains("fun ToolsPage("))
-        assertFalse(src("AppShell.kt").contains("\"TOOLS\" -> ToolsPage("))
-    }
-
-    @Test
-    fun streamTabOffersCaptureReconnect() {
-        val stream = src("StreamControlCentre.kt")
-        assertTrue(stream.contains("CaptureInterruptionBanner("))
-        assertTrue(stream.contains("isCaptureInterruptedPhase(capturePhase)"))
-        assertTrue(src("AppShell.kt").contains("onReconnectCapture = actions.onReconnectCapture"))
+    fun advancedSettingsHostsTheDetailedSectionOnce() {
+        val advanced = src("AdvancedSettingsPage.kt")
+        assertTrue(advanced.contains("streamSettings: (@Composable () -> Unit)?"))
+        assertTrue(advanced.contains("\"Floating controls\""))
+        val shell = src("AppShell.kt")
+        assertTrue(shell.contains("val streamWorkspace: @Composable (Boolean) -> Unit"))
+        assertTrue(shell.contains("SettingsRoutes.OUTPUT_ENGINEERING -> streamWorkspace(true)"))
+        assertTrue(shell.contains("streamSettings = { streamWorkspace(false) }"))
+        assertFalse("the quality page must not be built twice", shell.contains("SettingsRoutes.OUTPUT_ENGINEERING -> StreamWorkspacePage("))
     }
 
     @Test

@@ -258,7 +258,7 @@ fun StreamControlCentrePage(
 
         // 4. Quality and encoder (advanced, one place).
         ClayButton(
-            label = "QUALITY & ENCODER",
+            label = "VIDEO QUALITY",
             onClick = onOpenAdvanced,
             style = ClayButtonStyle.Inset,
             icon = Icons.Rounded.Speed,

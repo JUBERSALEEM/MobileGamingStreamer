@@ -483,110 +483,11 @@ fun StudioShell(
                         BroadcastStatusKind.STANDBY -> null
                     }
                 )
-                when (state.page) {
-                    "SETTINGS" -> SettingsPage(
-                        onAccounts = { actions.onPageChange(AccountsHub.ROUTE) },
-                        onBroadcastManager = { actions.onPageChange(SettingsRoutes.BROADCAST_MANAGER) },
-                        onAppearance = { actions.onPageChange(SettingsRoutes.APPEARANCE) },
-                        onAdvanced = { actions.onPageChange(SettingsRoutes.ADVANCED) },
-                        onDiagnostics = { actions.onPageChange(SettingsRoutes.DIAGNOSTICS) },
-                        onTerms = { actions.onPageChange("TERMS") },
-                        onPrivacy = { actions.onPageChange("PRIVACY") },
-                        onAbout = { actions.onPageChange("ABOUT") },
-                    )
-                    AccountsHub.ROUTE -> AccountsPage(
-                        onBack = { actions.onPageChange("SETTINGS") },
-                        youTubeDualVertical = state.youTubeDualVertical,
-                        onToggleYouTubeDualVertical = actions.onToggleYouTubeDualVertical,
-                        onSaveYouTubeDualVertical = actions.onSaveYouTubeDualVertical,
-                        onClearYouTubeDualKey = actions.onClearYouTubeDualKey
-                    )
-                    SettingsRoutes.BROADCAST_MANAGER -> BroadcastManagerPage(
-                        metadata = state.broadcastMetadata,
-                        presets = state.metadataPresets,
-                        onBack = { actions.onPageChange("SETTINGS") },
-                        onMetadataChange = actions.onMetadataChange,
-                        onSavePreset = actions.onSaveMetadataPreset,
-                        onApplyPreset = actions.onApplyMetadataPreset,
-                        onDeletePreset = actions.onDeleteMetadataPreset
-                    )
-                    SettingsRoutes.APPEARANCE -> AppearancePage(
-                        mode = state.themeMode,
-                        onModeChange = actions.onThemeModeChange,
-                        onBack = { actions.onPageChange("SETTINGS") }
-                    )
-                    SettingsRoutes.ADVANCED -> AdvancedSettingsPage(
-                        onBack = { actions.onPageChange("SETTINGS") },
-                        floatingControlsAvailable = state.floatingControlsAvailable,
-                        onEnableFloatingControls = actions.onEnableFloatingControls
-                    )
-                    SettingsRoutes.DIAGNOSTICS -> DiagnosticsPage(
-                        capturePhase = state.capturePhase,
-                        broadcastActive = state.broadcastActive,
-                        broadcastStarting = state.broadcastStarting,
-                        status = state.status,
-                        liveBitrate = state.liveBitrate,
-                        outputsLine = state.diagOutputsLine,
-                        droppedVideo = state.diagDroppedVideo,
-                        droppedAudio = state.diagDroppedAudio,
-                        outputFps = state.diagOutputFps,
-                        reconnectsPrimary = state.diagReconnectsPrimary,
-                        reconnectsSecondary = state.diagReconnectsSecondary,
-                        micMuted = state.streamQuality.micMuted,
-                        streamAudioMuted = state.streamAudioMuted,
-                        audioCaptureActive = state.audioCaptureActive,
-                        encoderOk = state.diagEncoderOk,
-                        networkOk = state.diagNetworkOk,
-                        health = state.diagHealth,
-                        onBack = { actions.onPageChange("SETTINGS") }
-                    )
-                    "ABOUT" -> AboutPage(
-                        onTerms = { actions.onPageChange("TERMS") },
-                        onPrivacy = { actions.onPageChange("PRIVACY") }
-                    )
-                    "TERMS" -> LegalPage(
-                        title = "Terms & Conditions",
-                        body = TermsText,
-                        onBack = { actions.onPageChange("SETTINGS") }
-                    )
-                    "PRIVACY" -> LegalPage(
-                        title = "Privacy Policy",
-                        body = PrivacyText,
-                        onBack = { actions.onPageChange("SETTINGS") }
-                    )
-                    "STREAM" -> StreamControlCentrePage(
-                        status = state.status,
-                        broadcastActive = state.broadcastActive,
-                        broadcastStarting = state.broadcastStarting,
-                        captureActive = state.captureActive,
-                        capturePhase = state.capturePhase,
-                        onReconnectCapture = actions.onReconnectCapture,
-                        canGoLive = state.canGoLive,
-                        goLiveBlockReason = state.goLiveBlockReason,
-                        outputPlanLine = state.outputPlanLine,
-                        destinations = state.outputLayoutDestinations,
-                        customDestinations = state.customDestinations,
-                        customDestinationKeys = state.customDestinationKeys,
-                        broadcastTitle = state.broadcastMetadata.title,
-                        gameName = state.broadcastMetadata.gameName,
-                        activeSceneName = state.activeSceneName,
-                        onGoLive = actions.onGoLive,
-                        onStopLive = actions.onStopLive,
-                        onToggleDestination = { id, on ->
-                            if (id == CustomDestinationPolicy.YOUTUBE_ID) {
-                                actions.onToggleYouTubeSelection(on)
-                            } else {
-                                actions.onToggleCustomDestination(id, on)
-                            }
-                        },
-                        onConnectYouTube = { actions.onPageChange(AccountsHub.ROUTE) },
-                        onAddCustomDestination = actions.onAddCustomDestination,
-                        onUpdateCustomDestination = actions.onUpdateCustomDestination,
-                        onDeleteCustomDestination = actions.onDeleteCustomDestination,
-                        onOpenBroadcastManager = { actions.onPageChange(SettingsRoutes.BROADCAST_MANAGER) },
-                        onOpenAdvanced = { actions.onPageChange(SettingsRoutes.OUTPUT_ENGINEERING) }
-                    )
-                    SettingsRoutes.OUTPUT_ENGINEERING -> StreamWorkspacePage(
+                // One quality page, two sections. Stream > Video quality is the
+                // simple page; Settings > Advanced hosts the detailed section.
+                // Both read the same state, so no control is duplicated.
+                val streamWorkspace: @Composable (Boolean) -> Unit = { simple ->
+                    StreamWorkspacePage(
                         quality = state.quality,
                         onQuality = actions.onQualityChange,
                         fps = state.fps,
@@ -686,8 +587,117 @@ fun StudioShell(
                                         }
                                 }
                             )
-                        }
+                        },
+                        showSimple = simple,
+                        showAdvanced = !simple,
+                        onOpenAdvanced = { actions.onPageChange(SettingsRoutes.ADVANCED) }
                     )
+                }
+                when (state.page) {
+                    "SETTINGS" -> SettingsPage(
+                        onAccounts = { actions.onPageChange(AccountsHub.ROUTE) },
+                        onBroadcastManager = { actions.onPageChange(SettingsRoutes.BROADCAST_MANAGER) },
+                        onAppearance = { actions.onPageChange(SettingsRoutes.APPEARANCE) },
+                        onAdvanced = { actions.onPageChange(SettingsRoutes.ADVANCED) },
+                        onDiagnostics = { actions.onPageChange(SettingsRoutes.DIAGNOSTICS) },
+                        onTerms = { actions.onPageChange("TERMS") },
+                        onPrivacy = { actions.onPageChange("PRIVACY") },
+                        onAbout = { actions.onPageChange("ABOUT") },
+                    )
+                    AccountsHub.ROUTE -> AccountsPage(
+                        onBack = { actions.onPageChange("SETTINGS") },
+                        youTubeDualVertical = state.youTubeDualVertical,
+                        onToggleYouTubeDualVertical = actions.onToggleYouTubeDualVertical,
+                        onSaveYouTubeDualVertical = actions.onSaveYouTubeDualVertical,
+                        onClearYouTubeDualKey = actions.onClearYouTubeDualKey
+                    )
+                    SettingsRoutes.BROADCAST_MANAGER -> BroadcastManagerPage(
+                        metadata = state.broadcastMetadata,
+                        presets = state.metadataPresets,
+                        onBack = { actions.onPageChange("SETTINGS") },
+                        onMetadataChange = actions.onMetadataChange,
+                        onSavePreset = actions.onSaveMetadataPreset,
+                        onApplyPreset = actions.onApplyMetadataPreset,
+                        onDeletePreset = actions.onDeleteMetadataPreset
+                    )
+                    SettingsRoutes.APPEARANCE -> AppearancePage(
+                        mode = state.themeMode,
+                        onModeChange = actions.onThemeModeChange,
+                        onBack = { actions.onPageChange("SETTINGS") }
+                    )
+                    SettingsRoutes.ADVANCED -> AdvancedSettingsPage(
+                        onBack = { actions.onPageChange("SETTINGS") },
+                        streamSettings = { streamWorkspace(false) },
+                        floatingControlsAvailable = state.floatingControlsAvailable,
+                        onEnableFloatingControls = actions.onEnableFloatingControls
+                    )
+                    SettingsRoutes.DIAGNOSTICS -> DiagnosticsPage(
+                        capturePhase = state.capturePhase,
+                        broadcastActive = state.broadcastActive,
+                        broadcastStarting = state.broadcastStarting,
+                        status = state.status,
+                        liveBitrate = state.liveBitrate,
+                        outputsLine = state.diagOutputsLine,
+                        droppedVideo = state.diagDroppedVideo,
+                        droppedAudio = state.diagDroppedAudio,
+                        outputFps = state.diagOutputFps,
+                        reconnectsPrimary = state.diagReconnectsPrimary,
+                        reconnectsSecondary = state.diagReconnectsSecondary,
+                        micMuted = state.streamQuality.micMuted,
+                        streamAudioMuted = state.streamAudioMuted,
+                        audioCaptureActive = state.audioCaptureActive,
+                        encoderOk = state.diagEncoderOk,
+                        networkOk = state.diagNetworkOk,
+                        health = state.diagHealth,
+                        onBack = { actions.onPageChange("SETTINGS") }
+                    )
+                    "ABOUT" -> AboutPage(
+                        onTerms = { actions.onPageChange("TERMS") },
+                        onPrivacy = { actions.onPageChange("PRIVACY") }
+                    )
+                    "TERMS" -> LegalPage(
+                        title = "Terms & Conditions",
+                        body = TermsText,
+                        onBack = { actions.onPageChange("SETTINGS") }
+                    )
+                    "PRIVACY" -> LegalPage(
+                        title = "Privacy Policy",
+                        body = PrivacyText,
+                        onBack = { actions.onPageChange("SETTINGS") }
+                    )
+                    "STREAM" -> StreamControlCentrePage(
+                        status = state.status,
+                        broadcastActive = state.broadcastActive,
+                        broadcastStarting = state.broadcastStarting,
+                        captureActive = state.captureActive,
+                        capturePhase = state.capturePhase,
+                        onReconnectCapture = actions.onReconnectCapture,
+                        canGoLive = state.canGoLive,
+                        goLiveBlockReason = state.goLiveBlockReason,
+                        outputPlanLine = state.outputPlanLine,
+                        destinations = state.outputLayoutDestinations,
+                        customDestinations = state.customDestinations,
+                        customDestinationKeys = state.customDestinationKeys,
+                        broadcastTitle = state.broadcastMetadata.title,
+                        gameName = state.broadcastMetadata.gameName,
+                        activeSceneName = state.activeSceneName,
+                        onGoLive = actions.onGoLive,
+                        onStopLive = actions.onStopLive,
+                        onToggleDestination = { id, on ->
+                            if (id == CustomDestinationPolicy.YOUTUBE_ID) {
+                                actions.onToggleYouTubeSelection(on)
+                            } else {
+                                actions.onToggleCustomDestination(id, on)
+                            }
+                        },
+                        onConnectYouTube = { actions.onPageChange(AccountsHub.ROUTE) },
+                        onAddCustomDestination = actions.onAddCustomDestination,
+                        onUpdateCustomDestination = actions.onUpdateCustomDestination,
+                        onDeleteCustomDestination = actions.onDeleteCustomDestination,
+                        onOpenBroadcastManager = { actions.onPageChange(SettingsRoutes.BROADCAST_MANAGER) },
+                        onOpenAdvanced = { actions.onPageChange(SettingsRoutes.OUTPUT_ENGINEERING) }
+                    )
+                    SettingsRoutes.OUTPUT_ENGINEERING -> streamWorkspace(true)
                     "AUDIO" -> AudioMixerPage(
                         audioMode = state.audioMode,
                         onAudioMode = actions.onAudioModeChange,

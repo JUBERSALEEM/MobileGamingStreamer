@@ -430,17 +430,26 @@ fun StreamWorkspacePage(
      * before. The shell owns the assignment and hands down the already
      * derived conflict text, so the page cannot invent a startable plan.
      */
-    orientationLanes: (@Composable () -> Unit)? = null
+    orientationLanes: (@Composable () -> Unit)? = null,
+    /** The simple page (Stream > Video quality): basics only. */
+    showSimple: Boolean = true,
+    /** The detailed section (Settings > Advanced): everything else. */
+    showAdvanced: Boolean = true,
+    /** Opens Settings > Advanced from the simple page. */
+    onOpenAdvanced: () -> Unit = {}
 ) {
     val p = LocalMgsPalette.current
     val fpsInt = fps.toIntOrNull() ?: 30
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        ClayPageHeader(
-            eyebrow = "Stream quality",
-            title = "Encoder and video",
-            subtitle = "Video profile, streaming mode and audio. Where to stream is on the Stream tab."
-        )
+        if (showSimple) {
+            ClayPageHeader(
+                eyebrow = "Stream quality",
+                title = "Video quality",
+                subtitle = "Pick what suits your connection. Auto works for most phones."
+            )
+        }
 
+        if (showSimple) {
         ClayOptionGroup(
             title = "Streaming mode",
             options = StreamingMode.entries.map { it.label },
@@ -455,148 +464,169 @@ fun StreamWorkspacePage(
             fontSize = 11.sp,
             lineHeight = 15.sp
         )
-
-        // Stage 0: per-destination output settings. Each destination
-        // owns orientation/resolution/fps/bitrate independently; saving
-        // one never touches another.
-        // Two independent orientation groups. Placed before the
-        // per-destination editor because it is the choice that decides
-        // whether the session needs one encoder or two.
-        orientationLanes?.invoke()
-
-        if (destinationProfiles.isNotEmpty()) {
-            DestinationProfileEditorCard(
-                profiles = destinationProfiles,
-                customNames = customDestinations,
-                planLine = outputPlanLine,
-                onSave = onSaveDestinationProfile
-            )
         }
 
-        ClaySurface(shape = RoundedCornerShape(30.dp)) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(3.dp)
-                    ) {
-                        ClaySectionLabel("Video profile")
-                        Text(
-                            text = "Resolution, frame rate and rotation",
-                            color = p.text,
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.Black
+        if (showAdvanced) {
+            // Stage 0: per-destination output settings. Each destination
+            // owns orientation/resolution/fps/bitrate independently; saving
+            // one never touches another.
+            // Two independent orientation groups. Placed before the
+            // per-destination editor because it is the choice that decides
+            // whether the session needs one encoder or two.
+            orientationLanes?.invoke()
+
+            if (destinationProfiles.isNotEmpty()) {
+                DestinationProfileEditorCard(
+                    profiles = destinationProfiles,
+                    customNames = customDestinations,
+                    planLine = outputPlanLine,
+                    onSave = onSaveDestinationProfile
+                )
+            }
+
+        }
+
+        if (showSimple) {
+            ClaySurface(shape = RoundedCornerShape(30.dp)) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            ClaySectionLabel("Video profile")
+                            Text(
+                                text = "Resolution and frame rate",
+                                color = p.text,
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.Black
+                            )
+                        }
+                        ClayIconBadge(
+                            icon = Icons.Rounded.Speed,
+                            containerColor = p.accentSoft,
+                            contentColor = p.accentDeep
                         )
                     }
-                    ClayIconBadge(
-                        icon = Icons.Rounded.Speed,
-                        containerColor = p.accentSoft,
-                        contentColor = p.accentDeep
+                    val support = qualityUi.profileSupport
+                    val comboState = VideoCapabilityGate.stateOf(qualityUi.profileStates, quality, fpsInt)
+                    ClayOptionGroup(
+                        "Resolution",
+                        listOf("720p", "1080p", "1440p"),
+                        quality,
+                        onQuality,
+                        enabledOptions = VideoCapabilityGate.enabledResolutions(fpsInt, support)
                     )
-                }
-                val support = qualityUi.profileSupport
-                val comboState = VideoCapabilityGate.stateOf(qualityUi.profileStates, quality, fpsInt)
-                ClayOptionGroup(
-                    "Resolution",
-                    listOf("720p", "1080p", "1440p"),
-                    quality,
-                    onQuality,
-                    enabledOptions = VideoCapabilityGate.enabledResolutions(fpsInt, support)
-                )
-                ClayOptionGroup(
-                    "Frame rate",
-                    listOf("30", "60"),
-                    fps,
-                    onFps,
-                    suffix = " FPS",
-                    enabledOptions = VideoCapabilityGate.enabledFps(quality, support)
-                )
-                ClayOptionGroup("Orientation", listOf("AUTO", "LANDSCAPE", "PORTRAIT"), orientation, onOrientation)
-                if (comboState != CapabilityState.SUPPORTED) {
-                    Text(
-                        text = if (comboState == CapabilityState.UNSUPPORTED) {
-                            "$quality @ ${fpsInt}fps failed this device's encoder pre-check — " +
-                                "pick a lit option, or start anyway and the encoder falls back automatically."
+                    ClayOptionGroup(
+                        "Frame rate",
+                        listOf("30", "60"),
+                        fps,
+                        onFps,
+                        suffix = " FPS",
+                        enabledOptions = VideoCapabilityGate.enabledFps(quality, support)
+                    )
+                    if (comboState != CapabilityState.SUPPORTED) {
+                        Text(
+                            text = if (comboState == CapabilityState.UNSUPPORTED) {
+                                "$quality @ ${fpsInt}fps failed this device's encoder pre-check. " +
+                                    "Pick another option."
+                            } else {
+                                "$quality @ ${fpsInt}fps is not verified on this device. " +
+                                    "Start is allowed, and the encoder falls back automatically."
+                            },
+                            color = p.warning,
+                            fontSize = 11.sp,
+                            lineHeight = 16.sp
+                        )
+                    }
+                    ClayToggleRow(
+                        title = "Adjust quality automatically",
+                        description = if (qualityUi.abrEnabled) {
+                            "Lowers quality when the network is weak and raises it again when it is stable."
                         } else {
-                            "$quality @ ${fpsInt}fps is not verified on this device (the encoder " +
-                                "pre-check could not read its capabilities). Start is allowed, and the " +
-                                "encoder falls back automatically."
+                            "Off: the stream keeps the bitrate you chose, whatever the network does."
                         },
-                        color = p.warning,
-                        fontSize = 11.sp,
-                        lineHeight = 16.sp
+                        checked = qualityUi.abrEnabled,
+                        onCheckedChange = onAbr
+                    )
+                    ClayButton(
+                        label = "ADVANCED SETTINGS",
+                        onClick = onOpenAdvanced,
+                        style = ClayButtonStyle.Inset,
+                        icon = Icons.Rounded.Speed,
+                        modifier = Modifier.fillMaxWidth()
                     )
                 }
-                // One bitrate authority: the selected output's profile (destination profile editor).
-                // The former global manual field never reached the shared encoder.
-                Text(
-                    text = "Bitrate is set per output in the destination profile editor above. Each output's encoder uses that bitrate.",
-                    color = p.muted,
-                    fontSize = 10.sp,
-                    lineHeight = 14.sp
-                )
-                Text(
-                    text = BitratePolicy.guidance(quality, fpsInt),
-                    color = p.muted,
-                    fontSize = 10.sp,
-                    lineHeight = 14.sp
-                )
-                // N6: the manual bitrate is the governor ceiling; the
-                // toggle locks it (governor off) or lets measured
-                // throughput hunt below it (governor on).
-                ClayToggleRow(
-                    title = "Auto-adjust bitrate to the network",
-                    description = if (qualityUi.abrEnabled) {
-                        "Follows measured throughput below your setting: steps down " +
-                            "after ~15s of pressure, back up after ~60s of stability. " +
-                            "Every change is shown below with its reason."
-                    } else {
-                        "Locked: the encoder keeps your manual bitrate whatever " +
-                            "the network does."
-                    },
-                    checked = qualityUi.abrEnabled,
-                    onCheckedChange = onAbr
-                )
-                if (broadcastActive || broadcastStarting) {
+            }
+        }
+
+        if (showAdvanced) {
+            ClaySurface(shape = RoundedCornerShape(30.dp)) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    ClaySectionLabel("Detailed video")
+                    ClayOptionGroup("Orientation", listOf("AUTO", "LANDSCAPE", "PORTRAIT"), orientation, onOrientation)
+                    ClayOptionGroup(
+                        "I-frame interval",
+                        listOf("1", "2", "3", "4"),
+                        qualityUi.iframeSeconds,
+                        onIframe,
+                        suffix = " s"
+                    )
                     Text(
-                        text = "Requested ${mbps1(qualityUi.requestedBitrate)} Mbps ceiling • " +
-                            "applied ${mbps1(qualityUi.appliedBitrate)} • " +
-                            "measured ${mbps1(qualityUi.measuredBitrate)} Mbps out" +
-                            (if (qualityUi.abrProof.isNotBlank()) "\nLast change: ${qualityUi.abrProof}" else ""),
+                        text = "Automatic quality steps down after about 15 s of pressure and back up after " +
+                            "about 60 s of stability. Every change is shown with its reason.",
+                        color = p.muted,
+                        fontSize = 10.sp,
+                        lineHeight = 14.sp
+                    )
+                    Text(
+                        text = "Bitrate is set per output in the destination profile editor above. " +
+                            BitratePolicy.guidance(quality, fpsInt),
+                        color = p.muted,
+                        fontSize = 10.sp,
+                        lineHeight = 14.sp
+                    )
+                    if (broadcastActive || broadcastStarting) {
+                        Text(
+                            text = "Requested ${mbps1(qualityUi.requestedBitrate)} Mbps ceiling • " +
+                                "applied ${mbps1(qualityUi.appliedBitrate)} • " +
+                                "measured ${mbps1(qualityUi.measuredBitrate)} Mbps out" +
+                                (if (qualityUi.abrProof.isNotBlank()) "\nLast change: ${qualityUi.abrProof}" else ""),
+                            color = p.muted,
+                            fontSize = 10.sp,
+                            lineHeight = 14.sp
+                        )
+                    }
+                    Text(
+                        text = "Higher resolutions and 60 FPS depend on encoder support, game orientation, network and device temperature. " +
+                            "Dimmed options failed the pre-check; lit options can still fall back automatically at start if the encoder rejects them.",
                         color = p.muted,
                         fontSize = 10.sp,
                         lineHeight = 14.sp
                     )
                 }
-                ClayOptionGroup(
-                    "I-frame interval",
-                    listOf("1", "2", "3", "4"),
-                    qualityUi.iframeSeconds,
-                    onIframe,
-                    suffix = " s"
-                )
-                Text(
-                    text = "Higher resolutions and 60 FPS depend on encoder support, game orientation, network and device temperature. " +
-                        "Dimmed options failed the pre-check; lit options can still fall back automatically at start if the encoder rejects them.",
-                    color = p.muted,
-                    fontSize = 10.sp,
-                    lineHeight = 14.sp
-                )
             }
         }
 
-        VisualQualityCard(
-            mode = visualMode,
-            custom = visualCustom,
-            onMode = onVisualMode,
-            onCustom = onVisualCustom,
-            onReset = onVisualReset
-        )
+        if (showAdvanced) {
+            VisualQualityCard(
+                mode = visualMode,
+                custom = visualCustom,
+                onMode = onVisualMode,
+                onCustom = onVisualCustom,
+                onReset = onVisualReset
+            )
+        }
 
         val telemetry = StreamTelemetry(
             health = try {
@@ -611,7 +641,14 @@ fun StreamWorkspacePage(
             droppedAudio = qualityUi.droppedAudio,
             surfaceHint = qualityUi.surfaceHint
         )
-        if (broadcastActive || broadcastStarting) {
+        if (showSimple && (broadcastActive || broadcastStarting)) {
+            Text(
+                text = "Stream health: ${telemetry.healthLabel()}",
+                color = p.muted,
+                fontSize = 11.sp
+            )
+        }
+        if (showAdvanced && (broadcastActive || broadcastStarting)) {
             ClaySurface(shape = RoundedCornerShape(30.dp)) {
                 Column(
                     modifier = Modifier

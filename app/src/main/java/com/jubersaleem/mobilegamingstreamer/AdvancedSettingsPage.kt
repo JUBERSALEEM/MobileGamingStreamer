@@ -17,17 +17,19 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /**
- * Settings › Advanced: overlay controls only.
+ * Settings › Advanced: the detailed stream settings and overlay controls.
  *
- * Bitrate governor, I-frame interval and the Output Engineering entry live
- * once, on Stream › Quality & encoder. Repeating them here created two
- * places that change the same setting, so they were removed from this page.
+ * The detailed section is hosted through one slot, so each control has one
+ * home: the simple page (Stream › Video quality) shows the basics and this
+ * page shows the rest.
  */
 @Composable
 fun AdvancedSettingsPage(
     onBack: () -> Unit,
     floatingControlsAvailable: Boolean = false,
-    onEnableFloatingControls: () -> Unit = {}
+    onEnableFloatingControls: () -> Unit = {},
+    /** The detailed stream settings (orientation, bitrate, per-output profiles). */
+    streamSettings: (@Composable () -> Unit)? = null
 ) {
     val p = LocalMgsPalette.current
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -41,8 +43,9 @@ fun AdvancedSettingsPage(
         ClayPageHeader(
             eyebrow = "Settings · Advanced",
             title = "Advanced",
-            subtitle = "Overlay controls. Encoder and bitrate settings are on the Stream tab, under Quality & encoder."
+            subtitle = "Detailed video and per-output settings. Most people never need these."
         )
+        streamSettings?.invoke()
         // The overlay is started only from here or after GO LIVE. This page is
         // reachable from Settings; the old Tools tab is no longer in the nav.
         ClaySurface(shape = RoundedCornerShape(28.dp)) {
