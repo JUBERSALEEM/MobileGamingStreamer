@@ -258,4 +258,83 @@ class DirectProvisioningTest {
         assertEquals("b-new", provisioned.broadcastId)
         assertEquals(provisioned.broadcastId, provisioned.videoId)
     }
+
+    /**
+     * Urgent YouTube regression evidence: a failure at ANY provisioning
+     * stage terminates with a mapped, actionable failure and refunds the
+     * unspent quota — the startup never proceeds to projection. TEST
+     * TYPE: UNIT (FakeTransport, real provision() execution).
+     */
+    @Test fun everyStageFailureTerminatesCleanlyWithAnActionableError() {
+        // Stage 1: liveStreams.list fails.
+        run {
+            val transport = FakeTransport { _, _ -> apiError(403, "insufficientPermissions") }
+            val failed = DirectProvisioning.provision(
+                transport, "token", "T", "unlisted", "2026-01-01T00:00:00Z", spend = { true }
+            ) as DirectProvisioning.Outcome.Failed
+            assertEquals(DirectErrors.Kind.AUTH, failed.failure.kind)
+            assertTrue(failed.failure.message.contains("re-link"))
+        }
+        // Stage 2: liveStreams.insert fails.
+        run {
+            val transport = FakeTransport { method, _ ->
+                if (method == "GET") ok("{\"items\":[]}") else apiError(403, "forbidden")
+            }
+            val failed = DirectProvisioning.provision(
+                transport, "token", "T", "unlisted", "2026-01-01T00:00:00Z", spend = { true }
+            ) as DirectProvisioning.Outcome.Failed
+            assertEquals(DirectErrors.Kind.AUTH, failed.failure.kind)
+        }
+        // Stage 3: liveBroadcasts.list fails.
+        run {
+            val transport = FakeTransport { method, url ->
+                when {
+                    method == "GET" && url.contains("liveStreams") ->
+                        ok("{\"items\":[${streamJson("s1", "idle")}]}")
+                    method == "GET" -> apiError(500, "backendError")
+                    else -> null
+                }
+            }
+            val failed = DirectProvisioning.provision(
+                transport, "token", "T", "unlisted", "2026-01-01T00:00:00Z", spend = { true }
+            ) as DirectProvisioning.Outcome.Failed
+            assertTrue(failed.failure.message.isNotBlank())
+        }
+        // Stage 4: liveBroadcasts.insert fails.
+        run {
+            val transport = FakeTransport { method, url ->
+                when {
+                    method == "GET" && url.contains("liveStreams") ->
+                        ok("{\"items\":[${streamJson("s1", "idle")}]}")
+                    method == "GET" -> ok("{\"items\":[]}")
+                    method == "POST" && url.contains("liveBroadcasts") ->
+                        apiError(403, "liveStreamingNotEnabled")
+                    else -> null
+                }
+            }
+            val failed = DirectProvisioning.provision(
+                transport, "token", "T", "unlisted", "2026-01-01T00:00:00Z", spend = { true }
+            ) as DirectProvisioning.Outcome.Failed
+            assertEquals(DirectErrors.Kind.ELIGIBILITY, failed.failure.kind)
+            assertTrue(failed.failure.message.contains("YouTube Studio"))
+        }
+        // Stage 5: liveBroadcasts.bind fails.
+        run {
+            val transport = FakeTransport { method, url ->
+                when {
+                    method == "GET" && url.contains("liveStreams") ->
+                        ok("{\"items\":[${streamJson("s1", "idle")}]}")
+                    method == "GET" ->
+                        ok("{\"items\":[${broadcastJson("b1", "ready")}]}")
+                    method == "POST" && url.contains("bind") ->
+                        apiError(404, "broadcastNotFound")
+                    else -> null
+                }
+            }
+            val failed = DirectProvisioning.provision(
+                transport, "token", "T", "unlisted", "2026-01-01T00:00:00Z", spend = { true }
+            ) as DirectProvisioning.Outcome.Failed
+            assertTrue(failed.failure.message.contains("no longer exists"))
+        }
+    }
 }

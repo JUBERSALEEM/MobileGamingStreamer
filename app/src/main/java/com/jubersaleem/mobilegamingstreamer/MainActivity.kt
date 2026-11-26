@@ -260,6 +260,18 @@ class MainActivity : ComponentActivity() {
     private var pendingReauth by mutableStateOf(false)
     private var capturePhase by mutableStateOf(CapturePhase.NOT_STARTED.name)
     private var waitingForOverlayPermission = false
+    /**
+     * URGENT regression fix: set when the overlay ask was DEFERRED because
+     * the streaming startup owned the UI. The ask runs once, only when the
+     * flow has settled — never during a pending startup.
+     */
+    private var floatingAskDeferred = false
+    /**
+     * Interactive Google sign-in rounds opened by THIS startup generation.
+     * The pure bound (GoLiveAuthContinuation.MAX_INTERACTIVE_ROUNDS = 1)
+     * is what kills the silent open-activity/resume/restart loop.
+     */
+    private var interactiveAuthRounds = 0
     private var lastAnnouncedKind = BroadcastStatusKind.STANDBY
     private var scenes by mutableStateOf(listOf<StreamScene>())
     private var sceneTransition by mutableStateOf(SceneTransition.DEFAULT)
@@ -576,6 +588,10 @@ class MainActivity : ComponentActivity() {
         CrashCapture.crumb(this, "stop requested")
         startupGate.cancel()
         provisionCancelled = true
+        // Regression hardening: a STOP during the interactive sign-in must
+        // also sink the pending grant wait — the resume handler must never
+        // restart the flow after the user stopped it.
+        awaitingYouTubeGrant = false
         try {
             provisionThread?.interrupt()
         } catch (_: Exception) { }
@@ -594,11 +610,37 @@ class MainActivity : ComponentActivity() {
         resumeProvisioningIfGrantArrived()
         if (waitingForOverlayPermission) {
             waitingForOverlayPermission = false
-            if (Settings.canDrawOverlays(this)) {
-                startService(Intent(this, FloatingControlService::class.java).setAction(FloatingControlService.ACTION_ARM))
-                status = "Floating controls armed — they appear the moment the stream starts"
-            } else {
+            // URGENT regression fix: the overlay return may NOT overwrite
+            // the primary streaming stage. While the startup flow is
+            // mid-flight the decision only arms (or defers) silently —
+            // the user keeps seeing the actual provisioning status.
+            val pending = provisioning || broadcastStarting || pendingLive ||
+                awaitingYouTubeGrant || pendingReauth
+            val decision = FloatingAskPolicy.decideOnResume(
+                overlayGranted = Settings.canDrawOverlays(this),
+                startupPending = pending
+            )
+            if (decision.action == FloatingAskPolicy.Action.ARM) {
+                try {
+                    startService(Intent(this, FloatingControlService::class.java).setAction(FloatingControlService.ACTION_ARM))
+                } catch (_: Exception) {
+                }
+                if (decision.mayWriteStatus) {
+                    status = "Floating controls armed — they appear the moment the stream starts"
+                }
+            } else if (decision.mayWriteStatus) {
                 status = "Floating bubble permission was not granted"
+            }
+        } else if (floatingAskDeferred) {
+            // A deferred ask (permission was missing mid-startup) runs once
+            // the flow settles and the app is foreground again — never
+            // during a pending startup.
+            if (!pending) {
+                floatingAskDeferred = false
+                if (!Settings.canDrawOverlays(this)) {
+                    status = "Allow \"Display over other apps\" to see the floating " +
+                        "controls — open Settings → Floating controls to enable them."
+                }
             }
         }
     }
@@ -1645,6 +1687,7 @@ class MainActivity : ComponentActivity() {
         // it so late completions below are ignored, never launched.
         startupToken = startupGate.begin()
         awaitingYouTubeGrant = false
+        interactiveAuthRounds = 0
         CrashCapture.crumb(this, "go-live tapped dest=" + destination.name)
         floatingAskedThisGoLive = false
         // Destination gate (defense in depth: the GO LIVE button already
@@ -1841,29 +1884,74 @@ class MainActivity : ComponentActivity() {
                     is SilentAuth.NeedsInteraction -> {
                         runOnUiThread {
                             if (provisionCancelled || !startupGate.isCurrent(generation)) return@runOnUiThread
-                            try {
-                                val manager = ChatManagerHolder.get(this)
-                                // The grant is useless while the provider
-                                // is disabled: interactiveGrant() records
-                                // the token, but nothing starts its worker
-                                // (reviveIfEnabled bails on disabled), so
-                                // chat/stream sat on "not connected" after
-                                // a successful sign-in. GO LIVE asked for
-                                // the account, so enabling it is the intent.
-                                manager.setEnabled(ChatProviderId.YOUTUBE, true)
-                                manager.beginLink(ChatProviderId.YOUTUBE)
-                                if (YouTubeAuthActivity.open(this)) {
-                                    // One-shot GO LIVE: onResume resumes the
-                                    // flow once the grant lands.
-                                    awaitingYouTubeGrant = true
+                            // URGENT regression fix: the decision is pure and
+                            // BOUNDED. The old code opened the auth activity
+                            // unconditionally — but the activity finishes
+                            // instantly when the account is already linked,
+                            // and the resume handler restarted the flow, so
+                            // a "needs interaction" mint looped forever with
+                            // no error. Now: already-linked terminates with
+                            // the honest remedy; the sign-in opens at most
+                            // ONCE per GO LIVE generation; every failure has
+                            // an explicit message and breadcrumb.
+                            val alreadyAuthorized = try {
+                                ChatManagerHolder.get(this)
+                                    .authState(ChatProviderId.YOUTUBE) is ChatDeviceAuth.State.Authorized
+                            } catch (_: Exception) {
+                                false
+                            }
+                            val decision = GoLiveAuthContinuation.decide(
+                                alreadyAuthorized = alreadyAuthorized,
+                                interactiveRoundsUsed = interactiveAuthRounds
+                            )
+                            CrashCapture.crumb(this, decision.crumb)
+                            when (decision.action) {
+                                GoLiveAuthContinuation.Action.OPEN_SIGN_IN -> {
+                                    var linkSetupFailed = false
+                                    try {
+                                        val manager = ChatManagerHolder.get(this)
+                                        // The grant is useless while the provider
+                                        // is disabled: interactiveGrant() records
+                                        // the token, but nothing starts its worker
+                                        // (reviveIfEnabled bails on disabled), so
+                                        // chat/stream sat on "not connected" after
+                                        // a successful sign-in. GO LIVE asked for
+                                        // the account, so enabling it is the intent.
+                                        manager.setEnabled(ChatProviderId.YOUTUBE, true)
+                                        manager.beginLink(ChatProviderId.YOUTUBE)
+                                    } catch (error: Exception) {
+                                        linkSetupFailed = true
+                                        CrashCapture.crumb(
+                                            this,
+                                            "go-live auth link setup failed: " +
+                                                error.javaClass.simpleName
+                                        )
+                                    }
+                                    val opened = !linkSetupFailed && YouTubeAuthActivity.open(this)
+                                    if (opened) {
+                                        interactiveAuthRounds += 1
+                                        // One-shot GO LIVE: onResume resumes the
+                                        // flow once the grant lands.
+                                        awaitingYouTubeGrant = true
+                                    }
+                                    provisioning = false
+                                    broadcastStarting = false
+                                    status = when {
+                                        linkSetupFailed ->
+                                            GoLiveAuthContinuation.linkSetupFailedMessage()
+                                        !opened ->
+                                            GoLiveAuthContinuation.openFailedMessage()
+                                        else -> decision.message
+                                    }
                                 }
-                            } catch (_: Exception) { }
-                            provisioning = false
-                            broadcastStarting = false
-                            status = if (awaitingYouTubeGrant) {
-                                "Complete Google sign-in to connect YouTube — GO LIVE resumes automatically."
-                            } else {
-                                "Complete Google sign-in to connect YouTube, then tap GO LIVE again."
+                                else -> {
+                                    // ALREADY_AUTHORIZED_STOP / INTERACTIVE_BUDGET_SPENT:
+                                    // terminate this round cleanly with the honest
+                                    // message — never loop, never open the activity.
+                                    provisioning = false
+                                    broadcastStarting = false
+                                    status = decision.message
+                                }
                             }
                         }
                         return@Thread
@@ -4004,23 +4092,44 @@ class MainActivity : ComponentActivity() {
     private fun prepareFloatingForGoLive() {
         if (floatingAskedThisGoLive) return
         floatingAskedThisGoLive = true
-        if (Settings.canDrawOverlays(this)) {
-            try {
-                startService(
-                    Intent(this, FloatingControlService::class.java)
-                        .setAction(FloatingControlService.ACTION_ARM)
-                )
-            } catch (_: Exception) {
+        // URGENT regression fix: the overlay is OPTIONAL. The decision is
+        // pure (FloatingAskPolicy): ARM when granted; while the startup
+        // flow is mid-flight, DEFER (no settings launch, NO status write —
+        // the primary YouTube stage owns the status line); only an IDLE
+        // GO LIVE may open the settings screen.
+        val pending = provisioning || broadcastStarting || pendingLive ||
+            awaitingYouTubeGrant || pendingReauth
+        val decision = FloatingAskPolicy.decideAtGoLive(
+            overlayGranted = Settings.canDrawOverlays(this),
+            startupPending = pending
+        )
+        decision.crumb?.let { CrashCapture.crumb(this, it) }
+        when (decision.action) {
+            FloatingAskPolicy.Action.ARM -> {
+                waitingForOverlayPermission = false
+                try {
+                    startService(
+                        Intent(this, FloatingControlService::class.java)
+                            .setAction(FloatingControlService.ACTION_ARM)
+                    )
+                } catch (_: Exception) {
+                }
             }
-        } else {
-            waitingForOverlayPermission = true
-            status = "Allow \"Display over other apps\" to see the floating controls " +
-                "over your game — the stream continues without them."
-            try {
-                startActivity(
-                    Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))
-                )
-            } catch (_: Exception) {
+            FloatingAskPolicy.Action.DEFER -> {
+                waitingForOverlayPermission = true
+                floatingAskDeferred = true
+                // The status line is intentionally NOT touched here.
+            }
+            FloatingAskPolicy.Action.ASK -> {
+                waitingForOverlayPermission = true
+                status = "Allow \"Display over other apps\" to see the floating " +
+                    "controls over your game — the stream continues without them."
+                try {
+                    startActivity(
+                        Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))
+                    )
+                } catch (_: Exception) {
+                }
             }
         }
     }

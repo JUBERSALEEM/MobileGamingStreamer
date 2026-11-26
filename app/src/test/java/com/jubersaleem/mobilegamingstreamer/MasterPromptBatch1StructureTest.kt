@@ -124,25 +124,39 @@ class MasterPromptBatch1StructureTest {
             activity.contains("if (floatingAskedThisGoLive) return") &&
                 activity.contains("floatingAskedThisGoLive = false")
         )
-        // Streaming continues without the overlay: the ask path only sets a
-        // status line and opens settings; no throw can abort the broadcast.
+        // Streaming continues without the overlay — and the URGENT
+        // regression fix: the ask is POLICY-DRIVEN. During a pending
+        // startup the overlay DEFERS (no settings launch, no status
+        // write — the YouTube stage owns the UI); only an IDLE ask may
+        // open the settings screen.
         assertTrue(
-            "a missing overlay permission never blocks the broadcast",
-            activity.contains(
-                "the stream continues without them"
-            ) && activity.contains("try {\n" +
-                "                startActivity(\n" +
-                "                    Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse(\"package:\$packageName\"))\n" +
-                "                )\n" +
-                "            } catch (_: Exception) {\n" +
-                "            }")
+            "the overlay ask is decided by the pure policy",
+            activity.contains("FloatingAskPolicy.decideAtGoLive(") &&
+                activity.contains("FloatingAskPolicy.Action.DEFER ->") &&
+                activity.contains("floatingAskDeferred = true")
         )
-        // Returning from settings ARMS the service (shows on stream start),
-        // instead of popping the bubble over the game immediately.
+        assertTrue(
+            "a deferred ask never writes the primary status",
+            activity.contains("// The status line is intentionally NOT touched here.")
+        )
+        assertTrue(
+            "the idle ask still opens the settings screen once",
+            activity.contains(
+                "Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse(\"package:\$packageName\"))"
+            )
+        )
+        // Returning from settings ARMS the service (shows on stream start)
+        // and NEVER overwrites a pending primary status (urgent regression
+        // fix; the pure resume policy pins the idle-only status write).
         assertTrue(
             "permission grant on resume arms, not forces",
             activity.contains("setAction(FloatingControlService.ACTION_ARM)") &&
                 activity.contains("Floating controls armed")
+        )
+        assertTrue(
+            "the resume arm is policy-gated on the startup state",
+            activity.contains("FloatingAskPolicy.decideOnResume(") &&
+                activity.contains("if (decision.mayWriteStatus)")
         )
         val overlay = src("overlay/FloatingControlService.kt")
         assertTrue(
