@@ -6,7 +6,7 @@
 - **Neumorphism.** One tone per base, with light and dark shadows drawn through framework `Paint` shadow layers. Inset wells use the same shadows drawn inside the shape.
 - **Contrast.** Glass fill and spot opacities are pinned by `GlassContrastTest` (WCAG 4.5:1 for body text and status inks).
 - Layouts, the overlay pill and the floating views are unchanged.
-- Verification status: JVM tests and source checks only. No device, emulator or CI result is recorded for this change yet. Details in `docs/THEME_ENGINE.md`.
+- Verification status: CI-compiled and unit-tested (Development CI and emulator smoke green on `c3ccd13`). Not verified on a physical device or visually. Details in `docs/THEME_ENGINE.md`.
 
 ### Added
 - **Compact Stream control centre.** The Stream tab now shows destination summary, broadcast info, current scene, pre-flight readiness and GO LIVE — technical settings moved to Output Layout / Output Engineering.

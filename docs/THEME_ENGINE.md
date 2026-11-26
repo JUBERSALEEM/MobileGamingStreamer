@@ -1,8 +1,7 @@
 # Theme engine: Clay, Glass and Neumorphism
 
-Status: source change on `arena/42b54d32-mobilegamingstreamer`. JVM tests and source
-inspection only. Not device-verified, not emulator-verified, and not CI-verified
-at the time of writing. Report those results separately.
+Status: source change on `arena/42b54d32-mobilegamingstreamer`. CI-compiled and
+unit-tested on `c3ccd13`. Not device-verified and not visually verified. Report those results separately.
 
 ## Model
 
@@ -79,4 +78,9 @@ at the time of writing. Report those results separately.
 
 - Contrast values were computed offline with the same WCAG formula before being pinned.
   Results: light glass minimum 4.52:1, dark glass minimum 4.59:1.
-- Automated checks run by CI, if any: reported separately from source inspection.
+- CI on `c3ccd13` (commit that compiles): Development CI run 45894258152 success
+  (unit tests and the unit-tests-executed check passed), Android Emulator Smoke Tests
+  run 45894258150 success. The first push (`0bcde33`) failed to compile on a missing
+  `positionInWindow` import; fixed in `c3ccd13`.
+- Not verified: physical device, visual rendering of Glass or Neumorphism, and blur
+  output on Android 12+. No screenshots were taken.
