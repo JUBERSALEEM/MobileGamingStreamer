@@ -15,7 +15,7 @@ import android.widget.TextView
 import kotlin.math.min
 
 /**
- * The normal floating pill: exactly seven elements in ONE horizontal row.
+ * The normal floating pill: exactly eight elements in ONE horizontal row.
  *
  * ```
  * [APP ICON] [STATUS] WATCHING VIEWS MSGS TIME [expand]
@@ -61,11 +61,13 @@ class LiveDashboardView(
     }
 
     private val watchingValue: TextView = valueText()
+    private val likesValue: TextView = valueText()
     private val viewsValue: TextView = valueText()
     private val msgsValue: TextView = valueText()
     private val timeValue: TextView = valueText()
 
     private val watchingCell: LinearLayout = metricCell("WATCHING", watchingValue)
+    private val likesCell: LinearLayout = metricCell("LIKES", likesValue)
     private val viewsCell: LinearLayout = metricCell("VIEWS", viewsValue)
     private val msgsCell: LinearLayout = metricCell("MSGS", msgsValue)
     private val timeCell: LinearLayout = metricCell("TIME", timeValue)
@@ -92,6 +94,7 @@ class LiveDashboardView(
         addView(iconView, LinearLayout.LayoutParams(metrics.iconPx, metrics.iconPx))
         addView(statusView, gapped(ViewGroup.LayoutParams.WRAP_CONTENT, metrics.heightPx - metrics.padVPx * 2))
         addView(watchingCell, gapped(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        addView(likesCell, gapped(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         addView(viewsCell, gapped(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         addView(msgsCell, gapped(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         addView(timeCell, gapped(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
@@ -108,7 +111,7 @@ class LiveDashboardView(
     fun pillWidthPx(maxPx: Int): Int = min(measureRow(), maxPx)
 
     /**
-     * The row's UNCAPPED width: what all seven elements actually need. The
+     * The row's UNCAPPED width: what all eight elements actually need. The
      * service compares this against the usable screen width to decide whether
      * the dense metric set must take over (see [LiveDashboardMetrics]
      * `.forDensityDense`), so the overflow is fixed by shrinking the chrome —
@@ -121,12 +124,12 @@ class LiveDashboardView(
         return root.measuredWidth
     }
 
-    /** Debug-preview and log diagnostics: the measured content and the seven values. */
+    /** Debug-preview and log diagnostics: the measured content and the eight values. */
     fun layoutReport(maxPx: Int): String {
         val content = measureRow()
         return "window=${root.width}x${root.height} content=$content maxPx=$maxPx " +
-            "status=${statusView.text} watching=${watchingValue.text} views=${viewsValue.text} " +
-            "msgs=${msgsValue.text} time=${timeValue.text} " +
+            "status=${statusView.text} watching=${watchingValue.text} likes=${likesValue.text} " +
+            "views=${viewsValue.text} msgs=${msgsValue.text} time=${timeValue.text} " +
             "clipped=${content > maxPx}"
     }
 
@@ -139,6 +142,7 @@ class LiveDashboardView(
                     statusView.setTextColor(statusColor(state))
                 }
                 PillElement.WATCHING -> watchingValue.text = item.value
+                PillElement.LIKES -> likesValue.text = item.value
                 PillElement.VIEWS -> viewsValue.text = item.value
                 PillElement.MSGS -> msgsValue.text = item.value
                 PillElement.TIME -> timeValue.text = item.value

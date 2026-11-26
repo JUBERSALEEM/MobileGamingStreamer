@@ -1,3 +1,17 @@
+## 0.5.36-dev — Live LIKES on the HUD + BGMI-safe chat position
+
+### Added
+- **LIKES, live-synced (device ask).** The floating HUD now shows a LIKES stat beside WATCHING/VIEWS — the video's accumulated like count read from the SAME videos.list poll that already feeds watching/views (zero extra quota), refreshed at the same adaptive pace. It appears on the compact pill (new LIKES cell between WATCHING and VIEWS), in the expanded card's LIVE tiles, and on the Live page's stats line ("Watching now: N • N likes • N views total"). It reads "—" until YouTube publishes a count, never a fake zero. Display-only by design: the Data API has no free "like" action to wire a button to.
+
+### Changed
+- **Floating chat log moved to TOP-CENTER (device ask).** The old default (top-left) sat on BGMI's minimap and fought the moving aim cursor. The new default is horizontally centered at the top edge — the one strip BGMI's HUD leaves free (minimap top-left, kill feed top-right, thumbs the bottom corners, cursor around the centre) and the natural reading eye-line. A position-scheme bump re-defaults an existing install ONCE; after that your own drag position persists exactly as before. Dragging and position memory are unchanged.
+
+### Compatibility
+- The compact pill now carries eight elements (app icon, status, WATCHING, LIKES, VIEWS, MSGS, TIME, expand) — nothing hidden; the dense fit stage still shrinks the chrome if a narrow screen would clip. GO LIVE, dual streaming, destination cards/sheets, adaptive stats and the chat root-cause fix are unchanged.
+
+### Reported limitations
+- NOT DEVICE VERIFIED — the LIKES pill and the top-center chat default need a phone glance; drag the log anywhere else if you prefer your own spot (it persists).
+
 ## 0.5.35-dev — YouTube Live Chat root-cause fix: correct API endpoint (device-confirmed working)
 
 ### Fixed

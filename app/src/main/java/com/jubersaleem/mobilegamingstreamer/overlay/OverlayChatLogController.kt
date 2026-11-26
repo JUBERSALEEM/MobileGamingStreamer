@@ -187,13 +187,40 @@ class OverlayChatLogController(
         listScroll = scroll
         box.addView(scroll, LinearLayout.LayoutParams(-1, dp(LOG_HEIGHT_DP)))
 
+        // Default position, BGMI-aware: TOP-CENTER (redesign follow-up).
+        // The old top-left default sat on BGMI's minimap and the drag zone
+        // fought the moving aim cursor around the screen centre. Top-center
+        // is the strip the game's own HUD leaves free (minimap owns the
+        // top-left, kill feed the top-right, thumbs the bottom corners, the
+        // cursor the centre) and it is the natural reading eye-line.
+        // POSITION_SCHEME re-defaults an existing install ONCE (scheme 1 ->
+        // 2); afterwards the user's own drag position persists as before.
+        val screenBounds = android.graphics.Rect()
+        wm.defaultDisplay.getRectSize(screenBounds)
+        val defaultSpot = OverlayPosition.topCenter(
+            screenBounds.width(), dp(WIDTH_DP), dp(DEFAULT_TOP_DP)
+        )
         val lp = WindowManager.LayoutParams(
             dp(WIDTH_DP), dp(HEADER_AND_LOG_DP),
             type, flags, android.graphics.PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = prefs.getInt(KEY_X, dp(DEFAULT_X_DP))
-            y = prefs.getInt(KEY_Y, dp(DEFAULT_Y_DP))
+            val scheme = prefs.getInt(KEY_POSITION_SCHEME, 1)
+            if (scheme >= POSITION_SCHEME_TOP_CENTER) {
+                x = prefs.getInt(KEY_X, defaultSpot.left)
+                y = prefs.getInt(KEY_Y, defaultSpot.top)
+            } else {
+                // First run after this upgrade: adopt the top-center default
+                // (the old saved spot is the stale top-left one) and record
+                // the scheme so later drags are never overridden.
+                x = defaultSpot.left
+                y = defaultSpot.top
+                prefs.edit()
+                    .putInt(KEY_X, x)
+                    .putInt(KEY_Y, y)
+                    .putInt(KEY_POSITION_SCHEME, POSITION_SCHEME_TOP_CENTER)
+                    .apply()
+            }
         }
         attachDrag(box, lp, prefs)
         params = lp
@@ -367,12 +394,21 @@ class OverlayChatLogController(
         private const val PREFS = "mgs_preferences"
         const val KEY_X = "chat_log_x"
         const val KEY_Y = "chat_log_y"
+        const val KEY_POSITION_SCHEME = "chat_log_xy_scheme"
 
         /** Narrow enough to keep gameplay visible; wide enough for a message line. */
         private const val WIDTH_DP = 280
         private const val LOG_HEIGHT_DP = 300
         private const val HEADER_AND_LOG_DP = 348
-        private const val DEFAULT_X_DP = 12
-        private const val DEFAULT_Y_DP = 120
+
+        /** Top-center default: this far below the screen's top edge. */
+        private const val DEFAULT_TOP_DP = 8
+
+        /**
+         * Saved-position scheme. 1 = the old top-left defaults (12/120dp);
+         * 2 = the BGMI-aware top-center default. A saved scheme below the
+         * current constant re-defaults the install once.
+         */
+        private const val POSITION_SCHEME_TOP_CENTER = 2
     }
 }

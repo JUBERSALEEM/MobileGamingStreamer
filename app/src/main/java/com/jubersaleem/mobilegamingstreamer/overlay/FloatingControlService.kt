@@ -129,6 +129,7 @@ class FloatingControlService : Service() {
     private var secondaryDroppedAudio = 0L
     private var statsConcurrent = -1L
     private var statsTotal = -1L
+    private var statsLikes = -1L
     private var statsAt = 0L
     private var sessionWallStart = 0L
     // N5 compact-dashboard session flags: auto-opened once per live
@@ -152,6 +153,7 @@ class FloatingControlService : Service() {
     private var streamTitle = ""
     // Expanded-card metric values and labels (null while the card is not built).
     private var metricWatching: TextView? = null
+    private var metricLikes: TextView? = null
     private var metricViews: TextView? = null
     private var metricMessages: TextView? = null
     private var metricTitle: TextView? = null
@@ -187,6 +189,7 @@ class FloatingControlService : Service() {
             secondaryDroppedAudio = intent.getLongExtra(RtmpBroadcastService.EXTRA_STATUS_SECONDARY_DROPPED_AUDIO, 0L)
             statsConcurrent = intent.getLongExtra(RtmpBroadcastService.EXTRA_STATUS_STATS_CONCURRENT, -1L)
             statsTotal = intent.getLongExtra(RtmpBroadcastService.EXTRA_STATUS_STATS_TOTAL, -1L)
+            statsLikes = intent.getLongExtra(RtmpBroadcastService.EXTRA_STATUS_STATS_LIKES, -1L)
             statsAt = intent.getLongExtra(RtmpBroadcastService.EXTRA_STATUS_STATS_AT, 0L)
             sessionWallStart = intent.getLongExtra(RtmpBroadcastService.EXTRA_STATUS_SESSION_WALL_START, 0L)
             directLiveConfirmed = intent.getBooleanExtra(
@@ -633,10 +636,12 @@ class FloatingControlService : Service() {
         content.addView(metricTitle)
 
         // Live statistics. Each is "—" until real. WATCHING is concurrent viewers;
-        // VIEWS is the total. MESSAGES counts this session's chat only.
+        // LIKES is the video's accumulated like count; VIEWS is the total.
+        // MESSAGES counts this session's chat only.
         content.addView(sectionLabel("LIVE"))
         val liveRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         metricWatching = addMetricTile(liveRow, "WATCHING")
+        metricLikes = addMetricTile(liveRow, "LIKES")
         metricViews = addMetricTile(liveRow, "VIEWS")
         content.addView(liveRow)
         val liveRow2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
@@ -879,8 +884,8 @@ class FloatingControlService : Service() {
     /**
      * Part D: the SINGLE-ROW live dashboard.
      *
-     * One horizontal pill with exactly seven elements, in order: app icon,
-     * status, WATCHING, VIEWS, MSGS, TIME, expand. The order and the values
+     * One horizontal pill with exactly eight elements, in order: app icon,
+     * status, WATCHING, LIKES, VIEWS, MSGS, TIME, expand. The order and values
      * come from [FloatingPillLayout]. It is a real WindowManager overlay
      * (same surface and permission path as before), so it floats over BGMI
      * while the main activity is not visible.
@@ -902,7 +907,7 @@ class FloatingControlService : Service() {
         // fitted to the screen by LiveDashboardView, not by a larger metric set.
         // Fit stage: when the normal compact row would clip on this screen,
         // the dense metric set takes over — the chrome shrinks so every one
-        // of the seven elements stays visible; nothing is ever hidden.
+        // of the eight elements stays visible; nothing is ever hidden.
         val dense = dashSnapshot?.dense == true
         var metrics = if (dense) {
             LiveDashboardMetrics.forDensityDense(density, colors)
@@ -1236,6 +1241,7 @@ class FloatingControlService : Service() {
                 // Viewer and view counts are only real while the broadcast is active.
                 // The stats prefs can hold the last session's numbers.
                 watching = if (broadcastActive && statsConcurrent >= 0) statsConcurrent else null,
+                likes = if (broadcastActive && statsLikes >= 0) statsLikes else null,
                 views = if (broadcastActive && statsTotal >= 0) statsTotal else null,
                 // Only a live broadcast has a live start. A stale confirmation
                 // from a previous session must not keep TIME running.
@@ -1464,6 +1470,7 @@ class FloatingControlService : Service() {
         secondaryDroppedAudio = prefs.getLong(RtmpBroadcastService.KEY_SECONDARY_DROPPED_AUDIO, 0L)
         statsConcurrent = prefs.getLong(RtmpBroadcastService.KEY_STATS_CONCURRENT, -1L)
         statsTotal = prefs.getLong(RtmpBroadcastService.KEY_STATS_TOTAL, -1L)
+        statsLikes = prefs.getLong(RtmpBroadcastService.KEY_STATS_LIKES, -1L)
         statsAt = prefs.getLong(RtmpBroadcastService.KEY_STATS_AT, 0L)
         sessionWallStart = prefs.getLong(RtmpBroadcastService.KEY_SESSION_WALL_START, 0L)
         // Recreated overlays must recover the lifecycle truth too, or a live
@@ -1593,6 +1600,7 @@ class FloatingControlService : Service() {
         val liveSince = liveSinceFor(active, directLiveConfirmed, liveStartMs)
         metricTitle?.text = FloatingMetrics.title(streamTitle)
         metricWatching?.text = FloatingMetrics.viewers(active, statsConcurrent)
+        metricLikes?.text = FloatingMetrics.views(active, statsLikes)
         metricViews?.text = FloatingMetrics.views(active, statsTotal)
         metricMessages?.text = FloatingMetrics.chatMessages(currentMessageCount())
         metricDuration?.text = FloatingMetrics.duration(liveSince, now)
@@ -1606,7 +1614,7 @@ class FloatingControlService : Service() {
 
     /** Drops the card's metric references when the card is torn down. */
     private fun clearMetricViews() {
-        metricTitle = null; metricWatching = null; metricViews = null; metricMessages = null
+        metricTitle = null; metricWatching = null; metricLikes = null; metricViews = null; metricMessages = null
         metricDuration = null
         metricResolution = null; metricFps = null; metricBitrate = null
         connectionLabel = null; destinationLabel = null; chatSectionView = null

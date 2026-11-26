@@ -161,6 +161,7 @@ data class StreamQualityUiState(
     val outputFps: Int = 0,
     val statsConcurrent: Long = -1L,
     val statsTotal: Long = -1L,
+    val statsLikes: Long = -1L,
     val statsAt: Long = 0L,
     // Session clock + chat counters (independent lines below).
     val sessionWallStart: Long = 0L,
@@ -570,7 +571,8 @@ fun StreamWorkspacePage(
                     )
                     Text(
                         text = statsDashboardLine(
-                            qualityUi.statsConcurrent, qualityUi.statsTotal, qualityUi.statsAt
+                            qualityUi.statsConcurrent, qualityUi.statsTotal,
+                            qualityUi.statsLikes, qualityUi.statsAt
                         ),
                         color = p.muted,
                         fontSize = 11.sp,
@@ -941,14 +943,15 @@ private fun mbps1(bps: Int): String = mbps1(bps.toLong())
  * cumulative views, with the poll age. Absent stats read as
  * unavailable — never zero.
  */
-private fun statsDashboardLine(concurrent: Long, total: Long, polledAt: Long): String {
+private fun statsDashboardLine(concurrent: Long, total: Long, likes: Long, polledAt: Long): String {
     if (concurrent >= 0L) {
+        val likePart = if (likes >= 0L) " • $likes likes" else ""
         val views = if (total >= 0L) " • $total views total" else ""
         val age = if (polledAt > 0L) {
             val secs = ((System.currentTimeMillis() - polledAt) / 1000L).coerceAtLeast(0L)
             " (delayed ~${secs}s)"
         } else ""
-        return "Watching now: $concurrent$views$age"
+        return "Watching now: $concurrent$likePart$views$age"
     }
     if (polledAt > 0L) return "Watching now: Unavailable"
     return "Watching now: Loading"

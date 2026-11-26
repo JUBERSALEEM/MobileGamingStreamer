@@ -23,21 +23,23 @@ class FloatingPillLayoutTest {
         live = true,
         floatingStatus = FloatingStatus.LIVE,
         watching = 1_234L,
+        likes = 4_321L,
         views = 56_789L,
         messages = 9L,
         liveSinceMs = now - 65_000L
     )
 
     @Test
-    fun exactlySevenElementsAreAlwaysPresentInTheRequiredOrder() {
+    fun exactlyEightElementsAreAlwaysPresentInTheRequiredOrder() {
         for (state in listOf(LiveDashboardState(), liveSample, LiveDashboardState.layoutPreview())) {
             val elements = itemsOf(state).map { it.element }
-            assertEquals(7, elements.size)
+            assertEquals(8, elements.size)
             assertEquals(
                 listOf(
                     PillElement.APP_ICON,
                     PillElement.STATUS,
                     PillElement.WATCHING,
+                    PillElement.LIKES,
                     PillElement.VIEWS,
                     PillElement.MSGS,
                     PillElement.TIME,
@@ -53,9 +55,19 @@ class FloatingPillLayoutTest {
     fun aLiveBroadcastShowsEveryMetricAtOnce() {
         assertEquals("LIVE", valueOf(liveSample, PillElement.STATUS))
         assertEquals("1.2K", valueOf(liveSample, PillElement.WATCHING))
+        assertEquals("4.3K", valueOf(liveSample, PillElement.LIKES))
         assertEquals("56.8K", valueOf(liveSample, PillElement.VIEWS))
         assertEquals("9", valueOf(liveSample, PillElement.MSGS))
         assertEquals("01:05", valueOf(liveSample, PillElement.TIME))
+    }
+
+    @Test
+    fun unavailableLikesReadADashNotAZero() {
+        assertEquals(LiveDashboardState.UNAVAILABLE, valueOf(LiveDashboardState(), PillElement.LIKES))
+        assertEquals(
+            LiveDashboardState.UNAVAILABLE,
+            valueOf(LiveDashboardState.layoutPreview(), PillElement.LIKES)
+        )
     }
 
     @Test

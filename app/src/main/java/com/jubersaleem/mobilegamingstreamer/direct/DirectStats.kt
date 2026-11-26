@@ -55,7 +55,14 @@ object DirectStats {
          * still `ready`, in which case a local timer would claim
          * minutes of "live" time that never happened on YouTube.
          */
-        val actualStartMs: Long? = null
+        val actualStartMs: Long? = null,
+        /**
+         * `statistics.likeCount` — likes the video has accumulated
+         * (null = omitted). YouTube does not publish a live-only like
+         * delta; this is the video's running total, refreshed with
+         * every poll at no extra quota (same videos.list answer).
+         */
+        val likes: Long? = null
     )
 
     sealed interface Outcome {
@@ -113,6 +120,8 @@ object DirectStats {
                     ?.str("concurrentViewers")?.toLongOrNull()?.coerceAtLeast(0L),
                 totalViews = item.obj("statistics")
                     ?.str("viewCount")?.toLongOrNull()?.coerceAtLeast(0L),
+                likes = item.obj("statistics")
+                    ?.str("likeCount")?.toLongOrNull()?.coerceAtLeast(0L),
                 polledAtMs = transport.wallMs(),
                 actualStartMs = parseIsoUtcMs(
                     item.obj("liveStreamingDetails")?.str("actualStartTime")

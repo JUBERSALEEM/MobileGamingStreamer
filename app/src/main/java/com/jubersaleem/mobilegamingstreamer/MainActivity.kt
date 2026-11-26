@@ -202,6 +202,7 @@ class MainActivity : ComponentActivity() {
     private var sessionWallStart by mutableStateOf(0L)
     private var statsConcurrent by mutableStateOf(-1L)
     private var statsTotal by mutableStateOf(-1L)
+    private var statsLikes by mutableStateOf(-1L)
     private var statsAt by mutableStateOf(0L)
     private var directPhase by mutableStateOf(com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle.DirectPhase.IDLE)
     private var directPhaseDetail by mutableStateOf("")
@@ -363,6 +364,7 @@ class MainActivity : ComponentActivity() {
             sessionWallStart = intent.getLongExtra(RtmpBroadcastService.EXTRA_STATUS_SESSION_WALL_START, 0L)
             statsConcurrent = intent.getLongExtra(RtmpBroadcastService.EXTRA_STATUS_STATS_CONCURRENT, -1L)
             statsTotal = intent.getLongExtra(RtmpBroadcastService.EXTRA_STATUS_STATS_TOTAL, -1L)
+            statsLikes = intent.getLongExtra(RtmpBroadcastService.EXTRA_STATUS_STATS_LIKES, -1L)
             statsAt = intent.getLongExtra(RtmpBroadcastService.EXTRA_STATUS_STATS_AT, 0L)
             directPhase = intent.getStringExtra(RtmpBroadcastService.EXTRA_STATUS_DIRECT_PHASE)
                 ?: directPhase
@@ -477,6 +479,7 @@ class MainActivity : ComponentActivity() {
         sessionWallStart = if (broadcastActive) prefs.getLong(RtmpBroadcastService.KEY_SESSION_WALL_START, 0L) else 0L
         statsConcurrent = if (broadcastActive) prefs.getLong(RtmpBroadcastService.KEY_STATS_CONCURRENT, -1L) else -1L
         statsTotal = if (broadcastActive) prefs.getLong(RtmpBroadcastService.KEY_STATS_TOTAL, -1L) else -1L
+        statsLikes = if (broadcastActive) prefs.getLong(RtmpBroadcastService.KEY_STATS_LIKES, -1L) else -1L
         statsAt = if (broadcastActive) prefs.getLong(RtmpBroadcastService.KEY_STATS_AT, 0L) else 0L
         // Seed the announcement tracker silently so a cold start never speaks.
         lastAnnouncedKind = classifyBroadcastStatus(status, broadcastActive, broadcastStarting)
@@ -1096,6 +1099,7 @@ class MainActivity : ComponentActivity() {
                             outputFps = outputFps,
                             statsConcurrent = statsConcurrent,
                             statsTotal = statsTotal,
+                            statsLikes = statsLikes,
                             statsAt = statsAt,
                             sessionWallStart = sessionWallStart,
                             sessionChatYt = sessionChatYt,

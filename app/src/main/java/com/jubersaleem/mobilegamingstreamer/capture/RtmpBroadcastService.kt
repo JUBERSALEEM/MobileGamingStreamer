@@ -173,6 +173,7 @@ class RtmpBroadcastService : Service() {
     @Volatile private var directWorkerStop = false
     private var directStatsConcurrent: Long? = null
     private var directStatsTotal: Long? = null
+    private var directStatsLikes: Long? = null
     private var directStatsAtMs = 0L
     /**
      * YouTube's authoritative `actualStartTime` for this broadcast.
@@ -1522,6 +1523,7 @@ class RtmpBroadcastService : Service() {
         liveTransitionFired = false
         directStatsConcurrent = null
         directStatsTotal = null
+        directStatsLikes = null
         directLiveStartMs = 0L
         directStatsAtMs = 0L
         stopDirectWorker()
@@ -3328,6 +3330,7 @@ class RtmpBroadcastService : Service() {
             is DirectStats.Outcome.Ok -> {
                 directStatsConcurrent = outcome.stats.concurrentViewers
                 directStatsTotal = outcome.stats.totalViews
+                directStatsLikes = outcome.stats.likes
                 directStatsAtMs = outcome.stats.polledAtMs
                 // Latched, not re-read: actualStartTime is the moment
                 // YouTube began the broadcast, so later polls returning
@@ -3343,6 +3346,7 @@ class RtmpBroadcastService : Service() {
                 }
                 recordDiagnostic(DiagnosticEventId.DIRECT_STATS,
                     "watching=${outcome.stats.concurrentViewers ?: "counting"} " +
+                        "likes=${outcome.stats.likes ?: "—"} " +
                         "total=${outcome.stats.totalViews ?: "—"}")
                 handler.post { update(currentMessage) }
                 return true
@@ -3552,6 +3556,7 @@ class RtmpBroadcastService : Service() {
         } catch (_: Exception) { }
         directStatsConcurrent = null
         directStatsTotal = null
+        directStatsLikes = null
         directLiveStartMs = 0L
         directStatsAtMs = 0L
         captureState = CaptureSessionPolicy.onStopped(captureState)
@@ -3805,6 +3810,7 @@ class RtmpBroadcastService : Service() {
             .putLong(KEY_SESSION_WALL_START, sessionWallStartMs)
             .putLong(KEY_STATS_CONCURRENT, directStatsConcurrent ?: -1L)
             .putLong(KEY_STATS_TOTAL, directStatsTotal ?: -1L)
+            .putLong(KEY_STATS_LIKES, directStatsLikes ?: -1L)
             .putLong(KEY_STATS_AT, directStatsAtMs)
             .putLong(KEY_LIVE_START, directLiveStartMs)
             .putString(KEY_DIRECT_PHASE, directPhase)
@@ -3856,6 +3862,7 @@ class RtmpBroadcastService : Service() {
             putExtra(EXTRA_STATUS_SESSION_WALL_START, sessionWallStartMs)
             putExtra(EXTRA_STATUS_STATS_CONCURRENT, directStatsConcurrent ?: -1L)
             putExtra(EXTRA_STATUS_STATS_TOTAL, directStatsTotal ?: -1L)
+            putExtra(EXTRA_STATUS_STATS_LIKES, directStatsLikes ?: -1L)
             putExtra(EXTRA_STATUS_STATS_AT, directStatsAtMs)
             putExtra(EXTRA_STATUS_LIVE_START, directLiveStartMs)
             putExtra(EXTRA_STATUS_DIRECT_PHASE, directPhase)
@@ -4164,6 +4171,7 @@ class RtmpBroadcastService : Service() {
         const val EXTRA_STATUS_SESSION_WALL_START = "status_session_wall_start"
         const val EXTRA_STATUS_STATS_CONCURRENT = "status_stats_concurrent"
         const val EXTRA_STATUS_STATS_TOTAL = "status_stats_total"
+        const val EXTRA_STATUS_STATS_LIKES = "status_stats_likes"
         const val EXTRA_STATUS_STATS_AT = "status_stats_at"
         const val EXTRA_STATUS_LIVE_START = "status_live_start"
         const val EXTRA_STATUS_DIRECT_PHASE = "status_direct_phase"
@@ -4210,6 +4218,7 @@ class RtmpBroadcastService : Service() {
         const val KEY_SESSION_WALL_START = "session_wall_start"
         const val KEY_STATS_CONCURRENT = "stats_concurrent"
         const val KEY_STATS_TOTAL = "stats_total"
+        const val KEY_STATS_LIKES = "stats_likes"
         const val KEY_STATS_AT = "stats_at"
 
         /** YouTube's authoritative live start (epoch ms; 0 = unknown). */

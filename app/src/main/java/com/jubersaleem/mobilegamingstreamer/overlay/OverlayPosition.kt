@@ -101,6 +101,21 @@ data class OverlayPosition(val left: Int, val top: Int) {
                 .clamp(screenWidth, screenHeight, width, height)
         }
 
+        /**
+         * Horizontally-centered at [topPx] from the top edge: the floating
+         * chat log's default. Top-center is the one BGMI-landscape zone
+         * clear of the HUD's fixed furniture — the minimap owns the
+         * top-left, the kill feed the top-right, the thumb zones the
+         * bottom corners, and the moving aim cursor lives around the
+         * screen centre BELOW this strip — while keeping the log on the
+         * natural eye-line.
+         */
+        fun topCenter(screenWidth: Int, width: Int, topPx: Int): OverlayPosition =
+            OverlayPosition(
+                left = ((screenWidth - width) / 2).coerceAtLeast(0),
+                top = topPx
+            ).clamp(screenWidth, Int.MAX_VALUE, width, Int.MAX_VALUE)
+
         /** Fraction of screen width used for the first-run left edge. */
         const val DEFAULT_LEFT_FRACTION = 0.04f
 

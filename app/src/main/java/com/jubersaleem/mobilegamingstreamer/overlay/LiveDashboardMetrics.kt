@@ -95,7 +95,7 @@ data class LiveDashboardMetrics(
 
         /**
          * The dense stage of the compact pill: every element of the same
-         * seven-element row with smaller text, padding and gaps. It takes
+         * eight-element row with smaller text, padding and gaps. It takes
          * over only when the normal compact row cannot fit the usable screen
          * width, so the pill never clips a metric to fit — the chrome shrinks
          * instead. The values keep every touch target >= 18px*density.

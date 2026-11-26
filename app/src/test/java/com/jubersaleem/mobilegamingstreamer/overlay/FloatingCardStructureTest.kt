@@ -64,8 +64,8 @@ class FloatingCardStructureTest {
 
     @Test
     fun metricsAreOrganisedAsTilesNotTextLines() {
-        assertEquals("seven metric tiles", 7, Regex("""addMetricTile\(""").findAll(panel).count())
-        listOf("metricWatching", "metricViews", "metricMessages", "metricDuration", "metricResolution", "metricFps", "metricBitrate").forEach {
+        assertEquals("eight metric tiles", 8, Regex("""addMetricTile\(""").findAll(panel).count())
+        listOf("metricWatching", "metricLikes", "metricViews", "metricMessages", "metricDuration", "metricResolution", "metricFps", "metricBitrate").forEach {
             assertTrue("$it must be bound to a tile", panel.contains("$it = addMetricTile("))
         }
         assertFalse("old unstructured session lines must be gone", service.contains("sessLine("))
@@ -153,15 +153,20 @@ class FloatingCardStructureTest {
     }
 
     @Test
-    fun thePillCarriesTheSevenElementsAndNoSecondChatControl() {
+    fun thePillCarriesTheEightElementsAndNoSecondChatControl() {
         // The labels come from the shared layout that the view renders.
         val layout = read("overlay/FloatingPillLayout.kt")
         assertTrue("views is a pill element", layout.contains("\"VIEWS\""))
+        assertTrue("likes is a pill element", layout.contains("\"LIKES\""))
         assertTrue("messages is a pill element", layout.contains("\"MSGS\""))
         assertTrue("watching is a pill element", layout.contains("\"WATCHING\""))
         assertTrue("time is a pill element", layout.contains("\"TIME\""))
         val view = read("overlay/LiveDashboardView.kt")
         assertFalse("pill must not carry a second chat control (the card has Chat)", view.contains("\"CHAT\""))
+        assertTrue(
+            "the pill view must render the likes cell",
+            view.contains("likesCell") && view.contains("PillElement.LIKES -> likesValue.text = item.value")
+        )
     }
 
     @Test

@@ -177,3 +177,29 @@ class OverlayPositionTest {
         assertTrue(OverlayPosition(0, sh - pillH + 1).isOffScreen(sw, sh, pillW, pillH))
     }
 }
+
+    @Test
+    fun topCenterDefaultsAreHorizontallyCentered() {
+        val spot = OverlayPosition.topCenter(2000, 600, 30)
+        assertEquals(700, spot.left)
+        assertEquals(30, spot.top)
+    }
+
+    @Test
+    fun topCenterCentersOnAnyScreenAndNeverGoesNegative() {
+        // A narrow screen with a wide log clamps to the left edge, not negative.
+        assertEquals(0, OverlayPosition.topCenter(400, 600, 10).left)
+        assertEquals(0, OverlayPosition.topCenter(601, 600, 10).left)
+        // Odd widths round down half the remainder; the log stays fully on screen.
+        val odd = OverlayPosition.topCenter(1001, 600, 0)
+        assertEquals(200, odd.left)
+        assertEquals(200 + 600, odd.left + 600)
+    }
+
+    @Test
+    fun topCenterIsAboveTheCentreStripWhereBgmisCursorLives() {
+        // The whole point: top edge placement, never the vertical middle.
+        val spot = OverlayPosition.topCenter(2400, 800, 25)
+        assertEquals(25, spot.top)
+        org.junit.Assert.assertTrue(spot.top < 2400 / 2)
+    }
