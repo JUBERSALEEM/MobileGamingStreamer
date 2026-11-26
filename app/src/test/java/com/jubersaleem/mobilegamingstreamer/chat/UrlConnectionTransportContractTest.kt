@@ -1,101 +1,152 @@
 package com.jubersaleem.mobilegamingstreamer.chat
 
-import com.sun.net.httpserver.HttpExchange
-import com.sun.net.httpserver.HttpHandler
-import com.sun.net.httpserver.HttpServer
-import java.net.InetSocketAddress
-import java.util.concurrent.atomic.AtomicReference
+import java.io.InputStream
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.net.Socket
+import java.nio.charset.StandardCharsets
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * The PRODUCTION transport's wire contract, verified against a real local
- * HTTP server (JDK HttpServer — no extra dependencies): POST carries the
- * JSON content type; GET surfaces safe response-header evidence
- * (Content-Type / Server / Location) for the gateway diagnostics; a
- * redirect is NEVER followed (it comes back as a 3xx result with the
- * Location header intact); plain-http is refused outside loopback before
- * any connection; and null (not an exception) is returned on connection
- * failures.
+ * The PRODUCTION transport's wire contract, verified against a raw local
+ * [ServerSocket] (java.net only — android.jar-compatible; AGP unit tests
+ * cannot resolve com.sun.net.httpserver):
+ *
+ *  - POST carries `Content-Type: application/json; charset=UTF-8` and the
+ *    Authorization header YouTube expects.
+ *  - GET surfaces safe response-header evidence (Content-Type / Server /
+ *    Location) that feeds the gateway diagnostics.
+ *  - A redirect is NEVER followed: it comes back as a 3xx result with the
+ *    Location header intact.
+ *  - Plain-http is refused outside loopback BEFORE any connection.
+ *  - Connection failures return null, never throw.
  */
-class UrlConnectionTransportContractTest {
+private class Captured(
+    val requestLine: String,
+    val headers: Map<String, String>,
+    val body: String
+) {
+    fun header(name: String): String? = headers[name.lowercase()]
+}
 
-    private class Captured(
-        val method: String,
-        val path: String,
-        val contentType: String?,
-        val authorization: String?,
-        val body: String
-    )
-
-    private class ServerHandle(val root: String, private val ref: AtomicReference<Captured?>) {
-        fun captured(): Captured? = ref.get()
+private fun readRequest(input: InputStream): Captured {
+        val head = StringBuilder()
+        while (!head.toString().endsWith("\r\n\r\n")) {
+            val byte = input.read()
+            if (byte == -1) break
+            head.append(byte.toChar())
+        }
+        val parts = head.toString().trimEnd('\r', '\n').split("\r\n")
+        val requestLine = parts.firstOrNull() ?: ""
+        val headers = parts.drop(1).mapNotNull { line ->
+            val idx = line.indexOf(':')
+            if (idx <= 0) {
+                null
+            } else {
+                line.substring(0, idx).trim().lowercase() to line.substring(idx + 1).trim()
+            }
+        }.toMap()
+        val contentLength = headers["content-length"]?.toIntOrNull() ?: 0
+        val bodyBytes = ByteArray(contentLength)
+        var read = 0
+        while (read < contentLength) {
+            val n = input.read(bodyBytes, read, contentLength - read)
+            if (n <= 0) break
+            read += n
+        }
+        return Captured(requestLine, headers, String(bodyBytes, StandardCharsets.UTF_8))
     }
 
-    /** Starts one local server; the block receives its handle. */
-    private fun withServer(
-        handler: (HttpExchange) -> Unit,
-        block: (ServerHandle) -> Unit
-    ) {
-        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
-        val captured = AtomicReference<Captured?>(null)
-        // Explicit SAM constructor: the createContext overloads block
-        // implicit SAM inference for the trailing lambda in some
-        // compiler configurations.
-        server.createContext(
-            "/",
-            HttpHandler { exchange ->
+private fun respond(socket: Socket, statusLine: String, headers: String, body: String) {
+        val payload = body.toByteArray(StandardCharsets.UTF_8)
+        val head = "$statusLine\r\n$headers" +
+            "Content-Length: ${payload.size}\r\nConnection: close\r\n\r\n"
+        socket.getOutputStream().apply {
+            write(head.toByteArray(StandardCharsets.UTF_8))
+            write(payload)
+            flush()
+        }
+    }
+
+class UrlConnectionTransportContractTest {
+
+    /** One raw HTTP exchange captured from the wire. */
+
+    /** Accepts exactly one connection, captures the request, runs the responder. */
+    private class RawServer(private val responder: (Socket) -> Unit) {
+        private val serverSocket = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))
+        val port: Int = serverSocket.localPort
+
+        @Volatile
+        var captured: Captured? = null
+            private set
+
+        private val worker = Thread {
+            try {
+                val socket = serverSocket.accept()
+                socket.soTimeout = 15_000
                 try {
-                    val bytes = exchange.requestBody.readBytes()
-                    captured.set(
-                        Captured(
-                            method = exchange.requestMethod,
-                            path = exchange.requestURI.toString(),
-                            contentType = exchange.requestHeaders.getFirst("Content-Type"),
-                            authorization = exchange.requestHeaders.getFirst("Authorization"),
-                            body = String(bytes, Charsets.UTF_8)
-                        )
-                    )
-                    handler(exchange)
+                    captured = readRequest(socket.getInputStream())
+                    responder(socket)
                 } finally {
-                    exchange.close()
+                    try { socket.close() } catch (_: Exception) {}
                 }
+            } catch (_: Exception) {
+            } finally {
+                try { serverSocket.close() } catch (_: Exception) {}
             }
-        )
+        }.apply { isDaemon = true }
+
+        fun start() = worker.start()
+
+        fun shutdown() {
+            worker.join(20_000)
+            try { serverSocket.close() } catch (_: Exception) {}
+        }
+    }
+
+
+
+    private fun <T> withServer(responder: (Socket) -> Unit, block: (RawServer) -> T): T {
+        val server = RawServer(responder)
         server.start()
-        val handle = ServerHandle("http://127.0.0.1:${server.address.port}", captured)
         try {
-            block(handle)
+            return block(server)
         } finally {
-            server.stop(0)
+            server.shutdown()
         }
     }
 
     @Test
     fun postJsonSendsTheJsonContentTypeAndBearerHeader() {
-        withServer({ exchange ->
-            exchange.responseHeaders.add("Content-Type", "application/json; charset=UTF-8")
-            val payload = "{\"id\":\"sent-1\"}".toByteArray(Charsets.UTF_8)
-            exchange.sendResponseHeaders(200, payload.size.toLong())
-            exchange.responseBody.use { it.write(payload) }
-        }) { h ->
-            val root = h.root
+        withServer({ socket ->
+            respond(
+                socket,
+                "HTTP/1.1 200 OK",
+                "Content-Type: application/json; charset=UTF-8\r\n",
+                "{\"id\":\"sent-1\"}"
+            )
+        }) { server ->
             val transport = UrlConnectionTransport()
             val result = transport.postJson(
-                "$root/youtube/v3/liveChat/messages?part=snippet",
+                "http://127.0.0.1:${server.port}/youtube/v3/liveChat/messages?part=snippet",
                 mapOf("Authorization" to "Bearer tok"),
                 "{\"snippet\":{\"liveChatId\":\"C\"}}"
             )
             assertEquals(200, result?.code)
-            // The REQUEST carries exactly the content type YouTube expects.
-            assertEquals("application/json; charset=UTF-8", h.captured()?.contentType)
-            assertEquals("Bearer tok", h.captured()?.authorization)
+            val cap = server.captured
+            assertEquals("POST", cap?.requestLine?.substringBefore(' '))
             assertEquals(
-                "{\"snippet\":{\"liveChatId\":\"C\"}}",
-                h.captured()?.body
+                "/youtube/v3/liveChat/messages?part=snippet",
+                cap?.requestLine?.substringAfter(' ')?.substringBefore(' ')
             )
+            // The REQUEST carries exactly the content type YouTube expects.
+            assertEquals("application/json; charset=UTF-8", cap?.header("Content-Type"))
+            assertEquals("Bearer tok", cap?.header("Authorization"))
+            assertEquals("{\"snippet\":{\"liveChatId\":\"C\"}}", cap?.body)
             // And the response evidence flows back through the metadata.
             val meta = result?.let { YouTubeChatApi.transportMetaOf(it) }
             assertEquals("application/json; charset=UTF-8", meta?.contentType)
@@ -104,19 +155,21 @@ class UrlConnectionTransportContractTest {
 
     @Test
     fun getSurfacesResponseHeaderEvidenceAndNeverFollowsRedirects() {
-        withServer({ exchange ->
-            exchange.responseHeaders.add("Content-Type", "text/html; charset=UTF-8")
-            exchange.responseHeaders.add("Server", "gws")
-            exchange.responseHeaders.add("Location", "https://portal.example.net/login")
-            val payload = "<html>302</html>".toByteArray(Charsets.UTF_8)
-            exchange.sendResponseHeaders(302, payload.size.toLong())
-            exchange.responseBody.use { it.write(payload) }
-        }) { h ->
-            val root = h.root
+        withServer({ socket ->
+            respond(
+                socket,
+                "HTTP/1.1 302 Found",
+                "Content-Type: text/html; charset=UTF-8\r\n" +
+                    "Server: gws\r\n" +
+                    "Location: https://portal.example.net/login\r\n",
+                "<html>302</html>"
+            )
+        }) { server ->
             val transport = UrlConnectionTransport()
-            val result = transport.get("$root/fake/chat")
+            val result = transport.get("http://127.0.0.1:${server.port}/fake/chat")
             // instanceFollowRedirects=false: the 3xx IS the result.
             assertEquals(302, result?.code)
+            assertEquals("GET", server.captured?.requestLine?.substringBefore(' '))
             assertEquals("text/html; charset=UTF-8", result?.contentType)
             assertEquals("gws", result?.serverHeader)
             assertEquals("https://portal.example.net/login", result?.locationHeader)
@@ -143,4 +196,6 @@ class UrlConnectionTransportContractTest {
         val transport = UrlConnectionTransport(connectTimeoutMs = 500, readTimeoutMs = 500)
         assertNull(transport.get("http://127.0.0.1:1/nothing"))
     }
+
+
 }
