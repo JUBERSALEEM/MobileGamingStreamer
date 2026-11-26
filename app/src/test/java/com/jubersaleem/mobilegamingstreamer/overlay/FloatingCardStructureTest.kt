@@ -136,7 +136,12 @@ class FloatingCardStructureTest {
         val resize = member(service, "private fun resizeCompactToContent(")
         assertTrue("the window is updated in place", resize.contains("wm.updateViewLayout(root, lp)"))
         assertTrue("the position stays on screen after a resize", resize.contains("clamp(screenW, screenH, width, lp.height)"))
-        assertTrue("a width change is the only thing that resizes", resize.contains("if (width == lp.width) return"))
+        // The resize is a no-op unless a dimension actually changed; user
+        // zoom (pinch) makes the height participate alongside the width.
+        assertTrue(
+            "a width or height change is the only thing that resizes",
+            resize.contains("if (width == lp.width && height == lp.height) return")
+        )
         val render = member(service, "private fun renderDashboard(")
         assertTrue("every render re-measures the pill", render.contains("resizeCompactToContent()"))
     }

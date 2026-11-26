@@ -2992,9 +2992,16 @@ class RtmpBroadcastService : Service() {
                     }
                 }
                 if (directLiveVerifyStop || stopping) return@Thread
-                if (!directLiveConfirmed && transitionAttempts < 5) {
-                    transitionAttempts += 1
-                    requestDirectTransition(broadcastId, YouTubeDirectApi.Transition.LIVE, token)
+                // Request the broadcast LIVE while YouTube still reports it
+                // waiting. The old 5-attempt cap could burn out in the first
+                // minutes (ingest not yet marked active, or quota-guardrail
+                // skips) and then poll "status=ready" forever while the
+                // stream ran. Budget now spans the whole verification window,
+                // and a skipped call does not consume an attempt.
+                if (!directLiveConfirmed && transitionAttempts < DIRECT_LIVE_TRANSITION_ATTEMPTS) {
+                    if (requestDirectTransition(broadcastId, YouTubeDirectApi.Transition.LIVE, token)) {
+                        transitionAttempts += 1
+                    }
                 }
                 if (directLiveVerifyStop || stopping) return@Thread
                 when (val outcome = YouTubeDirectApi.getBroadcast(UrlConnectionTransport(), token, broadcastId)) {
@@ -3076,26 +3083,38 @@ class RtmpBroadcastService : Service() {
         }
     }
 
-    private fun requestDirectTransition(broadcastId: String, target: String, accessToken: String) {
+    private fun requestDirectTransition(broadcastId: String, target: String, accessToken: String): Boolean {
         try {
             if (!directSpend(YouTubeDirectApi.COST_TRANSITION)) {
                 recordDiagnostic(DiagnosticEventId.DIRECT_TRANSITION, "$target skipped: Direct quota guardrail")
-                return
+                return false
             }
             when (val outcome = YouTubeDirectApi.transitionBroadcast(
                 UrlConnectionTransport(), accessToken, broadcastId, target
             )) {
-                is YouTubeChatApi.ApiOutcome.Ok ->
+                is YouTubeChatApi.ApiOutcome.Ok -> {
                     recordDiagnostic(DiagnosticEventId.DIRECT_TRANSITION, "$target → ${outcome.value ?: "unanswered"}")
+                    // YouTube answered: the attempt happened. (The caller
+                    // counts it against the retry budget; skips must not.)
+                    return true
+                }
                 is YouTubeChatApi.ApiOutcome.Error -> {
                     settleDirectRefund(outcome, YouTubeDirectApi.COST_TRANSITION)
                     recordDiagnostic(DiagnosticEventId.DIRECT_TRANSITION, "$target failed: ${DirectErrors.fromApi(outcome.error).message}")
+                    // A REFUSED answer is still an answer: the ingest may not
+                    // have been marked active yet, so the caller retries on a
+                    // later poll until the window's budget is spent.
+                    return true
                 }
-                YouTubeChatApi.ApiOutcome.TransportFailed ->
+                YouTubeChatApi.ApiOutcome.TransportFailed -> {
                     recordDiagnostic(DiagnosticEventId.DIRECT_TRANSITION, "$target failed: network unreachable")
+                    // Nothing reached YouTube; do not consume the budget.
+                    return false
+                }
             }
         } catch (error: Exception) {
             recordDiagnostic(DiagnosticEventId.DIRECT_TRANSITION, "$target failed: ${error.javaClass.simpleName}")
+            return false
         }
     }
 
@@ -4183,6 +4202,14 @@ class RtmpBroadcastService : Service() {
         private const val STARTUP_TIMEOUT_MS = 25_000L
         private const val DIRECT_LIVE_VERIFY_POLL_MS = 15_000L
         private const val DIRECT_LIVE_VERIFY_TIMEOUT_MS = 180_000L
+
+        /**
+         * LIVE-transition requests across one verification window (180 s /
+         * 15 s poll): one per poll for the full window. The transition is
+         * what flips an Autostart-off dual broadcast to live, so it must be
+         * retried until YouTube's ingest settles, not abandoned early.
+         */
+        private const val DIRECT_LIVE_TRANSITION_ATTEMPTS = 12
         private const val TAG = "MGS-RTMP"
         private const val CHANNEL_ID = "live_broadcast"
         private const val NOTIFICATION_ID = 1002

@@ -19,6 +19,7 @@ import android.provider.Settings
 import android.util.Log
 import android.view.Gravity
 import android.view.MotionEvent
+import android.view.ScaleGestureDetector
 import android.view.ViewTreeObserver
 import android.view.View
 import android.view.WindowManager
@@ -62,6 +63,15 @@ class FloatingControlService : Service() {
     private var dashWindowType: Int = 0
     private var dashWindowFlags: Int = 0
     private var dashSnapshot: DashSnapshot? = null
+    /**
+     * User zoom for the compact pill (pinch to change, persisted). 1f is the
+     * design size; the window carries the scaled size and the view renders
+     * at that scale from its top-left pivot, so chrome AND text zoom
+     * together and touch targets grow with them.
+     */
+    private var dashZoom = 1f
+    /** The unscaled design height of the current compact pill's metrics. */
+    private var compactBaseHeightPx = 0
     /** Debug-only layout preview. Always false in a release build. */
     private var layoutPreview = false
     private var layoutPreviewDark: Boolean? = null
@@ -423,7 +433,38 @@ class FloatingControlService : Service() {
             private var startX = 0
             private var startY = 0
             private var dragged = false
+            /** A pinch happened in this gesture: its UP must not fold the pill. */
+            private var pinched = false
+            // Two-finger pinch on the dashboard pill zooms it in place; the
+            // zoom is persisted and survives rebuilds. Single-finger drag
+            // and tap behaviour are unchanged. Other surfaces (panel, chat
+            // cards) are not zoomable.
+            private val scaleDetector = ScaleGestureDetector(
+                handle.context,
+                object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+                    override fun onScale(detector: ScaleGestureDetector): Boolean {
+                        if (windowView !== compact) return true
+                        pinched = true
+                        val before = dashZoom
+                        dashZoom = (dashZoom * detector.scaleFactor).coerceIn(ZOOM_MIN, ZOOM_MAX)
+                        if (dashZoom != before) {
+                            applyCompactZoom()
+                            try {
+                                bubblePrefs.edit().putFloat(KEY_DASHBOARD_ZOOM, dashZoom).apply()
+                            } catch (_: Exception) {
+                            }
+                        }
+                        return true
+                    }
+                }
+            )
             override fun onTouch(v: View, event: MotionEvent): Boolean {
+                scaleDetector.onTouchEvent(event)
+                // An active pinch owns the gesture: no drag, no tap.
+                if (scaleDetector.isInProgress) {
+                    pinched = true
+                    return true
+                }
                 when (event.action) {
                     MotionEvent.ACTION_DOWN -> {
                         downRawX = event.rawX
@@ -456,6 +497,12 @@ class FloatingControlService : Service() {
                         return true
                     }
                     MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        if (pinched) {
+                            // The gesture was a pinch: never fold on lift.
+                            pinched = false
+                            v.isPressed = false
+                            return true
+                        }
                         if (dragged) {
                             v.isPressed = false
                             // Only the dashboard persists here; the
@@ -863,9 +910,22 @@ class FloatingControlService : Service() {
         }
         prime(view)
         val root = view.root
-        // Content-sized: the window is the measured row, capped at the screen.
-        val width = CompactPillFit.widthPx(view.pillWidthPx(available), screenW, density)
-        val height = metrics.heightPx
+        // User zoom (pinch, persisted): the window is the measured row scaled
+        // by dashZoom, and the view renders at that scale from its top-left
+        // pivot — chrome and text zoom together. Capped at the screen.
+        dashZoom = try {
+            bubblePrefs.getFloat(KEY_DASHBOARD_ZOOM, 1f).coerceIn(ZOOM_MIN, ZOOM_MAX)
+        } catch (_: Exception) {
+            1f
+        }
+        compactBaseHeightPx = metrics.heightPx
+        val baseWidth = CompactPillFit.widthPx(view.pillWidthPx(available), screenW, density)
+        val width = (baseWidth * dashZoom).toInt().coerceIn(1, screenW)
+        val height = Math.round(metrics.heightPx * dashZoom).coerceAtLeast(1)
+        root.pivotX = 0f
+        root.pivotY = 0f
+        root.scaleX = dashZoom
+        root.scaleY = dashZoom
         val lp = WindowManager.LayoutParams(
             width,
             height,
@@ -921,15 +981,19 @@ class FloatingControlService : Service() {
         // The fit stage can flip as values grow ("—" into "99.9K"): when the
         // row no longer fits, switch to the dense metric set (or back) once,
         // via the same rebuild a rotation uses, before resizing the window.
-        val shouldDense = view.contentWidthPx() > available
+        // The ZOOMED row is what must fit the screen.
+        val shouldDense = view.contentWidthPx() * dashZoom > available
         if (shouldDense != (dashSnapshot?.dense == true)) {
             dashSnapshot = dashSnapshot?.copy(dense = shouldDense)
             refreshDashboardForDisplay()
             return
         }
-        val width = CompactPillFit.widthPx(view.pillWidthPx(available), screenW, density)
-        if (width == lp.width) return
+        val width = ((CompactPillFit.widthPx(view.pillWidthPx(available), screenW, density)) * dashZoom)
+            .toInt().coerceIn(1, screenW)
+        val height = Math.round(compactBaseHeightPx * dashZoom).coerceAtLeast(1)
+        if (width == lp.width && height == lp.height) return
         lp.width = width
+        lp.height = height
         val clamped = OverlayPosition(lp.x, lp.y).clamp(screenW, screenH, width, lp.height)
         lp.x = clamped.left
         lp.y = clamped.top
@@ -938,6 +1002,33 @@ class FloatingControlService : Service() {
             bubblePrefs.edit().putInt(KEY_DASHBOARD_LEFT, lp.x).putInt(KEY_DASHBOARD_TOP, lp.y).apply()
         } catch (_: Exception) {
         }
+    }
+
+    /**
+     * Apply the user's pinch zoom to the compact pill in place: the window
+     * carries the scaled size and the view renders at that scale from its
+     * top-left pivot, so chrome and text zoom together and touch targets
+     * grow with them. Position is clamped onto the screen; zoom persists.
+     */
+    private fun applyCompactZoom() {
+        val view = liveDashboardView ?: return
+        val lp = compactParams ?: return
+        val root = compact ?: return
+        val density = resources.displayMetrics.density
+        val screenW = screenWidthPx()
+        val screenH = screenHeightPx()
+        val available = OverlayBarFit.availablePx(screenW, density)
+        val base = CompactPillFit.widthPx(view.pillWidthPx(available), screenW, density)
+        root.pivotX = 0f
+        root.pivotY = 0f
+        root.scaleX = dashZoom
+        root.scaleY = dashZoom
+        lp.width = (base * dashZoom).toInt().coerceIn(1, screenW)
+        lp.height = Math.round(compactBaseHeightPx * dashZoom).coerceAtLeast(1)
+        val clamped = OverlayPosition(lp.x, lp.y).clamp(screenW, screenH, lp.width, lp.height)
+        lp.x = clamped.left
+        lp.y = clamped.top
+        try { wm.updateViewLayout(root, lp) } catch (_: Exception) {}
     }
 
     /** Refreshes the pill once a second, so the duration is current. Stops when the pill is gone. */
@@ -1663,6 +1754,13 @@ class FloatingControlService : Service() {
         /** Persisted dashboard position, same frame. */
         const val KEY_DASHBOARD_LEFT = "dashboard_left"
         const val KEY_DASHBOARD_TOP = "dashboard_top"
+
+        /** Persisted user zoom for the dashboard pill (pinch to change). */
+        const val KEY_DASHBOARD_ZOOM = "dashboard_zoom"
+
+        /** Pinch-zoom clamp: a bit smaller than design, up to 2.5x bigger. */
+        const val ZOOM_MIN = 0.8f
+        const val ZOOM_MAX = 2.5f
         const val ACTION_SHOW = "com.jubersaleem.mobilegamingstreamer.action.SHOW_FLOATING_CONTROLS"
 
         /** Extra on the launch intent: an app page the app should open (e.g. "SETTINGS"). */
