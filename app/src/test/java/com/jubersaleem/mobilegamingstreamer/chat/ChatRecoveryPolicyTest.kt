@@ -74,19 +74,6 @@ class ChatRecoveryPolicyTest {
         assertTrue(worker.contains("ChatRecoveryPolicy.forMessagesError(page.error, notFoundRetries)"))
         assertTrue(worker.contains("ChatRecoveryPolicy.Action.RE_RESOLVE"))
     }
-}
-
-/**
- * Read a main-source file, resolving the path from BOTH module layouts:
- * Gradle runs tests with cwd at app/, the JVM harness at the repo root.
- */
-private fun mainSource(path: String): String {
-    val candidates = listOf(
-        java.io.File("app/src/main/java/com/jubersaleem/mobilegamingstreamer/$path"),
-        java.io.File("src/main/java/com/jubersaleem/mobilegamingstreamer/$path")
-    )
-    return candidates.firstOrNull { it.isFile }?.readText()
-        ?: throw AssertionError("missing source: $path")
 
     // ---- intercepted paths (HTML 404 from a VPN/proxy) ---------------------
 
@@ -104,11 +91,7 @@ private fun mainSource(path: String): String {
         assertTrue("the HTML body must be classified as a gateway interception", gateway.isGateway())
         assertEquals("reason must name the interception", "non_json_gateway", gateway.reason)
         assertTrue("the raw HTML must never reach the user", !gateway.message.contains("<"))
-        assertEquals(
-            "an intercepted 404 must not read as a chat not-found",
-            false,
-            gateway.isNotFound()
-        )
+        assertTrue("an intercepted 404 must not read as a chat not-found", !gateway.isNotFound())
         assertEquals(
             "the worker must keep retrying (BACKOFF), never terminate",
             Action.BACKOFF,
@@ -126,4 +109,17 @@ private fun mainSource(path: String): String {
         assertTrue(json.isChatNotFound())
         assertEquals(Action.RE_RESOLVE, ChatRecoveryPolicy.forMessagesError(json, 0))
     }
+}
+
+/**
+ * Read a main-source file, resolving the path from BOTH module layouts:
+ * Gradle runs tests with cwd at app/, the JVM harness at the repo root.
+ */
+private fun mainSource(path: String): String {
+    val candidates = listOf(
+        java.io.File("app/src/main/java/com/jubersaleem/mobilegamingstreamer/$path"),
+        java.io.File("src/main/java/com/jubersaleem/mobilegamingstreamer/$path")
+    )
+    return candidates.firstOrNull { it.isFile }?.readText()
+        ?: throw AssertionError("missing source: $path")
 }
