@@ -761,8 +761,6 @@ private fun statsDashboardLine(concurrent: Long, total: Long, polledAt: Long): S
     return "Watching now: Loading"
 }
 
-/** Honest gate line above GO LIVE: why the selection cannot start yet. */
-@Composable
 /**
  * Picture quality: Standard / Enhanced / Custom SDR grade selector.
  * Standard installs no filter (legacy path); Enhanced and Custom
