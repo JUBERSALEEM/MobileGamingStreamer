@@ -123,4 +123,18 @@ class YouTubeDualWiringStructureTest {
         assertFalse(activity.contains("private var server by mutableStateOf(\"rtmp://a.rtmp.youtube.com"))
         assertTrue(activity.contains("private var server by mutableStateOf(\"\")"))
     }
+
+
+    // Custom RTMP regression: GO LIVE must resolve the Manual RTMP leg from the
+    // live server field even before it is saved. The old stored-only lookup
+    // dropped the leg silently.
+    @Test
+    fun goLiveResolvesManualRtmpFromTheLiveServer() {
+        val activity = src("MainActivity.kt")
+        assertTrue(activity.contains("private fun liveCustomRecords()"))
+        assertTrue(activity.contains("CustomDestinationPolicy.withLiveManual(customDestinations, live)"))
+        assertTrue(activity.contains("LiveSelectionPolicy.orderedOutputs(selection, liveCustomRecords())"))
+        assertTrue(activity.contains("val records = liveCustomRecords()"))
+        assertFalse(activity.contains("LiveSelectionPolicy.orderedOutputs(selection, customDestinations)"))
+    }
 }

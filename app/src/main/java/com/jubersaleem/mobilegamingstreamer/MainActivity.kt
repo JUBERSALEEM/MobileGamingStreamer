@@ -2097,7 +2097,10 @@ class MainActivity : ComponentActivity() {
         }
         // Clamp the selection to records that still exist; a fresh
         // store with a legacy non-NONE destination maps forward.
-        val known = customs.map { it.id }.toSet()
+        // The live Manual RTMP record counts as known, so a saved selection of it
+        // survives a launch even before the server has been saved.
+        val known = CustomDestinationPolicy.withLiveManual(customs, server.trim())
+            .map { it.id }.toSet()
         val legacyId = CustomDestinationPolicy.LEGACY_ID.takeIf { it in known }
         liveSelection = if (liveSelection.isEmpty() && destination != StreamDestination.NONE) {
             LiveSelectionPolicy.fromLegacy(destination, legacyId)
@@ -2250,8 +2253,9 @@ class MainActivity : ComponentActivity() {
      * keep working without reconfiguration.
      */
     private fun currentLiveSelection(): LiveSelection {
+        val records = liveCustomRecords()
         val legacyId = CustomDestinationPolicy.LEGACY_ID
-            .takeIf { id -> customDestinations.any { it.id == id } }
+            .takeIf { id -> records.any { it.id == id } }
         val legacy = LiveSelectionPolicy.fromLegacy(destination, legacyId)
         if (!liveSelection.isEmpty()) {
             // Keep legacy enum in sync for old UI surfaces, but trust
@@ -2268,7 +2272,7 @@ class MainActivity : ComponentActivity() {
             .putString(StreamDestinationPolicy.KEY_SELECTED, next.name)
             .apply()
         val legacyId = CustomDestinationPolicy.LEGACY_ID
-            .takeIf { id -> customDestinations.any { it.id == id } }
+            .takeIf { id -> liveCustomRecords().any { it.id == id } }
         persistLiveSelection(LiveSelectionPolicy.fromLegacy(next, legacyId))
     }
 
@@ -2664,11 +2668,22 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
+     * The custom records GO LIVE resolves against: the stored list, plus the
+     * Manual RTMP record built from the live server field when it is valid and
+     * not yet saved. Without this the Manual RTMP leg was silently dropped.
+     */
+    private fun liveCustomRecords(): List<CustomRtmpDestination> {
+        val live = server.trim()
+        if (!StreamUrlValidator.isValidRtmpServerUrl(live)) return customDestinations
+        return CustomDestinationPolicy.withLiveManual(customDestinations, live)
+    }
+
+    /**
      * The GO LIVE outputs for [selection]: the YouTube and custom outputs in
      * order, plus the YouTube Dual-stream vertical feed when it is enabled.
      */
     private fun planOutputs(selection: LiveSelection): List<OutputRef> {
-        val base = LiveSelectionPolicy.orderedOutputs(selection, customDestinations)
+        val base = LiveSelectionPolicy.orderedOutputs(selection, liveCustomRecords())
         if (!selection.youtube || !YouTubeDualVerticalSettings.isEnabled(this)) return base
         return base + OutputRef(
             id = YouTubeDualVerticalSettings.OUTPUT_ID,

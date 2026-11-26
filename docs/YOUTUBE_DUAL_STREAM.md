@@ -112,3 +112,14 @@ collide with the YouTube horizontal feed.
 - The YouTube lifecycle transition to LIVE is driven by the horizontal feed only.
 - The `a.`/`b.` host convention is treated as primary/backup. This follows the
   Live Control Room naming seen in the documentation; confirm it on a real account.
+
+## Custom RTMP (Manual RTMP) regression
+
+- The Manual RTMP server field starts blank. It no longer starts at YouTube's primary ingest.
+- Before a server is saved, the Manual RTMP leg is built from the live server field in memory
+  (`MainActivity.liveCustomRecords`, `CustomDestinationPolicy.withLiveManual`). Before this fix, GO LIVE
+  silently dropped the leg until the user pressed Save, which looked like Custom RTMP had disappeared.
+- The record is not persisted by this path. Pressing Save still writes the store.
+- A Manual RTMP URL on a YouTube ingest is refused by name when YouTube is also selected
+  (`YouTubeDualStreamPolicy.preflight`, rule 6).
+- Not verified on a device.
