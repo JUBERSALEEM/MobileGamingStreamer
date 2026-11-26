@@ -134,6 +134,15 @@ fun StreamControlCentrePage(
                         lineHeight = 15.sp
                     )
                 }
+                if (!broadcastActive && !broadcastStarting) {
+                    Text(
+                        text = "Going live asks Android for screen capture. In the system picker, " +
+                            "choose Share One App or Share Entire Screen.",
+                        color = p.muted,
+                        fontSize = 11.sp,
+                        lineHeight = 15.sp
+                    )
+                }
                 if (broadcastActive) {
                     ClayButton(
                         label = "STOP",
