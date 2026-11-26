@@ -1410,15 +1410,32 @@ class FloatingControlService : Service() {
         if (active && confirmed && startMs > 0L) startMs else null
 
     /** Game identity from the saved broadcast metadata; blank = unknown. */
+    /** Cached metadata blob + decoded game label (decoded only on change). */
+    private var cachedGameBlob: String? = null
+    private var cachedGameLabel: String = ""
+
+    /**
+     * Game identity from the saved broadcast metadata. Batch 5 perf: the
+     * pill ticks every second, so the JSON blob is decoded ONLY when the
+     * stored value actually changed — the previous per-tick decode was a
+     * needless main-thread cost while streaming.
+     */
     private fun currentGameLabel(): String {
         if (!broadcastActive && !broadcastStarting) return ""
-        return try {
-            val raw = getSharedPreferences("mgs_preferences", MODE_PRIVATE)
+        val raw = try {
+            getSharedPreferences("mgs_preferences", MODE_PRIVATE)
                 .getString(com.jubersaleem.mobilegamingstreamer.BroadcastMetadataCodec.PREFS_KEY, null)
+        } catch (_: Exception) {
+            null
+        }
+        if (raw == cachedGameBlob) return cachedGameLabel
+        cachedGameBlob = raw
+        cachedGameLabel = try {
             com.jubersaleem.mobilegamingstreamer.BroadcastMetadataCodec.decode(raw).first.gameName
         } catch (_: Exception) {
             ""
         }
+        return cachedGameLabel
     }
 
     /**
