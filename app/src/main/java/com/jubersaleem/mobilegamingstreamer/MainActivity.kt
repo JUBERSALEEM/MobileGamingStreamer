@@ -132,6 +132,7 @@ class MainActivity : ComponentActivity() {
     private var liveBitrate by mutableStateOf(0L)
     private var page by mutableStateOf("STREAM")
     private var themeMode by mutableStateOf(ThemeMode.SYSTEM)
+    private var materialStyle by mutableStateOf(MgsMaterial.CLAY)
     private var broadcastMetadata by mutableStateOf(BroadcastMetadata())
     private var metadataPresets by mutableStateOf<List<MetadataPreset>>(emptyList())
     private var showStreamKeyDialog by mutableStateOf(false)
@@ -978,6 +979,9 @@ class MainActivity : ComponentActivity() {
         themeMode = ThemePrefs.decode(
             appPreferences.getString(ThemePrefs.KEY_THEME_MODE, null)
         )
+        materialStyle = ThemePrefs.decodeMaterial(
+            appPreferences.getString(ThemePrefs.KEY_THEME_MATERIAL, null)
+        )
         val (loadedMeta, loadedPresets) = BroadcastMetadataCodec.decode(
             appPreferences.getString(BroadcastMetadataCodec.PREFS_KEY, null)
         )
@@ -993,7 +997,8 @@ class MainActivity : ComponentActivity() {
                 darkTheme = ThemePrefs.isDark(
                     themeMode,
                     androidx.compose.foundation.isSystemInDarkTheme()
-                )
+                ),
+                material = materialStyle
             ) {
                 BackHandler(enabled = page != "STREAM") {
                     // R1 back order: editor -> Scenes Home -> Stream
@@ -1135,6 +1140,7 @@ class MainActivity : ComponentActivity() {
                             (MAX_STORED_COLLECTIONS - sceneCollections.size).coerceAtLeast(0),
                         importRoomThemes = (MAX_STORED_THEMES - sceneThemes.size).coerceAtLeast(0),
                         themeMode = themeMode,
+                        materialStyle = materialStyle,
                         broadcastMetadata = broadcastMetadata,
                         metadataPresets = metadataPresets,
                         activeSceneName = scenes.firstOrNull { it.id == activeSceneId }?.name,
@@ -1463,6 +1469,12 @@ class MainActivity : ComponentActivity() {
                             themeMode = mode
                             appPreferences.edit()
                                 .putString(ThemePrefs.KEY_THEME_MODE, ThemePrefs.encode(mode))
+                                .apply()
+                        },
+                        onMaterialChange = { style ->
+                            materialStyle = style
+                            appPreferences.edit()
+                                .putString(ThemePrefs.KEY_THEME_MATERIAL, ThemePrefs.encodeMaterial(style))
                                 .apply()
                         },
                         onMetadataChange = { meta ->

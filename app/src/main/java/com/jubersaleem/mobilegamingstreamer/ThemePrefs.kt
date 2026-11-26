@@ -11,6 +11,16 @@ enum class ThemeMode { SYSTEM, LIGHT, DARK }
 
 object ThemePrefs {
     const val KEY_THEME_MODE = "theme_mode_v1"
+    const val KEY_THEME_MATERIAL = "theme_material_v1"
+
+    /** Surface style. Missing or unknown values fall back to CLAY, the shipped look. */
+    fun decodeMaterial(raw: String?): MgsMaterial = when (raw?.trim()?.uppercase()) {
+        "GLASS" -> MgsMaterial.GLASS
+        "NEUMORPHISM" -> MgsMaterial.NEUMORPHISM
+        else -> MgsMaterial.CLAY
+    }
+
+    fun encodeMaterial(material: MgsMaterial): String = material.name
 
     fun decode(raw: String?): ThemeMode = when (raw?.trim()?.uppercase()) {
         "LIGHT" -> ThemeMode.LIGHT

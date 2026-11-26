@@ -48,7 +48,7 @@ import com.jubersaleem.mobilegamingstreamer.studio.accounts.AccountLinkStatus
 import com.jubersaleem.mobilegamingstreamer.studio.accounts.accountLinkStatus
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -171,6 +171,8 @@ data class StudioUiState(
     val importRoomThemes: Int = 0,
     /** Appearance: persistent theme mode. */
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    /** Appearance: surface material (Clay, Glass or Neumorphism). */
+    val materialStyle: MgsMaterial = MgsMaterial.CLAY,
     /** Broadcast metadata + presets (local persistence, YouTube title/desc/privacy sent). */
     val broadcastMetadata: BroadcastMetadata = BroadcastMetadata(),
     val metadataPresets: List<MetadataPreset> = emptyList(),
@@ -316,6 +318,7 @@ data class StudioActions(
     val onDismissSceneError: () -> Unit = {},
     /** Appearance: persistent theme mode. */
     val onThemeModeChange: (ThemeMode) -> Unit = { _ -> },
+    val onMaterialChange: (MgsMaterial) -> Unit = { _ -> },
     /** Broadcast metadata + presets. */
     val onMetadataChange: (BroadcastMetadata) -> Unit = { _ -> },
     val onSaveMetadataPreset: (String) -> Unit = { _ -> },
@@ -460,7 +463,7 @@ fun StudioShell(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Brush.verticalGradient(listOf(palette.background, palette.surfaceDeep)))
+            .drawBehind { drawMgsRootBackground(palette) }
     ) {
         Column(Modifier.fillMaxSize()) {
             Column(
@@ -624,6 +627,8 @@ fun StudioShell(
                     SettingsRoutes.APPEARANCE -> AppearancePage(
                         mode = state.themeMode,
                         onModeChange = actions.onThemeModeChange,
+                        material = state.materialStyle,
+                        onMaterialChange = actions.onMaterialChange,
                         onBack = { actions.onPageChange("SETTINGS") }
                     )
                     SettingsRoutes.ADVANCED -> AdvancedSettingsPage(

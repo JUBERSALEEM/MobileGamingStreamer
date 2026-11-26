@@ -1,0 +1,160 @@
+package com.jubersaleem.mobilegamingstreamer
+
+import android.graphics.Shader
+import android.os.Build
+import androidx.annotation.RequiresApi
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.RenderEffect
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.asComposeRenderEffect
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import kotlin.math.max
+
+/**
+ * Glass surface: a translucent tint over a blurred copy of the ambient backdrop,
+ * with a gradient rim.
+ *
+ * Backdrop blur (API 31+) is a RenderEffect on a GraphicsLayer. The layer
+ * re-draws the root backdrop at this surface's window position, so the blur
+ * samples the same field the root shows, not the card's own content. Below API
+ * 31 the blur is skipped and the surface is the translucent tint alone.
+ *
+ * Limits, also recorded in docs/THEME_ENGINE.md: the backdrop is the static
+ * ambient field, so content that scrolls behind a card is not blurred. A surface
+ * inside a separate window (dialog, bottom sheet) samples that window's own
+ * ambient, not the main window's.
+ *
+ * Drawn in drawWithCache, behind the content, so text is never inside the effect.
+ */
+@Composable
+internal fun Modifier.glassMaterial(
+    palette: MgsPalette,
+    shape: Shape,
+    fill: Color,
+    relief: ClayRelief,
+    rank: ClayRank,
+    rim: Boolean
+): Modifier {
+    val isDark = palette.isDark
+    val windowSize = LocalWindowInfo.current.containerSize
+    val insetWell = relief == ClayRelief.Concave
+    // Window position of this surface, read at draw time so a scroll or move redraws the blur.
+    val origin = remember { mutableStateOf(Offset.Zero) }
+    val blurLayer = rememberGraphicsLayer()
+    return this
+        .onGloballyPositioned { coords -> origin.value = coords.positionInWindow() }
+        .drawWithCache {
+            val path = outlinePath(shape.createOutline(size, layoutDirection, this))
+            val blur: RenderEffect? = if (Build.VERSION.SDK_INT >= 31) {
+                createGlassBlur(GlassTokens.BLUR_DP.dp.toPx())
+            } else {
+                null
+            }
+            val fillAlpha = if (insetWell) GlassTokens.WELL_ALPHA else GlassTokens.fillAlpha(rank, isDark)
+            val fillColor = fill.copy(alpha = fillAlpha)
+            val rimBrush = Brush.linearGradient(
+                colors = listOf(
+                    palette.highlight.copy(alpha = GlassTokens.rimAlpha(isDark)),
+                    palette.edge.copy(alpha = 0.12f)
+                ),
+                start = Offset.Zero,
+                end = Offset(size.width * 0.7f, size.height * 0.7f)
+            )
+            val rimWidth = 1.dp.toPx()
+            val canvasSize = Size(windowSize.width.toFloat(), windowSize.height.toFloat())
+            onDrawBehind {
+                val pos = origin.value
+                val w = size.width
+                val h = size.height
+                if (blur != null && w >= 1f && h >= 1f) {
+                    blurLayer.renderEffect = blur
+                    blurLayer.record(this, layoutDirection, IntSize(w.toInt(), h.toInt())) {
+                        // Re-draw the root backdrop shifted so this surface's window area lines up.
+                        translate(left = -pos.x, top = -pos.y) {
+                            drawMgsRootBackground(palette, canvasSize)
+                        }
+                    }
+                    clipPath(path) { drawLayer(blurLayer) }
+                }
+                drawPath(path, color = fillColor)
+                if (rim) {
+                    drawPath(path, brush = rimBrush, style = Stroke(width = rimWidth))
+                }
+            }
+        }
+}
+
+/**
+ * Root background for the active material.
+ *
+ * Clay and Glass use the vertical wash of the clay theme. Neumorphism is one flat
+ * tone, so the shadows define every surface. Glass adds the ambient spots that
+ * glass surfaces blur, drawn in the same window coordinates as the blur sample.
+ */
+fun DrawScope.drawMgsRootBackground(palette: MgsPalette, canvasSize: Size = size) {
+    when (palette.material) {
+        MgsMaterial.NEUMORPHISM -> drawRect(color = palette.background, size = canvasSize)
+        MgsMaterial.CLAY -> drawRect(
+            brush = Brush.verticalGradient(listOf(palette.background, palette.surfaceDeep)),
+            size = canvasSize
+        )
+        MgsMaterial.GLASS -> {
+            drawRect(
+                brush = Brush.verticalGradient(listOf(palette.background, palette.surfaceDeep)),
+                size = canvasSize
+            )
+            val alpha = GlassTokens.spotAlpha(palette.isDark)
+            for (spot in GlassTokens.SPOTS) {
+                val tint = when (spot.role) {
+                    GlassSpotRole.PRIMARY -> palette.primary
+                    GlassSpotRole.ACCENT -> palette.accent
+                    GlassSpotRole.SECONDARY -> palette.secondary
+                }
+                val center = Offset(canvasSize.width * spot.fx, canvasSize.height * spot.fy)
+                val radius = max(canvasSize.width, canvasSize.height) * spot.radiusFrac
+                // Fade the tint to its own colour at zero alpha, not to black, so no dark fringe.
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(tint.copy(alpha = alpha), tint.copy(alpha = 0f)),
+                        center = center,
+                        radius = radius
+                    ),
+                    radius = radius,
+                    center = center
+                )
+            }
+        }
+    }
+}
+
+private fun outlinePath(outline: Outline): Path = Path().apply {
+    when (outline) {
+        is Outline.Rounded -> addRoundRect(outline.roundRect)
+        is Outline.Rectangle -> addRect(outline.rect)
+        is Outline.Generic -> addPath(outline.path)
+    }
+}
+
+@RequiresApi(31)
+private fun createGlassBlur(radiusPx: Float): RenderEffect =
+    android.graphics.RenderEffect.createBlurEffect(radiusPx, radiusPx, Shader.TileMode.CLAMP)
+        .asComposeRenderEffect()

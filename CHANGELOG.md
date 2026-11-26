@@ -1,5 +1,13 @@
 ## 0.5.27-dev — Claymorphism UI redesign: control centre, Output Layout, Broadcast Manager, themes, diagnostics
 
+### Theme engine: Clay, Glass and Neumorphism (source change, not device-verified)
+- **Surface style (Settings → Appearance).** Clay (default, unchanged), Glass and Neumorphism. Saved on device under `theme_material_v1`. Every card, section and icon tile draws through `clayMaterial`, so the style applies to all of them at once.
+- **Glass.** Translucent frosted surfaces over a soft colour field. On Android 12 (API 31) and newer the backdrop is blurred with `RenderEffect`. Below API 31 the surface is a translucent film with an edge highlight. Blur samples the static ambient backdrop, not scrolling content.
+- **Neumorphism.** One tone per base, with light and dark shadows drawn through framework `Paint` shadow layers. Inset wells use the same shadows drawn inside the shape.
+- **Contrast.** Glass fill and spot opacities are pinned by `GlassContrastTest` (WCAG 4.5:1 for body text and status inks).
+- Layouts, the overlay pill and the floating views are unchanged.
+- Verification status: JVM tests and source checks only. No device, emulator or CI result is recorded for this change yet. Details in `docs/THEME_ENGINE.md`.
+
 ### Added
 - **Compact Stream control centre.** The Stream tab now shows destination summary, broadcast info, current scene, pre-flight readiness and GO LIVE — technical settings moved to Output Layout / Output Engineering.
 - **Output Layout (Settings → Output Layout).** Independent expandable cards per destination with the exact Settings pill toggle, per-destination resolution, frame rate, orientation, bitrate and scaling, plus encoder selection. OFF excludes from GO LIVE; ON but disconnected retains settings but is not ready.

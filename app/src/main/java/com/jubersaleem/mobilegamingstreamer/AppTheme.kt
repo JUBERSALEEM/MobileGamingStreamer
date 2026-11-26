@@ -66,7 +66,9 @@ data class MgsPalette(
     val clayShadow: Color,
     val clayEdge: Color,
     val clayHighlight: Color,
-    val clay: ClayTokens
+    val clay: ClayTokens,
+    /** Surface material used by clayMaterial: Clay (default), Glass or Neumorphism. */
+    val material: MgsMaterial = MgsMaterial.CLAY
 )
 
 /** ProGlass Claymorphism Light. Sources: ThemeClaymorphism.Light.xaml and .Light.Extras.xaml. */
@@ -160,9 +162,10 @@ enum class ClayDepth { Subtle, Medium, Deep }
 @Composable
 fun MgsTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
+    material: MgsMaterial = MgsMaterial.CLAY,
     content: @Composable () -> Unit
 ) {
-    val p = if (darkTheme) ClayDarkPalette else ClayPalette
+    val p = (if (darkTheme) ClayDarkPalette else ClayPalette).withMaterial(material)
     val scheme = if (darkTheme) {
         darkColorScheme(
             primary = p.primary,

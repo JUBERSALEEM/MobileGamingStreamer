@@ -22,7 +22,10 @@ class ClayEngineStructureTest {
 
     @Test
     fun noClaySourceUsesAComposeShadowEffect() {
-        listOf("AppTheme.kt", "ClayComponents.kt", "ClayMaterial.kt", "ClayLighting.kt").forEach { name ->
+        listOf(
+            "AppTheme.kt", "ClayComponents.kt", "ClayMaterial.kt", "ClayLighting.kt",
+            "GlassMaterial.kt", "NeuMaterial.kt", "MgsMaterialTokens.kt"
+        ).forEach { name ->
             val source = text(name)
             assertFalse("$name must not call dropShadow", source.contains("dropShadow("))
             assertFalse("$name must not call innerShadow", source.contains("innerShadow("))
@@ -46,5 +49,23 @@ class ClayEngineStructureTest {
         val material = text("ClayMaterial.kt")
         assertTrue(material.contains("onDrawBehind"))
         assertFalse(material.contains("onDrawWithContent"))
+    }
+
+    @Test
+    fun theMaterialDispatchReadsThePaletteAndKeepsClayAsTheDefault() {
+        val material = text("ClayMaterial.kt")
+        assertTrue(material.contains("when (palette.material)"))
+        assertTrue(material.contains("MgsMaterial.GLASS -> glassMaterial("))
+        assertTrue(material.contains("MgsMaterial.NEUMORPHISM -> neumorphicMaterial("))
+        assertTrue(text("AppTheme.kt").contains("val material: MgsMaterial = MgsMaterial.CLAY"))
+    }
+
+    @Test
+    fun glassBlurIsGatedToApi31AndSampledFromTheBackdropNotTheContent() {
+        val glass = text("GlassMaterial.kt")
+        assertTrue(glass.contains("Build.VERSION.SDK_INT >= 31"))
+        assertTrue(glass.contains("@RequiresApi(31)"))
+        assertTrue(glass.contains("blurLayer.record("))
+        assertTrue(glass.contains("drawMgsRootBackground"))
     }
 }
