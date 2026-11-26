@@ -71,18 +71,33 @@ internal class Clay3DDrawable(
         val bodyInsetBottom = bandPx * 1.25f
 
         // 1. Drop shadow: starts lower, so it shows only below the body.
-        rect.set(b.left, b.top + bandPx * 0.8f, b.right, b.bottom)
+        rect.set(
+            b.left.toFloat(),
+            b.top + bandPx * 0.8f,
+            b.right.toFloat(),
+            b.bottom.toFloat()
+        )
         shapePaint.shader = null
         shapePaint.color = shadowColor
         canvas.drawRoundRect(rect, radius, radius, shapePaint)
 
         // 2. Dark bottom bevel: covers everything except a bottom sliver.
-        rect.set(b.left, b.top, b.right, b.bottom - bandPx * 0.5f)
+        rect.set(
+            b.left.toFloat(),
+            b.top.toFloat(),
+            b.right.toFloat(),
+            b.bottom - bandPx * 0.5f
+        )
         shapePaint.color = darker(gradientEnd)
         canvas.drawRoundRect(rect, radius, radius, shapePaint)
 
         // 3. Top highlight bevel: overpaints the dark except the bottom band.
-        rect.set(b.left, b.top, b.right, b.bottom - bandPx * 1.6f)
+        rect.set(
+            b.left.toFloat(),
+            b.top.toFloat(),
+            b.right.toFloat(),
+            b.bottom - bandPx * 1.6f
+        )
         shapePaint.color = bevelLight
         canvas.drawRoundRect(rect, radius, radius, shapePaint)
 
