@@ -712,8 +712,6 @@ fun StudioShell(
                         onMicMuted = actions.onMicMuteChange,
                         onGoLive = actions.onGoLive,
                         onStopLive = actions.onStopLive,
-                        onOpenOutputLayout = { actions.onPageChange(SettingsRoutes.OUTPUT_LAYOUT) },
-                        onOpenBroadcastManager = { actions.onPageChange(SettingsRoutes.BROADCAST_MANAGER) },
                         onOpenSceneDesigner = { actions.onPageChange("SCENES") },
                         onOpenOutputEngineering = { actions.onPageChange(SettingsRoutes.OUTPUT_ENGINEERING) },
                         broadcastMetadata = state.broadcastMetadata,

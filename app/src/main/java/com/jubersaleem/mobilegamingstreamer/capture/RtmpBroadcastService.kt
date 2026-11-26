@@ -39,6 +39,7 @@ import com.jubersaleem.mobilegamingstreamer.direct.DirectErrors
 import com.jubersaleem.mobilegamingstreamer.direct.DirectExternalEndPolicy
 import com.jubersaleem.mobilegamingstreamer.direct.DirectQuota
 import com.jubersaleem.mobilegamingstreamer.direct.DirectStats
+import com.jubersaleem.mobilegamingstreamer.direct.DirectStatsPace
 import com.jubersaleem.mobilegamingstreamer.direct.QuotaAccounting
 import com.jubersaleem.mobilegamingstreamer.direct.YouTubeDirectApi
 import com.jubersaleem.mobilegamingstreamer.isStartingBroadcastMessage

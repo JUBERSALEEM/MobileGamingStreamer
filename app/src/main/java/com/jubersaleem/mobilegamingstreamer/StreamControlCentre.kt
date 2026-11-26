@@ -233,7 +233,7 @@ fun StreamControlCentrePage(
                     }
                     ClayButton(
                         label = "EDIT",
-                        onClick = onOpenBroadcastManager,
+                        onClick = { openSheetId = "YOUTUBE" },
                         style = ClayButtonStyle.Raised,
                         icon = Icons.Rounded.Edit
                     )
