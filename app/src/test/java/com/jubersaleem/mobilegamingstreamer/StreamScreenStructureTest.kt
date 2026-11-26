@@ -73,19 +73,20 @@ class StreamScreenStructureTest {
     @Test
     fun simpleQualityPageShowsOnlyTheBasics() {
         // Stream > Video quality: mode, resolution, frame rate, auto quality.
-        // Detailed controls render only in the Advanced section.
+        // Everything detailed starts at the "Detailed video" section.
         val pages = src("StudioPages.kt")
         val start = pages.indexOf("fun StreamWorkspacePage(")
         assertTrue(start >= 0)
         val body = pages.substring(start, pages.indexOf("\n}\n", start))
-        val gate = body.indexOf("if (showAdvanced)")
-        assertTrue("the advanced section must be gated", gate > 0)
-        assertTrue("I-frame stays in the advanced section", body.indexOf("\"I-frame interval\"") > gate)
-        assertTrue("orientation stays in the advanced section", body.indexOf("\"Orientation\"") > gate)
-        assertTrue("picture quality stays in the advanced section", body.indexOf("VisualQualityCard(") > gate)
-        assertTrue("per-output editor stays in the advanced section", body.indexOf("DestinationProfileEditorCard(") > gate)
-        assertTrue("the basics are always shown", body.indexOf("\"Resolution\"") in 0 until gate)
-        assertTrue("the simple page links to advanced settings", body.contains("\"ADVANCED SETTINGS\""))
+        val detailed = body.indexOf("ClaySectionLabel(\"Detailed video\")")
+        assertTrue("the detailed section must exist", detailed > 0)
+        assertTrue("the basics come before the detailed section", body.indexOf("\"Resolution\"") in 0 until detailed)
+        assertTrue("the frame rate is a basic", body.indexOf("\"Frame rate\"") in 0 until detailed)
+        assertTrue("I-frame stays in the detailed section", body.indexOf("\"I-frame interval\"") > detailed)
+        assertTrue("orientation stays in the detailed section", body.indexOf("\"Orientation\"") > detailed)
+        assertTrue("picture quality stays in the detailed section", body.indexOf("VisualQualityCard(") > detailed)
+        assertTrue("per-output editor is gated", body.indexOf("DestinationProfileEditorCard(") > body.indexOf("if (showAdvanced)"))
+        assertTrue("the simple page links to advanced settings", body.indexOf("\"ADVANCED SETTINGS\"") in 0 until detailed)
         assertFalse("no second GO LIVE on the quality page", body.contains("\"GO LIVE\""))
     }
 
