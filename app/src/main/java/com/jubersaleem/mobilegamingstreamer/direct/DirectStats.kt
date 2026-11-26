@@ -94,7 +94,7 @@ object DirectStats {
             mapOf("Authorization" to "Bearer $accessToken")
         ) ?: return Outcome.Unavailable(DirectErrors.transport())
         if (result.code != 200) {
-            val error = YouTubeChatApi.parseApiError(result.body, result.code, "videos.list")
+            val error = YouTubeChatApi.parseApiError(result.body, result.code, "videos.list", YouTubeChatApi.transportMetaOf(result))
             if (QuotaAccounting.settle(YouTubeChatApi.ApiOutcome.Error(error)) ==
                 QuotaAccounting.Settlement.REFUND
             ) {
