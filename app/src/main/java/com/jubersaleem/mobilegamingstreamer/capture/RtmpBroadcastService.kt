@@ -1028,7 +1028,8 @@ class RtmpBroadcastService : Service() {
                     appliedBps = appliedBitrateBps,
                     requestedBps = requestedBitrateBps,
                     profileMinBps = range.minBps,
-                    signalValid = valid
+                    signalValid = valid,
+                    rapidDown = !directLiveConfirmed && requestedBitrateBps > 0
                 ),
                 activeProfileQuality,
                 activeProfileFps
@@ -1515,6 +1516,20 @@ class RtmpBroadcastService : Service() {
         lastPositiveBitrateAt = 0L
         lastPositiveFpsAt = 0L
         lastOutputFps = 0
+        // Network memory: the previous session's smoothed delivered
+        // throughput becomes the next session's starting hint, so a weak
+        // uplink does not open at the top of the ladder and starve
+        // (device-reported: YouTube never confirmed LIVE on ~0.5 Mbps).
+        if (abrPolicy.measuredBps > 0.0) {
+            try {
+                getSharedPreferences(NetworkMemory.PREFS, MODE_PRIVATE).edit()
+                    .putString(
+                        NetworkMemory.KEY,
+                        NetworkMemory.encodeKbps((abrPolicy.measuredBps / 1000.0).toInt().coerceAtLeast(1))
+                    )
+                    .apply()
+            } catch (_: Exception) { }
+        }
         abrPolicy.startSession()
         requestedBitrateBps = 0
         appliedBitrateBps = 0
@@ -2981,7 +2996,13 @@ class RtmpBroadcastService : Service() {
         directLiveVerifyStop = false
         val worker = Thread({
             var transitionAttempts = 0
-            val deadlineMs = SystemClock.elapsedRealtime() + DIRECT_LIVE_VERIFY_TIMEOUT_MS
+            var deadlineMs = SystemClock.elapsedRealtime() + DIRECT_LIVE_VERIFY_TIMEOUT_MS
+            val hardDeadlineMs = SystemClock.elapsedRealtime() + DIRECT_LIVE_VERIFY_MAX_MS
+            var lastSentBytes = -1L
+            var prevSentAtMs = 0L
+            var lastSendKbps = -1
+            var stallPolls = 0
+            var sentEverGrew = false
             while (!directLiveVerifyStop && !stopping) {
                 val token = when (val auth = ChatManagerHolder.directTokens(this).authorizeSilently()) {
                     is SilentAuth.Granted -> auth.accessToken
@@ -3021,6 +3042,34 @@ class RtmpBroadcastService : Service() {
                     }
                 }
                 if (directLiveVerifyStop || stopping) return@Thread
+                // Delivery evidence: bytes the RTMP socket accepted since
+                // the previous poll. Moving bytes keep the window open
+                // (capped by DIRECT_LIVE_VERIFY_MAX_MS); frozen bytes fail
+                // fast instead of burning the whole window.
+                val sentBytes = streamBytesSent()
+                val sampleMs = SystemClock.elapsedRealtime()
+                if (sentBytes != null) {
+                    if (lastSentBytes >= 0) {
+                        val delta = sentBytes - lastSentBytes
+                        when {
+                            delta > 0 -> {
+                                sentEverGrew = true
+                                stallPolls = 0
+                                deadlineMs = minOf(
+                                    sampleMs + DIRECT_LIVE_VERIFY_TIMEOUT_MS, hardDeadlineMs
+                                )
+                            }
+                            delta == 0L -> stallPolls += 1
+                            else -> stallPolls = 0 // counter reset (reconnect)
+                        }
+                        if (prevSentAtMs > 0 && delta > 0) {
+                            val dtMs = (sampleMs - prevSentAtMs).coerceAtLeast(1)
+                            lastSendKbps = ((delta * 8L) / dtMs).toInt().coerceAtLeast(0)
+                        }
+                    }
+                    prevSentAtMs = sampleMs
+                    lastSentBytes = sentBytes
+                }
                 when (val outcome = YouTubeDirectApi.getBroadcast(UrlConnectionTransport(), token, broadcastId)) {
                     is YouTubeChatApi.ApiOutcome.Ok -> {
                         val broadcast = outcome.value
@@ -3056,11 +3105,22 @@ class RtmpBroadcastService : Service() {
                                 } else {
                                     com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle.DirectPhase.STARTING
                                 }
-                                setDirectPhase(
-                                    phase,
-                                    "Waiting for YouTube LIVE confirmation (status=${lifecycle ?: "unknown"}).",
-                                    liveConfirmed = false
-                                )
+                                var detail =
+                                    "Waiting for YouTube LIVE confirmation (status=${lifecycle ?: "unknown"})."
+                                // Measured evidence only: the delivered kbps
+                                // is what the socket accepted, never a guess.
+                                if (lastSendKbps > 0 && requestedBitrateBps > 0) {
+                                    detail += if (lastSendKbps < requestedBitrateBps / 2) {
+                                        if (abrEnabled) {
+                                            " Sending ≈$lastSendKbps kbps of ${requestedBitrateBps / 1000} target — a slow upload delays LIVE; Auto bitrate is adapting."
+                                        } else {
+                                            " Sending ≈$lastSendKbps kbps of ${requestedBitrateBps / 1000} target — lower VIDEO BITRATE in the floating controls."
+                                        }
+                                    } else {
+                                        " Sending ≈$lastSendKbps kbps."
+                                    }
+                                }
+                                setDirectPhase(phase, detail, liveConfirmed = false)
                             }
                         }
                     }
@@ -3075,10 +3135,22 @@ class RtmpBroadcastService : Service() {
                         recordDiagnostic(DiagnosticEventId.DIRECT_TRANSITION, "verify failed: network unreachable")
                     }
                 }
+                if (sentEverGrew && stallPolls >= DIRECT_LIVE_VERIFY_STALL_POLLS) {
+                    setDirectPhase(
+                        com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle.DirectPhase.FAILED,
+                        "YouTube LIVE was not confirmed: data stopped reaching YouTube (send stalled).",
+                        liveConfirmed = false
+                    )
+                    return@Thread
+                }
                 if (SystemClock.elapsedRealtime() >= deadlineMs) {
                     setDirectPhase(
                         com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle.DirectPhase.FAILED,
-                        "YouTube LIVE was not confirmed before timeout.",
+                        if (sentEverGrew) {
+                            "YouTube LIVE was not confirmed before timeout; the upload kept sending — check its speed and the stream quality."
+                        } else {
+                            "YouTube LIVE was not confirmed before timeout."
+                        },
                         liveConfirmed = false
                     )
                     return@Thread
@@ -3089,6 +3161,17 @@ class RtmpBroadcastService : Service() {
         worker.isDaemon = true
         directLiveVerifyWorker = worker
         worker.start()
+    }
+
+    /**
+     * Cumulative bytes the RTMP library's socket accepted, read from the
+     * verify thread. Null when no session/client exists — the caller then
+     * falls back to the plain fixed deadline (no invented evidence).
+     */
+    private fun streamBytesSent(): Long? = try {
+        display?.getStreamClient()?.getBytesSend()
+    } catch (_: Exception) {
+        null
     }
 
     private fun sleepDirectVerify(ms: Long): Boolean {
@@ -4232,6 +4315,17 @@ class RtmpBroadcastService : Service() {
         private const val STARTUP_TIMEOUT_MS = 25_000L
         private const val DIRECT_LIVE_VERIFY_POLL_MS = 15_000L
         private const val DIRECT_LIVE_VERIFY_TIMEOUT_MS = 180_000L
+        /**
+         * While the upload demonstrably keeps sending, the confirmation
+         * window extends (a moving [DIRECT_LIVE_VERIFY_TIMEOUT_MS] window)
+         * up to this hard ceiling — a starved-but-alive uplink gets the
+         * time to reach a sustainable rate instead of a 3-minute failure
+         * (device-reported). When the send freezes or the ceiling passes,
+         * the verification fails on time.
+         */
+        private const val DIRECT_LIVE_VERIFY_MAX_MS = 600_000L
+        /** Consecutive polls without delivered bytes that mean "send stalled". */
+        private const val DIRECT_LIVE_VERIFY_STALL_POLLS = 2
 
         /**
          * LIVE-transition requests across one verification window (180 s /

@@ -66,4 +66,66 @@ class DirectLiveVerifyStructureTest {
                 .containsMatchIn(service)
         )
     }
+
+    // ---- Device-reported: starved uplink never confirmed LIVE -------------
+
+    @Test
+    fun aMovingSendExtendsTheWindowAndAFrozenSendFailsFast() {
+        // While bytes keep flowing, the deadline moves (capped); two polls
+        // without delivered bytes fail on the spot.
+        assertTrue(
+            "the confirmation window must extend while the upload sends",
+            service.contains("deadlineMs = minOf(\n                                    sampleMs + DIRECT_LIVE_VERIFY_TIMEOUT_MS, hardDeadlineMs\n                                )")
+        )
+        assertTrue(
+            "the extension needs a hard ceiling",
+            service.contains("DIRECT_LIVE_VERIFY_MAX_MS = 600_000L")
+        )
+        assertTrue(
+            "a stalled send must fail fast",
+            service.contains("DIRECT_LIVE_VERIFY_STALL_POLLS = 2") &&
+                service.contains("data stopped reaching YouTube (send stalled)")
+        )
+        // The stall check gates on real delivery evidence, not a guess.
+        assertTrue(
+            "stall detection reads the socket's delivered bytes",
+            service.contains("private fun streamBytesSent(): Long? = try {\n        display?.getStreamClient()?.getBytesSend()")
+        )
+    }
+
+    @Test
+    fun theWaitingStatusCarriesMeasuredSendEvidence() {
+        assertTrue(
+            "the waiting line must keep its pinned wording",
+            service.contains("Waiting for YouTube LIVE confirmation (status=")
+        )
+        assertTrue(
+            "the measured kbps must appear in the waiting status",
+            service.contains("\" Sending ≈\$lastSendKbps kbps")
+        )
+        assertTrue(
+            "a slow upload is only claimed with the measured number behind it",
+            service.contains("a slow upload delays LIVE; Auto bitrate is adapting")
+        )
+    }
+
+    @Test
+    fun theGovernorDescendsRapidlyWhileLiveIsUnconfirmed() {
+        assertTrue(
+            "the governor must be told when the session is still unconfirmed",
+            service.contains("rapidDown = !directLiveConfirmed && requestedBitrateBps > 0")
+        )
+    }
+
+    @Test
+    fun thePreviousSessionsMeasuredUplinkIsPersistedForTheNextStart() {
+        assertTrue(
+            "the smoothed measurement must be persisted before the session resets it",
+            service.contains("if (abrPolicy.measuredBps > 0.0) {")
+        )
+        assertTrue(
+            "the persisted value goes through the network-memory codec",
+            service.contains("NetworkMemory.encodeKbps((abrPolicy.measuredBps / 1000.0).toInt().coerceAtLeast(1))")
+        )
+    }
 }

@@ -1542,9 +1542,10 @@ private fun DestinationProfileEditorCard(
                 .padding(18.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            ClaySectionLabel("Output per destination")
+            ClaySectionLabel("Output per destination (advanced)")
             Text(
-                text = "Each destination keeps its own orientation, resolution, " +
+                text = "Optional — the streaming mode above already picks a good profile for every " +
+                    "destination. This is for overriding one destination's orientation, resolution, " +
                     "frame rate and bitrate. Saving one never changes another.",
                 color = p.muted,
                 fontSize = 11.sp,
@@ -1660,14 +1661,15 @@ private fun DestinationProfileEditorCard(
 /** Plain-language description of each streaming mode (behaviour, never codec internals). */
 private fun streamingModeDescription(mode: com.jubersaleem.mobilegamingstreamer.capture.StreamingMode): String = when (mode) {
     com.jubersaleem.mobilegamingstreamer.capture.StreamingMode.AUTO ->
-        "Recommended. Uses the best setting this device advertises, up to each destination's saved values. " +
-            "Keeps your frame rate first. Any step-down is shown before you go live."
+        "Recommended. Starts at the best setting your device advertises — capped to the upload speed it " +
+            "measured last session — and Auto bitrate keeps adapting while you stream. This is the one " +
+            "to keep if you never want to think about quality."
     com.jubersaleem.mobilegamingstreamer.capture.StreamingMode.HIGH_QUALITY ->
-        "Keeps the highest resolution this device advertises, up to your saved values, with the top bitrate " +
-            "for that setting. 2K60 is used only when this device advertises it."
+        "Keeps the highest resolution your device advertises, up to each destination's saved values, with " +
+            "the top bitrate for that setting. Best on a strong, steady upload."
     com.jubersaleem.mobilegamingstreamer.capture.StreamingMode.PERFORMANCE ->
-        "Steady pacing: 30 fps and up to 1080p, with a sustainable bitrate."
+        "Steady pacing: 30 fps and up to 1080p, with a sustainable bitrate. Best on a weaker or mobile network."
     com.jubersaleem.mobilegamingstreamer.capture.StreamingMode.CUSTOM ->
-        "Uses exactly the values you saved for each destination. Anything this device cannot run is rejected " +
-            "before start, with the closest compatible setting. Your saved values are never rewritten."
+        "Uses exactly the values you saved for each destination. Anything the device cannot run is rejected " +
+            "before start; your saved values are never rewritten."
 }

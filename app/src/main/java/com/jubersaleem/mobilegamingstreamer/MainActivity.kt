@@ -2036,7 +2036,8 @@ class MainActivity : ComponentActivity() {
                 StreamRequest(req.destinationId, req.label, req.profile)
             },
             mode = streamingMode,
-            evidence = encoderEvidence
+            evidence = encoderEvidence,
+            lastUplinkKbps = lastMeasuredUplinkKbps()
         )
         report.refusal()?.let { (label, reason) ->
             return LiveRouting(
@@ -2574,10 +2575,27 @@ class MainActivity : ComponentActivity() {
                     label = dest.name,
                     requested = dest.profile,
                     mode = streamingMode,
-                    evidence = encoderEvidence
+                    evidence = encoderEvidence,
+                    lastUplinkKbps = lastMeasuredUplinkKbps()
                 )
             )
         }
+    }
+
+    /**
+     * Network memory: the delivered uplink the ABR governor measured in
+     * the previous session (0 = none). Selection uses it to start at a
+     * sustainable rate instead of the top of the capability ladder
+     * (device-reported: a weak uplink starved YouTube's ingest and the
+     * broadcast never confirmed LIVE).
+     */
+    private fun lastMeasuredUplinkKbps(): Int = try {
+        NetworkMemory.decode(
+            getSharedPreferences(NetworkMemory.PREFS, MODE_PRIVATE)
+                .getString(NetworkMemory.KEY, null)
+        )
+    } catch (_: Exception) {
+        0
     }
 
     private fun loadStreamingMode() {

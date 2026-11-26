@@ -12,15 +12,26 @@ package com.jubersaleem.mobilegamingstreamer.capture
  * Contract (each rule is pinned by tests):
  * - CEILING: the target never exceeds the user's requested bitrate
  *   (the manual setting is the ceiling; the governor hunts below
- *   it). FLOOR: never below the profile minimum.
- * - GRADUAL: one ladder rung per change (in-range presets plus the
- *   requested value as the top rung).
+ *   it). FLOOR: never below the GLOBAL minimum. The profile minimum
+ *   is the PREFERRED floor — it is only crossed when measured
+ *   delivery sits under sustained pressure at that rate (device-
+ *   reported: a weak uplink could previously get stuck at a floor
+ *   the network could never carry, and YouTube never confirmed
+ *   LIVE). Every step below the profile minimum says so in its
+ *   proof string.
+ * - GRADUAL: one ladder rung per change (presets plus the global
+ *   floor and the requested value).
  * - MARGIN: step down only while measured throughput sits below
  *   85% of the applied rate; step up only while it covers 125% of
  *   the next rung up.
  * - HYSTERESIS: down needs 3 consecutive pressured samples, up
  *   needs 12 consecutive relieved ones (at the 5s watchdog cadence:
  *   ~15s to shed load, ~60s of stability to add it back).
+ * - RAPID DESCENT: while the caller marks the session as not yet
+ *   confirmed live and starving ([Sample.rapidDown]), down
+ *   hysteresis collapses to ONE sample with a 10s cooldown, so the
+ *   rate reaches sustainable ground in about a minute instead of
+ *   after YouTube's confirmation window has already failed.
  * - COOLDOWN: 20s after any change before another down-step, 90s
  *   before an up-step. A manual change re-arms the cooldown.
  * - INVALID SIGNAL: unconfirmed session, open reconnect episode,
@@ -48,7 +59,9 @@ class SustainableAbrPolicy(
     /** Quiet period after any change before another down-step. */
     val downCooldownMs: Long = 20_000L,
     /** Quiet period after any change before an up-step. */
-    val upCooldownMs: Long = 90_000L
+    val upCooldownMs: Long = 90_000L,
+    /** Down cooldown while [Sample.rapidDown] is marked. */
+    val rapidDownCooldownMs: Long = 10_000L
 ) {
     data class Sample(
         val nowMs: Long,
@@ -61,7 +74,14 @@ class SustainableAbrPolicy(
         /** Active profile floor (never stepped below). */
         val profileMinBps: Int,
         /** True only when delivery evidence is meaningful this tick. */
-        val signalValid: Boolean
+        val signalValid: Boolean,
+        /**
+         * True while the session is still not confirmed live and the
+         * upload is starving: down hysteresis collapses to one sample
+         * with a short cooldown so the rate reaches sustainable ground
+         * before YouTube's confirmation window burns out.
+         */
+        val rapidDown: Boolean = false
     )
 
     sealed interface Decision {
@@ -81,10 +101,18 @@ class SustainableAbrPolicy(
     private var relievedRun = 0
     private var lastChangeMs = Long.MIN_VALUE / 2
 
-    /** Ladder: in-range presets plus floor and ceiling (ascending). */
+    /**
+     * Ladder: presets plus the GLOBAL floor and the requested ceiling
+     * (ascending). The profile minimum is NOT the hard floor any more —
+     * the network decides sustainability, and sustained measured
+     * pressure may descend below it (down to the global minimum), with
+     * the proof string saying so. A floor above the requested value
+     * would pin the governor where the network cannot survive
+     * (device-reported).
+     */
     fun ladder(profileMinBps: Int, requestedBps: Int, quality: String, fps: Int): List<Int> {
         val range = BitratePolicy.rangeFor(quality, fps)
-        val floor = maxOf(profileMinBps, range.minBps, BitratePolicy.GLOBAL_MIN_BPS)
+        val floor = BitratePolicy.GLOBAL_MIN_BPS
         val ceiling = minOf(requestedBps, range.maxBps, BitratePolicy.GLOBAL_MAX_BPS)
             .coerceAtLeast(floor)
         val rungs = mutableSetOf(floor, ceiling)
@@ -143,17 +171,21 @@ class SustainableAbrPolicy(
             }
         }
 
-        if (downTarget != null && pressuredRun >= downTicks &&
-            sample.nowMs - lastChangeMs >= downCooldownMs
+        val downTicksNeeded = if (sample.rapidDown) 1 else downTicks
+        val downWaitMs = if (sample.rapidDown) rapidDownCooldownMs else downCooldownMs
+        if (downTarget != null && pressuredRun >= downTicksNeeded &&
+            sample.nowMs - lastChangeMs >= downWaitMs
         ) {
             lastChangeMs = sample.nowMs
             pressuredRun = 0
             relievedRun = 0
-            return Decision.StepDown(
-                downTarget,
-                "measured ${mbps(measuredBps)} < ${mbps(applied * marginDown)} " +
-                    "($downTicks samples) → ${mbps(downTarget.toDouble())}"
-            )
+            val proof = "measured ${mbps(measuredBps)} < ${mbps(applied * marginDown)} " +
+                "($downTicksNeeded sample${if (downTicksNeeded == 1) "" else "s"}) → " +
+                mbps(downTarget.toDouble())
+            val belowMin = if (downTarget < sample.profileMinBps) {
+                " · below the ${mbps(sample.profileMinBps.toDouble())} profile minimum"
+            } else ""
+            return Decision.StepDown(downTarget, proof + belowMin)
         }
         if (upTarget != null && relievedRun >= upTicks &&
             sample.nowMs - lastChangeMs >= upCooldownMs

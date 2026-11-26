@@ -481,4 +481,61 @@ class StreamingProfileSelectorTest {
             assertEquals(mode, StreamingModeCodec.decode(StreamingModeCodec.encode(mode)))
         }
     }
+
+    // ---- Network memory (device-reported weak-uplink fix) ------------------
+
+    @Test
+    fun networkMemoryCapsTheStartToARungTheUplinkCanCarry() {
+        val evidence = device(encoder(budget(px2k, 60)))
+        val plain = one(profile("1440p", 60), StreamingMode.AUTO, evidence)
+        // No memory: the capability ladder picks the top rung at its default.
+        assertEquals("1440p", plain.selected?.quality)
+        assertEquals(18_000, plain.selected?.videoBitrateKbps)
+        // Memory of a ~5.7 Mbps uplink caps the start to a 720p60 rung at
+        // 90% of the measured value.
+        val capped = StreamingProfileSelector.selectOne(
+            "dest", "Dest", profile("1440p", 60), StreamingMode.AUTO, evidence, lastUplinkKbps = 5_700
+        )
+        assertEquals("720p", capped.selected?.quality)
+        assertEquals(60, capped.selected?.fps)
+        assertEquals(5_130, capped.selected?.videoBitrateKbps)
+        assertTrue(capped.reason.contains("Last session measured ~5700 kbps upload"))
+        assertTrue(capped.requested.quality == "1440p" && capped.adjusted)
+    }
+
+    @Test
+    fun noRungFitsTheMeasuredUploadSoTheSmallestStartsAtItsMinimum() {
+        val evidence = device(encoder(budget(px2k, 60)))
+        val starved = StreamingProfileSelector.selectOne(
+            "dest", "Dest", profile("1440p", 60), StreamingMode.AUTO, evidence, lastUplinkKbps = 500
+        )
+        // No rung's minimum (720p30 = 2M is the smallest) fits a 500 kbps
+        // cap, so the top advertised rung is kept but starts at its range
+        // minimum; the runtime governor descends from there.
+        assertEquals(10_000, starved.selected?.videoBitrateKbps)
+        assertTrue(starved.reason.contains("starts at its 10000 kbps minimum"))
+        assertTrue(starved.reason.contains("Auto bitrate descends"))
+    }
+
+    @Test
+    fun selectionWithoutNetworkMemoryIsUnchanged() {
+        val evidence = device(encoder(budget(px2k, 60)))
+        val selection = StreamingProfileSelector.selectOne(
+            "dest", "Dest", profile("1440p", 60), StreamingMode.AUTO, evidence, lastUplinkKbps = 0
+        )
+        assertFalse(selection.reason.contains("Last session measured"))
+        assertEquals(18_000, selection.selected?.videoBitrateKbps)
+    }
+
+    @Test
+    fun customModeIgnoresNetworkMemory() {
+        val evidence = device(encoder(budget(px2k, 60)))
+        val custom = StreamingProfileSelector.selectOne(
+            "dest", "Dest", profile("1440p", 60, bitrate = 14_000),
+            StreamingMode.CUSTOM, evidence, lastUplinkKbps = 500
+        )
+        // The user's explicit values run exactly as saved.
+        assertEquals(14_000, custom.selected?.videoBitrateKbps)
+        assertFalse(custom.reason.contains("Last session measured"))
+    }
 }

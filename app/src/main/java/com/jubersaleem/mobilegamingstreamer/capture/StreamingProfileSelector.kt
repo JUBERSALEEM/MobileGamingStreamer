@@ -255,9 +255,12 @@ object StreamingProfileSelector {
     fun selectAll(
         requests: List<StreamRequest>,
         mode: StreamingMode,
-        evidence: DeviceEncoderEvidence
+        evidence: DeviceEncoderEvidence,
+        lastUplinkKbps: Int = 0
     ): StreamingSelectionReport {
-        val selections = requests.map { selectOne(it.destinationId, it.label, it.profile, mode, evidence) }
+        val selections = requests.map {
+            selectOne(it.destinationId, it.label, it.profile, mode, evidence, lastUplinkKbps)
+        }
         val chosen = selections.mapNotNull { it.selected }
         // Two destinations that render differently each need their own encoder,
         // using the same rule the router uses.
@@ -280,13 +283,22 @@ object StreamingProfileSelector {
         return StreamingSelectionReport(selections, concurrency, reason)
     }
 
-    /** Select the configuration for one destination in one mode. Never changes [requested]. */
+    /**
+     * Select the configuration for one destination in one mode. Never
+     * changes [requested]. [lastUplinkKbps] is the network memory from the
+     * previous session (0 = unknown): the selection still prefers what the
+     * device advertises, but it will not open above what the uplink
+     * demonstrably carried last time when a lower advertised rung fits
+     * (see [NetworkMemory.capKbps]). CUSTOM ignores it — the user's saved
+     * values run exactly as saved, and the runtime governor adapts.
+     */
     fun selectOne(
         destinationId: String,
         label: String,
         requested: DestinationProfile,
         mode: StreamingMode,
-        evidence: DeviceEncoderEvidence
+        evidence: DeviceEncoderEvidence,
+        lastUplinkKbps: Int = 0
     ): StreamingSelection {
         val requestedRung = Rung(requested.quality, DestinationProfileRules.snapFps(requested.fps))
         val portrait = requested.orientation == OutputOrientation.PORTRAIT
@@ -322,15 +334,48 @@ object StreamingProfileSelector {
 
         val ladder = candidatesFor(mode, requestedRung)
         val states = ladder.map { it to stateOf(it) }
-        val chosen = states.firstOrNull { it.second == CapabilityState.SUPPORTED }
-            ?: states.firstOrNull { it.second == CapabilityState.UNKNOWN }
-            ?: return blocked(
-                "No hardware encoder setting up to ${requestedRung.nickname()} is advertised on this " +
-                    "device. Nothing was started or lowered. Choose a lower resolution or frame rate " +
-                    "for $label."
-            )
+        val capKbps = NetworkMemory.capKbps(lastUplinkKbps)
+        fun fitsCap(rung: Rung): Boolean =
+            BitratePolicy.rangeFor(rung.quality, rung.fps).minBps / 1000 <= capKbps
+        // Capability first, then the network memory: the highest advertised
+        // rung whose minimum the uplink can carry; a top rung above the cap
+        // is only kept when no lower advertised rung fits either — and in
+        // that case the cheapest rung runs below its preferred minimum,
+        // because a live stream beats a perfect one that never starts.
+        val chosen = states.firstOrNull { (rung, state) ->
+            state == CapabilityState.SUPPORTED && fitsCap(rung)
+        } ?: states.firstOrNull { (rung, state) ->
+            state == CapabilityState.UNKNOWN && fitsCap(rung)
+        } ?: states.firstOrNull { (rung, state) ->
+            state == CapabilityState.SUPPORTED
+        } ?: states.firstOrNull { (rung, state) ->
+            state == CapabilityState.UNKNOWN
+        } ?: return blocked(
+            "No hardware encoder setting up to ${requestedRung.nickname()} is advertised on this " +
+                "device. Nothing was started or lowered. Choose a lower resolution or frame rate " +
+                "for $label."
+        )
         val (rung, state) = chosen
+        val range = BitratePolicy.rangeFor(rung.quality, rung.fps)
+        // The cap lowers the bitrate INSIDE the profile's safe range (the
+        // prepare-time clamp stays the authority). When the cap cannot even
+        // reach the range minimum, the selection starts at the minimum and
+        // the runtime governor — whose floor now reaches the global minimum
+        // — descends to what the network actually carries.
         val kbps = bitrateKbps(mode, rung, requested.videoBitrateKbps)
+            .coerceAtMost(maxOf(capKbps, range.minBps / 1000))
+            .coerceAtLeast(range.minBps / 1000)
+        val networkLimited = lastUplinkKbps > 0 &&
+            (kbps < range.defaultBps / 1000 || !fitsCap(rung) ||
+                states.firstOrNull()?.first?.let { it != rung } == true)
+        val networkNote = if (networkLimited) {
+            val capped = if (!fitsCap(rung)) {
+                " No rung's minimum fits the measured upload, so ${rung.nickname()} starts at its " +
+                    "${range.minBps / 1000} kbps minimum and Auto bitrate descends to what the network carries."
+            } else ""
+            " Last session measured ~$lastUplinkKbps kbps upload, so the start is capped to " +
+                "$kbps kbps; Auto bitrate keeps adapting while you stream.$capped"
+        } else ""
         val selected = requested.copy(quality = rung.quality, fps = rung.fps, videoBitrateKbps = kbps)
         val topState = states.firstOrNull()?.second ?: CapabilityState.UNKNOWN
         return StreamingSelection(
@@ -342,7 +387,7 @@ object StreamingProfileSelector {
             requestedText = requestedText,
             selectedText = describe(rung, portrait, kbps),
             state = state,
-            reason = reasonFor(mode, requestedRung, rung, state, topState)
+            reason = reasonFor(mode, requestedRung, rung, state, topState) + networkNote
         )
     }
 

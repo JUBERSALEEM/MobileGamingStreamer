@@ -903,6 +903,9 @@ class FloatingControlService : Service() {
         val density = resources.displayMetrics.density
         val screenW = screenWidthPx()
         val screenH = screenHeightPx()
+        // Nothing sane can be measured against an unsettled display; the
+        // next trigger rebuilds (device-reported crash guard).
+        if (screenW <= 0 || screenH <= 0) return
         val isDark = dashboardIsDark()
         val colors = DashboardColors.forTheme(isDark, currentPlateSpec())
         val available = OverlayBarFit.availablePx(screenW, density)
@@ -976,7 +979,20 @@ class FloatingControlService : Service() {
         compact = root
         dashSnapshot = DashSnapshot(density, screenW, screenH, isDark, currentPlateId(), usedDense)
         root.visibility = View.GONE
-        wm.addView(root, lp)
+        try {
+            wm.addView(root, lp)
+        } catch (error: Exception) {
+            // Device-reported: a rejected window token mid-configuration-
+            // change must not kill the process. Roll the bar back to a
+            // clean no-bar state; the snapshot is cleared so the next
+            // trigger rebuilds instead of believing the old one is shown.
+            Log.w(BAR_LOG_TAG, "dashboard window rejected: ${error.javaClass.simpleName}", error)
+            compact = null
+            compactParams = null
+            liveDashboardView = null
+            dashSnapshot = null
+            return
+        }
         if (layoutPreview) logLayoutPreview(view, root, lp, metrics.expanded, screenW, screenH, density, isDark, colors, available)
         // Draggable by the whole pill. The clamp reads the live width, because
         // the pill is resized to its content after each render.
@@ -1212,18 +1228,35 @@ class FloatingControlService : Service() {
      */
     private fun refreshDashboardForDisplay() {
         val current = compact ?: return
-        val density = resources.displayMetrics.density
-        val snapshot = DashSnapshot(
-            density, screenWidthPx(), screenHeightPx(), dashboardIsDark(), currentPlateId()
-        )
-        if (snapshot == dashSnapshot) return
-        val wasVisible = current.visibility == View.VISIBLE
-        try { wm.removeView(current) } catch (_: Exception) { }
-        compact = null
-        compactParams = null
-        liveDashboardView = null
-        createCompact(dashWindowType, dashWindowFlags)
-        compact?.visibility = if (wasVisible) View.VISIBLE else View.GONE
+        try {
+            val density = resources.displayMetrics.density
+            val screenW = screenWidthPx()
+            val screenH = screenHeightPx()
+            // An unsettled display (mid-rotation, teardown) reports nothing
+            // usable: skip this tick — the next trigger rebuilds.
+            if (screenW <= 0 || screenH <= 0) return
+            val snapshot = DashSnapshot(
+                density, screenW, screenH, dashboardIsDark(), currentPlateId()
+            )
+            if (snapshot == dashSnapshot) return
+            val wasVisible = current.visibility == View.VISIBLE
+            try { wm.removeView(current) } catch (_: Exception) { }
+            compact = null
+            compactParams = null
+            liveDashboardView = null
+            createCompact(dashWindowType, dashWindowFlags)
+            compact?.visibility = if (wasVisible) View.VISIBLE else View.GONE
+        } catch (error: Exception) {
+            // Device-reported: this runs on the main thread via the config
+            // callback, so an exception here killed the whole process — the
+            // overlay AND the live stream. A cosmetic rebuild must never
+            // cost a session; leave a clean state and let the next trigger
+            // (render, resize, config change) try again.
+            Log.w(BAR_LOG_TAG, "dashboard rebuild skipped: ${error.javaClass.simpleName}", error)
+            compact = null
+            compactParams = null
+            liveDashboardView = null
+        }
     }
 
     /** Push the current service truth into the dashboard. */

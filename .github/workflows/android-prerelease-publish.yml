@@ -101,6 +101,29 @@ jobs:
 
           Changes in this build (see CHANGELOG.md, ${VERSION_NAME}-dev):
 
+          Fixed:
+          - A configuration change (rotation, fold, density) could
+            crash the app mid-stream: the floating dashboard's
+            rebuild ran on the main thread and an exception there
+            killed the process - overlay AND stream. The rebuild is
+            now fully guarded and the stream survives.
+          - Weak uplinks could never reach a sustainable bitrate
+            (device-reported: stuck CONNECTING, stream partially
+            started or not started). Auto bitrate now descends to the
+            global minimum under sustained starvation, descends fast
+            while LIVE is unconfirmed, and the LIVE confirmation
+            window follows the measured delivery (capped at 10
+            minutes) instead of a blind 3-minute failure. The waiting
+            status shows the measured send rate, so a slow upload is
+            visible instead of mysterious.
+
+          Changed:
+          - Auto quality starts at what your device advertises
+            capped to the upload speed it measured last session, and
+            the quality wording is plainer (the per-destination
+            editor is labelled advanced). All previous controls are
+            still there.
+
           Added:
           - Color plates (Appearance > Color plate): six curated
             accent palettes - Clay (default, the shipped look),
