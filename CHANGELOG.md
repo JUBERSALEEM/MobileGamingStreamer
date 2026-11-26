@@ -1,3 +1,36 @@
+## 0.5.35 — Working base: one Stream tab, chat and quota fixes, dual-stream groundwork
+
+Branch: `arena/42b54d32-mobilegamingstreamer` (based on `1c38516`). This build does not include the 0.5.28–0.5.34 work on `arena/335c0c6e`; versionCode 42 sits above that branch's 41 so it installs over 0.5.34 without a downgrade.
+
+### Added
+- **One Stream tab to go live.** Status, GO LIVE / STOP, one row per destination with an on/off switch (YouTube and each RTMP destination), an add/edit RTMP dialog, title and scene with an EDIT link, and a link to Video quality. Destinations that are not ready can still be switched off.
+- **"Start in three steps"** on the Stream tab until a destination is on: connect YouTube in Accounts or add an RTMP destination, turn its switch on, then tap GO LIVE.
+- **Settings › Advanced** now holds the detailed video settings (orientation, I-frame interval, bitrate detail, per-output profiles), a read-only **Audio source** card (the mix is changed in the Audio tab), an **Encoder test** (H.264 only, disabled while a broadcast runs), and Floating controls.
+- **Dual-stream groundwork** (YouTube horizontal 2560×1440 @ 60 on the Direct key; vertical 1080×1920 @ 60 on a second key over the backup ingest). Preflight, Studio prerequisites in the setup steps, and a named refusal when a setting cannot run. Refuses the primary ingest for the vertical feed.
+- **Overlay:** content-sized pill with MSGS / WATCHING / TIME, expanded card with metric tiles, floating state mapper (Idle, Starting, Reconnecting, Live, Stopping, Error), and a PARTLY LIVE state for a partly connected dual session.
+- **Per-output reconnect and session lifecycle:** each output reconnects on its own endpoint with bounded backoff; a healthy output keeps running; LIVE requires every configured output.
+
+### Fixed
+- **Custom RTMP default server is blank.** A pre-filled YouTube primary ingest collided with YouTube's own primary ingest ("More than one ingestion is using the primary URL").
+- **YouTube LIVE request is sent for the dual horizontal feed**, and Direct LIVE verification no longer stalls in CONNECTING.
+- **Chat and viewer statistics no longer starve the LIVE transition.** The app's own 1,000-unit daily Direct budget is shared by provisioning, LIVE transitions and viewer stats. Viewer stats now stay below a 300-unit reserve for LIVE transitions. Stats keep the 20 s pace. Without this, the LIVE request could be skipped ("Direct quota guardrail"), YouTube kept the broadcast at `ready`, and chat did not attach.
+- **Overlay:** MESSAGES shows 0 once chat is connected (not "—"); chat row spacing corrected; viewer count refreshes every 20 s (was 60 s).
+- **A bare chat 404 stays terminal** with its diagnostic. Only an explicit `liveChatNotFound` re-resolves, and that is bounded.
+- **Teardown** closes superseded sockets after the audio producer stops. Stale callbacks cannot change session state.
+
+### Removed (kept elsewhere or merged)
+- The second GO LIVE card and the Audio source duplicate on Video quality (the Stream tab GO LIVE is the one control). The Audio source card is restored as read-only in Advanced.
+- The Output Layout page. Its RTMP list is now the add/edit dialog on the Stream tab.
+- The unreachable Tools page. Its encoder test is in Settings › Advanced.
+
+### Known limitations
+- **Physical-device status:** the maintainer reports on the phone that chat messages, live watching, and timestamps now work. That report has no test log attached. Dual-output behaviour, reconnect under real network loss, and receiver-side acceptance are NOT VERIFIED.
+- **LIVE transition is attempted at most five times, 15 s apart.** If YouTube's ingest is not active in that window, the app waits for its deadline and does not retry. Each attempt costs 50 Direct units.
+- **A broadcast reused from the dual period may have Autostart off.** In that case the app's LIVE request is the only trigger.
+- **Landscape/Portrait design is still open.** The Output lane model is in place; the per-destination switch was reverted pending a decision.
+- **Chat 404 root cause is not established** beyond the LIVE dependency above.
+- **Not production-ready.** Pre-release test build.
+
 ## 0.5.27-dev — Claymorphism UI redesign: control centre, Output Layout, Broadcast Manager, themes, diagnostics
 
 ### Added
