@@ -35,6 +35,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import com.jubersaleem.mobilegamingstreamer.chat.ChatBus
+import com.jubersaleem.mobilegamingstreamer.chat.ChatDeviceAuth
 import com.jubersaleem.mobilegamingstreamer.chat.ChatManagerHolder
 import com.jubersaleem.mobilegamingstreamer.chat.ChatConnectionState
 import com.jubersaleem.mobilegamingstreamer.chat.ChatProviderId
@@ -191,7 +192,8 @@ data class StudioUiState(
     val broadcastMetadata: BroadcastMetadata = BroadcastMetadata(),
     val metadataPresets: List<MetadataPreset> = emptyList(),
     /** Stream control centre summaries (derived from real state). */
-    val destinationSummary: List<DestinationSummaryRow> = emptyList(),
+    /** Phase 2: ONE card per destination on the Live page. */
+    val destinationCards: List<DestinationCard> = emptyList(),
     val preflight: List<PreflightRow> = emptyList(),
     val activeSceneName: String? = null,
     val sceneStatusLine: String = "—",
@@ -505,8 +507,6 @@ fun StudioShell(
                 )
                 when (state.page) {
                     "SETTINGS" -> SettingsPage(
-                        onOutputLayout = { actions.onPageChange(SettingsRoutes.OUTPUT_LAYOUT) },
-                        onBroadcastManager = { actions.onPageChange(SettingsRoutes.BROADCAST_MANAGER) },
                         onAppearance = { actions.onPageChange(SettingsRoutes.APPEARANCE) },
                         onAdvanced = { actions.onPageChange(SettingsRoutes.ADVANCED) },
                         onDiagnostics = { actions.onPageChange(SettingsRoutes.DIAGNOSTICS) },
@@ -622,28 +622,13 @@ fun StudioShell(
                         onSaveYouTubeDualVertical = actions.onSaveYouTubeDualVertical,
                         onClearYouTubeDualKey = actions.onClearYouTubeDualKey
                     )
-                    SettingsRoutes.OUTPUT_LAYOUT -> OutputLayoutPage(
-                        destinations = state.outputLayoutDestinations,
-                        streamingMode = state.streamingMode,
-                        onSelectMode = actions.onSelectStreamingMode,
-                        onBack = { actions.onPageChange("SETTINGS") },
-                        onToggle = { id, on ->
-                            if (id == CustomDestinationPolicy.YOUTUBE_ID) {
-                                actions.onToggleYouTubeSelection(on)
-                            } else {
-                                actions.onToggleCustomDestination(id, on)
-                            }
-                        },
-                        onSaveProfile = actions.onSaveDestinationProfile
-                    )
-                    SettingsRoutes.BROADCAST_MANAGER -> BroadcastManagerPage(
-                        metadata = state.broadcastMetadata,
-                        presets = state.metadataPresets,
-                        onBack = { actions.onPageChange("SETTINGS") },
-                        onMetadataChange = actions.onMetadataChange,
-                        onSavePreset = actions.onSaveMetadataPreset,
-                        onApplyPreset = actions.onApplyMetadataPreset,
-                        onDeletePreset = actions.onDeleteMetadataPreset
+                    // Retired routes (redesign phase 4): destination
+                    // setup lives in the Live page's destination sheets.
+                    // Keep the tokens resolvable for deep links and
+                    // process-death restore, then land on STREAM.
+                    SettingsRoutes.OUTPUT_LAYOUT,
+                    SettingsRoutes.BROADCAST_MANAGER -> RetiredRouteRedirect(
+                        onLanded = { actions.onPageChange("STREAM") }
                     )
                     SettingsRoutes.APPEARANCE -> AppearancePage(
                         mode = state.themeMode,
@@ -695,7 +680,19 @@ fun StudioShell(
                         body = PrivacyText,
                         onBack = { actions.onPageChange("SETTINGS") }
                     )
-                    "STREAM" -> StreamControlCentrePage(
+                    "STREAM" -> run {
+                        // The sheet's "not linked" hint: a recorded YouTube
+                        // grant IS the link (same rule the Account page uses).
+                        val ctx = LocalContext.current
+                        val ytLinkConnected = remember(ctx) {
+                            try {
+                                ChatManagerHolder.get(ctx).authState(ChatProviderId.YOUTUBE) is
+                                    ChatDeviceAuth.State.Authorized
+                            } catch (_: Exception) {
+                                false
+                            }
+                        }
+                        StreamControlCentrePage(
                         status = state.status,
                         broadcastActive = state.broadcastActive,
                         broadcastStarting = state.broadcastStarting,
@@ -703,7 +700,7 @@ fun StudioShell(
                         canGoLive = state.canGoLive,
                         goLiveBlockReason = state.goLiveBlockReason,
                         outputPlanLine = state.outputPlanLine,
-                        destinationSummary = state.destinationSummary,
+                        destinationCards = state.destinationCards,
                         broadcastTitle = state.broadcastMetadata.title,
                         gameName = state.broadcastMetadata.gameName,
                         activeSceneName = state.activeSceneName,
@@ -718,8 +715,42 @@ fun StudioShell(
                         onOpenOutputLayout = { actions.onPageChange(SettingsRoutes.OUTPUT_LAYOUT) },
                         onOpenBroadcastManager = { actions.onPageChange(SettingsRoutes.BROADCAST_MANAGER) },
                         onOpenSceneDesigner = { actions.onPageChange("SCENES") },
-                        onOpenOutputEngineering = { actions.onPageChange(SettingsRoutes.OUTPUT_ENGINEERING) }
-                    )
+                        onOpenOutputEngineering = { actions.onPageChange(SettingsRoutes.OUTPUT_ENGINEERING) },
+                        broadcastMetadata = state.broadcastMetadata,
+                        onMetadataChange = actions.onMetadataChange,
+                        metadataPresets = state.metadataPresets,
+                        onSaveMetadataPreset = actions.onSaveMetadataPreset,
+                        onApplyMetadataPreset = actions.onApplyMetadataPreset,
+                        onDeleteMetadataPreset = actions.onDeleteMetadataPreset,
+                        qualityDestinations = state.outputLayoutDestinations,
+                        onSaveQualityProfile = actions.onSaveDestinationProfile,
+                        verticalEnabled = state.youTubeDualVertical.enabled,
+                        verticalReady = state.youTubeDualVertical.serverUrl.isNotBlank() &&
+                            state.youTubeDualVertical.keySaved,
+                        youTubeLinked = ytLinkConnected,
+                        onVerticalToggle = actions.onToggleYouTubeDualVertical,
+                        onOpenAccounts = { actions.onPageChange("ACCOUNTS") },
+                        customServers = state.customDestinations.map {
+                            CustomServerRef(id = it.id, name = it.displayName(), server = it.serverUrl)
+                        },
+                        onSaveCustomServer = { id, name, server, key ->
+                            if (id == null) {
+                                actions.onAddCustomDestination(name, server, key)
+                            } else {
+                                actions.onUpdateCustomDestination(id, name, server, key.ifBlank { null })
+                            }
+                        },
+                        onDeleteCustomServer = actions.onDeleteCustomDestination,
+                        onToggleDestination = { id, on ->
+                            when {
+                                id == "YOUTUBE" -> actions.onToggleYouTubeSelection(on)
+                                id == "YOUTUBE_VERTICAL" -> actions.onToggleYouTubeDualVertical(on)
+                                id.startsWith("CUSTOM:") ->
+                                    actions.onToggleCustomDestination(id.removePrefix("CUSTOM:"), on)
+                            }
+                        }
+                        )
+                    }
                     SettingsRoutes.OUTPUT_ENGINEERING -> StreamWorkspacePage(
                         server = state.server,
                         onServer = actions.onServerChange,
@@ -748,6 +779,8 @@ fun StudioShell(
                         customDestinations = state.customDestinations,
                         destinationProfiles = state.destinationProfiles,
                         onSaveDestinationProfile = actions.onSaveDestinationProfile,
+                        streamingMode = state.streamingMode,
+                        onSelectStreamingMode = actions.onSelectStreamingMode,
                         outputPlanLine = state.outputPlanLine,
                         canGoLive = state.canGoLive,
                         goLiveBlockReason = state.goLiveBlockReason,
@@ -1042,4 +1075,14 @@ private fun ClayStudioHub(
         )
         if (segment == "AUDIO") audioContent() else scenesContent()
     }
+}
+
+/**
+ * A retired route (redesign phase 4): renders nothing and lands the user
+ * on the Live page once. Kept so deep links and process-death restores
+ * of old route tokens resolve instead of crashing.
+ */
+@Composable
+private fun RetiredRouteRedirect(onLanded: () -> Unit) {
+    LaunchedEffect(Unit) { onLanded() }
 }

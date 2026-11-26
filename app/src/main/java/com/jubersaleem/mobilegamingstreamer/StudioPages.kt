@@ -204,6 +204,10 @@ fun StreamWorkspacePage(
     destinationProfiles: Map<String, DestinationProfile> = emptyMap(),
     /** Stage 0: persist one destination's profile. */
     onSaveDestinationProfile: (String, DestinationProfile) -> Unit = { _, _ -> },
+    /** Step 2 streaming mode (moved from Output Layout — encoder-side choice). */
+    streamingMode: com.jubersaleem.mobilegamingstreamer.capture.StreamingMode =
+        com.jubersaleem.mobilegamingstreamer.capture.StreamingMode.AUTO,
+    onSelectStreamingMode: (com.jubersaleem.mobilegamingstreamer.capture.StreamingMode) -> Unit = {},
     /**
      * GO LIVE compatibility line from the real plan (null = can start).
      * Shown BEFORE the tap so a refused pairing is never a surprise.
@@ -266,6 +270,32 @@ fun StreamWorkspacePage(
                 planLine = outputPlanLine,
                 onSave = onSaveDestinationProfile
             )
+        }
+
+        // Streaming mode (moved here from the retired Output Layout page):
+        // how the encoder resolves the destinations' saved values.
+        ClaySurface(shape = RoundedCornerShape(30.dp)) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                ClaySectionLabel("Streaming mode")
+                ClayOptionGroup(
+                    title = "Mode",
+                    options = com.jubersaleem.mobilegamingstreamer.capture.StreamingMode.entries.map { it.label },
+                    selected = streamingMode.label,
+                    onSelect = { label ->
+                        com.jubersaleem.mobilegamingstreamer.capture.StreamingMode.entries
+                            .firstOrNull { it.label == label }?.let(onSelectStreamingMode)
+                    }
+                )
+                Text(
+                    text = streamingModeDescription(streamingMode),
+                    color = p.muted,
+                    fontSize = 11.sp,
+                    lineHeight = 15.sp
+                )
+            }
         }
 
         var keyVisible by remember { mutableStateOf(false) }
@@ -403,7 +433,7 @@ fun StreamWorkspacePage(
                 // One bitrate authority: the selected output's profile (Output Layout).
                 // The former global manual field never reached the shared encoder.
                 Text(
-                    text = "Bitrate is set per output in Output Layout. Each output's encoder uses that bitrate.",
+                    text = "Bitrate is set per destination in its setup sheet. Each destination's encoder uses that bitrate.",
                     color = p.muted,
                     fontSize = 10.sp,
                     lineHeight = 14.sp
@@ -1622,4 +1652,19 @@ private fun DestinationProfileEditorCard(
             )
         }
     }
+}
+
+/** Plain-language description of each streaming mode (behaviour, never codec internals). */
+private fun streamingModeDescription(mode: com.jubersaleem.mobilegamingstreamer.capture.StreamingMode): String = when (mode) {
+    com.jubersaleem.mobilegamingstreamer.capture.StreamingMode.AUTO ->
+        "Recommended. Uses the best setting this device advertises, up to each destination's saved values. " +
+            "Keeps your frame rate first. Any step-down is shown before you go live."
+    com.jubersaleem.mobilegamingstreamer.capture.StreamingMode.HIGH_QUALITY ->
+        "Keeps the highest resolution this device advertises, up to your saved values, with the top bitrate " +
+            "for that setting. 2K60 is used only when this device advertises it."
+    com.jubersaleem.mobilegamingstreamer.capture.StreamingMode.PERFORMANCE ->
+        "Steady pacing: 30 fps and up to 1080p, with a sustainable bitrate."
+    com.jubersaleem.mobilegamingstreamer.capture.StreamingMode.CUSTOM ->
+        "Uses exactly the values you saved for each destination. Anything this device cannot run is rejected " +
+            "before start, with the closest compatible setting. Your saved values are never rewritten."
 }

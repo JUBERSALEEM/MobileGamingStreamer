@@ -30,8 +30,6 @@ fun SettingsPage(
     onTerms: () -> Unit,
     onPrivacy: () -> Unit,
     onAbout: () -> Unit,
-    onOutputLayout: () -> Unit = {},
-    onBroadcastManager: () -> Unit = {},
     onAppearance: () -> Unit = {},
     onAdvanced: () -> Unit = {},
     onDiagnostics: () -> Unit = {},
@@ -106,20 +104,11 @@ fun SettingsPage(
         // Accounts (sign-in) moved to the ACCOUNT dock page
         // (redesign phase 1) — Settings no longer lists it.
 
+        // Destination setup + stream details moved to the Live page's
+        // destination cards/sheets (redesign phases 2–4) — Settings no
+        // longer lists Output Layout or Broadcast Manager.
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            ClaySectionLabel("Streaming setup")
-            ClayMenuRow(
-                icon = Icons.Rounded.Person,
-                title = "Output Layout",
-                subtitle = "Per-platform resolution, frame rate, orientation and bitrate.",
-                onClick = onOutputLayout
-            )
-            ClayMenuRow(
-                icon = Icons.Rounded.Person,
-                title = "Metadata / Broadcast Manager",
-                subtitle = "Title, description, tags, category, game and presets.",
-                onClick = onBroadcastManager
-            )
+            ClaySectionLabel("App settings")
             ClayMenuRow(
                 icon = Icons.Rounded.Person,
                 title = "Appearance",

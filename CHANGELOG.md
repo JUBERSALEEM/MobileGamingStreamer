@@ -1,3 +1,21 @@
+## 0.5.34-dev — Redesign phases 2–4: destination cards + sheets, retired pages
+
+### Added
+- **Destination cards on the Live page (redesign phase 2).** ONE card per destination — YouTube, YouTube Vertical (once its ingest + key are set up), and every Custom RTMP server — each with a real ON/OFF toggle and a per-card LIVE dot parsed from the broadcast service's own outputs line. The caption under the cards says the count in plain words: "1 destination ON — single stream.", "2 destinations ON — both get the same stream (dual)."
+- **Destination setup sheets (phase 3).** Tapping a card opens that destination's only settings surface: the YouTube sheet carries the stream details (title/description/privacy sent to YouTube), the local-only metadata + metadata presets, the vertical-feed toggle, and that destination's own quality profile; the Custom RTMP sheet keeps the vault fields (name / server / key, saved key never displayed) plus its quality profile; the vertical sheet deep-links the Account page.
+- **Adaptive stats sync (device-reported).** The WATCHING/VIEWS control plane no longer crawls at a fixed 60 s: 15 s during the first 3 minutes of a live session, 30 s steady, and 90 s only after 3 consecutive failed polls (quota-safe: ≤ 240 polls/hour at the cap).
+
+### Changed
+- **Output Layout and Broadcast Manager are retired (phase 4).** Both routes redirect to the Live page; the Settings page no longer lists them. The streaming mode (Auto / High Quality / Performance / Custom) moved to Output Engineering, where the encoder settings live. Destination setup vocabulary is now one set: destination / stream / account.
+- **Chat gateway guidance (device-reported).** The RECONNECTING line for an intercepted path now says exactly what to do: "The path to YouTube returned an invalid response (HTTP 404 — a VPN/proxy is intercepting it). Chat keeps retrying — turn the VPN off or switch Wi-Fi/mobile data to connect." Chat never dies on it.
+
+### Compatibility
+- The `OUTPUT_LAYOUT` / `BROADCAST_MANAGER` route tokens still resolve (deep links, process-death restore) — they land on the Live page instead of rendering the retired pages.
+- GO LIVE, the dual-stream engine, per-destination profiles, presets and vault keys behave exactly as before; the toggles reuse the same callbacks GO LIVE uses, so the cards cannot disagree with GO LIVE.
+
+### Reported limitations
+- **NOT DEVICE VERIFIED** — card toggles, sheets, redirects and the adaptive stats cadence need a phone glance.
+
 ## 0.5.33-dev — Redesign phase 1: ACCOUNT is a dock destination
 
 ### Added

@@ -102,15 +102,30 @@ jobs:
           Changes in this build (see CHANGELOG.md, ${VERSION_NAME}-dev):
 
           Added:
-          - Redesign phase 1: the dock now has FOUR destinations — Live,
-            Studio, Account, Settings. The Account page owns every
-            sign-in task (YouTube link, Custom RTMP servers, vertical
-            feed) and Settings no longer mixes accounts in.
-          - Back from Account opens the Live page (dock-page rule).
+          - Redesign phases 2–4: the Live page now shows ONE toggle card
+            per destination (YouTube, YouTube Vertical, every Custom
+            RTMP server) with a per-card LIVE dot and a plain-words
+            caption ("2 destinations ON — both get the same stream
+            (dual)."). Tapping a card opens its destination sheet: the
+            YouTube sheet carries stream details, local-only metadata +
+            presets, the vertical feed and its own quality profile; the
+            Custom RTMP sheet keeps the vault fields plus quality.
+          - Adaptive stats sync: WATCHING/VIEWS poll 15 s in the first
+            3 minutes, 30 s steady, 90 s only after repeated failures
+            (quota-safe) — no more 60 s crawl.
+          - Chat guidance on an intercepted network now says what to do
+            (turn the VPN off or switch network); chat keeps retrying.
+
+          Changed:
+          - Output Layout and Broadcast Manager are retired: their
+            routes land on the Live page, Settings no longer lists
+            them, and the streaming mode moved to Output Engineering.
 
           Compatibility:
-          - Deep links and saved navigation are unchanged (ACCOUNTS
-            token kept).
+          - GO LIVE, the dual engine, per-destination profiles, presets
+            and vault keys are unchanged; the cards reuse GO LIVE's
+            own toggle callbacks. Old OUTPUT_LAYOUT /
+            BROADCAST_MANAGER links still resolve (they land on Live).
 
           Install: verify the SHA-256, copy the APK to the phone, and open it with the package installer.
           EOF

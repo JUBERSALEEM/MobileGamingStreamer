@@ -1,6 +1,7 @@
 package com.jubersaleem.mobilegamingstreamer
 
 import android.Manifest
+import com.jubersaleem.mobilegamingstreamer.destination.DestinationCardsUi
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -1143,7 +1144,7 @@ class MainActivity : ComponentActivity() {
                         themeMode = themeMode,
                         broadcastMetadata = broadcastMetadata,
                         metadataPresets = metadataPresets,
-                        destinationSummary = buildDestinationSummary(),
+                        destinationCards = buildDestinationCards(),
                         preflight = buildPreflight(),
                         activeSceneName = scenes.firstOrNull { it.id == activeSceneId }?.name,
                         sceneStatusLine = buildSceneStatusLine(),
@@ -2355,43 +2356,59 @@ class MainActivity : ComponentActivity() {
         )
     }
 
-    /** Stream control centre: destination summary from real selection + profiles. */
-    private fun buildDestinationSummary(): List<DestinationSummaryRow> {
+    /**
+     * Stream control centre: ONE card per destination (phase 2). The
+     * card's toggle IS the GO LIVE selection, so every configured
+     * destination appears (not just the enabled ones). Live dots come
+     * from the broadcast service's own outputs line.
+     */
+    private fun buildDestinationCards(): List<DestinationCard> {
         val selection = currentLiveSelection()
         val profiles = destinationProfiles()
-        val rows = mutableListOf<DestinationSummaryRow>()
-        if (selection.youtube) {
-            val profile = profiles[CustomDestinationPolicy.YOUTUBE_ID] ?: DestinationProfile()
-            val linked = isYouTubeLinked()
-            rows.add(
-                DestinationSummaryRow(
-                    name = "YouTube",
-                    detail = profile.label() + if (linked) " · Connected" else " · Not connected",
-                    chip = if (linked) "ON" else "OFF",
-                    tone = if (linked) ClayTone.Active else ClayTone.Idle
+        val cards = mutableListOf<DestinationCard>()
+        val vertical = dualVerticalTick.let { YouTubeDualVerticalSettings.read(this@MainActivity) }
+        cards.add(
+            DestinationCard(
+                id = "YOUTUBE",
+                name = "YouTube",
+                detail = (profiles[CustomDestinationPolicy.YOUTUBE_ID] ?: DestinationProfile()).label() +
+                    if (isYouTubeLinked()) " · Connected" else " · Not connected",
+                enabled = selection.youtube,
+                live = DestinationCardsUi.isLive(outputsLine, "YouTube")
+            )
+        )
+        // The vertical feed only shows once its ingest + key are set up
+        // (the YouTube card's sheet links the Account page until then).
+        if (vertical.serverUrl.isNotBlank() && vertical.keySaved) {
+            cards.add(
+                DestinationCard(
+                    id = "YOUTUBE_VERTICAL",
+                    name = "YouTube vertical",
+                    detail = "Backup ingest · Ready",
+                    enabled = vertical.enabled,
+                    live = DestinationCardsUi.isLive(outputsLine, "YouTube vertical")
                 )
             )
         }
-        selection.customIds.forEach { id ->
-            val custom = customDestinations.firstOrNull { it.id == id }
-            val profile = profiles[id] ?: DestinationProfile()
-            val hasKey = hasCustomKey(id)
-            val validUrl = custom != null && StreamUrlValidator.isValidRtmpServerUrl(custom.serverUrl)
-            val ready = validUrl && hasKey
-            rows.add(
-                DestinationSummaryRow(
-                    name = custom?.displayName() ?: id,
+        customDestinations.forEach { custom ->
+            val profile = profiles[custom.id] ?: DestinationProfile()
+            val hasKey = hasCustomKey(custom.id)
+            val validUrl = StreamUrlValidator.isValidRtmpServerUrl(custom.serverUrl)
+            cards.add(
+                DestinationCard(
+                    id = "CUSTOM:${custom.id}",
+                    name = custom.displayName(),
                     detail = profile.label() + when {
                         !validUrl -> " · Invalid URL"
                         !hasKey -> " · Key missing"
                         else -> " · Ready"
                     },
-                    chip = if (ready) "ON" else "OFF",
-                    tone = if (ready) ClayTone.Active else ClayTone.Warning
+                    enabled = custom.id in selection.customIds,
+                    live = DestinationCardsUi.isLive(outputsLine, custom.displayName())
                 )
             )
         }
-        return rows
+        return cards
     }
 
     /** Stream control centre: pre-flight from real permissions + service state. */

@@ -7,7 +7,19 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.graphics.Color
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import com.jubersaleem.mobilegamingstreamer.destination.DestinationCardsUi
+import com.jubersaleem.mobilegamingstreamer.CustomDestinationSheet
+import com.jubersaleem.mobilegamingstreamer.VerticalDestinationSheet
+import com.jubersaleem.mobilegamingstreamer.YouTubeDestinationSheet
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Speed
@@ -25,7 +37,7 @@ import androidx.compose.ui.unit.sp
  * Shows only essential information: destination summary, broadcast info,
  * current scene, pre-flight readiness and the GO LIVE control. All values
  * come from real state passed in by the shell — nothing is invented.
- * Technical settings live in Output Layout / Output Engineering.
+ * Technical settings live in each destination's sheet / Output Engineering.
  */
 @Composable
 fun StreamControlCentrePage(
@@ -36,7 +48,32 @@ fun StreamControlCentrePage(
     canGoLive: Boolean,
     goLiveBlockReason: String?,
     outputPlanLine: String?,
-    destinationSummary: List<DestinationSummaryRow>,
+    /** Phase 2: ONE card per destination (toggle ON/OFF, live dot). */
+    destinationCards: List<DestinationCard>,
+    /** Toggle a destination's ON/OFF (its id from [DestinationCard.id]). */
+    onToggleDestination: (String, Boolean) -> Unit = { _, _ -> },
+    /** Open a destination's setup sheet (phase 3). */
+    onOpenDestination: (String) -> Unit = {},
+    /** Phase 3 sheet wiring: the full broadcast metadata the sheet edits. */
+    broadcastMetadata: BroadcastMetadata = BroadcastMetadata(),
+    onMetadataChange: (BroadcastMetadata) -> Unit = {},
+    metadataPresets: List<MetadataPreset> = emptyList(),
+    onSaveMetadataPreset: (String) -> Unit = {},
+    onApplyMetadataPreset: (String) -> Unit = {},
+    onDeleteMetadataPreset: (String) -> Unit = {},
+    /** Per-destination quality profiles the sheets edit. */
+    qualityDestinations: List<OutputLayoutDestination> = emptyList(),
+    onSaveQualityProfile: (String, com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfile) -> Unit = { _, _ -> },
+    /** Vertical-feed state for the YouTube/vertical sheets. */
+    verticalEnabled: Boolean = false,
+    verticalReady: Boolean = false,
+    youTubeLinked: Boolean = false,
+    onVerticalToggle: (Boolean) -> Unit = {},
+    onOpenAccounts: () -> Unit = {},
+    /** Custom RTMP vault operations (the sheet's save/delete). */
+    customServers: List<CustomServerRef> = emptyList(),
+    onSaveCustomServer: (id: String?, name: String, server: String, key: String) -> Unit = { _, _, _, _ -> },
+    onDeleteCustomServer: (String) -> Unit = {},
     broadcastTitle: String,
     gameName: String,
     activeSceneName: String?,
@@ -49,12 +86,13 @@ fun StreamControlCentrePage(
     onMicMuted: (Boolean) -> Unit = {},
     onGoLive: () -> Unit,
     onStopLive: () -> Unit,
-    onOpenOutputLayout: () -> Unit,
-    onOpenBroadcastManager: () -> Unit,
     onOpenSceneDesigner: () -> Unit,
     onOpenOutputEngineering: () -> Unit
 ) {
     val p = LocalMgsPalette.current
+    // Phase 3: which destination sheet is open (null = none). The ids are
+    // the DestinationCard ids: YOUTUBE, YOUTUBE_VERTICAL, or a custom id.
+    var openSheetId by remember { mutableStateOf<String?>(null) }
     val kind = classifyBroadcastStatus(status, broadcastActive, broadcastStarting)
     val tone = when {
         broadcastActive -> ClayTone.Live
@@ -139,57 +177,35 @@ fun StreamControlCentrePage(
             }
         }
 
-        // Destination summary.
+        // Destinations: ONE card per destination (phase 2). The toggle is
+        // the whole model — the caption under the cards says the count in
+        // plain words. Tap a card's body to open its setup sheet (phase 3).
         ClaySurface(shape = RoundedCornerShape(28.dp)) {
             Column(
                 modifier = Modifier.fillMaxWidth().padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        ClaySectionLabel("Destinations")
-                        Text(
-                            text = "Where this stream goes",
-                            color = p.text,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Black
-                        )
-                    }
-                    ClayButton(
-                        label = "MANAGE",
-                        onClick = onOpenOutputLayout,
-                        style = ClayButtonStyle.Raised
-                    )
-                }
-                if (destinationSummary.isEmpty()) {
+                ClaySectionLabel("Destinations")
+                if (destinationCards.isEmpty()) {
                     Text(
-                        text = "No destinations enabled. Open Output Layout to enable one.",
+                        text = "No destinations yet. Add a Custom RTMP server on the Account page.",
                         color = p.muted,
                         fontSize = 11.sp
                     )
                 } else {
-                    destinationSummary.forEach { row ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = row.name,
-                                    color = p.text,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                                Text(
-                                    text = row.detail,
-                                    color = p.muted,
-                                    fontSize = 11.sp
-                                )
-                            }
-                            ClayStatusPill(label = row.chip, tone = row.tone)
-                        }
+                    destinationCards.forEach { card ->
+                        DestinationCardRow(
+                            card = card,
+                            onToggle = { on -> onToggleDestination(card.id, on) },
+                            onOpen = { openSheetId = card.id }
+                        )
                     }
+                    val onCount = destinationCards.count { it.enabled }
+                    Text(
+                        text = DestinationCardsUi.caption(onCount),
+                        color = p.muted,
+                        fontSize = 11.sp
+                    )
                 }
             }
         }
@@ -307,33 +323,139 @@ fun StreamControlCentrePage(
             }
         }
 
-        // Advanced links (kept off the main surface).
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ClayButton(
-                label = "OUTPUT ENGINEERING",
-                onClick = onOpenOutputEngineering,
-                style = ClayButtonStyle.Inset,
-                icon = Icons.Rounded.Speed,
-                modifier = Modifier.weight(1f)
+        // Advanced link (kept off the main surface). Quality now lives in
+        // each destination's sheet; Output Engineering keeps the encoder.
+        ClayButton(
+            label = "OUTPUT ENGINEERING",
+            onClick = onOpenOutputEngineering,
+            style = ClayButtonStyle.Inset,
+            icon = Icons.Rounded.Speed,
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        // Phase 3 sheets: one per destination kind; only the open one renders.
+        if (openSheetId == "YOUTUBE") {
+            YouTubeDestinationSheet(
+                metadata = broadcastMetadata,
+                presets = metadataPresets,
+                verticalEnabled = verticalEnabled,
+                verticalReady = verticalReady,
+                linked = youTubeLinked,
+                quality = qualityDestinations.firstOrNull {
+                    it.id == com.jubersaleem.mobilegamingstreamer.destinations.CustomDestinationPolicy.YOUTUBE_ID
+                },
+                onMetadataChange = onMetadataChange,
+                onSavePreset = onSaveMetadataPreset,
+                onApplyPreset = onApplyMetadataPreset,
+                onDeletePreset = onDeleteMetadataPreset,
+                onVerticalToggle = onVerticalToggle,
+                onOpenAccounts = { onOpenAccounts(); openSheetId = null },
+                onSaveQualityProfile = { profile ->
+                    qualityDestinations.firstOrNull {
+                        it.id == com.jubersaleem.mobilegamingstreamer.destinations.CustomDestinationPolicy.YOUTUBE_ID
+                    }?.let { onSaveQualityProfile(it.id, profile) }
+                },
+                onDismiss = { openSheetId = null }
             )
-            ClayButton(
-                label = "SETTINGS",
-                onClick = onOpenOutputLayout,
-                style = ClayButtonStyle.Inset,
-                icon = Icons.Rounded.Settings,
-                modifier = Modifier.weight(1f)
+        }
+        if (openSheetId == "YOUTUBE_VERTICAL") {
+            VerticalDestinationSheet(
+                ready = verticalReady,
+                enabled = verticalEnabled,
+                onOpenAccounts = { onOpenAccounts(); openSheetId = null },
+                onDismiss = { openSheetId = null }
+            )
+        }
+        openSheetId?.takeIf { it.startsWith("CUSTOM:") }?.let { ref ->
+            val server = customServers.firstOrNull { it.id == ref.removePrefix("CUSTOM:") }
+            CustomDestinationSheet(
+                existingId = server?.id,
+                existingName = server?.name ?: "",
+                existingServer = server?.server ?: "",
+                quality = qualityDestinations.firstOrNull { it.id == server?.id },
+                onSave = { id, name, url, key ->
+                    onSaveCustomServer(id, name, url, key)
+                    openSheetId = null
+                },
+                onDelete = if (server != null) {
+                    { onDeleteCustomServer(server.id); openSheetId = null }
+                } else null,
+                onSaveQualityProfile = { profile ->
+                    server?.let { onSaveQualityProfile(it.id, profile) }
+                },
+                onDismiss = { openSheetId = null }
             )
         }
     }
 }
 
-/** One destination row on the Stream control centre. */
-data class DestinationSummaryRow(
+/** A custom server reference the sheet edits (no key material — vault only). */
+data class CustomServerRef(
+    val id: String,
+    val name: String,
+    val server: String
+)
+
+/**
+ * One destination on the Live page (phase 2): a toggle card with a live
+ * dot. [enabled] is the toggle; [live] is parsed from the broadcast
+ * service's outputs line, so the dot is the service's own truth.
+ */
+data class DestinationCard(
+    val id: String,
     val name: String,
     val detail: String,
-    val chip: String,
-    val tone: ClayTone
+    val enabled: Boolean,
+    val live: Boolean = false
 )
+
+/** One toggle card: tap the body to configure, the switch to include. */
+@Composable
+private fun DestinationCardRow(
+    card: DestinationCard,
+    onToggle: (Boolean) -> Unit,
+    onOpen: () -> Unit
+) {
+    val p = LocalMgsPalette.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onOpen)
+            .padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = card.name,
+                    color = p.text,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                if (card.live) {
+                    Text(
+                        text = "● LIVE",
+                        color = p.primaryInk,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Black
+                    )
+                }
+            }
+            Text(text = card.detail, color = p.muted, fontSize = 11.sp)
+        }
+        Switch(
+            checked = card.enabled,
+            onCheckedChange = onToggle,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = Color.White,
+                checkedTrackColor = p.primary,
+                uncheckedThumbColor = p.highlight,
+                uncheckedTrackColor = p.surfaceDeep
+            )
+        )
+    }
+}
 
 /** One pre-flight readiness row. */
 data class PreflightRow(

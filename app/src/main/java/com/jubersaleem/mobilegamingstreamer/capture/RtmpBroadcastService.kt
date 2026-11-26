@@ -2879,18 +2879,32 @@ class RtmpBroadcastService : Service() {
         val worker = Thread({
             // First poll lands soon after GO LIVE (stats take
             // ~30-60s to exist server-side; the null reads as
-            // "counting…" until then), then every minute.
+            // "counting…" until then), then the adaptive pace:
+            // 15 s through the first minutes (the user is watching
+            // the numbers move — the old fixed 60 s crawl read as
+            // "syncing slow"), 30 s steady, 90 s while the path
+            // soft-fails (DirectStatsPace, unit-tested).
             var first = true
+            var softFails = 0
+            val startedAt = android.os.SystemClock.elapsedRealtime()
             while (!directWorkerStop) {
                 try {
-                    Thread.sleep(if (first) 10_000L else DirectStats.POLL_INTERVAL_MS)
+                    Thread.sleep(
+                        if (first) 10_000L
+                        else DirectStatsPace.intervalMs(
+                            android.os.SystemClock.elapsedRealtime() - startedAt, softFails
+                        )
+                    )
                 } catch (_: InterruptedException) {
                     break
                 }
                 if (directWorkerStop) break
                 first = false
                 try {
-                    pollDirectStatsOnce(broadcastId)
+                    when (pollDirectStatsOnce(broadcastId)) {
+                        true -> softFails = 0
+                        false -> softFails += 1
+                    }
                 } catch (_: Exception) {
                 }
                 if (directWorkerStop || stopping) break
@@ -3286,8 +3300,12 @@ class RtmpBroadcastService : Service() {
         }
     }
 
-    /** One low-quota stats poll (worker thread only). */
-    private fun pollDirectStatsOnce(broadcastId: String) {
+    /**
+     * One low-quota stats poll (worker thread only). Returns true when a
+     * fresh reading landed, false on a soft failure (the caller counts
+     * consecutive failures to set the pace).
+     */
+    private fun pollDirectStatsOnce(broadcastId: String): Boolean {
         // Explicit video id wins (provisioning supplies it); the
         // broadcast id is the documented fallback — the Live
         // Streaming API defines the liveBroadcast and its video as
@@ -3299,7 +3317,7 @@ class RtmpBroadcastService : Service() {
                 recordDiagnostic(DiagnosticEventId.DIRECT_STATS, "poll skipped: sign-in needed")
                 WidgetMetricsBus.markViewerState(SceneLiveWidgets.ViewerState.DISCONNECTED)
                 handler.post { update(currentMessage) }
-                return
+                return false
             }
         }
         when (val outcome = DirectStats.fetch(
@@ -3326,6 +3344,7 @@ class RtmpBroadcastService : Service() {
                     "watching=${outcome.stats.concurrentViewers ?: "counting"} " +
                         "total=${outcome.stats.totalViews ?: "—"}")
                 handler.post { update(currentMessage) }
+                return true
             }
             is DirectStats.Outcome.Unavailable -> {
                 recordDiagnostic(DiagnosticEventId.DIRECT_STATS,
@@ -3336,6 +3355,7 @@ class RtmpBroadcastService : Service() {
                     WidgetMetricsBus.markViewerState(SceneLiveWidgets.ViewerState.DISCONNECTED)
                 }
                 handler.post { update(currentMessage) }
+                return false
             }
         }
     }

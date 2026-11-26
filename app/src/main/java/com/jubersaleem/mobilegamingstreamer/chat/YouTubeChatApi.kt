@@ -305,9 +305,9 @@ object YouTubeChatApi {
             return ApiError(
                 code,
                 "non_json_gateway",
-                "The path to YouTube returned an invalid response (HTTP $code, not from the " +
-                    "YouTube API). A VPN, proxy or captive portal is likely intercepting the " +
-                    "connection — retrying.",
+                "The path to YouTube returned an invalid response (HTTP $code — a " +
+                    "VPN/proxy is intercepting it). Chat keeps retrying — turn the VPN " +
+                    "off or switch Wi-Fi/mobile data to connect.",
                 endpoint
             )
         }
