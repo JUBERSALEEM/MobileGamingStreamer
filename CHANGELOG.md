@@ -1,4 +1,4 @@
-## 0.5.35 — Working base: one Stream tab, chat and quota fixes, dual-stream groundwork
+## 0.5.35-dev — Working base: one Stream tab, chat and quota fixes, dual-stream groundwork
 
 Branch: `arena/42b54d32-mobilegamingstreamer` (based on `1c38516`). This build does not include the 0.5.28–0.5.34 work on `arena/335c0c6e`; versionCode 42 sits above that branch's 41 so it installs over 0.5.34 without a downgrade.
 
