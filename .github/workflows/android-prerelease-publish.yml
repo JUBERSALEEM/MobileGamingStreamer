@@ -102,17 +102,19 @@ jobs:
           Changes in this build (see CHANGELOG.md, ${VERSION_NAME}-dev):
 
           Added:
-          - Three-page studio: Live, Studio (Scenes + Audio merged), Settings.
-          - QUICK AUDIO row on the Live page for fast mute control.
-          - Floating total-message chat window with connection dots.
-          - Dual broadcasts auto-reconnect with a bounded retry budget.
+          - Dual-stream ingest policy YouTube accepts: horizontal keeps the
+            primary ingest, vertical uses the backup ingest with its own key.
+          - Dual broadcasts request YouTube LIVE themselves (Autostart off).
+          - RECONNECTING shown as its own honest status.
+          - Manual RTMP in Output Layout with enable toggle.
 
           Fixed:
-          - Dual-session WATCHING / VIEWS / TIME update live again.
-          - PARTLY LIVE shown instead of a false ON AIR when one output is down.
-          - Reconnects re-send SPS/PPS so decoders lock on quickly.
-          - Floating pill resizes to its content and never clips.
-          - Chat header shows the session total messages.
+          - The vertical feed can no longer use YouTube's primary ingest
+            (YouTube rejects a second ingestion on it — the stuck
+            "connecting…" seen on device). Save and GO LIVE refuse it and
+            say what to copy instead.
+          - False "connecting…" tail removed from LIVE status lines.
+          - Custom RTMP no longer defaults to YouTube's primary ingest.
 
           Install: verify the SHA-256, copy the APK to the phone, and open it with the package installer.
           EOF

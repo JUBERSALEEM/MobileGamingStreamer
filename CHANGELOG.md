@@ -1,3 +1,22 @@
+## 0.5.29-dev — Multi-stream fixed: YouTube dual-ingest policy, Autostart/LIVE request, honest dual status
+
+### Added
+- **Dual-stream ingest policy that YouTube accepts.** The horizontal feed keeps YouTube's PRIMARY ingest; the vertical feed uses the BACKUP ingest (b.rtmps.youtube.com) with its own second stream key. Setup steps and docs updated to say exactly which URL to copy.
+- **Dual broadcasts request LIVE themselves.** Dual broadcasts are created with Autostart off (Studio's vertical-layout editor requires it), and when the horizontal feed is live on the wire the app starts the YouTube LIVE transition once per session — an Autostart-off broadcast can now actually go live.
+- **RECONNECTING is its own honest status** (top bar, Live page, floating pill): at least one output is retrying its transport; a partly-live running session still shows PARTLY LIVE.
+- **Reconnect episodes report themselves**: "output reconnecting, attempt N of 5" diagnostics and a recovery entry when the output is live again.
+- **Manual RTMP in Output Layout**: visible card, enable toggle, and key counts in the session summary; the Custom RTMP manual leg resolves from the live server before it is saved.
+
+### Fixed
+- **The vertical feed can no longer be saved against YouTube's primary ingest** — save and GO-LIVE preflight refuse it with a clear message. Two ingestions on the primary URL produce YouTube's "More than one ingestion is using the primary URL" error, which is what kept the vertical feed stuck on "connecting…" on device.
+- **The false "YouTube vertical connecting…" tail is gone from LIVE lines.** The legacy single-output secondary driver (which never runs in dual mode and sits at "connecting" forever) no longer leaks into dual notification/status aggregates; dual lines are built only from the engine's real per-output state.
+- **Custom RTMP no longer defaults to YouTube's primary ingest** — a pre-filled server field made Custom sessions collide with YouTube's own primary ingestion.
+- Reused dual broadcasts keep their stored Autostart setting; only newly inserted broadcasts receive the dual Autostart-off value.
+
+### Reported limitations
+- **NOT DEVICE VERIFIED.** The multi-stream fixes are JVM-tested and structure-pinned; a phone test must re-enter the vertical feed with YouTube's BACKUP ingest URL (b.rtmps) and confirm both feeds go live on one broadcast.
+- The saved vertical URL from an older build will be refused at GO LIVE with instructions — that refusal is the fix working.
+
 ## 0.5.28-dev — Simplified three-page UI, dual-output reconnect, floating total-message chat
 
 ### Added
