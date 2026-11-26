@@ -1,3 +1,23 @@
+## 0.5.28-dev — Simplified three-page UI, dual-output reconnect, floating total-message chat
+
+### Added
+- **Three dock pages: LIVE · STUDIO · SETTINGS** (approved mockups, `docs/mockups/`). Scenes + Audio merged into ONE Studio page with a clay segmented control; both halves keep their full screens. Dead routes removed: the orphan Tools page and the hidden StudioHome landing page.
+- **QUICK AUDIO on the Live page.** Stream-audio and microphone mutes, wired to the same broadcast-service paths the floating panel uses. The local speaker mute stays floating-panel-owned (a second owner could double-apply).
+- **Floating total-message chat window** (`FLOAT` button in the panel's chat section). A separate draggable overlay window with the SESSION-total header, every message the chat bus holds, auto-scroll, persisted position, and per-provider connection dots (`YT● TW●`) — readable while gaming. Glancing cards pause while it is open. Read-only by design; sending stays in the panel.
+- **Bounded dual-output reconnect** (`DualReconnectPolicy`). A dropped dual feed is no longer dead forever: transport failures retry on that output alone (5 attempts per episode, 2 s → 30 s backoff, mirroring RootEncoder 2.8.1's own `reTry`), the sibling output is untouched, and a reconnected output must re-earn LIVE. Encoder, capture and internal failures are still not retried; startup stays all-or-nothing.
+
+### Fixed
+- **Dual sessions now receive WATCHING, VIEWS and TIME.** The YouTube stats/lifecycle worker started only on the shared-encoder path, so a dual session showed "—" and "--:--" forever. The dual start path runs the same control plane.
+- **PARTLY LIVE is honest in-app.** A running partly-live dual session showed an amber "CONNECTING" pill; it now shows PARTLY LIVE (top bar, Live page, accessibility announcement) and can never degrade to ERROR because of the failed output's wording.
+- **A reconnected dual transport is usable again.** The pipeline caches its own SPS/PPS and re-declares them on the new socket before requesting a keyframe; `mediaReported` resets so LIVE can be re-earned.
+- **The floating pill never clips and never hides a metric.** The window is content-sized and re-measured every render; when values grow past the screen fit, a dense chrome set takes over so all seven elements (icon, status, WATCHING, VIEWS, MSGS, TIME, expand) stay visible.
+- **The panel chat header shows the session total** (not the capped ring size that froze at 100), and the panel log renders every buffered message instead of the last 30.
+- **Local JVM verification fully restored** (2,183 tests green), and a new whole-tree syntax balance guard covers the Android files the harness census excludes.
+
+### Reported limitations
+- **NOT DEVICE VERIFIED.** All changes are JVM-tested and structure-pinned; streaming behaviour needs a phone soak test (airplane-mode toggles against a dual session).
+- CI builds the distributable APKs (`android-build.yml`); this repository's pre-release publisher attaches them to GitHub releases.
+
 ## 0.5.27-dev — Claymorphism UI redesign: control centre, Output Layout, Broadcast Manager, themes, diagnostics
 
 ### Added
