@@ -129,6 +129,13 @@ class RtmpBroadcastService : Service() {
     private var secondaryLabel = "Stream 2"
     private var primaryConfirmed = false
     private var secondaryConfirmed = false
+    /**
+     * Genuine RTMP delivery proof for ANY output this session (device ask:
+     * the floating pill worked on YouTube only). Wall-clock ms of the first
+     * confirmed output — 0 until one actually delivers. Persisted so a
+     * service/overlay recreation keeps TIME running.
+     */
+    private var rtmpConfirmedAtMs = 0L
     private var primaryFailed = false
     private var primaryFailureDetail = ""
     private var secondaryFailed = false
@@ -892,6 +899,7 @@ class RtmpBroadcastService : Service() {
     private fun confirmSecondaryOutput(how: String) {
         if (secondaryConfirmed || secondaryFailed) return
         secondaryConfirmed = true
+        if (rtmpConfirmedAtMs == 0L) rtmpConfirmedAtMs = System.currentTimeMillis()
         secondaryDetail = ""
         secondaryStartupDeadlineMs = 0L
         recomputeAggregate()
@@ -1541,6 +1549,7 @@ class RtmpBroadcastService : Service() {
         directStatsLikes = null
         directLiveStartMs = 0L
         directStatsAtMs = 0L
+        rtmpConfirmedAtMs = 0L
         stopDirectWorker()
         try {
             ChatManagerHolder.resetChatCountsIfPresent()
@@ -1810,6 +1819,7 @@ class RtmpBroadcastService : Service() {
                                 }
                             }
                             primaryConfirmed = true
+                            if (rtmpConfirmedAtMs == 0L) rtmpConfirmedAtMs = System.currentTimeMillis()
                             recomputeAggregate()
                             maybeFireLiveTransition()
                             lastBitrate = routing.bitrate
@@ -3896,6 +3906,7 @@ class RtmpBroadcastService : Service() {
             .putLong(KEY_STATS_LIKES, directStatsLikes ?: -1L)
             .putLong(KEY_STATS_AT, directStatsAtMs)
             .putLong(KEY_LIVE_START, directLiveStartMs)
+            .putLong(KEY_RTMP_CONFIRMED_AT, rtmpConfirmedAtMs)
             .putString(KEY_DIRECT_PHASE, directPhase)
             .putString(KEY_DIRECT_DETAIL, directPhaseDetail)
             .putBoolean(KEY_DIRECT_LIVE_CONFIRMED, directLiveConfirmed)
@@ -3948,6 +3959,8 @@ class RtmpBroadcastService : Service() {
             putExtra(EXTRA_STATUS_STATS_LIKES, directStatsLikes ?: -1L)
             putExtra(EXTRA_STATUS_STATS_AT, directStatsAtMs)
             putExtra(EXTRA_STATUS_LIVE_START, directLiveStartMs)
+            putExtra(EXTRA_STATUS_RTMP_CONFIRMED, rtmpConfirmedAtMs > 0L)
+            putExtra(EXTRA_STATUS_RTMP_CONFIRMED_AT, rtmpConfirmedAtMs)
             putExtra(EXTRA_STATUS_DIRECT_PHASE, directPhase)
             putExtra(EXTRA_STATUS_DIRECT_DETAIL, directPhaseDetail)
             putExtra(EXTRA_STATUS_DIRECT_LIVE_CONFIRMED, directLiveConfirmed)
@@ -4260,6 +4273,10 @@ class RtmpBroadcastService : Service() {
         const val EXTRA_STATUS_DIRECT_PHASE = "status_direct_phase"
         const val EXTRA_STATUS_DIRECT_DETAIL = "status_direct_detail"
         const val EXTRA_STATUS_DIRECT_LIVE_CONFIRMED = "status_direct_live_confirmed"
+        /** Genuine RTMP delivery proof for ANY output (device ask). */
+        const val EXTRA_STATUS_RTMP_CONFIRMED = "status_rtmp_confirmed"
+        /** Wall ms of the session's first confirmed RTMP output (0 = none). */
+        const val EXTRA_STATUS_RTMP_CONFIRMED_AT = "status_rtmp_confirmed_at"
         /** R9: scene-delivery ack ([DELIVERY_APPLIED]/[DELIVERY_FAILED]); absent on all other publishes. */
         const val EXTRA_STATUS_DELIVERY = "status_delivery"
         const val DELIVERY_APPLIED = "applied"
@@ -4306,6 +4323,7 @@ class RtmpBroadcastService : Service() {
 
         /** YouTube's authoritative live start (epoch ms; 0 = unknown). */
         const val KEY_LIVE_START = "live_start"
+        const val KEY_RTMP_CONFIRMED_AT = "rtmp_confirmed_at"
         const val KEY_DIRECT_PHASE = "direct_phase"
         const val KEY_DIRECT_DETAIL = "direct_detail"
         const val KEY_DIRECT_LIVE_CONFIRMED = "direct_live_confirmed"

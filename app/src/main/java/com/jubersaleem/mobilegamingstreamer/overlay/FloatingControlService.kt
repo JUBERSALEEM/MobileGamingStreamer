@@ -135,6 +135,13 @@ class FloatingControlService : Service() {
     private var statsLikes = -1L
     private var statsAt = 0L
     private var sessionWallStart = 0L
+    /**
+     * Genuine RTMP delivery proof (device ask): wall ms of the session's
+     * first confirmed output, straight from the broadcast service. The
+     * pill previously ran on the YouTube Direct confirmation only, so a
+     * custom-RTMP session never showed LIVE and TIME never ran.
+     */
+    private var rtmpConfirmedAt = 0L
     // N5 compact-dashboard session flags: auto-opened once per live
     // session, never against an explicit user hide.
     private var dashAutoShown = false
@@ -199,6 +206,7 @@ class FloatingControlService : Service() {
             statsLikes = intent.getLongExtra(RtmpBroadcastService.EXTRA_STATUS_STATS_LIKES, -1L)
             statsAt = intent.getLongExtra(RtmpBroadcastService.EXTRA_STATUS_STATS_AT, 0L)
             sessionWallStart = intent.getLongExtra(RtmpBroadcastService.EXTRA_STATUS_SESSION_WALL_START, 0L)
+            rtmpConfirmedAt = intent.getLongExtra(RtmpBroadcastService.EXTRA_STATUS_RTMP_CONFIRMED_AT, 0L)
             directLiveConfirmed = intent.getBooleanExtra(
                 RtmpBroadcastService.EXTRA_STATUS_DIRECT_LIVE_CONFIRMED, false
             )
@@ -263,7 +271,9 @@ class FloatingControlService : Service() {
         // Direct broadcast title for the pill's info column (the same
         // prefs key the Direct metadata UI owns; blank = app name).
         streamTitle = prefs.getString("direct_title", "").orEmpty()
-        if (intent?.action == ACTION_SHOW) prefs.edit().putBoolean(KEY_BUBBLE_DISMISSED, false).apply()
+        if (intent?.action == ACTION_SHOW || intent?.action == ACTION_ARM) {
+            prefs.edit().putBoolean(KEY_BUBBLE_DISMISSED, false).apply()
+        }
         if (prefs.getBoolean(KEY_BUBBLE_DISMISSED, false)) { stopSelf(); return START_NOT_STICKY }
         refreshBroadcastState()
         if (bubble == null) createBubble()
@@ -1324,11 +1334,12 @@ class FloatingControlService : Service() {
                     classifyBroadcastStatus(broadcastMessage, broadcastActive, broadcastStarting),
                     broadcastActive, broadcastMessage, stopRequested
                 ).gatedByLifecycle(directPhase, directLiveConfirmed),
-                // Authoritative only: the service sets this from
-                // YouTube's own lifeCycleStatus == "live" (or the custom
-                // destination's real socket state). Never inferred from
-                // "the foreground service exists".
-                live = directLiveConfirmed,
+                // Authoritative only: YouTube's own lifeCycleStatus ==
+                // "live" for Direct, or the custom destination's real
+                // socket delivery proof. Never inferred from "the
+                // foreground service exists" (device ask: the pill must
+                // work on RTMP too).
+                live = directLiveConfirmed || rtmpConfirmedAt > 0L,
                 destinations = outputsLine.ifBlank { defaultDestinationLabel() },
                 title = currentStreamTitle(),
                 channel = currentChannelLabel(),
@@ -1339,9 +1350,15 @@ class FloatingControlService : Service() {
                 watching = if (broadcastActive && statsConcurrent >= 0) statsConcurrent else null,
                 likes = if (broadcastActive && statsLikes >= 0) statsLikes else null,
                 views = if (broadcastActive && statsTotal >= 0) statsTotal else null,
-                // Only a live broadcast has a live start. A stale confirmation
-                // from a previous session must not keep TIME running.
-                liveSinceMs = liveSinceFor(broadcastActive, directLiveConfirmed, liveStartMs),
+                // Only a live broadcast has a live start: the YouTube
+                // lifecycle start when Direct confirmed, else the custom
+                // output's genuine connect time. A stale confirmation from
+                // a previous session must not keep TIME running.
+                liveSinceMs = if (directLiveConfirmed) {
+                    liveSinceFor(broadcastActive, true, liveStartMs)
+                } else {
+                    if (broadcastActive && rtmpConfirmedAt > 0L) rtmpConfirmedAt else null
+                },
                 game = currentGameLabel(),
                 resolution = currentResolutionLabel(),
                 fps = if (broadcastActive || broadcastStarting) lastFps else 0
@@ -1569,6 +1586,8 @@ class FloatingControlService : Service() {
         statsLikes = prefs.getLong(RtmpBroadcastService.KEY_STATS_LIKES, -1L)
         statsAt = prefs.getLong(RtmpBroadcastService.KEY_STATS_AT, 0L)
         sessionWallStart = prefs.getLong(RtmpBroadcastService.KEY_SESSION_WALL_START, 0L)
+        rtmpConfirmedAt = prefs.getLong(RtmpBroadcastService.KEY_RTMP_CONFIRMED_AT, 0L)
+            .takeIf { broadcastActive } ?: 0L
         // Recreated overlays must recover the lifecycle truth too, or a live
         // stream would show STARTING and no TIME until the next status update.
         directLiveConfirmed = prefs.getBoolean(RtmpBroadcastService.KEY_DIRECT_LIVE_CONFIRMED, false)
@@ -1893,6 +1912,13 @@ class FloatingControlService : Service() {
         const val ZOOM_MIN = 0.8f
         const val ZOOM_MAX = 2.5f
         const val ACTION_SHOW = "com.jubersaleem.mobilegamingstreamer.action.SHOW_FLOATING_CONTROLS"
+        /**
+         * GO LIVE pre-arm (device ask): start the service without forcing
+         * the bubble over the game — the N5 auto-show raises the compact
+         * dashboard on the session's first confirmed delivery, and a
+         * still-off stream shows the bubble only after the user returns.
+         */
+        const val ACTION_ARM = "com.jubersaleem.mobilegamingstreamer.action.ARM_FLOATING_CONTROLS"
 
         /** Extra on the launch intent: an app page the app should open (e.g. "SETTINGS"). */
         const val EXTRA_OPEN_PAGE = "com.jubersaleem.mobilegamingstreamer.extra.OPEN_PAGE"

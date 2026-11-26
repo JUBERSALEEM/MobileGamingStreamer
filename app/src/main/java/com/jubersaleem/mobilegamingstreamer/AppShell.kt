@@ -598,6 +598,27 @@ fun StudioShell(
                                     DestinationReadiness.EndpointState.VALID
                             }
 
+                            // Device ask: the Settings "Streaming Destination"
+                            // entry must be a FULL manager, not a read-only
+                            // reference. The card reads the same persisted
+                            // destinations the Live page reads and edits
+                            // through the same shell actions, so the two
+                            // pages cannot disagree.
+                            DestinationsManagerCard(
+                                destinations = state.customDestinations,
+                                selectedIds = state.liveSelection.customIds.toSet(),
+                                youtubeSelected = state.liveSelection.youtube,
+                                keys = state.customDestinationKeys,
+                                maxDestinations = CustomDestinationPolicy.MAX_DESTINATIONS,
+                                onAdd = actions.onAddCustomDestination,
+                                onUpdate = { id, name, server, key ->
+                                    actions.onUpdateCustomDestination(id, name, server, key)
+                                },
+                                onDelete = actions.onDeleteCustomDestination,
+                                onToggleSelected = actions.onToggleCustomDestination,
+                                onToggleYoutubeSelected = actions.onToggleYouTubeSelection
+                            )
+
                             DestinationSettingsSection(
                                 youTubeConnection = ytConnection,
                                 youTubeHasChannel = ytStatus !=
@@ -725,6 +746,9 @@ fun StudioShell(
                         onMicMuted = actions.onMicMuteChange,
                         onGoLive = actions.onGoLive,
                         onStopLive = actions.onStopLive,
+                        // Direct fix for a GO LIVE block: the destination
+                        // manager (device ask).
+                        onResolveGoLiveBlock = { actions.onPageChange(AccountsHub.ROUTE) },
                         onOpenSceneDesigner = { actions.onPageChange("SCENES") },
                         onOpenOutputEngineering = { actions.onPageChange(SettingsRoutes.OUTPUT_ENGINEERING) },
                         broadcastMetadata = state.broadcastMetadata,
@@ -892,6 +916,7 @@ fun StudioShell(
                         onVisualCustom = actions.onVisualCustomChange,
                         onVisualReset = actions.onVisualReset,
                         onAbr = actions.onAbrChange,
+                        onResolveGoLiveBlock = { actions.onPageChange(AccountsHub.ROUTE) },
                         onDirectTitle = actions.onDirectTitleChange,
                         onDirectPrivacy = actions.onDirectPrivacyChange,
                         onMicMuted = actions.onMicMuteChange,

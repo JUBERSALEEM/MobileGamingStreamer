@@ -595,8 +595,8 @@ class MainActivity : ComponentActivity() {
         if (waitingForOverlayPermission) {
             waitingForOverlayPermission = false
             if (Settings.canDrawOverlays(this)) {
-                startService(Intent(this, FloatingControlService::class.java).setAction(FloatingControlService.ACTION_SHOW))
-                status = "Floating controls enabled"
+                startService(Intent(this, FloatingControlService::class.java).setAction(FloatingControlService.ACTION_ARM))
+                status = "Floating controls armed — they appear the moment the stream starts"
             } else {
                 status = "Floating bubble permission was not granted"
             }
@@ -1640,6 +1640,7 @@ class MainActivity : ComponentActivity() {
         startupToken = startupGate.begin()
         awaitingYouTubeGrant = false
         CrashCapture.crumb(this, "go-live tapped dest=" + destination.name)
+        floatingAskedThisGoLive = false
         // Destination gate (defense in depth: the GO LIVE button already
         // disables, but the flow must never start on a bad selection).
         val selection = currentLiveSelection()
@@ -1696,6 +1697,7 @@ class MainActivity : ComponentActivity() {
         }
         pendingLive = true
         broadcastStarting = true
+        prepareFloatingForGoLive()
         status = "Requesting screen/app selection permission…"
         requestProjection()
     }
@@ -1791,6 +1793,7 @@ class MainActivity : ComponentActivity() {
         broadcastStarting = true
         status = "Preparing your YouTube broadcast…"
         CrashCapture.crumb(this, "provisioning started")
+        prepareFloatingForGoLive()
         val title = directTitle.ifBlank { "Mobile Gaming Streamer" }
         val privacy = directPrivacy
         // The professional metadata (description/tags/category/game/
@@ -3980,6 +3983,40 @@ class MainActivity : ComponentActivity() {
         val edited = SceneSourceRegistry.editPlacementMedia(layer, sceneSources, uri)
         sceneSources = edited.sources
         updateLayer(sceneId, layerId) { edited.layer }
+    }
+
+    /**
+     * Device ask: the floating control must be available automatically
+     * when a stream starts. At GO LIVE: if the overlay permission is
+     * already granted, pre-arm the service (it shows the dashboard on
+     * first confirmed delivery — N5); if it is missing, ask ONCE with an
+     * explanation and CONTINUE the broadcast either way — streaming is
+     * never blocked by an optional overlay, and we never loop the
+     * settings screen (the user returns; onResume evaluates the grant).
+     */
+    private var floatingAskedThisGoLive = false
+    private fun prepareFloatingForGoLive() {
+        if (floatingAskedThisGoLive) return
+        floatingAskedThisGoLive = true
+        if (Settings.canDrawOverlays(this)) {
+            try {
+                startService(
+                    Intent(this, FloatingControlService::class.java)
+                        .setAction(FloatingControlService.ACTION_ARM)
+                )
+            } catch (_: Exception) {
+            }
+        } else {
+            waitingForOverlayPermission = true
+            status = "Allow \"Display over other apps\" to see the floating controls " +
+                "over your game — the stream continues without them."
+            try {
+                startActivity(
+                    Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))
+                )
+            } catch (_: Exception) {
+            }
+        }
     }
 
     private fun enableFloatingControls() {

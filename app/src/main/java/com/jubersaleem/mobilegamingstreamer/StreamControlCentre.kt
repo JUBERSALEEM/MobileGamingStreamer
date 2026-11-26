@@ -52,6 +52,8 @@ fun StreamControlCentrePage(
     destinationCards: List<DestinationCard>,
     /** Toggle a destination's ON/OFF (its id from [DestinationCard.id]). */
     onToggleDestination: (String, Boolean) -> Unit = { _, _ -> },
+    /** Direct fix action for a GO LIVE block: opens the destination manager. */
+    onResolveGoLiveBlock: () -> Unit = {},
     /** Open a destination's setup sheet (phase 3). */
     onOpenDestination: (String) -> Unit = {},
     /** Phase 3 sheet wiring: the full broadcast metadata the sheet edits. */
@@ -154,11 +156,20 @@ fun StreamControlCentrePage(
                     )
                 }
                 if (goLiveBlockReason != null && !broadcastActive && !broadcastStarting) {
+                    // Device ask: the exact blocking reason is visible
+                    // beside/below the button (never tooltip-only) AND a
+                    // direct fix action sits right under it.
                     Text(
                         text = goLiveBlockReason,
                         color = p.muted,
                         fontSize = 11.sp,
                         lineHeight = 15.sp
+                    )
+                    ClayButton(
+                        label = "REVIEW DESTINATIONS",
+                        onClick = onResolveGoLiveBlock,
+                        style = ClayButtonStyle.Inset,
+                        modifier = Modifier.fillMaxWidth()
                     )
                 }
                 if (broadcastActive) {
