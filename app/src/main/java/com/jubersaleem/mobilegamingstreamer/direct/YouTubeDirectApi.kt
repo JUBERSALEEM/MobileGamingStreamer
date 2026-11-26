@@ -120,7 +120,15 @@ object YouTubeDirectApi {
         title: String,
         description: String,
         privacy: String,
-        scheduledStartIso: String
+        scheduledStartIso: String,
+        /**
+         * YouTube's enableAutoStart. The single-output Direct path keeps the
+         * default (true): YouTube starts the broadcast on ingest. The
+         * Dual-stream path passes false: Studio's vertical layout editor needs
+         * Autostart off, and the app requests LIVE explicitly once the
+         * horizontal feed is confirmed on the wire.
+         */
+        enableAutoStart: Boolean = true
     ): YouTubeChatApi.ApiOutcome<DirectBroadcast?> {
         val safePrivacy = if (Privacy.isValid(privacy)) privacy else Privacy.PRIVATE
         // contentDetails is REQUIRED for a go-live-now broadcast, not
@@ -140,7 +148,7 @@ object YouTubeDirectApi {
             "\"description\":\"${YouTubeChatApi.jsonEscape(description)}\"," +
             "\"scheduledStartTime\":\"${YouTubeChatApi.jsonEscape(scheduledStartIso)}\"}," +
             "\"contentDetails\":{" +
-            "\"enableAutoStart\":true,\"recordFromStart\":true," +
+            "\"enableAutoStart\":$enableAutoStart,\"recordFromStart\":true," +
             "\"monitorStream\":{\"enableMonitorStream\":false}}," +
             "\"status\":{\"privacyStatus\":\"$safePrivacy\"," +
             "\"selfDeclaredMadeForKids\":false}}"

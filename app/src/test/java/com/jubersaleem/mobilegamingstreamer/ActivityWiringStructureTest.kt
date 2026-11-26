@@ -58,7 +58,7 @@ class ActivityWiringStructureTest {
 
     @Test fun handoffResolvesOrderedOutputs() {
         val activity = src("MainActivity.kt")
-        assertTrue(activity.contains("LiveSelectionPolicy.orderedOutputs(selection, customDestinations)"))
+        assertTrue(activity.contains("LiveSelectionPolicy.orderedOutputs(selection, liveCustomRecords())"))
         assertTrue(activity.contains("private fun customOutputUrl(output: OutputRef): String?"))
         assertTrue(activity.contains("EXTRA_EXTRA_STREAM_URLS"))
         assertTrue(activity.contains("EXTRA_EXTRA_LABELS"))

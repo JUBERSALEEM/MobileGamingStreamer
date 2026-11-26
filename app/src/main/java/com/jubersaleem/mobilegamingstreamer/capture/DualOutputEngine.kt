@@ -925,6 +925,10 @@ internal class DualOutputEngine(
             state = state.start(id)
         }
         Log.i(TAG, "[$id] transport retry accepted (attempt $attempt); awaiting reconnect")
+        // The output is recovering on its own: report the episode so the
+        // service can name it (attempt N of the budget) and mark the
+        // recovery once this output is live again.
+        callbacks.onPipelineReconnecting(id, attempt, reason)
         return true
     }
 

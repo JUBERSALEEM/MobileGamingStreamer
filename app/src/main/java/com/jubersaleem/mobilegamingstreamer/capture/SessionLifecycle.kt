@@ -15,9 +15,11 @@ package com.jubersaleem.mobilegamingstreamer.capture
  * - [PARTIAL]: startup completed once, and now at least one output is LIVE but
  *   not every output is. The session keeps running and says which feeds are down.
  * - [LIVE]: every output is LIVE.
+ * - [RECONNECTING]: startup completed, no output is LIVE right now, and at least
+ *   one output is inside a bounded recovery. The session keeps running.
  * - [ENDED]: no output is still active (all stopped or failed), or the set is empty.
  */
-enum class SessionOverall { CONNECTING, PARTIAL, LIVE, ENDED }
+enum class SessionOverall { CONNECTING, PARTIAL, RECONNECTING, LIVE, ENDED }
 
 /**
  * Derive the session state from the per-output states.
@@ -30,6 +32,7 @@ fun PipelineSet.sessionOverall(startupComplete: Boolean): SessionOverall = when 
     allLive -> SessionOverall.LIVE
     !sessionShouldContinue -> SessionOverall.ENDED
     startupComplete && anyLive -> SessionOverall.PARTIAL
+    startupComplete && anyReconnecting -> SessionOverall.RECONNECTING
     else -> SessionOverall.CONNECTING
 }
 
@@ -82,6 +85,13 @@ internal interface DualEngineEvents {
     /** A pipeline failed on its own. The sibling must keep going. */
     fun onPipelineFailed(id: String, reason: FailureReason)
 
+    /**
+     * A pipeline lost its transport and a bounded retry is now running on
+     * that output alone. [attempt] is the 1-based attempt about to begin.
+     * The sibling is untouched and the session continues.
+     */
+    fun onPipelineReconnecting(id: String, attempt: Int, reason: FailureReason)
+
     /** Frames per second the renderer is actually achieving. */
     fun onRenderFps(fps: Double)
 
@@ -104,6 +114,10 @@ internal class SessionScopedCallbacks(
 
     override fun onPipelineFailed(id: String, reason: FailureReason) {
         if (gate.accepts(token)) target.onPipelineFailed(id, reason)
+    }
+
+    override fun onPipelineReconnecting(id: String, attempt: Int, reason: FailureReason) {
+        if (gate.accepts(token)) target.onPipelineReconnecting(id, attempt, reason)
     }
 
     override fun onRenderFps(fps: Double) {

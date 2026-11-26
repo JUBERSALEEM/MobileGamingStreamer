@@ -115,6 +115,26 @@ object CustomDestinationPolicy {
     }
 
     /**
+     * The Manual RTMP leg resolves through its record. Until the user saves a
+     * server, that record was never created, so GO LIVE silently dropped the
+     * leg. This adds the record IN MEMORY from the live server field, when the
+     * list has none and the server is a valid rtmp(s) address. Nothing is
+     * persisted here; an explicit save still writes the store.
+     */
+    fun withLiveManual(
+        stored: List<CustomRtmpDestination>,
+        liveServer: String?
+    ): List<CustomRtmpDestination> {
+        if (stored.any { it.id == LEGACY_ID }) return stored
+        val server = liveServer?.trim().orEmpty()
+        if (!com.jubersaleem.mobilegamingstreamer.StreamUrlValidator.isValidRtmpServerUrl(server)) {
+            return stored
+        }
+        val record = migrateLegacy(server) ?: return stored
+        return stored + record
+    }
+
+    /**
      * Merge one migrated/saved legacy record into the stored list:
      * replaces the same-id entry (preserving its position), appends
      * otherwise. Never duplicates ids; never exceeds the cap (an

@@ -23,11 +23,15 @@ class YouTubeDualStreamTest {
     private val backupHost = "rtmp://b.rtmp.youtube.com/live2"
     private val rtmpsHost = "rtmps://a.rtmps.youtube.com:443/live2"
 
+    // The vertical feed's ingest: YouTube's backup RTMPS address. The real URL is
+    // user-supplied from Live Control Room; this constant is a fixture only.
+    private val verticalHost = "rtmps://b.rtmps.youtube.com:443/live2"
+
     private fun direct(key: String = directKey) = PlannedEndpoint(
         "YouTube", PlannedEndpoint.Role.DIRECT_YOUTUBE, "$primaryHost/$key"
     )
 
-    private fun vertical(url: String = "$rtmpsHost/$verticalKey") = PlannedEndpoint(
+    private fun vertical(url: String = "$verticalHost/$verticalKey") = PlannedEndpoint(
         "YouTube vertical", PlannedEndpoint.Role.DUAL_VERTICAL, url
     )
 
@@ -74,14 +78,25 @@ class YouTubeDualStreamTest {
         assertNull(YouTubeDualStreamPolicy.preflight(listOf(direct(), vertical())))
     }
 
-    // Item 6: the backup ingest is never the vertical target.
+    // Item 6: the backup ingest is the vertical target (the primary stays with the horizontal feed).
     @Test
-    fun backupIngestIsRejectedAsVertical() {
+    fun backupIngestIsAcceptedAsVertical() {
+        assertNull(
+            YouTubeDualStreamPolicy.preflight(listOf(direct(), vertical("$backupHost/$verticalKey")))
+        )
+    }
+
+    // The primary ingest is the horizontal feed's URL. A second ingestion on it is the
+    // "More than one ingestion is using the primary URL" failure, so the vertical is refused.
+    @Test
+    fun primaryIngestIsRejectedAsVertical() {
         val reason = YouTubeDualStreamPolicy.preflight(
-            listOf(direct(), vertical("$backupHost/$verticalKey"))
+            listOf(direct(), vertical("$rtmpsHost/$verticalKey"))
         )
         assertNotNull(reason)
-        assertTrue(reason!!.contains("backup ingest"))
+        assertTrue(reason!!.contains("primary ingest"))
+        assertTrue(reason.contains("backup"))
+        assertFalse("reason must not echo a key", reason.contains(verticalKey))
     }
 
     // Item 7: the vertical feed cannot start without the horizontal YouTube feed.
@@ -96,7 +111,7 @@ class YouTubeDualStreamTest {
     @Test
     fun verticalWithHorizontalKeyIsRefused() {
         val reason = YouTubeDualStreamPolicy.preflight(
-            listOf(direct(), vertical("$rtmpsHost/$directKey"))
+            listOf(direct(), vertical("$verticalHost/$directKey"))
         )
         assertNotNull(reason)
         assertTrue(reason!!.contains("same stream key"))
@@ -105,7 +120,7 @@ class YouTubeDualStreamTest {
     // Item 9: the vertical feed needs a key segment, not only a server.
     @Test
     fun verticalWithoutKeyIsRefused() {
-        val reason = YouTubeDualStreamPolicy.preflight(listOf(direct(), vertical(rtmpsHost)))
+        val reason = YouTubeDualStreamPolicy.preflight(listOf(direct(), vertical(verticalHost)))
         assertNotNull(reason)
         assertTrue(reason!!.contains("second stream key is missing"))
     }
@@ -124,7 +139,7 @@ class YouTubeDualStreamTest {
     @Test
     fun twoVerticalsAreRefused() {
         val second = PlannedEndpoint(
-            "Second vertical", PlannedEndpoint.Role.DUAL_VERTICAL, "$rtmpsHost/fake-third-key-0004"
+            "Second vertical", PlannedEndpoint.Role.DUAL_VERTICAL, "$verticalHost/fake-third-key-0004"
         )
         val reason = YouTubeDualStreamPolicy.preflight(listOf(direct(), vertical(), second))
         assertNotNull(reason)
@@ -188,5 +203,13 @@ class YouTubeDualStreamTest {
         assertTrue(steps.contains("rtmps://"))
         assertTrue(steps.contains("second stream key"))
         assertTrue(steps.contains("before the broadcast starts"))
+    }
+
+    @Test
+    fun studioSetupStepsStatePrerequisitesForVerticalLayoutEditing() {
+        val steps = YouTubeDualStreamPolicy.STUDIO_SETUP_STEPS.joinToString("\n")
+        assertTrue(steps.contains("Manage page"))
+        assertTrue(steps.contains("Autostart"))
+        assertTrue(steps.contains("standard dynamic range"))
     }
 }

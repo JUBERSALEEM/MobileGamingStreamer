@@ -148,7 +148,10 @@ class MainActivity : ComponentActivity() {
     private var streamAudioMuted by mutableStateOf(false)
     private var audioCaptureActive by mutableStateOf(false)
     private var showAccessibilityDisclosure by mutableStateOf(false)
-    private var server by mutableStateOf("rtmp://a.rtmp.youtube.com/live2")
+    // Blank by default. A pre-filled YouTube primary ingest made a Custom RTMP
+    // session collide with YouTube's own primary ingest ("More than one
+    // ingestion is using the primary URL").
+    private var server by mutableStateOf("")
     private var key by mutableStateOf("")
     private var rememberStreamKey by mutableStateOf(true)
     private var destination by mutableStateOf(StreamDestination.NONE)
@@ -1045,9 +1048,9 @@ class MainActivity : ComponentActivity() {
                         fps = fps,
                         orientation = orientation,
                         destination = destination,
-                        customDestinations = customDestinations,
+                        customDestinations = liveCustomRecords(),
                         liveSelection = currentLiveSelection(),
-                        customDestinationKeys = customDestinations.associate { it.id to hasCustomKey(it.id) },
+                        customDestinationKeys = liveCustomRecords().associate { it.id to hasCustomKey(it.id) },
                         youTubeDualVertical = dualVerticalTick.let {
                             YouTubeDualVerticalSettings.read(this@MainActivity)
                         },
@@ -1705,6 +1708,11 @@ class MainActivity : ComponentActivity() {
         val declaredProfile = directProfile?.let {
             CdnProfile.of(it.quality, DestinationProfileRules.snapFps(it.fps))
         } ?: CdnProfile.of(quality, fps.toIntOrNull() ?: 30)
+        // Dual-stream broadcasts are created with Autostart off so Studio's
+        // vertical layout editor is available. The dual path then requests LIVE.
+        val dualPlanned = planOutputs(currentLiveSelection()).any {
+            it.id == YouTubeDualVerticalSettings.OUTPUT_ID
+        }
         CrashCapture.crumb(this, "ingest profile=" + declaredProfile.label)
         var session = DirectLifecycle.reduce(DirectLifecycle.Session(), DirectLifecycle.Event.StartProvision)
         provisionThread = Thread({
@@ -1764,7 +1772,8 @@ class MainActivity : ComponentActivity() {
                 val outcome = DirectProvisioning.provision(
                     UrlConnectionTransport(), token, title, privacy,
                     provisioningNowIso(), profile = declaredProfile,
-                    refund = ::directRefund, spend = ::directSpend
+                    refund = ::directRefund, spend = ::directSpend,
+                    enableAutoStart = !dualPlanned
                 )
                 if (provisionCancelled || !startupGate.isCurrent(generation)) return@Thread
                 when (outcome) {
@@ -2094,7 +2103,10 @@ class MainActivity : ComponentActivity() {
         }
         // Clamp the selection to records that still exist; a fresh
         // store with a legacy non-NONE destination maps forward.
-        val known = customs.map { it.id }.toSet()
+        // The live Manual RTMP record counts as known, so a saved selection of it
+        // survives a launch even before the server has been saved.
+        val known = CustomDestinationPolicy.withLiveManual(customs, server.trim())
+            .map { it.id }.toSet()
         val legacyId = CustomDestinationPolicy.LEGACY_ID.takeIf { it in known }
         liveSelection = if (liveSelection.isEmpty() && destination != StreamDestination.NONE) {
             LiveSelectionPolicy.fromLegacy(destination, legacyId)
@@ -2247,8 +2259,9 @@ class MainActivity : ComponentActivity() {
      * keep working without reconfiguration.
      */
     private fun currentLiveSelection(): LiveSelection {
+        val records = liveCustomRecords()
         val legacyId = CustomDestinationPolicy.LEGACY_ID
-            .takeIf { id -> customDestinations.any { it.id == id } }
+            .takeIf { id -> records.any { it.id == id } }
         val legacy = LiveSelectionPolicy.fromLegacy(destination, legacyId)
         if (!liveSelection.isEmpty()) {
             // Keep legacy enum in sync for old UI surfaces, but trust
@@ -2265,7 +2278,7 @@ class MainActivity : ComponentActivity() {
             .putString(StreamDestinationPolicy.KEY_SELECTED, next.name)
             .apply()
         val legacyId = CustomDestinationPolicy.LEGACY_ID
-            .takeIf { id -> customDestinations.any { it.id == id } }
+            .takeIf { id -> liveCustomRecords().any { it.id == id } }
         persistLiveSelection(LiveSelectionPolicy.fromLegacy(next, legacyId))
     }
 
@@ -2319,6 +2332,9 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun hasCustomKey(id: String): Boolean {
+        // The Manual RTMP key typed in this session counts even when "remember key"
+        // is off. GO LIVE already uses it, so the toggle must agree with GO LIVE.
+        if (id == CustomDestinationPolicy.LEGACY_ID && key.isNotBlank()) return true
         return try {
             readCustomKey(id)?.isNotBlank() == true
         } catch (_: Exception) {
@@ -2330,7 +2346,7 @@ class MainActivity : ComponentActivity() {
         val selection = currentLiveSelection()
         return LiveSelectionPolicy.blockReason(
             selection = selection,
-            customs = customDestinations,
+            customs = liveCustomRecords(),
             hasKey = { hasCustomKey(it) },
             youTubeLinked = isYouTubeLinked(),
             youTubeChannelMissing = isYouTubeChannelMissing()
@@ -2460,8 +2476,26 @@ class MainActivity : ComponentActivity() {
                 )
             )
         }
-        // Custom RTMP destinations
-        customDestinations.forEach { custom ->
+        // Custom RTMP destinations: the stored records plus the live Manual RTMP
+        // record. A Manual RTMP row always shows, even before a server is set,
+        // so the user can see what to fix.
+        val records = liveCustomRecords()
+        if (records.none { it.id == CustomDestinationPolicy.LEGACY_ID }) {
+            out.add(
+                OutputLayoutDestination(
+                    id = CustomDestinationPolicy.LEGACY_ID,
+                    name = CustomDestinationPolicy.LEGACY_NAME,
+                    initial = "MR",
+                    detail = "Server URL missing. Add it on the Stream page.",
+                    chip = "OFF",
+                    chipTone = ClayTone.Warning,
+                    enabled = false,
+                    selectable = false,
+                    profile = profiles[CustomDestinationPolicy.LEGACY_ID] ?: DestinationProfile()
+                )
+            )
+        }
+        records.forEach { custom ->
             val profile = profiles[custom.id] ?: DestinationProfile()
             val validUrl = StreamUrlValidator.isValidRtmpServerUrl(custom.serverUrl)
             val hasKey = hasCustomKey(custom.id)
@@ -2661,11 +2695,22 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
+     * The custom records GO LIVE resolves against: the stored list, plus the
+     * Manual RTMP record built from the live server field when it is valid and
+     * not yet saved. Without this the Manual RTMP leg was silently dropped.
+     */
+    private fun liveCustomRecords(): List<CustomRtmpDestination> {
+        val live = server.trim()
+        if (!StreamUrlValidator.isValidRtmpServerUrl(live)) return customDestinations
+        return CustomDestinationPolicy.withLiveManual(customDestinations, live)
+    }
+
+    /**
      * The GO LIVE outputs for [selection]: the YouTube and custom outputs in
      * order, plus the YouTube Dual-stream vertical feed when it is enabled.
      */
     private fun planOutputs(selection: LiveSelection): List<OutputRef> {
-        val base = LiveSelectionPolicy.orderedOutputs(selection, customDestinations)
+        val base = LiveSelectionPolicy.orderedOutputs(selection, liveCustomRecords())
         if (!selection.youtube || !YouTubeDualVerticalSettings.isEnabled(this)) return base
         return base + OutputRef(
             id = YouTubeDualVerticalSettings.OUTPUT_ID,

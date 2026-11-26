@@ -168,6 +168,9 @@ class SessionLifecycleTest {
         val events = mutableListOf<String>()
         override fun onPipelineLive(id: String) { events += "live:$id" }
         override fun onPipelineFailed(id: String, reason: FailureReason) { events += "failed:$id" }
+        override fun onPipelineReconnecting(id: String, attempt: Int, reason: FailureReason) {
+            events += "reconnecting:$id:$attempt"
+        }
         override fun onRenderFps(fps: Double) { events += "fps" }
         override fun onAllPipelinesEnded() { events += "ended" }
     }

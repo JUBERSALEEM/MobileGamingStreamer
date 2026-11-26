@@ -172,8 +172,9 @@ class StreamContinuityTest {
      * paths — and interruption/attach never null or release it: the
      * library releases the old source on the recovery swap. */
     @Test fun videoSourceSurvivesAnythingButTerminalStop() {
-        // Both projection callbacks (initial + reauth) exist.
-        assertEquals(2, "override fun onStop\\(\\)".toRegex().findAll(service()).count())
+        // Three projection callbacks exist: initial, reauth, and the dual-session
+        // capture callback (which ends a dual session when the projection is revoked).
+        assertEquals(3, "override fun onStop\\(\\)".toRegex().findAll(service()).count())
         // The video source is nulled only inside terminal/restart
         // paths: the startBroadcast restart head, teardown on
         // disconnect, stopBroadcast, onDestroy — never by the

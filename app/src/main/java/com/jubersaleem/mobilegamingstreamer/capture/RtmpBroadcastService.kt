@@ -52,6 +52,7 @@ import com.jubersaleem.mobilegamingstreamer.capture.VideoSourceFallbackPolicy
 import com.jubersaleem.mobilegamingstreamer.scene.SceneConfigCodec
 import com.jubersaleem.mobilegamingstreamer.destinations.DestinationPlanCodec
 import com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfileRules
+import com.jubersaleem.mobilegamingstreamer.destinations.CustomDestinationPolicy
 import com.jubersaleem.mobilegamingstreamer.scene.SceneSource
 import com.jubersaleem.mobilegamingstreamer.scene.SceneSwitchPlanner
 import com.jubersaleem.mobilegamingstreamer.scene.SceneTransitions
@@ -2259,9 +2260,26 @@ class RtmpBroadcastService : Service() {
             return refuseDualStart("$reason. Nothing was started.")
         }
 
+        // Screen capture revoked (the user stopped sharing, or the system ended it).
+        // The dual session has no reauthorization path, so it ends with a clear
+        // reason. Without this callback the outputs would keep reporting LIVE
+        // after the VirtualDisplay has stopped producing frames. releaseProjection
+        // unregisters it before its own stop(), so teardown never reaches it.
+        val captureCallback = object : MediaProjection.Callback() {
+            override fun onStop() {
+                handler.post {
+                    if (!dualGate.accepts(sessionToken) || stopping) return@post
+                    stopBroadcast("Screen capture failed: " + FailureReason.CAPTURE_LOST.recovery())
+                }
+            }
+        }
+        activeProjectionCallback = captureCallback
+        projection.registerCallback(captureCallback, handler)
+
         dualLabels = inputs.associate { it.id to it.label }
         dualFullyLive = false
         dualOverallLive = false
+        dualRecovering.clear()
         // Not live yet. LIVE is published only when a transport actually connects.
         streamingConfirmed = false
         display = null
@@ -2370,12 +2388,59 @@ class RtmpBroadcastService : Service() {
         }
         return accepted
     }
+    /** Outputs currently inside a bounded recovery. Used only to report a recovery once. */
+    private val dualRecovering = HashSet<String>()
 
     /** Callbacks from one dual session, marshalled onto the service handler. */
     private inner class DualCallbacks(private val token: Long) : DualOutputEngine.Callbacks {
         override fun onPipelineLive(id: String) {
             handler.post {
                 if (!dualGate.accepts(token)) return@post
+                // The horizontal feed is the YouTube Direct output. Once it is on the
+                // wire, request LIVE for the broadcast (created with Autostart off).
+                // Once per session; the vertical feed never requests it.
+                val broadcastId = directBroadcastId
+                if (id == CustomDestinationPolicy.YOUTUBE_ID && !broadcastId.isNullOrBlank() &&
+                    !liveTransitionFired && !stopping
+                ) {
+                    liveTransitionFired = true
+                    recordDiagnostic(
+                        DiagnosticEventId.DIRECT_TRANSITION,
+                        "horizontal feed live; requesting YouTube LIVE for the dual broadcast"
+                    )
+                    startDirectLiveVerification(broadcastId)
+                }
+                if (dualRecovering.remove(id)) {
+                    recordDiagnostic(
+                        DiagnosticEventId.RECOVERY_SUCCEEDED,
+                        "output ${dualLabels[id] ?: id} recovered and is live again"
+                    )
+                }
+                recomputeDualAggregate()
+            }
+        }
+
+        override fun onPipelineReconnecting(id: String, attempt: Int, reason: FailureReason) {
+            handler.post {
+                if (!dualGate.accepts(token) || stopping) return@post
+                val label = dualLabels[id] ?: id
+                // Startup rule: before every destination has been live once, a
+                // lost connection rolls the session back, as any startup failure does.
+                if (!dualFullyLive) {
+                    stopBroadcast(
+                        BroadcastStatusMessages.UNABLE_TO_START_PREFIX +
+                            "$label lost its connection before every destination was live " +
+                            "(${reason.describe()}). ${reason.recovery()} " +
+                            "Every selected destination must go live, so the session was stopped."
+                    )
+                    return@post
+                }
+                dualRecovering.add(id)
+                recordDiagnostic(
+                    DiagnosticEventId.RETRY_SCHEDULED,
+                    "output $label reconnecting, attempt $attempt of ${OutputReconnectPolicy.MAX_ATTEMPTS}: " +
+                        reason.describe()
+                )
                 recomputeDualAggregate()
             }
         }
@@ -2453,6 +2518,9 @@ class RtmpBroadcastService : Service() {
             SessionOverall.PARTIAL ->
                 BroadcastStatusMessages.partlyLive(live, total) + " · " + lifecycle.describe()
             SessionOverall.ENDED -> "All outputs ended · " + lifecycle.describe()
+            // Nothing is live right now, but at least one output is retrying on its own.
+            SessionOverall.RECONNECTING ->
+                BroadcastStatusMessages.DUAL_RECONNECTING_PREFIX + lifecycle.describe()
             SessionOverall.CONNECTING -> when {
                 // Never the word "live" on its own while startup is incomplete.
                 live > 0 -> "Connecting, $live of $total live · " + lifecycle.describe()
@@ -2484,6 +2552,7 @@ class RtmpBroadcastService : Service() {
                 PipelineState.IDLE -> OutputAggregate.OutputState.IDLE
                 PipelineState.STARTING, PipelineState.CONNECTED -> OutputAggregate.OutputState.CONNECTING
                 PipelineState.LIVE -> OutputAggregate.OutputState.LIVE
+                PipelineState.RECONNECTING -> OutputAggregate.OutputState.RECONNECTING
                 PipelineState.FAILED -> OutputAggregate.OutputState.FAILED
                 PipelineState.STOPPED -> OutputAggregate.OutputState.STOPPED
             }
@@ -3605,12 +3674,17 @@ class RtmpBroadcastService : Service() {
             // the moment any output confirms (e.g. an extra wins the
             // race while the primary still handshakes).
             if (live && isStartingBroadcastMessage(text)) {
-                text = "LIVE • " + OutputAggregate.combineAll(
-                    primaryOutputStatus(),
-                    listOf(secondaryOutputStatus()) + extraOutputStatuses()
-                ).outputsLine
+                // Dual engine mode: the engine's own aggregate names every
+                // output from real pipeline state — the legacy single-output
+                // drivers never ran there.
+                text = "LIVE • " + currentOutputAggregate().outputsLine
             } else {
-                val compact = secondaryCompact()
+                // Dual engine mode: every output is already named by the
+                // engine's own aggregate line, and the legacy single-output
+                // secondary driver never runs on that path — its permanent
+                // "connecting" state used to append a bogus
+                // "YouTube vertical connecting…" tail onto a LIVE line.
+                val compact = if (activeDualEngine != null) null else secondaryCompact()
                 if (compact != null && !text.contains(secondaryLabel)) {
                     text = "$text • $compact"
                 }

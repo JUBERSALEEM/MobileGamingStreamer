@@ -36,7 +36,9 @@ fun floatingStatusFor(
     message.startsWith(BroadcastStatusMessages.PARTLY_LIVE_PREFIX) && stopRequested ->
         FloatingStatus.STOPPING
     message.startsWith(BroadcastStatusMessages.PARTLY_LIVE_PREFIX) -> FloatingStatus.PARTIAL
-    kind == BroadcastStatusKind.STARTING && stopRequested -> FloatingStatus.STOPPING
+    (kind == BroadcastStatusKind.STARTING || kind == BroadcastStatusKind.RECONNECTING) && stopRequested ->
+        FloatingStatus.STOPPING
+    kind == BroadcastStatusKind.RECONNECTING -> FloatingStatus.RECONNECTING
     kind == BroadcastStatusKind.STARTING && message.contains("reconnect", ignoreCase = true) ->
         FloatingStatus.RECONNECTING
     kind == BroadcastStatusKind.STARTING -> FloatingStatus.STARTING

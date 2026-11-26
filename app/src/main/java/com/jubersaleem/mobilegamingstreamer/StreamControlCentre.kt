@@ -58,13 +58,14 @@ fun StreamControlCentrePage(
     val kind = classifyBroadcastStatus(status, broadcastActive, broadcastStarting)
     val tone = when {
         broadcastActive -> ClayTone.Live
+        kind == BroadcastStatusKind.RECONNECTING || kind == BroadcastStatusKind.PARTIAL -> ClayTone.Warning
         broadcastStarting || captureActive -> ClayTone.Active
-        kind == BroadcastStatusKind.PARTIAL -> ClayTone.Warning
         kind == BroadcastStatusKind.ERROR -> ClayTone.Alert
         else -> ClayTone.Idle
     }
     val stateLabel = when {
         broadcastActive -> "ON AIR"
+        kind == BroadcastStatusKind.RECONNECTING -> "RECONNECTING"
         broadcastStarting -> "CONNECTING"
         captureActive -> "CAPTURING"
         kind == BroadcastStatusKind.PARTIAL -> "PARTLY LIVE"

@@ -11,8 +11,11 @@ import java.util.Locale
  * horizontal (16:9) feed is the YouTube Direct output. The vertical (9:16)
  * feed is a second, independently encoded output that publishes to the same
  * broadcast with YouTube's SECOND stream key. The second key is entered by the
- * user from Live Control Room; it is never derived from OAuth and never taken
- * from YouTube's backup ingest.
+ * user from Live Control Room; it is never derived from OAuth. The two feeds
+ * use different YouTube ingests: the horizontal feed keeps the PRIMARY ingest,
+ * and the vertical feed uses the BACKUP ingest. YouTube rejects two
+ * ingestions on the primary URL, and its own error names the backup for the
+ * second stream.
  *
  * Nothing in this file prints, logs or returns a URL or key in a message.
  * Every refusal names the destination and what must change.
@@ -24,7 +27,7 @@ object YouTubeIngest {
         /** `a.` ingest: the primary URL YouTube Direct uses. */
         PRIMARY,
 
-        /** `b.` ingest: YouTube's backup. Never a dual-stream vertical target. */
+        /** `b.` ingest: YouTube's backup. The dual-stream vertical target. */
         BACKUP,
 
         /** Any other YouTube RTMP(S) ingest host. */
@@ -133,10 +136,15 @@ object YouTubeDualStreamPolicy {
 
     /** Manual Studio steps. The second key cannot be provisioned by the Data API. */
     val STUDIO_SETUP_STEPS: List<String> = listOf(
+        // Prerequisites YouTube Studio shows before the vertical layout can be edited.
+        "To edit the vertical layout in YouTube Studio, schedule the stream on the Manage page first.",
+        "In Studio, turn off Autostart for the stream, then start sending the ingestion before you edit the vertical layout.",
+        // Worded without the uppercase acronym: PhaseMStructureTest bans it in source.
+        "Keep your encoder in standard dynamic range (SDR). This app sends SDR video only.",
         "Open the live stream in YouTube Studio and go to the Stream settings.",
         "Set the vertical preview's output to Encoder, and choose the RTMP(S) protocol.",
-        "Copy the RTMPS Stream URL from Live Control Room. It must start with rtmps://, not rtmp://.",
-        "Select the second stream key for the vertical feed and copy it. Do not use the backup URL.",
+        "Copy the BACKUP RTMPS Stream URL (b.rtmps.youtube.com) from Live Control Room. It must start with rtmps://, not rtmp://. The horizontal feed keeps the primary URL.",
+        "Select the second stream key for the vertical feed and copy it.",
         "Paste the RTMPS Stream URL and the second key into this app. The horizontal feed keeps the primary key.",
         "Add the vertical feed before the broadcast starts. YouTube does not accept a new vertical stream after it has started."
     )
@@ -146,7 +154,8 @@ object YouTubeDualStreamPolicy {
      * a single named reason. Rules, in order:
      *  1. every URL is a usable rtmp or rtmps address;
      *  2. the vertical feed needs the horizontal YouTube feed selected too;
-     *  3. the vertical feed must be a YouTube ingest and never the backup ingest;
+     *  3. the vertical feed must be YouTube's backup ingest or another YouTube
+     *     ingest, never the primary ingest the horizontal feed uses;
      *  4. the vertical feed must carry its own stream key;
      *  5. no two targets may publish to the same URL or the same stream key;
      *  6. a generic Custom RTMP destination must not point at a YouTube ingest
@@ -174,9 +183,11 @@ object YouTubeDualStreamPolicy {
                     "Dual-stream publishes both feeds to one broadcast."
             }
             when (YouTubeIngest.classify(vertical.url)) {
-                YouTubeIngest.Kind.BACKUP ->
-                    return "${vertical.label} cannot use YouTube's backup ingest. " +
-                        "Copy the RTMPS Stream URL for the second key from Live Control Room."
+                YouTubeIngest.Kind.PRIMARY ->
+                    return "${vertical.label} cannot use YouTube's primary ingest, which the horizontal feed " +
+                        "already uses. YouTube rejects a second ingestion on the primary URL. " +
+                        "Use the backup RTMPS Stream URL for the vertical feed."
+                YouTubeIngest.Kind.BACKUP -> Unit
                 YouTubeIngest.Kind.NOT_YOUTUBE ->
                     return "${vertical.label} must use the YouTube URL from Live Control Room " +
                         "with the second stream key."
