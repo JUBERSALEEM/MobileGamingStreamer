@@ -87,4 +87,40 @@ class YouTubeDualWiringStructureTest {
         assertTrue(page.contains("YouTubeDualStreamPolicy\n                .STUDIO_SETUP_STEPS") ||
             page.contains("YouTubeDualStreamPolicy.STUDIO_SETUP_STEPS"))
     }
+
+
+    // Autostart: dual broadcasts are created with enableAutoStart off, and only
+    // the dual path requests LIVE (once the horizontal feed is on the wire).
+    @Test
+    fun dualBroadcastIsCreatedWithAutostartOffAndDirectStaysOn() {
+        val api = src("direct/YouTubeDirectApi.kt")
+        assertTrue(api.contains("enableAutoStart: Boolean = true"))
+        assertTrue(api.contains("\$enableAutoStart,"))
+        val provisioning = src("direct/DirectProvisioning.kt")
+        assertTrue(provisioning.contains("enableAutoStart: Boolean = true"))
+        assertTrue(provisioning.contains("privacy, scheduledStartIso, enableAutoStart"))
+        val activity = src("MainActivity.kt")
+        assertTrue(activity.contains("enableAutoStart = !dualPlanned"))
+        assertTrue(activity.contains("it.id == YouTubeDualVerticalSettings.OUTPUT_ID"))
+    }
+
+    @Test
+    fun horizontalFeedRequestsLiveForDualBroadcastOnce() {
+        val service = src("capture/RtmpBroadcastService.kt")
+        val callbacks = service.indexOf("override fun onPipelineLive(id: String)")
+        assertTrue("dual onPipelineLive missing", callbacks > 0)
+        val body = service.substring(callbacks, service.indexOf("override fun onPipelineReconnecting", callbacks))
+        assertTrue(body.contains("id == CustomDestinationPolicy.YOUTUBE_ID"))
+        assertTrue(body.contains("!liveTransitionFired"))
+        assertTrue(body.contains("startDirectLiveVerification(broadcastId)"))
+        // The vertical feed must never request the transition.
+        assertFalse(body.contains("YouTubeDualVerticalSettings.OUTPUT_ID"))
+    }
+
+    @Test
+    fun customRtmpDefaultServerIsNotYouTubePrimary() {
+        val activity = src("MainActivity.kt")
+        assertFalse(activity.contains("private var server by mutableStateOf(\"rtmp://a.rtmp.youtube.com"))
+        assertTrue(activity.contains("private var server by mutableStateOf(\"\")"))
+    }
 }

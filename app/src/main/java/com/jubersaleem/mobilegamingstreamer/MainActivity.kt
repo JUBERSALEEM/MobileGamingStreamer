@@ -148,7 +148,10 @@ class MainActivity : ComponentActivity() {
     private var streamAudioMuted by mutableStateOf(false)
     private var audioCaptureActive by mutableStateOf(false)
     private var showAccessibilityDisclosure by mutableStateOf(false)
-    private var server by mutableStateOf("rtmp://a.rtmp.youtube.com/live2")
+    // Blank by default. A pre-filled YouTube primary ingest made a Custom RTMP
+    // session collide with YouTube's own primary ingest ("More than one
+    // ingestion is using the primary URL").
+    private var server by mutableStateOf("")
     private var key by mutableStateOf("")
     private var rememberStreamKey by mutableStateOf(true)
     private var destination by mutableStateOf(StreamDestination.NONE)
@@ -1699,6 +1702,11 @@ class MainActivity : ComponentActivity() {
         val declaredProfile = directProfile?.let {
             CdnProfile.of(it.quality, DestinationProfileRules.snapFps(it.fps))
         } ?: CdnProfile.of(quality, fps.toIntOrNull() ?: 30)
+        // Dual-stream broadcasts are created with Autostart off so Studio's
+        // vertical layout editor is available. The dual path then requests LIVE.
+        val dualPlanned = planOutputs(currentLiveSelection()).any {
+            it.id == YouTubeDualVerticalSettings.OUTPUT_ID
+        }
         CrashCapture.crumb(this, "ingest profile=" + declaredProfile.label)
         var session = DirectLifecycle.reduce(DirectLifecycle.Session(), DirectLifecycle.Event.StartProvision)
         provisionThread = Thread({
@@ -1758,7 +1766,8 @@ class MainActivity : ComponentActivity() {
                 val outcome = DirectProvisioning.provision(
                     UrlConnectionTransport(), token, title, privacy,
                     provisioningNowIso(), profile = declaredProfile,
-                    refund = ::directRefund, spend = ::directSpend
+                    refund = ::directRefund, spend = ::directSpend,
+                    enableAutoStart = !dualPlanned
                 )
                 if (provisionCancelled || !startupGate.isCurrent(generation)) return@Thread
                 when (outcome) {

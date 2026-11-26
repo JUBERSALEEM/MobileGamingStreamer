@@ -52,6 +52,7 @@ import com.jubersaleem.mobilegamingstreamer.capture.VideoSourceFallbackPolicy
 import com.jubersaleem.mobilegamingstreamer.scene.SceneConfigCodec
 import com.jubersaleem.mobilegamingstreamer.destinations.DestinationPlanCodec
 import com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfileRules
+import com.jubersaleem.mobilegamingstreamer.destinations.CustomDestinationPolicy
 import com.jubersaleem.mobilegamingstreamer.scene.SceneSource
 import com.jubersaleem.mobilegamingstreamer.scene.SceneSwitchPlanner
 import com.jubersaleem.mobilegamingstreamer.scene.SceneTransitions
@@ -2353,6 +2354,20 @@ class RtmpBroadcastService : Service() {
         override fun onPipelineLive(id: String) {
             handler.post {
                 if (!dualGate.accepts(token)) return@post
+                // The horizontal feed is the YouTube Direct output. Once it is on the
+                // wire, request LIVE for the broadcast (created with Autostart off).
+                // Once per session; the vertical feed never requests it.
+                val broadcastId = directBroadcastId
+                if (id == CustomDestinationPolicy.YOUTUBE_ID && !broadcastId.isNullOrBlank() &&
+                    !liveTransitionFired && !stopping
+                ) {
+                    liveTransitionFired = true
+                    recordDiagnostic(
+                        DiagnosticEventId.DIRECT_TRANSITION,
+                        "horizontal feed live; requesting YouTube LIVE for the dual broadcast"
+                    )
+                    startDirectLiveVerification(broadcastId)
+                }
                 if (dualRecovering.remove(id)) {
                     recordDiagnostic(
                         DiagnosticEventId.RECOVERY_SUCCEEDED,

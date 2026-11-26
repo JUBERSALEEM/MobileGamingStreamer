@@ -92,11 +92,14 @@ collide with the YouTube horizontal feed.
   ingest cannot carry two ingestions. Risks, not yet verified on an account: YouTube may warn when the primary and backup
   streams differ in resolution (here 2560×1440 against 1080×1920). Its failover pairing rules may also apply to the
   two feeds. Receiver-side confirmation is required before this is treated as working.
-- **Autostart conflict (open).** YouTube Studio requires Autostart to be off before the
-  vertical layout can be edited. The app creates broadcasts with `enableAutoStart: true`
-  so that GO LIVE starts them. Whether the vertical layout editor works for an app-created
-  broadcast, and whether the Autostart toggle can be changed in Studio after creation, is
-  not verified on a real account.
+- **Autostart (changed in code; account test pending).** Dual-stream broadcasts are created with
+  `enableAutoStart: false`, so Studio's vertical layout editor is available. Direct and single-output
+  broadcasts keep `enableAutoStart: true`. The horizontal feed requests LIVE explicitly once its
+  transport is confirmed (`RtmpBroadcastService`, `DualCallbacks.onPipelineLive`, once per session).
+  Limitations: a reused broadcast keeps its stored Autostart setting, so an older broadcast with Autostart
+  on still starts on ingest. If the horizontal feed never goes live, no LIVE request is made and the
+  session ends at the startup deadline. A YouTube verification failure in dual mode is recorded in
+  diagnostics and does not stop the session. These behaviours are not verified on an account.
 - **Start order (open).** Studio's dialog implies ingestion can be running before the
   layout is edited. Step 6 above says the vertical feed must be added before the broadcast
   starts. These two statements are not reconciled and need an account test.

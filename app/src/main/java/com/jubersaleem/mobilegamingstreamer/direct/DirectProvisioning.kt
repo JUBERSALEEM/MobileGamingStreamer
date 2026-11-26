@@ -104,7 +104,9 @@ object DirectProvisioning {
          */
         profile: CdnProfile = CdnProfile.of("1080p", 30),
         refund: (cost: Int) -> Unit = {},
-        spend: (cost: Int) -> Boolean
+        spend: (cost: Int) -> Boolean,
+        /** Passed to a newly inserted broadcast only. Reused broadcasts keep their stored setting. */
+        enableAutoStart: Boolean = true
     ): Outcome {
         var spent = 0
         val sessionTitle = title.ifBlank { "Mobile Gaming Streamer" }
@@ -198,7 +200,7 @@ object DirectProvisioning {
                     val created = YouTubeDirectApi.insertBroadcast(
                         transport, accessToken, sessionTitle,
                         "Streamed live from Mobile Gaming Streamer.",
-                        privacy, scheduledStartIso
+                        privacy, scheduledStartIso, enableAutoStart
                     )
                 ) {
                     is YouTubeChatApi.ApiOutcome.Ok -> created.value
