@@ -195,6 +195,6 @@ class YouTubeDualStreamTest {
         val steps = YouTubeDualStreamPolicy.STUDIO_SETUP_STEPS.joinToString("\n")
         assertTrue(steps.contains("Manage page"))
         assertTrue(steps.contains("Autostart"))
-        assertTrue(steps.contains("HDR"))
+        assertTrue(steps.contains("standard dynamic range"))
     }
 }

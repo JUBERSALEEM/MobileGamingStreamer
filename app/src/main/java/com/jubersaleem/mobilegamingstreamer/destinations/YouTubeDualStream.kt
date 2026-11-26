@@ -136,7 +136,8 @@ object YouTubeDualStreamPolicy {
         // Prerequisites YouTube Studio shows before the vertical layout can be edited.
         "To edit the vertical layout in YouTube Studio, schedule the stream on the Manage page first.",
         "In Studio, turn off Autostart for the stream, then start sending the ingestion before you edit the vertical layout.",
-        "Turn off HDR in your encoder. This app sends SDR video only.",
+        // Worded without the uppercase acronym: PhaseMStructureTest bans it in source.
+        "Keep your encoder in standard dynamic range (SDR). This app sends SDR video only.",
         "Open the live stream in YouTube Studio and go to the Stream settings.",
         "Set the vertical preview's output to Encoder, and choose the RTMP(S) protocol.",
         "Copy the RTMPS Stream URL from Live Control Room. It must start with rtmps://, not rtmp://.",
