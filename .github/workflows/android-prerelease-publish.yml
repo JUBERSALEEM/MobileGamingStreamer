@@ -102,15 +102,20 @@ jobs:
           Changes in this build (see CHANGELOG.md, ${VERSION_NAME}-dev):
 
           Fixed:
-          - "Waiting for YouTube LIVE confirmation (status=ready)" no longer
-            hangs while the stream runs: the LIVE transition is retried
-            across the whole verification window, and skipped calls no
-            longer burn the retry budget. An Autostart-off dual broadcast
-            now flips live once the ingest settles.
+          - Chat: an HTML 404 from a VPN/proxy is now understood (gateway
+            interception) — one honest line, retrying, never a raw dump or
+            a dead session.
+          - Zooming the floating pill high no longer clips it (renders
+            saturate at the screen fit; your zoom is remembered).
+          - Screenshots and screen interaction work with every floating
+            overlay up (no overlay window is FLAG_SECURE any more; Samsung
+            ROMs refused screenshots before). The game keeps its inputs.
 
           Added:
-          - Pinch-to-zoom on the floating pill (0.8x-2.5x, remembered);
-            chrome and text zoom together, drag and tap unchanged.
+          - Bigger floating pill: 54dp, 32dp badge, 14sp values, wider
+            expand button.
+          - Redesign plan + approved mockups: one card per destination,
+            dedicated ACCOUNT page (docs/UI_REDESIGN_PLAN.md).
 
           Install: verify the SHA-256, copy the APK to the phone, and open it with the package installer.
           EOF

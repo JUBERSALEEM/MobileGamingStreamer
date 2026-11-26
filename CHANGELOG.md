@@ -1,3 +1,22 @@
+## 0.5.32-dev — Chat gateway fix, zoom saturation, overlay independence, bigger pill, redesign plan
+
+### Fixed
+- **The chat "ERROR: YouTube API HTTP 404: <!DOCTYPE html>…" is understood and survivable.** An HTML body means the call never reached YouTube's API — a VPN, proxy or captive portal intercepted it. The app now classifies a non-JSON response as a gateway interception, shows one honest line ("retrying — a VPN/proxy is likely intercepting"), keeps retrying with backoff, and never dumps raw HTML into the panel or halts the session. Real YouTube JSON errors still behave exactly as before (including the bounded liveChatNotFound re-resolve).
+- **Zooming the pill high no longer clips it.** The rendered zoom now saturates at the screen fit (the requested zoom is still saved and comes back once the dense stage shrinks the base row), so the scaled row can never hang off the window edge.
+- **The floating overlays are independent of the screen again.** No overlay window is FLAG_SECURE any more — a secure window made Samsung (and similar) ROMs refuse screenshots entirely while an overlay was visible. The full panel also stays non-focusable (it has no text field), so the game keeps key input and everything outside the overlays stays tappable. Screenshots and screen interaction work with every overlay up.
+
+### Added
+- **A bigger floating pill** (on top of 0.5.30's restyle): 54 dp tall, 32 dp icon badge, 14 sp values, 10 sp captions, 10 dp per-pill padding, 6 dp gaps, and a wider expand target — the button width grew (~46 dp on a normal phone).
+- **The redesign plan + approved mockups** (`docs/UI_REDESIGN_PLAN.md`, `docs/mockups/redesign-{a,b,c}*.png`): one card per destination, a dedicated ACCOUNT page, toggle-count = single/dual/multi. Four implementation phases follow in coming releases.
+
+### Reported limitations
+- **NOT DEVICE VERIFIED** — the gateway path needs a VPN-on test, the zoom cap a high-pinch test, screenshots a Samsung check.
+
+### Redesign plan (senior-developer analysis, to implement in phases)
+- **Pattern: one card per destination.** The LIVE page shows YouTube / YouTube Vertical / Custom RTMP as clay cards with an ON/OFF toggle and a live dot; 2+ ON = dual stream, all ON = multi (one caption states it, no jargon). Tap a card to configure it — Output Layout and Broadcast Manager fold into those sheets; Output Engineering keeps encoder-level settings only.
+- **A dedicated ACCOUNT page** (dock-level) owns all sign-in: YouTube grant, Custom RTMP vault, sign-out everywhere. The LIVE page never asks for a login — it deep-links to ACCOUNT.
+- Phases: (1) ACCOUNT page, (2) destination cards on LIVE, (3) destination sheets folding in Output Layout / Broadcast Manager, (4) cleanup + vocabulary pass. See `docs/UI_REDESIGN_PLAN.md` for scope, tests and acceptance per phase.
+
 ## 0.5.31-dev — LIVE confirmation retries the whole window; pinch-to-zoom floating pill
 
 ### Fixed
