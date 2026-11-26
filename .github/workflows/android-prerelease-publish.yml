@@ -102,19 +102,14 @@ jobs:
           Changes in this build (see CHANGELOG.md, ${VERSION_NAME}-dev):
 
           Added:
-          - Dual-stream ingest policy YouTube accepts: horizontal keeps the
-            primary ingest, vertical uses the backup ingest with its own key.
-          - Dual broadcasts request YouTube LIVE themselves (Autostart off).
-          - RECONNECTING shown as its own honest status.
-          - Manual RTMP in Output Layout with enable toggle.
+          - Floating HUD restyled to the claymorphic pack: rose clay icon
+            badge, separate 3D slate pills for LIVE / WATCHING / VIEWS /
+            MSGS / TIME, round clay expand button.
+          - Sized up for readability (50dp pill, 30dp badge, 13sp values).
 
           Fixed:
-          - The vertical feed can no longer use YouTube's primary ingest
-            (YouTube rejects a second ingestion on it — the stuck
-            "connecting…" seen on device). Save and GO LIVE refuse it and
-            say what to copy instead.
-          - False "connecting…" tail removed from LIVE status lines.
-          - Custom RTMP no longer defaults to YouTube's primary ingest.
+          - (none — visual restyle; values, behaviour and the dense
+            fit-safety stage are unchanged)
 
           Install: verify the SHA-256, copy the APK to the phone, and open it with the package installer.
           EOF

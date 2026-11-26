@@ -1,3 +1,12 @@
+## 0.5.30-dev — Floating HUD: 3D claymorphic per-stat pills, sized up
+
+### Added
+- **The floating live pill now uses the claymorphic floating-HUD design pack.** Every element is its own opaque 3D clay pill on a transparent row: the app icon a rose-red clay circle (`#FF5874 → #E11D48 → #BE123C`), the status chip and each stat (WATCHING / VIEWS / MSGS / TIME) a dark slate 3D clay stadium with highlight bevel and specular rim (Light theme gets a light-clay equivalent so its dark text keeps contrast), and the expand control a round clay button. Opaque pills keep the values readable over any game frame. LIVE / ERROR colour rides the status text.
+- **Sized up — "a little big, not too small".** Normal pill 46 → 50 dp tall, icon badge 24 → 30 dp, stat values 11 → 13 sp, captions 8 → 9 sp, per-pill padding 3 → 8 dp, gaps 4 → 5 dp. The dense stage (42 dp / 11 sp) stays the automatic fit-safety net, so all seven elements still fit the smallest screens — nothing is ever clipped or hidden.
+
+### Reported limitations
+- **NOT DEVICE VERIFIED.** JVM-tested and structure-pinned; the clay look and the new sizing need a glance on a real phone over a bright game frame.
+
 ## 0.5.29-dev — Multi-stream fixed: YouTube dual-ingest policy, Autostart/LIVE request, honest dual status
 
 ### Added
