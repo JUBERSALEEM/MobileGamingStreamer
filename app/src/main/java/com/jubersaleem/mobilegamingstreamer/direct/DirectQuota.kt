@@ -8,12 +8,13 @@ import com.jubersaleem.mobilegamingstreamer.chat.ChatQuotaLedger
  * The control plane (provision + transitions + stats polls) spends
  * from its own day-capped ledger, persisted by the callers
  * (activity provisions, service transitions/polls) under one shared
- * prefs slot. The cap is deliberately small: a session provisions
- * once (52–152 units), transitions twice (100), and polls stats at
- * 1 unit/minute — a 2-hour session stays near 270 units, far under
- * the 1,000-unit guardrail, which itself sits far under Google's
- * 10,000-unit default project quota that the chat provider's
- * separate ledger guards.
+ * prefs slot. Provisioning and LIVE transitions may use the whole
+ * cap. Viewer stats polls (1 unit every 20 s, about 360 units for a
+ * 2-hour session) may only use the cap minus [LIVE_RESERVE], so a
+ * busy day of polling can never starve the LIVE transition, which is
+ * what keeps YouTube chat from attaching. The cap itself sits far
+ * under Google's 10,000-unit default project quota that the chat
+ * provider's separate ledger guards.
  *
  * Two ledgers guard one Google pool, so NEITHER is authoritative:
  * a `quotaExceeded` answer from the API always wins (terminal for
@@ -26,14 +27,22 @@ object DirectQuota {
     const val KEY_LEDGER = "youtube_direct_ledger_v1"
     const val DAY_CAP = 1_000
 
+    /** Units kept back from viewer stats for LIVE transitions (five at 50 each). */
+    const val LIVE_RESERVE = 300
+
     /**
      * Spend [cost] at [wallMs] against the [stored] ledger encoding.
      * Returns the new ledger + its encoding, or null when the
      * guardrail refuses (caller must stop BEFORE the network call).
      */
-    fun spend(stored: String?, wallMs: Long, cost: Int): Pair<ChatQuotaLedger, String>? {
+    fun spend(
+        stored: String?,
+        wallMs: Long,
+        cost: Int,
+        cap: Int = DAY_CAP
+    ): Pair<ChatQuotaLedger, String>? {
         val ledger = ChatQuotaLedger.decode(stored) ?: ChatQuotaLedger()
-        val next = ledger.trySpend(wallMs, cost, DAY_CAP) ?: return null
+        val next = ledger.trySpend(wallMs, cost, cap) ?: return null
         return next to next.encode()
     }
 

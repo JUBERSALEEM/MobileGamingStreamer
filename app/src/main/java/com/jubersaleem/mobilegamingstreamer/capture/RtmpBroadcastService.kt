@@ -3236,7 +3236,7 @@ class RtmpBroadcastService : Service() {
         }
         when (val outcome = DirectStats.fetch(
             UrlConnectionTransport(), token, videoId,
-            refund = ::directRefund, spend = ::directSpend
+            refund = ::directRefund, spend = ::directStatsSpend
         )) {
             is DirectStats.Outcome.Ok -> {
                 directStatsConcurrent = outcome.stats.concurrentViewers
@@ -3273,12 +3273,21 @@ class RtmpBroadcastService : Service() {
     }
 
     /** Direct guardrail spend (caller persists the ledger first). */
-    private fun directSpend(cost: Int): Boolean {
+    private fun directSpend(cost: Int): Boolean = directSpendCapped(cost, DirectQuota.DAY_CAP)
+
+    /**
+     * Viewer stats spend only below the LIVE reserve: stats polling can
+     * never use the units the LIVE transition needs.
+     */
+    private fun directStatsSpend(cost: Int): Boolean =
+        directSpendCapped(cost, DirectQuota.DAY_CAP - DirectQuota.LIVE_RESERVE)
+
+    private fun directSpendCapped(cost: Int, cap: Int): Boolean {
         return try {
             val prefs = getSharedPreferences(DirectQuota.PREFS, MODE_PRIVATE)
             val spent = DirectQuota.spend(
                 prefs.getString(DirectQuota.KEY_LEDGER, null),
-                System.currentTimeMillis(), cost
+                System.currentTimeMillis(), cost, cap
             ) ?: return false
             prefs.edit().putString(DirectQuota.KEY_LEDGER, spent.second).apply()
             true

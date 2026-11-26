@@ -57,7 +57,8 @@ class ServiceWiringStructureTest {
         assertTrue(service.contains("private fun directRefund(cost: Int)"))
         assertTrue(service.contains("DirectQuota.refund("))
         assertTrue(service.contains("settleDirectRefund(outcome, YouTubeDirectApi.COST_TRANSITION)"))
-        assertTrue(service.contains("refund = ::directRefund, spend = ::directSpend"))
+        assertTrue(service.contains("refund = ::directRefund, spend = ::directStatsSpend"))
+        assertTrue("stats stay below the LIVE reserve", service.contains("DirectQuota.DAY_CAP - DirectQuota.LIVE_RESERVE"))
     }
 
     @Test fun extraOutputsAttachFailSampleAndStop() {
