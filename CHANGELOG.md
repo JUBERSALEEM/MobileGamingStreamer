@@ -1,21 +1,13 @@
 ## 0.5.27-dev — Claymorphism UI redesign: control centre, Output Layout, Broadcast Manager, themes, diagnostics
 
 ### Theme engine: Clay, Glass and Neumorphism (source change, not device-verified)
-- **Surface style (Settings → Appearance).** Clay (default, unchanged), Glass and Neumorphism. Saved on device under `theme_material_v1`. Every card, section and icon tile draws through `clayMaterial`, so the style applies to all of them at once.
-- **Glass.** Translucent frosted surfaces over a soft colour field. On Android 12 (API 31) and newer the backdrop is blurred with `RenderEffect`. Below API 31 the surface is a translucent film with an edge highlight. Blur samples the static ambient backdrop, not scrolling content.
-- **Neumorphism.** One tone per base, with light and dark shadows drawn through framework `Paint` shadow layers. Inset wells use the same shadows drawn inside the shape.
-- **Contrast.** Glass fill and spot opacities are pinned by `GlassContrastTest` (WCAG 4.5:1 for body text and status inks).
-- Layouts, the overlay pill and the floating views are unchanged.
-- Verification status: CI-compiled and unit-tested (Development CI and emulator smoke green on `c3ccd13`). Not verified on a physical device or visually. Details in `docs/THEME_ENGINE.md`.
-
-### Added
-- **Compact Stream control centre.** The Stream tab now shows destination summary, broadcast info, current scene, pre-flight readiness and GO LIVE — technical settings moved to Output Layout / Output Engineering.
-- **Output Layout (Settings → Output Layout).** Independent expandable cards per destination with the exact Settings pill toggle, per-destination resolution, frame rate, orientation, bitrate and scaling, plus encoder selection. OFF excludes from GO LIVE; ON but disconnected retains settings but is not ready.
-- **Metadata / Broadcast Manager (Settings → Metadata).** Title, description and privacy are sent to YouTube via the existing `liveBroadcasts.insert` (same OAuth grant, no new scopes). Tags, category, game name and thumbnail are local-only presets (the broadcast API has no fields for them). RTMP sends no metadata — the UI says so.
-- **Persistent Appearance (Settings → Appearance).** Dark, Light and System clay themes, saved on device and applied app-wide via the existing complete palettes.
-- **Stream Diagnostics (Settings → Diagnostics).** Genuine session telemetry (capture, bitrate, FPS, drops, reconnects, encoder/network, audio) with "—" for unavailable metrics. No keys, tokens or credentials shown.
-- **Advanced Settings (Settings → Advanced).** Bitrate governor, I-frame interval and visual-mode link — only settings the engine honours.
-- **Floating bar enhancements.** App icon tap opens the expanded dashboard; game, destination, resolution and FPS ride the pill's info line without new columns. Dragging, position persistence and `FLAG_SECURE` capture exclusion were already present and are preserved.
+- **Surface style (Settings → Appearance).** Clay (default, unchanged), Glass or Neumorphism. Saved on device as `theme_material_v1` and applied globally to every card, section, icon tile, button, field, nav item and menu row.
+- **Interaction states.** Each surface renders rest, pressed, selected and focused. Neumorphic surfaces cross-fade from raised to pressed and sit in their well when selected. Glass surfaces dim their sheen when pressed and take an accent rim when selected. Every style draws a 2dp keyboard focus ring.
+- **Glass.** Translucent frosted surfaces over a soft colour field, blurred on Android 12 (API 31) and newer. Light mode adds a sheen and an accent tint for selected items. Dark mode uses the rim only, because a sheen lowers text contrast below 4.5:1.
+- **Neumorphism.** One tone per base, soft light and dark shadows, and a 1dp hybrid border for edge contrast.
+- **Contrast.** Glass fill, sheen and tint values are pinned by `GlassContrastTest` (WCAG 4.5:1 for body text and status inks). The focus ring is pinned at 3:1 (`MgsStyleEngineTest`).
+- Layouts, the overlay pill and floating views are unchanged.
+- Verification: Development CI and the emulator smoke run are green on `0ef5da7`. Not verified on a physical device or visually. Details in `docs/THEME_ENGINE.md`.
 
 ### Fixed (dual-output startup, pre-release build)
 - **LIVE now requires media.** A destination shows LIVE only after its RTMP publish is accepted and video has actually been written to its socket. An accepted connection alone shows "connected, waiting for media".

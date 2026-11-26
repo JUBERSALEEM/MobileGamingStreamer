@@ -1,86 +1,109 @@
 # Theme engine: Clay, Glass and Neumorphism
 
-Status: source change on `arena/42b54d32-mobilegamingstreamer`. CI-compiled and
-unit-tested on `c3ccd13`. Not device-verified and not visually verified. Report those results separately.
+Status: source change on `arena/42b54d32-mobilegamingstreamer`. Compiled and
+unit-tested by Development CI and the emulator smoke run on `0ef5da7`. Not
+device-verified and not visually verified. Report those separately.
 
-## Model
+## Structure (three layers)
 
-- `MgsMaterial { CLAY, GLASS, NEUMORPHISM }` (`MgsMaterialTokens.kt`) is carried on
-  `MgsPalette.material`. Clay is the default, so existing installs keep the shipped look.
-- `Modifier.clayMaterial(...)` (`ClayMaterial.kt`) dispatches on `palette.material`:
-  - CLAY → `clayMaterialDrawn` (the original ProGlass drawing, unchanged).
-  - GLASS → `glassMaterial` (`GlassMaterial.kt`).
-  - NEUMORPHISM → `neumorphicMaterial` (`NeuMaterial.kt`).
-- Every card, section and icon tile reaches `clayMaterial` through `clayRaisedModifier`,
-  `clayInsetModifier`, `ClayButton`, `ClayOptionGroup`, `ClayNavDock`, `ClayIconBadge`
-  and `ClayIconButton`. Icon glyphs use palette colours, so they follow the active theme.
-- The root background (`AppShell.kt`) draws through `drawMgsRootBackground`, which
-  depends on the material. Glass adds the ambient spots that glass surfaces blur.
-- Persistence: `ThemePrefs.KEY_THEME_MATERIAL` (`theme_material_v1`). Missing or
-  unknown values fall back to CLAY. Mode (`theme_mode_v1`) is unchanged.
+1. **Primitives.** `MgsPalette` (colours), `GlassTokens`, `NeuTokens`
+   (`MgsMaterialTokens.kt`): opacities, blur radius, shadow offsets and blur, and
+   border alphas. These are the only numbers the drawing code uses.
+2. **Semantic.** `MgsStyleEngine.recipe(palette)` (`MgsStyleEngine.kt`) turns the
+   palette and tokens into `MgsRecipe`: accent, focus ring, hybrid border, glass
+   sheen, glass selected tint. Components and materials read recipes, never
+   palette fields directly.
+3. **Material and state.** `Modifier.clayMaterial(...)` (`ClayMaterial.kt`)
+   dispatches on `palette.material` to the clay, glass or neumorphic drawing code,
+   then applies the shared focus ring. Each surface gets an `MgsSurfaceState`:
+   - `pressed` (0..1, animated by the component),
+   - `selected` (a neumorphic surface sits in its well; glass gets an accent rim),
+   - `focused` (2dp accent ring, all styles).
+
+Every card, section, icon tile, button, field, nav item, toggle row and menu row
+reaches this path through `clayRaisedModifier` / `clayInsetModifier` or
+`clayMaterial`. The root background draws through `drawMgsRootBackground`.
+
+## Choice model
+
+- Surface style: Clay (default, unchanged), Glass, Neumorphism. Set globally in
+  Settings › Appearance and saved as `theme_material_v1`. The choice applies to
+  every surface at once. Per-surface overrides are not part of this design.
+- Mode: Dark, Light or System (`theme_mode_v1`), unchanged.
+- Clay ignores `pressed` and `selected`, so the shipped look is unchanged. Its
+  press behaviour stays as before.
 
 ## Glass
 
-- Blur: `GraphicsLayer.renderEffect` with a `RenderEffect` blur on API 31+. The layer
-  re-draws the root backdrop at the surface's window position, so the blur samples the
-  same field the root shows, not the card's content. The blur is clipped to the shape.
-- Below API 31: no blur. The surface is the translucent fill plus an edge rim.
-- Limits:
-  - Scrolling content behind a card is not blurred. Only the static ambient field is.
-  - A surface inside a separate window (dialog, bottom sheet) samples that window's
-    ambient field, not the main window's.
-  - Compose `Modifier.blur` blurs only a node's own content, so it cannot frost what is
-    behind a card. That is why the backdrop is re-drawn instead.
-- Opacity values are in `GlassTokens` and pinned by `GlassContrastTest`. Light fills are
-  0.66 (card), 0.78 (control), 0.84 (chip). Dark control is 0.76. Wells are 0.92. The
-  light ambient spot is 0.12 and the dark spot is 0.22.
+- Layers: backdrop blur (API 31+, `RenderEffect` on a `GraphicsLayer` that
+  re-draws the root backdrop at the surface's window position), translucent fill,
+  accent tint when selected, sheen and specular highlight, gradient rim, and an
+  accent rim when selected.
+- Below API 31 the blur is skipped. The surface is the translucent fill, the sheen
+  and the rim.
+- Light mode: sheen alpha 0.30, selected tint alpha 0.10.
+- Dark mode: no sheen and no tint. A white layer at any strength over the dark
+  fill lowers `primaryInk` below 4.5:1 (measured, see Verification), so dark glass
+  relies on the rim and the fill.
+- Pressed: the sheen is halved, and the rim gets brighter.
+- Limits: the blur samples the static ambient field, not content that scrolls
+  behind the card. A surface in a separate window samples that window's ambient.
 
 ## Neumorphism
 
-- One tone per base. The light shadow is up-left and the dark shadow is down-right,
-  both drawn with framework `Paint.setShadowLayer` in `drawBehind`. One Compose
-  `Modifier.shadow` gives one shadow, so it cannot produce this effect.
-- Inset wells draw the same two shadows inside the shape, clipped to it, using an
-  even-odd hole ring.
-- Offsets and blur by rank are in `NeuTokens`. Neumorphism has no rim.
+- One tone per base. Outer shadows (light up-left, dark down-right) fade out as
+  inner shadows fade in, with `depth` going from 0 to 1. Pressed cross-fades in
+  step with the finger. Selected sits at depth 1.
+- Hybrid border: 1dp, shade colour, for non-text contrast on the edge. Selected
+  surfaces take a 1.5dp accent border.
+- Two shadows need framework `Paint.setShadowLayer`; Compose `Modifier.shadow`
+  cannot draw both.
 
 ## Rules kept
 
 - `ClayEngineStructureTest` forbids Compose `dropShadow`, `innerShadow` and
-  `graphics.shadow.Shadow` in the clay sources, which now include `GlassMaterial.kt`,
-  `NeuMaterial.kt` and `MgsMaterialTokens.kt`. Text is never inside a shadow or a blur.
-- Layouts, the overlay pill and floating views are unchanged. Floating views are not
-  re-themed.
+  `graphics.shadow.Shadow` in the clay sources, including `GlassMaterial.kt`,
+  `NeuMaterial.kt`, `MgsMaterialTokens.kt` and `MgsStyleEngine.kt`. Text is never
+  inside a shadow or a blur.
+- Layouts, the overlay pill and the floating views are unchanged. Floating views
+  are not re-themed.
 
-## Not implemented
+## Research basis
 
-- A per-card or per-section override on top of the global style. Every surface follows
-  the global choice. A per-surface override would need a confirmed design.
-- The two `Color(0xFF101018)` backgrounds in `studio/canvas/SceneCanvas.kt` and
-  `studio/live/LiveTransitionSection.kt` are video-preview surfaces and stay dark.
-
-## Research sources (web, recorded at time of work)
-
-- Stack Overflow 78740780: `RenderEffect` via `graphicsLayer` on API 31+; background
-  must be transparent for blur.
-- GitHub `shufajiaok/LiquidGlass`: backdrop redraw plus blur on API 31+; below 31 a
-  translucent film with an edge light.
-- GitHub `styropyr0/PrismalAGSL`: tiers by API level with a capability check.
-- Haze docs (`chrisbanes.github.io/haze/latest/blur/`): `hazeSource`/`hazeEffect`,
-  `RenderEffect` on API 31+, translucent scrim below. Considered; not added as a
-  dependency in this change.
-- Neumorphism references (Medium, Stack Overflow 68996525, Gist Andrew0000): two
-  opposing shadows and an inset shadow for pressed states.
-- Compose API (developer.android.com): `GraphicsLayer.record`, `drawLayer`,
-  `rememberGraphicsLayer`, `GraphicsLayer.renderEffect` (ignored below API 31).
+- Apple Liquid Glass (2025) refracts and reacts to light; glassmorphism (2020)
+  blurs. Reduced transparency needs a solid fallback. Sources:
+  liquidglassdesign.com "What Is Liquid Glass?"; designedforhumans.tech
+  "Liquid Glass: smart or bad for accessibility".
+- Haze 2.0 adds Glass styles (regular and clear), interaction-aware hover, focus and
+  press, and performance modes. It is a pre-release dependency, so this change
+  builds the engine in-house and does not add it. Source: chrisbanes.me "Haze 2.0".
+- Neumorphism accessibility: low contrast fails WCAG on text and non-text elements.
+  Fixes that were adopted: an accent cue on interactive elements, a visible focus
+  ring (non-text 3:1), a hybrid border, and a pressed state that changes shadow
+  direction. Sources: setproduct.com neumorphism guide; csstools.io neumorphism guide;
+  digitalheroes.co.in neumorphism 2026.
+- Token architecture: primitives feed semantic roles, which feed components, and
+  themes change the semantic layer only. Sources: css-architecture.com "Token
+  Fundamentals"; hackernoon.com "Semantic Design Tokens That Scale Across Platforms".
+- Material 3 state layers and motion: the press and focus treatments follow state
+  changes with short, fixed-length tweens (130 ms here). Source: whoavidwivedi/Fold
+  PR #13 (M3 state layers, opacities 0.08 hover and 0.12 press and focus).
 
 ## Verification
 
-- Contrast values were computed offline with the same WCAG formula before being pinned.
-  Results: light glass minimum 4.52:1, dark glass minimum 4.59:1.
-- CI on `c3ccd13` (commit that compiles): Development CI run 45894258152 success
-  (unit tests and the unit-tests-executed check passed), Android Emulator Smoke Tests
-  run 45894258150 success. The first push (`0bcde33`) failed to compile on a missing
-  `positionInWindow` import; fixed in `c3ccd13`.
-- Not verified: physical device, visual rendering of Glass or Neumorphism, and blur
-  output on Android 12+. No screenshots were taken.
+- Contrast, computed offline with the WCAG formula, then pinned by tests:
+  - Light glass body text and status inks: minimum 4.5:1 or higher on every fill,
+    spot and sheen case (GlassContrastTest). Light selected-tint minimum was 5.24:1.
+  - Dark glass with sheen or tint at any strength: `primaryInk` fell to 3.3 to 3.8:1.
+    That is why dark sheen and tint are zero.
+  - Focus ring (primary) against background: light 5.10:1, dark 6.55:1, against
+    `surfaceDeep` light 3.87:1 (MgsStyleEngineTest checks 3:1 on all backdrops).
+- CI on `0ef5da7`: Development CI run 45895971024 success (compile, unit tests,
+  release build, and the unit-tests-executed check). Android Emulator Smoke Tests
+  run 45895971057 success.
+- CI notice: one DEX file holds 65,512 method references against the 65,536
+  per-DEX limit. The build is split across four DEX files, so this is not a failure
+  now, but further code growth should be watched.
+- Not verified: physical device, visual appearance of Glass or Neumorphism, blur
+  output on Android 12+, and reduced-transparency behaviour. No screenshots were
+  taken in this change.
