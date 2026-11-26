@@ -103,10 +103,10 @@ object DirectProvisioning {
          * late failure. Defaults to the app's stock profile.
          */
         profile: CdnProfile = CdnProfile.of("1080p", 30),
-        refund: (cost: Int) -> Unit = {},
-        spend: (cost: Int) -> Boolean,
         /** Passed to a newly inserted broadcast only. Reused broadcasts keep their stored setting. */
-        enableAutoStart: Boolean = true
+        enableAutoStart: Boolean = true,
+        refund: (cost: Int) -> Unit = {},
+        spend: (cost: Int) -> Boolean
     ): Outcome {
         var spent = 0
         val sessionTitle = title.ifBlank { "Mobile Gaming Streamer" }
