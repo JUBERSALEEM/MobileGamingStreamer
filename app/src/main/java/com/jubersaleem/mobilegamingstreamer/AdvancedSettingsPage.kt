@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material3.Text
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.text.font.FontWeight
@@ -29,7 +31,12 @@ fun AdvancedSettingsPage(
     floatingControlsAvailable: Boolean = false,
     onEnableFloatingControls: () -> Unit = {},
     /** The detailed stream settings (orientation, bitrate, per-output profiles). */
-    streamSettings: (@Composable () -> Unit)? = null
+    streamSettings: (@Composable () -> Unit)? = null,
+    /** Encoder test, restored from the removed Tools page. */
+    captureActive: Boolean = false,
+    broadcastActive: Boolean = false,
+    onStartCaptureTest: () -> Unit = {},
+    onStopCaptureTest: () -> Unit = {}
 ) {
     val p = LocalMgsPalette.current
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -46,6 +53,38 @@ fun AdvancedSettingsPage(
             subtitle = "Detailed video and per-output settings. Most people never need these."
         )
         streamSettings?.invoke()
+        ClaySurface(shape = RoundedCornerShape(28.dp)) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                ClaySectionLabel("Encoder test")
+                Text(
+                    text = "Tests the H.264 encoder without connecting to a streaming platform. " +
+                        "Not available while a broadcast is running.",
+                    color = p.muted,
+                    fontSize = 11.sp,
+                    lineHeight = 16.sp
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    ClayButton(
+                        label = "START TEST",
+                        onClick = onStartCaptureTest,
+                        enabled = !captureActive && !broadcastActive,
+                        icon = Icons.Rounded.PlayArrow,
+                        modifier = Modifier.weight(1f)
+                    )
+                    ClayButton(
+                        label = "STOP TEST",
+                        onClick = onStopCaptureTest,
+                        enabled = captureActive,
+                        style = ClayButtonStyle.Raised,
+                        icon = Icons.Rounded.PowerSettingsNew,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
         // The overlay is started only from here or after GO LIVE. This page is
         // reachable from Settings; the old Tools tab is no longer in the nav.
         ClaySurface(shape = RoundedCornerShape(28.dp)) {

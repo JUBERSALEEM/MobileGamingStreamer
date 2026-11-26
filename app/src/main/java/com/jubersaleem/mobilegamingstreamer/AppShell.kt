@@ -590,6 +590,7 @@ fun StudioShell(
                         },
                         showSimple = simple,
                         showAdvanced = !simple,
+                        audioMode = state.audioMode,
                         onOpenAdvanced = { actions.onPageChange(SettingsRoutes.ADVANCED) }
                     )
                 }
@@ -628,6 +629,10 @@ fun StudioShell(
                     SettingsRoutes.ADVANCED -> AdvancedSettingsPage(
                         onBack = { actions.onPageChange("SETTINGS") },
                         streamSettings = { streamWorkspace(false) },
+                        captureActive = state.captureActive,
+                        broadcastActive = state.broadcastActive,
+                        onStartCaptureTest = actions.onStartCaptureTest,
+                        onStopCaptureTest = actions.onStopCaptureTest,
                         floatingControlsAvailable = state.floatingControlsAvailable,
                         onEnableFloatingControls = actions.onEnableFloatingControls
                     )

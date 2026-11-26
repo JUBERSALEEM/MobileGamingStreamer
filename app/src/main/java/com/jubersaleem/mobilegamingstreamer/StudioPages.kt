@@ -436,7 +436,9 @@ fun StreamWorkspacePage(
     /** The detailed section (Settings > Advanced): everything else. */
     showAdvanced: Boolean = true,
     /** Opens Settings > Advanced from the simple page. */
-    onOpenAdvanced: () -> Unit = {}
+    onOpenAdvanced: () -> Unit = {},
+    /** Current audio mode, shown read-only in the detailed section. */
+    audioMode: String = "BALANCED"
 ) {
     val p = LocalMgsPalette.current
     val fpsInt = fps.toIntOrNull() ?: 30
@@ -560,6 +562,36 @@ fun StreamWorkspacePage(
                         style = ClayButtonStyle.Inset,
                         icon = Icons.Rounded.Speed,
                         modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+        }
+
+        if (showAdvanced) {
+            // Restored from the earlier duplicate removal: read-only here. The
+            // mix itself is changed in the Audio tab.
+            ClaySurface(shape = RoundedCornerShape(30.dp)) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    ClaySectionLabel("Audio source")
+                    Text(
+                        text = audioModeLabel(audioMode),
+                        color = p.text,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = audioModeDetail(audioMode),
+                        color = p.muted,
+                        fontSize = 10.sp,
+                        lineHeight = 14.sp
+                    )
+                    Text(
+                        text = "Change the mix in the Audio tab.",
+                        color = p.muted,
+                        fontSize = 10.sp
                     )
                 }
             }

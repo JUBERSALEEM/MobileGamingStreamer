@@ -103,6 +103,28 @@ class StreamScreenStructureTest {
     }
 
     @Test
+    fun newUsersSeeThreeStepsOnTheStreamTab() {
+        val stream = src("StreamControlCentre.kt")
+        assertTrue(stream.contains("\"Start in three steps\""))
+        assertTrue("steps hide once a destination is on", stream.contains("destinations.none { it.enabled }"))
+    }
+
+    @Test
+    fun removedControlsAreKeptInTheirNewHomes() {
+        // Restored, not deleted: audio source (detailed section, read-only) and
+        // the encoder test (Settings > Advanced). Duplicate GO LIVE stays removed.
+        val pages = src("StudioPages.kt")
+        assertTrue(pages.contains("ClaySectionLabel(\"Audio source\")"))
+        assertTrue(pages.contains("audioModeLabel(audioMode)"))
+        val advanced = src("AdvancedSettingsPage.kt")
+        assertTrue(advanced.contains("\"START TEST\""))
+        assertTrue(advanced.contains("\"Encoder test\""))
+        val shell = src("AppShell.kt")
+        assertTrue(shell.contains("onStartCaptureTest = actions.onStartCaptureTest"))
+        assertTrue(shell.contains("audioMode = state.audioMode"))
+    }
+
+    @Test
     fun settingsDestinationsCardIsGone() {
         val shell = src("AppShell.kt")
         assertFalse("Settings must not render a second destinations card", shell.contains("destinations = {"))

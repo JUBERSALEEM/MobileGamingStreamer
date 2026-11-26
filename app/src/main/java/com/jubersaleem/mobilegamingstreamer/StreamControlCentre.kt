@@ -169,6 +169,36 @@ fun StreamControlCentrePage(
             }
         }
 
+        // New users: three steps, shown only until a destination is on.
+        if (!broadcastActive && !broadcastStarting && destinations.none { it.enabled }) {
+            ClaySurface(shape = RoundedCornerShape(28.dp)) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    ClaySectionLabel("Start in three steps")
+                    Text(
+                        text = "1. Connect YouTube in Accounts, or add an RTMP destination below.",
+                        color = p.text,
+                        fontSize = 12.sp,
+                        lineHeight = 17.sp
+                    )
+                    Text(
+                        text = "2. Turn its switch on.",
+                        color = p.text,
+                        fontSize = 12.sp,
+                        lineHeight = 17.sp
+                    )
+                    Text(
+                        text = "3. Tap GO LIVE, then choose Share One App or Share Entire Screen.",
+                        color = p.text,
+                        fontSize = 12.sp,
+                        lineHeight = 17.sp
+                    )
+                }
+            }
+        }
+
         // Capture ended mid-stream: the one place to reconnect it.
         if (broadcastActive && isCaptureInterruptedPhase(capturePhase)) {
             ClaySurface(shape = RoundedCornerShape(28.dp)) {
