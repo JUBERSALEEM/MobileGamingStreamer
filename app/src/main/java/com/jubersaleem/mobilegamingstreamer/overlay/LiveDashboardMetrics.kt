@@ -247,15 +247,15 @@ data class DashboardColors(
      * pack): gradient from [statPillTop] (light clay) to [statPillBottom]
      * (deep clay). Opaque so the numbers stay readable over any game frame.
      */
-    val statPillTop: Int = 0xFF252B3D,
-    val statPillBottom: Int = 0xFF171B26,
+    val statPillTop: Int = 0xFF252B3D.toInt(),
+    val statPillBottom: Int = 0xFF171B26.toInt(),
     /**
      * The app-icon badge: the pack's vibrant rose-red 3D clay circle
      * (#FF5874 → #E11D48 → #BE123C). Brand-fixed in both themes.
      */
-    val iconPillTop: Int = 0xFFFF5874,
-    val iconPillMid: Int = 0xFFE11D48,
-    val iconPillBottom: Int = 0xFFBE123C
+    val iconPillTop: Int = 0xFFFF5874.toInt(),
+    val iconPillMid: Int = 0xFFE11D48.toInt(),
+    val iconPillBottom: Int = 0xFFBE123C.toInt()
 ) {
     companion object {
         /**
