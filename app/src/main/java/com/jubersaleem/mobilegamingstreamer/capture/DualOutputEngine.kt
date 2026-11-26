@@ -93,7 +93,7 @@ internal class DualOutputEngine(
         val iframeSeconds: Int = EncoderConfig.DEFAULT_IFRAME_SECONDS
     )
 
-    interface Callbacks : DualEngineEvents {
+    interface Callbacks : DualEngineEvents
 
     private var eglDisplay: EGLDisplay = EGL14.EGL_NO_DISPLAY
     private var eglContext: EGLContext = EGL14.EGL_NO_CONTEXT
