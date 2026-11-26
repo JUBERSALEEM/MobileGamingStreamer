@@ -94,26 +94,26 @@ data class LiveDashboardMetrics(
         fun forDensityDense(density: Float, colors: DashboardColors): LiveDashboardMetrics {
             fun dp(value: Float): Int = Math.round(value * density)
             return LiveDashboardMetrics(
-                heightPx = dp(40f),
+                heightPx = dp(42f),
                 padHPx = dp(6f),
                 padVPx = dp(4f),
-                iconPx = dp(20f),
+                iconPx = dp(22f),
                 liveDotPx = dp(5f),
                 previewWidthPx = dp(34f),
                 previewHeightPx = dp(20f),
                 previewRadiusPx = dp(5f),
                 controlPx = dp(18f),
                 gapPx = dp(3f),
-                gapTightPx = dp(2f),
-                statPadHPx = dp(2f),
+                gapTightPx = dp(3f),
+                statPadHPx = dp(4f),
                 hairlinePx = maxOf(1, dp(0.75f)),
-                separatorHeightPx = dp(16f),
-                titleSp = 10,
-                subSp = 8,
-                liveTextSp = 8,
-                statValueSp = 10,
-                statLabelSp = 7,
-                controlSp = 8,
+                separatorHeightPx = dp(18f),
+                titleSp = 11,
+                subSp = 9,
+                liveTextSp = 9,
+                statValueSp = 11,
+                statLabelSp = 8,
+                controlSp = 9,
                 controlPadHPx = dp(4f),
                 controlPadVPx = dp(2f),
                 controlMinWidthPx = dp(24f),
@@ -151,7 +151,7 @@ data class LiveDashboardMetrics(
                     heightPx = dp(56f),
                     padHPx = dp(10f),
                     padVPx = dp(7f),
-                    iconPx = dp(28f),
+                    iconPx = dp(34f),
                     liveDotPx = dp(7f),
                     previewWidthPx = dp(48f),
                     previewHeightPx = dp(28f),
@@ -159,14 +159,14 @@ data class LiveDashboardMetrics(
                     controlPx = dp(24f),
                     gapPx = dp(7f),
                     gapTightPx = dp(4f),
-                    statPadHPx = dp(5f),
+                    statPadHPx = dp(9f),
                     hairlinePx = dp(1f),
                     separatorHeightPx = dp(26f),
                     titleSp = 13,
-                    subSp = 10,
-                    liveTextSp = 9,
-                    statValueSp = 13,
-                    statLabelSp = 9,
+                    subSp = 11,
+                    liveTextSp = 10,
+                    statValueSp = 14,
+                    statLabelSp = 10,
                     controlSp = 9,
                     controlPadHPx = dp(6f),
                     controlPadVPx = dp(3f),
@@ -187,31 +187,31 @@ data class LiveDashboardMetrics(
                 )
             } else {
                 LiveDashboardMetrics(
-                    heightPx = dp(46f),
-                    padHPx = dp(8f),
-                    padVPx = dp(5f),
-                    iconPx = dp(24f),
-                    liveDotPx = dp(6f),
+                    heightPx = dp(50f),
+                    padHPx = dp(9f),
+                    padVPx = dp(6f),
+                    iconPx = dp(30f),
+                    liveDotPx = dp(7f),
                     previewWidthPx = dp(38f),
                     previewHeightPx = dp(22f),
                     previewRadiusPx = dp(5f),
                     controlPx = dp(20f),
-                    gapPx = dp(4f),
-                    gapTightPx = dp(3f),
-                    statPadHPx = dp(3f),
+                    gapPx = dp(5f),
+                    gapTightPx = dp(4f),
+                    statPadHPx = dp(8f),
                     hairlinePx = maxOf(1, dp(0.75f)),
-                    separatorHeightPx = dp(20f),
-                    titleSp = 11,
-                    subSp = 9,
-                    liveTextSp = 9,
-                    statValueSp = 11,
-                    statLabelSp = 8,
-                    controlSp = 8,
+                    separatorHeightPx = dp(24f),
+                    titleSp = 12,
+                    subSp = 10,
+                    liveTextSp = 10,
+                    statValueSp = 13,
+                    statLabelSp = 9,
+                    controlSp = 9,
                     controlPadHPx = dp(5f),
                     controlPadVPx = dp(3f),
                     controlMinWidthPx = dp(28f),
                     controlMinHeightPx = dp(20f),
-                    elevationPx = dp(4f),
+                    elevationPx = dp(6f),
                     expanded = false,
                     surfaceColor = colors.surface,
                     primaryTextColor = colors.primaryText,
@@ -241,7 +241,21 @@ data class DashboardColors(
     val iconBackground: Int,
     val previewPlaceholder: Int,
     val rimLight: Int = 0x66FFFFFF,
-    val rimShade: Int = 0x33000000
+    val rimShade: Int = 0x33000000,
+    /**
+     * Each statistic sits in its OWN opaque 3D clay pill (the HUD design
+     * pack): gradient from [statPillTop] (light clay) to [statPillBottom]
+     * (deep clay). Opaque so the numbers stay readable over any game frame.
+     */
+    val statPillTop: Int = 0xFF252B3D,
+    val statPillBottom: Int = 0xFF171B26,
+    /**
+     * The app-icon badge: the pack's vibrant rose-red 3D clay circle
+     * (#FF5874 → #E11D48 → #BE123C). Brand-fixed in both themes.
+     */
+    val iconPillTop: Int = 0xFFFF5874,
+    val iconPillMid: Int = 0xFFE11D48,
+    val iconPillBottom: Int = 0xFFBE123C
 ) {
     companion object {
         /**
@@ -263,6 +277,11 @@ data class DashboardColors(
          * uses the full primary colour (also for secondary and status lines)
          * so it stays legible over a bright or dark game frame. Semantic
          * colours (LIVE, danger) mark dots and icons, which need only 3:1.
+         *
+         * The per-stat clay pills are OPAQUE (unlike the glass surface): the
+         * pack's dark slate in Dark theme, and a light clay equivalent in
+         * Light theme so dark text keeps its contrast. The icon badge keeps
+         * the pack's rose-red brand gradient in both themes.
          */
         fun fromPalette(p: MgsPalette, surfaceAlpha: Int): DashboardColors = DashboardColors(
             surface = withAlpha(p.surface, surfaceAlpha),
@@ -274,7 +293,9 @@ data class DashboardColors(
             iconBackground = argbOf(p.primary),
             previewPlaceholder = argbOf(p.surfaceDeep),
             rimLight = withAlpha(p.highlight, 0xCC),
-            rimShade = withAlpha(p.clayEdge, 0x66)
+            rimShade = withAlpha(p.clayEdge, 0x66),
+            statPillTop = if (p === ClayDarkPalette) 0xFF252B3D.toInt() else 0xFFF1ECFB.toInt(),
+            statPillBottom = if (p === ClayDarkPalette) 0xFF171B26.toInt() else 0xFFDFD5F2.toInt()
         )
 
         private fun withAlpha(color: Color, alpha: Int): Int =
