@@ -1325,8 +1325,10 @@ class MainActivity : ComponentActivity() {
                             broadcastMetadata = broadcastMetadata.copy(thumbnailRef = "")
                             authGateTick += 1
                         },
-                        onSaveYouTubeDualVertical = {
-                            saveYouTubeDualVertical(server, key).let { _ -> authGateTick += 1 }
+                        onSaveYouTubeDualVertical = { server, key ->
+                            val saveError = saveYouTubeDualVertical(server, key)
+                            authGateTick += 1
+                            saveError
                         },
                         onClearYouTubeDualKey = {
                             clearYouTubeDualKey()
@@ -1340,7 +1342,7 @@ class MainActivity : ComponentActivity() {
                             // seconds later on the auth ticker.
                             authGateTick += 1
                         },
-                        onSelectStreamingMode = {
+                        onSelectStreamingMode = { mode ->
                             saveStreamingMode(mode)
                             authGateTick += 1
                         },
@@ -1995,34 +1997,38 @@ class MainActivity : ComponentActivity() {
      * upload accepts ≤2 MB; a re-encode guarantees that AND survives the
      * picker process. Returns the stored path, or null when unreadable.
      */
-    private fun storePickedThumbnail(uri: android.net.Uri): String? = try {
-        val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        contentResolver.openInputStream(uri)?.use {
-            android.graphics.BitmapFactory.decodeStream(it, null, bounds)
-        } ?: return null
-        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-        var sample = 1
-        while (bounds.outWidth / (sample * 2) >= 1280) sample *= 2
-        val bitmap = android.graphics.BitmapFactory.Options().run {
-            inSampleSize = sample
+    private fun storePickedThumbnail(uri: android.net.Uri): String? {
+        return try {
+            val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
             contentResolver.openInputStream(uri)?.use {
-                android.graphics.BitmapFactory.decodeStream(it, null, this)
+                android.graphics.BitmapFactory.decodeStream(it, null, bounds)
+            } ?: return null
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+            var sample = 1
+            while (bounds.outWidth / (sample * 2) >= 1280) sample *= 2
+            val bitmap = android.graphics.BitmapFactory.Options().run {
+                inSampleSize = sample
+                contentResolver.openInputStream(uri)?.use {
+                    android.graphics.BitmapFactory.decodeStream(it, null, this)
+                }
+            } ?: return null
+            val scaled = if (bitmap.width > 1280) {
+                val ratio = 1280f / bitmap.width
+                android.graphics.Bitmap.createScaledBitmap(
+                    bitmap, 1280, (bitmap.height * ratio).toInt().coerceAtLeast(1), true
+                )
+            } else {
+                bitmap
             }
-        } ?: return null
-        val scaled = if (bitmap.width > 1280) {
-            val ratio = 1280f / bitmap.width
-            android.graphics.Bitmap.createScaledBitmap(
-                bitmap, 1280, (bitmap.height * ratio).toInt().coerceAtLeast(1), true
-            )
-        } else {
-            bitmap
+            val file = java.io.File(filesDir, "broadcast_thumbnail.jpg")
+            file.outputStream().use {
+                scaled.compress(android.graphics.Bitmap.CompressFormat.JPEG, 88, it)
+            }
+            if (scaled !== bitmap) bitmap.recycle()
+            file.absolutePath
+        } catch (_: Exception) {
+            null
         }
-        val file = java.io.File(filesDir, "broadcast_thumbnail.jpg")
-        file.outputStream().use { scaled.compress(android.graphics.Bitmap.CompressFormat.JPEG, 88, it) }
-        if (scaled !== bitmap) bitmap.recycle()
-        file.absolutePath
-    } catch (_: Exception) {
-        null
     }
 
     private fun finishProvisioning(
