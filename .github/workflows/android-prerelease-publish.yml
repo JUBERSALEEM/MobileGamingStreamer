@@ -101,31 +101,28 @@ jobs:
 
           Changes in this build (see CHANGELOG.md, ${VERSION_NAME}-dev):
 
-          Added:
-          - Redesign phases 2–4: the Live page now shows ONE toggle card
-            per destination (YouTube, YouTube Vertical, every Custom
-            RTMP server) with a per-card LIVE dot and a plain-words
-            caption ("2 destinations ON — both get the same stream
-            (dual)."). Tapping a card opens its destination sheet: the
-            YouTube sheet carries stream details, local-only metadata +
-            presets, the vertical feed and its own quality profile; the
-            Custom RTMP sheet keeps the vault fields plus quality.
-          - Adaptive stats sync: WATCHING/VIEWS poll 15 s in the first
-            3 minutes, 30 s steady, 90 s only after repeated failures
-            (quota-safe) — no more 60 s crawl.
-          - Chat guidance on an intercepted network now says what to do
-            (turn the VPN off or switch network); chat keeps retrying.
+          Fixed:
+          - YouTube Live Chat connects (root cause): every
+            liveChatMessages.list/insert call used the unrouted
+            /youtube/v3/liveChatMessages path, which Google answers
+            with an HTML 404 — chat could never connect. Both
+            operations now use the documented /youtube/v3/liveChat/
+            messages route, centralized in one constant.
+            Device-confirmed: chat messages, live watching/views and
+            timestamps all work.
+          - Honest diagnostics: a non-JSON response is no longer
+            blamed on a VPN without proof. The transport captures safe
+            evidence (content type, Server header, redirect host;
+            never tokens/keys), redirects are never followed, and the
+            message states exactly what is known.
 
           Changed:
-          - Output Layout and Broadcast Manager are retired: their
-            routes land on the Live page, Settings no longer lists
-            them, and the streaming mode moved to Output Engineering.
+          - Exact-endpoint regression tests; test fakes and the mock
+            API server answer only the documented route.
 
           Compatibility:
-          - GO LIVE, the dual engine, per-destination profiles, presets
-            and vault keys are unchanged; the cards reuse GO LIVE's
-            own toggle callbacks. Old OUTPUT_LAYOUT /
-            BROADCAST_MANAGER links still resolve (they land on Live).
+          - GO LIVE, dual streaming, destination cards/sheets, adaptive
+            stats and all v0.5.34 surfaces are unchanged.
 
           Install: verify the SHA-256, copy the APK to the phone, and open it with the package installer.
           EOF

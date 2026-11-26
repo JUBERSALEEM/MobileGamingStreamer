@@ -1,3 +1,18 @@
+## 0.5.35-dev — YouTube Live Chat root-cause fix: correct API endpoint (device-confirmed working)
+
+### Fixed
+- **YouTube Live Chat now connects (root cause).** Every `liveChatMessages.list` / `liveChatMessages.insert` call used the unrouted path `/youtube/v3/liveChatMessages`, which Google answers with its HTML 404 page — chat could never connect (the endless RECONNECTING `non_json_gateway` loop). Both operations now use the documented route `/youtube/v3/liveChat/messages` (official Live Streaming API reference + Google's own generated client), centralized in one route constant so GET and POST can never drift. Device-confirmed: chat messages, live watching/views and timestamps all work.
+- **Honest, evidence-based connection diagnostics.** A non-JSON response is no longer blamed on a VPN/proxy without proof. The transport now captures safe response evidence (content type, `Server` header, redirect-target host — never tokens, keys or ids), redirects are never followed, and the message states exactly what is known: redirected to another host → likely intermediary; non-Google server header → possible intermediary; Google's own edge answering 404 → wrong route or missing resource; otherwise origin unconfirmed (VPN suggested only as a thing to try). Provisioning and stats diagnostics carry the same evidence.
+
+### Changed
+- **Endpoint regression tests.** Exact GET/POST URL-equality tests, parameter-encoding tests, a legacy-path trap (any `/liveChatMessages` route call fails loudly), a redirect/never-followed transport contract test over a raw local socket, and the 400/401/403/404/429/500 status matrix. Every chat test fake and the mock API server now answer ONLY the documented route.
+
+### Compatibility
+- GO LIVE, dual streaming, destination cards/sheets, adaptive stats and every v0.5.34 surface are unchanged; the chat recovery policy (bounded backoff, terminal errors, quota halt) is unchanged.
+
+### Reported limitations
+- Google accounts with multiple YouTube channels: there is no channel picker yet — streaming and chat always use the grant's active channel (they cannot disagree with each other). Scoped as a separate future item.
+
 ## 0.5.34-dev — Redesign phases 2–4: destination cards + sheets, retired pages
 
 ### Added
