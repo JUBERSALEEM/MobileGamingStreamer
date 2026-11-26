@@ -241,7 +241,7 @@ class OverlayChatController(
             }
             if (ChatManagerHolder.prefs(service).clientId(id).isBlank()) {
                 codeView(id)?.apply {
-                    text = "Set the ${label(id)} client ID in the app: Settings → Accounts & Integrations."
+                    text = "Set the ${label(id)} client ID in the app: Account (the dock's Account page)."
                     visibility = View.VISIBLE
                 }
                 return

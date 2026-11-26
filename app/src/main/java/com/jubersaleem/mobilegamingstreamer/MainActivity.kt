@@ -1005,7 +1005,9 @@ class MainActivity : ComponentActivity() {
                         syncSceneRoute()
                     } else {
                         page = when (page) {
-                            "ABOUT", "TERMS", "PRIVACY", "ACCOUNTS" -> "SETTINGS"
+                            // ACCOUNTS is a dock page (redesign phase 1): its back lands on the
+                            // Live page through the shared else branch below.
+                            "ABOUT", "TERMS", "PRIVACY" -> "SETTINGS"
                             SettingsRoutes.OUTPUT_LAYOUT,
                             SettingsRoutes.BROADCAST_MANAGER,
                             SettingsRoutes.APPEARANCE,

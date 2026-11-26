@@ -36,7 +36,7 @@ import com.jubersaleem.mobilegamingstreamer.product.MgsPillToggle
  * orientation, bitrate) plus picture-quality fields that the encoder
  * actually supports (encoder name, I-frame interval via the shared
  * profile, scaling). The pill toggle is the exact [MgsPillToggle] used
- * in Settings → Accounts — no second switch implementation.
+ * on the Account dock page — no second switch implementation.
  *
  * Toggle semantics (genuine, via LiveSelection):
  * - OFF: excluded from the GO LIVE output plan.

@@ -23,6 +23,7 @@ import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Text
@@ -76,14 +77,18 @@ import com.jubersaleem.mobilegamingstreamer.studio.home.ScenesHomeScreen
 import com.jubersaleem.mobilegamingstreamer.studio.navigation.SceneStudioRoute
 
 /**
- * The clay navigation dock entries: THREE destinations. The old four-page
+ * The clay navigation dock entries: FOUR destinations. The old four-page
  * dock (Stream, Scenes, Audio, Settings) merged Scenes + Audio into one
  * STUDIO page (segmented, see [ClayStudioHub]); page tokens "SCENES" and
- * "AUDIO" both land there, so existing deep links keep working.
+ * "AUDIO" both land there, so existing deep links keep working. ACCOUNT
+ * (redesign phase 1) is its own dock destination: every sign-in task —
+ * YouTube grant, Custom RTMP servers, sign-out — lives there, and no
+ * other page asks for a login.
  */
 private val clayNavItems = listOf(
     ClayNavItem("STREAM", "Live", Icons.Rounded.PlayArrow),
     ClayNavItem("SCENES", "Studio", Icons.Rounded.Layers),
+    ClayNavItem("ACCOUNTS", "Account", Icons.Rounded.Person),
     ClayNavItem("SETTINGS", "Settings", Icons.Rounded.Settings)
 )
 
@@ -500,7 +505,6 @@ fun StudioShell(
                 )
                 when (state.page) {
                     "SETTINGS" -> SettingsPage(
-                        onAccounts = { actions.onPageChange(AccountsHub.ROUTE) },
                         onOutputLayout = { actions.onPageChange(SettingsRoutes.OUTPUT_LAYOUT) },
                         onBroadcastManager = { actions.onPageChange(SettingsRoutes.BROADCAST_MANAGER) },
                         onAppearance = { actions.onPageChange(SettingsRoutes.APPEARANCE) },
@@ -602,7 +606,9 @@ fun StudioShell(
                         }
                     )
                     AccountsHub.ROUTE -> AccountsPage(
-                        onBack = { actions.onPageChange("SETTINGS") },
+                        // Dock destination (redesign phase 1): back returns
+                        // to the Live page, like every dock page.
+                        onBack = { actions.onPageChange("STREAM") },
                         customDestinations = state.customDestinations,
                         liveSelection = state.liveSelection,
                         customDestinationKeys = state.customDestinationKeys,

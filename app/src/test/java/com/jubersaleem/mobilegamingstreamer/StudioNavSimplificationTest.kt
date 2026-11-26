@@ -28,13 +28,13 @@ class StudioNavSimplificationTest {
     }
 
     @Test
-    fun theDockHasExactlyThreeDestinations() {
+    fun theDockHasExactlyFourDestinations() {
         val shell = src("AppShell.kt")
         val dockBlock = shell.substring(
             shell.indexOf("private val clayNavItems"),
             shell.indexOf("private fun dockSelection")
         )
-        for (token in listOf("\"STREAM\"", "\"SCENES\"", "\"SETTINGS\"")) {
+        for (token in listOf("\"STREAM\"", "\"SCENES\"", "\"ACCOUNTS\"", "\"SETTINGS\"")) {
             assertTrue("dock must carry $token", dockBlock.contains(token))
         }
         assertFalse(

@@ -45,7 +45,7 @@ import com.jubersaleem.mobilegamingstreamer.chat.YouTubeChatApi
 import kotlinx.coroutines.delay
 
 /**
- * Accounts & Integrations hub (Settings → Accounts & Integrations).
+ * Account hub (the dock's ACCOUNT destination — redesign phase 1).
  * The user-facing account manager for the chat integrations: one
  * card per live platform (YouTube, Twitch) plus a non-functional
  * Coming Soon section for researched future platforms.
