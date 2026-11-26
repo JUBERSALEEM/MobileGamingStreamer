@@ -58,9 +58,9 @@ class ProfessionalDefaultsStructureTest {
         )
         val theme = src("AppTheme.kt")
         assertTrue(
-            "the light surfaces must be warm blush cream, not lavender",
-            theme.contains("background = Color(0xFFF6EBDD)") &&
-                theme.contains("surface = Color(0xFFFDF4E7)")
+            "the light surfaces must be warm-neutral paper (master prompt: not brown, not washed out)",
+            theme.contains("background = Color(0xFFF6F4F1)") &&
+                theme.contains("surface = Color(0xFFFCFBFA)")
         )
     }
 

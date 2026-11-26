@@ -84,7 +84,13 @@ class FloatingControlService : Service() {
     private val configCallbacks = object : ComponentCallbacks {
         override fun onConfigurationChanged(newConfig: Configuration) {
             // Post so the new display metrics are settled before measuring.
-            handler.post { refreshDashboardForDisplay() }
+            handler.post {
+                refreshDashboardForDisplay()
+                // Batch 4: the open panel must follow the rotation too —
+                // a fixed 520dp panel was taller than a landscape screen,
+                // leaving the bottom controls unreachable.
+                fitPanelToScreen()
+            }
         }
         override fun onLowMemory() {}
     }
@@ -825,22 +831,30 @@ class FloatingControlService : Service() {
             addView(content)
         }
 
+        // Batch 4: the panel fits the ACTUAL screen (a phone's landscape
+        // height is well under 520dp; the content scrolls, so shrinking
+        // never clips controls away). The initial position is clamped so
+        // the whole panel opens on-screen in any orientation.
+        val panelW = min(dp(320), screenWidthPx() - dp(24))
+        val panelH = min(dp(520), screenHeightPx() - dp(24))
         val lp = // NOT_FOCUSABLE stays: the panel has no text field, so it never
             // needs input focus — the game keeps receiving keys and touches
             // outside the panel while it is open.
-        WindowManager.LayoutParams(dp(320), dp(520), type, flags, PixelFormat.TRANSLUCENT).apply {
+        WindowManager.LayoutParams(panelW, panelH, type, flags, PixelFormat.TRANSLUCENT).apply {
             // TOP|START, matching the bubble: stored x/y are left/top
             // offsets, so the drag clamp means what it says.
             gravity = Gravity.TOP or Gravity.START
-            x = dp(12)
-            y = dp(250)
+            val placed = OverlayPosition(dp(12), dp(250))
+                .clamp(screenWidthPx(), screenHeightPx(), panelW, panelH)
+            x = placed.left
+            y = placed.top
             softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
         }
         panelParams = lp
         panel = root
         root.visibility = View.GONE
         wm.addView(root, lp)
-        attachWindowDrag(header, root, lp, dp(320), dp(520))
+        attachWindowDrag(header, root, lp, panelW, panelH)
     }
 
     /** A small section label inside the card (not a card of its own). */
@@ -1091,6 +1105,25 @@ class FloatingControlService : Service() {
             bubblePrefs.edit().putInt(KEY_DASHBOARD_LEFT, lp.x).putInt(KEY_DASHBOARD_TOP, lp.y).apply()
         } catch (_: Exception) {
         }
+    }
+
+    /**
+     * Re-fit the open panel to the current screen (rotation, fold,
+     * display-size change). The panel is a ScrollView, so a smaller
+     * landscape window scrolls instead of clipping the controls.
+     */
+    private fun fitPanelToScreen() {
+        val lp = panelParams ?: return
+        val root = panel ?: return
+        val w = min(dp(320), screenWidthPx() - dp(24))
+        val h = min(dp(520), screenHeightPx() - dp(24))
+        if (w == lp.width && h == lp.height) return
+        lp.width = w
+        lp.height = h
+        val clamped = OverlayPosition(lp.x, lp.y).clamp(screenWidthPx(), screenHeightPx(), w, h)
+        lp.x = clamped.left
+        lp.y = clamped.top
+        try { wm.updateViewLayout(root, lp) } catch (_: Exception) {}
     }
 
     /**
