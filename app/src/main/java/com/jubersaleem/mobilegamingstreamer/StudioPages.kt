@@ -395,8 +395,6 @@ fun StreamWorkspacePage(
     onQuality: (String) -> Unit,
     fps: String,
     onFps: (String) -> Unit,
-    orientation: String,
-    onOrientation: (String) -> Unit,
     broadcastActive: Boolean,
     broadcastStarting: Boolean,
     qualityUi: StreamQualityUiState = StreamQualityUiState(),
@@ -430,7 +428,6 @@ fun StreamWorkspacePage(
      * before. The shell owns the assignment and hands down the already
      * derived conflict text, so the page cannot invent a startable plan.
      */
-    orientationLanes: (@Composable () -> Unit)? = null,
     /** The simple page (Stream > Video quality): basics only. */
     showSimple: Boolean = true,
     /** The detailed section (Settings > Advanced): everything else. */
@@ -470,11 +467,7 @@ fun StreamWorkspacePage(
             // Stage 0: per-destination output settings. Each destination
             // owns orientation/resolution/fps/bitrate independently; saving
             // one never touches another.
-            // Two independent orientation groups. Placed before the
-            // per-destination editor because it is the choice that decides
-            // whether the session needs one encoder or two.
-            orientationLanes?.invoke()
-
+    
             if (destinationProfiles.isNotEmpty()) {
                 DestinationProfileEditorCard(
                     profiles = destinationProfiles,
@@ -574,7 +567,6 @@ fun StreamWorkspacePage(
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
                     ClaySectionLabel("Detailed video")
-                    ClayOptionGroup("Orientation", listOf("AUTO", "LANDSCAPE", "PORTRAIT"), orientation, onOrientation)
                     ClayOptionGroup(
                         "I-frame interval",
                         listOf("1", "2", "3", "4"),
@@ -1272,12 +1264,6 @@ private fun DestinationProfileEditorCard(
                 color = p.text,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Bold
-            )
-            ClayOptionGroup(
-                "Orientation",
-                listOf("LANDSCAPE", "PORTRAIT"),
-                orientation.name,
-                { orientation = OutputOrientation.valueOf(it) }
             )
             ClayOptionGroup(
                 "Resolution",

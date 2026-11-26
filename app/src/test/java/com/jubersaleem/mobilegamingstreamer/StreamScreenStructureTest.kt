@@ -83,7 +83,7 @@ class StreamScreenStructureTest {
         assertTrue("the basics come before the detailed section", body.indexOf("\"Resolution\"") in 0 until detailed)
         assertTrue("the frame rate is a basic", body.indexOf("\"Frame rate\"") in 0 until detailed)
         assertTrue("I-frame stays in the detailed section", body.indexOf("\"I-frame interval\"") > detailed)
-        assertTrue("orientation stays in the detailed section", body.indexOf("\"Orientation\"") > detailed)
+        assertFalse("orientation is chosen on each Stream tab row, not here", body.contains("\"Orientation\""))
         assertTrue("picture quality stays in the detailed section", body.indexOf("VisualQualityCard(") > detailed)
         assertTrue("per-output editor is gated", body.indexOf("DestinationProfileEditorCard(") > body.indexOf("if (showAdvanced)"))
         assertTrue("the simple page links to advanced settings", body.indexOf("\"ADVANCED SETTINGS\"") in 0 until detailed)
@@ -100,6 +100,22 @@ class StreamScreenStructureTest {
         assertTrue(shell.contains("SettingsRoutes.OUTPUT_ENGINEERING -> streamWorkspace(true)"))
         assertTrue(shell.contains("streamSettings = { streamWorkspace(false) }"))
         assertFalse("the quality page must not be built twice", shell.contains("SettingsRoutes.OUTPUT_ENGINEERING -> StreamWorkspacePage("))
+    }
+
+    @Test
+    fun orientationIsChosenOnEachStreamRow() {
+        // One place to choose Landscape or Portrait: the Stream tab row switch.
+        // Quality follows the orientation automatically (LaneAutoQuality).
+        val stream = src("StreamControlCentre.kt")
+        assertTrue(stream.contains("OrientationSwitch("))
+        assertTrue(stream.contains("\"Landscape\""))
+        assertTrue(stream.contains("\"Portrait\""))
+        val shell = src("AppShell.kt")
+        assertTrue(shell.contains("onSetOrientation = actions.onSetDestinationOrientation"))
+        assertFalse("the separate orientation groups card is gone", shell.contains("OrientationLanesCard("))
+        val activity = src("MainActivity.kt")
+        assertTrue(activity.contains("private fun setDestinationOrientation("))
+        assertTrue("YouTube Portrait is refused until the second key is saved", activity.contains("if (portrait && !(snap.keySaved && snap.serverUrl.isNotBlank())) return"))
     }
 
     @Test

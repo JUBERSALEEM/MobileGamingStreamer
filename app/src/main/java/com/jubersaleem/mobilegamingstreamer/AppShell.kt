@@ -38,11 +38,9 @@ import com.jubersaleem.mobilegamingstreamer.chat.ChatManagerHolder
 import com.jubersaleem.mobilegamingstreamer.chat.ChatConnectionState
 import com.jubersaleem.mobilegamingstreamer.chat.ChatProviderId
 import com.jubersaleem.mobilegamingstreamer.destinations.CustomDestinationPolicy
-import com.jubersaleem.mobilegamingstreamer.destinations.OrientationAssignment
 import com.jubersaleem.mobilegamingstreamer.destinations.OutputOrientation
 import com.jubersaleem.mobilegamingstreamer.destinations.ScalingMode
 import com.jubersaleem.mobilegamingstreamer.product.DestinationSettingsSection
-import com.jubersaleem.mobilegamingstreamer.product.OrientationLanesCard
 import com.jubersaleem.mobilegamingstreamer.destinations.DestinationReadiness
 import com.jubersaleem.mobilegamingstreamer.studio.accounts.AccountLinkStatus
 import com.jubersaleem.mobilegamingstreamer.studio.accounts.accountLinkStatus
@@ -233,6 +231,7 @@ data class StudioActions(
     val onSaveYouTubeDualVertical: (String, String) -> String? = { _, _ -> null },
     val onClearYouTubeDualKey: () -> Unit = {},
     /** Stage 0: save ONE destination's own output profile. */
+    val onSetDestinationOrientation: (String, Boolean) -> Unit = { _, _ -> },
     val onSaveDestinationProfile: (
         String,
         com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfile
@@ -492,8 +491,6 @@ fun StudioShell(
                         onQuality = actions.onQualityChange,
                         fps = state.fps,
                         onFps = actions.onFpsChange,
-                        orientation = state.orientation,
-                        onOrientation = actions.onOrientationChange,
                         streamingMode = state.streamingMode,
                         onSelectStreamingMode = actions.onSelectStreamingMode,
                         broadcastActive = state.broadcastActive,
@@ -511,83 +508,6 @@ fun StudioShell(
                         onVisualReset = actions.onVisualReset,
                         onAbr = actions.onAbrChange,
                         onMicMuted = actions.onMicMuteChange,
-                        orientationLanes = {
-                            // The assignment is DERIVED from the destinations
-                            // the user actually selected, so a platform that
-                            // is not part of this broadcast cannot appear in
-                            // a group.
-                            val selected = buildList {
-                                if (state.liveSelection.youtube) {
-                                    add(
-                                        CustomDestinationPolicy.YOUTUBE_ID to
-                                            CustomDestinationPolicy.YOUTUBE_LABEL
-                                    )
-                                }
-                                state.liveSelection.customIds.forEach { id ->
-                                    val label = state.customDestinations
-                                        .firstOrNull { it.id == id }?.displayName() ?: id
-                                    add(id to label)
-                                }
-                            }
-
-                            // Seed each lane from the destination's SAVED
-                            // profile, not from a blanket default: a
-                            // destination the user already set to portrait
-                            // must appear in the portrait group.
-                            fun seeded(): List<OrientationAssignment.Assignment> =
-                                selected.map { (id, label) ->
-                                    val saved = state.destinationProfiles[id]
-                                    val lane = if (saved?.orientation ==
-                                        OutputOrientation.PORTRAIT
-                                    ) {
-                                        OrientationAssignment.Lane.PORTRAIT
-                                    } else {
-                                        OrientationAssignment.Lane.LANDSCAPE
-                                    }
-                                    OrientationAssignment.Assignment(
-                                        destinationId = id,
-                                        label = label,
-                                        lane = lane,
-                                        quality = saved?.quality ?: state.quality,
-                                        fps = saved?.fps ?: (state.fps.toIntOrNull() ?: 30),
-                                        scaling = saved?.scaling
-                                            ?: if (lane == OrientationAssignment.Lane.PORTRAIT) {
-                                                ScalingMode.FILL
-                                            } else {
-                                                ScalingMode.FIT
-                                            }
-                                    )
-                                }
-
-                            var assignments by remember(selected) {
-                                mutableStateOf(seeded())
-                            }
-                            val evaluated = OrientationAssignment.evaluate(assignments)
-                            OrientationLanesCard(
-                                assignments = assignments,
-                                conflict = evaluated.conflict?.describe(),
-                                usesBothOrientations = evaluated.usesBothOrientations,
-                                onMove = { destinationId, lane ->
-                                    val moved = OrientationAssignment.moveTo(
-                                        assignments, destinationId, lane
-                                    )
-                                    assignments = moved
-                                    // Persist so the lane actually drives
-                                    // the encoder: GO LIVE reads each
-                                    // destination's saved profile through
-                                    // resolveOutputPlan(), so writing the
-                                    // profile here is what makes the choice
-                                    // real rather than decorative.
-                                    moved.firstOrNull { it.destinationId == destinationId }
-                                        ?.let { assignment ->
-                                            actions.onSaveDestinationProfile(
-                                                assignment.destinationId,
-                                                assignment.toProfile()
-                                            )
-                                        }
-                                }
-                            )
-                        },
                         showSimple = simple,
                         showAdvanced = !simple,
                         onOpenAdvanced = { actions.onPageChange(SettingsRoutes.ADVANCED) }
@@ -691,6 +611,7 @@ fun StudioShell(
                             }
                         },
                         onConnectYouTube = { actions.onPageChange(AccountsHub.ROUTE) },
+                        onSetOrientation = actions.onSetDestinationOrientation,
                         onAddCustomDestination = actions.onAddCustomDestination,
                         onUpdateCustomDestination = actions.onUpdateCustomDestination,
                         onDeleteCustomDestination = actions.onDeleteCustomDestination,
