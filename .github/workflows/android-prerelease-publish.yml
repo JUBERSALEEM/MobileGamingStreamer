@@ -101,21 +101,16 @@ jobs:
 
           Changes in this build (see CHANGELOG.md, ${VERSION_NAME}-dev):
 
-          Fixed:
-          - Chat: an HTML 404 from a VPN/proxy is now understood (gateway
-            interception) — one honest line, retrying, never a raw dump or
-            a dead session.
-          - Zooming the floating pill high no longer clips it (renders
-            saturate at the screen fit; your zoom is remembered).
-          - Screenshots and screen interaction work with every floating
-            overlay up (no overlay window is FLAG_SECURE any more; Samsung
-            ROMs refused screenshots before). The game keeps its inputs.
-
           Added:
-          - Bigger floating pill: 54dp, 32dp badge, 14sp values, wider
-            expand button.
-          - Redesign plan + approved mockups: one card per destination,
-            dedicated ACCOUNT page (docs/UI_REDESIGN_PLAN.md).
+          - Redesign phase 1: the dock now has FOUR destinations — Live,
+            Studio, Account, Settings. The Account page owns every
+            sign-in task (YouTube link, Custom RTMP servers, vertical
+            feed) and Settings no longer mixes accounts in.
+          - Back from Account opens the Live page (dock-page rule).
+
+          Compatibility:
+          - Deep links and saved navigation are unchanged (ACCOUNTS
+            token kept).
 
           Install: verify the SHA-256, copy the APK to the phone, and open it with the package installer.
           EOF

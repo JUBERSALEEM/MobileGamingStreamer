@@ -1,3 +1,19 @@
+## 0.5.33-dev — Redesign phase 1: ACCOUNT is a dock destination
+
+### Added
+- **The dedicated ACCOUNT page (redesign phase 1).** The dock now carries FOUR destinations — Live, Studio, **Account**, Settings. Every sign-in task lives on the Account page: YouTube link/unlink (the same grant flow), Custom RTMP server vault (add / edit / delete / enable), and the dual vertical-feed settings. This implements the first phase of the approved one-card-per-destination redesign (`docs/UI_REDESIGN_PLAN.md`, mockups `docs/mockups/redesign-{a,b,c}*.png`).
+- Back behaviour follows the dock-page rule: the page's back arrow and the system back both return to the Live page.
+
+### Changed
+- **Settings no longer lists Accounts & Integrations** — that row moved to the dock. Settings keeps streaming-setup links, Output Engineering, Appearance, Diagnostics and Advanced.
+- Privacy-policy prose, the overlay client-ID hint, and page docs now point at the Account page instead of "Settings → Accounts & Integrations".
+
+### Compatibility
+- The `ACCOUNTS` page token is unchanged: every existing deep link (`EXTRA_OPEN_PAGE=ACCOUNTS`), process-death restore, and the connect/edit deep-links from Settings' streaming-setup slot keep landing on the page.
+
+### Reported limitations
+- **NOT DEVICE VERIFIED** — dock layout with four items and the new back behaviour need a phone glance.
+
 ## 0.5.32-dev — Chat gateway fix, zoom saturation, overlay independence, bigger pill, redesign plan
 
 ### Fixed
