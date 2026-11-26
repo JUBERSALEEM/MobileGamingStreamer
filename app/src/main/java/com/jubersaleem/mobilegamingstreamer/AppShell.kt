@@ -916,7 +916,6 @@ fun StudioShell(
                         onVisualCustom = actions.onVisualCustomChange,
                         onVisualReset = actions.onVisualReset,
                         onAbr = actions.onAbrChange,
-                        onResolveGoLiveBlock = { actions.onPageChange(AccountsHub.ROUTE) },
                         onDirectTitle = actions.onDirectTitleChange,
                         onDirectPrivacy = actions.onDirectPrivacyChange,
                         onMicMuted = actions.onMicMuteChange,

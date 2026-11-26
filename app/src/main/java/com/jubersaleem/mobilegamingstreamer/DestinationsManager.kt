@@ -24,9 +24,9 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.jubersaleem.mobilegamingstreamer.ManualRtmpStatus
 import com.jubersaleem.mobilegamingstreamer.destinations.CustomDestinationPolicy
 import com.jubersaleem.mobilegamingstreamer.destinations.CustomRtmpDestination
-import com.jubersaleem.mobilegamingstreamer.destinations.ManualRtmpStatus
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.net.URI
@@ -333,6 +333,7 @@ private fun ReachabilityTester(serverUrl: String) {
 private fun DestinationEditorDialog(
     initial: CustomRtmpDestination,
     isNew: Boolean,
+    hasSavedKey: Boolean,
     onDismiss: () -> Unit,
     onSave: (id: String, name: String, server: String, key: String?) -> Unit
 ) {
@@ -343,7 +344,9 @@ private fun DestinationEditorDialog(
     var keyVisible by remember { mutableStateOf(false) }
     val serverOk = StreamUrlValidator.isValidRtmpServerUrl(server.trim())
     val nameOk = name.trim().isNotBlank()
-    val keyNeeded = isNew || keysBlankFor(initial.id)
+    // A new destination always needs a key; editing needs one only when
+    // the destination has no saved key yet (blank = keep the saved one).
+    val keyNeeded = isNew || !hasSavedKey
     androidx.compose.material3.AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = p.surface,
@@ -397,9 +400,6 @@ private fun DestinationEditorDialog(
         }
     )
 }
-
-/** Whether the destination has no saved key yet (the vault map decides). */
-private var keysBlankFor: (String) -> Boolean = { true }
 
 /** Simple two-button confirm dialog in the app's clay language. */
 @Composable
