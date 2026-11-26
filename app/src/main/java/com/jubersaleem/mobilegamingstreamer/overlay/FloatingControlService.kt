@@ -314,7 +314,7 @@ class FloatingControlService : Service() {
         // inverted horizontal dragging and made the right edge
         // unreachable. TOP|START makes the stored numbers the real
         // offsets, so drag maths and clamping agree with the window.
-        val lp = WindowManager.LayoutParams(dp(48), dp(48), type, secureFlags, PixelFormat.TRANSLUCENT).apply {
+        val lp = WindowManager.LayoutParams(dp(48), dp(48), type, overlayFlags, PixelFormat.TRANSLUCENT).apply {
             gravity = Gravity.TOP or Gravity.START
             x = dp(12)
             y = dp(180)
@@ -339,11 +339,11 @@ class FloatingControlService : Service() {
         createDismissTarget(type)
         // N5: created once alongside the bubble/panel (visibility
         // toggles only — never duplicated, never stale).
-        if (compact == null) createCompact(type, secureFlags)
+        if (compact == null) createCompact(type, overlayFlags)
         // Layer-2 chat cards: their own window (created once with
         // the rest, shown only while cards are alive).
         if (chatCards == null) {
-            chatCards = OverlayChatCardsController(this, wm, type, secureFlags)
+            chatCards = OverlayChatCardsController(this, wm, type, overlayFlags)
             chatCards?.start()
         }
         icon.setOnTouchListener(object : View.OnTouchListener {
