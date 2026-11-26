@@ -1045,9 +1045,9 @@ class MainActivity : ComponentActivity() {
                         fps = fps,
                         orientation = orientation,
                         destination = destination,
-                        customDestinations = customDestinations,
+                        customDestinations = liveCustomRecords(),
                         liveSelection = currentLiveSelection(),
-                        customDestinationKeys = customDestinations.associate { it.id to hasCustomKey(it.id) },
+                        customDestinationKeys = liveCustomRecords().associate { it.id to hasCustomKey(it.id) },
                         youTubeDualVertical = dualVerticalTick.let {
                             YouTubeDualVerticalSettings.read(this@MainActivity)
                         },
@@ -2326,6 +2326,9 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun hasCustomKey(id: String): Boolean {
+        // The Manual RTMP key typed in this session counts even when "remember key"
+        // is off. GO LIVE already uses it, so the toggle must agree with GO LIVE.
+        if (id == CustomDestinationPolicy.LEGACY_ID && key.isNotBlank()) return true
         return try {
             readCustomKey(id)?.isNotBlank() == true
         } catch (_: Exception) {
@@ -2337,7 +2340,7 @@ class MainActivity : ComponentActivity() {
         val selection = currentLiveSelection()
         return LiveSelectionPolicy.blockReason(
             selection = selection,
-            customs = customDestinations,
+            customs = liveCustomRecords(),
             hasKey = { hasCustomKey(it) },
             youTubeLinked = isYouTubeLinked(),
             youTubeChannelMissing = isYouTubeChannelMissing()
@@ -2467,8 +2470,26 @@ class MainActivity : ComponentActivity() {
                 )
             )
         }
-        // Custom RTMP destinations
-        customDestinations.forEach { custom ->
+        // Custom RTMP destinations: the stored records plus the live Manual RTMP
+        // record. A Manual RTMP row always shows, even before a server is set,
+        // so the user can see what to fix.
+        val records = liveCustomRecords()
+        if (records.none { it.id == CustomDestinationPolicy.LEGACY_ID }) {
+            out.add(
+                OutputLayoutDestination(
+                    id = CustomDestinationPolicy.LEGACY_ID,
+                    name = CustomDestinationPolicy.LEGACY_NAME,
+                    initial = "MR",
+                    detail = "Server URL missing. Add it on the Stream page.",
+                    chip = "OFF",
+                    chipTone = ClayTone.Warning,
+                    enabled = false,
+                    selectable = false,
+                    profile = profiles[CustomDestinationPolicy.LEGACY_ID] ?: DestinationProfile()
+                )
+            )
+        }
+        records.forEach { custom ->
             val profile = profiles[custom.id] ?: DestinationProfile()
             val validUrl = StreamUrlValidator.isValidRtmpServerUrl(custom.serverUrl)
             val hasKey = hasCustomKey(custom.id)
