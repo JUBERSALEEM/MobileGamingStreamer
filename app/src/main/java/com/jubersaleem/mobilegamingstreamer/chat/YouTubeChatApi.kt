@@ -295,7 +295,7 @@ object YouTubeChatApi {
 
         /** D2: broadcast/stream/resource ids that no longer exist. */
         fun isNotFound(): Boolean =
-            code == 404 || reason == "notFound" || reason == "broadcastNotFound" ||
+            code == 404 && !isGateway() || reason == "notFound" || reason == "broadcastNotFound" ||
                 reason == "streamNotFound"
 
         /** D2: rate limiting (bounded retry; the request was refused unprocessed). */
