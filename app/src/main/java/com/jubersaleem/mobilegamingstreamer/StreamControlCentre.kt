@@ -87,7 +87,13 @@ fun StreamControlCentrePage(
     onGoLive: () -> Unit,
     onStopLive: () -> Unit,
     onOpenSceneDesigner: () -> Unit,
-    onOpenOutputEngineering: () -> Unit
+    onOpenOutputEngineering: () -> Unit,
+    /**
+     * The simple Landscape / Portrait / Dual layout choice (device ask),
+     * derived and driven by the shell. Null renders nothing, so a caller
+     * that passes nothing renders exactly as before.
+     */
+    layoutCard: (@Composable () -> Unit)? = null
 ) {
     val p = LocalMgsPalette.current
     // Phase 3: which destination sheet is open (null = none). The ids are
@@ -209,6 +215,10 @@ fun StreamControlCentrePage(
                 }
             }
         }
+
+        // The simple Landscape / Portrait / Dual choice (device ask) —
+        // derived and driven by the shell; null renders nothing.
+        layoutCard?.invoke()
 
         // Broadcast info + scene (two compact cards).
         ClaySurface(shape = RoundedCornerShape(28.dp)) {

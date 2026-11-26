@@ -7,6 +7,7 @@
 - **The LIVE confirmation window adapts to delivery evidence.** The old fixed 3-minute deadline failed a session whose upload was demonstrably still sending. Now moving bytes keep a moving window (capped at 10 minutes), a send that freezes for two polls fails fast with "data stopped reaching YouTube", and the waiting status shows the measured send rate ("Sending ≈X kbps of Y target") so a slow upload is visible instead of mysterious. Nothing is claimed without the measured number.
 
 ### Changed
+- **One simple layout choice on the Control Centre (device ask).** A new "Stream layout" card right after your destinations: **Landscape** (one wide stream), **Portrait** (one vertical stream), or **Dual** (wide + vertical at once) — plain words, no resolution/fps/bitrate decisions. It drives the same saved profiles the advanced workspace uses, marks what is currently active, warns when Dual still needs the vertical feed key, and says honestly that it applies to your next GO LIVE. Everything technical (per-destination orientation lanes, profile editor, streaming modes) remains unchanged on the advanced workspace page.
 - **Quality selection got a memory and plainer words.** Auto now starts at what your device advertises capped to the upload speed it measured last session (network memory), so a weak connection doesn't open at the top of the ladder and starve; the per-destination profile editor is labelled "advanced" with the mode card explained as the one control most people need.
 
 ### Added

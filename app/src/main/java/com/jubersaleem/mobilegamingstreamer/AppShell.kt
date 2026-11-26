@@ -45,6 +45,8 @@ import com.jubersaleem.mobilegamingstreamer.destinations.OutputOrientation
 import com.jubersaleem.mobilegamingstreamer.destinations.ScalingMode
 import com.jubersaleem.mobilegamingstreamer.product.DestinationSettingsSection
 import com.jubersaleem.mobilegamingstreamer.product.OrientationLanesCard
+import com.jubersaleem.mobilegamingstreamer.product.StreamLayout
+import com.jubersaleem.mobilegamingstreamer.product.StreamLayoutCard
 import com.jubersaleem.mobilegamingstreamer.destinations.DestinationReadiness
 import com.jubersaleem.mobilegamingstreamer.studio.accounts.AccountLinkStatus
 import com.jubersaleem.mobilegamingstreamer.studio.accounts.accountLinkStatus
@@ -752,8 +754,96 @@ fun StudioShell(
                                 id.startsWith("CUSTOM:") ->
                                     actions.onToggleCustomDestination(id.removePrefix("CUSTOM:"), on)
                             }
+                        },
+                        layoutCard = {
+                            // The simple Landscape / Portrait / Dual choice
+                            // (device ask). The derivation and the persistence
+                            // are the SAME ones the orientation lanes use, so
+                            // the simple choice and the advanced view always
+                            // agree and GO LIVE reads exactly what is shown.
+                            val selected = buildList {
+                                if (state.liveSelection.youtube) {
+                                    add(
+                                        CustomDestinationPolicy.YOUTUBE_ID to
+                                            CustomDestinationPolicy.YOUTUBE_LABEL
+                                    )
+                                }
+                                state.liveSelection.customIds.forEach { id ->
+                                    val label = state.customDestinations
+                                        .firstOrNull { it.id == id }?.displayName() ?: id
+                                    add(id to label)
+                                }
+                            }
+                            fun baseProfile(
+                                id: String,
+                                label: String,
+                                lane: OrientationAssignment.Lane
+                            ) = OrientationAssignment.Assignment(
+                                destinationId = id,
+                                label = label,
+                                lane = lane,
+                                quality = state.destinationProfiles[id]?.quality ?: state.quality,
+                                fps = state.destinationProfiles[id]?.fps
+                                    ?: (state.fps.toIntOrNull() ?: 30),
+                                scaling = state.destinationProfiles[id]?.scaling
+                                    ?: if (lane == OrientationAssignment.Lane.PORTRAIT) {
+                                        ScalingMode.FILL
+                                    } else {
+                                        ScalingMode.FIT
+                                    }
+                            ).toProfile()
+                            val current = when {
+                                state.youTubeDualVertical.enabled -> StreamLayout.DUAL
+                                selected.isEmpty() -> null
+                                selected.all {
+                                    state.destinationProfiles[it.first]?.orientation ==
+                                        OutputOrientation.PORTRAIT
+                                } -> StreamLayout.PORTRAIT
+                                selected.all {
+                                    (state.destinationProfiles[it.first]?.orientation
+                                        ?: OutputOrientation.LANDSCAPE) ==
+                                        OutputOrientation.LANDSCAPE
+                                } -> StreamLayout.LANDSCAPE
+                                else -> null
+                            }
+                            StreamLayoutCard(
+                                current = current,
+                                verticalReady = state.youTubeDualVertical.serverUrl.isNotBlank() &&
+                                    state.youTubeDualVertical.keySaved,
+                                onSelect = { layout ->
+                                    when (layout) {
+                                        StreamLayout.DUAL -> {
+                                            selected.forEach { (id, label) ->
+                                                actions.onSaveDestinationProfile(
+                                                    id,
+                                                    baseProfile(
+                                                        id, label, OrientationAssignment.Lane.LANDSCAPE
+                                                    )
+                                                )
+                                            }
+                                            actions.onToggleYouTubeDualVertical(true)
+                                        }
+                                        StreamLayout.LANDSCAPE, StreamLayout.PORTRAIT -> {
+                                            val lane = if (layout == StreamLayout.PORTRAIT) {
+                                                OrientationAssignment.Lane.PORTRAIT
+                                            } else {
+                                                OrientationAssignment.Lane.LANDSCAPE
+                                            }
+                                            if (state.youTubeDualVertical.enabled) {
+                                                actions.onToggleYouTubeDualVertical(false)
+                                            }
+                                            selected.forEach { (id, label) ->
+                                                actions.onSaveDestinationProfile(
+                                                    id,
+                                                    baseProfile(id, label, lane)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            )
                         }
-                        )
+                    )
                     }
                     SettingsRoutes.OUTPUT_ENGINEERING -> StreamWorkspacePage(
                         server = state.server,

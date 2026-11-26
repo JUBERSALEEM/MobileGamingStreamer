@@ -118,6 +118,12 @@ jobs:
             visible instead of mysterious.
 
           Changed:
+          - ONE simple layout choice on the Control Centre: Landscape
+            (one wide stream), Portrait (one vertical) or Dual (wide
+            + vertical at once), in plain words with the active one
+            marked. It drives the same saved profiles as before;
+            every technical control is still on the advanced
+            workspace page.
           - Auto quality starts at what your device advertises
             capped to the upload speed it measured last session, and
             the quality wording is plainer (the per-destination
