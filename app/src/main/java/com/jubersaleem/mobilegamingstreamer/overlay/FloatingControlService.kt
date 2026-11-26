@@ -53,6 +53,7 @@ class FloatingControlService : Service() {
     private var compact: View? = null
     private var chatController: OverlayChatController? = null
     private var chatCards: OverlayChatCardsController? = null
+    private var chatLog: OverlayChatLogController? = null
     private var bubbleParams: WindowManager.LayoutParams? = null
     private var dismissTarget: TextView? = null
     private var dismissingBubble = false
@@ -700,7 +701,9 @@ class FloatingControlService : Service() {
         content.addView(stop, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(48)).apply { topMargin = dp(6) })
 
         // L4b native chat (account linking + live messages + send), below the controls.
-        val controller = OverlayChatController(this, ChatManagerHolder.get(this))
+        // The FLOAT control opens the layer-2b total-message chat window so the
+        // chat stays watchable while the card is collapsed.
+        val controller = OverlayChatController(this, ChatManagerHolder.get(this), onFloat = { toggleChatLog() })
         chatController = controller
         val chatSection = controller.buildSection()
         chatSectionView = chatSection
@@ -842,8 +845,22 @@ class FloatingControlService : Service() {
         val available = OverlayBarFit.availablePx(screenW, density)
         // The pill is the compact widget at every screen width. Its row is
         // fitted to the screen by LiveDashboardView, not by a larger metric set.
-        val metrics = LiveDashboardMetrics.forDensity(density, expanded = false, colors = colors)
-        val view = buildDashboard(metrics)
+        // Fit stage: when the normal compact row would clip on this screen,
+        // the dense metric set takes over — the chrome shrinks so every one
+        // of the seven elements stays visible; nothing is ever hidden.
+        val dense = dashSnapshot?.dense == true
+        var metrics = if (dense) {
+            LiveDashboardMetrics.forDensityDense(density, colors)
+        } else {
+            LiveDashboardMetrics.forDensity(density, expanded = false, colors = colors)
+        }
+        var view = buildDashboard(metrics)
+        var usedDense = dense
+        if (!dense && view.contentWidthPx() > available) {
+            metrics = LiveDashboardMetrics.forDensityDense(density, colors)
+            view = buildDashboard(metrics)
+            usedDense = true
+        }
         prime(view)
         val root = view.root
         // Content-sized: the window is the measured row, capped at the screen.
@@ -877,7 +894,7 @@ class FloatingControlService : Service() {
         lp.y = restoredCompact.top
         compactParams = lp
         compact = root
-        dashSnapshot = DashSnapshot(density, screenW, screenH, isDark)
+        dashSnapshot = DashSnapshot(density, screenW, screenH, isDark, usedDense)
         root.visibility = View.GONE
         wm.addView(root, lp)
         if (layoutPreview) logLayoutPreview(view, root, lp, metrics.expanded, screenW, screenH, density, isDark, colors, available)
@@ -901,6 +918,15 @@ class FloatingControlService : Service() {
         val screenW = screenWidthPx()
         val screenH = screenHeightPx()
         val available = OverlayBarFit.availablePx(screenW, density)
+        // The fit stage can flip as values grow ("—" into "99.9K"): when the
+        // row no longer fits, switch to the dense metric set (or back) once,
+        // via the same rebuild a rotation uses, before resizing the window.
+        val shouldDense = view.contentWidthPx() > available
+        if (shouldDense != (dashSnapshot?.dense == true)) {
+            dashSnapshot = dashSnapshot?.copy(dense = shouldDense)
+            refreshDashboardForDisplay()
+            return
+        }
         val width = CompactPillFit.widthPx(view.pillWidthPx(available), screenW, density)
         if (width == lp.width) return
         lp.width = width
@@ -1163,8 +1189,32 @@ class FloatingControlService : Service() {
         return chat.totalReceived()
     }
 
-    /** Layer-2 cards ask before showing (the open panel already holds the log). */
-    fun isPanelVisible(): Boolean = panel?.visibility == View.VISIBLE
+    /** Layer-2 cards ask before showing (the open panel or chat log holds the log). */
+    fun isPanelVisible(): Boolean =
+        panel?.visibility == View.VISIBLE || chatLog?.isVisible() == true
+
+    /**
+     * Show or hide the floating total-message chat window. Created lazily on
+     * the first show, on the same window type as the other overlays, with the
+     * same FLAG_SECURE treatment: chat content is user content.
+     */
+    private fun toggleChatLog() {
+        val existing = chatLog
+        if (existing != null && existing.isVisible()) {
+            existing.hide()
+            return
+        }
+        val controller = existing ?: OverlayChatLogController(
+            this, wm, overlayWindowType(),
+            WindowManager.LayoutParams.FLAG_SECURE or
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+        ).also { created ->
+            chatLog = created
+            created.start()
+        }
+        controller.show()
+    }
 
     /** Layer-2 card tap: raise the full Stream Controls panel. */
     fun openPanelFromCards() {
@@ -1243,6 +1293,8 @@ class FloatingControlService : Service() {
     private fun removeOverlayViews() {
         chatController?.stop()
         chatController = null
+        chatLog?.destroy()
+        chatLog = null
         dismissTarget?.let { try { wm.removeView(it) } catch (_: Exception) { } }; dismissTarget = null
         panel?.let { try { wm.removeView(it) } catch (_: Exception) { } }; panel = null
         compact?.let { try { wm.removeView(it) } catch (_: Exception) { } }; compact = null
@@ -1649,6 +1701,8 @@ class FloatingControlService : Service() {
         chatController = null
         chatCards?.destroy()
         chatCards = null
+        chatLog?.destroy()
+        chatLog = null
         ChatManagerHolder.stopAllIfPresent()
         dismissTarget?.let { try { wm.removeView(it) } catch (_: Exception) { } }
         dismissTarget = null
@@ -1670,10 +1724,12 @@ class FloatingControlService : Service() {
     }
 }
 
-/** The display and theme a dashboard bar was measured for. */
+/** The display, theme and fit stage a dashboard bar was measured for. */
 private data class DashSnapshot(
     val density: Float,
     val screenWidthPx: Int,
     val screenHeightPx: Int,
-    val isDark: Boolean
+    val isDark: Boolean,
+    /** True when the dense metric set built this bar (narrow-screen fit). */
+    val dense: Boolean = false
 )

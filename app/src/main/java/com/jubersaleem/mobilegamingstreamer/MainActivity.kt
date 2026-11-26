@@ -260,9 +260,12 @@ class MainActivity : ComponentActivity() {
     private var studioNav = SceneStudioNavState()
     private var sceneRoute by mutableStateOf<SceneStudioRoute>(SceneStudioRoute.Home)
     private val editorState = SceneEditorState()
-    /** Dock + legal pages restorable across process death. */
+    /** Dock + legal pages restorable across process death. The dock is three
+     * items (Live, Studio, Settings); the Studio page answers to both of its
+     * segment tokens ("SCENES"/"AUDIO"). "TOOLS"/"STUDIO" were retired dead
+     * routes, so a restore carrying them falls back to the default page. */
     private val knownStudioPages = setOf(
-        "STUDIO", "STREAM", "SCENES", "AUDIO", "TOOLS", "SETTINGS",
+        "STREAM", "SCENES", "AUDIO", "SETTINGS",
         "ABOUT", "TERMS", "PRIVACY", "ACCOUNTS"
     )
     private var sceneDeleteTargetId by mutableStateOf<String?>(null)
@@ -1239,6 +1242,9 @@ class MainActivity : ComponentActivity() {
                         },
                         onMicMuteChange = {
                             RtmpBroadcastService.requestMicMuted(this@MainActivity, it)
+                        },
+                        onStreamAudioMuteChange = {
+                            RtmpBroadcastService.requestStreamAudioMuted(this@MainActivity, it)
                         },
                         onDestinationChange = { setLegacyDestination(it) },
                         onSaveDestination = { saveDestination() },

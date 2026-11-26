@@ -97,6 +97,15 @@ class LiveDashboardView(
      */
     fun pillWidthPx(maxPx: Int): Int = min(measureRow(), maxPx)
 
+    /**
+     * The row's UNCAPPED width: what all seven elements actually need. The
+     * service compares this against the usable screen width to decide whether
+     * the dense metric set must take over (see [LiveDashboardMetrics]
+     * `.forDensityDense`), so the overflow is fixed by shrinking the chrome —
+     * never by hiding an element.
+     */
+    fun contentWidthPx(): Int = measureRow()
+
     private fun measureRow(): Int {
         root.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
         return root.measuredWidth

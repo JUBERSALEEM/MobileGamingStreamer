@@ -2328,6 +2328,41 @@ class RtmpBroadcastService : Service() {
     @Volatile
     private var dualOverallLive = false
 
+    /**
+     * Start ONE bounded reconnect for a dropped dual output.
+     *
+     * The backoff and budget come from [DualReconnectPolicy]; the delay is
+     * carried by the library's own retry coroutine (`RtmpClient.reConnect`),
+     * which the engine's release path cancels through its normal disconnect.
+     * Returns true only when a retry was accepted and the session should
+     * therefore keep the output counted as recovering (STARTING) rather than
+     * ended.
+     */
+    private fun scheduleDualRetry(
+        engine: DualOutputEngine,
+        id: String,
+        reason: FailureReason
+    ): Boolean {
+        val reasonText = reason.describe()
+        if (!DualReconnectPolicy.isRetryable(reason, reasonText)) return false
+        val label = dualLabels[id] ?: id
+        if (engine.reconnectsExhausted(id)) {
+            recordDiagnostic(
+                DiagnosticEventId.SECONDARY_FAILED,
+                DualReconnectPolicy.exhaustedMessage(label)
+            )
+            return false
+        }
+        val accepted = engine.retryPipeline(id, reason, reasonText)
+        if (accepted) {
+            recordDiagnostic(
+                DiagnosticEventId.SECONDARY_RECONNECT,
+                "output $label dropped: bounded reconnect running"
+            )
+        }
+        return accepted
+    }
+
     /** Callbacks from one dual session, marshalled onto the service handler. */
     private inner class DualCallbacks(private val token: Long) : DualOutputEngine.Callbacks {
         override fun onPipelineLive(id: String) {
@@ -2357,10 +2392,17 @@ class RtmpBroadcastService : Service() {
                     )
                     return@post
                 }
-                // After startup, one destination failing must not end the
-                // session while another is still delivering.
+                // After startup a transport drop is retried on this output
+                // alone (bounded backoff, socket-only retry): a mobile network
+                // blip must not permanently remove the second audience. The
+                // sibling keeps delivering while the retry runs.
+                val retried = if (engine != null && !stopping) {
+                    scheduleDualRetry(engine, id, reason)
+                } else {
+                    false
+                }
                 recomputeDualAggregate()
-                if (engine != null && !engine.lifecycle().sessionShouldContinue) {
+                if (engine != null && !retried && !engine.lifecycle().sessionShouldContinue) {
                     stopBroadcast("All outputs stopped: " + reason.describe())
                 }
             }

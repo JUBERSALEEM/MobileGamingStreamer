@@ -65,14 +65,39 @@ class DualSessionGate {
 }
 
 /**
+ * The dual engine's event contract, defined in pure Kotlin.
+ *
+ * [SessionScopedCallbacks] depends on this interface rather than on the
+ * Android glue class [DualOutputEngine], so session gating stays unit-testable
+ * in the JVM harness. The glue class's nested `Callbacks` interface extends
+ * this one; signatures are identical.
+ */
+internal interface DualEngineEvents {
+    /**
+     * A pipeline reached LIVE: its transport connected AND media has been
+     * sent. Never fired for a bare connection.
+     */
+    fun onPipelineLive(id: String)
+
+    /** A pipeline failed on its own. The sibling must keep going. */
+    fun onPipelineFailed(id: String, reason: FailureReason)
+
+    /** Frames per second the renderer is actually achieving. */
+    fun onRenderFps(fps: Double)
+
+    /** All pipelines have ended; the session may tear down. */
+    fun onAllPipelinesEnded()
+}
+
+/**
  * Forwards engine callbacks only while [token] is the gate's current session.
  * Stale callbacks are dropped at the boundary, before any service state is read.
  */
 internal class SessionScopedCallbacks(
     private val gate: DualSessionGate,
     private val token: Long,
-    private val target: DualOutputEngine.Callbacks
-) : DualOutputEngine.Callbacks {
+    private val target: DualEngineEvents
+) : DualEngineEvents {
     override fun onPipelineLive(id: String) {
         if (gate.accepts(token)) target.onPipelineLive(id)
     }

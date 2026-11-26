@@ -124,7 +124,7 @@ class FloatingPillLayoutTest {
         // The view renders FloatingPillLayout.items and never removes an element.
         // This reads the view source: no metric cell is ever set to GONE, and the
         // hide-to-fit loop is gone.
-        val view = java.io.File("src/main/java/com/jubersaleem/mobilegamingstreamer/overlay/LiveDashboardView.kt").readText()
+        val view = mainSource("overlay/LiveDashboardView.kt")
         assertTrue(view.contains("FloatingPillLayout.items(state, nowMs)"))
         assertFalse("no metric is hidden", view.contains("View.GONE"))
         assertFalse("no hide-to-fit loop", view.contains("listOf(messagesView, watchingView, timeView)"))
@@ -134,9 +134,22 @@ class FloatingPillLayoutTest {
 
     @Test
     fun theRowIsOneHorizontalLinearLayoutWithNoScrollView() {
-        val view = java.io.File("src/main/java/com/jubersaleem/mobilegamingstreamer/overlay/LiveDashboardView.kt").readText()
+        val view = mainSource("overlay/LiveDashboardView.kt")
         assertTrue(view.contains("orientation = LinearLayout.HORIZONTAL"))
         assertFalse("no scroll container for the pill", view.contains("HorizontalScrollView"))
         assertTrue("the root is the single row", view.contains("val root: LinearLayout = LinearLayout(context).apply {"))
     }
+}
+
+/**
+ * Read a main-source file, resolving the path from BOTH module layouts:
+ * Gradle runs tests with cwd at app/, the JVM harness at the repo root.
+ */
+private fun mainSource(path: String): String {
+    val candidates = listOf(
+        java.io.File("app/src/main/java/com/jubersaleem/mobilegamingstreamer/$path"),
+        java.io.File("src/main/java/com/jubersaleem/mobilegamingstreamer/$path")
+    )
+    return candidates.firstOrNull { it.isFile }?.readText()
+        ?: throw AssertionError("missing source: $path")
 }

@@ -126,6 +126,19 @@ class SessionLifecycleTest {
         assertEquals(SessionOverall.PARTIAL, set.sessionOverall(startupComplete = true))
     }
 
+    @Test
+    fun aFailedOutputCanRestartIntoStartingWithTheAttemptCounted() {
+        // The reconnect path: FAILED goes back to STARTING and the attempt
+        // count grows, so the bounded retry budget reads from the model
+        // itself. The sibling output is untouched by the restart.
+        val before = bothLive().fail(horizontal, FailureReason.TRANSPORT_FAILED)
+        val restarted = before.start(horizontal)
+        assertEquals(PipelineState.STARTING, restarted.byId(horizontal)!!.state)
+        assertEquals(null, restarted.byId(horizontal)!!.failure)
+        assertEquals(2, restarted.byId(horizontal)!!.startAttempts)
+        assertEquals(PipelineState.LIVE, restarted.byId(vertical)!!.state)
+    }
+
     // ---- Session identity ---------------------------------------------------
 
     @Test
@@ -151,7 +164,7 @@ class SessionLifecycleTest {
         assertFalse(DualSessionGate().accepts(0L))
     }
 
-    private class RecordingCallbacks : DualOutputEngine.Callbacks {
+    private class RecordingCallbacks : DualEngineEvents {
         val events = mutableListOf<String>()
         override fun onPipelineLive(id: String) { events += "live:$id" }
         override fun onPipelineFailed(id: String, reason: FailureReason) { events += "failed:$id" }

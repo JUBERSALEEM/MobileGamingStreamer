@@ -85,6 +85,55 @@ data class LiveDashboardMetrics(
             availableWidthDp - marginDp * 2 >= EXPANDED_WIDTH_DP
 
         /**
+         * The dense stage of the compact pill: every element of the same
+         * seven-element row with smaller text, padding and gaps. It takes
+         * over only when the normal compact row cannot fit the usable screen
+         * width, so the pill never clips a metric to fit — the chrome shrinks
+         * instead. The values keep every touch target >= 18px*density.
+         */
+        fun forDensityDense(density: Float, colors: DashboardColors): LiveDashboardMetrics {
+            fun dp(value: Float): Int = Math.round(value * density)
+            return LiveDashboardMetrics(
+                heightPx = dp(40f),
+                padHPx = dp(6f),
+                padVPx = dp(4f),
+                iconPx = dp(20f),
+                liveDotPx = dp(5f),
+                previewWidthPx = dp(34f),
+                previewHeightPx = dp(20f),
+                previewRadiusPx = dp(5f),
+                controlPx = dp(18f),
+                gapPx = dp(3f),
+                gapTightPx = dp(2f),
+                statPadHPx = dp(2f),
+                hairlinePx = maxOf(1, dp(0.75f)),
+                separatorHeightPx = dp(16f),
+                titleSp = 10,
+                subSp = 8,
+                liveTextSp = 8,
+                statValueSp = 10,
+                statLabelSp = 7,
+                controlSp = 8,
+                controlPadHPx = dp(4f),
+                controlPadVPx = dp(2f),
+                controlMinWidthPx = dp(24f),
+                controlMinHeightPx = dp(18f),
+                elevationPx = dp(3f),
+                expanded = false,
+                surfaceColor = colors.surface,
+                primaryTextColor = colors.primaryText,
+                secondaryTextColor = colors.secondaryText,
+                separatorColor = colors.separator,
+                liveColor = colors.live,
+                dangerColor = colors.danger,
+                iconBackground = colors.iconBackground,
+                previewPlaceholderColor = colors.previewPlaceholder,
+                rimLightColor = colors.rimLight,
+                rimShadeColor = colors.rimShade
+            )
+        }
+
+        /**
          * Build metrics for a density and mode.
          *
          * @param density device density (px per dp)

@@ -70,8 +70,21 @@ class ChatRecoveryPolicyTest {
     /** The worker must act on the policy, not on a hand-written permanent branch. */
     @Test
     fun theWorkerRoutesMessageErrorsThroughThePolicy() {
-        val worker = java.io.File("src/main/java/com/jubersaleem/mobilegamingstreamer/chat/YouTubeChatProvider.kt").readText()
+        val worker = mainSource("chat/YouTubeChatProvider.kt")
         assertTrue(worker.contains("ChatRecoveryPolicy.forMessagesError(page.error, notFoundRetries)"))
         assertTrue(worker.contains("ChatRecoveryPolicy.Action.RE_RESOLVE"))
     }
+}
+
+/**
+ * Read a main-source file, resolving the path from BOTH module layouts:
+ * Gradle runs tests with cwd at app/, the JVM harness at the repo root.
+ */
+private fun mainSource(path: String): String {
+    val candidates = listOf(
+        java.io.File("app/src/main/java/com/jubersaleem/mobilegamingstreamer/$path"),
+        java.io.File("src/main/java/com/jubersaleem/mobilegamingstreamer/$path")
+    )
+    return candidates.firstOrNull { it.isFile }?.readText()
+        ?: throw AssertionError("missing source: $path")
 }

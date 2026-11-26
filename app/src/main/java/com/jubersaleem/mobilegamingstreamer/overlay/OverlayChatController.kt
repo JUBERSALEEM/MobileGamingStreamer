@@ -35,7 +35,9 @@ import com.jubersaleem.mobilegamingstreamer.chat.YouTubeAuthActivity
  */
 class OverlayChatController(
     private val service: FloatingControlService,
-    private val manager: ChatSessionManager
+    private val manager: ChatSessionManager,
+    /** Opens the floating total-message chat window (layer-2b). Null = none. */
+    private val onFloat: (() -> Unit)? = null
 ) {
     private val handler = Handler(Looper.getMainLooper())
     private val tick = object : Runnable {
@@ -65,12 +67,29 @@ class OverlayChatController(
     private var targetToggle: Button? = null
     private var sendInput: EditText? = null
     private var outboxLine: TextView? = null
+    private var headerLabel: TextView? = null
 
     fun buildSection(): View {
         val root = LinearLayout(service).apply {
             orientation = LinearLayout.VERTICAL
         }
-        root.addView(sectionLabel("LIVE CHAT"))
+        // Header row: the section label, the session total (updated by the
+        // tick), and — when the service offers it — the control that opens
+        // the floating total-message chat window.
+        val header = LinearLayout(service).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val label = sectionLabel("LIVE CHAT").apply { setPadding(0, dp(9), 0, dp(3)) }
+        headerLabel = label
+        header.addView(label, LinearLayout.LayoutParams(0, dp(34), 1f))
+        if (onFloat != null) {
+            header.addView(smallButton("FLOAT").apply {
+                contentDescription = "Open floating chat window"
+                setOnClickListener { onFloat?.invoke() }
+            }, LinearLayout.LayoutParams(dp(76), dp(34)))
+        }
+        root.addView(header)
         root.addView(providerRow(ChatProviderId.YOUTUBE))
         root.addView(providerRow(ChatProviderId.TWITCH))
 
@@ -262,6 +281,11 @@ class OverlayChatController(
             val snap = ChatBus.current
             renderProvider(ChatProviderId.YOUTUBE, snap)
             renderProvider(ChatProviderId.TWITCH, snap)
+            // The header shows the SESSION TOTAL, not the bounded ring size:
+            // the ring stops climbing at its per-provider cap, so its size
+            // would freeze mid-stream and read as "chat stopped".
+            headerLabel?.text =
+                "LIVE CHAT · " + totalLine(snap)
             if (snap !== lastSnapshot) {
                 lastSnapshot = snap
                 renderMessages(snap)
@@ -269,6 +293,11 @@ class OverlayChatController(
             renderOutbox(snap)
         } catch (_: Exception) {
         }
+    }
+
+    private fun totalLine(snap: ChatBus.Snapshot): String {
+        val total = snap.totalReceived()
+        return if (total <= 0L) "0 messages" else "$total messages"
     }
 
     private fun renderProvider(id: ChatProviderId, snap: ChatBus.Snapshot) {
@@ -352,7 +381,9 @@ class OverlayChatController(
     private fun renderMessages(snap: ChatBus.Snapshot) {
         val box = messageBox ?: return
         box.removeAllViews()
-        val recent = snap.messages.takeLast(MAX_ROWS)
+        // The total message view: every message the bus still holds (the ring
+        // caps per provider, the header carries the true session total).
+        val recent = snap.messages
         if (recent.isEmpty()) {
             box.addView(hintLine("No messages yet — link a channel to read live chat."))
             return
@@ -447,6 +478,5 @@ class OverlayChatController(
 
     companion object {
         private const val TICK_MS = 1_500L
-        private const val MAX_ROWS = 30
     }
 }

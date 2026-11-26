@@ -93,22 +93,7 @@ internal class DualOutputEngine(
         val iframeSeconds: Int = EncoderConfig.DEFAULT_IFRAME_SECONDS
     )
 
-    interface Callbacks {
-        /**
-         * A pipeline reached LIVE: its transport connected AND media has been
-         * sent. Never fired for a bare connection.
-         */
-        fun onPipelineLive(id: String)
-
-        /** A pipeline failed on its own. The sibling must keep going. */
-        fun onPipelineFailed(id: String, reason: FailureReason)
-
-        /** Frames per second the renderer is actually achieving. */
-        fun onRenderFps(fps: Double)
-
-        /** All pipelines have ended; the session may tear down. */
-        fun onAllPipelinesEnded()
-    }
+    interface Callbacks : DualEngineEvents {
 
     private var eglDisplay: EGLDisplay = EGL14.EGL_NO_DISPLAY
     private var eglContext: EGLContext = EGL14.EGL_NO_CONTEXT
@@ -505,7 +490,16 @@ internal class DualOutputEngine(
             // The transport accepted the publish. That is NOT live: LIVE waits
             // for media actually sent (see promoteToLive).
             mutate { it.onConnected(id) }
-            pipelines.firstOrNull { it.id == id }?.let { sendAudioConfigTo(it) }
+            // A successful connect ends the reconnect episode: the next drop
+            // starts with a fresh attempt budget.
+            synchronized(stateLock) { episodeAttempts[id] = 0 }
+            pipelines.firstOrNull { it.id == id }?.let {
+                sendAudioConfigTo(it)
+                // After a reconnect the encoder must deliver a fresh keyframe:
+                // the transport joined mid-GOP and the backlog policy withholds
+                // video until one arrives (VideoBacklogPolicy).
+                it.output.requestKeyframe()
+            }
         }
 
         override fun onConnectionFailed(reason: String) {
@@ -872,6 +866,71 @@ internal class DualOutputEngine(
 
     /** True once this engine really owns the session's capture. */
     val ownsCapture: Boolean get() = virtualDisplay != null
+
+    /**
+     * Stop ONE pipeline without disturbing the other.
+     *
+     * GL surface teardown must happen with the context current, so the
+     * pipeline is removed from the render set first (the next pass stops
+     * drawing it) and its resources are then destroyed after making the
+     * shared context current on the CALLER's thread. The render loop
+     * cannot be doing that at the same time: it re-enters `eglMakeCurrent`
+     * per draw and tolerates the removed surface being gone.
+     */
+
+    /**
+     * Reconnect attempts consumed in the CURRENT episode, per pipeline id.
+     * An episode opens on a transport failure and closes on a successful
+     * connect (the checker resets the count), so every later drop gets a
+     * fresh bounded budget. Guarded by [stateLock] like the pipeline states.
+     */
+    private val episodeAttempts = HashMap<String, Int>()
+
+    /**
+     * Retry ONE failed output's transport after a post-startup drop.
+     *
+     * Socket-only retry through [OutputPipeline.retryTransport] (the library's
+     * `reConnect`): the encoder, EGL surface and shared GL context are
+     * untouched, so the sibling output is never disturbed. The bounded budget
+     * and backoff are [DualReconnectPolicy]; the delay is handed to the
+     * library, which reconnects after it on its own IO dispatcher — no timer
+     * of ours to cancel on stop, because the release path's disconnect
+     * cancels the pending retry coroutine.
+     *
+     * Called by the service (main thread) after its startup rule decided this
+     * output may recover. Returns true only when the retry was accepted and
+     * the output is STARTING again.
+     */
+    fun retryPipeline(id: String, reason: FailureReason, reasonText: String): Boolean {
+        if (released.get()) return false
+        val lifecycle = state.byId(id) ?: return false
+        if (lifecycle.state != PipelineState.FAILED) return false
+        if (!DualReconnectPolicy.isRetryable(reason, reasonText)) return false
+        val used = synchronized(stateLock) { episodeAttempts[id] ?: 0 }
+        if (!DualReconnectPolicy.canRetry(used)) return false
+        val pipeline = synchronized(frameLock) { pipelines.firstOrNull { it.id == id } }
+            ?: return false
+        val attempt = used + 1
+        val accepted = pipeline.output.retryTransport(
+            DualReconnectPolicy.retryDelayMs(attempt), reasonText
+        )
+        if (!accepted) {
+            Log.w(TAG, "[$id] transport retry refused; output stays failed")
+            return false
+        }
+        synchronized(stateLock) {
+            episodeAttempts[id] = attempt
+            state = state.start(id)
+        }
+        Log.i(TAG, "[$id] transport retry accepted (attempt $attempt); awaiting reconnect")
+        return true
+    }
+
+    /** True when this output's reconnect budget is exhausted (honest reporting). */
+    fun reconnectsExhausted(id: String): Boolean =
+        synchronized(stateLock) {
+            !DualReconnectPolicy.canRetry(episodeAttempts[id] ?: 0)
+        }
 
     /**
      * Stop ONE pipeline without disturbing the other.

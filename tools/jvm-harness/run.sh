@@ -25,23 +25,24 @@ mkdir -p "$MAIN_CLASSES" "$TEST_CLASSES"
 
 # Import census: a file is harness-compilable unless it imports an
 # unstubbed framework (androidx / non-media android / Robolectric /
-# vendor SDKs) or lives under uitest/.
+# vendor SDKs / okhttp3 — only test helpers use it) or lives under uitest/.
 is_excluded() {
     case "$1" in
         *"/uitest/"*) return 0 ;;
     esac
-    grep -qP '^import (androidx\.|android\.(?!media)|org\.robolectric|com\.pedro|com\.google)' "$1"
+    grep -qP '^import (androidx\.|android\.(?!media)|org\.robolectric|com\.pedro|com\.google|okhttp3)' "$1"
 }
 
 MAIN_LIST="$OUT/main-files.txt"
 TEST_LIST="$OUT/test-files.txt"
+EXCLUDE_LIST="$HARNESS_DIR/exclude-tests.txt"
 : > "$MAIN_LIST"
 : > "$TEST_LIST"
 while IFS= read -r f; do
     if ! is_excluded "$f"; then printf '%s\n' "$f" >> "$MAIN_LIST"; fi
 done < <(find app/src/main -name "*.kt" | sort)
 while IFS= read -r f; do
-    if ! is_excluded "$f"; then printf '%s\n' "$f" >> "$TEST_LIST"; fi
+    if ! is_excluded "$f" && ! grep -qxF "$f" "$EXCLUDE_LIST"; then printf '%s\n' "$f" >> "$TEST_LIST"; fi
 done < <(find app/src/test -name "*.kt" | sort)
 echo "main files: $(wc -l < "$MAIN_LIST"), test files: $(wc -l < "$TEST_LIST")"
 

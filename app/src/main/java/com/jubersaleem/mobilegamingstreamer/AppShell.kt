@@ -75,13 +75,23 @@ import com.jubersaleem.mobilegamingstreamer.studio.accounts.AccountsPage
 import com.jubersaleem.mobilegamingstreamer.studio.home.ScenesHomeScreen
 import com.jubersaleem.mobilegamingstreamer.studio.navigation.SceneStudioRoute
 
-/** The clay navigation dock entries (Stream, Scenes, Audio, Settings). */
+/**
+ * The clay navigation dock entries: THREE destinations. The old four-page
+ * dock (Stream, Scenes, Audio, Settings) merged Scenes + Audio into one
+ * STUDIO page (segmented, see [ClayStudioHub]); page tokens "SCENES" and
+ * "AUDIO" both land there, so existing deep links keep working.
+ */
 private val clayNavItems = listOf(
-    ClayNavItem("STREAM", "Stream", Icons.Rounded.PlayArrow),
-    ClayNavItem("SCENES", "Scenes", Icons.Rounded.Layers),
-    ClayNavItem("AUDIO", "Audio", Icons.Rounded.GraphicEq),
+    ClayNavItem("STREAM", "Live", Icons.Rounded.PlayArrow),
+    ClayNavItem("SCENES", "Studio", Icons.Rounded.Layers),
     ClayNavItem("SETTINGS", "Settings", Icons.Rounded.Settings)
 )
+
+/**
+ * The page the dock highlights: the Studio item covers both of the merged
+ * page's tokens, so toggling the hub's AUDIO segment keeps Studio lit.
+ */
+private fun dockSelection(page: String): String = if (page == "AUDIO") "SCENES" else page
 
 /** Settings sub-routes (not in the dock; reached from Settings). */
 object SettingsRoutes {
@@ -225,6 +235,7 @@ data class StudioActions(
     val onDirectTitleChange: (String) -> Unit = {},
     val onDirectPrivacyChange: (String) -> Unit = {},
     val onMicMuteChange: (Boolean) -> Unit = {},
+    val onStreamAudioMuteChange: (Boolean) -> Unit = {},
     val onDestinationChange: (StreamDestination) -> Unit = {},
     val onSaveDestination: () -> Unit = {},
     val onAddCustomDestination: (String, String, String) -> Unit = { _, _, _ -> },
@@ -690,6 +701,10 @@ fun StudioShell(
                         activeSceneName = state.activeSceneName,
                         sceneStatus = state.sceneStatusLine,
                         preflight = state.preflight,
+                        streamAudioMuted = state.streamAudioMuted,
+                        onStreamAudioMuted = actions.onStreamAudioMuteChange,
+                        micMuted = state.streamQuality.micMuted,
+                        onMicMuted = actions.onMicMuteChange,
                         onGoLive = actions.onGoLive,
                         onStopLive = actions.onStopLive,
                         onOpenOutputLayout = { actions.onPageChange(SettingsRoutes.OUTPUT_LAYOUT) },
@@ -815,22 +830,13 @@ fun StudioShell(
                             )
                         }
                     )
-                    "AUDIO" -> AudioMixerPage(
-                        audioMode = state.audioMode,
-                        onAudioMode = actions.onAudioModeChange,
-                        accessibilityMicEnabled = state.accessibilityMicEnabled,
-                        aecActive = state.aecActive,
-                        nsActive = state.nsActive,
-                        voiceOptimizationActive = state.voiceOptimizationActive,
-                        micSource = state.micSource,
-                        headsetConnected = state.headsetConnected,
-                        streamAudioMuted = state.streamAudioMuted,
-                        audioCaptureActive = state.audioCaptureActive,
-                        onEnableAccessibility = actions.onEnableAccessibility,
-                        micMuted = state.streamQuality.micMuted,
-                        onMicMuted = actions.onMicMuteChange
-                    )
-                    "SCENES" -> {
+                    // STUDIO: the merged Scenes + Audio page (dock item 2).
+                    // Both legacy tokens land here; the segment follows the
+                    // token so deep links open the right half.
+                    "SCENES", "AUDIO" -> ClayStudioHub(
+                        segment = if (state.page == "AUDIO") "AUDIO" else "SCENES",
+                        onSegment = { actions.onPageChange(it) },
+                        scenesContent = {
                         // R1: Scenes Home <-> Scene Editor routing. A
                         // dangling editor target falls back to Home
                         // (the nav holder validates too — belt and
@@ -887,35 +893,30 @@ fun StudioShell(
                                 )
                             )
                         }
-                    }
-                    "TOOLS" -> ToolsPage(
-                        captureActive = state.captureActive,
-                        broadcastActive = state.broadcastActive,
-                        broadcastStarting = state.broadcastStarting,
-                        floatingControlsAvailable = state.floatingControlsAvailable,
-                        onEnableFloatingControls = actions.onEnableFloatingControls,
-                        onStartCaptureTest = actions.onStartCaptureTest,
-                        onStopCaptureTest = actions.onStopCaptureTest
-                    )
-                    else -> StudioHomePage(
-                        status = state.status,
-                        captureActive = state.captureActive,
-                        broadcastActive = state.broadcastActive,
-                        broadcastStarting = state.broadcastStarting,
-                        liveBitrate = state.liveBitrate,
-                        notificationsAllowed = state.notificationsAllowed,
-                        onAllowNotifications = actions.onAllowNotifications,
-                        onGoLive = actions.onGoLive,
-                        onStopLive = actions.onStopLive,
-                        onReconnectCapture = actions.onReconnectCapture,
-                        capturePhase = state.capturePhase,
-                        onOpenStream = { actions.onPageChange("STREAM") }
+                    },
+                        audioContent = {
+                            AudioMixerPage(
+                                audioMode = state.audioMode,
+                                onAudioMode = actions.onAudioModeChange,
+                                accessibilityMicEnabled = state.accessibilityMicEnabled,
+                                aecActive = state.aecActive,
+                                nsActive = state.nsActive,
+                                voiceOptimizationActive = state.voiceOptimizationActive,
+                                micSource = state.micSource,
+                                headsetConnected = state.headsetConnected,
+                                streamAudioMuted = state.streamAudioMuted,
+                                audioCaptureActive = state.audioCaptureActive,
+                                onEnableAccessibility = actions.onEnableAccessibility,
+                                micMuted = state.streamQuality.micMuted,
+                                onMicMuted = actions.onMicMuteChange
+                            )
+                        }
                     )
                 }
             }
             ClayNavDock(
                 items = clayNavItems,
-                selected = state.page,
+                selected = dockSelection(state.page),
                 onSelect = actions.onPageChange,
                 modifier = Modifier.navigationBarsPadding()
             )
@@ -1008,5 +1009,29 @@ private fun ClayBuildBadge(build: String) {
             fontSize = 12.sp,
             fontWeight = FontWeight.ExtraBold
         )
+    }
+}
+
+/**
+ * The merged STUDIO page: ONE clay segmented control (SCENES | AUDIO) above
+ * the section the user chose. Replaces the old two-dock-pages split; both
+ * sections keep their full existing screens, so no function is lost by the
+ * merge.
+ */
+@Composable
+private fun ClayStudioHub(
+    segment: String,
+    onSegment: (String) -> Unit,
+    scenesContent: @Composable () -> Unit,
+    audioContent: @Composable () -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        ClayOptionGroup(
+            title = "Studio",
+            options = listOf("SCENES", "AUDIO"),
+            selected = segment,
+            onSelect = onSegment
+        )
+        if (segment == "AUDIO") audioContent() else scenesContent()
     }
 }

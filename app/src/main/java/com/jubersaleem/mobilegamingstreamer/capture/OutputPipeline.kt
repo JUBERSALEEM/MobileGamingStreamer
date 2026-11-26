@@ -196,6 +196,10 @@ class OutputPipeline(
         client.setVideoCodec(VideoCodec.H264)
         client.setVideoResolution(width, height)
         client.setFps(fps)
+        // The reconnect budget for THIS output's socket. The library resets it
+        // on every successful connect, so it is per-episode, like the caller's
+        // DualReconnectPolicy bound.
+        client.setReTries(DualReconnectPolicy.MAX_ATTEMPTS)
         // Bound the library queue to the backlog policy's window. The library default
         // (400 items) lets a stall build a burst several seconds long.
         try {
@@ -224,6 +228,32 @@ class OutputPipeline(
             })
         } catch (_: Exception) {
         }
+    }
+
+    /**
+     * Re-dial THIS pipeline's transport after a post-startup drop.
+     *
+     * Socket-only retry mirroring RootEncoder 2.8.1's own `RtmpStreamClient.reTry`:
+     * the library's `shouldRetry` budget check, then `RtmpClient.reConnect(delay)`
+     * — the encoder, its input surface and the shared GL context are untouched,
+     * so the sibling output cannot be disturbed and no capture consent is needed.
+     *
+     * A reconnected transport must RE-EARN live: `mediaReported` is reset so the
+     * next delivered frame re-fires [onMediaSent] and the model returns the
+     * output to LIVE instead of parking it at "connected, waiting for media".
+     * Returns false when the library's budget refuses the retry or the client
+     * is gone; the caller restores the FAILED state.
+     */
+    fun retryTransport(delayMs: Long, reason: String): Boolean = try {
+        if (!client.shouldRetry(reason)) {
+            false
+        } else {
+            mediaReported = false
+            client.reConnect(delayMs)
+            true
+        }
+    } catch (_: Exception) {
+        false
     }
 
     private fun drain(active: MediaCodec) {

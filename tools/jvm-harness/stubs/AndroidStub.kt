@@ -33,6 +33,8 @@ class MediaCodecList(val kind: Int) {
 }
 
 class MediaCodecInfo {
+    /** The real API returns the codec's name, never null. */
+    val name: String get() = ""
     val isEncoder: Boolean get() = false
     val isHardwareAccelerated: Boolean get() = false
     val supportedTypes: Array<String> get() = emptyArray()
@@ -45,6 +47,9 @@ class MediaCodecInfo {
 
         val colorFormats: IntArray get() = IntArray(0)
         val videoCapabilities: VideoCapabilities? get() = null
+
+        /** Simultaneous-instance hint (API 23+). The real API returns a plain Int. */
+        val maxSupportedInstances: Int get() = 0
     }
 
     class VideoCapabilities {

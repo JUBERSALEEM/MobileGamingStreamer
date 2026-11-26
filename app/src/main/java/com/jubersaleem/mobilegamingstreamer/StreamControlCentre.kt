@@ -42,6 +42,11 @@ fun StreamControlCentrePage(
     activeSceneName: String?,
     sceneStatus: String,
     preflight: List<PreflightRow>,
+    /** QUICK AUDIO: the two stream-side mutes, backed by the broadcast service. */
+    streamAudioMuted: Boolean = false,
+    onStreamAudioMuted: (Boolean) -> Unit = {},
+    micMuted: Boolean = false,
+    onMicMuted: (Boolean) -> Unit = {},
     onGoLive: () -> Unit,
     onStopLive: () -> Unit,
     onOpenOutputLayout: () -> Unit,
@@ -269,6 +274,33 @@ fun StreamControlCentrePage(
                         ClayStatusPill(label = row.state, tone = row.tone)
                     }
                 }
+            }
+        }
+
+        // QUICK AUDIO: the mutes that matter mid-stream, without leaving
+        // the LIVE page. Both call the broadcast service directly, exactly
+        // like the floating panel's switches. The local speaker mute is NOT
+        // here: it is device volume ownership owned by the floating panel,
+        // and duplicating it in-app could double-apply.
+        ClaySectionLabel("Quick audio")
+        ClaySurface(shape = RoundedCornerShape(30.dp), depth = ClayDepth.Medium) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                ClayToggleRow(
+                    title = "Stream audio",
+                    description = if (streamAudioMuted) {
+                        "Muted for every destination. Mic and game audio both silent."
+                    } else {
+                        "Mic + game audio reach every destination."
+                    },
+                    checked = !streamAudioMuted,
+                    onCheckedChange = { onStreamAudioMuted(!it) }
+                )
+                ClayToggleRow(
+                    title = "Microphone",
+                    description = "Mutes only the mic leg; game audio keeps streaming. Unavailable in GAME mode.",
+                    checked = !micMuted,
+                    onCheckedChange = { onMicMuted(!it) }
+                )
             }
         }
 
