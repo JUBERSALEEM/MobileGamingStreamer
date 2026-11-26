@@ -43,6 +43,15 @@ The Data API does not expose the vertical canvas setting or the second stream ke
 The app therefore does not assume OAuth provides the key. The Accounts page lists
 these steps:
 
+Prerequisites for editing the vertical layout in YouTube Studio (shown in Studio's
+"Vertical layout editing" dialog):
+
+- Schedule the stream on the Manage page.
+- Turn off Autostart, and start sending the ingestion, before editing the vertical layout.
+- Turn off HDR in your encoder. The app sends SDR video only.
+
+Steps:
+
 1. Open the live stream in YouTube Studio and go to the Stream settings.
 2. Set the vertical preview's output to **Encoder** and choose the **RTMP(S)** protocol.
 3. Copy the **RTMPS** Stream URL from Live Control Room. It must start with `rtmps://`.
@@ -74,6 +83,15 @@ used alone (without the YouTube horizontal feed). It is refused only when it wou
 collide with the YouTube horizontal feed.
 
 ## Limitations
+
+- **Autostart conflict (open).** YouTube Studio requires Autostart to be off before the
+  vertical layout can be edited. The app creates broadcasts with `enableAutoStart: true`
+  so that GO LIVE starts them. Whether the vertical layout editor works for an app-created
+  broadcast, and whether the Autostart toggle can be changed in Studio after creation, is
+  not verified on a real account.
+- **Start order (open).** Studio's dialog implies ingestion can be running before the
+  layout is edited. Step 6 above says the vertical feed must be added before the broadcast
+  starts. These two statements are not reconciled and need an account test.
 
 - Receiver-side confirmation on YouTube is required. Two RTMP clients or two
   initialised encoders do not count as success.
