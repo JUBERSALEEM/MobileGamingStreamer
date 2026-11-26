@@ -63,7 +63,7 @@ internal class DualOutputEngine(
      */
     private val mediaProjection: android.media.projection.MediaProjection? = null,
     private val densityDpi: Int = 320,
-    private val callbacks: Callbacks
+    private val callbacks: DualEngineEvents
 ) {
     /**
      * INTEGRATION STATUS.
