@@ -62,7 +62,16 @@ data class LiveDashboardMetrics(
     val iconBackground: Int,
     val previewPlaceholderColor: Int,
     val rimLightColor: Int = 0x66FFFFFF,
-    val rimShadeColor: Int = 0x33000000
+    val rimShadeColor: Int = 0x33000000,
+    /**
+     * The 3D clay pills of the HUD pack, resolved from [DashboardColors]:
+     * per-stat slate pills, the rose brand badge (three stops).
+     */
+    val statPillTopColor: Int = 0xFF252B3D.toInt(),
+    val statPillBottomColor: Int = 0xFF171B26.toInt(),
+    val iconPillTopColor: Int = 0xFFFF5874.toInt(),
+    val iconPillMidColor: Int = 0xFFE11D48.toInt(),
+    val iconPillBottomColor: Int = 0xFFBE123C.toInt()
 ) {
     /** Alias used by the view for readability. */
     val iconBackgroundColor: Int get() = iconBackground
@@ -129,7 +138,12 @@ data class LiveDashboardMetrics(
                 iconBackground = colors.iconBackground,
                 previewPlaceholderColor = colors.previewPlaceholder,
                 rimLightColor = colors.rimLight,
-                rimShadeColor = colors.rimShade
+                rimShadeColor = colors.rimShade,
+                statPillTopColor = colors.statPillTop,
+                statPillBottomColor = colors.statPillBottom,
+                iconPillTopColor = colors.iconPillTop,
+                iconPillMidColor = colors.iconPillMid,
+                iconPillBottomColor = colors.iconPillBottom
             )
         }
 
@@ -183,7 +197,12 @@ data class LiveDashboardMetrics(
                     iconBackground = colors.iconBackground,
                     previewPlaceholderColor = colors.previewPlaceholder,
                     rimLightColor = colors.rimLight,
-                    rimShadeColor = colors.rimShade
+                    rimShadeColor = colors.rimShade,
+                    statPillTopColor = colors.statPillTop,
+                    statPillBottomColor = colors.statPillBottom,
+                    iconPillTopColor = colors.iconPillTop,
+                    iconPillMidColor = colors.iconPillMid,
+                    iconPillBottomColor = colors.iconPillBottom
                 )
             } else {
                 LiveDashboardMetrics(
@@ -222,7 +241,12 @@ data class LiveDashboardMetrics(
                     iconBackground = colors.iconBackground,
                     previewPlaceholderColor = colors.previewPlaceholder,
                     rimLightColor = colors.rimLight,
-                    rimShadeColor = colors.rimShade
+                    rimShadeColor = colors.rimShade,
+                    statPillTopColor = colors.statPillTop,
+                    statPillBottomColor = colors.statPillBottom,
+                    iconPillTopColor = colors.iconPillTop,
+                    iconPillMidColor = colors.iconPillMid,
+                    iconPillBottomColor = colors.iconPillBottom
                 )
             }
         }

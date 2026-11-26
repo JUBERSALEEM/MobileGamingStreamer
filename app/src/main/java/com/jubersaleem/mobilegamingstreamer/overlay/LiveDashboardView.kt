@@ -244,18 +244,18 @@ class LiveDashboardView(
      * pills, expand button). Opaque, with the light-to-shade bevel stack.
      */
     private fun statPill(): Clay3DDrawable = Clay3DDrawable(
-        gradientStart = metrics.statPillTop,
+        gradientStart = metrics.statPillTopColor,
         gradientMid = null,
-        gradientEnd = metrics.statPillBottom,
+        gradientEnd = metrics.statPillBottomColor,
         cornerPx = metrics.heightPx.toFloat(),
         bandPx = dp(2f).toFloat()
     )
 
     /** The pack's rose-red 3D clay circle behind the app icon. */
     private fun iconPill(): Clay3DDrawable = Clay3DDrawable(
-        gradientStart = metrics.iconPillTop,
-        gradientMid = metrics.iconPillMid,
-        gradientEnd = metrics.iconPillBottom,
+        gradientStart = metrics.iconPillTopColor,
+        gradientMid = metrics.iconPillMidColor,
+        gradientEnd = metrics.iconPillBottomColor,
         cornerPx = metrics.heightPx.toFloat(),
         bandPx = dp(2f).toFloat(),
         rimColor = 0x73FFFFFF
