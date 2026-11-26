@@ -71,6 +71,22 @@ class StreamScreenStructureTest {
     }
 
     @Test
+    fun advancedSettingsDoesNotRepeatEncoderControls() {
+        // Bitrate governor, I-frame interval and Output Engineering live once,
+        // on Stream > Quality & encoder (StreamWorkspacePage).
+        val advanced = src("AdvancedSettingsPage.kt")
+        assertFalse(advanced.contains("Auto-adjust bitrate"))
+        assertFalse(advanced.contains("I-frame interval"))
+        assertFalse(advanced.contains("OPEN OUTPUT ENGINEERING"))
+        assertTrue("overlay controls stay on Settings > Advanced", advanced.contains("\"Floating controls\""))
+        val pages = src("StudioPages.kt")
+        assertTrue("bitrate governor kept on Quality & encoder", pages.contains("Auto-adjust bitrate to the network"))
+        assertTrue("I-frame interval kept on Quality & encoder", pages.contains("\"I-frame interval\""))
+        val shell = src("AppShell.kt")
+        assertFalse("Advanced route must not pass removed encoder params", shell.contains("onOpenOutputEngineering"))
+    }
+
+    @Test
     fun settingsDestinationsCardIsGone() {
         val shell = src("AppShell.kt")
         assertFalse("Settings must not render a second destinations card", shell.contains("destinations = {"))

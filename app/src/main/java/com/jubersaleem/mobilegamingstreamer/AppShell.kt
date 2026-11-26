@@ -516,12 +516,6 @@ fun StudioShell(
                         onBack = { actions.onPageChange("SETTINGS") }
                     )
                     SettingsRoutes.ADVANCED -> AdvancedSettingsPage(
-                        abrEnabled = state.streamQuality.abrEnabled,
-                        onAbrChange = actions.onAbrChange,
-                        iframeSeconds = state.streamQuality.iframeSeconds,
-                        onIframeChange = actions.onIframeChange,
-                        visualModeLabel = state.visualMode.name,
-                        onOpenOutputEngineering = { actions.onPageChange(SettingsRoutes.OUTPUT_ENGINEERING) },
                         onBack = { actions.onPageChange("SETTINGS") },
                         floatingControlsAvailable = state.floatingControlsAvailable,
                         onEnableFloatingControls = actions.onEnableFloatingControls

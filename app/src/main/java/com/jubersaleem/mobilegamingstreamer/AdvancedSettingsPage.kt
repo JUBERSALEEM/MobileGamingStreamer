@@ -17,21 +17,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /**
- * Advanced Settings: genuine supported settings only.
+ * Settings › Advanced: overlay controls only.
  *
- * These are the same controls the Stream workspace already owns
- * (bitrate governor, I-frame interval, visual quality). They live here
- * so the Stream control centre stays compact. Nothing here is a
- * developer-only diagnostic dressed up as a preference.
+ * Bitrate governor, I-frame interval and the Output Engineering entry live
+ * once, on Stream › Quality & encoder. Repeating them here created two
+ * places that change the same setting, so they were removed from this page.
  */
 @Composable
 fun AdvancedSettingsPage(
-    abrEnabled: Boolean,
-    onAbrChange: (Boolean) -> Unit,
-    iframeSeconds: String,
-    onIframeChange: (String) -> Unit,
-    visualModeLabel: String,
-    onOpenOutputEngineering: () -> Unit,
     onBack: () -> Unit,
     floatingControlsAvailable: Boolean = false,
     onEnableFloatingControls: () -> Unit = {}
@@ -47,48 +40,9 @@ fun AdvancedSettingsPage(
         )
         ClayPageHeader(
             eyebrow = "Settings · Advanced",
-            title = "Encoder & network",
-            subtitle = "Only settings the engine actually honours."
+            title = "Advanced",
+            subtitle = "Overlay controls. Encoder and bitrate settings are on the Stream tab, under Quality & encoder."
         )
-        ClaySurface(shape = RoundedCornerShape(28.dp)) {
-            Column(
-                modifier = Modifier.fillMaxWidth().padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                ClaySectionLabel("Bitrate governor")
-                ClayToggleRow(
-                    title = "Auto-adjust bitrate to the network",
-                    description = if (abrEnabled) {
-                        "Follows measured throughput below your ceiling."
-                    } else {
-                        "Locked to your manual bitrate."
-                    },
-                    checked = abrEnabled,
-                    onCheckedChange = onAbrChange
-                )
-                ClaySectionLabel("I-frame interval")
-                ClayOptionGroup(
-                    "Keyframes",
-                    listOf("1", "2", "3", "4"),
-                    iframeSeconds,
-                    onIframeChange,
-                    suffix = " s"
-                )
-                Text(
-                    text = "Visual quality mode: $visualModeLabel. " +
-                        "Full visual controls live in Output Engineering.",
-                    color = p.muted,
-                    fontSize = 11.sp,
-                    lineHeight = 16.sp
-                )
-                ClayButton(
-                    label = "OPEN OUTPUT ENGINEERING",
-                    onClick = onOpenOutputEngineering,
-                    style = ClayButtonStyle.Raised,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-        }
         // The overlay is started only from here or after GO LIVE. This page is
         // reachable from Settings; the old Tools tab is no longer in the nav.
         ClaySurface(shape = RoundedCornerShape(28.dp)) {
