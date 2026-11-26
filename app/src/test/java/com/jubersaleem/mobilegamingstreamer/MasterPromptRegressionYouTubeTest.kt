@@ -85,8 +85,10 @@ class MasterPromptRegressionYouTubeTest {
         // STOP during authorization sinks the pending grant wait.
         assertTrue(
             "STOP during sign-in clears the wait",
-            activity.contains("awaitingYouTubeGrant = false\n" +
-                "        // Regression hardening")
+            activity.contains("// Regression hardening: a STOP during the interactive sign-in must\n" +
+                "        // also sink the pending grant wait — the resume handler must never\n" +
+                "        // restart the flow after the user stopped it.\n" +
+                "        awaitingYouTubeGrant = false")
         )
     }
 
