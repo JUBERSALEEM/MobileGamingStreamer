@@ -382,8 +382,10 @@ class YouTubeChannelConnectTest {
                 )
                 url.contains("liveBroadcasts") ->
                     result(200, "{\"items\":[{\"snippet\":{\"liveChatId\":\"chat1\"}}]}")
-                url.contains("liveChatMessages") ->
+                url.startsWith("https://www.googleapis.com/youtube/v3/liveChat/messages?") ->
                     result(200, "{\"pollingIntervalMillis\":60000,\"items\":[]}")
+                url.contains("/youtube/v3/liveChatMessages") ->
+                    result(599, "legacy route must not be used")
                 else -> result(404, "{}")
             }
         }

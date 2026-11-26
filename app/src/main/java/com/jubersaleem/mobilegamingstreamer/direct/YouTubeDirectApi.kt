@@ -94,7 +94,7 @@ object YouTubeDirectApi {
         ) ?: return YouTubeChatApi.ApiOutcome.TransportFailed
         if (result.code != 200) {
             return YouTubeChatApi.ApiOutcome.Error(
-                YouTubeChatApi.parseApiError(result.body, result.code, "liveBroadcasts.list")
+                YouTubeChatApi.parseApiError(result.body, result.code, "liveBroadcasts.list", YouTubeChatApi.transportMetaOf(result))
             )
         }
         val items = JsonLite.parse(result.body)?.arr("items") ?: emptyList()
@@ -159,7 +159,7 @@ object YouTubeDirectApi {
         ) ?: return YouTubeChatApi.ApiOutcome.TransportFailed
         if (result.code != 200) {
             return YouTubeChatApi.ApiOutcome.Error(
-                YouTubeChatApi.parseApiError(result.body, result.code, "liveBroadcasts.insert")
+                YouTubeChatApi.parseApiError(result.body, result.code, "liveBroadcasts.insert", YouTubeChatApi.transportMetaOf(result))
             )
         }
         // Validate what YouTube ACTUALLY stored instead of assuming
@@ -209,7 +209,7 @@ object YouTubeDirectApi {
         ) ?: return YouTubeChatApi.ApiOutcome.TransportFailed
         if (result.code != 200) {
             return YouTubeChatApi.ApiOutcome.Error(
-                YouTubeChatApi.parseApiError(result.body, result.code, "liveStreams.list")
+                YouTubeChatApi.parseApiError(result.body, result.code, "liveStreams.list", YouTubeChatApi.transportMetaOf(result))
             )
         }
         val items = JsonLite.parse(result.body)?.arr("items") ?: emptyList()
@@ -284,7 +284,7 @@ object YouTubeDirectApi {
         ) ?: return YouTubeChatApi.ApiOutcome.TransportFailed
         if (result.code != 200) {
             return YouTubeChatApi.ApiOutcome.Error(
-                YouTubeChatApi.parseApiError(result.body, result.code, "liveBroadcasts.bind")
+                YouTubeChatApi.parseApiError(result.body, result.code, "liveBroadcasts.bind", YouTubeChatApi.transportMetaOf(result))
             )
         }
         return YouTubeChatApi.ApiOutcome.Ok(
@@ -318,7 +318,7 @@ object YouTubeDirectApi {
         ) ?: return YouTubeChatApi.ApiOutcome.TransportFailed
         if (result.code != 200) {
             return YouTubeChatApi.ApiOutcome.Error(
-                YouTubeChatApi.parseApiError(result.body, result.code, "liveBroadcasts.transition")
+                YouTubeChatApi.parseApiError(result.body, result.code, "liveBroadcasts.transition", YouTubeChatApi.transportMetaOf(result))
             )
         }
         val lifecycle = JsonLite.parse(result.body)
@@ -349,7 +349,7 @@ object YouTubeDirectApi {
         ) ?: return YouTubeChatApi.ApiOutcome.TransportFailed
         if (result.code != 200) {
             return YouTubeChatApi.ApiOutcome.Error(
-                YouTubeChatApi.parseApiError(result.body, result.code, "liveBroadcasts.get")
+                YouTubeChatApi.parseApiError(result.body, result.code, "liveBroadcasts.get", YouTubeChatApi.transportMetaOf(result))
             )
         }
         return YouTubeChatApi.ApiOutcome.Ok(parseSingleBroadcast(JsonLite.parse(result.body)))
@@ -381,7 +381,7 @@ object YouTubeDirectApi {
         ) ?: return YouTubeChatApi.ApiOutcome.TransportFailed
         if (result.code != 200) {
             return YouTubeChatApi.ApiOutcome.Error(
-                YouTubeChatApi.parseApiError(result.body, result.code, "liveBroadcasts.getChat")
+                YouTubeChatApi.parseApiError(result.body, result.code, "liveBroadcasts.getChat", YouTubeChatApi.transportMetaOf(result))
             )
         }
         val root = JsonLite.parse(result.body)

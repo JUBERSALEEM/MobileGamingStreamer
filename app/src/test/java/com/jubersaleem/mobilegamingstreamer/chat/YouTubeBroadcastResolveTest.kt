@@ -204,7 +204,11 @@ class YouTubeBroadcastResolveTest {
                 url.contains("channels?") -> ok("{\"items\":[{\"snippet\":{\"title\":\"Gamer One\"}}]}")
                 url.contains("liveBroadcasts") ->
                     ok("{\"items\":[{\"snippet\":{\"liveChatId\":\"chat9\"},\"status\":{\"lifeCycleStatus\":\"live\"}}]}")
-                url.contains("liveChatMessages") ->
+                // Exact documented route; a legacy-route URL must never
+                // be answered (it would hide a route regression).
+                url.startsWith("https://www.googleapis.com/youtube/v3/liveChat/messages?") ->
+                    ok("{\"pollingIntervalMillis\":60000,\"items\":[]}")
+                url.contains("/liveChat/messages") ->
                     ok("{\"pollingIntervalMillis\":60000,\"items\":[]}")
                 else -> HttpTransport.Result(404, "{}")
             }
@@ -224,17 +228,23 @@ class YouTubeBroadcastResolveTest {
     }
 
     @Test
-    fun aNonJsonBodyIsAGatewayInterceptionNotAChat404() {
-        // Reversed on device feedback: an empty or HTML body is NOT a
-        // YouTube API 404 — the path was intercepted (VPN/proxy). It must
-        // classify as a gateway error: retryable, honest line, no raw
-        // HTML/empty-body diagnostic, and never read as chat not-found.
+    fun aNonJsonBodyIsAGatewayErrorNotAChat404() {
+        // An empty or HTML body is NOT a YouTube API 404: it never came
+        // through the API's JSON error channel. It must classify as a
+        // gateway error — retryable, honest line, no raw HTML/empty-body
+        // diagnostic, never read as chat not-found. With no transport
+        // evidence the origin stays UNCONFIRMED (no VPN assertion).
         for (body in listOf("", "<!DOCTYPE html><html>404</html>", "Not Found")) {
             val error = YouTubeChatApi.parseApiError(body, 404)
             assertEquals(404, error.code)
             assertEquals("non_json_gateway", error.reason)
             assertTrue("must include the HTTP code, got: ${error.message}", error.message.contains("404"))
-            assertTrue("must explain the interception, got: ${error.message}", error.message.contains("intercepting"))
+            assertTrue(
+                "must state the invalid response, got: ${error.message}",
+                error.message.contains("invalid response")
+            )
+            assertTrue("origin must stay unconfirmed, got: ${error.message}", error.message.contains("not confirmed"))
+            assertTrue("must not assert a VPN without evidence, got: ${error.message}", !error.message.contains("is intercepting"))
             assertTrue("never not-found", !error.isNotFound())
             assertTrue("always gateway", error.isGateway())
             assertEquals(
@@ -242,6 +252,26 @@ class YouTubeBroadcastResolveTest {
                 ChatRecoveryPolicy.forMessagesError(error, 0)
             )
         }
+        // Evidence-based branches:
+        // 1. Redirect off Google's API host -> intermediary is named.
+        val redirected = YouTubeChatApi.parseApiError(
+            "<!DOCTYPE html>", 302, "", YouTubeChatApi.TransportMeta(
+                contentType = "text/html", locationHeader = "https://portal.example.net/login?next=x"
+            )
+        )
+        assertTrue("redirect must name the intermediary host, got: ${redirected.message}", redirected.message.contains("portal.example.net"))
+        assertTrue(redirected.message.contains("likely intercepting"))
+        // 2. Google's own edge answered a 404 -> route/resource verdict, no VPN claim.
+        val googleEdge = YouTubeChatApi.parseApiError(
+            "<!DOCTYPE html>", 404, "", YouTubeChatApi.TransportMeta(serverHeader = "gws")
+        )
+        assertTrue("must name the route verdict, got: ${googleEdge.message}", googleEdge.message.contains("route or resource was not served"))
+        assertTrue(!googleEdge.message.contains("likely intercepting"))
+        // 3. Non-Google server header -> possible intermediary (conditional).
+        val foreign = YouTubeChatApi.parseApiError(
+            "<html>blocked</html>", 403, "", YouTubeChatApi.TransportMeta(serverHeader = "Fortigate")
+        )
+        assertTrue(foreign.message.contains("may be intercepting"))
     }
 
     @Test
@@ -251,7 +281,7 @@ class YouTubeBroadcastResolveTest {
                 url.contains("channels?") -> ok("{\"items\":[{\"snippet\":{\"title\":\"Gamer One\"}}]}")
                 url.contains("liveBroadcasts") ->
                     ok("{\"items\":[{\"snippet\":{\"liveChatId\":\"chat9\"},\"status\":{\"lifeCycleStatus\":\"live\"}}]}")
-                url.contains("liveChatMessages") ->
+                url.startsWith("https://www.googleapis.com/youtube/v3/liveChat/messages?") ->
                     HttpTransport.Result(
                         404,
                         "{\"error\":{\"code\":404,\"message\":\"Live chat not found.\",\"errors\":[{\"reason\":\"liveChatNotFound\",\"domain\":\"youtube.liveChat\"}]}}"
@@ -310,7 +340,11 @@ class YouTubeBroadcastResolveTest {
                 url.contains("channels?") -> ok("{\"items\":[{\"snippet\":{\"title\":\"Gamer One\"}}]}")
                 url.contains("liveBroadcasts") ->
                     ok("{\"items\":[{\"snippet\":{\"liveChatId\":\"chat9\"},\"status\":{\"lifeCycleStatus\":\"live\"}}]}")
-                url.contains("liveChatMessages") -> HttpTransport.Result(404, "<!DOCTYPE html>Not Found")
+                url.startsWith("https://www.googleapis.com/youtube/v3/liveChat/messages?") ->
+                    HttpTransport.Result(404, "<!DOCTYPE html>Not Found")
+                // The legacy unrouted path must never be called again.
+                url.contains("/youtube/v3/liveChatMessages") ->
+                    HttpTransport.Result(599, "legacy route must not be used")
                 else -> HttpTransport.Result(404, "{}")
             }
         })

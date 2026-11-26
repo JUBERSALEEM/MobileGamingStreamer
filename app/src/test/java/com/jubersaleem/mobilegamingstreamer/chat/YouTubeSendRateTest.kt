@@ -97,7 +97,8 @@ class YouTubeSendRateTest {
                     ok("{\"items\":[{\"snippet\":{\"liveChatId\":\"chat1\"}}]}")
                 url.contains("/channels") ->
                     ok("{\"items\":[{\"snippet\":{\"title\":\"Me\"}}]}")
-                method == "POST" && url.contains("liveChatMessages") ->
+                method == "POST" &&
+                    url.startsWith("https://www.googleapis.com/youtube/v3/liveChat/messages?part=snippet") ->
                     ok("{\"id\":\"mid\"}")
                 url.contains("liveChat") ->
                     ok("{\"pollingIntervalMillis\":5000,\"items\":[]}")
@@ -127,7 +128,7 @@ class YouTubeSendRateTest {
             assertEquals(
                 2,
                 transport.callsSnapshot().count {
-                    it.startsWith("POST") && it.contains("liveChatMessages")
+                    it.startsWith("POST https://www.googleapis.com/youtube/v3/liveChat/messages?part=snippet")
                 }
             )
         } finally {

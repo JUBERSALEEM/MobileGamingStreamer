@@ -35,6 +35,17 @@ object YouTubeChatApi {
     const val SCOPE_SEND = "https://www.googleapis.com/auth/youtube"
     const val DEFAULT_API_BASE = "https://www.googleapis.com/youtube/v3"
 
+    /**
+     * THE live-chat route, centralized so GET and POST can never drift
+     * apart. YouTube's Live Streaming API serves liveChatMessages.list /
+     * liveChatMessages.insert at `/youtube/v3/liveChat/messages` (official
+     * reference + Google's generated client REST_PATH) — NOT
+     * `/youtube/v3/liveChatMessages`, which is an unrouted path that
+     * answers Google's HTML 404 page. Both operations build through
+     * [listUrl] / [insertUrl] only.
+     */
+    const val LIVE_CHAT_MESSAGES_PATH = "/liveChat/messages"
+
     @Volatile
     var API_BASE: String = DEFAULT_API_BASE
 
@@ -132,6 +143,22 @@ object YouTubeChatApi {
         val offline: Boolean
     )
 
+    /**
+     * GET liveChatMessages.list: exact documented route + required
+     * parameters (`liveChatId`, `part=snippet,authorDetails`, `maxResults`
+     * in the documented 200–2000 range) plus `pageToken` when paging.
+     */
+    fun listUrl(liveChatId: String, pageToken: String?): String {
+        var url = "$API_BASE$LIVE_CHAT_MESSAGES_PATH" +
+            "?liveChatId=${urlEncode(liveChatId)}" +
+            "&part=snippet,authorDetails&maxResults=200"
+        if (!pageToken.isNullOrBlank()) url += "&pageToken=${urlEncode(pageToken)}"
+        return url
+    }
+
+    /** POST liveChatMessages.insert: exact documented route + `part=snippet`. */
+    fun insertUrl(): String = "$API_BASE$LIVE_CHAT_MESSAGES_PATH?part=snippet"
+
     /** Poll one page (5 units). [wallMs] stamps arrivals. */
     fun listMessages(
         transport: HttpTransport,
@@ -140,12 +167,14 @@ object YouTubeChatApi {
         pageToken: String?,
         wallMs: Long
     ): ApiOutcome<ChatPage> {
-        var url = "$API_BASE/liveChatMessages?liveChatId=${urlEncode(liveChatId)}" +
-            "&part=snippet,authorDetails&maxResults=200"
-        if (!pageToken.isNullOrBlank()) url += "&pageToken=${urlEncode(pageToken)}"
+        val url = listUrl(liveChatId, pageToken)
         val result = transport.get(url, mapOf("Authorization" to "Bearer $accessToken"))
             ?: return ApiOutcome.TransportFailed
-        if (result.code != 200) return ApiOutcome.Error(parseApiError(result.body, result.code, "liveChatMessages.list"))
+        if (result.code != 200) {
+            return ApiOutcome.Error(
+                parseApiError(result.body, result.code, "liveChatMessages.list", transportMetaOf(result))
+            )
+        }
         val root = JsonLite.parse(result.body) ?: return ApiOutcome.TransportFailed
         val messages = root.arr("items").orEmpty().mapNotNull { item ->
             readMessage(item, wallMs)
@@ -174,22 +203,41 @@ object YouTubeChatApi {
             "\"type\":\"textMessageEvent\",\"textMessageDetails\":" +
             "{\"messageText\":\"${jsonEscape(safe)}\"}}}"
         val result = transport.postJson(
-            "$API_BASE/liveChatMessages?part=snippet",
+            insertUrl(),
             mapOf("Authorization" to "Bearer $accessToken"),
             body
         ) ?: return ApiOutcome.TransportFailed
-        if (result.code != 200) return ApiOutcome.Error(parseApiError(result.body, result.code, "liveChatMessages.insert"))
+        if (result.code != 200) {
+            return ApiOutcome.Error(
+                parseApiError(result.body, result.code, "liveChatMessages.insert", transportMetaOf(result))
+            )
+        }
         val id = JsonLite.parse(result.body)?.str("id")
         if (id.isNullOrBlank()) return ApiOutcome.TransportFailed
         return ApiOutcome.Ok(id)
     }
+
+    /**
+     * Safe diagnostic evidence about the HTTP response itself: what
+     * answered, never any credential. Built by [transportMetaOf] from
+     * the transport result; tokens/keys/request bodies are never part
+     * of it (the URL is not kept either — query strings carry ids).
+     */
+    data class TransportMeta(
+        val contentType: String? = null,
+        val serverHeader: String? = null,
+        val locationHeader: String? = null,
+        /** Short sanitized excerpt of a NON-JSON body (response only). */
+        val bodyExcerpt: String = ""
+    )
 
     /** API-level error (transport failures are [ApiOutcome.TransportFailed]). */
     data class ApiError(
         val code: Int,
         val reason: String,
         val message: String,
-        val endpoint: String = ""
+        val endpoint: String = "",
+        val transportMeta: TransportMeta? = null
     ) {
         /** Quota errors are terminal-for-the-day (API authoritative). */
         fun isQuota(): Boolean = reason == "quotaExceeded" || reason == "dailyLimitExceeded"
@@ -233,11 +281,17 @@ object YouTubeChatApi {
         fun isChatNotFound(): Boolean = reason == "liveChatNotFound"
 
         /**
-         * The response body was not YouTube's JSON — an HTML 404 page or
-         * similar from a VPN/proxy/captive portal between the device and
-         * the API. Never terminal, never a not-found: bounded retry.
+         * The response was not YouTube's API error JSON — an HTML page,
+         * an empty body, or a redirect. Its ORIGIN IS NOT PROVEN: it can
+         * be Google's own edge answering for an unrouted path, or an
+         * intermediary (VPN/proxy/captive portal) on the network.
+         * Never terminal, never a not-found: bounded retry, and the
+         * message reports only what the evidence supports.
          */
         fun isGateway(): Boolean = reason == "non_json_gateway"
+
+        /** Redirect answered instead of an API response (never followed). */
+        fun isRedirect(): Boolean = code in 300..399
 
         /** D2: broadcast/stream/resource ids that no longer exist. */
         fun isNotFound(): Boolean =
@@ -294,21 +348,34 @@ object YouTubeChatApi {
         )
     }
 
-    fun parseApiError(body: String, code: Int, endpoint: String = ""): ApiError {
+    fun parseApiError(body: String, code: Int, endpoint: String = ""): ApiError =
+        parseApiError(body, code, endpoint, null)
+
+    /**
+     * Classify one non-200 response. A body that parses as YouTube's API
+     * error JSON is authoritative (reason strings drive recovery). A body
+     * that does NOT (HTML, empty, a proxy page) is reported with ONLY the
+     * evidence the response carries: a redirect off Google's API host is
+     * named as likely intermediary interference; a non-Google `Server`
+     * header is named as a possible intermediary; everything else stays
+     * origin-unconfirmed. The API host itself is never blamed on a VPN
+     * without that evidence.
+     */
+    fun parseApiError(
+        body: String,
+        code: Int,
+        endpoint: String = "",
+        meta: TransportMeta? = null
+    ): ApiError {
         val root = JsonLite.parse(body)
         val err = root?.obj("error")
-        // YouTube's API answers errors as JSON. An HTML page (a DOCTYPE
-        // body) means the call never reached the API: a VPN, proxy or
-        // captive portal intercepted it. Dumping that HTML into the panel
-        // is noise; classify it as an intercepted path instead.
         if (root == null || err == null) {
             return ApiError(
                 code,
                 "non_json_gateway",
-                "The path to YouTube returned an invalid response (HTTP $code — a " +
-                    "VPN/proxy is intercepting it). Chat keeps retrying — turn the VPN " +
-                    "off or switch Wi-Fi/mobile data to connect.",
-                endpoint
+                gatewayMessage(code, meta, root != null),
+                endpoint,
+                meta ?: transportMetaOfBody(body)
             )
         }
         val errors = err.arr("errors")?.firstOrNull()
@@ -325,6 +392,79 @@ object YouTubeChatApi {
             }
         }
         return ApiError(code, reason, message, endpoint)
+    }
+
+    /** True when a `Server` header names one of Google's frontends. */
+    fun isGoogleServerHeader(server: String?): Boolean {
+        if (server.isNullOrBlank()) return false
+        val s = server.trim().lowercase()
+        return s == "gws" || s == "golfe" || s == "golfe2" || s == "gse" ||
+            s == "esf" || s == "sffe" || s == "gvs" || s.startsWith("gfe") ||
+            s.contains("google frontend")
+    }
+
+    /** Host of a redirect target, or null (never the full URL — may carry ids). */
+    fun redirectHost(location: String?): String? {
+        if (location.isNullOrBlank()) return null
+        return try {
+            java.net.URI(location.trim()).host?.lowercase()?.ifBlank { null }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /**
+     * The user-facing line for a non-API-JSON response: states what is
+     * known (status, shape), what is NOT known (origin), and names an
+     * intermediary ONLY when the response carries that evidence.
+     */
+    private fun gatewayMessage(code: Int, meta: TransportMeta?, jsonShaped: Boolean): String {
+        val shape = when {
+            jsonShaped -> "a JSON body that is not a YouTube API error"
+            else -> "an unexpected invalid response"
+        }
+        val redirect = redirectHost(meta?.locationHeader)
+        val evidence = when {
+            redirect != null && redirect != "www.googleapis.com" && !redirect.endsWith("googleapis.com") ->
+                " It was redirected to another host ($redirect) — a VPN, proxy or " +
+                    "captive portal is likely intercepting the path; turn the VPN off " +
+                    "or switch Wi-Fi/mobile data."
+            code in 300..399 && redirect != null ->
+                " It was redirected within the API host; retrying."
+            meta?.serverHeader != null && !isGoogleServerHeader(meta.serverHeader) ->
+                " The answer came from a server that is not Google's (" +
+                    meta.serverHeader.trim().take(40) + ") — a VPN, proxy or captive " +
+                    "portal may be intercepting the path; if you use one, try turning it off."
+            meta?.serverHeader != null && isGoogleServerHeader(meta.serverHeader) && code == 404 ->
+                " Google's own edge answered, so the API route or resource was not " +
+                    "served there (HTTP 404) — the request path is wrong or the " +
+                    "resource is gone."
+            else ->
+                " Its origin is not confirmed: it can be a wrong API route or an " +
+                    "intermediary on this network. If you use a VPN/proxy, try turning " +
+                    "it off or switching Wi-Fi/mobile data."
+        }
+        return "The path to YouTube returned $shape (HTTP $code). Chat keeps retrying." + evidence
+    }
+
+    /** Safe metadata from a transport result (no bodies for JSON errors). */
+    fun transportMetaOf(result: HttpTransport.Result?): TransportMeta? {
+        if (result == null) return null
+        return TransportMeta(
+            contentType = result.contentType?.take(120),
+            serverHeader = result.serverHeader?.take(120),
+            locationHeader = result.locationHeader?.take(300),
+            bodyExcerpt = if (JsonLite.parse(result.body) == null) excerpt(result.body) else ""
+        )
+    }
+
+    private fun transportMetaOfBody(body: String): TransportMeta =
+        TransportMeta(bodyExcerpt = excerpt(body))
+
+    private fun excerpt(body: String): String {
+        val flat = body.replace('\n', ' ').replace('\r', ' ')
+            .replace('\t', ' ').trim()
+        return if (flat.length <= 120) flat else flat.take(120) + "…"
     }
 
     fun urlEncode(raw: String): String = try {
