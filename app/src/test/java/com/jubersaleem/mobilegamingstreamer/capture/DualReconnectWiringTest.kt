@@ -117,4 +117,45 @@ class DualReconnectWiringTest {
             success.contains("requestKeyframe()")
         )
     }
+
+    @Test
+    fun aReconnectedTransportReceivesTheSequenceHeadersAgain() {
+        val engine = src("capture/DualOutputEngine.kt")
+        val success = engine.substring(
+            engine.indexOf("override fun onConnectionSuccess()"),
+            engine.indexOf("override fun onConnectionFailed(")
+        )
+        assertTrue(
+            "reconnect re-declares the cached SPS/PPS (a new socket has none)",
+            success.contains("resendVideoInfo()")
+        )
+        val pipeline = src("capture/OutputPipeline.kt")
+        assertTrue(
+            "SPS/PPS are cached when the encoder produces them",
+            pipeline.contains("cachedSps = sps") && pipeline.contains("cachedPps = pps")
+        )
+        assertTrue(
+            "resendVideoInfo re-sends the cached headers",
+            pipeline.contains("fun resendVideoInfo()") &&
+                pipeline.contains("client.setVideoInfo(sps, pps, null)")
+        )
+    }
+
+    @Test
+    fun theDualPathRunsTheDirectControlPlane() {
+        // The stats/lifecycle worker publishes WATCHING, VIEWS and the
+        // confirmed live start (TIME). It existed only on the shared path,
+        // so a dual session showed "—" for all three forever.
+        val service = src("capture/RtmpBroadcastService.kt")
+        val dualStart = service.indexOf("private fun startDualIfPlanned(")
+        val afterDeadline = service.indexOf(
+            "handler.postDelayed(dualStartupDeadline, STARTUP_TIMEOUT_MS)", dualStart
+        )
+        assertTrue("the dual start block posts its deadline", afterDeadline > dualStart)
+        val tail = service.substring(afterDeadline, afterDeadline + 600)
+        assertTrue(
+            "the dual start starts the Direct control plane (stats + lifecycle)",
+            tail.contains("startDirectControlPlane()")
+        )
+    }
 }

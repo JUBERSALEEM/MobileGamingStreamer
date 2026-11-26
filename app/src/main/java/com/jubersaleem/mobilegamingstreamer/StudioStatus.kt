@@ -9,7 +9,7 @@ package com.jubersaleem.mobilegamingstreamer
  *
  * Pure Kotlin with no Android dependencies.
  */
-enum class BroadcastStatusKind { STANDBY, STARTING, LIVE, ERROR }
+enum class BroadcastStatusKind { STANDBY, STARTING, LIVE, PARTIAL, ERROR }
 
 // "reconnect" covers the socket-recovery lines ("Reconnecting…",
 // "Reconnected …"). Deliberately NOT "retry": the terminal failure line ends
@@ -116,6 +116,7 @@ fun broadcastAnnouncement(kind: BroadcastStatusKind, message: String): String =
     when (kind) {
         BroadcastStatusKind.LIVE -> "You are live"
         BroadcastStatusKind.STARTING -> "Connecting to stream"
+        BroadcastStatusKind.PARTIAL -> "Partly live. Some destinations are not streaming."
         BroadcastStatusKind.ERROR -> "Broadcast error. $message"
         BroadcastStatusKind.STANDBY -> "Broadcast stopped"
     }
@@ -128,6 +129,12 @@ fun broadcastAnnouncement(kind: BroadcastStatusKind, message: String): String =
 fun classifyBroadcastStatus(message: String, active: Boolean, starting: Boolean): BroadcastStatusKind =
     when {
         active -> BroadcastStatusKind.LIVE
+        // A dual session with some outputs live and some not: RUNNING but
+        // never LIVE. Checked before the keyword classifier — a PARTLY LIVE
+        // line names its failed output ("… kick: failed (…)") and must not
+        // read as an ERROR. Same precedence the floating overlay uses.
+        message.startsWith(BroadcastStatusMessages.PARTLY_LIVE_PREFIX) ->
+            BroadcastStatusKind.PARTIAL
         starting -> BroadcastStatusKind.STARTING
         ERROR_KEYWORDS.any { message.contains(it, ignoreCase = true) } -> BroadcastStatusKind.ERROR
         else -> BroadcastStatusKind.STANDBY

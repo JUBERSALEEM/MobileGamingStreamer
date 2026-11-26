@@ -83,8 +83,11 @@ class FloatingStatusTest {
     @Test
     fun aPartlyLiveSessionWordedAsAFailureIsStillPartialNotError() {
         assertEquals(FloatingStatus.PARTIAL, status(partlyMessage, active = false))
+        // A partly-live session is RUNNING: the prefix outranks the starting
+        // flag in the classifier too (same precedence floatingStatusFor has),
+        // so it can never degrade to STARTING or ERROR.
         val kind = classifyBroadcastStatus(partlyMessage, active = false, starting = true)
-        assertEquals(BroadcastStatusKind.STARTING, kind)
+        assertEquals(BroadcastStatusKind.PARTIAL, kind)
     }
 
     @Test

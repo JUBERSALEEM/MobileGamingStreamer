@@ -80,6 +80,9 @@ class OutputPipeline(
     private val client = RtmpClient(checker)
 
     @Volatile private var sentSpsPps = false
+    /** This encoder's OWN SPS/PPS, cached for a reconnect's re-declaration. */
+    @Volatile private var cachedSps: ByteBuffer? = null
+    @Volatile private var cachedPps: ByteBuffer? = null
     @Volatile private var startedAtMs = 0L
     @Volatile private var frameCount = 0L
     @Volatile private var lastError: String? = null
@@ -256,6 +259,23 @@ class OutputPipeline(
         false
     }
 
+    /**
+     * Re-declare THIS pipeline's cached SPS/PPS on a reconnected transport.
+     *
+     * A new RTMP socket has no sequence headers: without this the server
+     * receives H.264 NAL units it cannot decode. The engine calls this from
+     * its connection-success callback, then requests a keyframe so the next
+     * GOP starts clean.
+     */
+    fun resendVideoInfo() {
+        val sps = cachedSps ?: return
+        val pps = cachedPps ?: return
+        try {
+            client.setVideoInfo(sps, pps, null)
+        } catch (_: Exception) {
+        }
+    }
+
     private fun drain(active: MediaCodec) {
         while (running.get()) {
             try {
@@ -316,6 +336,8 @@ class OutputPipeline(
                             // This pipeline's OWN SPS/PPS. H.264 requires
                             // both; 2.8.1 throws if pps is null.
                             client.setVideoInfo(sps, pps, null)
+                            cachedSps = sps
+                            cachedPps = pps
                             sentSpsPps = true
                         } else if (sps != null && pps == null) {
                             lastError = "encoder produced SPS without PPS"

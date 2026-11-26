@@ -229,4 +229,70 @@ class StudioStatusTest {
         assertEquals("Chat this session: 3 (YT 3 • TW 0)", sessionChatLine(3L, 0L))
         assertEquals("Chat this session: 5 (YT 2 • TW 3)", sessionChatLine(2L, 3L))
     }
+
+    // ---- PARTLY LIVE is its own honest state (not CONNECTING, not ERROR) --
+
+    @Test
+    fun partlyLiveClassifiesAsPartialNeverConnecting() {
+        assertEquals(
+            BroadcastStatusKind.PARTIAL,
+            classifyBroadcastStatus(
+                BroadcastStatusMessages.partlyLive(1, 2) + " • youtube: live",
+                active = false,
+                starting = false
+            )
+        )
+    }
+
+    @Test
+    fun partlyLiveWinsOverTheFailureWordingOfItsDroppedOutput() {
+        // A PARTLY LIVE line names the failed output ("… kick: failed (…)").
+        // The prefix is authoritative: it must never degrade to ERROR.
+        assertEquals(
+            BroadcastStatusKind.PARTIAL,
+            classifyBroadcastStatus(
+                BroadcastStatusMessages.partlyLive(1, 2) +
+                    " • kick: failed (the stream connection dropped)",
+                active = false,
+                starting = false
+            )
+        )
+    }
+
+    @Test
+    fun anActiveBroadcastStillWinsOverThePartlyPrefix() {
+        assertEquals(
+            BroadcastStatusKind.LIVE,
+            classifyBroadcastStatus(BroadcastStatusMessages.partlyLive(1, 2), true, false)
+        )
+    }
+
+    @Test
+    fun thePartialAnnouncementSaysSomeDestinationsAreDown() {
+        assertEquals(
+            "Partly live. Some destinations are not streaming.",
+            broadcastAnnouncement(BroadcastStatusKind.PARTIAL, "any")
+        )
+    }
+
+    @Test
+    fun theTopBarAndControlCentreRenderThePartialState() {
+        // The in-app pill and the Live page must show PARTLY LIVE — the
+        // documented limitation was an amber "CONNECTING" for a running
+        // partly-live dual session. Structure pins (Compose runs on device).
+        val shell = src("AppShell.kt")
+        assertTrue(shell.contains("\"PARTLY LIVE\" to ClayTone.Warning"))
+        val centre = src("StreamControlCentre.kt")
+        assertTrue(centre.contains("BroadcastStatusKind.PARTIAL -> \"PARTLY LIVE\""))
+        assertTrue(centre.contains("kind == BroadcastStatusKind.PARTIAL -> ClayTone.Warning"))
+    }
+
+    private fun src(path: String): String {
+        val candidates = listOf(
+            java.io.File("app/src/main/java/com/jubersaleem/mobilegamingstreamer/$path"),
+            java.io.File("src/main/java/com/jubersaleem/mobilegamingstreamer/$path")
+        )
+        return candidates.firstOrNull { it.isFile }?.readText()
+            ?: throw AssertionError("missing source: $path")
+    }
 }

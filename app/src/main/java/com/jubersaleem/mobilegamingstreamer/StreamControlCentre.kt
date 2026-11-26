@@ -59,6 +59,7 @@ fun StreamControlCentrePage(
     val tone = when {
         broadcastActive -> ClayTone.Live
         broadcastStarting || captureActive -> ClayTone.Active
+        kind == BroadcastStatusKind.PARTIAL -> ClayTone.Warning
         kind == BroadcastStatusKind.ERROR -> ClayTone.Alert
         else -> ClayTone.Idle
     }
@@ -66,6 +67,7 @@ fun StreamControlCentrePage(
         broadcastActive -> "ON AIR"
         broadcastStarting -> "CONNECTING"
         captureActive -> "CAPTURING"
+        kind == BroadcastStatusKind.PARTIAL -> "PARTLY LIVE"
         kind == BroadcastStatusKind.ERROR -> "ERROR"
         else -> "STANDBY"
     }

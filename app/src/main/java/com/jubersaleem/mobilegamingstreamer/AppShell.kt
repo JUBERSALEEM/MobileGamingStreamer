@@ -492,6 +492,7 @@ fun StudioShell(
                     statusPill = when (classifyBroadcastStatus(state.status, state.broadcastActive, state.broadcastStarting)) {
                         BroadcastStatusKind.LIVE -> "ON AIR" to ClayTone.Live
                         BroadcastStatusKind.STARTING -> "CONNECTING" to ClayTone.Active
+                        BroadcastStatusKind.PARTIAL -> "PARTLY LIVE" to ClayTone.Warning
                         BroadcastStatusKind.ERROR -> "ERROR" to ClayTone.Alert
                         BroadcastStatusKind.STANDBY -> null
                     }

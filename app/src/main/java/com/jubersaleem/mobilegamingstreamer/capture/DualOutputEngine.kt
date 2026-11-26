@@ -495,9 +495,11 @@ internal class DualOutputEngine(
             synchronized(stateLock) { episodeAttempts[id] = 0 }
             pipelines.firstOrNull { it.id == id }?.let {
                 sendAudioConfigTo(it)
-                // After a reconnect the encoder must deliver a fresh keyframe:
-                // the transport joined mid-GOP and the backlog policy withholds
-                // video until one arrives (VideoBacklogPolicy).
+                // The new socket has no sequence headers: re-declare this
+                // pipeline's cached SPS/PPS, then ask the encoder for a fresh
+                // keyframe — the transport joined mid-GOP and the backlog
+                // policy withholds video until one arrives (VideoBacklogPolicy).
+                it.output.resendVideoInfo()
                 it.output.requestKeyframe()
             }
         }

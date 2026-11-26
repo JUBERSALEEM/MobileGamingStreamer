@@ -61,6 +61,7 @@ class OverlayChatLogController(
     private var listBox: LinearLayout? = null
     private var listScroll: ScrollView? = null
     private var countLabel: TextView? = null
+    private var statusLabel: TextView? = null
 
     /** Last bus snapshot rendered (identity comparison, like the panel log). */
     private var lastSnapshot: ChatBus.Snapshot? = null
@@ -132,7 +133,19 @@ class OverlayChatLogController(
             setTextColor(0xFF9C97B3.toInt())
             textSize = 10f
             typeface = Typeface.DEFAULT_BOLD
-        }, LinearLayout.LayoutParams(0, dp(28), 1f))
+        }, LinearLayout.LayoutParams(-2, dp(28)))
+        // Per-provider connection dots, refreshed by the tick: the gamer can
+        // see chat is CONNECTED without opening the full panel.
+        statusLabel = TextView(service).apply {
+            text = ""
+            setTextColor(0xFF8E89A3.toInt())
+            textSize = 10f
+            typeface = Typeface.MONOSPACE
+            gravity = Gravity.CENTER_VERTICAL
+            maxLines = 1
+            setPadding(dp(6), 0, 0, 0)
+        }
+        header.addView(statusLabel, LinearLayout.LayoutParams(0, dp(28), 1f))
         countLabel = TextView(service).apply {
             text = ""
             setTextColor(0xFF8E89A3.toInt())
@@ -263,7 +276,28 @@ class OverlayChatLogController(
                 renderList(snap)
             }
             countLabel?.text = countLine(snap)
+            statusLabel?.text = statusLine(snap)
         } catch (_: Exception) {
+        }
+    }
+
+    /**
+     * One compact connection read per provider the bus knows about
+     * (absent = not enabled, shown as nothing). The dot vocabulary is
+     * the same one the full panel uses.
+     */
+    private fun statusLine(snap: ChatBus.Snapshot): String {
+        if (snap.providers.isEmpty()) return ""
+        return snap.providers.entries.joinToString("  ") { (id, provider) ->
+            val dot = when (provider.state) {
+                com.jubersaleem.mobilegamingstreamer.chat.ChatConnectionState.LIVE -> "●"
+                com.jubersaleem.mobilegamingstreamer.chat.ChatConnectionState.CONNECTING,
+                com.jubersaleem.mobilegamingstreamer.chat.ChatConnectionState.RECONNECTING -> "◌"
+                com.jubersaleem.mobilegamingstreamer.chat.ChatConnectionState.ERROR -> "⚠"
+                com.jubersaleem.mobilegamingstreamer.chat.ChatConnectionState.DISCONNECTED -> "○"
+            }
+            val tag = if (id == ChatProviderId.YOUTUBE) "YT" else "TW"
+            "$tag$dot"
         }
     }
 

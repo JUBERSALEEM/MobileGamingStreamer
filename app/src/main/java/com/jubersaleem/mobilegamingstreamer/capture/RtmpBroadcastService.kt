@@ -2267,6 +2267,14 @@ class RtmpBroadcastService : Service() {
         display = null
         captureState = CaptureSessionPolicy.onCaptureStarted(captureState)
         handler.postDelayed(dualStartupDeadline, STARTUP_TIMEOUT_MS)
+        // Dual sessions with a YouTube Direct output run the same control
+        // plane (stats + lifecycle confirmation) as the shared path. Before
+        // this call the worker that publishes WATCHING, VIEWS and the
+        // confirmed live start (TIME) existed only on the shared path, so a
+        // dual session showed "—" forever for all three. No-op for
+        // custom-only dual sessions (it returns early without a provisioned
+        // broadcast id).
+        startDirectControlPlane()
         publishState(false, BroadcastStatusMessages.CONNECTING, 0L)
         update(BroadcastStatusMessages.CONNECTING)
         recordDiagnostic(DiagnosticEventId.SESSION_STARTED, "dual output starting: " + plan.describeSafe())
