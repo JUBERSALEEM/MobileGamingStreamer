@@ -23,9 +23,9 @@ class YouTubeDualStreamTest {
     private val backupHost = "rtmp://b.rtmp.youtube.com/live2"
     private val rtmpsHost = "rtmps://a.rtmps.youtube.com:443/live2"
 
-    // Test stand-in for a valid, non-primary, non-backup YouTube RTMPS address.
-    // The real vertical URL is user-supplied from Live Control Room.
-    private val verticalHost = "rtmps://c.rtmps.youtube.com:443/live2"
+    // The vertical feed's ingest: YouTube's backup RTMPS address. The real URL is
+    // user-supplied from Live Control Room; this constant is a fixture only.
+    private val verticalHost = "rtmps://b.rtmps.youtube.com:443/live2"
 
     private fun direct(key: String = directKey) = PlannedEndpoint(
         "YouTube", PlannedEndpoint.Role.DIRECT_YOUTUBE, "$primaryHost/$key"
@@ -78,14 +78,12 @@ class YouTubeDualStreamTest {
         assertNull(YouTubeDualStreamPolicy.preflight(listOf(direct(), vertical())))
     }
 
-    // Item 6: the backup ingest is never the vertical target.
+    // Item 6: the backup ingest is the vertical target (the primary stays with the horizontal feed).
     @Test
-    fun backupIngestIsRejectedAsVertical() {
-        val reason = YouTubeDualStreamPolicy.preflight(
-            listOf(direct(), vertical("$backupHost/$verticalKey"))
+    fun backupIngestIsAcceptedAsVertical() {
+        assertNull(
+            YouTubeDualStreamPolicy.preflight(listOf(direct(), vertical("$backupHost/$verticalKey")))
         )
-        assertNotNull(reason)
-        assertTrue(reason!!.contains("backup ingest"))
     }
 
     // The primary ingest is the horizontal feed's URL. A second ingestion on it is the
@@ -97,6 +95,7 @@ class YouTubeDualStreamTest {
         )
         assertNotNull(reason)
         assertTrue(reason!!.contains("primary ingest"))
+        assertTrue(reason.contains("backup"))
         assertFalse("reason must not echo a key", reason.contains(verticalKey))
     }
 

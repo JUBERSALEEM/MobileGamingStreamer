@@ -29,7 +29,7 @@ refuses with a named reason when:
 1. a URL is not a usable `rtmp://` or `rtmps://` address;
 2. the vertical feed is selected without the YouTube horizontal feed;
 3. the vertical feed uses YouTube's **primary** ingest (`a.`), which the horizontal feed
-   already uses, or its **backup** ingest (`b.`), or a non-YouTube host;
+   already uses, or a non-YouTube host. The vertical feed uses the **backup** ingest (`b.`);
 4. the vertical feed has no stream key;
 5. two targets publish to the same URL or the same stream key;
 6. a generic Custom RTMP destination points at a YouTube ingest while the YouTube
@@ -56,7 +56,7 @@ Steps:
 1. Open the live stream in YouTube Studio and go to the Stream settings.
 2. Set the vertical preview's output to **Encoder** and choose the **RTMP(S)** protocol.
 3. Copy the **RTMPS** Stream URL from Live Control Room. It must start with `rtmps://`.
-4. Select the **second** stream key for the vertical feed and copy it. Do not use the primary or backup URL for the vertical feed.
+4. Select the **second** stream key for the vertical feed and copy it. Use the **backup** RTMPS Stream URL (`b.rtmps.youtube.com`) for the vertical feed. The horizontal feed keeps the primary URL.
 5. Paste the RTMPS Stream URL and the second key into the app. The horizontal feed keeps the primary key.
 6. Add the vertical feed **before** the broadcast starts. YouTube does not accept it afterwards.
 
@@ -85,12 +85,13 @@ collide with the YouTube horizontal feed.
 
 ## Limitations
 
-- **Vertical destination (decision needed).** The vertical feed may not use the primary or backup
-  ingest. YouTube rejects a second ingestion on the primary URL ("More than one ingestion is using the
-  primary URL"), and its own message suggests sending one stream to the backup URL. Under the current rule,
-  no Live Control Room URL is accepted for the vertical feed, so dual-stream cannot be set up until the
-  rule is decided. Surfaced by a YouTube Studio screenshot on 2026-11-25.
-
+- **Vertical destination (decided on senior-developer recommendation, 2026-11-25).** The horizontal feed keeps
+  the primary ingest. The vertical feed uses the backup ingest with its own key. This reverses the earlier rule that
+  the vertical feed never uses the backup ingest. YouTube's error ("More than one ingestion is using the primary URL.
+  Send one stream to the primary ingestion URL and one stream to the backup URL.") names this split, and the primary
+  ingest cannot carry two ingestions. Risks, not yet verified on an account: YouTube may warn when the primary and backup
+  streams differ in resolution (here 2560×1440 against 1080×1920). Its failover pairing rules may also apply to the
+  two feeds. Receiver-side confirmation is required before this is treated as working.
 - **Autostart conflict (open).** YouTube Studio requires Autostart to be off before the
   vertical layout can be edited. The app creates broadcasts with `enableAutoStart: true`
   so that GO LIVE starts them. Whether the vertical layout editor works for an app-created
