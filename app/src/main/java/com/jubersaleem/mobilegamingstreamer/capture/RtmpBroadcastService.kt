@@ -446,6 +446,7 @@ class RtmpBroadcastService : Service() {
                 ACTION_STOP -> stopBroadcast()
                 ACTION_SET_BITRATE -> setBitrate(intent)
                 ACTION_SET_VISUAL_QUALITY -> intent?.let { setVisualQuality(it) }
+                ACTION_SET_ABR_ENABLED -> intent?.let { setAbrEnabled(it.getBooleanExtra(EXTRA_ABR_ENABLED, true)) }
                 ACTION_SET_STREAM_AUDIO_MUTED -> setStreamAudioMuted(intent.getBooleanExtra(EXTRA_STREAM_AUDIO_MUTED, false))
                 ACTION_SET_MIC_MUTED -> setMicMuted(intent.getBooleanExtra(EXTRA_MIC_MUTED, false))
                 ACTION_UPDATE_SCENE -> updateScene(
@@ -469,6 +470,7 @@ class RtmpBroadcastService : Service() {
             addAction(ACTION_STOP)
             addAction(ACTION_SET_BITRATE)
             addAction(ACTION_SET_VISUAL_QUALITY)
+            addAction(ACTION_SET_ABR_ENABLED)
             addAction(ACTION_SET_STREAM_AUDIO_MUTED)
             addAction(ACTION_SET_MIC_MUTED)
             addAction(ACTION_UPDATE_SCENE)
@@ -488,6 +490,7 @@ class RtmpBroadcastService : Service() {
             ACTION_STOP -> stopBroadcast()
             ACTION_SET_BITRATE -> intent?.let { setBitrate(it) }
             ACTION_SET_VISUAL_QUALITY -> intent?.let { setVisualQuality(it) }
+            ACTION_SET_ABR_ENABLED -> intent?.let { setAbrEnabled(it.getBooleanExtra(EXTRA_ABR_ENABLED, true)) }
             ACTION_SET_STREAM_AUDIO_MUTED -> intent?.let { setStreamAudioMuted(it.getBooleanExtra(EXTRA_STREAM_AUDIO_MUTED, false)) }
             ACTION_SET_MIC_MUTED -> intent?.let { setMicMuted(it.getBooleanExtra(EXTRA_MIC_MUTED, false)) }
             ACTION_UPDATE_SCENE -> updateScene(
@@ -497,6 +500,25 @@ class RtmpBroadcastService : Service() {
             )
         }
         return START_NOT_STICKY
+    }
+
+    /**
+     * Batch 3: a mid-session governor switch must reach the RUNNING
+     * service — otherwise the UI toggle and the encoder disagree until the
+     * next session. Disabling pauses the governor at the current bitrate;
+     * enabling resumes it (the policy owns its own state; no reset).
+     */
+    private fun setAbrEnabled(enabled: Boolean) {
+        if (abrEnabled == enabled) return
+        abrEnabled = enabled
+        abrLastProof = if (enabled) "governor resumed" else "governor paused"
+        abrLastProofMs = SystemClock.elapsedRealtime()
+        recordDiagnostic(
+            DiagnosticEventId.ABR_ADJUSTED,
+            if (enabled) "governor enabled mid-session; resumes from the applied bitrate"
+            else "governor disabled mid-session; bitrate held"
+        )
+        update(currentMessage)
     }
 
     private fun setBitrate(intent: Intent) {
@@ -4118,6 +4140,8 @@ class RtmpBroadcastService : Service() {
     companion object {
         const val ACTION_START = "com.jubersaleem.mobilegamingstreamer.action.START_RTMP"
         const val ACTION_STOP = "com.jubersaleem.mobilegamingstreamer.action.STOP_RTMP"
+        /** Mid-session governor switch (batch 3): the running service follows. */
+        const val ACTION_SET_ABR_ENABLED = "com.jubersaleem.mobilegamingstreamer.action.SET_ABR_ENABLED"
         const val ACTION_SET_BITRATE = "com.jubersaleem.mobilegamingstreamer.action.SET_BITRATE"
         const val ACTION_SET_VISUAL_QUALITY = "com.jubersaleem.mobilegamingstreamer.action.SET_VISUAL_QUALITY"
         const val EXTRA_VISUAL_MODE = "visual_quality_mode"
@@ -4135,6 +4159,12 @@ class RtmpBroadcastService : Service() {
         /** Shared stop entry point used by the app UI, notification and floating controls. */
         fun requestStop(context: Context) {
             context.sendBroadcast(Intent(ACTION_STOP).setPackage(context.packageName))
+        }
+        fun requestAbrEnabled(context: Context, enabled: Boolean) {
+            context.sendBroadcast(
+                Intent(ACTION_SET_ABR_ENABLED).setPackage(context.packageName)
+                    .putExtra(EXTRA_ABR_ENABLED, enabled)
+            )
         }
         fun requestBitrate(context: Context, bitrate: Int) {
             context.sendBroadcast(Intent(ACTION_SET_BITRATE).setPackage(context.packageName).putExtra(EXTRA_BITRATE, bitrate))

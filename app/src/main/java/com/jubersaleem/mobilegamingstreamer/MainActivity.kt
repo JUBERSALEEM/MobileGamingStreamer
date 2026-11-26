@@ -1291,6 +1291,12 @@ class MainActivity : ComponentActivity() {
                         onAbrChange = {
                             abrEnabled = it
                             appPreferences.edit().putBoolean("abr_enabled", it).apply()
+                            // Batch 3: a mid-session switch must reach the
+                            // RUNNING service too, or the UI and the encoder
+                            // disagree until the next session.
+                            if (broadcastActive || broadcastStarting) {
+                                RtmpBroadcastService.requestAbrEnabled(this@MainActivity, it)
+                            }
                         },
                         onDirectTitleChange = {
                             directTitle = it
