@@ -50,6 +50,7 @@ def main() -> int:
     if executed == 0:
         print("ERROR: zero executed test cases")
         return 1
+    print(f"::notice::JUnit verification: {executed} executed, {failed} failed, {errors} errors, {skipped} skipped in {len(files)} reports")
     print("Zero-test gate passed.")
     return 0
 

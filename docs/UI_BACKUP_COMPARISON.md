@@ -98,3 +98,18 @@ information and direct legal shortcuts, plus the Audio voice-chain explanation.
 App-theme controls remain intentionally removed per the redesign instruction.
 Transition preview now has a real Play control and samples the shared timing,
 slide/wipe/zoom/fade math; it is explicitly a simplified diagram, not gameplay.
+
+## Behavioral/visual capture coverage added in this pass
+
+`BackupParityInteractionTest` exercises: all nav tabs inside 320dp bounds at 150%
+font; Show floating controls after grant; home rename/delete; manager→inspector→
+numeric fields; center-pixel write using a known anchor; FULL transform; invalid
+staged push; multiline editing; complete credential-free diagnostics; configured
+endpoint→editor→persistent update without toggling; shared-source delete guard;
+and authorized YouTube displayed independently of idle chat transport. Test fixtures
+are confined to tests. Populated portrait editor/inspector captures join the four
+existing normal-page captures, rather than relying only on empty scenes.
+
+First cross-check run compiled and passed all but the Rename test, which matched
+two actual controls across the underlying page and open dialog. The test is now
+scoped to the dialog; production controls were not removed to make it pass.

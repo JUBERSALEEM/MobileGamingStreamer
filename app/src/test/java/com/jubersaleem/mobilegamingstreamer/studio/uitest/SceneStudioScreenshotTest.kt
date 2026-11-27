@@ -4,6 +4,11 @@ import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.onNode
+import androidx.compose.ui.test.isDialog
+import com.jubersaleem.mobilegamingstreamer.studio.navigation.SceneStudioRoute
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.jubersaleem.mobilegamingstreamer.*
 import com.jubersaleem.mobilegamingstreamer.studio.editor.SceneEditorState
@@ -42,4 +47,14 @@ class SceneStudioScreenshotTest {
         compose.onNodeWithText("GO LIVE").assertExists()
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/arcstream_stream.png")
     }
+    @Test fun populatedEditorAndInspector() {
+        val scene = portraitShowcaseScene()
+        compose.setContent { StudioShell(StudioUiState(page = "SCENES", scenes = listOf(scene), activeSceneId = scene.id,
+            sceneRoute = SceneStudioRoute.Editor(scene.id)), StudioActions(), SceneEditorState()) }
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/arcstream_populated_editor.png")
+        compose.onNodeWithText("Layers (4)").performScrollTo().performClick()
+        compose.onNodeWithText("Inspect l1").performScrollTo().performClick()
+        compose.onNode(isDialog()).captureRoboImage("build/outputs/roborazzi/arcstream_layer_inspector.png")
+    }
+
 }

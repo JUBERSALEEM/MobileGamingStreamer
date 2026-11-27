@@ -51,7 +51,7 @@ class BackupParityInteractionTest {
         compose.setContent { ArcstreamTheme { ArcstreamScenesHomeScreen(listOf(item), SceneHomeActions(onRenameScene = { _, name -> renamed = name }, onDeleteScene = { deleted = it }), {}) } }
         compose.onNodeWithText("Rename").performScrollTo().performClick()
         compose.onNode(hasSetTextAction()).performTextReplacement("New name")
-        compose.onNodeWithText("Rename").performClick()
+        compose.onNode(hasText("Rename") and hasAnyAncestor(isDialog())).performClick()
         assertEquals("New name", renamed)
         compose.onNodeWithText("Delete").performScrollTo().performClick()
         assertEquals("s", deleted)
@@ -102,4 +102,37 @@ class BackupParityInteractionTest {
         assertFalse(report.contains(state.key))
         assertTrue(report.contains("Microphone: Inactive"))
     }
+    @Test fun configuredDestinationConfigureDoesNotToggleAndReachesEditor() {
+        val endpoint = com.jubersaleem.mobilegamingstreamer.destinations.CustomRtmpDestination("rtmp1", "My RTMP", "rtmps://example.com/live")
+        val output = OutputLayoutDestination("rtmp1", "My RTMP", "R", "Configured", "READY", ArcstreamTone.Active, false, true, com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfile())
+        var savedId = ""; var toggled = false
+        compose.setContent { StudioShell(StudioUiState(page = "SETTINGS", customDestinations = listOf(endpoint), outputDestinations = listOf(output)),
+            StudioActions(onToggleCustomDestination = { _, _ -> toggled = true }, onUpdateCustomDestination = { id, _, _, key -> savedId = id; assertNull(key) }), SceneEditorState()) }
+        compose.onNodeWithText("Configure My RTMP").performScrollTo().performClick()
+        compose.onNodeWithText("RTMP destination").assertIsDisplayed()
+        compose.onNodeWithText("Save destination").performScrollTo().performClick()
+        assertEquals("rtmp1", savedId)
+        assertFalse(toggled)
+    }
+
+    @Test fun sharedSourceDeletionIsDisabledWithPlacementExplanation() {
+        val source = StreamSceneSource("shared", "Title", SceneLayerKind.TEXT, text = "Title")
+        val scene = testScene("s", layers = listOf(testLayer("l").copy(sourceId = source.id)))
+        compose.setContent { ArcstreamTheme { ArcstreamPage("Sources", {}) {
+            ArcstreamSourceLibrary(StudioUiState(scenes = listOf(scene), sceneSources = listOf(source)), StudioActions(), false)
+        } } }
+        compose.onNodeWithText("Delete source Title").performScrollTo().assertIsNotEnabled()
+        compose.onNodeWithText("Remove or unlink its placements before deleting this shared source.").assertExists()
+    }
+
+    @Test fun authorizedYouTubeWithIdleChatStillShowsConnectedAccount() {
+        val auth = com.jubersaleem.mobilegamingstreamer.chat.ChatDeviceAuth.State.Authorized(
+            com.jubersaleem.mobilegamingstreamer.chat.ChatDeviceAuth.Tokens("test-grant-never-displayed", null, 0))
+        compose.setContent { ArcstreamTheme { ArcstreamProviderStatus(
+            com.jubersaleem.mobilegamingstreamer.chat.ChatProviderId.YOUTUBE, true, false, auth,
+            com.jubersaleem.mobilegamingstreamer.chat.ChatBus.Snapshot()) } }
+        compose.onNodeWithText("Account: CONNECTED").assertIsDisplayed()
+        compose.onNodeWithText("test-grant-never-displayed").assertDoesNotExist()
+    }
+
 }
