@@ -1,0 +1,254 @@
+package com.jubersaleem.mobilegamingstreamer.direct
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import com.jubersaleem.mobilegamingstreamer.chat.JsonLite
+import com.jubersaleem.mobilegamingstreamer.direct.YouTubeSessionTelemetry.FailureAction
+import org.junit.Test
+
+/**
+ * Reliability & quota-optimization task: the session telemetry policies.
+ * TEST TYPE: UNIT — pure Kotlin executed on the JVM.
+ *
+ * Covers: stats polling modes (60s / 120s battery saver / manual),
+ * failure backoff ≥ 60s, quota-exhaustion slow retry, bounded Studio
+ * broadcast discovery (delayed availability, multiple active broadcasts,
+ * deterministic pick, retry limits), per-cause failure actions, and the
+ * session quota ledger (actual requests × documented costs).
+ */
+class YouTubeSessionTelemetryTest {
+
+    // ---- Stats polling policy ----
+
+    @Test
+    fun theDefaultCadenceIs60SecondsAndSaverDoublesIt() {
+        assertEquals(
+            60_000L,
+            YouTubeSessionTelemetry.statsIntervalMs(
+                YouTubeSessionTelemetry.StatsMode.NORMAL, 0, false
+            )
+        )
+        assertEquals(
+            120_000L,
+            YouTubeSessionTelemetry.statsIntervalMs(
+                YouTubeSessionTelemetry.StatsMode.BATTERY_SAVER, 0, false
+            )
+        )
+    }
+
+    @Test
+    fun manualModeNeverSchedulesAutomaticPolls() {
+        assertNull(
+            YouTubeSessionTelemetry.statsIntervalMs(
+                YouTubeSessionTelemetry.StatsMode.MANUAL, 0, false
+            )
+        )
+    }
+
+    @Test
+    fun failuresBackOffNoEarlierThan60Seconds() {
+        val interval = YouTubeSessionTelemetry.statsIntervalMs(
+            YouTubeSessionTelemetry.StatsMode.NORMAL,
+            YouTubeSessionTelemetry.MAX_SOFT_FAILS, false
+        )
+        assertTrue("backoff ≥ 60s", interval!! >= 60_000L)
+        // A couple of failures does NOT trigger the backoff yet.
+        val early = YouTubeSessionTelemetry.statsIntervalMs(
+            YouTubeSessionTelemetry.StatsMode.NORMAL,
+            YouTubeSessionTelemetry.MAX_SOFT_FAILS - 1, false
+        )
+        assertEquals(60_000L, early)
+    }
+
+    @Test
+    fun quotaExhaustionSlowsToABoundedRetryEvenInManualMode() {
+        val interval = YouTubeSessionTelemetry.statsIntervalMs(
+            YouTubeSessionTelemetry.StatsMode.MANUAL, 0, true
+        )
+        // The spec floor: retry no earlier than 60 s; the policy is kinder.
+        assertTrue(interval!! >= 60_000L)
+        assertTrue(interval <= YouTubeSessionTelemetry.QUOTA_EXHAUSTED_RETRY_MS)
+    }
+
+    @Test
+    fun modeEncodingRoundTripsAndUnknownFallsBackToNormal() {
+        for (mode in YouTubeSessionTelemetry.StatsMode.entries) {
+            assertEquals(mode, YouTubeSessionTelemetry.decodeMode(YouTubeSessionTelemetry.encodeMode(mode)))
+        }
+        assertEquals(
+            YouTubeSessionTelemetry.StatsMode.NORMAL,
+            YouTubeSessionTelemetry.decodeMode("garbage")
+        )
+        assertEquals(
+            YouTubeSessionTelemetry.StatsMode.NORMAL,
+            YouTubeSessionTelemetry.decodeMode(null)
+        )
+    }
+
+    // ---- Studio-managed broadcast discovery ----
+
+    @Test
+    fun discoveryIsBoundedWithAHonestGiveUp() {
+        assertEquals(
+            YouTubeSessionTelemetry.DiscoveryAction.WAIT_FIRST,
+            YouTubeSessionTelemetry.discoveryDecision(0)
+        )
+        assertEquals(
+            YouTubeSessionTelemetry.DiscoveryAction.DISCOVER,
+            YouTubeSessionTelemetry.discoveryDecision(1)
+        )
+        assertEquals(
+            YouTubeSessionTelemetry.DiscoveryAction.DISCOVER,
+            YouTubeSessionTelemetry.discoveryDecision(YouTubeSessionTelemetry.DISCOVERY_MAX_ATTEMPTS)
+        )
+        assertEquals(
+            YouTubeSessionTelemetry.DiscoveryAction.GIVE_UP,
+            YouTubeSessionTelemetry.discoveryDecision(YouTubeSessionTelemetry.DISCOVERY_MAX_ATTEMPTS + 1)
+        )
+        assertTrue(
+            YouTubeSessionTelemetry.discoveryGiveUpMessage.contains("YouTube Studio")
+        )
+    }
+
+    @Test
+    fun discoveryWaitsForYouTubeToRecognizeTheBroadcast() {
+        // The first decision is a WAIT — RTMP connecting does NOT imply
+        // an active broadcast exists yet (the documented ingest lag).
+        assertTrue(
+            YouTubeSessionTelemetry.DISCOVERY_FIRST_DELAY_MS >= 10_000L
+        )
+    }
+
+    @Test
+    fun multipleActiveBroadcastsResolveDeterministically() {
+        val a = YouTubeSessionTelemetry.DiscoveredBroadcast(
+            broadcastId = "b-two", videoId = null, liveChatId = null,
+            lifeCycleStatus = "live", actualStartMs = 2_000L
+        )
+        val b = YouTubeSessionTelemetry.DiscoveredBroadcast(
+            broadcastId = "b-one", videoId = null, liveChatId = null,
+            lifeCycleStatus = "live", actualStartMs = 2_000L
+        )
+        val earliest = YouTubeSessionTelemetry.DiscoveredBroadcast(
+            broadcastId = "b-early", videoId = null, liveChatId = null,
+            lifeCycleStatus = "live", actualStartMs = 1_000L
+        )
+        // Same start: lexicographic id decides — every caller picks the same.
+        assertEquals("b-one", YouTubeSessionTelemetry.pickBroadcast(listOf(a, b))!!.broadcastId)
+        // Earliest start wins.
+        assertEquals("b-early", YouTubeSessionTelemetry.pickBroadcast(listOf(a, b, earliest))!!.broadcastId)
+        // Completed broadcasts never win.
+        val done = YouTubeSessionTelemetry.DiscoveredBroadcast(
+            broadcastId = "b-done", videoId = null, liveChatId = null,
+            lifeCycleStatus = "complete", actualStartMs = 0L
+        )
+        assertEquals("b-early", YouTubeSessionTelemetry.pickBroadcast(listOf(done, earliest))!!.broadcastId)
+        // Nothing active → null (honest unavailable, never fabricated).
+        assertNull(YouTubeSessionTelemetry.pickBroadcast(listOf(done)))
+        assertNull(YouTubeSessionTelemetry.pickBroadcast(emptyList()))
+    }
+
+    @Test
+    fun aMissingVideoIdFallsBackToTheBroadcastIdentity() {
+        val discovered = YouTubeSessionTelemetry.DiscoveredBroadcast(
+            broadcastId = "abc", videoId = null, liveChatId = null,
+            lifeCycleStatus = "live", actualStartMs = null
+        )
+        assertEquals("abc", discovered.statsVideoId())
+        val withVideo = discovered.copy(videoId = "xyz")
+        assertEquals("xyz", withVideo.statsVideoId())
+    }
+
+    // ---- Per-cause failure handling ----
+
+    @Test
+    fun failureCausesStayDistinct() {
+        val t = YouTubeSessionTelemetry
+        assertEquals(FailureAction.RETRY_WITH_FRESH_TOKEN, t.failureAction(401, "unauthorized"))
+        assertEquals(FailureAction.SLOW_RETRY_KEEP_CACHE, t.failureAction(403, "quotaExceeded"))
+        assertEquals(FailureAction.STOP_PERMISSIONS, t.failureAction(403, "forbidden"))
+        assertEquals(FailureAction.RECOVERY_RETRY, t.failureAction(404, "notFound"))
+        assertEquals(FailureAction.KEEP_CACHE_BACKOFF, t.failureAction(0, ""))
+        // The messages do not blur the causes.
+        assertTrue(t.failureMessage(FailureAction.SLOW_RETRY_KEEP_CACHE).contains("quota"))
+        assertTrue(t.failureMessage(FailureAction.STOP_PERMISSIONS).contains("permission"))
+        assertFalse(
+            t.failureMessage(FailureAction.STOP_PERMISSIONS).contains("quota")
+        )
+    }
+
+    // ---- Session quota ledger ----
+
+    @Test
+    fun theLedgerCountsActualRequestsWithOfficialCosts() {
+        val ledger = YouTubeSessionTelemetry.SessionLedger()
+        val now = 1_000L
+        ledger.record("videos.list", YouTubeSessionTelemetry.SessionLedger.Costs.VIDEOS_LIST, true, now)
+        ledger.record("videos.list", YouTubeSessionTelemetry.SessionLedger.Costs.VIDEOS_LIST, true, now + 1)
+        ledger.record("videos.list", YouTubeSessionTelemetry.SessionLedger.Costs.VIDEOS_LIST, false, now + 2)
+        ledger.record("liveBroadcasts.list", YouTubeSessionTelemetry.SessionLedger.Costs.LIVE_BROADCASTS_LIST, true, now + 3)
+        ledger.record("liveChatMessages.list", YouTubeSessionTelemetry.SessionLedger.Costs.CHAT_LIST, true, now + 4)
+        // 3 videos.list (3u) + 1 broadcasts.list (1u) + 1 chat.list (5u) = 9.
+        assertEquals(9, ledger.totalUnits())
+        assertEquals(5, ledger.totalRequests())
+        val stats = ledger.stat("videos.list")!!
+        assertEquals(3, stats.requests)
+        assertEquals(3, stats.units)
+        assertEquals(now + 2, stats.lastFailureMs)
+        assertEquals(now + 1, stats.lastSuccessMs)
+        assertEquals("YouTube API: 9 units this session", ledger.toDisplay())
+    }
+
+    @Test
+    fun anEmptyLedgerHonestyReportsZero() {
+        val ledger = YouTubeSessionTelemetry.SessionLedger()
+        assertEquals(0, ledger.totalUnits())
+        assertEquals(0, ledger.totalRequests())
+        assertEquals("YouTube API: 0 units this session", ledger.toDisplay())
+        assertNull(ledger.stat("videos.list"))
+    }
+
+    @Test
+    fun theDocumentedCostsMatchTheOfficialQuotaTable() {
+        // Official YouTube Data API quota costs (verified against the
+        // quota calculator / method docs this cycle): list-style reads
+        // cost 1 unit, liveChatMessages.list costs 5, writes cost 50
+        // (chat insert 20). A change on Google's side must fail HERE,
+        // not silently corrupt the counter.
+        val c = YouTubeSessionTelemetry.SessionLedger.Costs
+        assertEquals(1, c.CHANNELS_LIST)
+        assertEquals(1, c.LIVE_BROADCASTS_LIST)
+        assertEquals(1, c.LIVE_STREAMS_LIST)
+        assertEquals(1, c.VIDEOS_LIST)
+        assertEquals(5, c.CHAT_LIST)
+        assertEquals(20, c.CHAT_INSERT)
+        assertEquals(50, c.VIDEOS_UPDATE)
+        assertEquals(50, c.THUMBNAILS_SET)
+        assertEquals(50, c.LIVE_STREAMS_INSERT)
+        assertEquals(50, c.LIVE_BROADCASTS_INSERT)
+        assertEquals(50, c.LIVE_BROADCASTS_BIND)
+        assertEquals(50, c.LIVE_BROADCASTS_TRANSITION)
+    }
+
+    @Test
+    fun theCombinedStatsParseKeepsZeroAndUnavailableDistinct() {
+        // DirectStats parses the ONE videos.list answer: a missing
+        // concurrentViewers is null (rendered "counting…"), never 0;
+        // same for likes/views. Actual execution over the real parser.
+        val body = """
+            {"items":[{"id":"v1","liveStreamingDetails":{"actualStartTime":
+              "2026-11-27T10:00:00Z"},"statistics":{"viewCount":"41","likeCount":"7"}}]}
+        """.trimIndent()
+        val item = with(JsonLite) { parse(body)?.arr("items")?.firstOrNull() }
+        assertNotNull(item)
+        val stats = DirectStats.statsFromItem(item!!, 1_000L)
+        assertNull("no concurrentViewers key → null (counting…)", stats.concurrentViewers)
+        assertEquals(41L, stats.totalViews)
+        assertEquals(7L, stats.likes)
+        assertNotNull(stats.actualStartMs)
+        assertNull("no actualEndTime → still live", stats.actualEndMs)
+    }
+}

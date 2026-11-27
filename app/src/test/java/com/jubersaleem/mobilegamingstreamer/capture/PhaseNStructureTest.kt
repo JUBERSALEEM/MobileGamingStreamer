@@ -174,14 +174,20 @@ class PhaseNStructureTest {
         val service = src("capture/RtmpBroadcastService.kt")
         assertTrue(service.contains("fun fireDirectTransition("))
         assertTrue(service.contains("fun pollDirectStatsOnce("))
+        // The segment excludes handleDirectExternalCompletion: stopping
+        // on a CONFIRMED external end is legitimate (pinned here) — the
+        // rule is that transitions and stats polling never stop on their
+        // own errors.
         val transitions = service.substringAfter("fun fireDirectTransition(")
-            .substringBefore("fun pollDirectLifecycleOnce(")
+            .substringBefore("private fun handleDirectExternalCompletion(")
         assertFalse("transitions must never stop the session", transitions.contains("stopBroadcast("))
         assertTrue(transitions.contains("DIRECT_TRANSITION"))
-        // External lifecycle polling may stop on confirmed external end;
-        // stats polling itself must remain best-effort.
-        assertTrue(service.contains("fun pollDirectLifecycleOnce("))
+        // External-end detection rides the SAME combined videos.list
+        // response (actualEndTime — quota-optimization task); the
+        // dedicated per-cycle lifecycle poll is retired, and the
+        // end/missing decision still runs through the policy.
         assertTrue(service.contains("DirectExternalEndPolicy.decide("))
+        assertTrue(service.contains("outcome.stats.actualEndMs != null"))
         val stats = service.substringAfter("fun pollDirectStatsOnce(")
             .substringBefore("fun directSpend(")
         assertFalse("stats must never stop the session", stats.contains("stopBroadcast("))

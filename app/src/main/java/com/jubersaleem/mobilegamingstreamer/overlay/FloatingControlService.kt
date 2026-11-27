@@ -148,6 +148,9 @@ class FloatingControlService : Service() {
      * custom-RTMP session never showed LIVE and TIME never ran.
      */
     private var rtmpConfirmedAt = 0L
+    /** Session YouTube quota ledger (units/requests) — honest debug counter. */
+    private var ytQuotaUnits = 0
+    private var ytQuotaRequests = 0
     // N5 compact-dashboard session flags: auto-opened once per live
     // session, never against an explicit user hide.
     private var dashAutoShown = false
@@ -213,6 +216,9 @@ class FloatingControlService : Service() {
             statsAt = intent.getLongExtra(RtmpBroadcastService.EXTRA_STATUS_STATS_AT, 0L)
             sessionWallStart = intent.getLongExtra(RtmpBroadcastService.EXTRA_STATUS_SESSION_WALL_START, 0L)
             rtmpConfirmedAt = intent.getLongExtra(RtmpBroadcastService.EXTRA_STATUS_RTMP_CONFIRMED_AT, 0L)
+            ytQuotaUnits = intent.getIntExtra(RtmpBroadcastService.EXTRA_STATUS_YT_QUOTA_UNITS, ytQuotaUnits)
+            ytQuotaRequests = intent.getIntExtra(RtmpBroadcastService.EXTRA_STATUS_YT_QUOTA_REQUESTS, ytQuotaRequests)
+            renderFooter()
             directLiveConfirmed = intent.getBooleanExtra(
                 RtmpBroadcastService.EXTRA_STATUS_DIRECT_LIVE_CONFIRMED, false
             )
@@ -798,6 +804,19 @@ class FloatingControlService : Service() {
         // SETUP tab footer: SETTINGS opens the app; the footer shows the
         // session hint line. (The old CHAT/SETTINGS action row is replaced
         // by the tabs themselves.)
+        tabSetup.addView(clayOverlayButton("REFRESH STATS", 11f).apply {
+            contentDescription = "Refresh YouTube statistics now"
+            setOnClickListener {
+                text = "REFRESHING…"
+                isEnabled = false
+                RtmpBroadcastService.requestManualStatsPoll(this@FloatingControlService)
+                handler.postDelayed({
+                    text = "REFRESH STATS"
+                    isEnabled = true
+                    renderFooter()
+                }, 1_500L)
+            }
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(44)).apply { topMargin = dp(6) })
         tabSetup.addView(clayOverlayButton("OPEN APP SETTINGS", 11f).apply {
             contentDescription = "Open Settings in the app"
             setOnClickListener { openAppPage(PAGE_SETTINGS) }
@@ -1793,7 +1812,19 @@ class FloatingControlService : Service() {
     private fun renderFooter() {
         val audio = if (streamAudioMuted) "STREAM AUDIO OFF" else "STREAM AUDIO ON"
         val mic = if (micMuted) "MIC OFF" else "MIC ON"
-        footerLabel?.text = "$audio • $mic • MIC ${AudioRouteLabels.micSourceLabel(micSource)}"
+        val base = "$audio • $mic • MIC ${AudioRouteLabels.micSourceLabel(micSource)}"
+        // Quota-optimization task: the honest session counter + stats age
+        // (actual requests × documented costs; never an invented bill).
+        // Stale stats show their age; unavailable stays "—", never zero.
+        val lines = mutableListOf(base)
+        if (ytQuotaUnits > 0) {
+            lines.add("YouTube API: $ytQuotaUnits units this session ($ytQuotaRequests requests)")
+        }
+        if (broadcastActive && statsAt > 0L) {
+            val ageSec = (System.currentTimeMillis() - statsAt) / 1000L
+            lines.add("Stats updated ${ageSec}s ago" + if (ageSec > 90L) " (stale)" else "")
+        }
+        footerLabel?.text = lines.joinToString("\n")
     }
 
     private fun toggleSpeakerMute() {

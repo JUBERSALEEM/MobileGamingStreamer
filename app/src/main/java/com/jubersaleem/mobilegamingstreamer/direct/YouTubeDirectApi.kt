@@ -92,6 +92,31 @@ object YouTubeDirectApi {
      * filter; [streamableOnly] keeps client-side the lifecycles a
      * stream can still attach to (default true).
      */
+    /**
+     * Studio-managed discovery (quota-optimization task): ONE
+     * `liveBroadcasts.list?broadcastStatus=active&mine=true` request —
+     * used ONLY by the bounded discovery policy for RTMP sessions that
+     * did not provision a broadcast. Never polled per stats interval.
+     */
+    fun listActiveBroadcasts(
+        transport: HttpTransport,
+        accessToken: String
+    ): YouTubeChatApi.ApiOutcome<List<DirectBroadcast>> {
+        val result = transport.get(
+            YouTubeChatApi.API_BASE +
+                "/liveBroadcasts?part=snippet,status,contentDetails" +
+                "&broadcastStatus=active&mine=true&maxResults=50",
+            authHeaders(accessToken)
+        ) ?: return YouTubeChatApi.ApiOutcome.TransportFailed
+        if (result.code != 200) {
+            return YouTubeChatApi.ApiOutcome.Error(
+                YouTubeChatApi.parseApiError(result.body, result.code, "liveBroadcasts.list", YouTubeChatApi.transportMetaOf(result))
+            )
+        }
+        val items = JsonLite.parse(result.body)?.arr("items") ?: emptyList()
+        return YouTubeChatApi.ApiOutcome.Ok(items.mapNotNull { parseBroadcast(it) })
+    }
+
     fun listBroadcasts(
         transport: HttpTransport,
         accessToken: String,

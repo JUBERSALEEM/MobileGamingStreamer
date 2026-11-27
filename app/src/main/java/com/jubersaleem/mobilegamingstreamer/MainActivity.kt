@@ -201,6 +201,10 @@ class MainActivity : ComponentActivity() {
     private var appliedBitrate by mutableStateOf(0)
     private var measuredBitrate by mutableStateOf(0L)
     private var abrEnabled by mutableStateOf(true)
+    /** Dashboard statistics cadence label (quota-optimization task). */
+    private var statsModeLabel by mutableStateOf(
+        com.jubersaleem.mobilegamingstreamer.direct.YouTubeSessionTelemetry.StatsMode.NORMAL.label
+    )
     private var abrProof by mutableStateOf("")
     private var micMuted by mutableStateOf(false)
     private var outputFps by mutableStateOf(0)
@@ -1025,6 +1029,8 @@ class MainActivity : ComponentActivity() {
         loadStreamingMode()
         // N3/N6: governor switch + Direct broadcast metadata (validated).
         abrEnabled = appPreferences.getBoolean("abr_enabled", true)
+        statsModeLabel = com.jubersaleem.mobilegamingstreamer.direct.YouTubeSessionTelemetry
+            .decodeMode(appPreferences.getString("yt_stats_mode", null)).label
         directTitle = appPreferences.getString("direct_title", "Mobile Gaming Streamer")
             ?.ifBlank { "Mobile Gaming Streamer" } ?: "Mobile Gaming Streamer"
         directPrivacy = appPreferences.getString("direct_privacy", "unlisted")
@@ -1333,6 +1339,26 @@ class MainActivity : ComponentActivity() {
                         onIframeChange = { iframeSeconds = it },
                         // N3/N6: governor + Direct metadata (persisted) +
                         // the independent mic mute (service-owned).
+                        onStatsModeChange = { label ->
+                            statsModeLabel = label
+                            val mode = com.jubersaleem.mobilegamingstreamer.direct.YouTubeSessionTelemetry.StatsMode
+                                .entries.firstOrNull { it.label == label }
+                                ?: com.jubersaleem.mobilegamingstreamer.direct.YouTubeSessionTelemetry.StatsMode.NORMAL
+                            appPreferences.edit()
+                                .putString(
+                                    "yt_stats_mode",
+                                    com.jubersaleem.mobilegamingstreamer.direct.YouTubeSessionTelemetry
+                                        .encodeMode(mode)
+                                ).apply()
+                            // A live session picks the new cadence immediately.
+                            if (broadcastActive || broadcastStarting) {
+                                RtmpBroadcastService.requestStatsMode(
+                                    this@MainActivity,
+                                    com.jubersaleem.mobilegamingstreamer.direct.YouTubeSessionTelemetry
+                                        .encodeMode(mode)
+                                )
+                            }
+                        },
                         onAbrChange = {
                             abrEnabled = it
                             appPreferences.edit().putBoolean("abr_enabled", it).apply()

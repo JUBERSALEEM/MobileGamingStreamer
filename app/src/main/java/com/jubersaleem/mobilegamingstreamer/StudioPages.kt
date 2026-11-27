@@ -222,6 +222,9 @@ fun StreamWorkspacePage(
     onVisualCustom: (VisualQualitySettings) -> Unit = {},
     onVisualReset: () -> Unit = {},
     onAbr: (Boolean) -> Unit = {},
+    /** Dashboard statistics cadence (quota-optimization task). */
+    statsModeLabel: String = "",
+    onStatsMode: (String) -> Unit = {},
     onDirectTitle: (String) -> Unit = {},
     onDirectPrivacy: (String) -> Unit = {},
     onMicMuted: (Boolean) -> Unit = {},
@@ -461,6 +464,26 @@ fun StreamWorkspacePage(
                     checked = qualityUi.abrEnabled,
                     onCheckedChange = onAbr
                 )
+                if (statsModeLabel.isNotBlank()) {
+                    ClayOptionGroup(
+                        "Dashboard statistics polling",
+                        listOf(
+                            "Normal (60s)",
+                            "Battery saver (120s)",
+                            "Manual only"
+                        ),
+                        statsModeLabel,
+                        onStatsMode
+                    )
+                    Text(
+                        text = "One combined YouTube request updates viewers, likes " +
+                            "and total views together. Manual mode never polls " +
+                            "automatically — use REFRESH STATS on the floating card.",
+                        color = p.muted,
+                        fontSize = 10.sp,
+                        lineHeight = 14.sp
+                    )
+                }
                 if (broadcastActive || broadcastStarting) {
                     Text(
                         text = "Requested ${mbps1(qualityUi.requestedBitrate)} Mbps ceiling • " +
