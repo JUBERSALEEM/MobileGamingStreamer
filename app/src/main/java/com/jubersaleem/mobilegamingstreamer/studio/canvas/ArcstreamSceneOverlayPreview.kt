@@ -5,8 +5,6 @@ import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.RectF
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectTransformGestures
-import kotlin.math.roundToInt
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -17,6 +15,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalViewConfiguration
+import com.jubersaleem.mobilegamingstreamer.ArcstreamAction
+import com.jubersaleem.mobilegamingstreamer.ArcstreamSwitch
 import androidx.compose.ui.unit.dp
 import com.jubersaleem.mobilegamingstreamer.ArcstreamDesign
 import com.jubersaleem.mobilegamingstreamer.scene.*
@@ -77,41 +78,43 @@ fun ArcstreamSceneOverlayPreview(scene: StreamScene, sessionWallStart: Long, sel
         } else animationElapsed = 0L
     }
     val boxes = remember(measured, reference, animationElapsed) { ScenePreviewBoxes.layout(reference.widthPx,reference.heightPx,measured,animationElapsed) }
-    val latestBoxes by rememberUpdatedState(boxes)
+    val boxesState = rememberUpdatedState(boxes)
+    val latestBoxes by boxesState
+    val viewport = remember(scene.id, reference) { mutableStateOf(SceneEditorViewport.default(reference.widthPx, reference.heightPx)) }
+    val guides = remember(scene.id) { mutableStateOf(SceneSnapGuides.EMPTY) }
+    var snap by remember { mutableStateOf(true) }
+    val snapState = rememberUpdatedState(snap)
+    val layerState = rememberUpdatedState(scene.layers)
+    val touchSlop = LocalViewConfiguration.current.touchSlop
     val layers = remember(scene) { scene.layers.associateBy { it.id } }
-    val latestTransform by rememberUpdatedState(onTransform)
-    val latestLayers by rememberUpdatedState(layers)
-    Text("Scene overlays • captured gameplay is not shown", color = ArcstreamDesign.muted)
-    if (onTransform != null) Text("Tap to select; drag, pinch and rotate the selected unlocked layer. Use sliders for precise values.", color = ArcstreamDesign.muted)
-    Canvas(Modifier.fillMaxWidth().aspectRatio(reference.widthPx.toFloat()/reference.heightPx).background(Color(0xFF15283E)).pointerInput(scene.id) {
+    Text("Scene overlays • captured gameplay is not shown; video uses a still thumbnail", color = ArcstreamDesign.muted)
+    if (onTransform != null) {
+        Text("Drag a layer to move it. Drag empty space to pan; pinch to zoom the editor. Selected corner handles resize; the top handle rotates.", color = ArcstreamDesign.muted)
+        Text("Alignment snapping", color = ArcstreamDesign.text)
+        ArcstreamSwitch(snap, true, "Alignment snapping") { snap = !snap }
+        ArcstreamAction("Reset editor viewport", onClick = { viewport.value = SceneEditorViewport.default(reference.widthPx, reference.heightPx) })
+    }
+    val gestures = if (onTransform != null) Modifier.canvasGestures(scene.id, boxesState, layerState, viewport, selectedId,
+        reference.widthPx, reference.heightPx, touchSlop, snapState, guides,
+        { _, id, transform -> onTransform(id, transform.clamped()) }, onSelect)
+    else Modifier.pointerInput(scene.id) {
         detectTapGestures { point ->
             val picks = latestBoxes.orEmpty().filter { it.enabled }.map { box -> ScenePickQuad(box.id, box.quad.mapIndexed { i,v -> v * if(i % 2 == 0) size.width else size.height }.toFloatArray()) }
             onSelect(SceneTransformResolve.pickTopmost(picks, point.x, point.y))
         }
-    }.pointerInput(selectedId, onTransform != null) {
-        if (onTransform != null && selectedId != null) {
-            var draft = latestLayers[selectedId]?.transform?.sanitized() ?: SceneLayerTransform.IDENTITY
-            detectTransformGestures { _, pan, zoom, rotation ->
-                val layer = latestLayers[selectedId]
-                if (layer != null && !layer.locked) {
-                    draft = draft.copy(
-                        dxPx = draft.dxPx + (pan.x * reference.widthPx / size.width).roundToInt(),
-                        dyPx = draft.dyPx + (pan.y * reference.heightPx / size.height).roundToInt(),
-                        scalePct = (draft.scalePct * zoom).roundToInt(),
-                        rotDeg = draft.rotDeg + rotation.roundToInt()
-                    ).clamped()
-                    latestTransform?.invoke(selectedId, draft)
-                }
-            }
-        }
-    }) {
+    }
+    Canvas(Modifier.fillMaxWidth().aspectRatio(reference.widthPx.toFloat()/reference.heightPx).background(Color(0xFF15283E)).then(gestures)) { 
         val canvas = drawContext.canvas.nativeCanvas
         boxes.orEmpty().filter { it.enabled }.forEach { box ->
             val layer = layers[box.id] ?: return@forEach
             val input = measured.firstOrNull { it.spec.id == box.id } ?: return@forEach
             val w = input.measuredPx.widthPx.toFloat(); val h = input.measuredPx.heightPx.toFloat()
             // ScenePreviewBox quad order is bottom-left, bottom-right, top-left, top-right.
-            val target = box.quad.mapIndexed { index, v -> v * if (index % 2 == 0) size.width else size.height }.toFloatArray()
+            val vp = viewport.value
+            val target = box.quad.mapIndexed { index, v ->
+                if (index % 2 == 0) vp.toScreenX(v * reference.widthPx, size.width, reference.widthPx.toFloat())
+                else vp.toScreenY(v * reference.heightPx, size.height, reference.heightPx.toFloat())
+            }.toFloatArray()
             val matrix = Matrix().apply { setPolyToPoly(floatArrayOf(0f,h,w,h,0f,0f,w,0f),0,target,0,4) }
             val saved = canvas.save()
             canvas.concat(matrix)
@@ -140,8 +143,22 @@ fun ArcstreamSceneOverlayPreview(scene: StreamScene, sessionWallStart: Long, sel
                 }
                 val selectionPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.CYAN; style = Paint.Style.STROKE; strokeWidth = 2.dp.toPx() }
                 canvas.drawPath(path, selectionPaint)
+                if (!layer.locked && onTransform != null) {
+                    selectionPaint.style = Paint.Style.FILL
+                    val quadPx = box.quad.mapIndexed { i, v -> v * if(i % 2 == 0) reference.widthPx else reference.heightPx }.toFloatArray()
+                    val handles = SceneInspector.handleLayout(quadPx)
+                    for (i in 0..3) canvas.drawCircle(target[i*2], target[i*2+1], 6.dp.toPx(), selectionPaint)
+                    val rx = vp.toScreenX(handles.rotateXPx, size.width, reference.widthPx.toFloat())
+                    val ry = vp.toScreenY(handles.rotateYPx, size.height, reference.heightPx.toFloat())
+                    canvas.drawLine(vp.toScreenX(handles.topCenterXPx, size.width, reference.widthPx.toFloat()), vp.toScreenY(handles.topCenterYPx, size.height, reference.heightPx.toFloat()), rx, ry, selectionPaint)
+                    canvas.drawCircle(rx, ry, 7.dp.toPx(), selectionPaint)
+                }
             }
         }
+        val guidePaint = Paint().apply { color = android.graphics.Color.YELLOW; strokeWidth = 1.dp.toPx() }
+        val vp = viewport.value
+        guides.value.verticalX.forEach { x -> val sx = vp.toScreenX(x, size.width, reference.widthPx.toFloat()); canvas.drawLine(sx, 0f, sx, size.height, guidePaint) }
+        guides.value.horizontalY.forEach { y -> val sy = vp.toScreenY(y, size.height, reference.heightPx.toFloat()); canvas.drawLine(0f, sy, size.width, sy, guidePaint) }
     }
     if (boxes == null) Text("Scene geometry could not be resolved.", color = ArcstreamDesign.muted)
 }
