@@ -16,7 +16,7 @@ fun ArcstreamSceneHomeCard(scene: ArcstreamSceneCardUi, onOpen: () -> Unit, onAc
         Text(scene.name, color = ArcstreamDesign.text)
         Text("${scene.layerCount} layers" + if (scene.active) " • Active" else "", color = ArcstreamDesign.muted)
         ArcstreamAction("Open editor", onClick = onOpen)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        ArcstreamActionGroup {
             ArcstreamAction("Set active", enabled = !scene.active, onClick = onActivate)
             ArcstreamAction("Duplicate", onClick = onDuplicate)
         }

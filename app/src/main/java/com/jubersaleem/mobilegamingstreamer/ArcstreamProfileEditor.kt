@@ -19,6 +19,10 @@ fun ArcstreamProfileEditor(destination: OutputLayoutDestination, onSave: (String
     ArcstreamCard {
         Text(destination.name + " output", color = ArcstreamDesign.text)
         Text(destination.detail, color = ArcstreamDesign.muted)
+        val dimensions = draft.dimensions()
+        Text("${dimensions.first} × ${dimensions.second} · ${draft.effectiveVideoBitrateKbps()} kbps ${if (draft.videoBitrateKbps == 0) "(automatic)" else ""}", color = ArcstreamDesign.text)
+        destination.selection?.let { Text("Current mode plan: $it", color = ArcstreamDesign.muted) }
+        Text(if(candidate == destination.profile) "Saved on this device" else "Unsaved output profile changes", color = ArcstreamDesign.text)
         Text("Resolution", color = ArcstreamDesign.navy)
         DestinationProfileRules.QUALITIES.forEach { quality ->
             ArcstreamAction((if (draft.quality == quality) "✓ " else "") + quality, enabled = quality in enabledQualities, onClick = { draft = draft.copy(quality = quality) })

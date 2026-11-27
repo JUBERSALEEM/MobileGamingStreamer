@@ -10,7 +10,7 @@ fun RenameDialog(title: String, currentName: String, onDismiss: () -> Unit, onCo
     var name by remember(currentName) { mutableStateOf(currentName) }
     ArcstreamDialog(title, onDismiss) {
         ArcstreamField("Name", name, { name = it })
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        ArcstreamActionGroup {
             ArcstreamAction("Cancel", onClick = onDismiss)
             ArcstreamAction("Rename", enabled = name.isNotBlank(), onClick = { onConfirm(name.trim()) })
         }

@@ -9,7 +9,7 @@ import com.jubersaleem.mobilegamingstreamer.*
 
 @Composable
 fun ArcstreamEditorToolbar(onLayers: () -> Unit, onSources: () -> Unit, onInspector: () -> Unit, selectionAvailable: Boolean) {
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    ArcstreamActionGroup {
         ArcstreamAction("Layers", onClick = onLayers)
         ArcstreamAction("Add source", onClick = onSources)
         ArcstreamAction("Inspect", enabled = selectionAvailable, onClick = onInspector)

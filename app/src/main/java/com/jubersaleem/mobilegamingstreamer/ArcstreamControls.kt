@@ -13,6 +13,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.*
 import androidx.compose.ui.unit.*
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.disabled
 
@@ -33,14 +34,15 @@ fun ArcstreamAction(label: String, enabled: Boolean = true, onClick: () -> Unit)
 }
 
 @Composable
-fun ArcstreamField(label: String, value: String, onValueChange: (String) -> Unit, secret: Boolean = false) {
+fun ArcstreamField(label: String, value: String, onValueChange: (String) -> Unit, secret: Boolean = false, singleLine: Boolean = true) {
     var revealed by remember { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(label.uppercase(), color = ArcstreamDesign.navy, fontSize = 10.5.sp, letterSpacing = 1.4.sp, fontWeight = FontWeight.Bold)
         Row(Modifier.fillMaxWidth().background(Color(0xFFDCE8F6).copy(alpha = .72f), RoundedCornerShape(16.dp))
             .border(1.dp, Color.White.copy(alpha = .8f), RoundedCornerShape(16.dp)).padding(14.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            BasicTextField(value, onValueChange, singleLine = true,
+            BasicTextField(value, onValueChange, singleLine = singleLine,
+                minLines = if (singleLine) 1 else 3, maxLines = if (singleLine) 1 else 8,
                 textStyle = TextStyle(color = ArcstreamDesign.text, fontSize = 13.5.sp),
                 cursorBrush = SolidColor(ArcstreamDesign.blue),
                 visualTransformation = if (secret && !revealed) PasswordVisualTransformation() else VisualTransformation.None,
@@ -54,7 +56,7 @@ fun ArcstreamField(label: String, value: String, onValueChange: (String) -> Unit
 fun ArcstreamDialog(title: String, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     Dialog(onDismissRequest = onDismiss) {
         ArcstreamTheme {
-            ArcstreamCard(Modifier.heightIn(max = 620.dp).verticalScroll(rememberScrollState())) {
+            ArcstreamCard(Modifier.heightIn(max = (LocalConfiguration.current.screenHeightDp * .8f).dp).verticalScroll(rememberScrollState())) {
                 Text(title, color = ArcstreamDesign.text, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold)
                 content()
             }
@@ -65,11 +67,11 @@ fun ArcstreamDialog(title: String, onDismiss: () -> Unit, content: @Composable C
 @Composable
 fun ArcstreamPage(title: String, onBack: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     Column(Modifier.fillMaxSize().background(Brush.verticalGradient(ArcstreamDesign.background))
-        .statusBarsPadding().verticalScroll(rememberScrollState()).padding(16.dp),
+        .statusBarsPadding().imePadding().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             ArcstreamAction("Back", onClick = onBack)
-            Text(title, color = ArcstreamDesign.text, fontSize = 25.sp, fontWeight = FontWeight.ExtraBold)
+            Text(title, modifier = Modifier.weight(1f), color = ArcstreamDesign.text, fontSize = 25.sp, fontWeight = FontWeight.ExtraBold)
         }
         content()
     }
@@ -81,4 +83,12 @@ fun ArcstreamDisclosure(title: String, content: @Composable () -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     ArcstreamAction((if (expanded) "▾ " else "▸ ") + title, onClick = { expanded = !expanded })
     if (expanded) content()
+}
+
+/** Action groups wrap rather than shrinking the last action to zero width. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun ArcstreamActionGroup(content: @Composable FlowRowScope.() -> Unit) {
+    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
 }

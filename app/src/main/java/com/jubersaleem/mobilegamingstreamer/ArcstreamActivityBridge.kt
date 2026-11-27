@@ -54,6 +54,12 @@ fun StudioShell(state: StudioUiState, actions: StudioActions, editorState: Scene
     ArcstreamAppShell(selected, { actions.onPageChange(it.name) }, notification = {}, stream = {
         ArcstreamPage("ARCSTREAM", { actions.onPageChange("SETTINGS") }) {
             ArcstreamStreamControlCentre(ArcstreamBroadcastUi(state.status, state.broadcastActive, state.broadcastStarting, state.canGoLive), actions.onGoLive, actions.onStopLive)
+            ArcstreamActionGroup {
+                ArcstreamAction("Output & stream settings", onClick = { navigate("Advanced") })
+                ArcstreamAction("Broadcast details", onClick = { navigate("BROADCAST_MANAGER") })
+                ArcstreamAction("Audio mixer", onClick = { navigate("AUDIO") })
+                ArcstreamAction("Scenes & overlays", onClick = { navigate("SCENES") })
+            }
             if (!state.notificationsAllowed) ArcstreamAction("Allow notifications", onClick = actions.onAllowNotifications)
             directPhaseLine(state.directPhase, state.directPhaseDetail)?.let { Text(it, color = ArcstreamDesign.text) }
             Text("Scene: ${state.activeSceneName ?: "None"} · ${state.sceneStatusLine}", color = ArcstreamDesign.text)
@@ -62,7 +68,7 @@ fun StudioShell(state: StudioUiState, actions: StudioActions, editorState: Scene
             if (state.broadcastActive) ArcstreamTelemetry(state.streamQuality)
             state.goLiveBlockReason?.let { Text(it, color = ArcstreamDesign.muted) }
             Text("${state.liveBitrate / 1000} kbps", color = ArcstreamDesign.muted)
-            ArcstreamField("Broadcast title", state.broadcastMetadata.title, { actions.onMetadataChange(state.broadcastMetadata.copy(title = it)) })
+            ArcstreamField("Broadcast title", state.broadcastMetadata.title, { actions.onMetadataChange(state.broadcastMetadata.copy(title = BroadcastMetadata.cap(it, BroadcastMetadata.MAX_TITLE))) })
             ArcstreamCard {
                 Text("Streaming mode", color = ArcstreamDesign.text)
                 com.jubersaleem.mobilegamingstreamer.capture.StreamingMode.entries.forEach { mode ->
@@ -78,9 +84,12 @@ fun StudioShell(state: StudioUiState, actions: StudioActions, editorState: Scene
                 state.customDestinations.forEach { destination -> ArcstreamAction("Delete ${destination.name}", onClick = { deletingDestination = destination.id }) }
                 ArcstreamAction("Manage destinations", onClick = { navigate("Settings") })
             }
-            state.outputDestinations.forEach { output -> ArcstreamProfileEditor(output, actions.onSaveDestinationProfile, state.streamQuality.profileSupport) }
-            ArcstreamAction("Enable floating controls", enabled = !state.floatingControlsAvailable, onClick = actions.onEnableFloatingControls)
-            ArcstreamAction("Capture test", enabled = !state.broadcastActive, onClick = { if (state.captureActive) actions.onStopCaptureTest() else actions.onStartCaptureTest() })
+            state.outputDestinations.forEach { output ->
+                Text("${output.name}: ${output.profile.label()} · ${output.profile.dimensions().first} × ${output.profile.dimensions().second}", color = ArcstreamDesign.text)
+                ArcstreamDisclosure("Edit ${output.name} output profile") { ArcstreamProfileEditor(output, actions.onSaveDestinationProfile, state.streamQuality.profileSupport) }
+            }
+            ArcstreamAction(if (state.floatingControlsAvailable) "Show floating controls" else "Enable floating controls", onClick = actions.onEnableFloatingControls)
+            ArcstreamAction(if (state.captureActive) "Stop capture test" else "Start capture test", enabled = !state.broadcastActive, onClick = { if (state.captureActive) actions.onStopCaptureTest() else actions.onStartCaptureTest() })
         }
     }, scenes = {
         val route = state.sceneRoute
@@ -148,6 +157,9 @@ fun StudioShell(state: StudioUiState, actions: StudioActions, editorState: Scene
                     Text("Audio mode", color = ArcstreamDesign.text)
                     listOf("MIC", "GAME", "NORMAL", "BALANCED").forEach { mode -> ArcstreamAction(mode, onClick = { actions.onAudioModeChange(mode) }) }
                 }
+                ArcstreamAction(if (state.captureActive) "Stop capture test" else "Start capture test", enabled = !state.broadcastActive, onClick = { if(state.captureActive) actions.onStopCaptureTest() else actions.onStartCaptureTest() })
+                ArcstreamAction(if (state.floatingControlsAvailable) "Show floating controls" else "Enable floating controls", onClick = actions.onEnableFloatingControls)
+                state.outputDestinations.forEach { output -> ArcstreamDisclosure("Edit ${output.name} output profile") { ArcstreamProfileEditor(output, actions.onSaveDestinationProfile, state.streamQuality.profileSupport) } }
                 ArcstreamVisualControls(state, actions)
             }
             SettingsRoutes.DIAGNOSTICS -> ArcstreamDiagnosticsPage(listOf(
@@ -179,13 +191,13 @@ fun StudioShell(state: StudioUiState, actions: StudioActions, editorState: Scene
                 }
             }
             SettingsRoutes.BROADCAST_MANAGER -> ArcstreamPage("Broadcast Manager", { navigate("Settings") }) {
-                ArcstreamField("Title", state.broadcastMetadata.title, { actions.onMetadataChange(state.broadcastMetadata.copy(title = it)) })
-                ArcstreamField("Description", state.broadcastMetadata.description, { actions.onMetadataChange(state.broadcastMetadata.copy(description = it)) })
+                ArcstreamField("Title", state.broadcastMetadata.title, { actions.onMetadataChange(state.broadcastMetadata.copy(title = BroadcastMetadata.cap(it, BroadcastMetadata.MAX_TITLE))) })
+                ArcstreamField("Description", state.broadcastMetadata.description, { actions.onMetadataChange(state.broadcastMetadata.copy(description = BroadcastMetadata.cap(it, BroadcastMetadata.MAX_DESCRIPTION))) }, singleLine = false)
                 Text("YouTube Direct sends title, description and privacy. Other fields are local-only; RTMP sends no metadata.", color = ArcstreamDesign.muted)
-                ArcstreamField("Tags (local only)", state.broadcastMetadata.tags, { actions.onMetadataChange(state.broadcastMetadata.copy(tags = it)) })
-                ArcstreamField("Category (local only)", state.broadcastMetadata.category, { actions.onMetadataChange(state.broadcastMetadata.copy(category = it)) })
-                ArcstreamField("Game (local only)", state.broadcastMetadata.gameName, { actions.onMetadataChange(state.broadcastMetadata.copy(gameName = it)) })
-                ArcstreamField("Thumbnail reference (local only)", state.broadcastMetadata.thumbnailRef, { actions.onMetadataChange(state.broadcastMetadata.copy(thumbnailRef = it)) })
+                ArcstreamField("Tags (local only)", state.broadcastMetadata.tags, { actions.onMetadataChange(state.broadcastMetadata.copy(tags = BroadcastMetadata.cap(it, BroadcastMetadata.MAX_TAGS))) })
+                ArcstreamField("Category (local only)", state.broadcastMetadata.category, { actions.onMetadataChange(state.broadcastMetadata.copy(category = BroadcastMetadata.cap(it, BroadcastMetadata.MAX_CATEGORY))) })
+                ArcstreamField("Game (local only)", state.broadcastMetadata.gameName, { actions.onMetadataChange(state.broadcastMetadata.copy(gameName = BroadcastMetadata.cap(it, BroadcastMetadata.MAX_GAME))) })
+                ArcstreamField("Thumbnail reference (local only)", state.broadcastMetadata.thumbnailRef, { actions.onMetadataChange(state.broadcastMetadata.copy(thumbnailRef = BroadcastMetadata.cap(it, BroadcastMetadata.MAX_THUMB))) })
                 BroadcastMetadata.validate(state.broadcastMetadata)?.let { Text(it, color = ArcstreamDesign.text) }
                 listOf("private", "unlisted", "public").forEach { privacy -> ArcstreamAction(privacy, onClick = { actions.onMetadataChange(state.broadcastMetadata.copy(privacy = privacy)) }) }
                 ArcstreamMetadataPresets(state, actions)

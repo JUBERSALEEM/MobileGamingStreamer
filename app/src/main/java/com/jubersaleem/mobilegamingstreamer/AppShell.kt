@@ -3,6 +3,9 @@ package com.jubersaleem.mobilegamingstreamer
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Text
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
@@ -37,8 +40,13 @@ fun ArcstreamAppShell(
                 Row(Modifier.fillMaxWidth().padding(10.dp).arcstreamSurface(28.dp).padding(8.dp),
                     horizontalArrangement = Arrangement.SpaceEvenly) {
                     ArcstreamRoute.entries.forEach { route ->
-                        ArcstreamAction((if (route == selected) "• " else "") + route.title,
-                            onClick = { onNavigate(route) })
+                        Box(Modifier.weight(1f).heightIn(min = 52.dp)
+                            .selectable(route == selected, role = Role.Tab, onClick = { onNavigate(route) }),
+                            contentAlignment = androidx.compose.ui.Alignment.Center) {
+                            Text((if (route == selected) "• " else "") + route.title,
+                                color = if (route == selected) ArcstreamDesign.blue else ArcstreamDesign.text,
+                                textAlign = TextAlign.Center)
+                        }
                     }
                 }
             }

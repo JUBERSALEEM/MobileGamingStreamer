@@ -41,3 +41,13 @@ App theme engine removal remains intentional; content scene style presets remain
 
 Implementation batches and test results are appended below, not inferred from
 this checklist. This document does not certify anything still awaiting checks.
+
+## Batch 1 — navigation/layout and settings visibility
+
+Implemented equal-width selectable navigation tabs, wrapping editor/card action
+rows, bounded page titles and keyboard-aware scroll forms. Long descriptions are
+multiline again and metadata field limits match the backup model. Floating controls
+remain operable after permission is granted; capture tests say Start/Stop. Stream
+has direct visible shortcuts; output editors are named disclosures with dimensions,
+effective bitrate, dirty state and real mode-plan summaries, also reachable from
+Advanced. These are code changes; device visibility testing is still pending.
