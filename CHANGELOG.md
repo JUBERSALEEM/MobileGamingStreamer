@@ -1,3 +1,17 @@
+## 0.5.41 — AetherCast sky-neumorphic redesign (settings, top panel, dock, launcher icon)
+
+**CI-compiled release build; not device verified.** Physical-device acceptance is pending.
+
+### AetherCast redesign
+- Settings rebuilt 1:1 in the AetherCast sky-neumorphic language: broadcast-routing pill cards with iOS-style toggles, per-destination status dots and state labels, N-SELECTED counter pill, Add/Edit RTMP bottom sheets, YouTube sign-in sheet routed to the real Google OAuth accounts hub, toast pills, and the appearance card with the 5 real studio palettes.
+- Top panel on Settings: AetherCast brand plate (live-truth status dot + Multi-Relay Deck version line) and quick-action cluster. Bottom dock resculpted neumorphic with the same four tabs.
+- New launcher icon: AetherCast emblem (hexagon ring + play + signal dot on the brand gradient).
+- Streams keys stay in the Keystore vault; Test Port never fabricates latency; no demo or placeholder platform rows.
+
+### Under the hood
+- NeuSky design system (raised/inset duotone sculpting, pill toggles, sheets, toasts, brand emblem, nav dock) + pure NeuSettingsPresenter (JVM-tested).
+- Ported the release-0.5.40 state (quota correctness, GO LIVE state machine, dashboard parity) onto this branch as commit 61aa662.
+
 ## 0.5.40-dev — Working base: Stream tab, dual-output groundwork, quota and theme follow-ups
 
 **Working base. Not device verified.** Physical-device acceptance, YouTube receiver acceptance, and Custom RTMP end-to-end behaviour are NOT VERIFIED. The CI checks in this build cover compilation, unit tests, and lint only.
