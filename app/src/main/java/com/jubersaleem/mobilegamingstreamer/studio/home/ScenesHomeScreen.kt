@@ -8,9 +8,10 @@ import androidx.compose.ui.unit.dp
 import com.jubersaleem.mobilegamingstreamer.*
 
 @Composable
-fun ArcstreamScenesHomeScreen(scenes: List<ArcstreamSceneCardUi>, actions: SceneHomeActions, onBack: () -> Unit) {
+fun ArcstreamScenesHomeScreen(scenes: List<ArcstreamSceneCardUi>, actions: SceneHomeActions, onBack: () -> Unit, extraContent: @Composable () -> Unit = {}) {
     var pickerOpen by remember { mutableStateOf(false) }
     ArcstreamPage("Scenes", onBack) {
+        extraContent()
         ArcstreamAction("Create scene", onClick = { pickerOpen = true })
         if (scenes.isEmpty()) Text("No scenes yet. Create your first scene.", color = ArcstreamDesign.muted)
         scenes.forEach { scene ->

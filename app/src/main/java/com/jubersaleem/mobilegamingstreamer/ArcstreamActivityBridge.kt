@@ -84,16 +84,21 @@ fun StudioShell(state: StudioUiState, actions: StudioActions, editorState: Scene
         val route = state.sceneRoute
         val scene = (route as? SceneStudioRoute.Editor)?.sceneId?.let { id -> state.scenes.firstOrNull { it.id == id } }
         if (scene == null) {
-            ArcstreamScenesHomeScreen(state.scenes.map { ArcstreamSceneCardUi(it.id, it.name, it.layers.size, it.id == state.activeSceneId, SceneSourceRegistry.resolveScene(it, state.sceneSources)) },
+            ArcstreamScenesHomeScreen(state.scenes.filter { scene -> state.activeCollectionId == ALL_SCENES_COLLECTION_ID || state.sceneCollections.firstOrNull { it.id == state.activeCollectionId }?.sceneIds?.contains(scene.id) == true }.map { ArcstreamSceneCardUi(it.id, it.name, it.layers.size, it.id == state.activeSceneId, SceneSourceRegistry.resolveScene(it, state.sceneSources)) },
                 SceneHomeActions(onOpenEditor = { actions.onEditScene(it) }, onCreateScene = actions.onCreateScene,
                     onCreateSceneFromTemplate = actions.onCreateSceneFromTemplate,
                     onActiveScene = actions.onActiveScene, onDuplicateScene = actions.onDuplicateScene,
                     onDeleteScene = actions.onDeleteScene, onRenameScene = actions.onRenameScene,
                     onImportStudio = actions.onImportStudio, onExportStudio = actions.onExportStudio),
-                onBack = { actions.onPageChange("STREAM") })
+                onBack = { actions.onPageChange("STREAM") }, extraContent = {
+                    SceneErrorBanner(state.sceneError, actions.onDismissSceneError)
+                    ArcstreamSceneLibrary(state, actions)
+                })
         } else {
             ArcstreamPage(scene.name, { actions.onEditScene(null) }) {
                 SceneErrorBanner(state.sceneError, actions.onDismissSceneError)
+                ArcstreamSourceLibrary(state, actions, true)
+                ArcstreamSceneStyles(state, actions, scene)
                 ArcstreamAction("Rename scene", onClick = { renameId = scene.id })
                 ArcstreamAction("Set active", enabled = scene.id != state.activeSceneId, onClick = { actions.onActiveScene(scene.id) })
                 ArcstreamAction("Push scene live", enabled = state.broadcastActive && !state.pushLiveInFlight, onClick = { actions.onPushLive(scene.id) })
@@ -117,6 +122,7 @@ fun StudioShell(state: StudioUiState, actions: StudioActions, editorState: Scene
                         com.jubersaleem.mobilegamingstreamer.studio.inspector.ArcstreamLayerStyleControls(scene.id, layer, actions)
                         ArcstreamAction("Move to front", enabled = !layer.locked, onClick = { actions.onMoveLayerToEdge(scene.id, layer.id, true) })
                         ArcstreamAction("Move to back", enabled = !layer.locked, onClick = { actions.onMoveLayerToEdge(scene.id, layer.id, false) })
+                        ArcstreamLayerAdvanced(state, actions, scene, layer)
                         ArcstreamLayerControls(layer.locked, layer.enabled,
                             { actions.onToggleLayerLock(scene.id, layer.id) }, { actions.onToggleLayer(scene.id, layer.id) },
                             { actions.onDuplicateLayer(scene.id, layer.id) }, { actions.onRemoveLayer(scene.id, layer.id) })
@@ -194,6 +200,14 @@ fun StudioShell(state: StudioUiState, actions: StudioActions, editorState: Scene
     }
     renameId?.let { id -> state.scenes.firstOrNull { it.id == id }?.let { scene ->
         RenameDialog("Rename scene", scene.name, { renameId = null }, { actions.onRenameScene(id, it); renameId = null })
+    } }
+    state.collectionDeleteTargetName?.let { name -> ArcstreamDialog("Delete collection $name? Scenes are kept.", actions.onDismissDeleteCollection) {
+        ArcstreamAction("Confirm delete collection", onClick = actions.onConfirmDeleteCollection)
+        ArcstreamAction("Cancel", onClick = actions.onDismissDeleteCollection)
+    } }
+    state.sourceDeleteTargetName?.let { name -> ArcstreamDialog("Delete source $name?", actions.onDismissDeleteSource) {
+        ArcstreamAction("Confirm delete source", onClick = actions.onConfirmDeleteSource)
+        ArcstreamAction("Cancel", onClick = actions.onDismissDeleteSource)
     } }
     state.sceneDeleteTargetName?.let { name -> ArcstreamDialog("Delete $name?", actions.onDismissDeleteScene) {
         ArcstreamAction("Delete scene", onClick = actions.onConfirmDeleteScene)
