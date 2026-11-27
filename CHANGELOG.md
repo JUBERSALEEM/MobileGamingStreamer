@@ -1,4 +1,4 @@
-## 0.5.41 — AetherCast sky-neumorphic redesign (settings, top panel, dock, launcher icon)
+## 0.5.41-dev — AetherCast sky-neumorphic redesign (settings, top panel, dock, launcher icon)
 
 **CI-compiled release build; not device verified.** Physical-device acceptance is pending.
 
