@@ -48,13 +48,13 @@ class StudioPhaseStructureTest {
                 shell.contains("val sceneCanUndo: Boolean = false") &&
                 shell.contains("val sceneCanRedo: Boolean = false")
         )
-        val topBar = src("studio/editor/SceneEditorTopBar.kt")
+        val toolbar = src("studio/editor/SceneEditorToolbar.kt")
         assertTrue(
-            "the top bar renders undo/redo with honest disabled states",
-            topBar.contains("contentDescription = \"Undo last scene edit\"") &&
-                topBar.contains("contentDescription = \"Redo last scene edit\"") &&
-                topBar.contains("enabled = canUndo") &&
-                topBar.contains("enabled = canRedo")
+            "the toolbar renders undo/redo with honest disabled states",
+            toolbar.contains("label = \"UNDO\"") &&
+                toolbar.contains("label = \"REDO\"") &&
+                toolbar.contains("enabled = canUndo") &&
+                toolbar.contains("enabled = canRedo")
         )
         val editor = src("studio/editor/SceneEditorScreen.kt")
         assertTrue(

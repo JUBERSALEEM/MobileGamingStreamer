@@ -10,8 +10,6 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Publish
-import androidx.compose.material.icons.rounded.Redo
-import androidx.compose.material.icons.rounded.Undo
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -46,13 +44,7 @@ fun SceneEditorTopBar(
     onSetActive: () -> Unit,
     onRename: () -> Unit,
     onDelete: () -> Unit,
-    onPushLive: () -> Unit = {},
-    /** Undo the last committed edit to this scene (phase 2). */
-    onUndo: () -> Unit = {},
-    /** Re-apply the last undone edit to this scene. */
-    onRedo: () -> Unit = {},
-    canUndo: Boolean = false,
-    canRedo: Boolean = false
+    onPushLive: () -> Unit = {}
 ) {
     val p = LocalMgsPalette.current
     Row(
@@ -109,21 +101,6 @@ fun SceneEditorTopBar(
                 onClick = onSetActive
             )
         }
-        // Phase 2: undo/redo — the edit-history safety net professional
-        // editors provide. Disabled-looking state stays honest: the
-        // buttons no-op when the stacks are empty.
-        ClayIconButton(
-            icon = Icons.Rounded.Undo,
-            contentDescription = "Undo last scene edit",
-            onClick = onUndo,
-            enabled = canUndo
-        )
-        ClayIconButton(
-            icon = Icons.Rounded.Redo,
-            contentDescription = "Redo last scene edit",
-            onClick = onRedo,
-            enabled = canRedo
-        )
         ClayIconButton(
             icon = Icons.Rounded.Edit,
             contentDescription = "Rename scene",

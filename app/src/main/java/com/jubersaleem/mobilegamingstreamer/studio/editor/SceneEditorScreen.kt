@@ -95,11 +95,7 @@ fun SceneEditorScreen(
             onSetActive = { actions.onActiveScene(scene.id) },
             onRename = { renameOpen = true },
             onDelete = { actions.onDeleteScene(scene.id) },
-            onPushLive = { actions.onPushLive(scene.id) },
-            onUndo = { actions.onUndoScene(scene.id) },
-            onRedo = { actions.onRedoScene(scene.id) },
-            canUndo = actions.sceneCanUndo,
-            canRedo = actions.sceneCanRedo
+            onPushLive = { actions.onPushLive(scene.id) }
         )
         SceneCanvasOrientationSelector(
             selected = scene.orientation,
@@ -148,7 +144,11 @@ fun SceneEditorScreen(
                     actions.onRemoveLayer(scene.id, effectiveSelection)
                 }
             },
-            onClearSelection = { editorState.selectLayer(scene.id, null) }
+            onClearSelection = { editorState.selectLayer(scene.id, null) },
+            onUndo = { actions.onUndoScene(scene.id) },
+            onRedo = { actions.onRedoScene(scene.id) },
+            canUndo = actions.sceneCanUndo,
+            canRedo = actions.sceneCanRedo
         )
         SceneErrorBanner(sceneError = sceneError, onDismiss = onDismissSceneError)
         // R8 unified inspector sheet (canvas tap or manager EDIT
