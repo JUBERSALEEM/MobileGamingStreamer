@@ -3,6 +3,7 @@ package com.jubersaleem.mobilegamingstreamer
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import com.jubersaleem.mobilegamingstreamer.scene.*
+import com.jubersaleem.mobilegamingstreamer.studio.components.RenameDialog
 
 @Composable
 fun ArcstreamSceneLibrary(state: StudioUiState, actions: StudioActions) {

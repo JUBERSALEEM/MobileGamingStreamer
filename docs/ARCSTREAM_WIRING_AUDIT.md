@@ -55,10 +55,10 @@ This is a callback-reference inventory, NOT proof that every control is reachabl
 | `onCreateScene` | `ArcstreamActivityBridge.kt:90`; `studio/home/ScenesHomeScreen.kt:24` |
 | `onPushLive` | `ArcstreamActivityBridge.kt:107` |
 | `onCreateSceneFromTemplate` | `ArcstreamActivityBridge.kt:91`; `studio/home/ScenesHomeScreen.kt:27` |
-| `onApplyTheme` | `ArcstreamSceneWorkflows.kt:70` |
-| `onCaptureTheme` | `ArcstreamSceneWorkflows.kt:74` |
-| `onRenameTheme` | `ArcstreamSceneWorkflows.kt:76` |
-| `onDeleteTheme` | `ArcstreamSceneWorkflows.kt:72` |
+| `onApplyTheme` | `ArcstreamSceneWorkflows.kt:71` |
+| `onCaptureTheme` | `ArcstreamSceneWorkflows.kt:75` |
+| `onRenameTheme` | `ArcstreamSceneWorkflows.kt:77` |
+| `onDeleteTheme` | `ArcstreamSceneWorkflows.kt:73` |
 | `onActiveScene` | `ArcstreamActivityBridge.kt:92`; `ArcstreamActivityBridge.kt:106`; `studio/home/ScenesHomeScreen.kt:18` |
 | `onEditScene` | `ArcstreamActivityBridge.kt:90`; `ArcstreamActivityBridge.kt:100` |
 | `onDuplicateScene` | `ArcstreamActivityBridge.kt:92`; `studio/home/ScenesHomeScreen.kt:18` |
@@ -66,31 +66,31 @@ This is a callback-reference inventory, NOT proof that every control is reachabl
 | `onConfirmDeleteScene` | `ArcstreamActivityBridge.kt:226` |
 | `onDismissDeleteScene` | `ArcstreamActivityBridge.kt:225`; `ArcstreamActivityBridge.kt:227` |
 | `onRenameScene` | `ArcstreamActivityBridge.kt:93`; `ArcstreamActivityBridge.kt:215` |
-| `onSelectCollection` | `ArcstreamSceneWorkflows.kt:15`; `ArcstreamSceneWorkflows.kt:18` |
-| `onCreateCollection` | `ArcstreamSceneWorkflows.kt:16` |
-| `onDeleteCollection` | `ArcstreamSceneWorkflows.kt:20` |
+| `onSelectCollection` | `ArcstreamSceneWorkflows.kt:16`; `ArcstreamSceneWorkflows.kt:19` |
+| `onCreateCollection` | `ArcstreamSceneWorkflows.kt:17` |
+| `onDeleteCollection` | `ArcstreamSceneWorkflows.kt:21` |
 | `onConfirmDeleteCollection` | `ArcstreamActivityBridge.kt:218` |
 | `onDismissDeleteCollection` | `ArcstreamActivityBridge.kt:217`; `ArcstreamActivityBridge.kt:219` |
-| `onRenameCollection` | `ArcstreamSceneWorkflows.kt:30` |
-| `onAddSceneToActiveCollection` | `ArcstreamSceneWorkflows.kt:26` |
-| `onRemoveSceneFromActiveCollection` | `ArcstreamSceneWorkflows.kt:26` |
+| `onRenameCollection` | `ArcstreamSceneWorkflows.kt:31` |
+| `onAddSceneToActiveCollection` | `ArcstreamSceneWorkflows.kt:27` |
+| `onRemoveSceneFromActiveCollection` | `ArcstreamSceneWorkflows.kt:27` |
 | `onExportStudio` | `ArcstreamActivityBridge.kt:94`; `studio/home/ScenesHomeScreen.kt:21` |
 | `onImportStudio` | `ArcstreamActivityBridge.kt:94`; `studio/home/ScenesHomeScreen.kt:20` |
 | `onConfirmImport` | `ArcstreamActivityBridge.kt:212` |
 | `onDismissImport` | `ArcstreamActivityBridge.kt:212` |
-| `onCreateSource` | `ArcstreamSceneWorkflows.kt:40` |
-| `onRenameSource` | `ArcstreamSceneWorkflows.kt:50` |
-| `onUpdateSourceText` | `ArcstreamSceneWorkflows.kt:44` |
-| `onReplaceSourceMedia` | `ArcstreamSceneWorkflows.kt:45` |
-| `onDeleteSource` | `ArcstreamSceneWorkflows.kt:47` |
+| `onCreateSource` | `ArcstreamSceneWorkflows.kt:41` |
+| `onRenameSource` | `ArcstreamSceneWorkflows.kt:51` |
+| `onUpdateSourceText` | `ArcstreamSceneWorkflows.kt:45` |
+| `onReplaceSourceMedia` | `ArcstreamSceneWorkflows.kt:46` |
+| `onDeleteSource` | `ArcstreamSceneWorkflows.kt:48` |
 | `onConfirmDeleteSource` | `ArcstreamActivityBridge.kt:222` |
 | `onDismissDeleteSource` | `ArcstreamActivityBridge.kt:221`; `ArcstreamActivityBridge.kt:223` |
-| `onPlaceSource` | `ArcstreamSceneWorkflows.kt:46` |
-| `onLinkLayerToSource` | `ArcstreamSceneWorkflows.kt:98` |
-| `onUnlinkLayer` | `ArcstreamSceneWorkflows.kt:99` |
-| `onClearLayerOverride` | `ArcstreamSceneWorkflows.kt:100` |
+| `onPlaceSource` | `ArcstreamSceneWorkflows.kt:47` |
+| `onLinkLayerToSource` | `ArcstreamSceneWorkflows.kt:99` |
+| `onUnlinkLayer` | `ArcstreamSceneWorkflows.kt:100` |
+| `onClearLayerOverride` | `ArcstreamSceneWorkflows.kt:101` |
 | `onUpdateLayerTransform` | `ArcstreamActivityBridge.kt:120`; `studio/inspector/LayerInspectorSheet.kt:51` |
-| `onSceneTransition` | `ArcstreamSceneWorkflows.kt:58`; `ArcstreamSceneWorkflows.kt:59`; `ArcstreamSceneWorkflows.kt:60` |
+| `onSceneTransition` | `ArcstreamSceneWorkflows.kt:59`; `ArcstreamSceneWorkflows.kt:60`; `ArcstreamSceneWorkflows.kt:61` |
 | `onSceneOrientation` | `ArcstreamActivityBridge.kt:116` |
 | `onAddLayer` | `ArcstreamActivityBridge.kt:108` |
 | `onAddImageLayer` | `ArcstreamActivityBridge.kt:109` |
@@ -99,29 +99,29 @@ This is a callback-reference inventory, NOT proof that every control is reachabl
 | `onAddTimerLayer` | `ArcstreamActivityBridge.kt:112` |
 | `onAddViewersLayer` | `ArcstreamActivityBridge.kt:113` |
 | `onAddStatusLayer` | `ArcstreamActivityBridge.kt:114` |
-| `onReplaceImageLayer` | `ArcstreamSceneWorkflows.kt:85` |
-| `onReplaceVideoLayer` | `ArcstreamSceneWorkflows.kt:86` |
+| `onReplaceImageLayer` | `ArcstreamSceneWorkflows.kt:86` |
+| `onReplaceVideoLayer` | `ArcstreamSceneWorkflows.kt:87` |
 | `onRemoveLayer` | `ArcstreamActivityBridge.kt:134` |
-| `onMoveLayer` | `ArcstreamSceneWorkflows.kt:87`; `ArcstreamSceneWorkflows.kt:88` |
-| `onMoveLayerToIndex` | `ArcstreamSceneWorkflows.kt:89` |
+| `onMoveLayer` | `ArcstreamSceneWorkflows.kt:88`; `ArcstreamSceneWorkflows.kt:89` |
+| `onMoveLayerToIndex` | `ArcstreamSceneWorkflows.kt:90` |
 | `onDuplicateLayer` | `ArcstreamActivityBridge.kt:134` |
 | `onToggleLayerLock` | `ArcstreamActivityBridge.kt:133` |
 | `onMoveLayerToEdge` | `ArcstreamActivityBridge.kt:129`; `ArcstreamActivityBridge.kt:130` |
 | `onToggleLayer` | `ArcstreamActivityBridge.kt:133` |
 | `onLayerText` | `ArcstreamActivityBridge.kt:126` |
-| `onLayerAnchor` | `ArcstreamSceneWorkflows.kt:90` |
+| `onLayerAnchor` | `ArcstreamSceneWorkflows.kt:91` |
 | `onLayerMargin` | `studio/inspector/LayerInspectorSheet.kt:34` |
 | `onLayerMaxWidth` | `studio/inspector/LayerInspectorSheet.kt:36` |
 | `onLayerAlpha` | `studio/inspector/LayerInspectorSheet.kt:38` |
-| `onLayerScaleMode` | `ArcstreamSceneWorkflows.kt:91` |
-| `onLayerAnimation` | `ArcstreamSceneWorkflows.kt:102`; `ArcstreamSceneWorkflows.kt:104`; `ArcstreamSceneWorkflows.kt:105`; `ArcstreamSceneWorkflows.kt:106`; `ArcstreamSceneWorkflows.kt:107` |
-| `onLayerTextColor` | `ArcstreamSceneWorkflows.kt:92` |
-| `onLayerBackground` | `ArcstreamSceneWorkflows.kt:93`; `ArcstreamSceneWorkflows.kt:94` |
+| `onLayerScaleMode` | `ArcstreamSceneWorkflows.kt:92` |
+| `onLayerAnimation` | `ArcstreamSceneWorkflows.kt:103`; `ArcstreamSceneWorkflows.kt:105`; `ArcstreamSceneWorkflows.kt:106`; `ArcstreamSceneWorkflows.kt:107`; `ArcstreamSceneWorkflows.kt:108` |
+| `onLayerTextColor` | `ArcstreamSceneWorkflows.kt:93` |
+| `onLayerBackground` | `ArcstreamSceneWorkflows.kt:94`; `ArcstreamSceneWorkflows.kt:95` |
 | `onLayerBorderWidth` | `studio/inspector/LayerInspectorSheet.kt:40` |
-| `onLayerBorderColor` | `ArcstreamSceneWorkflows.kt:95` |
+| `onLayerBorderColor` | `ArcstreamSceneWorkflows.kt:96` |
 | `onLayerCornerRadius` | `studio/inspector/LayerInspectorSheet.kt:42` |
 | `onLayerShadowOffset` | `studio/inspector/LayerInspectorSheet.kt:44` |
-| `onLayerShadowColor` | `ArcstreamSceneWorkflows.kt:96` |
+| `onLayerShadowColor` | `ArcstreamSceneWorkflows.kt:97` |
 | `onDismissSceneError` | `ArcstreamActivityBridge.kt:96`; `ArcstreamActivityBridge.kt:101` |
 | `onMetadataChange` | `ArcstreamActivityBridge.kt:65`; `ArcstreamActivityBridge.kt:175`; `ArcstreamActivityBridge.kt:176`; `ArcstreamActivityBridge.kt:178`; `ArcstreamActivityBridge.kt:179`; `ArcstreamActivityBridge.kt:180`; `ArcstreamActivityBridge.kt:181`; `ArcstreamActivityBridge.kt:183` |
 | `onSaveMetadataPreset` | `ArcstreamProductionControls.kt:62` |
