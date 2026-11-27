@@ -265,7 +265,7 @@ class PhaseNStructureTest {
         // Controls: own window, policy-driven queue, persisted
         // position, panel handoff on tap, service-owned lifecycle.
         val overlay = src("overlay/FloatingControlService.kt")
-        assertTrue(overlay.contains("OverlayChatCardsController(this, wm, type, secureFlags)"))
+        assertTrue(overlay.contains("OverlayChatCardsController(this, wm, type, secureFlags, clayPalette)"))
         assertTrue(overlay.contains("chatCards?.start()"))
         assertTrue(overlay.contains("chatCards?.destroy()"))
         assertTrue(overlay.contains("fun isPanelVisible()"))
