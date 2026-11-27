@@ -23,6 +23,7 @@ fun StudioShell(state: StudioUiState, actions: StudioActions, editorState: Scene
     val context = LocalContext.current
     val manager = remember(context) { ChatManagerHolder.get(context) }
     LaunchedEffect(manager) { manager.startAll() }
+    var deletingDestination by remember { mutableStateOf<String?>(null) }
     var adding by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<String?>(null) }
     var renameId by remember { mutableStateOf<String?>(null) }
@@ -53,6 +54,7 @@ fun StudioShell(state: StudioUiState, actions: StudioActions, editorState: Scene
     ArcstreamAppShell(selected, { actions.onPageChange(it.name) }, notification = {}, stream = {
         ArcstreamPage("ARCSTREAM", { actions.onPageChange("SETTINGS") }) {
             ArcstreamStreamControlCentre(ArcstreamBroadcastUi(state.status, state.broadcastActive, state.broadcastStarting, state.canGoLive), actions.onGoLive, actions.onStopLive)
+            if (!state.notificationsAllowed) ArcstreamAction("Allow notifications", onClick = actions.onAllowNotifications)
             ArcstreamCaptureGuidance()
             ArcstreamCaptureRecovery(state.streamQuality.surfaceHint, actions.onReconnectCapture)
             if (state.broadcastActive) ArcstreamTelemetry(state.streamQuality)
@@ -71,6 +73,7 @@ fun StudioShell(state: StudioUiState, actions: StudioActions, editorState: Scene
                     Text(row.name + " • " + row.status, color = ArcstreamDesign.text)
                     ArcstreamSwitch(row.selected, row.configured, row.name) { settingsActions.toggleDestination(row.id, !row.selected) }
                 }
+                state.customDestinations.forEach { destination -> ArcstreamAction("Delete ${destination.name}", onClick = { deletingDestination = destination.id }) }
                 ArcstreamAction("Manage destinations", onClick = { navigate("Settings") })
             }
             state.outputDestinations.forEach { output -> ArcstreamProfileEditor(output, actions.onSaveDestinationProfile, state.streamQuality.profileSupport) }
@@ -122,8 +125,7 @@ fun StudioShell(state: StudioUiState, actions: StudioActions, editorState: Scene
             }
         }
     }, audio = {
-        ArcstreamAudioPage(listOf(ArcstreamAudioInputUi("stream", "Stream audio", !state.streamAudioMuted, true)),
-            { _, enabled -> actions.onMicMuteChange(!enabled) }, { actions.onPageChange("STREAM") })
+        ArcstreamAudioMixer(state, actions)
     }, settings = {
         when (state.page) {
             SettingsRoutes.ADVANCED, SettingsRoutes.OUTPUT_ENGINEERING -> ArcstreamPage("Advanced Settings", { navigate("Settings") }) {
@@ -132,8 +134,9 @@ fun StudioShell(state: StudioUiState, actions: StudioActions, editorState: Scene
                     Text("Adaptive bitrate", color = ArcstreamDesign.text)
                     ArcstreamSwitch(state.streamQuality.abrEnabled, true, "Adaptive bitrate") { actions.onAbrChange(!state.streamQuality.abrEnabled) }
                     Text("Audio mode", color = ArcstreamDesign.text)
-                    listOf("BALANCED", "VOICE", "GAME").forEach { mode -> ArcstreamAction(mode, onClick = { actions.onAudioModeChange(mode) }) }
+                    listOf("MIC", "GAME", "NORMAL", "BALANCED").forEach { mode -> ArcstreamAction(mode, onClick = { actions.onAudioModeChange(mode) }) }
                 }
+                ArcstreamVisualControls(state, actions)
             }
             SettingsRoutes.DIAGNOSTICS -> ArcstreamDiagnosticsPage(listOf(
                 ArcstreamMetric("Status", state.status), ArcstreamMetric("Capture", state.capturePhase),
@@ -161,11 +164,15 @@ fun StudioShell(state: StudioUiState, actions: StudioActions, editorState: Scene
                 ArcstreamField("Title", state.broadcastMetadata.title, { actions.onMetadataChange(state.broadcastMetadata.copy(title = it)) })
                 ArcstreamField("Description", state.broadcastMetadata.description, { actions.onMetadataChange(state.broadcastMetadata.copy(description = it)) })
                 listOf("private", "unlisted", "public").forEach { privacy -> ArcstreamAction(privacy, onClick = { actions.onMetadataChange(state.broadcastMetadata.copy(privacy = privacy)) }) }
-                state.metadataPresets.forEach { preset -> ArcstreamAction(preset.name, onClick = { actions.onApplyMetadataPreset(preset.id) }) }
+                ArcstreamMetadataPresets(state, actions)
             }
             else -> ArcstreamSettingsPage(destinationModels, settingsActions)
         }
     })
+    deletingDestination?.let { id -> ArcstreamDialog("Delete destination?", { deletingDestination = null }) {
+        ArcstreamAction("Confirm delete destination", onClick = { actions.onDeleteCustomDestination(id); deletingDestination = null; editing = null })
+        ArcstreamAction("Cancel", onClick = { deletingDestination = null })
+    } }
     if (adding || editing != null) {
         val item = state.customDestinations.firstOrNull { it.id == editing }
         ArcstreamDestinationEditor(item?.name ?: "", item?.serverUrl ?: "", { adding = false; editing = null },
@@ -205,6 +212,8 @@ fun StudioShell(state: StudioUiState, actions: StudioActions, editorState: Scene
     if (state.showStreamKeyDialog) ArcstreamDialog("Stream key", actions.onDismissStreamKey) {
         ArcstreamField("Server", state.server, actions.onServerChange)
         ArcstreamField("Stream key", state.key, actions.onKeyChange, secret = true)
+        Text("Remember stream key on this device", color = ArcstreamDesign.text)
+        ArcstreamSwitch(state.rememberStreamKey, true, "Remember stream key") { actions.onRememberStreamKeyChange(!state.rememberStreamKey) }
         ArcstreamAction("Save", onClick = actions.onConfirmStreamKey)
     }
 }

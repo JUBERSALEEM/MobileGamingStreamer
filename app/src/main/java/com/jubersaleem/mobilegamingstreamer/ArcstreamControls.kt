@@ -52,7 +52,7 @@ fun ArcstreamField(label: String, value: String, onValueChange: (String) -> Unit
 fun ArcstreamDialog(title: String, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     Dialog(onDismissRequest = onDismiss) {
         ArcstreamTheme {
-            ArcstreamCard {
+            ArcstreamCard(Modifier.heightIn(max = 620.dp).verticalScroll(rememberScrollState())) {
                 Text(title, color = ArcstreamDesign.text, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold)
                 content()
             }
