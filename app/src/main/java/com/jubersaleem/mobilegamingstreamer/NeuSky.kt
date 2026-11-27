@@ -135,7 +135,6 @@ object NeuSky {
     val sheetEasing = androidx.compose.animation.core.CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
 }
 
-/**
 /** The duotone shadows paint a Path, so resolve the shape's outline to one. */
 private fun DrawScope.outlinePath(shape: Shape): Path =
     when (val outline = shape.createOutline(size, layoutDirection, this)) {
