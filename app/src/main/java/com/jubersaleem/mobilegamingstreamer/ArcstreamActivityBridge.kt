@@ -55,6 +55,8 @@ fun StudioShell(state: StudioUiState, actions: StudioActions, editorState: Scene
         ArcstreamPage("ARCSTREAM", { actions.onPageChange("SETTINGS") }) {
             ArcstreamStreamControlCentre(ArcstreamBroadcastUi(state.status, state.broadcastActive, state.broadcastStarting, state.canGoLive), actions.onGoLive, actions.onStopLive)
             if (!state.notificationsAllowed) ArcstreamAction("Allow notifications", onClick = actions.onAllowNotifications)
+            directPhaseLine(state.directPhase, state.directPhaseDetail)?.let { Text(it, color = ArcstreamDesign.text) }
+            Text("Scene: ${state.activeSceneName ?: "None"} · ${state.sceneStatusLine}", color = ArcstreamDesign.text)
             ArcstreamCaptureGuidance()
             ArcstreamCaptureRecovery(state.streamQuality.surfaceHint, actions.onReconnectCapture)
             if (state.broadcastActive) ArcstreamTelemetry(state.streamQuality)
@@ -172,6 +174,12 @@ fun StudioShell(state: StudioUiState, actions: StudioActions, editorState: Scene
             SettingsRoutes.BROADCAST_MANAGER -> ArcstreamPage("Broadcast Manager", { navigate("Settings") }) {
                 ArcstreamField("Title", state.broadcastMetadata.title, { actions.onMetadataChange(state.broadcastMetadata.copy(title = it)) })
                 ArcstreamField("Description", state.broadcastMetadata.description, { actions.onMetadataChange(state.broadcastMetadata.copy(description = it)) })
+                Text("YouTube Direct sends title, description and privacy. Other fields are local-only; RTMP sends no metadata.", color = ArcstreamDesign.muted)
+                ArcstreamField("Tags (local only)", state.broadcastMetadata.tags, { actions.onMetadataChange(state.broadcastMetadata.copy(tags = it)) })
+                ArcstreamField("Category (local only)", state.broadcastMetadata.category, { actions.onMetadataChange(state.broadcastMetadata.copy(category = it)) })
+                ArcstreamField("Game (local only)", state.broadcastMetadata.gameName, { actions.onMetadataChange(state.broadcastMetadata.copy(gameName = it)) })
+                ArcstreamField("Thumbnail reference (local only)", state.broadcastMetadata.thumbnailRef, { actions.onMetadataChange(state.broadcastMetadata.copy(thumbnailRef = it)) })
+                BroadcastMetadata.validate(state.broadcastMetadata)?.let { Text(it, color = ArcstreamDesign.text) }
                 listOf("private", "unlisted", "public").forEach { privacy -> ArcstreamAction(privacy, onClick = { actions.onMetadataChange(state.broadcastMetadata.copy(privacy = privacy)) }) }
                 ArcstreamMetadataPresets(state, actions)
             }
@@ -198,7 +206,9 @@ fun StudioShell(state: StudioUiState, actions: StudioActions, editorState: Scene
     }
     state.pendingImportPreview?.let { preview ->
         ArcstreamImportPreviewDialog(preview.scenes.map { it.name },
-            listOf("${preview.droppedBlocks} rejected blocks; ${preview.strippedUris} media references removed"),
+            listOf("${preview.droppedBlocks} rejected blocks; ${preview.strippedUris} media references removed",
+                "Import: ${preview.scenes.size} scenes, ${preview.sources.size} sources, ${preview.collections.size} collections, ${preview.themes.size} styles",
+                "Available capacity: ${state.importRoomScenes} scenes, ${state.importRoomSources} sources, ${state.importRoomCollections} collections, ${state.importRoomThemes} styles. Excess entries are skipped.") + preview.unknownSections.map { "Unknown section skipped: $it" },
             true, actions.onDismissImport, actions.onConfirmImport)
     }
     renameId?.let { id -> state.scenes.firstOrNull { it.id == id }?.let { scene ->

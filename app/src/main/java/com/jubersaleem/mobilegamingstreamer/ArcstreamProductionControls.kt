@@ -18,7 +18,7 @@ fun ArcstreamAudioMixer(state: StudioUiState, actions: StudioActions) {
         ArcstreamCard {
             Text("Microphone mute (game audio is unaffected)", color = ArcstreamDesign.text)
             ArcstreamSwitch(state.streamQuality.micMuted, true, "Mute microphone") { actions.onMicMuteChange(!state.streamQuality.micMuted) }
-            Text("Capture: ${if (state.audioCaptureActive) "active" else "inactive"}\nStream audio: ${if (state.streamAudioMuted) "muted" else "not muted"}\nHeadset: ${if (state.headsetConnected) "connected" else "not connected"}\nMicrophone source: ${state.micSource}\nEcho cancellation: ${state.aecActive}\nNoise suppression: ${state.nsActive}\nVoice optimization: ${state.voiceOptimizationActive}", color = ArcstreamDesign.text)
+            Text("Capture: ${if (state.audioCaptureActive) "active" else "inactive"}\nStream audio: ${if (state.streamAudioMuted) "muted" else "not muted"}\nHeadset: ${if (state.headsetConnected) "connected" else "not connected"}\nMicrophone source: ${AudioRouteLabels.micSourceLabel(state.micSource)}\nEcho cancellation: ${state.aecActive}\nNoise suppression: ${state.nsActive}\nVoice optimization: ${state.voiceOptimizationActive}", color = ArcstreamDesign.text)
         }
         ArcstreamCard {
             Text("Microphone compatibility", color = ArcstreamDesign.text)
