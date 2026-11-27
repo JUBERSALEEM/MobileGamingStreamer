@@ -14,8 +14,8 @@ Evidence labels: **VERIFIED** (reproducible test/CI/real-device), **CODE-VERIFIE
 
 ## 2. Final HEAD and commit list
 
-- `80d1861` → **`b1f4310`** "P0 GO-LIVE startup state machine: activity-side Direct phases via GoLivePhasePolicy (FAILED never decays to IDLE), mic-denial + consent-denial + dispatch-failure tracking, overlay phase promotion, Studio phase line, persisted failure record" → report commit.
-- 9 source/test files + this report. No RTMP engine change, no encoder change, no dependency added, no UI redesign beyond the two honest status surfaces (Direct-phase line in the existing GO LIVE card; overlay chip promotion). **[CODE-VERIFIED: `git diff 80d1861..b1f4310 --stat`]**
+- `80d1861` → **`b1f4310`** "P0 GO-LIVE startup state machine: activity-side Direct phases via GoLivePhasePolicy (FAILED never decays to IDLE), mic-denial + consent-denial + dispatch-failure tracking, overlay phase promotion, Studio phase line, persisted failure record" → `f145c79` (report) → `99db88d`/`99bca94`/`c8199a2` (CI diagnostics workflow-only commits; app source identical to `b1f4310`).
+- App changes: 9 source/test files + this report. No RTMP engine change, no encoder change, no dependency added, no UI redesign beyond the two honest status surfaces (Direct-phase line in the existing GO LIVE card; overlay chip promotion). **[CODE-VERIFIED: `git diff 80d1861..b1f4310 --stat`]**
 
 ## 3. Root cause of the GO LIVE failure — established
 
@@ -133,7 +133,10 @@ No dashboard/API path can stop a running broadcast — all this cycle's changes 
 
 ## 13. CI / build / lint results
 
-- Pushed `b1f4310` + report: Development CI and Android Emulator Smoke Tests — results recorded in the session log; both must be green at the report HEAD for this report's claims to stand. **[VERIFIED: `gh run list` at report time]**
+- Final tip **`c8199a2`**: Development CI `45959065299` ✓ **and** Android Emulator Smoke Tests `45959065428` ✓ (build, signing, unit tests, lint, emulator smoke — full AGP verification of all this cycle's changes). **[VERIFIED]**
+- Commits: `b1f4310` (implementation) → `f145c79` (report) → `99db88d`/`99bca94`/`c8199a2` (CI diagnostics only — workflow yaml; app source identical since `b1f4310`).
+- Interim lint failures at `f145c79`/`1e36a4f`/`99bca94` were **transient infrastructure failures, not code defects**: identical app source passed lint at `c8199a2`; the widened annotation diagnostics showed lint's report contained ONLY the 9 pre-existing warning-level findings (GradleDependency, OldTargetApi, InlinedApi, ApplySharedPref — all present in earlier green runs) with NO `Error:`/`Fatal:` finding ever emitted; the failure left no `FAILURE:`/exception marker in the captured log (daemon-level abort shape). Diagnosing it surfaced two real CI blind spots, now fixed in the workflow: the lint excerpt grepped only `Error:|Warning:` (missing `Fatal:`) and the per-step GitHub annotation cap (10) silently dropped everything after the first findings. **[VERIFIED: annotations + run histories]**
+- APK build + signing: emulator workflow's "Build debug APK and androidTest APK" green at `b1f4310`-equivalent source (`45955294704` ✓ at `f145c79`, `45958305786` ✓, `45959065428` ✓). **[AGP build verified]**
 
 ## 14. Samsung S25 Ultra results
 
