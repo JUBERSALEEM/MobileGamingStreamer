@@ -162,3 +162,9 @@ Espresso idling while waiting for the inspector with a live CLOCK fixture.
 The capture now freezes the test clock and advances dialog frames explicitly;
 this keeps the clock widget in the capture without disabling production updates.
 Fresh green validation and reinspection remain required.
+
+Follow-up capture failures showed the inspector node existed but was not visible
+after the long manager scroll. Dialog identity is now keyed by title, so changing
+from manager to inspector cannot reuse the previous window/scroll state. Capture
+explicitly returns the inspector title to view rather than freezing its clock.
+The earlier clock workaround was insufficient and has been removed.

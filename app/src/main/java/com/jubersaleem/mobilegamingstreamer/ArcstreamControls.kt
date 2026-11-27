@@ -54,6 +54,7 @@ fun ArcstreamField(label: String, value: String, onValueChange: (String) -> Unit
 
 @Composable
 fun ArcstreamDialog(title: String, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    key(title) {
     Dialog(onDismissRequest = onDismiss) {
         ArcstreamTheme {
             ArcstreamCard(Modifier.heightIn(max = (LocalConfiguration.current.screenHeightDp * .8f).dp).verticalScroll(rememberScrollState())) {
@@ -61,6 +62,7 @@ fun ArcstreamDialog(title: String, onDismiss: () -> Unit, content: @Composable C
                 content()
             }
         }
+    }
     }
 }
 
