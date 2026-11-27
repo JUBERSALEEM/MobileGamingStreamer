@@ -15,17 +15,36 @@ import java.util.concurrent.atomic.AtomicBoolean
  * Phase 2 (Android layer): ONE independent output pipeline.
  *
  * Owns exactly one `MediaCodec`, one input `Surface` (drawn into by the
- * shared GL renderer), one drain thread and one `RtmpClient`. Two of
- * these running side by side is "two independent encoders": their
- * resolutions, frame rates, SPS/PPS and transport are separate, so a
- * failure in one cannot touch the other.
+ * shared GL renderer), one drain thread, and the transport for the CURRENT
+ * connection. Two of these running side by side is "two independent
+ * encoders": their resolutions, frame rates, SPS/PPS and transport are
+ * separate, so a failure in one cannot touch the other.
+ *
+ * ## Transport generations (independent reconnection)
+ * A transport (`RtmpClient`) lives for one connection only. When it is lost,
+ * [openTransport] creates a NEW client for the next generation. The encoder,
+ * its input surface and the shared renderer stay alive, so the healthy output
+ * is never touched. Each client's callbacks carry its generation, and any
+ * callback from a generation that is no longer current is dropped here, so
+ * a late socket event from an old connection cannot change a replacement.
+ *
+ * Per-connection state is reset on the drain thread when the generation
+ * changes: the LIVE proof ([onMediaSent]) and the keyframe gate. The SPS/PPS
+ * declaration is cached and re-sent to each new client before it connects.
+ *
+ * ## Suspension
+ * [supersedeTransport] suspends media. While suspended, encoded frames are
+ * withheld rather than queued for a dead socket. Media resumes only when the
+ * new generation connects ([resumeMedia]), and the new transport starts on a
+ * keyframe.
  *
  * ## What this class deliberately does NOT own
  * - the capture session (`MediaProjection`) — there is still exactly one,
  *   owned by the service;
  * - the EGL context — shared, owned by [DualOutputEngine];
  * - the audio encoder — encoding audio twice would capture the mic twice
- *   and drift two clocks apart.
+ *   and drift two clocks apart. Audio declaration is re-sent by the engine
+ *   when a generation connects.
  *
  * ## Honesty
  * Encoded output is only ever produced by this pipeline's own codec. It
@@ -40,20 +59,19 @@ class OutputPipeline(
     val fps: Int,
     val bitrateBps: Int,
     val encoderName: String,
-    private val checker: ConnectChecker,
+    private val transport: TransportListener,
     /**
      * Called when the drain loop dies while this pipeline is still running.
      * Without it a dead loop leaves the output reporting LIVE with no media.
      */
     private val onFatal: ((String) -> Unit)? = null,
     /**
-     * Called once, on the drain thread, when the transport reports that a
-     * video frame has actually been written to the socket. This is the only
-     * evidence that lets a pipeline report LIVE: a connection alone is not
-     * media. The library counter only moves once its sender is running, so a
-     * frame dropped before publish is never counted.
+     * Called on the drain thread when the transport reports that a video frame
+     * has actually been written to the socket, with the generation that did
+     * it. This is the only evidence that lets a pipeline report LIVE: a
+     * connection alone is not media. The engine ignores a stale generation.
      */
-    private val onMediaSent: (() -> Unit)? = null,
+    private val onMediaSent: ((Long) -> Unit)? = null,
     /**
      * The workspace I-frame interval, in seconds, as requested. This pipeline
      * owns its own copy: the value is coerced to the supported 1–4 s window
@@ -62,11 +80,23 @@ class OutputPipeline(
      */
     requestedIframeSeconds: Int = EncoderConfig.DEFAULT_IFRAME_SECONDS
 ) {
+    /** Receives transport events, each tagged with the generation that produced it. */
+    interface TransportListener {
+        /** The transport of [generation] accepted the publish. Not LIVE: that needs media. */
+        fun onTransportConnected(generation: Long)
+
+        /** The transport of [generation] was lost or refused. Stale generations never arrive. */
+        fun onTransportLost(generation: Long, reason: FailureReason, detail: String)
+    }
+
     /** The interval this encoder is configured with (1–4 s, default 2). */
     val iframeSeconds: Int = EncoderConfig.iframeOrDefault(requestedIframeSeconds)
 
-    /** Drain-thread only. Makes the media callback fire exactly once. */
+    /** Drain-thread only. Makes the media callback fire once per transport generation. */
     private var mediaReported = false
+
+    /** Drain-thread only. A new transport must begin on a keyframe. */
+    private var awaitingKeyframe = false
 
     /** Drain-thread only. Bounds this output's own transport backlog. */
     private val backlog = VideoBacklogPolicy.forOutput(fps)
@@ -77,23 +107,46 @@ class OutputPipeline(
     private val running = AtomicBoolean(false)
     private val info = MediaCodec.BufferInfo()
 
-    private val client = RtmpClient(checker)
+    /** Serialises generation changes, the client swap and the release. */
+    private val transportLock = Any()
+
+    /** Monotonic transport identity. Written only under [transportLock]. */
+    @Volatile private var generation: Long = INITIAL_GENERATION
+
+    /** Generation whose transport has connected. Lets a watchdog tell "still connecting". */
+    @Volatile private var connectedGeneration: Long = 0L
+
+    /** Set once [release] has begun. No transport may be opened after it. */
+    @Volatile private var closed = false
+
+    /** Media is withheld while true: an outage is in progress or no transport is up. */
+    @Volatile private var suspended = false
+
+    @Volatile private var activeClient: RtmpClient = RtmpClient(gatedChecker(INITIAL_GENERATION))
 
     @Volatile private var sentSpsPps = false
-    /** This encoder's OWN SPS/PPS, cached for a reconnect's re-declaration. */
-    @Volatile private var cachedSps: ByteBuffer? = null
-    @Volatile private var cachedPps: ByteBuffer? = null
+
+    /** The codec's SPS/PPS, cached so every later transport can be declared before it connects. */
+    @Volatile private var cachedSps: ByteArray? = null
+    @Volatile private var cachedPps: ByteArray? = null
+
     @Volatile private var startedAtMs = 0L
     @Volatile private var frameCount = 0L
     @Volatile private var lastError: String? = null
 
-    /** True once the codec is producing and the transport is connected. */
+    /** True once the codec is producing. */
     val isActive: Boolean get() = running.get()
 
     /** Encoded frames this pipeline has produced (its own, not shared). */
     val encodedFrames: Long get() = frameCount
 
     val lastErrorLine: String? get() = lastError
+
+    /** The transport generation currently allowed to act. */
+    fun currentGeneration(): Long = generation
+
+    /** True once the transport of [gen] has connected at least once. */
+    fun hasConnected(gen: Long): Boolean = connectedGeneration == gen
 
     /** Measured fps since start; 0 when nothing has been encoded yet. */
     fun measuredFps(): Double {
@@ -170,7 +223,7 @@ class OutputPipeline(
     }
 
     /**
-     * Send one shared audio access unit.
+     * Send one shared audio access unit on the current transport.
      *
      * Audio is encoded ONCE by the engine and fanned out here, so every
      * output carries the same AAC frames on the same clock. Each client
@@ -178,31 +231,26 @@ class OutputPipeline(
      * `BaseSender.sendMediaFrame`), so sharing it is safe.
      */
     fun sendAudio(buffer: ByteBuffer, info: MediaCodec.BufferInfo) {
-        client.sendAudio(buffer, info)
+        activeClient.sendAudio(buffer, info)
     }
 
     /**
      * Declare the AAC stream before the first audio frame.
      *
      * Verified against RootEncoder 2.8.1: `RtmpClient` exposes only
-     * `setAudioInfo(sampleRate, isStereo)` and `RtmpSender` builds the
-     * AAC sequence header itself (`AacPacket.sendAudioInfo`). There is no
+     * `setAudioInfo(sampleRate, isStereo)` and `RtmpSender` builds the AAC
+     * sequence header itself (`AacPacket.sendAudioInfo`). There is no
      * ByteBuffer overload, so the encoder's csd-0 must NOT be passed here.
      */
     fun sendAudioInfo() {
-        client.setAudioCodec(com.pedro.common.AudioCodec.AAC)
-        client.setAudioInfo(SAMPLE_RATE, true)
+        activeClient.setAudioCodec(com.pedro.common.AudioCodec.AAC)
+        activeClient.setAudioInfo(SAMPLE_RATE, true)
     }
 
-    /** Connect this pipeline's own transport. */
-    fun connect(url: String) {
+    private fun configure(client: RtmpClient) {
         client.setVideoCodec(VideoCodec.H264)
         client.setVideoResolution(width, height)
         client.setFps(fps)
-        // The reconnect budget for THIS output's socket. The library resets it
-        // on every successful connect, so it is per-episode, like the caller's
-        // DualReconnectPolicy bound.
-        client.setReTries(DualReconnectPolicy.MAX_ATTEMPTS)
         // Bound the library queue to the backlog policy's window. The library default
         // (400 items) lets a stall build a burst several seconds long.
         try {
@@ -210,7 +258,89 @@ class OutputPipeline(
         } catch (error: RuntimeException) {
             Log.w(TAG, "[$id] could not bound transport queue: ${error.message}")
         }
-        client.connect(url)
+    }
+
+    /** Connect the first transport. Generation [INITIAL_GENERATION]. */
+    fun connect(url: String) {
+        val current = activeClient
+        configure(current)
+        current.connect(url)
+    }
+
+    /**
+     * Open a NEW transport generation for a reconnect attempt, to the SAME
+     * [url] the output was created with. The encoder and surface are reused.
+     *
+     * @return the new generation, or [NO_TRANSPORT] when the pipeline is already
+     *   released (nothing is connected then).
+     */
+    fun openTransport(url: String): Long {
+        val opened: Pair<Long, RtmpClient>? = synchronized(transportLock) {
+            if (closed) {
+                null
+            } else {
+                val gen = generation + 1
+                generation = gen
+                val client = RtmpClient(gatedChecker(gen))
+                configure(client)
+                // Declare the video before connecting: the new transport must not
+                // wait for the codec to re-announce SPS/PPS, which it does once.
+                val sps = cachedSps
+                val pps = cachedPps
+                if (sps != null && pps != null) {
+                    client.setVideoInfo(ByteBuffer.wrap(sps), ByteBuffer.wrap(pps), null)
+                }
+                activeClient = client
+                Pair(gen, client)
+            }
+        }
+        if (opened == null) return NO_TRANSPORT
+        val (gen, client) = opened
+        try {
+            client.connect(url)
+        } catch (error: RuntimeException) {
+            // Reported as a failed attempt of THIS generation, never silently dropped.
+            transport.onTransportLost(gen, FailureReason.TRANSPORT_FAILED, "connect call failed")
+        }
+        // A release that began while connect was running may have missed this
+        // client. Close it here so no socket outlives the pipeline.
+        if (closed) closeTransport(client)
+        return gen
+    }
+
+    /**
+     * End the current transport generation, without touching the socket. Its
+     * late callbacks are dropped from this point on, and media is suspended.
+     * The encoder keeps running, so a later [openTransport] reuses it.
+     *
+     * Returns the superseded client for [closeTransport]. Callers invoke that
+     * OUTSIDE their own locks: a socket close may join a sender thread that is
+     * itself waiting on those locks.
+     */
+    fun supersedeTransport(): RtmpClient = synchronized(transportLock) {
+        generation += 1
+        suspended = true
+        activeClient
+    }
+
+    /** Close a client returned by [supersedeTransport]. Safe to call with any client. */
+    fun closeTransport(superseded: RtmpClient) {
+        try {
+            superseded.disconnect()
+        } catch (_: Exception) {
+        }
+    }
+
+    /**
+     * Resume media after [gen] connected. Ignored for a stale generation. The
+     * next frame sent is a keyframe, which the codec is asked for now.
+     */
+    fun resumeMedia(gen: Long) {
+        if (gen != generation) return
+        if (suspended) {
+            suspended = false
+            requestKeyframe()
+        }
     }
 
     /** Video frames withheld by the backlog policy (diagnostics). */
@@ -218,7 +348,7 @@ class OutputPipeline(
 
     fun disconnect() {
         try {
-            client.disconnect()
+            activeClient.disconnect()
         } catch (_: Exception) {
         }
     }
@@ -233,52 +363,66 @@ class OutputPipeline(
         }
     }
 
-    /**
-     * Re-dial THIS pipeline's transport after a post-startup drop.
-     *
-     * Socket-only retry mirroring RootEncoder 2.8.1's own `RtmpStreamClient.reTry`:
-     * the library's `shouldRetry` budget check, then `RtmpClient.reConnect(delay)`
-     * — the encoder, its input surface and the shared GL context are untouched,
-     * so the sibling output cannot be disturbed and no capture consent is needed.
-     *
-     * A reconnected transport must RE-EARN live: `mediaReported` is reset so the
-     * next delivered frame re-fires [onMediaSent] and the model returns the
-     * output to LIVE instead of parking it at "connected, waiting for media".
-     * Returns false when the library's budget refuses the retry or the client
-     * is gone; the caller restores the FAILED state.
-     */
-    fun retryTransport(delayMs: Long, reason: String): Boolean = try {
-        if (!client.shouldRetry(reason)) {
-            false
-        } else {
-            mediaReported = false
-            client.reConnect(delayMs)
-            true
+    /** Callbacks for one transport generation. Stale ones are dropped here. */
+    private fun gatedChecker(gen: Long): ConnectChecker = object : ConnectChecker {
+        override fun onConnectionStarted(url: String) {
+            Log.i(TAG, "[$id] connecting (transport $gen)")
         }
-    } catch (_: Exception) {
-        false
+
+        override fun onConnectionSuccess() {
+            if (!isCurrent(gen)) return
+            connectedGeneration = gen
+            // The engine declares audio and promotes the transport to CONNECTED
+            // first. Media resumes only after that, so audio precedes video.
+            transport.onTransportConnected(gen)
+            resumeMedia(gen)
+        }
+
+        override fun onConnectionFailed(reason: String) {
+            Log.w(TAG, "[$id] connection failed (transport $gen): $reason")
+            if (isCurrent(gen)) {
+                transport.onTransportLost(gen, FailureReason.TRANSPORT_FAILED, "connection failed")
+            }
+        }
+
+        override fun onDisconnect() {
+            Log.i(TAG, "[$id] disconnected (transport $gen)")
+            if (isCurrent(gen)) {
+                transport.onTransportLost(gen, FailureReason.TRANSPORT_FAILED, "disconnected")
+            }
+        }
+
+        override fun onAuthError() {
+            Log.w(TAG, "[$id] auth error (transport $gen)")
+            // A refused stream key is permanent: retrying the same key cannot help.
+            if (isCurrent(gen)) {
+                transport.onTransportLost(gen, FailureReason.AUTH_REFUSED, "authentication refused")
+            }
+        }
+
+        override fun onAuthSuccess() {
+        }
+
+        override fun onNewBitrate(bitrate: Long) {
+            // Per-pipeline telemetry only; never surfaced as a headline number.
+            Log.i(TAG, "[$id] bitrate ${bitrate / 1000} kbps")
+        }
     }
 
-    /**
-     * Re-declare THIS pipeline's cached SPS/PPS on a reconnected transport.
-     *
-     * A new RTMP socket has no sequence headers: without this the server
-     * receives H.264 NAL units it cannot decode. The engine calls this from
-     * its connection-success callback, then requests a keyframe so the next
-     * GOP starts clean.
-     */
-    fun resendVideoInfo() {
-        val sps = cachedSps ?: return
-        val pps = cachedPps ?: return
-        try {
-            client.setVideoInfo(sps, pps, null)
-        } catch (_: Exception) {
-        }
-    }
+    private fun isCurrent(gen: Long): Boolean = !closed && generation == gen
 
     private fun drain(active: MediaCodec) {
+        // Drain-thread view of the transport generation.
+        var seenGeneration = generation
         while (running.get()) {
             try {
+                val current = generation
+                if (current != seenGeneration) {
+                    // A new transport: its own LIVE proof and its own keyframe gate.
+                    seenGeneration = current
+                    mediaReported = false
+                    awaitingKeyframe = true
+                }
                 val index = active.dequeueOutputBuffer(info, 10_000)
                 when {
                     index >= 0 -> {
@@ -300,22 +444,30 @@ class OutputPipeline(
                             } else {
                                 frameCount++
                                 val isKeyframe = (info.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME) != 0
-                                // Bounded backlog: a stalled transport must not flush
-                                // seconds of stale video in a burst after it recovers.
-                                when (backlog.onVideoFrame(client.getItemsInCache(), isKeyframe)) {
-                                    VideoBacklogPolicy.Action.SEND -> {
-                                        buffer.position(info.offset)
-                                        buffer.limit(info.offset + info.size)
-                                        client.sendVideo(buffer, info)
-                                        if (!mediaReported && client.sentVideoFrames > 0L) {
-                                            mediaReported = true
-                                            onMediaSent?.invoke()
+                                if (suspended) {
+                                    // Withheld during an outage. Nothing is queued for a dead socket.
+                                } else if (awaitingKeyframe && !isKeyframe) {
+                                    // A new transport starts only on a keyframe.
+                                } else {
+                                    val client = activeClient
+                                    // Bounded backlog: a stalled transport must not flush
+                                    // seconds of stale video in a burst after it recovers.
+                                    when (backlog.onVideoFrame(client.getItemsInCache(), isKeyframe)) {
+                                        VideoBacklogPolicy.Action.SEND -> {
+                                            awaitingKeyframe = false
+                                            buffer.position(info.offset)
+                                            buffer.limit(info.offset + info.size)
+                                            client.sendVideo(buffer, info)
+                                            if (!mediaReported && client.sentVideoFrames > 0L) {
+                                                mediaReported = true
+                                                onMediaSent?.invoke(current)
+                                            }
                                         }
-                                    }
-                                    VideoBacklogPolicy.Action.DROP -> Unit
-                                    VideoBacklogPolicy.Action.DROP_AND_REQUEST_KEYFRAME -> {
-                                        requestKeyframe()
-                                        Log.w(TAG, "[$id] transport backlog: video withheld until a keyframe")
+                                        VideoBacklogPolicy.Action.DROP -> Unit
+                                        VideoBacklogPolicy.Action.DROP_AND_REQUEST_KEYFRAME -> {
+                                            requestKeyframe()
+                                            Log.w(TAG, "[$id] transport backlog: video withheld until a keyframe")
+                                        }
                                     }
                                 }
                             }
@@ -332,13 +484,15 @@ class OutputPipeline(
                         }
                         val sps = format?.getByteBuffer("csd-0")
                         val pps = format?.getByteBuffer("csd-1")
-                        if (sps != null && pps != null && !sentSpsPps) {
-                            // This pipeline's OWN SPS/PPS. H.264 requires
-                            // both; 2.8.1 throws if pps is null.
-                            client.setVideoInfo(sps, pps, null)
-                            cachedSps = sps
-                            cachedPps = pps
-                            sentSpsPps = true
+                        if (sps != null && pps != null) {
+                            // Cache this encoder's own SPS/PPS for every later transport.
+                            cachedSps = copyOf(sps)
+                            cachedPps = copyOf(pps)
+                            if (!sentSpsPps) {
+                                // H.264 requires both; 2.8.1 throws if pps is null.
+                                activeClient.setVideoInfo(sps, pps, null)
+                                sentSpsPps = true
+                            }
                         } else if (sps != null && pps == null) {
                             lastError = "encoder produced SPS without PPS"
                         }
@@ -354,6 +508,12 @@ class OutputPipeline(
         }
     }
 
+    private fun copyOf(buffer: ByteBuffer): ByteArray {
+        val bytes = ByteArray(buffer.remaining())
+        buffer.duplicate().get(bytes)
+        return bytes
+    }
+
     private fun reportDrainDeath(message: String) {
         // Only a death while still running is a fault. Release sets running
         // false first, so an orderly stop never reaches the callback.
@@ -362,8 +522,19 @@ class OutputPipeline(
         onFatal?.invoke(message)
     }
 
-    /** Stop the transport and release the encoder. Safe to call twice. */
+    /**
+     * Stop the transport and release the encoder. Safe to call twice.
+     *
+     * Order: close the transport generation first, so no late callback from
+     * any client can reach the engine; then stop the drain; then release the
+     * codec and surface.
+     */
     fun release() {
+        synchronized(transportLock) {
+            closed = true
+            generation += 1
+            suspended = true
+        }
         running.set(false)
         try {
             drainThread?.join(1_000)
@@ -386,9 +557,15 @@ class OutputPipeline(
         Log.i(TAG, "[$id] pipeline released after $frameCount frames")
     }
 
-    private companion object {
-        const val TAG = "MGS-Pipeline"
+    companion object {
+        /** The generation of the first transport. */
+        const val INITIAL_GENERATION = 1L
+
+        /** Returned by [openTransport] when no transport can open. */
+        const val NO_TRANSPORT = -1L
+
+        private const val TAG = "MGS-Pipeline"
         /** Matches the engine's single shared audio encode. */
-        const val SAMPLE_RATE = 48_000
+        private const val SAMPLE_RATE = 48_000
     }
 }

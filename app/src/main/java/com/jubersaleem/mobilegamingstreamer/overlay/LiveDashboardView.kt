@@ -4,34 +4,28 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
-import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import kotlin.math.min
 
 /**
- * The normal floating pill: exactly eight elements in ONE horizontal row.
+ * The normal floating pill: exactly seven elements in ONE horizontal row.
  *
  * ```
  * [APP ICON] [STATUS] WATCHING VIEWS MSGS TIME [expand]
  * ```
  *
- * Styling follows the shared 3D claymorphic HUD pack: the row itself is
- * transparent, and EVERY element is its own opaque clay pill — the app icon
- * a rose-red 3D clay circle, the status chip and each metric a dark slate
- * 3D stadium pill, and the expand control a small round clay button. The
- * pills are opaque so the values stay readable over any game frame.
- *
  * - The element order and the values come from [FloatingPillLayout]. This view
  *   renders that list and decides nothing itself.
  * - Every element is always added and visible. No element is hidden to make the
  *   row fit, and an unavailable value shows "—".
- * - Each metric is a caption above its value, inside its pill. The row
+ * - Each metric is a caption above its value, inside one row cell. The row
  *   therefore stays one line high and keeps every metric on screen.
  * - The window is content-sized (see [pillWidthPx]), capped at the screen, so a
  *   wide row can never run off an edge. Only the window width changes; the
@@ -52,12 +46,10 @@ class LiveDashboardView(
     private val statusView: TextView = text("", metrics.liveTextSp, bold = true).apply {
         setTextColor(metrics.primaryTextColor)
         gravity = Gravity.CENTER
-        setPadding(dp(7f), 0, dp(7f), 0)
-        minHeight = dp(20f)
+        setPadding(dp(6f), 0, dp(6f), 0)
+        minHeight = dp(18f)
         maxLines = 1
-        // Pack design: the status is its own opaque clay stadium pill; the
-        // TEXT carries the state colour (render).
-        background = statPill()
+        background = rounded(dp(9f), 0x40000000)
     }
 
     private val watchingValue: TextView = valueText()
@@ -77,7 +69,6 @@ class LiveDashboardView(
         isClickable = true
         contentDescription = "Expand floating controls"
         setOnClickListener { onExpand() }
-        background = statPill()
     }
 
     /** The pill root (add to the WindowManager). Body tap folds to the bubble. */
@@ -85,21 +76,20 @@ class LiveDashboardView(
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
         setPadding(metrics.padHPx, metrics.padVPx, 0, metrics.padVPx)
-        // Pack design: the row is transparent — every element carries its own
-        // opaque 3D clay pill, and the gaps breathe between them. No elevation:
-        // each pill draws its own shadow layer.
-        background = null
+        // The glass is the background drawable's own alpha. No elevation:
+        // a shadow on a translucent outline reads as a grey box.
+        background = capsule(metrics.surfaceColor)
+        elevation = 0f
         isClickable = true
         setOnClickListener { onFold() }
         addView(iconView, LinearLayout.LayoutParams(metrics.iconPx, metrics.iconPx))
-        addView(statusView, gapped(ViewGroup.LayoutParams.WRAP_CONTENT, metrics.heightPx - metrics.padVPx * 2))
+        addView(statusView, gapped(ViewGroup.LayoutParams.WRAP_CONTENT, dp(18f)))
         addView(watchingCell, gapped(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         addView(likesCell, gapped(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         addView(viewsCell, gapped(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         addView(msgsCell, gapped(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         addView(timeCell, gapped(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        // A wider expand target: easier to hit while gaming (device ask).
-        addView(expandView, gapped(metrics.iconPx + dp(14f), metrics.iconPx + dp(8f)))
+        addView(expandView, gapped(metrics.heightPx, metrics.heightPx))
     }
 
     /**
@@ -109,15 +99,6 @@ class LiveDashboardView(
      * [layoutReport] records `clipped=true` so the overflow is never silent.
      */
     fun pillWidthPx(maxPx: Int): Int = min(measureRow(), maxPx)
-
-    /**
-     * The row's UNCAPPED width: what all eight elements actually need. The
-     * service compares this against the usable screen width to decide whether
-     * the dense metric set must take over (see [LiveDashboardMetrics]
-     * `.forDensityDense`), so the overflow is fixed by shrinking the chrome —
-     * never by hiding an element.
-     */
-    fun contentWidthPx(): Int = measureRow()
 
     private fun measureRow(): Int {
         root.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
@@ -139,7 +120,7 @@ class LiveDashboardView(
             when (item.element) {
                 PillElement.STATUS -> {
                     statusView.text = item.value
-                    statusView.setTextColor(statusColor(state))
+                    statusView.background = rounded(dp(9f), chipColor(state))
                 }
                 PillElement.WATCHING -> watchingValue.text = item.value
                 PillElement.LIKES -> likesValue.text = item.value
@@ -151,11 +132,14 @@ class LiveDashboardView(
         }
     }
 
-    /** The status word's colour on its slate pill: LIVE/ERROR carry their semantic colour. */
-    private fun statusColor(state: LiveDashboardState): Int = when (state.chipWord()) {
-        "LIVE" -> metrics.liveColor
-        "ERROR" -> metrics.dangerColor
-        else -> metrics.primaryTextColor
+    private fun chipColor(state: LiveDashboardState): Int {
+        val alpha = 0x40000000
+        val base = when (state.chipWord()) {
+            "LIVE" -> metrics.liveColor
+            "ERROR" -> metrics.dangerColor
+            else -> metrics.secondaryTextColor
+        }
+        return (base and 0x00FFFFFF) or alpha
     }
 
     // ---- builders -------------------------------------------------------
@@ -164,10 +148,7 @@ class LiveDashboardView(
     private fun gapped(width: Int, height: Int): LinearLayout.LayoutParams =
         LinearLayout.LayoutParams(width, height).apply { marginStart = metrics.gapTightPx }
 
-    /**
-     * One metric: its caption above its value, inside its OWN opaque clay
-     * stadium pill (the HUD pack's per-stat pill). Always visible.
-     */
+    /** One metric: its caption above its value, in a single row cell. Always visible. */
     private fun metricCell(caption: String, value: TextView): LinearLayout {
         val captionView = text(caption, metrics.statLabelSp, bold = true).apply {
             setTextColor(metrics.secondaryTextColor)
@@ -177,11 +158,7 @@ class LiveDashboardView(
         return LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            // Horizontal padding is the pack's per-pill padding (8dp on the
-            // normal pill, scaled down for the dense stage); vertical air
-            // keeps the caption/value pair off the bevel bands.
-            setPadding(metrics.statPadHPx, dp(3f), metrics.statPadHPx, dp(3f))
-            background = statPill()
+            setPadding(metrics.statPadHPx, 0, metrics.statPadHPx, 0)
             addView(captionView, LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
             ))
@@ -198,36 +175,27 @@ class LiveDashboardView(
         gravity = Gravity.CENTER_HORIZONTAL
     }
 
-    /**
-     * The launcher icon on the pack's rose-red 3D clay circle. Falls back to
-     * the bare rose badge if the icon cannot load.
-     */
+    /** The real launcher icon. Falls back to a plain round badge if it cannot load. */
     private fun buildAppIcon(): View {
         val icon = try {
             context.packageManager.getApplicationIcon(context.applicationInfo)
         } catch (_: Exception) {
             null
         }
-        val inset = if (metrics.heightPx >= dp(48f)) dp(4f) else dp(3f)
-        return FrameLayout(context).apply {
-            background = iconPill()
-            setPadding(inset, inset, inset, inset)
-            if (icon != null) {
-                addView(
-                    ImageView(context).apply {
-                        setImageDrawable(icon)
-                        scaleType = ImageView.ScaleType.FIT_CENTER
-                    },
-                    FrameLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.MATCH_PARENT
-                    )
-                )
+        val view: View = if (icon != null) {
+            ImageView(context).apply {
+                setImageDrawable(icon)
+                scaleType = ImageView.ScaleType.FIT_CENTER
             }
-            contentDescription = "Mobile Gaming Streamer"
-            isClickable = true
-            setOnClickListener { onExpand() }
+        } else {
+            View(context).apply {
+                background = rounded(metrics.iconPx / 2, metrics.iconBackground)
+            }
         }
+        view.contentDescription = "Mobile Gaming Streamer"
+        view.isClickable = true
+        view.setOnClickListener { onExpand() }
+        return view
     }
 
     private fun text(value: String, sp: Int, bold: Boolean): TextView {
@@ -244,27 +212,20 @@ class LiveDashboardView(
 
     private fun dp(value: Float): Int = Math.round(value * density)
 
-    /**
-     * The pack's dark-slate 3D clay stadium pill (status chip, per-stat
-     * pills, expand button). Opaque, with the light-to-shade bevel stack.
-     */
-    private fun statPill(): Clay3DDrawable = Clay3DDrawable(
-        gradientStart = metrics.statPillTopColor,
-        gradientMid = null,
-        gradientEnd = metrics.statPillBottomColor,
-        cornerPx = metrics.heightPx.toFloat(),
-        bandPx = dp(2f).toFloat()
+    /** Clay capsule: fully rounded ends, translucent fill and a light-to-shade rim. */
+    private fun capsule(color: Int): ClayCapsuleDrawable = ClayCapsuleDrawable(
+        fillColor = color,
+        rimLight = metrics.rimLightColor,
+        rimShade = metrics.rimShadeColor,
+        rimPx = metrics.hairlinePx.toFloat(),
+        cornerPx = metrics.heightPx / 2f
     )
 
-    /** The pack's rose-red 3D clay circle behind the app icon. */
-    private fun iconPill(): Clay3DDrawable = Clay3DDrawable(
-        gradientStart = metrics.iconPillTopColor,
-        gradientMid = metrics.iconPillMidColor,
-        gradientEnd = metrics.iconPillBottomColor,
-        cornerPx = metrics.heightPx.toFloat(),
-        bandPx = dp(2f).toFloat(),
-        rimColor = 0x73FFFFFF
-    )
+    private fun rounded(radius: Int, color: Int) = GradientDrawable().apply {
+        shape = GradientDrawable.RECTANGLE
+        cornerRadius = radius.toFloat()
+        setColor(color)
+    }
 
     /** A small down-chevron, drawn so it needs no icon asset. */
     private class ChevronView(context: Context, color: Int) : View(context) {

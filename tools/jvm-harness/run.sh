@@ -15,7 +15,7 @@ DIST=/usr/local/lib/python3.11/dist-packages
 JAVA="$DIST/jdk4py/java-runtime/bin/java"
 KJAR="$(echo "$DIST"/run_kotlin_kernel/jars/kotlin-jupyter-kernel-*-all.jar)"
 STDLIB="$(echo "$DIST"/run_kotlin_kernel/jars/kotlin-stdlib-*.jar | tr ' ' '\n' | grep -v sources | head -1)"
-KOTLINC=( "$JAVA" --enable-native-access=ALL-UNNAMED -cp "$KJAR" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler )
+KOTLINC=( "$JAVA" -Xmx3g --enable-native-access=ALL-UNNAMED -cp "$KJAR" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler )
 
 OUT="$HARNESS_DIR/out"
 MAIN_CLASSES="$OUT/main-classes"
@@ -56,8 +56,7 @@ compile_list() { # $1 = list file, $2 = out dir, $3 = classpath, rest = extra ar
 echo "--- compiling stubs + main ---"
 MAIN_ERR="$OUT/main-errors.txt"
 {
-    echo "$HARNESS_DIR/stubs/JunitStub.kt"
-    echo "$HARNESS_DIR/stubs/AndroidStub.kt"
+    for s in "$HARNESS_DIR"/stubs/*.kt; do echo "$s"; done
     cat "$MAIN_LIST"
 } > "$OUT/main-all.txt"
 if ! compile_list "$OUT/main-all.txt" "$MAIN_CLASSES" "$STDLIB" > "$MAIN_ERR"; then

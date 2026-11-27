@@ -196,7 +196,13 @@ object YouTubeSessionTelemetry {
      * ride Play services and cost NO Data API quota — never counted.
      */
     class SessionLedger {
-        /** Official documented costs (units per request). */
+        /**
+         * Official documented costs (units per request; Quota
+         * Calculator, 2026-11 revision): the Live Streaming write
+         * methods cost ONE unit each — the historical 50-unit pricing
+         * is retired. videos.update / thumbnails.set keep their
+         * separate 50.
+         */
         object Costs {
             const val CHANNELS_LIST = 1
             const val LIVE_BROADCASTS_LIST = 1
@@ -206,10 +212,10 @@ object YouTubeSessionTelemetry {
             const val CHAT_INSERT = 20
             const val VIDEOS_UPDATE = 50
             const val THUMBNAILS_SET = 50
-            const val LIVE_STREAMS_INSERT = 50
-            const val LIVE_BROADCASTS_INSERT = 50
-            const val LIVE_BROADCASTS_BIND = 50
-            const val LIVE_BROADCASTS_TRANSITION = 50
+            const val LIVE_STREAMS_INSERT = 1
+            const val LIVE_BROADCASTS_INSERT = 1
+            const val LIVE_BROADCASTS_BIND = 1
+            const val LIVE_BROADCASTS_TRANSITION = 1
         }
 
         data class MethodStat(
@@ -262,11 +268,13 @@ object YouTubeSessionTelemetry {
     }
 
     /**
-     * Device-reported DAILY quota estimate across BOTH persisted day
-     * guardrails — the chat provider's ledger and the direct control
-     * plane's ledger (both ChatQuotaLedger day buckets, persisted per
-     * UTC midnight) — plus session-ledger units that live outside
-     * those guardrails (Studio discovery's liveBroadcasts.list).
+     * Device-reported DAILY quota estimate across the coordinated
+     * persisted day guardrails — the chat provider's ledger AND the
+     * direct control-plane and viewer-stats ledgers (all
+     * ChatQuotaLedger day buckets, persisted per PACIFIC midnight —
+     * Google's reset boundary) — plus session-ledger units that live
+     * outside those guardrails (Studio discovery's
+     * liveBroadcasts.list).
      *
      * This is an ESTIMATE built from MGS's own ledgers, for honest
      * display ("today ≈ N units, device estimate"). It is NEVER a
@@ -278,10 +286,12 @@ object YouTubeSessionTelemetry {
         chatLedgerEncoded: String?,
         directLedgerEncoded: String?,
         nowMs: Long,
-        discoveryUnits: Int = 0
+        discoveryUnits: Int = 0,
+        directStatsLedgerEncoded: String? = null
     ): Int {
         val chat = ChatQuotaLedger.decode(chatLedgerEncoded)?.spentAt(nowMs) ?: 0
         val direct = ChatQuotaLedger.decode(directLedgerEncoded)?.spentAt(nowMs) ?: 0
-        return chat + direct + discoveryUnits.coerceAtLeast(0)
+        val stats = ChatQuotaLedger.decode(directStatsLedgerEncoded)?.spentAt(nowMs) ?: 0
+        return chat + direct + stats + discoveryUnits.coerceAtLeast(0)
     }
 }

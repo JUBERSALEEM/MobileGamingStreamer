@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Color
@@ -42,6 +43,7 @@ enum class ClayRank { Chip, Control, Card }
  * [drop] = false gives a flat well or an unshadowed surface. [lift] uses the
  * lifted drop shadow (ProGlass ClayLiftShadow).
  */
+@Composable
 fun Modifier.clayMaterial(
     palette: MgsPalette,
     shape: Shape,
@@ -50,7 +52,30 @@ fun Modifier.clayMaterial(
     rank: ClayRank = ClayRank.Card,
     lift: Boolean = false,
     drop: Boolean = true,
-    rim: Boolean = true
+    rim: Boolean = true,
+    state: MgsSurfaceState = MgsSurfaceState.REST
+): Modifier {
+    val style = LocalMgsStyle.current
+    val surface = when (palette.material) {
+        MgsMaterial.CLAY -> clayMaterialDrawn(palette, shape, fill, relief, rank, lift, drop, rim)
+        MgsMaterial.GLASS -> glassMaterial(palette, shape, fill, relief, rank, rim, state)
+        MgsMaterial.HYBRID -> glassMaterial(palette, shape, fill, relief, rank, rim, state)
+        MgsMaterial.NEUMORPHISM -> neumorphicMaterial(
+            palette, shape, fill, relief, rank, lift, drop, rim, state, style.neuExtrude
+        )
+    }
+    return surface.mgsFocusRing(palette, shape, state)
+}
+
+private fun Modifier.clayMaterialDrawn(
+    palette: MgsPalette,
+    shape: Shape,
+    fill: Color,
+    relief: ClayRelief,
+    rank: ClayRank,
+    lift: Boolean,
+    drop: Boolean,
+    rim: Boolean
 ): Modifier {
     val tokens = palette.clay
     val fillArgb = fill.toArgb()

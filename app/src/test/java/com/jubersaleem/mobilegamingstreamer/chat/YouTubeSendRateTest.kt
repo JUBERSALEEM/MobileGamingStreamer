@@ -106,7 +106,13 @@ class YouTubeSendRateTest {
             }
         }
         val host = FakeHost()
-        val provider = YouTubeChatProvider(transport, FakeSupplier())
+        // The subject here is SEND spacing at the 5 s poll floor, so the
+        // provider is built with the explicit 5 s compatibility cadence
+        // (the 20 s default freshness would stretch the second tick
+        // beyond this test's windows without changing what it pins).
+        val provider = YouTubeChatProvider(
+            transport, FakeSupplier(), chatFreshnessMs = YouTubeChatApi.FRESHNESS_COMPAT_MS
+        )
         val first = provider.queueSend("one")
         val second = provider.queueSend("two")
         provider.start(host)

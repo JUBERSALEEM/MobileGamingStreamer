@@ -1,5 +1,7 @@
 package com.jubersaleem.mobilegamingstreamer.overlay
 
+import com.jubersaleem.mobilegamingstreamer.ClayPalette
+import com.jubersaleem.mobilegamingstreamer.MgsPalette
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Handler
@@ -36,9 +38,9 @@ import com.jubersaleem.mobilegamingstreamer.chat.YouTubeAuthActivity
 class OverlayChatController(
     private val service: FloatingControlService,
     private val manager: ChatSessionManager,
-    /** Opens the floating total-message chat window (layer-2b). Null = none. */
-    private val onFloat: (() -> Unit)? = null
+    palette: MgsPalette = ClayPalette
 ) {
+    private val chatColors = OverlayChatColors(palette)
     private val handler = Handler(Looper.getMainLooper())
     private val tick = object : Runnable {
         override fun run() {
@@ -67,29 +69,12 @@ class OverlayChatController(
     private var targetToggle: Button? = null
     private var sendInput: EditText? = null
     private var outboxLine: TextView? = null
-    private var headerLabel: TextView? = null
 
     fun buildSection(): View {
         val root = LinearLayout(service).apply {
             orientation = LinearLayout.VERTICAL
         }
-        // Header row: the section label, the session total (updated by the
-        // tick), and — when the service offers it — the control that opens
-        // the floating total-message chat window.
-        val header = LinearLayout(service).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        val label = sectionLabel("LIVE CHAT").apply { setPadding(0, dp(9), 0, dp(3)) }
-        headerLabel = label
-        header.addView(label, LinearLayout.LayoutParams(0, dp(34), 1f))
-        if (onFloat != null) {
-            header.addView(smallButton("FLOAT").apply {
-                contentDescription = "Open floating chat window"
-                setOnClickListener { onFloat?.invoke() }
-            }, LinearLayout.LayoutParams(dp(76), dp(34)))
-        }
-        root.addView(header)
+        root.addView(sectionLabel("LIVE CHAT"))
         root.addView(providerRow(ChatProviderId.YOUTUBE))
         root.addView(providerRow(ChatProviderId.TWITCH))
 
@@ -97,8 +82,8 @@ class OverlayChatController(
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = dp(16).toFloat()
-                setColor(0xFF14141C.toInt())
-                setStroke(dp(1), 0xFF4A4A5E.toInt())
+                setColor(chatColors.card)
+                setStroke(dp(1), chatColors.stroke)
             }
             // Nested in the panel scroll: claim touches that start
             // here so the message list scrolls under the finger.
@@ -136,13 +121,13 @@ class OverlayChatController(
             hint = "Message chat…"
             setSingleLine(true)
             textSize = 11f
-            setTextColor(0xFFE9E7F5.toInt())
-            setHintTextColor(0xFF8E89A3.toInt())
+            setTextColor(chatColors.text)
+            setHintTextColor(chatColors.muted)
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = dp(16).toFloat()
-                setColor(0xFF1B1B25.toInt())
-                setStroke(dp(1), 0xFF4A4A5E.toInt())
+                setColor(chatColors.field)
+                setStroke(dp(1), chatColors.stroke)
             }
             setPadding(dp(12), 0, dp(12), 0)
         }
@@ -155,7 +140,7 @@ class OverlayChatController(
         root.addView(sendRow)
 
         val outbox = TextView(service).apply {
-            setTextColor(0xFF8E89A3.toInt())
+            setTextColor(chatColors.muted)
             textSize = 10f
             typeface = Typeface.MONOSPACE
             setPadding(0, dp(2), 0, 0)
@@ -186,7 +171,7 @@ class OverlayChatController(
         val name = if (id == ChatProviderId.YOUTUBE) "YouTube" else "Twitch"
         val status = TextView(service).apply {
             text = "$name: off"
-            setTextColor(0xFFB9B4CC.toInt())
+            setTextColor(chatColors.muted)
             textSize = 11f
             typeface = Typeface.MONOSPACE
         }
@@ -202,7 +187,7 @@ class OverlayChatController(
         }
         outer.addView(row)
         val code = TextView(service).apply {
-            setTextColor(0xFFF2C879.toInt())
+            setTextColor(chatColors.warning)
             textSize = 10f
             typeface = Typeface.MONOSPACE
             setTextIsSelectable(true)
@@ -241,7 +226,7 @@ class OverlayChatController(
             }
             if (ChatManagerHolder.prefs(service).clientId(id).isBlank()) {
                 codeView(id)?.apply {
-                    text = "Set the ${label(id)} client ID in the app: Account (the dock's Account page)."
+                    text = "Set the ${label(id)} client ID in the app: Settings → Accounts & Integrations."
                     visibility = View.VISIBLE
                 }
                 return
@@ -281,11 +266,6 @@ class OverlayChatController(
             val snap = ChatBus.current
             renderProvider(ChatProviderId.YOUTUBE, snap)
             renderProvider(ChatProviderId.TWITCH, snap)
-            // The header shows the SESSION TOTAL, not the bounded ring size:
-            // the ring stops climbing at its per-provider cap, so its size
-            // would freeze mid-stream and read as "chat stopped".
-            headerLabel?.text =
-                "LIVE CHAT · " + totalLine(snap)
             if (snap !== lastSnapshot) {
                 lastSnapshot = snap
                 renderMessages(snap)
@@ -295,11 +275,6 @@ class OverlayChatController(
         }
     }
 
-    private fun totalLine(snap: ChatBus.Snapshot): String {
-        val total = snap.totalReceived()
-        return if (total <= 0L) "0 messages" else "$total messages"
-    }
-
     private fun renderProvider(id: ChatProviderId, snap: ChatBus.Snapshot) {
         val status = if (id == ChatProviderId.YOUTUBE) ytStatus else twStatus
         val link = if (id == ChatProviderId.YOUTUBE) ytLink else twLink
@@ -307,7 +282,7 @@ class OverlayChatController(
         val name = label(id)
         if (!manager.isEnabled(id)) {
             status?.text = "$name: off"
-            status?.setTextColor(0xFF8E89A3.toInt())
+            status?.setTextColor(chatColors.muted)
             link?.text = "LINK"
             code.visibility = View.GONE
             return
@@ -324,10 +299,10 @@ class OverlayChatController(
             (provider?.reason?.let { " • $it" } ?: "")
         status?.setTextColor(
             when (state) {
-                ChatConnectionState.LIVE -> 0xFF6FD8E3.toInt()
-                ChatConnectionState.ERROR -> 0xFFFF8A7A.toInt()
-                ChatConnectionState.CONNECTING, ChatConnectionState.RECONNECTING -> 0xFFF2C879.toInt()
-                ChatConnectionState.DISCONNECTED -> 0xFFB9B4CC.toInt()
+                ChatConnectionState.LIVE -> chatColors.live
+                ChatConnectionState.ERROR -> chatColors.danger
+                ChatConnectionState.CONNECTING, ChatConnectionState.RECONNECTING -> chatColors.warning
+                ChatConnectionState.DISCONNECTED -> chatColors.muted
             }
         )
         when (val auth = manager.authState(id)) {
@@ -381,9 +356,7 @@ class OverlayChatController(
     private fun renderMessages(snap: ChatBus.Snapshot) {
         val box = messageBox ?: return
         box.removeAllViews()
-        // The total message view: every message the bus still holds (the ring
-        // caps per provider, the header carries the true session total).
-        val recent = snap.messages
+        val recent = snap.messages.takeLast(MAX_ROWS)
         if (recent.isEmpty()) {
             box.addView(hintLine("No messages yet — link a channel to read live chat."))
             return
@@ -417,9 +390,9 @@ class OverlayChatController(
     private fun messageLine(message: ChatMessage): View {
         val badge = if (message.provider == ChatProviderId.YOUTUBE) "YT" else "TW"
         val badgeColor = if (message.provider == ChatProviderId.YOUTUBE) {
-            0xFFFF8A7A.toInt()
+            chatColors.danger
         } else {
-            0xFFB9A5F5.toInt()
+            chatColors.accent
         }
         val head = "[$badge] ${message.author}: "
         val full = SpannableString(head + message.text)
@@ -433,7 +406,7 @@ class OverlayChatController(
         )
         return TextView(service).apply {
             text = full
-            setTextColor(0xFFE9E7F5.toInt())
+            setTextColor(chatColors.text)
             textSize = 11f
             setPadding(0, dp(2), 0, dp(2))
         }
@@ -441,14 +414,13 @@ class OverlayChatController(
 
     private fun hintLine(text: String): View = TextView(service).apply {
         this.text = text
-        setTextColor(0xFF8E89A3.toInt())
+        setTextColor(chatColors.muted)
         textSize = 11f
     }
 
-    /** TextView (not View): the header binds the session total into it. */
-    private fun sectionLabel(text: String): TextView = TextView(service).apply {
+    private fun sectionLabel(text: String): View = TextView(service).apply {
         this.text = text
-        setTextColor(0xFF9C97B3.toInt())
+        setTextColor(chatColors.muted)
         textSize = 10f
         typeface = Typeface.DEFAULT_BOLD
         setPadding(0, dp(9), 0, dp(3))
@@ -458,12 +430,12 @@ class OverlayChatController(
         text = label
         textSize = 10f
         isAllCaps = false
-        setTextColor(0xFFE9E7F5.toInt())
+        setTextColor(chatColors.text)
         backgroundTintList = null
         background = GradientDrawable().apply {
             cornerRadius = dp(14).toFloat()
-            setColor(0xFF353542.toInt())
-            setStroke(dp(1), 0xFF4A4A5E.toInt())
+            setColor(chatColors.button)
+            setStroke(dp(1), chatColors.stroke)
         }
         setPadding(dp(8), 0, dp(8), 0)
     }
@@ -479,5 +451,6 @@ class OverlayChatController(
 
     companion object {
         private const val TICK_MS = 1_500L
+        private const val MAX_ROWS = 30
     }
 }

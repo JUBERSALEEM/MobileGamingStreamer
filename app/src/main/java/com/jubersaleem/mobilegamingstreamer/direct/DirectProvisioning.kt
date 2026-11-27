@@ -11,13 +11,14 @@ import com.jubersaleem.mobilegamingstreamer.chat.YouTubeChatApi
  * bound broadcast + stream, spending as little quota as possible:
  *
  * 1. `liveStreams.list` (1 unit) → reuse an idle stream when one
- *    exists, else `liveStreams.insert` (50).
+ *    exists, else `liveStreams.insert` (1).
  * 2. `liveBroadcasts.list` (1 unit) → reuse an unbound streamable
- *    broadcast when one exists, else `liveBroadcasts.insert` (50).
- * 3. `liveBroadcasts.bind` (50) → the pair that receives this
+ *    broadcast when one exists, else `liveBroadcasts.insert` (1).
+ * 3. `liveBroadcasts.bind` (1) → the pair that receives this
  *    session's RTMP.
  *
- * Best case 52 units, worst case 152. Every call spends from the
+ * Best case 3 units (full reuse), worst case 5 (fresh create). Every
+ * call spends from the
  * caller's guardrail FIRST ([spend] returns false → stop before the
  * network, no partial state leaks). The API remains authoritative:
  * a `quotaExceeded` answer fails honestly even when the guardrail
@@ -334,7 +335,7 @@ object DirectProvisioning {
         // the mismatch surfaces late and vaguely (transcode/quality).
         // An UNSTATED declaration (stream predates the field) is
         // unknown, not contradictory — it stays reusable rather than
-        // burning 50 quota units to replace it.
+        // burning a quota unit to replace it.
         if (profile != null) {
             val declaredResolution = stream.declaredResolution
             val declaredFrameRate = stream.declaredFrameRate

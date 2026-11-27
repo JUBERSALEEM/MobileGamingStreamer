@@ -214,11 +214,14 @@ class YouTubeSessionTelemetryTest {
 
     @Test
     fun theDocumentedCostsMatchTheOfficialQuotaTable() {
-        // Official YouTube Data API quota costs (verified against the
-        // quota calculator / method docs this cycle): list-style reads
-        // cost 1 unit, liveChatMessages.list costs 5, writes cost 50
-        // (chat insert 20). A change on Google's side must fail HERE,
-        // not silently corrupt the counter.
+        // Official YouTube Data API quota costs (Quota Calculator,
+        // 2026-11 revision): list-style reads cost 1 unit,
+        // liveChatMessages.list costs 5, and every Live Streaming
+        // write — streams.insert, broadcasts.insert/bind/transition —
+        // costs ONE unit (the historical 50-unit pricing is retired);
+        // videos.update and thumbnails.set keep their separate 50. A
+        // change on Google's side must fail HERE, not silently corrupt
+        // the counter.
         val c = YouTubeSessionTelemetry.SessionLedger.Costs
         assertEquals(1, c.CHANNELS_LIST)
         assertEquals(1, c.LIVE_BROADCASTS_LIST)
@@ -228,10 +231,10 @@ class YouTubeSessionTelemetryTest {
         assertEquals(20, c.CHAT_INSERT)
         assertEquals(50, c.VIDEOS_UPDATE)
         assertEquals(50, c.THUMBNAILS_SET)
-        assertEquals(50, c.LIVE_STREAMS_INSERT)
-        assertEquals(50, c.LIVE_BROADCASTS_INSERT)
-        assertEquals(50, c.LIVE_BROADCASTS_BIND)
-        assertEquals(50, c.LIVE_BROADCASTS_TRANSITION)
+        assertEquals(1, c.LIVE_STREAMS_INSERT)
+        assertEquals(1, c.LIVE_BROADCASTS_INSERT)
+        assertEquals(1, c.LIVE_BROADCASTS_BIND)
+        assertEquals(1, c.LIVE_BROADCASTS_TRANSITION)
     }
 
     @Test
@@ -281,20 +284,24 @@ class YouTubeSessionTelemetryTest {
     }
 
     @Test
-    fun theDailyEstimateCombinesBothGuardrailsAndDiscovery() {
-        val now = 100 * ChatQuotaLedger.DAY_MS + 5_000L
-        val currentDay = ChatQuotaLedger(dayBucket = now / ChatQuotaLedger.DAY_MS, spentUnits = 300)
-        val staleDay = ChatQuotaLedger(dayBucket = now / ChatQuotaLedger.DAY_MS - 1, spentUnits = 9_000)
-        // chat 300 + direct 120 + discovery 5 = 425.
+    fun theDailyEstimateCombinesAllGuardrailsAndDiscovery() {
+        val now = 1_800_000_000_000L
+        val today = ChatQuotaLedger.dayKey(now)
+        val currentDay = ChatQuotaLedger(dayBucket = today, spentUnits = 300)
+        val staleDay = ChatQuotaLedger(dayBucket = today - 1, spentUnits = 9_000)
+        // chat 300 + direct control 120 + direct stats 40 + discovery 5 = 465.
         assertEquals(
-            425,
+            465,
             YouTubeSessionTelemetry.combinedDailyUnits(
                 chatLedgerEncoded = currentDay.encode(),
                 directLedgerEncoded = ChatQuotaLedger(
-                    dayBucket = now / ChatQuotaLedger.DAY_MS, spentUnits = 120
+                    dayBucket = today, spentUnits = 120
                 ).encode(),
                 nowMs = now,
-                discoveryUnits = 5
+                discoveryUnits = 5,
+                directStatsLedgerEncoded = ChatQuotaLedger(
+                    dayBucket = today, spentUnits = 40
+                ).encode()
             )
         )
         // A stale (previous-day) bucket contributes ZERO — never a

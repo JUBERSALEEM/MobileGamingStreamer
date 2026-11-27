@@ -14,7 +14,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
@@ -68,31 +67,19 @@ data class MgsPalette(
     val clayEdge: Color,
     val clayHighlight: Color,
     val clay: ClayTokens,
-    /**
-     * The dynamic plate wash for the MAIN CARDS (device ask: choosing a
-     * color plate must be visible on the big surfaces too, not only the
-     * accents). Drawn OVER the clay material and UNDER the content, so
-     * text contrast is untouched. The base palettes carry a gentle
-     * default wash too (device-reported: fully transparent read as
-     * "no colour adaptation"); choosing a plate changes the wash.
-     */
-    val cardTint: Color = Color(0x12C81E1E)
+    /** Surface material used by clayMaterial: Clay (default), Glass or Neumorphism. */
+    val material: MgsMaterial = MgsMaterial.CLAY
 )
 
-/**
- * ProGlass Claymorphism Light on warm WHITE & CREAM (device ask: the app
- * opens on a white/cream paper by default; the plates tint the main
- * cards dynamically). The text/semantic colours keep their tuned
- * contrast values — only the surfaces moved from lavender to cream.
- */
+/** ProGlass Claymorphism Light. Sources: ThemeClaymorphism.Light.xaml and .Light.Extras.xaml. */
 val ClayPalette = MgsPalette(
     isDark = false,
-    background = Color(0xFFF6F4F1),        // ApplicationBackground (warm-neutral paper, not beige)
-    backgroundDeep = Color(0xFFEAE6E0),    // SurfaceSecondary
-    surface = Color(0xFFFCFBFA),           // SurfacePrimary (clean card, not cream)
-    surfaceDeep = Color(0xFFE8E4DE),       // SurfaceSecondary
-    elevated = Color(0xFFFFFFFF),          // SurfaceElevated (white)
-    inset = Color(0xFFECE8E2),             // SurfaceSecondary (wells)
+    background = Color(0xFFF3F0FB),        // ApplicationBackground
+    backgroundDeep = Color(0xFFD8D0EC),    // SurfaceSecondary
+    surface = Color(0xFFE4DCF4),           // SurfacePrimary
+    surfaceDeep = Color(0xFFD8D0EC),       // SurfaceSecondary
+    elevated = Color(0xFFEDE6FA),          // SurfaceElevated
+    inset = Color(0xFFD8D0EC),             // SurfaceSecondary (wells)
     highlight = Color(0xFFFFFFFF),         // ClayHighlightColor
     text = Color(0xFF1A1F4D),              // TextPrimary
     muted = Color(0xFF3A4270),             // TextSecondary
@@ -100,7 +87,7 @@ val ClayPalette = MgsPalette(
     primary = Color(0xFFC81E1E),           // AccentPrimary
     primaryDeep = Color(0xFF8E1414),       // AccentPressed
     primaryInk = Color(0xFFA81818),        // AccentPrimary, one shade deeper for text (7.5:1 on white)
-    primarySoft = Color(0xFFF7DCD3),       // AccentSoft (red-tinted, not peach)
+    primarySoft = Color(0xFFFFE8E0),       // AccentSoft
     onPrimary = Color(0xFFFFFFFF),         // TextOnAccent
     secondary = Color(0xFF10603D),         // AccentSecondary, deepened for text (5.1:1 on the inset)
     secondaryDeep = Color(0xFF10603D),
@@ -117,9 +104,9 @@ val ClayPalette = MgsPalette(
     danger = Color(0xFFA11E2C),            // StatusError, deepened for text (5.2:1 on inset)
     dangerDeep = Color(0xFF9A1B28),
     dangerSoft = Color(0xFFFFD9DE),        // StatusErrorSurface
-    edge = Color(0xFFDCD7CF),              // BorderSubtle
-    clayShadow = Color(0xFFB7B1A8),        // ClayShadowColor (neutral warm)
-    clayEdge = Color(0xFF55514B),          // ClayEdge (neutral charcoal)
+    edge = Color(0xFFDDD6F0),              // BorderSubtle
+    clayShadow = Color(0xFFA89CBC),        // ClayShadowColor
+    clayEdge = Color(0xFF5A5478),          // ClayEdge
     clayHighlight = Color(0xFFFFFFFF),     // ClayHighlightColor
     clay = ClayLightTokens
 )
@@ -127,20 +114,20 @@ val ClayPalette = MgsPalette(
 /** ProGlass Claymorphism Dark. Sources: ThemeClaymorphism.Dark.xaml and .Dark.Extras.xaml. */
 val ClayDarkPalette = MgsPalette(
     isDark = true,
-    background = Color(0xFF201C1A),        // ApplicationBackground (neutral charcoal)
-    backgroundDeep = Color(0xFF171413),    // SurfaceSecondary
-    surface = Color(0xFF2A2624),           // SurfacePrimary
-    surfaceDeep = Color(0xFF191615),       // SurfaceSecondary
-    elevated = Color(0xFF32302E),          // SurfaceElevated
-    inset = Color(0xFF1C1918),             // SurfaceSecondary (wells)
-    highlight = Color(0xFFC9C2BC),         // ClayHighlightColor
-    text = Color(0xFFF4F1EF),              // TextPrimary
-    muted = Color(0xFFDBD6D2),             // TextSecondary
-    disabled = Color(0xFFABA5A0),          // DisabledText, lightened for 4.5:1
+    background = Color(0xFF32241C),        // ApplicationBackground
+    backgroundDeep = Color(0xFF281C16),    // SurfaceSecondary
+    surface = Color(0xFF3E3028),           // SurfacePrimary
+    surfaceDeep = Color(0xFF281C16),       // SurfaceSecondary
+    elevated = Color(0xFF463830),          // SurfaceElevated
+    inset = Color(0xFF281C16),             // SurfaceSecondary (wells)
+    highlight = Color(0xFFC4A990),         // ClayHighlightColor
+    text = Color(0xFFF6EDE4),              // TextPrimary
+    muted = Color(0xFFE2D4C6),             // TextSecondary
+    disabled = Color(0xFFB8A798),          // DisabledText, lightened for 4.5:1
     primary = Color(0xFFFF8A80),           // AccentPrimary
     primaryDeep = Color(0xFFE07068),       // AccentPressed
     primaryInk = Color(0xFFFF8A80),        // AccentPrimary
-    primarySoft = Color(0xFF3E2A28),       // AccentSoft (rose-tinted, not brown)
+    primarySoft = Color(0xFF4A342C),       // AccentSoft
     onPrimary = Color(0xFF2A1814),         // TextOnAccent
     secondary = Color(0xFF5EE0C0),         // AccentSecondary
     secondaryDeep = Color(0xFF5EE0C0),
@@ -157,12 +144,11 @@ val ClayDarkPalette = MgsPalette(
     danger = Color(0xFFFF8A94),            // StatusError
     dangerDeep = Color(0xFFFF8A94),
     dangerSoft = Color(0xFF3A1E28),        // StatusErrorSurface
-    edge = Color(0xFF3A3531),              // BorderSubtle
-    clayShadow = Color(0xFF0E0C0B),        // ClayShadowColor
-    clayEdge = Color(0xFFBFB9B3),          // ClayEdge
-    clayHighlight = Color(0xFFC9C2BC),     // ClayHighlightColor
-    clay = ClayDarkTokens,
-    cardTint = Color(0x1A8E1414)           // gentle rose wash on dark cards
+    edge = Color(0xFF4A3A32),              // BorderSubtle
+    clayShadow = Color(0xFF140E0C),        // ClayShadowColor
+    clayEdge = Color(0xFFC8B8A8),          // ClayEdge
+    clayHighlight = Color(0xFFC4A990),     // ClayHighlightColor
+    clay = ClayDarkTokens
 )
 
 val LocalMgsPalette = staticCompositionLocalOf { ClayPalette }
@@ -176,12 +162,16 @@ enum class ClayDepth { Subtle, Medium, Deep }
 @Composable
 fun MgsTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
-    /** The persisted color-plate id (see [ColorPlateRegistry]); default = shipped clay. */
-    colorPlateId: String = ColorPlateRegistry.DEFAULT_ID,
+    material: MgsMaterial = MgsMaterial.CLAY,
+    studio: StudioPalette = StudioPalette.DEFAULT,
+    style: MgsStyleSettings = MgsStyleSettings(),
     content: @Composable () -> Unit
 ) {
-    val p = ColorPlateTheme.paletteFor(colorPlateId, darkTheme)
-    val scheme = if (darkTheme) {
+    // A fixed studio palette sets its own light or dark base, so the scheme follows it.
+    val base = studio.palette(darkTheme)
+    val dark = base.isDark
+    val p = base.withMaterial(material)
+    val scheme = if (dark) {
         darkColorScheme(
             primary = p.primary,
             onPrimary = p.onPrimary,
@@ -230,7 +220,10 @@ fun MgsTheme(
             scrim = Color(0x661E1B2E)
         )
     }
-    CompositionLocalProvider(LocalMgsPalette provides p) {
+    CompositionLocalProvider(
+        LocalMgsPalette provides p,
+        LocalMgsStyle provides style.clamped()
+    ) {
         MaterialTheme(
             colorScheme = scheme,
             shapes = Shapes(
@@ -249,7 +242,8 @@ fun MgsTheme(
 @Composable
 fun clayRaisedModifier(
     shape: RoundedCornerShape = RoundedCornerShape(24.dp),
-    depth: ClayDepth = ClayDepth.Medium
+    depth: ClayDepth = ClayDepth.Medium,
+    state: MgsSurfaceState = MgsSurfaceState.REST
 ): Modifier {
     val p = LocalMgsPalette.current
     val rank = if (depth == ClayDepth.Subtle) ClayRank.Control else ClayRank.Card
@@ -260,7 +254,8 @@ fun clayRaisedModifier(
             fill = p.surface,
             relief = ClayRelief.Convex,
             rank = rank,
-            lift = depth == ClayDepth.Deep
+            lift = depth == ClayDepth.Deep,
+            state = state
         )
         .clip(shape)
 }
@@ -269,7 +264,8 @@ fun clayRaisedModifier(
 @Composable
 fun clayInsetModifier(
     shape: RoundedCornerShape = RoundedCornerShape(16.dp),
-    rim: Boolean = true
+    rim: Boolean = true,
+    state: MgsSurfaceState = MgsSurfaceState.REST
 ): Modifier {
     val p = LocalMgsPalette.current
     return Modifier
@@ -280,7 +276,8 @@ fun clayInsetModifier(
             relief = ClayRelief.Concave,
             rank = ClayRank.Control,
             drop = false,
-            rim = rim
+            rim = rim,
+            state = state
         )
         .clip(shape)
 }
@@ -292,20 +289,8 @@ fun ClaySurface(
     depth: ClayDepth = ClayDepth.Medium,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val p = LocalMgsPalette.current
-    // The dynamic plate wash (device ask): drawn AFTER the clay material
-    // (over its fill, under the content), so the chosen plate is visible
-    // on the main cards while every text/status contrast stays exactly
-    // as tuned.
-    val tinted = if (p.cardTint == Color.Transparent) {
-        modifier.then(clayRaisedModifier(shape, depth))
-    } else {
-        modifier
-            .then(clayRaisedModifier(shape, depth))
-            .then(Modifier.drawBehind { drawRect(p.cardTint) })
-    }
     Column(
-        modifier = tinted,
+        modifier = modifier.then(clayRaisedModifier(shape, depth)),
         content = content
     )
 }

@@ -31,14 +31,15 @@ class CustomRtmpWiringStructureTest {
     }
 
     @Test
-    fun outputLayoutShowsManualRtmpEvenBeforeAServerIsSaved() {
+    fun streamListShowsEveryLiveRecordWithoutAPlaceholder() {
         val activity = src("MainActivity.kt")
         val start = activity.indexOf("private fun buildOutputLayoutDestinations()")
-        assertTrue("output layout builder missing", start > 0)
+        assertTrue("destination list builder missing", start > 0)
         val body = activity.substring(start, activity.indexOf("private fun loadStreamingMode", start))
         assertTrue(body.contains("val records = liveCustomRecords()"))
-        assertTrue(body.contains("records.none { it.id == CustomDestinationPolicy.LEGACY_ID }"))
-        assertTrue(body.contains("selectable = false"))
+        assertTrue(body.contains("records.forEach { custom ->"))
+        // No fake Manual RTMP row: the Stream tab offers ADD when none exist.
+        assertFalse(body.contains("records.none { it.id == CustomDestinationPolicy.LEGACY_ID }"))
         assertFalse(body.contains("customDestinations.forEach"))
     }
 

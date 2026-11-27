@@ -89,9 +89,9 @@ class ClayLightingTest {
 
     @Test
     fun lightTokensMatchProglassLightExtras() {
-        assertEquals(0xFFB3A78F.toInt(), ClayLightTokens.shadowColor)
-        assertEquals(0xFF6E5F4A.toInt(), ClayLightTokens.shadeColor)
-        assertEquals(0xFF5F5648.toInt(), ClayLightTokens.edgeColor)
+        assertEquals(0xFFA89CBC.toInt(), ClayLightTokens.shadowColor)
+        assertEquals(0xFF675080.toInt(), ClayLightTokens.shadeColor)
+        assertEquals(0xFF5A5478.toInt(), ClayLightTokens.edgeColor)
         assertEquals(0.58, ClayLightTokens.highlight, 0.0)
         assertEquals(0.22, ClayLightTokens.shade, 0.0)
         assertEquals(0.35, ClayLightTokens.rimOpacity, 0.0)

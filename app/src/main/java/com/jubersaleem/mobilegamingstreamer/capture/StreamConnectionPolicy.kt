@@ -97,12 +97,13 @@ object StreamConnectionPolicy {
      * Ambiguous server drops ("Closed", "Publish.Failed") stay retryable:
      * they can be transient, and the attempt/overall bounds cap the cost.
      */
-    // Master prompt batch 2: the retryability rule and the user-facing
-    // terminal message now live in RtmpFailureTaxonomy (classified,
-    // actionable, sanitized). The decision semantics are unchanged —
-    // StreamRecoveryDriver/DualReconnectPolicy keep the same outcomes.
-    fun isRetryableReason(reason: String): Boolean =
-        RtmpFailureTaxonomy.isRetryableReason(reason)
+    fun isRetryableReason(reason: String): Boolean {
+        val lower = reason.lowercase()
+        if ("endpoint malformed" in lower) return false
+        if ("auth" in lower) return false
+        if ("badname" in lower || "rejected" in lower) return false
+        return true
+    }
 
     /** Status line published while a reconnect attempt is pending. */
     fun reconnectMessage(attempt: Int): String =
@@ -113,13 +114,12 @@ object StreamConnectionPolicy {
         "Unable to restore the connection after $MAX_ATTEMPTS attempts. Check your network, then tap GO LIVE for a fresh session."
 
     /**
-     * Terminal failure line, now classified by [RtmpFailureTaxonomy]: the
-     * headline is actionable per cause (DNS, timeout, refused, TLS, key…)
-     * and the sanitized raw cause stays visible. Retried failures never use
-     * this text; only failures the policy classifies as non-retryable do.
+     * Terminal failure line, preserved exactly from the pre-recovery
+     * behaviour. Retried failures never use this text; only failures the
+     * policy classifies as non-retryable do.
      */
     fun terminalFailureMessage(reason: String): String =
-        RtmpFailureTaxonomy.terminalMessage(reason)
+        "Connection failed: $reason. Open the app and tap GO LIVE to grant a fresh screen-capture session and retry."
 
     /** Bitrate silence that classifies a confirmed session as stalled. */
     const val STREAM_STALL_TIMEOUT_MS = 20_000L

@@ -126,53 +126,14 @@ class LiveDashboardLayoutTest {
     fun theNonTextChromeBudgetFitsTheSmallestPhone() {
         // A BUDGET of the non-text chrome only: padding, icon, dot, touch-sized
         // controls and gaps. It does not measure text, so it cannot prove that the
-        // eight-element row fits. Measured text width is device-verified (see the
+        // seven-element row fits. Measured text width is device-verified (see the
         // step report). Kept so a regression in the fixed chrome is still caught.
         val density = 3f
         val m = LiveDashboardMetrics.forDensity(density, expanded = false, colors = colors)
         val fixed = m.padHPx * 2 + m.iconPx + m.liveDotPx +
             m.controlMinWidthPx * 3 + m.gapPx * 3 + m.gapTightPx * 3 +
-            m.statPadHPx * 10 + m.hairlinePx
+            m.statPadHPx * 8 + m.hairlinePx
         val usable = OverlayBarFit.availablePx(screenWidthPx = 320 * 3, density = density)
         assertTrue("non-text chrome=$fixed usable=$usable", fixed < usable)
-    }
-
-    @Test
-    fun theHudPillIsTheClay3DStyleAtAReadableSize() {
-        // "A little big, not too small": the normal pill grew to the clay-HUD
-        // pack's proportions — a 30dp icon badge, 13sp values, and the pack's
-        // 8dp per-stat-pill padding — while the dense stage stays the safety
-        // net that fits the smallest screens.
-        val density = 3f
-        val compact = LiveDashboardMetrics.forDensity(density, expanded = false, colors = colors)
-        assertTrue("pill height ${compact.heightPx}", compact.heightPx >= Math.round(48f * density))
-        assertTrue("icon badge ${compact.iconPx}", compact.iconPx >= Math.round(28f * density))
-        assertTrue("value text ${compact.statValueSp}", compact.statValueSp >= 12)
-        assertTrue("label text ${compact.statLabelSp}", compact.statLabelSp >= 9)
-        assertTrue("stat pill padding ${compact.statPadHPx}", compact.statPadHPx >= Math.round(8f * density))
-        assertTrue("pill gap ${compact.gapPx}", compact.gapPx >= Math.round(5f * density))
-        val dense = LiveDashboardMetrics.forDensityDense(density, colors)
-        assertTrue(dense.heightPx < compact.heightPx)
-        assertTrue(dense.statValueSp <= compact.statValueSp)
-        assertTrue(dense.statPadHPx < compact.statPadHPx)
-    }
-
-    @Test
-    fun theClayPillSurfacesAreOpaqueAndTheBadgeIsRose() {
-        // Per-stat pills are opaque in both themes so values stay readable
-        // over any game frame, with a light-top → deep-bottom gradient.
-        for (theme in listOf(DashboardColors.LIGHT, DashboardColors.DARK)) {
-            assertEquals(0xFF, theme.statPillTop ushr 24)
-            assertEquals(0xFF, theme.statPillBottom ushr 24)
-            assertTrue(theme.statPillTop != theme.statPillBottom)
-        }
-        // The icon badge keeps the pack's rose brand gradient (red leads).
-        val rose = DashboardColors.DARK
-        assertEquals(0xFF, rose.iconPillTop ushr 24)
-        assertTrue(
-            "rose red must lead green",
-            ((rose.iconPillMid ushr 16) and 0xFF) > ((rose.iconPillMid ushr 8) and 0xFF)
-        )
-        assertTrue(rose.iconPillTop != rose.iconPillMid && rose.iconPillMid != rose.iconPillBottom)
     }
 }

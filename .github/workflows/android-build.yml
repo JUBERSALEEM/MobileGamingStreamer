@@ -133,23 +133,6 @@ jobs:
         run: |
           gradle :app:testDebugUnitTest --no-daemon 2>&1 | tee unit-test.log
           exit ${PIPESTATUS[0]}
-        # Diagnostic: surface failing-test messages as check-run
-        # annotations (the test-results artifact blob host is not
-        # reachable from the development sandbox).
-      - name: Emit failing test details
-        if: failure()
-        run: |
-          python3 - <<'PYEOF' || true
-          import glob, re
-          for path in sorted(glob.glob("app/build/test-results/testDebugUnitTest/TEST-*.xml")):
-              text = open(path, encoding="utf-8", errors="replace").read()
-              for m in re.finditer(r'<testcase name="([^"]+)"[^>]*>\s*<(failure|error)[^>]*message="([^"]*)"', text):
-                  msg = m.group(3)[:600].replace("\n", " | ")
-                  print("::error::" + m.group(1) + " :: " + msg)
-              for m in re.finditer(r'<failure[^>]*>(.{0,1200}?)</failure>', text, re.S):
-                  body = m.group(1).replace("\n", " | ")[:900]
-                  print("::error::trace:: " + body)
-          PYEOF
 
       - name: Run Android lint
         run: |
@@ -178,17 +161,6 @@ jobs:
           emit() { sed 's/%/%25/g' | head -"$2" | while IFS= read -r line; do echo "::error file=$1::$line"; done; }
           [ -f unit-test.log ] && (grep -E -A 4 "^e: |FAILED|FAILURE:|Execution failed|error:" unit-test.log || true) | emit unit-test.log 40
           [ -f lint.log ] && (grep -E "Error|FAILED|FAILURE:|Execution failed" lint.log || true) | emit lint.log 12
-      - name: Lint error findings
-        if: failure()
-        run: |
-          [ -f lint.log ] && (grep -E ": Error:|Error: " lint.log || true) | head -10 | while IFS= read -r line; do echo "::error file=lint.log::$line"; done
-          true
-
-      - name: Lint log tail
-        if: failure()
-        run: |
-          [ -f lint.log ] && tail -n 15 lint.log | while IFS= read -r line; do echo "::error file=lint-tail::$line"; done
-          true
           [ -f verify.log ] && cat verify.log | emit verify.log 6
           (ls app/build/test-results/ 2>&1 || true) | emit results-dir 4
           (ls app/build/test-results/testDebugUnitTest/ 2>&1 || true) | emit reports-dir 4

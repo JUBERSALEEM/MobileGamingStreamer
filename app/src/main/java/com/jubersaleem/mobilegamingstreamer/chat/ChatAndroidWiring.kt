@@ -60,11 +60,7 @@ class PrefsChatQuotaStore(context: Context) : ChatQuotaStore {
     companion object {
         const val PREFS = "mgs_chat_prefs"
 
-        /**
-         * Public for the service-side DAILY quota estimate (the overlay
-         * "today ≈ N units" line reads this persisted ledger directly;
-         * the encoding format is [ChatQuotaLedger.encode]).
-         */
+        /** Read by the service's daily device-estimate (coordinated ledgers). */
         const val KEY_LEDGER = "youtube_quota_ledger_v1"
     }
 }
@@ -390,7 +386,15 @@ object ChatManagerHolder {
                     ChatProviderId.YOUTUBE to YouTubeChatProvider(
                         transport = transport,
                         tokens = PlayServicesYouTubeTokens(app),
-                        quotaStore = PrefsChatQuotaStore(app)
+                        quotaStore = PrefsChatQuotaStore(app),
+                        chatFreshnessMs = YouTubeChatApi.decodeFreshnessMs(
+                            try {
+                                app.getSharedPreferences("mgs_preferences", Context.MODE_PRIVATE)
+                                    .getString("yt_chat_freshness", null)
+                            } catch (_: Exception) {
+                                null
+                            }
+                        )
                     ),
                     ChatProviderId.TWITCH to TwitchChatProvider(
                         transport = transport,

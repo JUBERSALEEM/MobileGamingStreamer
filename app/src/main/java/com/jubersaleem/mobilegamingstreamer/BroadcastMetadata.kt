@@ -4,29 +4,21 @@ package com.jubersaleem.mobilegamingstreamer
  * Broadcast metadata (title, description, tags, category, game, thumbnail
  * reference) and reusable presets.
  *
- * Honesty contract (updated for the professional metadata pipeline):
- * - Title, description and privacy go with `liveBroadcasts.insert`
- *   (`YouTubeDirectApi.insertBroadcast`).
- * - Tags, category, game name and the thumbnail are NOT part of the
- *   liveBroadcasts resource: they are written to the broadcast's VIDEO
- *   afterwards — `videos.update` (part=snippet) for tags/category/game
- *   (the game name becomes a tag plus a visible "Game:" line), and
- *   `thumbnails.set` for the custom thumbnail image — for a NEWLY
- *   created broadcast. A REUSED broadcast keeps the title/description
- *   the user may have tuned in YouTube Studio; only the thumbnail is
- *   still uploaded there. See `VideoMetadataPlan` and
- *   `MainActivity.enrichBroadcast`. The UI states exactly this.
+ * Honesty contract:
+ * - YouTube Direct supports title + description + privacy via
+ *   `liveBroadcasts.insert` (see `YouTubeDirectApi.insertBroadcast`).
+ *   Tags, category, game name and thumbnails are NOT part of the
+ *   liveBroadcasts resource — they are stored locally as presets and
+ *   shown as local-only. The UI must say so, never imply they were sent.
  * - Generic RTMP transmits no metadata at all. Everything here is
  *   local-only for RTMP and the UI must say so.
  *
  * Pure Kotlin, no Android types, no secrets (no keys/tokens/URLs).
  */
 data class BroadcastMetadata(
-    val title: String = "Live gameplay • Mobile Gaming Streamer",
-    val description: String = "🔴 Streaming mobile gameplay LIVE right now! " +
-        "Drop a like, follow and join the chat.\n\n" +
-        "#gaming #live #mobilegaming #esports #gamer",
-    val tags: String = "#gaming, #live, #mobilegaming, #esports",
+    val title: String = "Mobile Gaming Streamer",
+    val description: String = "",
+    val tags: String = "",
     val category: String = "Gaming",
     val gameName: String = "BGMI",
     val thumbnailRef: String = "",

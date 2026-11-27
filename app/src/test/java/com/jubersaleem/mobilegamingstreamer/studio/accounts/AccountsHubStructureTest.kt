@@ -23,31 +23,25 @@ class AccountsHubStructureTest {
     }
 
     @Test
-    fun theDockRoutesToAccountsHub() {
-        // Redesign phase 1: ACCOUNT is a dock destination, not a Settings
-        // sub-route. The dock carries it, its back returns to the Live
-        // page, and Settings no longer lists an accounts row.
+    fun settingsRoutesToAccountsHub() {
         val shell = src("AppShell.kt")
         assertTrue("AppShell must render the accounts route", shell.contains("AccountsHub.ROUTE"))
         assertTrue("AppShell must mount AccountsPage", shell.contains("AccountsPage("))
+        val settings = src("AetherSettingsPage.kt")
         assertTrue(
-            "the dock must carry the Account destination",
-            shell.contains("ClayNavItem(\"ACCOUNTS\", \"Account\"")
+            "Settings must link the hub",
+            settings.contains("onConnectYouTube") && settings.contains("Sign In to YouTube")
         )
-        val backBlock = shell.substring(
-            shell.indexOf("AccountsHub.ROUTE -> AccountsPage("),
-            shell.indexOf("customDestinations = state.customDestinations")
-        )
+        val shellWiring = src("AppShell.kt")
         assertTrue(
-            "system back on the hub page must return to the Live page",
-            backBlock.contains("onBack = { actions.onPageChange(\"STREAM\") }")
-        )
-        val settings = src("ProductPages.kt")
-        assertFalse(
-            "Settings must no longer link an accounts row",
-            settings.contains("onAccounts") || settings.contains("Accounts & Integrations")
+            "the settings bridge must route the hub through the real accounts route",
+            shellWiring.contains("onConnectYouTube = { actions.onPageChange(AccountsHub.ROUTE) }")
         )
         val main = src("MainActivity.kt")
+        assertTrue(
+            "system back from the hub must return to Settings",
+            main.contains("\"ABOUT\", \"TERMS\", \"PRIVACY\", \"ACCOUNTS\" -> \"SETTINGS\"")
+        )
         assertTrue(
             "hub must survive process-death nav restore",
             main.contains("\"PRIVACY\", \"ACCOUNTS\"")
@@ -142,8 +136,8 @@ class AccountsHubStructureTest {
     fun overlayPointsToAccountsHub() {
         val overlay = src("overlay/OverlayChatController.kt")
         assertTrue(
-            "overlay client-ID hint must name the Account dock page",
-            overlay.contains("Account (the dock's Account page)")
+            "overlay client-ID hint must name the hub",
+            overlay.contains("Settings → Accounts & Integrations")
         )
     }
 }

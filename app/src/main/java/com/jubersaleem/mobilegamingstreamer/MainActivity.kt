@@ -1,7 +1,6 @@
 package com.jubersaleem.mobilegamingstreamer
 
 import android.Manifest
-import com.jubersaleem.mobilegamingstreamer.destination.DestinationCardsUi
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -15,7 +14,6 @@ import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
-import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -30,7 +28,6 @@ import com.jubersaleem.mobilegamingstreamer.capture.EncoderEvidenceReader
 import com.jubersaleem.mobilegamingstreamer.capture.StreamRequest
 import com.jubersaleem.mobilegamingstreamer.capture.StreamingMode
 import com.jubersaleem.mobilegamingstreamer.capture.StreamingModeCodec
-import com.jubersaleem.mobilegamingstreamer.capture.NetworkMemory
 import com.jubersaleem.mobilegamingstreamer.capture.StreamingProfileSelector
 import com.jubersaleem.mobilegamingstreamer.capture.MgsMicAccessibilityService
 import com.jubersaleem.mobilegamingstreamer.capture.RtmpBroadcastService
@@ -56,7 +53,6 @@ import com.jubersaleem.mobilegamingstreamer.direct.DirectErrors
 import com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle
 import com.jubersaleem.mobilegamingstreamer.direct.DirectProvisioning
 import com.jubersaleem.mobilegamingstreamer.direct.DirectQuota
-import com.jubersaleem.mobilegamingstreamer.direct.VideoMetadataPlan
 import com.jubersaleem.mobilegamingstreamer.direct.YouTubeDirectApi
 import com.jubersaleem.mobilegamingstreamer.destinations.CustomDestinationCodec
 import com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfile
@@ -96,7 +92,6 @@ import com.jubersaleem.mobilegamingstreamer.scene.SceneCollectionStore
 import com.jubersaleem.mobilegamingstreamer.scene.SceneExchange
 import com.jubersaleem.mobilegamingstreamer.scene.SceneSourceRegistry
 import com.jubersaleem.mobilegamingstreamer.scene.SceneConfigCodec
-import com.jubersaleem.mobilegamingstreamer.scene.SceneUndoRedo
 import com.jubersaleem.mobilegamingstreamer.scene.SceneLayerKind
 import com.jubersaleem.mobilegamingstreamer.scene.LayerManagerPolicy
 import com.jubersaleem.mobilegamingstreamer.scene.DeliveryOutcome
@@ -137,7 +132,9 @@ class MainActivity : ComponentActivity() {
     private var liveBitrate by mutableStateOf(0L)
     private var page by mutableStateOf("STREAM")
     private var themeMode by mutableStateOf(ThemeMode.SYSTEM)
-    private var colorPlateId by mutableStateOf(ColorPlateRegistry.DEFAULT_ID)
+    private var materialStyle by mutableStateOf(MgsMaterial.CLAY)
+    private var studioPalette by mutableStateOf(StudioPalette.DEFAULT)
+    private var styleSettings by mutableStateOf(MgsStyleSettings())
     private var broadcastMetadata by mutableStateOf(BroadcastMetadata())
     private var metadataPresets by mutableStateOf<List<MetadataPreset>>(emptyList())
     private var showStreamKeyDialog by mutableStateOf(false)
@@ -163,8 +160,8 @@ class MainActivity : ComponentActivity() {
     private var destination by mutableStateOf(StreamDestination.NONE)
     private var visualMode by mutableStateOf(VisualQualityMode.STANDARD)
     private var visualCustom by mutableStateOf(VisualQualitySettings())
-    private var quality by mutableStateOf("1440p")
-    private var fps by mutableStateOf("60")
+    private var quality by mutableStateOf("1080p")
+    private var fps by mutableStateOf("30")
     private var orientation by mutableStateOf("LANDSCAPE")
     // M2–M7 Phase M workspace state: manual bitrate (profile default
     // until the user picks), I-frame interval, pre-flight support
@@ -201,17 +198,12 @@ class MainActivity : ComponentActivity() {
     private var appliedBitrate by mutableStateOf(0)
     private var measuredBitrate by mutableStateOf(0L)
     private var abrEnabled by mutableStateOf(true)
-    /** Dashboard statistics cadence label (quota-optimization task). */
-    private var statsModeLabel by mutableStateOf(
-        com.jubersaleem.mobilegamingstreamer.direct.YouTubeSessionTelemetry.StatsMode.NORMAL.label
-    )
     private var abrProof by mutableStateOf("")
     private var micMuted by mutableStateOf(false)
     private var outputFps by mutableStateOf(0)
     private var sessionWallStart by mutableStateOf(0L)
     private var statsConcurrent by mutableStateOf(-1L)
     private var statsTotal by mutableStateOf(-1L)
-    private var statsLikes by mutableStateOf(-1L)
     private var statsAt by mutableStateOf(0L)
     private var directPhase by mutableStateOf(com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle.DirectPhase.IDLE)
     private var directPhaseDetail by mutableStateOf("")
@@ -271,18 +263,6 @@ class MainActivity : ComponentActivity() {
     private var pendingReauth by mutableStateOf(false)
     private var capturePhase by mutableStateOf(CapturePhase.NOT_STARTED.name)
     private var waitingForOverlayPermission = false
-    /**
-     * URGENT regression fix: set when the overlay ask was DEFERRED because
-     * the streaming startup owned the UI. The ask runs once, only when the
-     * flow has settled — never during a pending startup.
-     */
-    private var floatingAskDeferred = false
-    /**
-     * Interactive Google sign-in rounds opened by THIS startup generation.
-     * The pure bound (GoLiveAuthContinuation.MAX_INTERACTIVE_ROUNDS = 1)
-     * is what kills the silent open-activity/resume/restart loop.
-     */
-    private var interactiveAuthRounds = 0
     private var lastAnnouncedKind = BroadcastStatusKind.STANDBY
     private var scenes by mutableStateOf(listOf<StreamScene>())
     private var sceneTransition by mutableStateOf(SceneTransition.DEFAULT)
@@ -292,12 +272,9 @@ class MainActivity : ComponentActivity() {
     private var studioNav = SceneStudioNavState()
     private var sceneRoute by mutableStateOf<SceneStudioRoute>(SceneStudioRoute.Home)
     private val editorState = SceneEditorState()
-    /** Dock + legal pages restorable across process death. The dock is three
-     * items (Live, Studio, Settings); the Studio page answers to both of its
-     * segment tokens ("SCENES"/"AUDIO"). "TOOLS"/"STUDIO" were retired dead
-     * routes, so a restore carrying them falls back to the default page. */
+    /** Dock + legal pages restorable across process death. */
     private val knownStudioPages = setOf(
-        "STREAM", "SCENES", "AUDIO", "SETTINGS",
+        "STUDIO", "STREAM", "SCENES", "AUDIO", "TOOLS", "SETTINGS",
         "ABOUT", "TERMS", "PRIVACY", "ACCOUNTS"
     )
     private var sceneDeleteTargetId by mutableStateOf<String?>(null)
@@ -391,7 +368,6 @@ class MainActivity : ComponentActivity() {
             sessionWallStart = intent.getLongExtra(RtmpBroadcastService.EXTRA_STATUS_SESSION_WALL_START, 0L)
             statsConcurrent = intent.getLongExtra(RtmpBroadcastService.EXTRA_STATUS_STATS_CONCURRENT, -1L)
             statsTotal = intent.getLongExtra(RtmpBroadcastService.EXTRA_STATUS_STATS_TOTAL, -1L)
-            statsLikes = intent.getLongExtra(RtmpBroadcastService.EXTRA_STATUS_STATS_LIKES, -1L)
             statsAt = intent.getLongExtra(RtmpBroadcastService.EXTRA_STATUS_STATS_AT, 0L)
             directPhase = intent.getStringExtra(RtmpBroadcastService.EXTRA_STATUS_DIRECT_PHASE)
                 ?: directPhase
@@ -514,7 +490,6 @@ class MainActivity : ComponentActivity() {
         sessionWallStart = if (broadcastActive) prefs.getLong(RtmpBroadcastService.KEY_SESSION_WALL_START, 0L) else 0L
         statsConcurrent = if (broadcastActive) prefs.getLong(RtmpBroadcastService.KEY_STATS_CONCURRENT, -1L) else -1L
         statsTotal = if (broadcastActive) prefs.getLong(RtmpBroadcastService.KEY_STATS_TOTAL, -1L) else -1L
-        statsLikes = if (broadcastActive) prefs.getLong(RtmpBroadcastService.KEY_STATS_LIKES, -1L) else -1L
         statsAt = if (broadcastActive) prefs.getLong(RtmpBroadcastService.KEY_STATS_AT, 0L) else 0L
         // Seed the announcement tracker silently so a cold start never speaks.
         lastAnnouncedKind = classifyBroadcastStatus(status, broadcastActive, broadcastStarting)
@@ -614,10 +589,6 @@ class MainActivity : ComponentActivity() {
         CrashCapture.crumb(this, "stop requested")
         startupGate.cancel()
         provisionCancelled = true
-        // Regression hardening: a STOP during the interactive sign-in must
-        // also sink the pending grant wait — the resume handler must never
-        // restart the flow after the user stopped it.
-        awaitingYouTubeGrant = false
         try {
             provisionThread?.interrupt()
         } catch (_: Exception) { }
@@ -626,6 +597,17 @@ class MainActivity : ComponentActivity() {
         provisioning = false
         pendingLive = false
         broadcastStarting = false
+        // P0 (dev gap closed): a STOP while the startup flow is still
+        // pre-service must land in the policy too — PROVISIONING/STARTING
+        // becomes COMPLETED ("Stopped before the stream started") instead
+        // of lingering as a phantom in-flight phase. FAILED/COMPLETED/IDLE
+        // are policy-unchanged (a FAILED record is evidence, never decayed
+        // by a stop).
+        applyDirectPhase(
+            com.jubersaleem.mobilegamingstreamer.direct.GoLivePhasePolicy.decide(
+                directPhase, com.jubersaleem.mobilegamingstreamer.direct.GoLivePhasePolicy.Event.StoppedBeforeStart
+            )
+        )
         RtmpBroadcastService.requestStop(this)
         status = BroadcastStatusMessages.STOPPED
     }
@@ -636,39 +618,11 @@ class MainActivity : ComponentActivity() {
         resumeProvisioningIfGrantArrived()
         if (waitingForOverlayPermission) {
             waitingForOverlayPermission = false
-            // URGENT regression fix: the overlay return may NOT overwrite
-            // the primary streaming stage. While the startup flow is
-            // mid-flight the decision only arms (or defers) silently —
-            // the user keeps seeing the actual provisioning status.
-            val pending = provisioning || broadcastStarting || pendingLive ||
-                awaitingYouTubeGrant || pendingReauth
-            val decision = FloatingAskPolicy.decideOnResume(
-                overlayGranted = Settings.canDrawOverlays(this),
-                startupPending = pending
-            )
-            if (decision.action == FloatingAskPolicy.Action.ARM) {
-                try {
-                    startService(Intent(this, FloatingControlService::class.java).setAction(FloatingControlService.ACTION_ARM))
-                } catch (_: Exception) {
-                }
-                if (decision.mayWriteStatus) {
-                    status = "Floating controls armed — they appear the moment the stream starts"
-                }
-            } else if (decision.mayWriteStatus) {
+            if (Settings.canDrawOverlays(this)) {
+                startService(Intent(this, FloatingControlService::class.java).setAction(FloatingControlService.ACTION_SHOW))
+                status = "Floating controls enabled"
+            } else {
                 status = "Floating bubble permission was not granted"
-            }
-        } else if (floatingAskDeferred) {
-            // A deferred ask (permission was missing mid-startup) runs once
-            // the flow settles and the app is foreground again — never
-            // during a pending startup.
-            val settledNow = !(provisioning || broadcastStarting || pendingLive ||
-                awaitingYouTubeGrant || pendingReauth)
-            if (settledNow) {
-                floatingAskDeferred = false
-                if (!Settings.canDrawOverlays(this)) {
-                    status = "Allow \"Display over other apps\" to see the floating " +
-                        "controls — open Settings → Floating controls to enable them."
-                }
             }
         }
     }
@@ -715,11 +669,6 @@ class MainActivity : ComponentActivity() {
                 // it (a fresh GO LIVE provisions fresh — no stale keys
                 // linger in memory).
                 provisioned = null
-                applyDirectPhase(
-                    com.jubersaleem.mobilegamingstreamer.direct.GoLivePhasePolicy.decide(
-                        directPhase, com.jubersaleem.mobilegamingstreamer.direct.GoLivePhasePolicy.Event.ConsentDenied
-                    )
-                )
             }
             return@registerForActivityResult
         }
@@ -1091,8 +1040,6 @@ class MainActivity : ComponentActivity() {
         loadStreamingMode()
         // N3/N6: governor switch + Direct broadcast metadata (validated).
         abrEnabled = appPreferences.getBoolean("abr_enabled", true)
-        statsModeLabel = com.jubersaleem.mobilegamingstreamer.direct.YouTubeSessionTelemetry
-            .decodeMode(appPreferences.getString("yt_stats_mode", null)).label
         directTitle = appPreferences.getString("direct_title", "Mobile Gaming Streamer")
             ?.ifBlank { "Mobile Gaming Streamer" } ?: "Mobile Gaming Streamer"
         directPrivacy = appPreferences.getString("direct_privacy", "unlisted")
@@ -1102,8 +1049,22 @@ class MainActivity : ComponentActivity() {
         themeMode = ThemePrefs.decode(
             appPreferences.getString(ThemePrefs.KEY_THEME_MODE, null)
         )
-        colorPlateId = ColorPlateRegistry.decode(
-            appPreferences.getString(ColorPlateRegistry.KEY_COLOR_PLATE, null)
+        materialStyle = ThemePrefs.decodeMaterial(
+            appPreferences.getString(ThemePrefs.KEY_THEME_MATERIAL, null)
+        )
+        styleSettings = MgsStyleSettings(
+            wallpaper = ThemePrefs.decodeWallpaper(
+                appPreferences.getString(ThemePrefs.KEY_THEME_WALLPAPER, null)
+            ),
+            frostBlurDp = ThemePrefs.decodeFrost(
+                appPreferences.getString(ThemePrefs.KEY_THEME_FROST, null)
+            ),
+            neuExtrude = ThemePrefs.decodeExtrude(
+                appPreferences.getString(ThemePrefs.KEY_THEME_EXTRUDE, null)
+            )
+        )
+        studioPalette = ThemePrefs.decodePalette(
+            appPreferences.getString(ThemePrefs.KEY_THEME_PALETTE, null)
         )
         val (loadedMeta, loadedPresets) = BroadcastMetadataCodec.decode(
             appPreferences.getString(BroadcastMetadataCodec.PREFS_KEY, null)
@@ -1113,52 +1074,17 @@ class MainActivity : ComponentActivity() {
             privacy = directPrivacy
         )
         metadataPresets = loadedPresets
-        // Device ask: 10 ready-to-use broadcast templates on first load.
-        // Seeded ONCE (flag-guarded): the user's own saves and deletions
-        // always win afterwards.
-        if (loadedPresets.isEmpty() &&
-            !appPreferences.getBoolean(BroadcastMetadataSeeder.SEEDED_FLAG, false)
-        ) {
-            metadataPresets = BroadcastMetadataSeeder.templates()
-            try {
-                appPreferences.edit()
-                    .putString(
-                        BroadcastMetadataCodec.PREFS_KEY,
-                        BroadcastMetadataCodec.encode(broadcastMetadata, metadataPresets)
-                    )
-                    .putBoolean(BroadcastMetadataSeeder.SEEDED_FLAG, true)
-                    .apply()
-            } catch (_: Exception) {
-            }
-        }
         // M2: pre-flight encoder support (background; UI fail-open).
         refreshEncoderSupport()
         setContent {
-            // Custom broadcast thumbnail picker (professional metadata):
-            // a picked image is re-encoded (≤1280 px wide JPEG) into the
-            // app's own files, so the path survives and the upload reads
-            // exactly what the user chose — never a content-uri that
-            // expires after the picker process dies.
-            val thumbnailPicker = rememberLauncherForActivityResult(
-                ActivityResultContracts.GetContent()
-            ) { uri ->
-                if (uri != null) {
-                    val stored = runCatching { storePickedThumbnail(uri) }.getOrNull()
-                    if (stored != null) {
-                        broadcastMetadata = broadcastMetadata.copy(thumbnailRef = stored)
-                        authGateTick += 1
-                        status = "Custom thumbnail set — uploaded with the next broadcast."
-                    } else {
-                        status = "Could not read that image — try another one."
-                    }
-                }
-            }
             MgsTheme(
                 darkTheme = ThemePrefs.isDark(
                     themeMode,
                     androidx.compose.foundation.isSystemInDarkTheme()
                 ),
-                colorPlateId = colorPlateId
+                material = materialStyle,
+                studio = studioPalette,
+                style = styleSettings
             ) {
                 BackHandler(enabled = page != "STREAM") {
                     // R1 back order: editor -> Scenes Home -> Stream
@@ -1167,10 +1093,7 @@ class MainActivity : ComponentActivity() {
                         syncSceneRoute()
                     } else {
                         page = when (page) {
-                            // ACCOUNTS is a dock page (redesign phase 1): its back lands on the
-                            // Live page through the shared else branch below.
-                            "ABOUT", "TERMS", "PRIVACY" -> "SETTINGS"
-                            SettingsRoutes.OUTPUT_LAYOUT,
+                            "ABOUT", "TERMS", "PRIVACY", "ACCOUNTS" -> "SETTINGS"
                             SettingsRoutes.BROADCAST_MANAGER,
                             SettingsRoutes.APPEARANCE,
                             SettingsRoutes.ADVANCED,
@@ -1204,7 +1127,6 @@ class MainActivity : ComponentActivity() {
                         directPhase = directPhase,
                         directPhaseDetail = directPhaseDetail,
                         directLiveConfirmed = directLiveConfirmed,
-                        statsModeLabel = statsModeLabel,
                         floatingControlsAvailable = Settings.canDrawOverlays(this@MainActivity),
                         server = server,
                         key = key,
@@ -1215,8 +1137,8 @@ class MainActivity : ComponentActivity() {
                         destination = destination,
                         customDestinations = liveCustomRecords(),
                         liveSelection = currentLiveSelection(),
-                        thumbnailSet = broadcastMetadata.thumbnailRef.isNotBlank(),
                         customDestinationKeys = liveCustomRecords().associate { it.id to hasCustomKey(it.id) },
+                        outputDestinations = authGateTick.let { buildOutputLayoutDestinations() },
                         youTubeDualVertical = dualVerticalTick.let {
                             YouTubeDualVerticalSettings.read(this@MainActivity)
                         },
@@ -1259,7 +1181,6 @@ class MainActivity : ComponentActivity() {
                             outputFps = outputFps,
                             statsConcurrent = statsConcurrent,
                             statsTotal = statsTotal,
-                            statsLikes = statsLikes,
                             statsAt = statsAt,
                             sessionWallStart = sessionWallStart,
                             sessionChatYt = sessionChatYt,
@@ -1306,11 +1227,11 @@ class MainActivity : ComponentActivity() {
                             (MAX_STORED_COLLECTIONS - sceneCollections.size).coerceAtLeast(0),
                         importRoomThemes = (MAX_STORED_THEMES - sceneThemes.size).coerceAtLeast(0),
                         themeMode = themeMode,
-                        colorPlateId = colorPlateId,
+                        materialStyle = materialStyle,
+                        studioPalette = studioPalette,
+                        styleSettings = styleSettings,
                         broadcastMetadata = broadcastMetadata,
                         metadataPresets = metadataPresets,
-                        destinationCards = buildDestinationCards(),
-                        preflight = buildPreflight(),
                         activeSceneName = scenes.firstOrNull { it.id == activeSceneId }?.name,
                         sceneStatusLine = buildSceneStatusLine(),
                         outputLayoutDestinations = buildOutputLayoutDestinations(),
@@ -1387,50 +1308,21 @@ class MainActivity : ComponentActivity() {
                         onQualityChange = {
                             quality = it
                             streamBitrateMbps = profileDefaultMbps(it, fps)
-                            authGateTick += 1
                         },
                         onFpsChange = {
                             fps = it
                             streamBitrateMbps = profileDefaultMbps(quality, it)
-                            authGateTick += 1
                         },
                         onOrientationChange = {
                             orientation = it
                             refreshEncoderSupport()
-                            authGateTick += 1
                         },
                         onIframeChange = { iframeSeconds = it },
                         // N3/N6: governor + Direct metadata (persisted) +
                         // the independent mic mute (service-owned).
-                        onStatsModeChange = { label ->
-                            statsModeLabel = label
-                            val mode = com.jubersaleem.mobilegamingstreamer.direct.YouTubeSessionTelemetry.StatsMode
-                                .entries.firstOrNull { it.label == label }
-                                ?: com.jubersaleem.mobilegamingstreamer.direct.YouTubeSessionTelemetry.StatsMode.NORMAL
-                            appPreferences.edit()
-                                .putString(
-                                    "yt_stats_mode",
-                                    com.jubersaleem.mobilegamingstreamer.direct.YouTubeSessionTelemetry
-                                        .encodeMode(mode)
-                                ).apply()
-                            // A live session picks the new cadence immediately.
-                            if (broadcastActive || broadcastStarting) {
-                                RtmpBroadcastService.requestStatsMode(
-                                    this@MainActivity,
-                                    com.jubersaleem.mobilegamingstreamer.direct.YouTubeSessionTelemetry
-                                        .encodeMode(mode)
-                                )
-                            }
-                        },
                         onAbrChange = {
                             abrEnabled = it
                             appPreferences.edit().putBoolean("abr_enabled", it).apply()
-                            // Batch 3: a mid-session switch must reach the
-                            // RUNNING service too, or the UI and the encoder
-                            // disagree until the next session.
-                            if (broadcastActive || broadcastStarting) {
-                                RtmpBroadcastService.requestAbrEnabled(this@MainActivity, it)
-                            }
                         },
                         onDirectTitleChange = {
                             directTitle = it
@@ -1443,67 +1335,26 @@ class MainActivity : ComponentActivity() {
                         onMicMuteChange = {
                             RtmpBroadcastService.requestMicMuted(this@MainActivity, it)
                         },
-                        onStreamAudioMuteChange = {
-                            RtmpBroadcastService.requestStreamAudioMuted(this@MainActivity, it)
-                        },
-                        onDestinationChange = {
-                            setLegacyDestination(it)
-                            authGateTick += 1
-                        },
-                        onSaveDestination = {
-                            saveDestination()
-                            authGateTick += 1
-                        },
+                        onDestinationChange = { setLegacyDestination(it) },
+                        onSaveDestination = { saveDestination() },
                         onAddCustomDestination = { name, server, key ->
                             addCustomDestination(name, server, key)
-                            authGateTick += 1
                         },
                         onUpdateCustomDestination = { id, name, server, key ->
                             updateCustomDestination(id, name, server, key)
-                            authGateTick += 1
                         },
-                        onDeleteCustomDestination = { id ->
-                            deleteCustomDestination(id)
-                            authGateTick += 1
-                        },
+                        onDeleteCustomDestination = { id -> deleteCustomDestination(id) },
                         onToggleCustomDestination = { id, selected ->
                             toggleCustomDestinationSelection(id, selected)
-                            authGateTick += 1
                         },
-                        onToggleYouTubeSelection = {
-                            toggleYouTubeSelection(it)
-                            authGateTick += 1
-                        },
-                        onToggleYouTubeDualVertical = {
-                            setYouTubeDualVerticalEnabled(it)
-                            authGateTick += 1
-                        },
-                        onPickThumbnail = { thumbnailPicker.launch("image/*") },
-                        onClearThumbnail = {
-                            broadcastMetadata = broadcastMetadata.copy(thumbnailRef = "")
-                            authGateTick += 1
-                        },
-                        onSaveYouTubeDualVertical = { server, key ->
-                            val saveError = saveYouTubeDualVertical(server, key)
-                            authGateTick += 1
-                            saveError
-                        },
-                        onClearYouTubeDualKey = {
-                            clearYouTubeDualKey()
-                            authGateTick += 1
-                        },
+                        onToggleYouTubeSelection = { selected -> toggleYouTubeSelection(selected) },
+                        onToggleYouTubeDualVertical = { on -> setYouTubeDualVerticalEnabled(on) },
+                        onSaveYouTubeDualVertical = { server, key -> saveYouTubeDualVertical(server, key) },
+                        onClearYouTubeDualKey = { clearYouTubeDualKey() },
                         onSaveDestinationProfile = { id, profile ->
                             saveDestinationProfile(id, profile)
-                            // Device-reported: the GO LIVE plan line, the
-                            // profile rows and the layout card must update
-                            // the moment a save lands — not one and a half
-                            // seconds later on the auth ticker.
-                            authGateTick += 1
                         },
-                        onSelectStreamingMode = { mode ->
-                            saveStreamingMode(mode)
-                            authGateTick += 1
-                        },
+                        onSelectStreamingMode = { mode -> saveStreamingMode(mode) },
                         onVisualModeChange = {
                             visualMode = it
                             pushVisualQuality()
@@ -1555,12 +1406,6 @@ class MainActivity : ComponentActivity() {
                             }
                         },
                         onPushLive = { id -> applyStagedSceneToLive(id) },
-                        onUndoScene = { id -> undoScene(id) },
-                        onRedoScene = { id -> redoScene(id) },
-                        sceneCanUndo = (studioNav.current as? SceneStudioRoute.Editor)
-                            ?.let { historyFor(it.sceneId).canUndo() } == true,
-                        sceneCanRedo = (studioNav.current as? SceneStudioRoute.Editor)
-                            ?.let { historyFor(it.sceneId).canRedo() } == true,
                         onEditScene = { id ->
                             // R1 route semantics: null/unknown -> Home.
                             if (id == null || scenes.none { it.id == id }) studioNav.goHome()
@@ -1715,13 +1560,25 @@ class MainActivity : ComponentActivity() {
                                 .putString(ThemePrefs.KEY_THEME_MODE, ThemePrefs.encode(mode))
                                 .apply()
                         },
-                        onColorPlateChange = { plateId ->
-                            colorPlateId = ColorPlateRegistry.decode(plateId)
+                        onMaterialChange = { style ->
+                            materialStyle = style
                             appPreferences.edit()
-                                .putString(
-                                    ColorPlateRegistry.KEY_COLOR_PLATE,
-                                    ColorPlateRegistry.encode(colorPlateId)
-                                )
+                                .putString(ThemePrefs.KEY_THEME_MATERIAL, ThemePrefs.encodeMaterial(style))
+                                .apply()
+                        },
+                        onStudioPaletteChange = { palette ->
+                            studioPalette = palette
+                            appPreferences.edit()
+                                .putString(ThemePrefs.KEY_THEME_PALETTE, ThemePrefs.encodePalette(palette))
+                                .apply()
+                        },
+                        onStyleChange = { next ->
+                            val clean = next.clamped()
+                            styleSettings = clean
+                            appPreferences.edit()
+                                .putString(ThemePrefs.KEY_THEME_WALLPAPER, ThemePrefs.encodeWallpaper(clean.wallpaper))
+                                .putString(ThemePrefs.KEY_THEME_FROST, ThemePrefs.encodeFloat(clean.frostBlurDp))
+                                .putString(ThemePrefs.KEY_THEME_EXTRUDE, ThemePrefs.encodeFloat(clean.neuExtrude))
                                 .apply()
                         },
                         onMetadataChange = { meta ->
@@ -1785,9 +1642,7 @@ class MainActivity : ComponentActivity() {
         // it so late completions below are ignored, never launched.
         startupToken = startupGate.begin()
         awaitingYouTubeGrant = false
-        interactiveAuthRounds = 0
         CrashCapture.crumb(this, "go-live tapped dest=" + destination.name)
-        floatingAskedThisGoLive = false
         // Destination gate (defense in depth: the GO LIVE button already
         // disables, but the flow must never start on a bad selection).
         val selection = currentLiveSelection()
@@ -1844,7 +1699,6 @@ class MainActivity : ComponentActivity() {
         }
         pendingLive = true
         broadcastStarting = true
-        prepareFloatingForGoLive()
         status = "Requesting screen/app selection permission…"
         requestProjection()
     }
@@ -1946,14 +1800,8 @@ class MainActivity : ComponentActivity() {
         )
         status = "Preparing your YouTube broadcast…"
         CrashCapture.crumb(this, "provisioning started")
-        prepareFloatingForGoLive()
         val title = directTitle.ifBlank { "Mobile Gaming Streamer" }
         val privacy = directPrivacy
-        // The professional metadata (description/tags/category/game/
-        // thumbnail) captured HERE, like the title — a mid-provisioning
-        // edit cannot desynchronize what the user saw from what YouTube
-        // receives.
-        val sessionMeta = broadcastMetadata
         // The rendition this session will actually encode, declared to
         // YouTube with the stream. Captured HERE (UI thread, before the
         // worker exists) so the same selection drives the encoder intent
@@ -1988,88 +1836,42 @@ class MainActivity : ComponentActivity() {
                     is SilentAuth.NeedsInteraction -> {
                         runOnUiThread {
                             if (provisionCancelled || !startupGate.isCurrent(generation)) return@runOnUiThread
-                            // URGENT regression fix: the decision is pure and
-                            // BOUNDED. The old code opened the auth activity
-                            // unconditionally — but the activity finishes
-                            // instantly when the account is already linked,
-                            // and the resume handler restarted the flow, so
-                            // a "needs interaction" mint looped forever with
-                            // no error. Now: already-linked terminates with
-                            // the honest remedy; the sign-in opens at most
-                            // ONCE per GO LIVE generation; every failure has
-                            // an explicit message and breadcrumb.
-                            val alreadyAuthorized = try {
-                                ChatManagerHolder.get(this)
-                                    .authState(ChatProviderId.YOUTUBE) is ChatDeviceAuth.State.Authorized
-                            } catch (_: Exception) {
-                                false
+                            var opened = false
+                            try {
+                                val manager = ChatManagerHolder.get(this)
+                                // The grant is useless while the provider
+                                // is disabled: interactiveGrant() records
+                                // the token, but nothing starts its worker
+                                // (reviveIfEnabled bails on disabled), so
+                                // chat/stream sat on "not connected" after
+                                // a successful sign-in. GO LIVE asked for
+                                // the account, so enabling it is the intent.
+                                manager.setEnabled(ChatProviderId.YOUTUBE, true)
+                                manager.beginLink(ChatProviderId.YOUTUBE)
+                                if (YouTubeAuthActivity.open(this)) {
+                                    // One-shot GO LIVE: onResume resumes the
+                                    // flow once the grant lands.
+                                    awaitingYouTubeGrant = true
+                                    opened = true
+                                }
+                            } catch (_: Exception) { }
+                            provisioning = false
+                            broadcastStarting = false
+                            status = if (awaitingYouTubeGrant) {
+                                "Complete Google sign-in to connect YouTube — GO LIVE resumes automatically."
+                            } else {
+                                "Complete Google sign-in to connect YouTube, then tap GO LIVE again."
                             }
-                            val decision = GoLiveAuthContinuation.decide(
-                                alreadyAuthorized = alreadyAuthorized,
-                                interactiveRoundsUsed = interactiveAuthRounds
+                            // P0: the phase records that sign-in is the
+                            // stage in flight (AuthWait), or that the
+                            // flow failed to open it (AuthTerminal).
+                            applyDirectPhase(
+                                com.jubersaleem.mobilegamingstreamer.direct.GoLivePhasePolicy.decide(
+                                    directPhase,
+                                    if (opened) com.jubersaleem.mobilegamingstreamer.direct.GoLivePhasePolicy.Event.AuthWait
+                                    else com.jubersaleem.mobilegamingstreamer.direct.GoLivePhasePolicy.Event.AuthTerminal(status)
+                                )
                             )
-                            CrashCapture.crumb(this, decision.crumb)
-                            when (decision.action) {
-                                GoLiveAuthContinuation.Action.OPEN_SIGN_IN -> {
-                                    var linkSetupFailed = false
-                                    try {
-                                        val manager = ChatManagerHolder.get(this)
-                                        // The grant is useless while the provider
-                                        // is disabled: interactiveGrant() records
-                                        // the token, but nothing starts its worker
-                                        // (reviveIfEnabled bails on disabled), so
-                                        // chat/stream sat on "not connected" after
-                                        // a successful sign-in. GO LIVE asked for
-                                        // the account, so enabling it is the intent.
-                                        manager.setEnabled(ChatProviderId.YOUTUBE, true)
-                                        manager.beginLink(ChatProviderId.YOUTUBE)
-                                    } catch (error: Exception) {
-                                        linkSetupFailed = true
-                                        CrashCapture.crumb(
-                                            this,
-                                            "go-live auth link setup failed: " +
-                                                error.javaClass.simpleName
-                                        )
-                                    }
-                                    val opened = !linkSetupFailed && YouTubeAuthActivity.open(this)
-                                    if (opened) {
-                                        interactiveAuthRounds += 1
-                                        // One-shot GO LIVE: onResume resumes the
-                                        // flow once the grant lands.
-                                        awaitingYouTubeGrant = true
-                                    }
-                                    provisioning = false
-                                    broadcastStarting = false
-                                    status = when {
-                                        linkSetupFailed ->
-                                            GoLiveAuthContinuation.linkSetupFailedMessage()
-                                        !opened ->
-                                            GoLiveAuthContinuation.openFailedMessage()
-                                        else -> decision.message
-                                    }
-                                    applyDirectPhase(
-                                        com.jubersaleem.mobilegamingstreamer.direct.GoLivePhasePolicy.decide(
-                                            directPhase,
-                                            if (opened) com.jubersaleem.mobilegamingstreamer.direct.GoLivePhasePolicy.Event.AuthWait
-                                            else com.jubersaleem.mobilegamingstreamer.direct.GoLivePhasePolicy.Event.AuthTerminal(status)
-                                        )
-                                    )
-                                }
-                                else -> {
-                                    // ALREADY_AUTHORIZED_STOP / INTERACTIVE_BUDGET_SPENT:
-                                    // terminate this round cleanly with the honest
-                                    // message — never loop, never open the activity.
-                                    provisioning = false
-                                    broadcastStarting = false
-                                    status = decision.message
-                                    applyDirectPhase(
-                                        com.jubersaleem.mobilegamingstreamer.direct.GoLivePhasePolicy.decide(
-                                            directPhase,
-                                            com.jubersaleem.mobilegamingstreamer.direct.GoLivePhasePolicy.Event.AuthTerminal(decision.message)
-                                        )
-                                    )
-                                }
-                            }
                         }
                         return@Thread
                     }
@@ -2109,22 +1911,6 @@ class MainActivity : ComponentActivity() {
                             )
                         )
                         finishProvisioning(generation, outcome.provisioned, null)
-                        // Professional metadata: for a NEWLY created
-                        // broadcast, write the user's tags/category/game
-                        // name and upload a chosen thumbnail (best-effort,
-                        // behind the same guardrail — a refusal or a
-                        // network failure never fails the session). A
-                        // REUSED broadcast keeps the Studio metadata the
-                        // user may have tuned there; only the thumbnail
-                        // (which touches no snippet field) is still sent
-                        // when one was chosen.
-                        enrichBroadcast(
-                            token,
-                            outcome.provisioned.broadcastId,
-                            outcome.provisioned.reused,
-                            sessionMeta,
-                            title
-                        )
                     }
                     is DirectProvisioning.Outcome.Failed -> {
                         session = DirectLifecycle.reduce(session, DirectLifecycle.Event.Fail(outcome.failure))
@@ -2143,131 +1929,6 @@ class MainActivity : ComponentActivity() {
                 )
             }
         }, "MGS-Provision").also { it.isDaemon = true; it.start() }
-    }
-
-    /**
-     * Best-effort YouTube enrichment for the session just provisioned:
-     * tags, category, game name (+ visible "Game:" description line) on
-     * a fresh broadcast via videos.update, and a chosen custom
-     * thumbnail via thumbnails.set. Every failure is logged with its
-     * stage and never fails the session — the broadcast is already
-     * live-bound when this runs.
-     */
-    private fun enrichBroadcast(
-        accessToken: String,
-        broadcastId: String,
-        reused: Boolean,
-        metadata: com.jubersaleem.mobilegamingstreamer.BroadcastMetadata,
-        sessionTitle: String
-    ) {
-        try {
-            val snippet = VideoMetadataPlan.snippetFor(metadata, !reused, sessionTitle)
-            if (snippet != null) {
-                if (!directSpend(YouTubeDirectApi.COST_VIDEO_UPDATE)) {
-                    CrashCapture.crumb(this, "metadata videos.update skipped: quota guardrail")
-                } else {
-                    when (
-                        val result = YouTubeDirectApi.updateVideoSnippet(
-                            UrlConnectionTransport(), accessToken,
-                            broadcastId, snippet.title, snippet.description,
-                            snippet.tags, snippet.categoryId
-                        )
-                    ) {
-                        is YouTubeChatApi.ApiOutcome.Ok ->
-                            CrashCapture.crumb(this, "metadata sent: tags/category/game")
-                        is YouTubeChatApi.ApiOutcome.Error -> {
-                            directRefund(YouTubeDirectApi.COST_VIDEO_UPDATE)
-                            CrashCapture.crumb(
-                                this, "metadata videos.update failed: ${result.error.message}"
-                            )
-                        }
-                        YouTubeChatApi.ApiOutcome.TransportFailed -> {
-                            directRefund(YouTubeDirectApi.COST_VIDEO_UPDATE)
-                            CrashCapture.crumb(this, "metadata videos.update: network unreachable")
-                        }
-                    }
-                }
-            }
-            val thumbPath = VideoMetadataPlan.thumbnailFor(metadata, !reused)
-            if (thumbPath != null) {
-                val file = java.io.File(thumbPath)
-                if (file.isFile && file.length() > 0) {
-                    if (!directSpend(YouTubeDirectApi.COST_THUMBNAIL_SET)) {
-                        CrashCapture.crumb(this, "thumbnail thumbnails.set skipped: quota guardrail")
-                    } else {
-                        val bytes = file.readBytes()
-                        when (
-                            val result = YouTubeDirectApi.setThumbnail(
-                                UrlConnectionTransport(), accessToken,
-                                broadcastId, bytes, "image/jpeg"
-                            )
-                        ) {
-                            is YouTubeChatApi.ApiOutcome.Ok ->
-                                CrashCapture.crumb(this, "thumbnail uploaded")
-                            is YouTubeChatApi.ApiOutcome.Error -> {
-                                directRefund(YouTubeDirectApi.COST_THUMBNAIL_SET)
-                                CrashCapture.crumb(
-                                    this, "thumbnail thumbnails.set failed: ${result.error.message}"
-                                )
-                            }
-                            YouTubeChatApi.ApiOutcome.TransportFailed -> {
-                                directRefund(YouTubeDirectApi.COST_THUMBNAIL_SET)
-                                CrashCapture.crumb(this, "thumbnail: network unreachable")
-                            }
-                        }
-                    }
-                }
-            }
-        } catch (error: Exception) {
-            CrashCapture.crumb(this, "enrichment failed: ${error.javaClass.simpleName}")
-        }
-    }
-
-    /**
-     * Re-encode a picked gallery image into the app's own storage: bounds
-     * decode → sample to ≤1280 px wide → JPEG ~88. YouTube's thumbnail
-     * upload accepts ≤2 MB; a re-encode guarantees that AND survives the
-     * picker process. Returns the stored path, or null when unreadable.
-     */
-    private fun storePickedThumbnail(uri: android.net.Uri): String? {
-        return try {
-            val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            contentResolver.openInputStream(uri)?.use {
-                android.graphics.BitmapFactory.decodeStream(it, null, bounds)
-            } ?: return null
-            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-            var sample = 1
-            while (bounds.outWidth / (sample * 2) >= 1280) sample *= 2
-            val bitmap = android.graphics.BitmapFactory.Options().run {
-                inSampleSize = sample
-                contentResolver.openInputStream(uri)?.use {
-                    android.graphics.BitmapFactory.decodeStream(it, null, this)
-                }
-            } ?: return null
-            val scaled = if (bitmap.width > 1280) {
-                val ratio = 1280f / bitmap.width
-                android.graphics.Bitmap.createScaledBitmap(
-                    bitmap, 1280, (bitmap.height * ratio).toInt().coerceAtLeast(1), true
-                )
-            } else {
-                bitmap
-            }
-            // The picker may hand over up to a 4 MB image (device ask);
-            // YouTube's upload ceiling is a hard 2 MB, so the stored copy
-            // steps the JPEG quality down until it fits (a re-encoded
-            // 1280px JPEG lands far below that in practice).
-            val file = java.io.File(filesDir, "broadcast_thumbnail.jpg")
-            for (quality in intArrayOf(88, 80, 72, 64, 56, 48)) {
-                file.outputStream().use {
-                    scaled.compress(android.graphics.Bitmap.CompressFormat.JPEG, quality, it)
-                }
-                if (file.length() <= 2_097_152L) break
-            }
-            if (scaled !== bitmap) bitmap.recycle()
-            file.absolutePath
-        } catch (_: Exception) {
-            null
-        }
     }
 
     /**
@@ -2364,7 +2025,7 @@ class MainActivity : ComponentActivity() {
             val prefs = getSharedPreferences(DirectQuota.PREFS, MODE_PRIVATE)
             val spent = DirectQuota.spend(
                 prefs.getString(DirectQuota.KEY_LEDGER, null),
-                System.currentTimeMillis(), cost
+                System.currentTimeMillis(), cost, DirectQuota.CONTROL_CAP
             ) ?: return false
             prefs.edit().putString(DirectQuota.KEY_LEDGER, spent.second).apply()
             true
@@ -2534,8 +2195,7 @@ class MainActivity : ComponentActivity() {
                 StreamRequest(req.destinationId, req.label, req.profile)
             },
             mode = streamingMode,
-            evidence = encoderEvidence,
-            lastUplinkKbps = lastMeasuredUplinkKbps()
+            evidence = encoderEvidence
         )
         report.refusal()?.let { (label, reason) ->
             return LiveRouting(
@@ -2874,114 +2534,13 @@ class MainActivity : ComponentActivity() {
         )
     }
 
-    /**
-     * Stream control centre: ONE card per destination (phase 2). The
-     * card's toggle IS the GO LIVE selection, so every configured
-     * destination appears (not just the enabled ones). Live dots come
-     * from the broadcast service's own outputs line.
-     */
-    private fun buildDestinationCards(): List<DestinationCard> {
-        val selection = currentLiveSelection()
-        val profiles = destinationProfiles()
-        val cards = mutableListOf<DestinationCard>()
-        val vertical = dualVerticalTick.let { YouTubeDualVerticalSettings.read(this@MainActivity) }
-        cards.add(
-            DestinationCard(
-                id = "YOUTUBE",
-                name = "YouTube",
-                detail = (profiles[CustomDestinationPolicy.YOUTUBE_ID] ?: DestinationProfile()).label() +
-                    if (isYouTubeLinked()) " · Connected" else " · Not connected",
-                enabled = selection.youtube,
-                live = DestinationCardsUi.isLive(outputsLine, "YouTube")
-            )
-        )
-        // The vertical feed only shows once its ingest + key are set up
-        // (the YouTube card's sheet links the Account page until then).
-        if (vertical.serverUrl.isNotBlank() && vertical.keySaved) {
-            cards.add(
-                DestinationCard(
-                    id = "YOUTUBE_VERTICAL",
-                    name = "YouTube vertical",
-                    detail = "Backup ingest · Ready",
-                    enabled = vertical.enabled,
-                    live = DestinationCardsUi.isLive(outputsLine, "YouTube vertical")
-                )
-            )
-        }
-        customDestinations.forEach { custom ->
-            val profile = profiles[custom.id] ?: DestinationProfile()
-            val hasKey = hasCustomKey(custom.id)
-            val validUrl = StreamUrlValidator.isValidRtmpServerUrl(custom.serverUrl)
-            cards.add(
-                DestinationCard(
-                    id = "CUSTOM:${custom.id}",
-                    name = custom.displayName(),
-                    detail = profile.label() + when {
-                        !validUrl -> " · Invalid URL"
-                        !hasKey -> " · Key missing"
-                        else -> " · Ready"
-                    },
-                    enabled = custom.id in selection.customIds,
-                    live = DestinationCardsUi.isLive(outputsLine, custom.displayName())
-                )
-            )
-        }
-        return cards
-    }
-
-    /** Stream control centre: pre-flight from real permissions + service state. */
-    private fun buildPreflight(): List<PreflightRow> {
-        val micOk = checkSelfPermission(Manifest.permission.RECORD_AUDIO) ==
-            PackageManager.PERMISSION_GRANTED
-        val blockReason = computeGoLiveBlockReason()
-        val encoderState = VideoCapabilityGate.stateOf(
-            profileStates, quality, fps.toIntOrNull() ?: 30
-        )
-        return listOf(
-            PreflightRow(
-                "Screen capture",
-                if (captureActive || broadcastActive) "ACTIVE" else "READY",
-                if (captureActive || broadcastActive) ClayTone.Live else ClayTone.Idle
-            ),
-            PreflightRow(
-                "Microphone",
-                if (micOk) "GRANTED" else "MISSING",
-                if (micOk) ClayTone.Active else ClayTone.Warning
-            ),
-            PreflightRow(
-                "Audio config",
-                audioMode,
-                ClayTone.Idle
-            ),
-            PreflightRow(
-                "Destinations",
-                if (blockReason == null) "READY" else "BLOCKED",
-                if (blockReason == null) ClayTone.Active else ClayTone.Warning
-            ),
-            PreflightRow(
-                "Encoder",
-                when (encoderState) {
-                    CapabilityState.SUPPORTED -> "SUPPORTED"
-                    CapabilityState.UNSUPPORTED -> "CHECK"
-                    else -> "UNVERIFIED"
-                },
-                if (encoderState == CapabilityState.SUPPORTED) ClayTone.Active else ClayTone.Warning
-            ),
-            PreflightRow(
-                "Service",
-                if (broadcastActive) "LIVE" else if (broadcastStarting) "STARTING" else "STOPPED",
-                if (broadcastActive) ClayTone.Live else ClayTone.Idle
-            )
-        )
-    }
-
     private fun buildSceneStatusLine(): String {
         val active = scenes.firstOrNull { it.id == activeSceneId }
         if (active == null) return "No active scene"
         return if (broadcastActive) "Active · on air" else "Active · standby"
     }
 
-    /** Output Layout: one independent card per destination. */
+    /** Stream tab: one row per destination (YouTube plus each RTMP record). */
     private fun buildOutputLayoutDestinations(): List<OutputLayoutDestination> {
         val selection = currentLiveSelection()
         val profiles = destinationProfiles()
@@ -3014,24 +2573,8 @@ class MainActivity : ComponentActivity() {
             )
         }
         // Custom RTMP destinations: the stored records plus the live Manual RTMP
-        // record. A Manual RTMP row always shows, even before a server is set,
-        // so the user can see what to fix.
+        // record. No placeholder row: the Stream tab offers ADD when none exist.
         val records = liveCustomRecords()
-        if (records.none { it.id == CustomDestinationPolicy.LEGACY_ID }) {
-            out.add(
-                OutputLayoutDestination(
-                    id = CustomDestinationPolicy.LEGACY_ID,
-                    name = CustomDestinationPolicy.LEGACY_NAME,
-                    initial = "MR",
-                    detail = "Server URL missing. Add it on the Stream page.",
-                    chip = "OFF",
-                    chipTone = ClayTone.Warning,
-                    enabled = false,
-                    selectable = false,
-                    profile = profiles[CustomDestinationPolicy.LEGACY_ID] ?: DestinationProfile()
-                )
-            )
-        }
         records.forEach { custom ->
             val profile = profiles[custom.id] ?: DestinationProfile()
             val validUrl = StreamUrlValidator.isValidRtmpServerUrl(custom.serverUrl)
@@ -3073,27 +2616,10 @@ class MainActivity : ComponentActivity() {
                     label = dest.name,
                     requested = dest.profile,
                     mode = streamingMode,
-                    evidence = encoderEvidence,
-                    lastUplinkKbps = lastMeasuredUplinkKbps()
+                    evidence = encoderEvidence
                 )
             )
         }
-    }
-
-    /**
-     * Network memory: the delivered uplink the ABR governor measured in
-     * the previous session (0 = none). Selection uses it to start at a
-     * sustainable rate instead of the top of the capability ladder
-     * (device-reported: a weak uplink starved YouTube's ingest and the
-     * broadcast never confirmed LIVE).
-     */
-    private fun lastMeasuredUplinkKbps(): Int = try {
-        NetworkMemory.decode(
-            getSharedPreferences(NetworkMemory.PREFS, MODE_PRIVATE)
-                .getString(NetworkMemory.KEY, null)
-        )
-    } catch (_: Exception) {
-        0
     }
 
     private fun loadStreamingMode() {
@@ -3540,37 +3066,8 @@ class MainActivity : ComponentActivity() {
         ).save(sceneCollections, activeCollectionId, defaultCollectionId, scenes.map { it.id }.toSet())
     }
 
-    /**
-     * Per-scene edit history (master prompt phase 2): every committed
-     * scene mutation funnels through [updateScene], so the pre-edit state
-     * is captured here exactly once. Pure engine (SceneUndoRedo, bounded).
-     */
-    private val sceneHistory = HashMap<String, SceneUndoRedo>()
-
-    private fun historyFor(id: String): SceneUndoRedo =
-        sceneHistory.getOrPut(id) { SceneUndoRedo() }
-
     private fun updateScene(id: String, transform: (StreamScene) -> StreamScene) {
-        scenes.firstOrNull { it.id == id }?.let { preEdit ->
-            historyFor(id).commit(preEdit)
-        }
         scenes = scenes.map { if (it.id == id) transform(it).normalizedZ() else it }
-        persistScenes()
-    }
-
-    /** Undo the last committed edit to a scene (no-op when empty). */
-    private fun undoScene(id: String) {
-        val current = scenes.firstOrNull { it.id == id } ?: return
-        val restored = historyFor(id).undo(current) ?: return
-        scenes = scenes.map { if (it.id == id) restored.normalizedZ() else it }
-        persistScenes()
-    }
-
-    /** Re-apply the last undone edit to a scene (no-op when empty). */
-    private fun redoScene(id: String) {
-        val current = scenes.firstOrNull { it.id == id } ?: return
-        val restored = historyFor(id).redo(current) ?: return
-        scenes = scenes.map { if (it.id == id) restored.normalizedZ() else it }
         persistScenes()
     }
 
@@ -4279,61 +3776,6 @@ class MainActivity : ComponentActivity() {
         val edited = SceneSourceRegistry.editPlacementMedia(layer, sceneSources, uri)
         sceneSources = edited.sources
         updateLayer(sceneId, layerId) { edited.layer }
-    }
-
-    /**
-     * Device ask: the floating control must be available automatically
-     * when a stream starts. At GO LIVE: if the overlay permission is
-     * already granted, pre-arm the service (it shows the dashboard on
-     * first confirmed delivery — N5); if it is missing, ask ONCE with an
-     * explanation and CONTINUE the broadcast either way — streaming is
-     * never blocked by an optional overlay, and we never loop the
-     * settings screen (the user returns; onResume evaluates the grant).
-     */
-    private var floatingAskedThisGoLive = false
-    private fun prepareFloatingForGoLive() {
-        if (floatingAskedThisGoLive) return
-        floatingAskedThisGoLive = true
-        // URGENT regression fix: the overlay is OPTIONAL. The decision is
-        // pure (FloatingAskPolicy): ARM when granted; while the startup
-        // flow is mid-flight, DEFER (no settings launch, NO status write —
-        // the primary YouTube stage owns the status line); only an IDLE
-        // GO LIVE may open the settings screen.
-        val pending = provisioning || broadcastStarting || pendingLive ||
-            awaitingYouTubeGrant || pendingReauth
-        val decision = FloatingAskPolicy.decideAtGoLive(
-            overlayGranted = Settings.canDrawOverlays(this),
-            startupPending = pending
-        )
-        decision.crumb?.let { CrashCapture.crumb(this, it) }
-        when (decision.action) {
-            FloatingAskPolicy.Action.ARM -> {
-                waitingForOverlayPermission = false
-                try {
-                    startService(
-                        Intent(this, FloatingControlService::class.java)
-                            .setAction(FloatingControlService.ACTION_ARM)
-                    )
-                } catch (_: Exception) {
-                }
-            }
-            FloatingAskPolicy.Action.DEFER -> {
-                waitingForOverlayPermission = true
-                floatingAskDeferred = true
-                // The status line is intentionally NOT touched here.
-            }
-            FloatingAskPolicy.Action.ASK -> {
-                waitingForOverlayPermission = true
-                status = "Allow \"Display over other apps\" to see the floating " +
-                    "controls over your game — the stream continues without them."
-                try {
-                    startActivity(
-                        Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))
-                    )
-                } catch (_: Exception) {
-                }
-            }
-        }
     }
 
     private fun enableFloatingControls() {

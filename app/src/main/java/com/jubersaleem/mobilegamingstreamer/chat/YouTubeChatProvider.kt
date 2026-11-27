@@ -47,7 +47,15 @@ class YouTubeChatProvider(
     private val tokens: YouTubeTokenSupplier,
     private val quotaStore: ChatQuotaStore? = null,
     private val dayCap: Int = YouTubeChatApi.DEFAULT_DAY_CAP,
-    private val linkTimeoutMs: Long = LINK_TIMEOUT_MS
+    private val linkTimeoutMs: Long = LINK_TIMEOUT_MS,
+    /**
+     * User-selected chat freshness (message-poll cadence floor): 20 s
+     * default, 30/60 s selectable; the legacy 5 s server floor applies
+     * only when explicitly selected. The effective wait is
+     * max(server pollingIntervalMillis, this) — see [YouTubeChatApi
+     * .effectivePollDelayMs].
+     */
+    private val chatFreshnessMs: Long = YouTubeChatApi.FRESHNESS_DEFAULT_MS
 ) : LinkableChatProvider, SessionAwareChatProvider {
     override val id: ChatProviderId = ChatProviderId.YOUTUBE
     override val maxTextChars: Int = YouTubeChatApi.MAX_TEXT_CHARS
@@ -139,9 +147,6 @@ class YouTubeChatProvider(
     @Volatile
     private var chatBindingVersion: Long = 0L
 
-    /** Worker-thread-only: the park line posts once per episode. */
-    private var parkPosted = false
-
     /**
      * True when the LAST resolve returned "signed in, nothing live"
      * (Ok with a blank chat id) — the only case the idle resolution
@@ -151,6 +156,9 @@ class YouTubeChatProvider(
      * waiting minutes). Single worker thread — no races.
      */
     private var lastResolveWasEmpty = false
+
+    /** Worker-thread-only: the park line posts once per episode. */
+    private var parkPosted = false
 
     /**
      * Bind the live session window. The worker picks it up on its
@@ -533,7 +541,15 @@ class YouTubeChatProvider(
                             host.postState(id, ChatConnectionState.ERROR, "The stream ended.")
                             return
                         }
-                        if (!sleepInterruptibly(page.value.pollDelayMs)) return
+                        // Chat freshness (quota-optimization task): the
+                        // user's requested cadence is a FLOOR — the
+                        // effective wait is max(server interval, user
+                        // freshness), so a slower request never
+                        // undercuts the server and a faster one never
+                        // goes below it either.
+                        if (!sleepInterruptibly(
+                            maxOf(page.value.pollDelayMs, chatFreshnessMs)
+                        )) return
                     }
                     is YouTubeChatApi.ApiOutcome.Error -> {
                         if (page.error.isQuota()) {
@@ -1092,8 +1108,10 @@ class YouTubeChatProvider(
         return error.code in 400..499 &&
             !error.isAuth() &&
             !error.isQuota() &&
-            !error.isGateway() &&
             !error.isRateLimited() &&
+            // A gateway page (non-JSON proxy/CDN body) is transient
+            // infrastructure, never a permanent client error.
+            !error.isGateway() &&
             // Parameter rejections keep their dedicated retry path
             // (named as a request problem, never a re-auth ask).
             !error.isParams() &&

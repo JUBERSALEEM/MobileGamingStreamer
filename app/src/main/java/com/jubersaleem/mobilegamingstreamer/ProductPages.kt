@@ -24,141 +24,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-/** Settings: appearance, streaming-setup links, and the legal and privacy menus. */
-@Composable
-fun SettingsPage(
-    onTerms: () -> Unit,
-    onPrivacy: () -> Unit,
-    onAbout: () -> Unit,
-    onAppearance: () -> Unit = {},
-    onAdvanced: () -> Unit = {},
-    onDiagnostics: () -> Unit = {},
-    /**
-     * Phase 4: the streaming-destination section.
-     *
-     * A slot rather than a long parameter list: the section needs the real
-     * account and RTMP state, which the shell owns, and keeping the
-     * wiring at the call site means Settings cannot invent a state it does
-     * not have. Passing null (the default) renders the page exactly as
-     * before.
-     */
-    destinations: (@Composable () -> Unit)? = null
-) {
-    val p = LocalMgsPalette.current
-    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        ClayPageHeader(
-            eyebrow = "Settings",
-            title = "Your studio, your rules",
-            subtitle = "Appearance, legal pages and privacy controls for this device."
-        )
-
-        destinations?.invoke()
-
-        ClaySurface(shape = RoundedCornerShape(32.dp), depth = ClayDepth.Deep) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(3.dp)
-                    ) {
-                        ClaySectionLabel("Appearance")
-                        Text(
-                            text = "Claymorphism studio",
-                            color = p.text,
-                            fontSize = 19.sp,
-                            fontWeight = FontWeight.Black
-                        )
-                    }
-                    ClayStatusPill(label = "ACTIVE", tone = ClayTone.Active)
-                }
-                Text(
-                    text = "Every screen, menu and dialog is sculpted from the same clay surfaces: raised cards lit from the top-left, recessed fields and tactile pressed states.",
-                    color = p.muted,
-                    fontSize = 12.sp,
-                    lineHeight = 17.sp
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    ClaySwatch(p.background, Modifier.weight(1f))
-                    ClaySwatch(p.surface, Modifier.weight(1f))
-                    ClaySwatch(p.primary, Modifier.weight(1f))
-                    ClaySwatch(p.secondary, Modifier.weight(1f))
-                    ClaySwatch(p.accent, Modifier.weight(1f))
-                }
-                Text(
-                    text = "The clay palette is the only surface style in the app. No account, no cloud theme and no extra downloads.",
-                    color = p.muted,
-                    fontSize = 10.sp,
-                    lineHeight = 14.sp
-                )
-            }
-        }
-
-        // Accounts (sign-in) moved to the ACCOUNT dock page
-        // (redesign phase 1) — Settings no longer lists it.
-
-        // Destination setup + stream details moved to the Live page's
-        // destination cards/sheets (redesign phases 2–4) — Settings no
-        // longer lists Output Layout or Broadcast Manager.
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            ClaySectionLabel("App settings")
-            ClayMenuRow(
-                icon = Icons.Rounded.Person,
-                title = "Appearance",
-                subtitle = "Dark, Light or System clay theme.",
-                onClick = onAppearance
-            )
-            ClayMenuRow(
-                icon = Icons.Rounded.Person,
-                title = "Advanced Settings",
-                subtitle = "Bitrate governor, keyframes and encoder options.",
-                onClick = onAdvanced
-            )
-            ClayMenuRow(
-                icon = Icons.Rounded.Person,
-                title = "Stream Diagnostics",
-                subtitle = "Measured session telemetry. No secrets shown.",
-                onClick = onDiagnostics
-            )
-        }
-
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            ClaySectionLabel("Legal & privacy")
-            ClayMenuRow(
-                icon = Icons.Rounded.Info,
-                title = "About Mobile Gaming Streamer",
-                subtitle = "The developer, the product and the project behind the studio.",
-                onClick = onAbout
-            )
-            ClayMenuRow(
-                icon = Icons.Rounded.Lock,
-                title = "Privacy Policy",
-                subtitle = "What the app captures, stores and shares.",
-                onClick = onPrivacy
-            )
-            ClayMenuRow(
-                icon = Icons.Rounded.VerifiedUser,
-                title = "Terms & Conditions",
-                subtitle = "The rules that apply when you broadcast.",
-                onClick = onTerms
-            )
-        }
-
-        Text(
-            text = "Preferences are saved on this device. No account is required.",
-            color = p.muted,
-            fontSize = 10.sp
-        )
-    }
-}
-
 /** About page: product identity, approach and legal shortcuts. */
 @Composable
 fun AboutPage(onTerms: () -> Unit, onPrivacy: () -> Unit) {
@@ -367,7 +232,7 @@ This policy describes the current development build. It must be reviewed and kep
 • Stream destination and key: the RTMP/RTMPS server address and stream key you enter are used to establish the stream. If “Remember key securely on this device” is enabled, the key is encrypted with an Android Keystore AES-GCM key and its ciphertext is stored only in app-private local storage. If disabled, the key remains in memory for the current app process and is not saved. The key is sent only to the RTMP/RTMPS destination you configure.
 • Optional overlay: if enabled, the floating control displays stream status and controls over other apps.
 • Accessibility service: the service supports microphone capture while a game uses voice chat. It does not retrieve window content, read text on screen, inspect UI nodes, click controls or automate gameplay. It remains enabled until you turn it off in Android Settings, but has no active accessibility event subscriptions and does not read screen content, inspect UI controls or automate gameplay.
-• Optional YouTube chat: if you link YouTube on the Account page (the dock's Account tab), the app asks Google to authorize the youtube.readonly and youtube scopes so it can read and send live-chat messages on your live broadcasts through the official YouTube Data API. The grant lives in your Google account; access tokens stay in Google Play services' cache and on-device memory only, and nothing token-shaped is stored by the app. Google/YouTube may process information under Google's own terms and privacy policy.
+• Optional YouTube chat: if you link YouTube in Settings → Accounts & Integrations, the app asks Google to authorize the youtube.readonly and youtube scopes so it can read and send live-chat messages on your live broadcasts through the official YouTube Data API. The grant lives in your Google account; access tokens stay in Google Play services' cache and on-device memory only, and nothing token-shaped is stored by the app. Google/YouTube may process information under Google's own terms and privacy policy.
 • Optional Twitch chat: if you link Twitch, the app uses the Twitch device-code flow with the chat:read and chat:edit scopes to read and send chat and to show viewer counts. Tokens are encrypted with an Android Keystore key and stored only in app-private local storage. Twitch may process information under its own terms and privacy policy.
 
 2. How streaming works
@@ -394,7 +259,7 @@ Keep your stream key confidential and use a secure RTMPS endpoint where availabl
 This app is not designed specifically for children. Parents and guardians should supervise minors' streaming, microphone use and sharing of personal information.
 
 8. Your choices
-You can stop capture from the app, floating control or Android notification. You can revoke microphone, notification, overlay or Accessibility permissions in Android settings. You can unlink YouTube or Twitch on the Account page (the dock's Account tab); unlinking clears the authorization on this device and stops the chat connection. You can also revoke access on the provider side (your Google Account security settings or Twitch Settings → Connections). Uninstalling the app removes its local app data, subject to Android behaviour.
+You can stop capture from the app, floating control or Android notification. You can revoke microphone, notification, overlay or Accessibility permissions in Android settings. You can unlink YouTube or Twitch in Settings → Accounts & Integrations; unlinking clears the authorization on this device and stops the chat connection. You can also revoke access on the provider side (your Google Account security settings or Twitch Settings → Connections). Uninstalling the app removes its local app data, subject to Android behaviour.
 
 9. Changes to this policy
 This policy will be updated if app functionality, SDKs or data practices change. The Play Store Data safety form must describe the exact release build and every included SDK.

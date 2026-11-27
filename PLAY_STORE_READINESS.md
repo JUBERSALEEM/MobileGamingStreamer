@@ -1,15 +1,6 @@
-# Google Play readiness review — Mobile Gaming Streamer
+# Google Play readiness review — Mobile Gaming Streamer 0.5.22
 
-Review date: refreshed 27 November 2026 (last full review 20 November 2026 @ 0.5.22; re-verified at 0.5.39 + the studio/GO-LIVE cycle). This is a code-level readiness checklist, not a Play approval guarantee.
-
-## Re-verified this cycle (27 November 2026)
-- targetSdk/compileSdk remain API 36 (build.gradle.kts); minSdk 29.
-- AndroidManifest: only the launcher activity and the BIND_ACCESSIBILITY_SERVICE-bound mic service are exported; every service is non-exported; all PendingIntents FLAG_IMMUTABLE; allowBackup=false; foregroundServiceType mediaProjection|microphone declared on the streaming services.
-- Transport stays TLS-only (plain http:// refused in the chat/Direct HTTP transport).
-- Stream keys and Twitch token bundles remain in the non-exportable Android-Keystore AES-GCM vault; YouTube access tokens stay memory-only (minted per request by Play services).
-- Diagnostic redaction boundary unchanged (RTMP URLs and key/token assignments collapse to placeholders before any log/UI).
-- New this cycle: YouTube GO LIVE silent-auth loop fixed (bounded interactive sign-in, explicit failure messages); overlay permission ask can no longer interrupt or overwrite streaming startup; Settings destination manager (TCP-handshake-only reachability test — never sends the key); scene studio undo/redo + gaming layout presets; RTMP failure taxonomy (actionable per-cause messages).
-- Known Robolectric runner flakiness on CI (SceneStudioInteractionTest/SceneStudioScreenshotTest class-level flaps) — not a device/policy item; tracked in-repo, diagnostic step added to the workflow.
+Review date: 20 November 2026. This is a code-level readiness checklist, not a Play approval guarantee.
 
 ## Implemented in this repository
 - targetSdk and compileSdk are API 36; this meets the current Android 16/API 36 target requirement for new apps and updates submitted from 31 August 2026.

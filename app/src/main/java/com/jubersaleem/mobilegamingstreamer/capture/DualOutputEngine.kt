@@ -12,12 +12,17 @@ import android.opengl.GLES20
 import android.util.Log
 import android.view.Surface
 import com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfile
-import com.pedro.common.ConnectChecker
 import com.pedro.encoder.Frame
 import com.pedro.encoder.audio.AudioEncoder
 import com.pedro.encoder.audio.GetAudioData
 import com.pedro.encoder.input.audio.GetMicrophoneData
 import com.pedro.encoder.input.sources.audio.AudioSource
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.ScheduledExecutorService
+import java.util.concurrent.ScheduledFuture
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -63,7 +68,7 @@ internal class DualOutputEngine(
      */
     private val mediaProjection: android.media.projection.MediaProjection? = null,
     private val densityDpi: Int = 320,
-    private val callbacks: DualEngineEvents
+    private val callbacks: Callbacks
 ) {
     /**
      * INTEGRATION STATUS.
@@ -93,7 +98,29 @@ internal class DualOutputEngine(
         val iframeSeconds: Int = EncoderConfig.DEFAULT_IFRAME_SECONDS
     )
 
-    interface Callbacks : DualEngineEvents
+    interface Callbacks {
+        /**
+         * A pipeline reached LIVE: its transport connected AND media has been
+         * sent. Never fired for a bare connection.
+         */
+        fun onPipelineLive(id: String)
+
+        /** A pipeline failed on its own. The sibling must keep going. */
+        fun onPipelineFailed(id: String, reason: FailureReason)
+
+        /**
+         * A pipeline lost its transport and is retrying on its own. [attempt] is
+         * the 1-based attempt about to begin, inside the bounded budget. The
+         * session continues, and the sibling is untouched.
+         */
+        fun onPipelineReconnecting(id: String, attempt: Int, reason: FailureReason)
+
+        /** Frames per second the renderer is actually achieving. */
+        fun onRenderFps(fps: Double)
+
+        /** All pipelines have ended; the session may tear down. */
+        fun onAllPipelinesEnded()
+    }
 
     private var eglDisplay: EGLDisplay = EGL14.EGL_NO_DISPLAY
     private var eglContext: EGLContext = EGL14.EGL_NO_CONTEXT
@@ -175,15 +202,25 @@ internal class DualOutputEngine(
      * LIVE and reports it once. Returns false for every other state, so a
      * late media callback after a stop or failure changes nothing.
      */
-    private fun promoteToLive(id: String): Boolean {
+    private fun promoteToLive(id: String, generation: Long): Boolean {
+        if (released.get()) return false
         val promoted = synchronized(stateLock) {
-            val before = state.byId(id)?.state
-            state = state.onMediaSent(id)
-            before == PipelineState.CONNECTED && state.byId(id)?.state == PipelineState.LIVE
+            // Media from a superseded connection proves nothing about the live one.
+            val output = outputs[id]
+            if (output == null || output.currentGeneration() != generation) {
+                false
+            } else {
+                val before = state.byId(id)?.state
+                state = state.onMediaSent(id)
+                before == PipelineState.CONNECTED && state.byId(id)?.state == PipelineState.LIVE
+            }
         }
         if (promoted) callbacks.onPipelineLive(id)
         return promoted
     }
+
+    /** Each output's live transport owner, keyed by id. Written before connect, removed at stop. */
+    private val outputs = ConcurrentHashMap<String, OutputPipeline>()
 
     // ---- audio: encoded ONCE, fanned out ----------------------------
     // Encoding audio per pipeline would capture the microphone twice and
@@ -208,7 +245,9 @@ internal class DualOutputEngine(
             // into its own queue (RootEncoder 2.8.1 BaseSender).
             for (pipeline in pipelines) {
                 val lifecycle = state.byId(pipeline.id)
-                if (lifecycle == null || !lifecycle.state.isActive) continue
+                // Only a connected transport takes audio. A recovering output has
+                // no socket, and queueing into it would grow memory during an outage.
+                if (lifecycle == null || !lifecycle.state.isTransportUp) continue
                 try {
                     pipeline.output.sendAudio(audioBuffer, info)
                 } catch (error: Exception) {
@@ -423,8 +462,7 @@ internal class DualOutputEngine(
         if (resolution !is OutputTransform.Result.Success) {
             val reason = (resolution as OutputTransform.Result.Failure).rejection
             Log.e(TAG, "[${input.id}] transform refused: ${reason.message()}")
-            mutate { it.fail(input.id, FailureReason.INTERNAL) }
-            callbacks.onPipelineFailed(input.id, FailureReason.INTERNAL)
+            failOutput(input.id, FailureReason.INTERNAL)
             return
         }
         val placement = resolution.placement
@@ -438,9 +476,9 @@ internal class DualOutputEngine(
                 .DestinationProfileRules.snapFps(input.profile.fps),
             bitrateBps = input.profile.effectiveVideoBitrateKbps() * 1000,
             encoderName = input.profile.encoderName,
-            checker = pipelineChecker(input.id),
+            transport = pipelineTransport(input.id),
             onFatal = { message -> outputFaulted(input.id, message) },
-            onMediaSent = { promoteToLive(input.id) },
+            onMediaSent = { generation -> promoteToLive(input.id, generation) },
             requestedIframeSeconds = input.iframeSeconds
         )
 
@@ -449,8 +487,7 @@ internal class DualOutputEngine(
             // Honest, explicit failure for THIS pipeline only. No silent
             // downgrade to a smaller size, and the sibling is untouched.
             Log.e(TAG, "[${input.id}] encoder unavailable at ${outW}x$outH")
-            mutate { it.fail(input.id, FailureReason.ENCODER_UNAVAILABLE) }
-            callbacks.onPipelineFailed(input.id, FailureReason.ENCODER_UNAVAILABLE)
+            failOutput(input.id, FailureReason.ENCODER_UNAVAILABLE)
             return
         }
 
@@ -460,86 +497,213 @@ internal class DualOutputEngine(
         if (windowSurface == null || windowSurface == EGL14.EGL_NO_SURFACE) {
             Log.e(TAG, "[${input.id}] eglCreateWindowSurface failed")
             output.release()
-            mutate { it.fail(input.id, FailureReason.ENCODER_UNAVAILABLE) }
-            callbacks.onPipelineFailed(input.id, FailureReason.ENCODER_UNAVAILABLE)
+            failOutput(input.id, FailureReason.ENCODER_UNAVAILABLE)
             return
         }
 
-        pipelines.add(
-            Pipeline(
-                id = input.id,
-                label = input.label,
-                profile = input.profile,
-                url = input.url,
-                output = output,
-                eglSurface = windowSurface,
-                placement = placement,
-                sourceWidth = sourceWidth,
-                sourceHeight = sourceHeight
+        outputs[input.id] = output
+        // Frame snapshots read this list under frameLock, so the add must hold it too.
+        synchronized(frameLock) {
+            pipelines.add(
+                Pipeline(
+                    id = input.id,
+                    label = input.label,
+                    profile = input.profile,
+                    url = input.url,
+                    output = output,
+                    eglSurface = windowSurface,
+                    placement = placement,
+                    sourceWidth = sourceWidth,
+                    sourceHeight = sourceHeight
+                )
             )
-        )
+        }
         output.connect(input.url)
     }
 
-    private fun pipelineChecker(id: String): ConnectChecker = object : ConnectChecker {
-        override fun onConnectionStarted(url: String) {
-            Log.i(TAG, "[$id] connecting")
-        }
+    // ---- transport generations and independent recovery -----------------
+    // Each output reconnects on its own. A sibling is never touched. Every
+    // event arrives tagged with the generation that produced it, and a
+    // superseded generation is discarded under [stateLock], so a late callback
+    // from an old connection cannot act on the replacement.
 
-        override fun onConnectionSuccess() {
-            // The transport accepted the publish. That is NOT live: LIVE waits
-            // for media actually sent (see promoteToLive).
-            mutate { it.onConnected(id) }
-            // A successful connect ends the reconnect episode: the next drop
-            // starts with a fresh attempt budget.
-            synchronized(stateLock) { episodeAttempts[id] = 0 }
-            pipelines.firstOrNull { it.id == id }?.let {
-                sendAudioConfigTo(it)
-                // The new socket has no sequence headers: re-declare this
-                // pipeline's cached SPS/PPS, then ask the encoder for a fresh
-                // keyframe — the transport joined mid-GOP and the backlog
-                // policy withholds video until one arrives (VideoBacklogPolicy).
-                it.output.resendVideoInfo()
-                it.output.requestKeyframe()
+    /** One pending timer per output: a retry delay, or an attempt's watchdog. Guarded by [stateLock]. */
+    private val timers = HashMap<String, ScheduledFuture<*>>()
+
+    /** Created on first recovery; shut down with the engine. Guarded by [stateLock]. */
+    private var scheduler: ScheduledExecutorService? = null
+
+    private sealed interface LossOutcome {
+        data class Retrying(val attempt: Int, val reason: FailureReason) : LossOutcome
+        data class Failed(val reason: FailureReason) : LossOutcome
+    }
+
+    private fun pipelineTransport(id: String): OutputPipeline.TransportListener =
+        object : OutputPipeline.TransportListener {
+            override fun onTransportConnected(generation: Long) {
+                transportConnected(id, generation)
+            }
+
+            override fun onTransportLost(generation: Long, reason: FailureReason, detail: String) {
+                transportLost(id, generation, reason, detail)
             }
         }
 
-        override fun onConnectionFailed(reason: String) {
-            // One transport failing is reported for THAT output only.
-            Log.w(TAG, "[$id] connection failed: $reason")
-            mutate { it.fail(id, FailureReason.TRANSPORT_FAILED) }
-            callbacks.onPipelineFailed(id, FailureReason.TRANSPORT_FAILED)
+    private fun transportConnected(id: String, generation: Long) {
+        if (released.get()) return
+        val accepted = synchronized(stateLock) {
+            val output = outputs[id]
+            val before = state.byId(id)?.state
+            val current = output != null && output.currentGeneration() == generation
+            val connectable = before == PipelineState.STARTING || before == PipelineState.RECONNECTING
+            if (current && connectable) {
+                cancelTimerLocked(id)
+                state = state.onConnected(id)
+                true
+            } else {
+                false
+            }
         }
+        if (!accepted) return
+        Log.i(TAG, "[$id] transport connected")
+        // Audio is declared on this transport before any media follows it.
+        val pipeline = synchronized(frameLock) { pipelines.firstOrNull { it.id == id } }
+        if (pipeline != null) sendAudioConfigTo(pipeline)
+    }
 
-        override fun onDisconnect() {
-            Log.i(TAG, "[$id] disconnected")
-            // A transport that drops while this output is still active is a
-            // failure of this output only. Before this fix the model kept the
-            // output LIVE after its socket had gone. A deliberate stop has
-            // already moved the output to STOPPED (or the engine is released),
-            // so it is ignored here and is not reported as a fault.
-            if (released.get()) return
-            val current = state.byId(id) ?: return
-            if (!current.state.isActive) return
-            Log.w(TAG, "[$id] transport dropped while ${current.state}")
-            mutate { it.fail(id, FailureReason.TRANSPORT_FAILED) }
-            callbacks.onPipelineFailed(id, FailureReason.TRANSPORT_FAILED)
+    /**
+     * The transport of [generation] was lost or refused. Startup failures are
+     * final (the all-or-nothing startup rule decides them). After startup, a
+     * recoverable loss is retried within a bounded budget, and a permanent one
+     * fails the output.
+     */
+    private fun transportLost(id: String, generation: Long, reason: FailureReason, detail: String) {
+        if (released.get()) return
+        val (outcome, target, superseded) = synchronized(stateLock) {
+            val target = outputs[id] ?: return
+            // Only the current generation may act. A superseded one is already accounted for.
+            if (target.currentGeneration() != generation) return
+            val before = state.byId(id)?.state ?: return
+            when (before) {
+                PipelineState.STARTING -> {
+                    val old = target.supersedeTransport()
+                    cancelTimerLocked(id)
+                    state = state.fail(id, reason)
+                    Triple(LossOutcome.Failed(reason), target, old)
+                }
+                PipelineState.CONNECTED, PipelineState.LIVE, PipelineState.RECONNECTING -> {
+                    val old = target.supersedeTransport()
+                    cancelTimerLocked(id)
+                    val used = state.byId(id)?.reconnectAttempts ?: 0
+                    when (val decision = OutputReconnectPolicy.decide(reason, used)) {
+                        is OutputReconnectPolicy.Decision.Retry -> {
+                            state = state.beginReconnect(id, reason)
+                            scheduleLocked(id, decision.delayMs) { attemptReconnect(id) }
+                            Triple(LossOutcome.Retrying(decision.attempt, reason), target, old)
+                        }
+                        is OutputReconnectPolicy.Decision.GiveUp -> {
+                            state = state.fail(id, reason)
+                            Triple(LossOutcome.Failed(reason), target, old)
+                        }
+                    }
+                }
+                else -> return
+            }
         }
+        // The socket is closed outside the lock: a close may join a thread that
+        // is itself waiting on these locks.
+        target.closeTransport(superseded)
+        Log.w(TAG, "[$id] transport lost ($reason): $detail")
+        when (outcome) {
+            is LossOutcome.Retrying -> callbacks.onPipelineReconnecting(id, outcome.attempt, outcome.reason)
+            is LossOutcome.Failed -> callbacks.onPipelineFailed(id, outcome.reason)
+        }
+    }
 
-        override fun onAuthError() {
-            Log.w(TAG, "[$id] auth error")
-            mutate { it.fail(id, FailureReason.TRANSPORT_FAILED) }
-            callbacks.onPipelineFailed(id, FailureReason.TRANSPORT_FAILED)
+    /** Timer task: begin one reconnect attempt, on the SAME endpoint, after its backoff. */
+    private fun attemptReconnect(id: String) {
+        if (released.get()) return
+        // Decide and mark the attempt under the lock; connect outside it. A
+        // connect can block on the network, and holding stateLock across it
+        // would stall the sender threads and every other output's transitions.
+        val (target, pipeline) = synchronized(stateLock) {
+            timers.remove(id)
+            val target = outputs[id] ?: return
+            val pipeline = synchronized(frameLock) { pipelines.firstOrNull { it.id == id } } ?: return
+            // Stop, session end, or a recovery already in progress all cancel this attempt.
+            if (state.byId(id)?.state != PipelineState.RECONNECTING) return
+            state = state.reconnectAttemptStarted(id)
+            Pair(target, pipeline)
         }
+        val generation = target.openTransport(pipeline.url)
+        if (generation == OutputPipeline.NO_TRANSPORT) return
+        synchronized(stateLock) {
+            // The watchdog arms only if this generation is still current and the
+            // output is still reconnecting. A synchronous connect failure has
+            // already superseded it, and a stop or session end cancels it.
+            if (target.currentGeneration() == generation &&
+                state.byId(id)?.state == PipelineState.RECONNECTING
+            ) {
+                scheduleLocked(id, OutputReconnectPolicy.ATTEMPT_TIMEOUT_MS) {
+                    attemptTimedOut(id, generation)
+                }
+            }
+        }
+    }
 
-        override fun onAuthSuccess() {
-        }
+    /** Watchdog: an attempt that has not connected in time counts as a failed attempt. */
+    private fun attemptTimedOut(id: String, generation: Long) {
+        val target = outputs[id] ?: return
+        if (target.hasConnected(generation)) return
+        transportLost(id, generation, FailureReason.TRANSPORT_FAILED, "attempt timed out")
+    }
 
-        override fun onNewBitrate(bitrate: Long) {
-            // Per-pipeline telemetry only; never surfaced as a headline
-            // number the engine has not measured itself.
-            Log.i(TAG, "[$id] bitrate ${bitrate / 1000} kbps")
+    /** Caller holds [stateLock]. Replaces any pending timer for [id]. */
+    private fun scheduleLocked(id: String, delayMs: Long, task: () -> Unit) {
+        timers.remove(id)?.cancel(false)
+        val pool = scheduler ?: Executors.newSingleThreadScheduledExecutor { runnable ->
+            Thread(runnable, "MGS-dual-recovery").apply { isDaemon = true }
+        }.also { scheduler = it }
+        try {
+            timers[id] = pool.schedule(
+                Runnable {
+                    try {
+                        task()
+                    } catch (error: Throwable) {
+                        Log.e(TAG, "[$id] recovery task failed", error)
+                    }
+                },
+                delayMs,
+                TimeUnit.MILLISECONDS
+            )
+        } catch (_: RejectedExecutionException) {
+            // Engine already shut down: nothing may be scheduled.
         }
+    }
+
+    /** Caller holds [stateLock]. */
+    private fun cancelTimerLocked(id: String) {
+        timers.remove(id)?.cancel(false)
+    }
+
+    /**
+     * One output failed for good. It is marked FAILED, its recovery timer is
+     * cancelled, and its transport stops sending. Its siblings are untouched.
+     * Callbacks fire after the lock is released.
+     */
+    private fun failOutput(id: String, reason: FailureReason) {
+        if (released.get()) return
+        val (target, superseded) = synchronized(stateLock) {
+            val before = state.byId(id)?.state
+            if (before == null || !before.isActive) return
+            val target = outputs[id]
+            val old = target?.supersedeTransport()
+            cancelTimerLocked(id)
+            state = state.fail(id, reason)
+            Pair(target, old)
+        }
+        if (target != null && superseded != null) target.closeTransport(superseded)
+        callbacks.onPipelineFailed(id, reason)
     }
 
     private fun renderLoop() {
@@ -676,7 +840,9 @@ internal class DualOutputEngine(
     private fun snapshot(): List<Pipeline> = synchronized(frameLock) {
         pipelines.filter { pipeline ->
             val lifecycle = state.byId(pipeline.id)
-            lifecycle != null && lifecycle.state.isActive
+            // A recovering output has no transport. Its frames are withheld, not queued.
+            lifecycle != null && lifecycle.state.isActive &&
+                lifecycle.state != PipelineState.RECONNECTING
         }
     }
 
@@ -789,8 +955,7 @@ internal class DualOutputEngine(
         val lifecycle = state.byId(id) ?: return
         if (!lifecycle.state.isActive) return
         Log.e(TAG, "[$id] output faulted: $message")
-        mutate { it.fail(id, FailureReason.INTERNAL) }
-        callbacks.onPipelineFailed(id, FailureReason.INTERNAL)
+        failOutput(id, FailureReason.INTERNAL)
     }
 
     private fun initEgl(): Boolean {
@@ -879,77 +1044,11 @@ internal class DualOutputEngine(
      * cannot be doing that at the same time: it re-enters `eglMakeCurrent`
      * per draw and tolerates the removed surface being gone.
      */
-
-    /**
-     * Reconnect attempts consumed in the CURRENT episode, per pipeline id.
-     * An episode opens on a transport failure and closes on a successful
-     * connect (the checker resets the count), so every later drop gets a
-     * fresh bounded budget. Guarded by [stateLock] like the pipeline states.
-     */
-    private val episodeAttempts = HashMap<String, Int>()
-
-    /**
-     * Retry ONE failed output's transport after a post-startup drop.
-     *
-     * Socket-only retry through [OutputPipeline.retryTransport] (the library's
-     * `reConnect`): the encoder, EGL surface and shared GL context are
-     * untouched, so the sibling output is never disturbed. The bounded budget
-     * and backoff are [DualReconnectPolicy]; the delay is handed to the
-     * library, which reconnects after it on its own IO dispatcher — no timer
-     * of ours to cancel on stop, because the release path's disconnect
-     * cancels the pending retry coroutine.
-     *
-     * Called by the service (main thread) after its startup rule decided this
-     * output may recover. Returns true only when the retry was accepted and
-     * the output is STARTING again.
-     */
-    fun retryPipeline(id: String, reason: FailureReason, reasonText: String): Boolean {
-        if (released.get()) return false
-        val lifecycle = state.byId(id) ?: return false
-        if (lifecycle.state != PipelineState.FAILED) return false
-        if (!DualReconnectPolicy.isRetryable(reason, reasonText)) return false
-        val used = synchronized(stateLock) { episodeAttempts[id] ?: 0 }
-        if (!DualReconnectPolicy.canRetry(used)) return false
-        val pipeline = synchronized(frameLock) { pipelines.firstOrNull { it.id == id } }
-            ?: return false
-        val attempt = used + 1
-        val accepted = pipeline.output.retryTransport(
-            DualReconnectPolicy.retryDelayMs(attempt), reasonText
-        )
-        if (!accepted) {
-            Log.w(TAG, "[$id] transport retry refused; output stays failed")
-            return false
-        }
-        synchronized(stateLock) {
-            episodeAttempts[id] = attempt
-            state = state.start(id)
-        }
-        Log.i(TAG, "[$id] transport retry accepted (attempt $attempt); awaiting reconnect")
-        // The output is recovering on its own: report the episode so the
-        // service can name it (attempt N of the budget) and mark the
-        // recovery once this output is live again.
-        callbacks.onPipelineReconnecting(id, attempt, reason)
-        return true
-    }
-
-    /** True when this output's reconnect budget is exhausted (honest reporting). */
-    fun reconnectsExhausted(id: String): Boolean =
-        synchronized(stateLock) {
-            !DualReconnectPolicy.canRetry(episodeAttempts[id] ?: 0)
-        }
-
-    /**
-     * Stop ONE pipeline without disturbing the other.
-     *
-     * GL surface teardown must happen with the context current, so the
-     * pipeline is removed from the render set first (the next pass stops
-     * drawing it) and its resources are then destroyed after making the
-     * shared context current on the CALLER's thread. The render loop
-     * cannot be doing that at the same time: it re-enters `eglMakeCurrent`
-     * per draw and tolerates the removed surface being gone.
-     */
     fun stopPipeline(id: String) {
+        // A stop during a recovery cancels its pending attempt or watchdog.
+        synchronized(stateLock) { cancelTimerLocked(id) }
         mutate { it.stop(id) }
+        outputs.remove(id)
         // Removing from `pipelines` under the lock makes the very next
         // render pass skip it. If that was the last output, the session
         // is over and the loop exits.
@@ -1025,6 +1124,15 @@ internal class DualOutputEngine(
     private fun releaseInternal(blocking: Boolean) {
         if (!released.compareAndSet(false, true)) return
         running.set(false)
+        // Invalidate every transport and cancel every recovery BEFORE any teardown.
+        // From here on, a retry or a late callback is discarded.
+        val superseded = synchronized(stateLock) {
+            for (id in timers.keys.toList()) cancelTimerLocked(id)
+            scheduler?.shutdownNow()
+            scheduler = null
+            outputs.values.map { output -> Pair(output, output.supersedeTransport()) }
+        }
+        // Sockets stay open until the audio producer has stopped (below).
         // Release capture BEFORE the GL objects it renders into.
         try {
             virtualDisplay?.release()
@@ -1036,6 +1144,8 @@ internal class DualOutputEngine(
         // fails an output during a deliberate stop. `released` is already set,
         // so any late callback is dropped by the guards above.
         stopAudio()
+        // Only now close the superseded sockets: the producer is gone first.
+        for ((output, old) in superseded) output.closeTransport(old)
         // Wake the renderer out of its bounded frame wait so teardown is
         // prompt instead of up to FRAME_WAIT_MS late.
         synchronized(frameAvailableLock) {
@@ -1104,6 +1214,7 @@ internal class DualOutputEngine(
         eglDisplay = EGL14.EGL_NO_DISPLAY
         eglContext = EGL14.EGL_NO_CONTEXT
         mutate { it.stopAll() }
+        outputs.clear()
         callbacks.onAllPipelinesEnded()
         Log.i(TAG, "engine released")
     }

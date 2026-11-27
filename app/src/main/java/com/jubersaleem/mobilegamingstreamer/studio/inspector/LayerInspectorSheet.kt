@@ -395,22 +395,6 @@ private fun GeometrySection(
         // SceneCanvasFrame core (aspect always preserved; FULL also
         // straightens rotation). Same write funnel as drags.
         ClayButtonRow {
-            // Phase 3: OBS-style one-tap Centre to canvas (the pure
-            // transform was already in the core; the button exposes it).
-            ClayButton(
-                label = "CENTER",
-                onClick = {
-                    onUpdateLayerTransform(
-                        sceneId, layer.id,
-                        SceneInspector.transformForCenter(
-                            anchorRect, layer.transform,
-                            refWidthPx / 2f, refHeightPx / 2f
-                        )
-                    )
-                },
-                modifier = Modifier.weight(1f),
-                style = ClayButtonStyle.Raised
-            )
             ClayButton(
                 label = "FIT",
                 onClick = {

@@ -39,9 +39,9 @@ import com.jubersaleem.mobilegamingstreamer.direct.DirectErrors
 import com.jubersaleem.mobilegamingstreamer.direct.DirectExternalEndPolicy
 import com.jubersaleem.mobilegamingstreamer.direct.DirectQuota
 import com.jubersaleem.mobilegamingstreamer.direct.DirectStats
-import com.jubersaleem.mobilegamingstreamer.direct.YouTubeSessionTelemetry
 import com.jubersaleem.mobilegamingstreamer.direct.QuotaAccounting
 import com.jubersaleem.mobilegamingstreamer.direct.YouTubeDirectApi
+import com.jubersaleem.mobilegamingstreamer.direct.YouTubeSessionTelemetry
 import com.jubersaleem.mobilegamingstreamer.isStartingBroadcastMessage
 import com.jubersaleem.mobilegamingstreamer.scene.SceneLiveWidgets
 import com.pedro.common.ConnectChecker
@@ -129,13 +129,6 @@ class RtmpBroadcastService : Service() {
     private var secondaryLabel = "Stream 2"
     private var primaryConfirmed = false
     private var secondaryConfirmed = false
-    /**
-     * Genuine RTMP delivery proof for ANY output this session (device ask:
-     * the floating pill worked on YouTube only). Wall-clock ms of the first
-     * confirmed output — 0 until one actually delivers. Persisted so a
-     * service/overlay recreation keeps TIME running.
-     */
-    private var rtmpConfirmedAtMs = 0L
     private var primaryFailed = false
     private var primaryFailureDetail = ""
     private var secondaryFailed = false
@@ -184,12 +177,11 @@ class RtmpBroadcastService : Service() {
     private val ytLedger = YouTubeSessionTelemetry.SessionLedger()
 
     /**
-     * Device-reported DAILY estimate (quota-optimization follow-up):
-     * chat provider ledger + direct control-plane ledger (both
-     * persisted per UTC day bucket) + Studio-discovery units (the one
-     * session-ledger method outside those guardrails). Displayed as
-     * "today ≈ N units" — an ESTIMATE from MGS's own ledgers, never a
-     * Cloud Console measurement.
+     * Device-reported DAILY estimate: chat provider ledger + Direct
+     * control-plane + viewer-stats ledgers (all persisted per PACIFIC
+     * midnight — Google's reset boundary) + Studio-discovery units.
+     * Displayed as "today ≈ N units" — an ESTIMATE from MGS's own
+     * ledgers, NEVER a Cloud Console measurement.
      */
     private fun ytDailyEstimateUnits(): Int {
         val now = System.currentTimeMillis()
@@ -202,21 +194,23 @@ class RtmpBroadcastService : Service() {
         } catch (_: Exception) {
             null
         }
-        val directEncoded = try {
+        val direct = try {
             getSharedPreferences(DirectQuota.PREFS, MODE_PRIVATE)
-                .getString(DirectQuota.KEY_LEDGER, null)
         } catch (_: Exception) {
             null
         }
+        val directEncoded = direct?.getString(DirectQuota.KEY_LEDGER, null)
+        val statsEncoded = direct?.getString(DirectQuota.KEY_STATS_LEDGER, null)
         val discovery = ytLedger.stat("liveBroadcasts.list")?.units ?: 0
-        return YouTubeSessionTelemetry.combinedDailyUnits(chatEncoded, directEncoded, now, discovery)
+        return YouTubeSessionTelemetry.combinedDailyUnits(
+            chatEncoded, directEncoded, now, discovery, statsEncoded
+        )
     }
+
     /** User-selectable stats cadence (normal 60s / saver 120s / manual). */
     @Volatile private var ytStatsMode = YouTubeSessionTelemetry.StatsMode.NORMAL
     /** 403 quotaExceeded latch: slow bounded retry, cached values kept. */
     @Volatile private var ytQuotaExhausted = false
-    /** Studio-managed discovery: at most one bounded pass per session. */
-    @Volatile private var studioDiscoveryStarted = false
     /** Manual stats refresh (MANUAL mode / REFRESH button). */
     @Volatile private var ytManualPollPending = false
     private var directStatsConcurrent: Long? = null
@@ -487,11 +481,6 @@ class RtmpBroadcastService : Service() {
                 ACTION_STOP -> stopBroadcast()
                 ACTION_SET_BITRATE -> setBitrate(intent)
                 ACTION_SET_VISUAL_QUALITY -> intent?.let { setVisualQuality(it) }
-                ACTION_SET_ABR_ENABLED -> intent?.let { setAbrEnabled(it.getBooleanExtra(EXTRA_ABR_ENABLED, true)) }
-                ACTION_MANUAL_STATS_POLL -> requestManualStatsPoll()
-                ACTION_SET_STATS_MODE -> intent?.let {
-                    setStatsMode(it.getStringExtra(EXTRA_STATS_MODE) ?: "normal")
-                }
                 ACTION_SET_STREAM_AUDIO_MUTED -> setStreamAudioMuted(intent.getBooleanExtra(EXTRA_STREAM_AUDIO_MUTED, false))
                 ACTION_SET_MIC_MUTED -> setMicMuted(intent.getBooleanExtra(EXTRA_MIC_MUTED, false))
                 ACTION_UPDATE_SCENE -> updateScene(
@@ -504,6 +493,10 @@ class RtmpBroadcastService : Service() {
                     intent?.let { parcelableIntent(it, EXTRA_RESULT_DATA) }
                 )
                 ACTION_CAPTURE_REAUTH_DENIED -> denyCaptureReauth()
+                ACTION_MANUAL_STATS_POLL -> requestManualStatsPoll()
+                ACTION_SET_STATS_MODE -> intent?.let {
+                    setStatsMode(it.getStringExtra(EXTRA_STATS_MODE) ?: "normal")
+                }
             }
         }
     }
@@ -515,14 +508,13 @@ class RtmpBroadcastService : Service() {
             addAction(ACTION_STOP)
             addAction(ACTION_SET_BITRATE)
             addAction(ACTION_SET_VISUAL_QUALITY)
-            addAction(ACTION_SET_ABR_ENABLED)
-            addAction(ACTION_MANUAL_STATS_POLL)
-            addAction(ACTION_SET_STATS_MODE)
             addAction(ACTION_SET_STREAM_AUDIO_MUTED)
             addAction(ACTION_SET_MIC_MUTED)
             addAction(ACTION_UPDATE_SCENE)
             addAction(ACTION_REAUTHORIZE_CAPTURE)
             addAction(ACTION_CAPTURE_REAUTH_DENIED)
+            addAction(ACTION_MANUAL_STATS_POLL)
+            addAction(ACTION_SET_STATS_MODE)
         }
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(commandReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
         else registerReceiver(commandReceiver, filter)
@@ -537,9 +529,6 @@ class RtmpBroadcastService : Service() {
             ACTION_STOP -> stopBroadcast()
             ACTION_SET_BITRATE -> intent?.let { setBitrate(it) }
             ACTION_SET_VISUAL_QUALITY -> intent?.let { setVisualQuality(it) }
-            ACTION_SET_ABR_ENABLED -> intent?.let { setAbrEnabled(it.getBooleanExtra(EXTRA_ABR_ENABLED, true)) }
-            ACTION_MANUAL_STATS_POLL -> requestManualStatsPoll()
-            ACTION_SET_STATS_MODE -> intent?.let { setStatsMode(it.getStringExtra(EXTRA_STATS_MODE) ?: "normal") }
             ACTION_SET_STREAM_AUDIO_MUTED -> intent?.let { setStreamAudioMuted(it.getBooleanExtra(EXTRA_STREAM_AUDIO_MUTED, false)) }
             ACTION_SET_MIC_MUTED -> intent?.let { setMicMuted(it.getBooleanExtra(EXTRA_MIC_MUTED, false)) }
             ACTION_UPDATE_SCENE -> updateScene(
@@ -547,47 +536,32 @@ class RtmpBroadcastService : Service() {
                 intent?.getStringExtra(EXTRA_SCENE_TRANSITION),
                 startId
             )
+            ACTION_MANUAL_STATS_POLL -> requestManualStatsPoll()
+            ACTION_SET_STATS_MODE -> intent?.let {
+                setStatsMode(it.getStringExtra(EXTRA_STATS_MODE) ?: "normal")
+            }
         }
         return START_NOT_STICKY
     }
 
     /**
-     * Batch 3: a mid-session governor switch must reach the RUNNING
-     * service — otherwise the UI toggle and the encoder disagree until the
-     * next session. Disabling pauses the governor at the current bitrate;
-     * enabling resumes it (the policy owns its own state; no reset).
-     */
-    /**
      * Manual statistics refresh: wakes the stats worker's wait (MANUAL
      * mode, or an impatient user at any cadence). One broadcast = one
      * poll — never a loop.
      */
-    /** Mid-session cadence switch — the worker's next sleep uses it. */
-    private fun setStatsMode(modeRaw: String) {
-        val mode = YouTubeSessionTelemetry.decodeMode(modeRaw)
-        if (ytStatsMode == mode) return
-        ytStatsMode = mode
-        recordDiagnostic(DiagnosticEventId.DIRECT_STATS, "stats cadence: ${modeRaw}")
-        ytManualPollPending = false
-        try { directWorker?.interrupt() } catch (_: Exception) { }
-    }
-
     private fun requestManualStatsPoll() {
         ytManualPollPending = true
         try { directWorker?.interrupt() } catch (_: Exception) { }
     }
 
-    private fun setAbrEnabled(enabled: Boolean) {
-        if (abrEnabled == enabled) return
-        abrEnabled = enabled
-        abrLastProof = if (enabled) "governor resumed" else "governor paused"
-        abrLastProofMs = SystemClock.elapsedRealtime()
-        recordDiagnostic(
-            DiagnosticEventId.ABR_ADJUSTED,
-            if (enabled) "governor enabled mid-session; resumes from the applied bitrate"
-            else "governor disabled mid-session; bitrate held"
-        )
-        update(currentMessage)
+    /** Mid-session cadence switch — the worker's next sleep uses it. */
+    private fun setStatsMode(modeRaw: String) {
+        val mode = YouTubeSessionTelemetry.decodeMode(modeRaw)
+        if (ytStatsMode == mode) return
+        ytStatsMode = mode
+        recordDiagnostic(DiagnosticEventId.DIRECT_STATS, "stats cadence: $modeRaw")
+        ytManualPollPending = false
+        try { directWorker?.interrupt() } catch (_: Exception) { }
     }
 
     private fun setBitrate(intent: Intent) {
@@ -990,7 +964,6 @@ class RtmpBroadcastService : Service() {
     private fun confirmSecondaryOutput(how: String) {
         if (secondaryConfirmed || secondaryFailed) return
         secondaryConfirmed = true
-        if (rtmpConfirmedAtMs == 0L) rtmpConfirmedAtMs = System.currentTimeMillis()
         secondaryDetail = ""
         secondaryStartupDeadlineMs = 0L
         recomputeAggregate()
@@ -1007,141 +980,6 @@ class RtmpBroadcastService : Service() {
      * stays dismissed, and a denied overlay permission retries on the
      * next confirmation instead of giving up.
      */
-    /**
-     * Studio-managed discovery (quota-optimization task): a session that
-     * did NOT provision a YouTube broadcast (manual RTMP to a YouTube
-     * Studio-configured event) discovers the active broadcast with a
-     * BOUNDED retry — one liveBroadcasts.list?broadcastStatus=active
-     * per 60 s, max 5 attempts, then an honest give-up. Discovery only
-     * feeds the dashboard: it can never start, stop or restart RTMP,
-     * and it never creates/updates/binds a broadcast (manual mode).
-     */
-    private fun maybeStartStudioDiscovery() {
-        if (studioDiscoveryStarted) return
-        if (!directBroadcastId.isNullOrBlank()) return // provisioned: cached ids exist
-        if (stopping || !streamingConfirmed) return
-        studioDiscoveryStarted = true
-        val linked = try {
-            val chatState = ChatManagerHolder.get(this)
-                .authState(
-                    com.jubersaleem.mobilegamingstreamer.chat.ChatProviderId.YOUTUBE
-                )
-            chatState is com.jubersaleem.mobilegamingstreamer.chat.ChatDeviceAuth.State.Authorized
-        } catch (_: Exception) {
-            false
-        }
-        if (!linked) return // no YouTube account: stats stay honestly unavailable
-        val worker = Thread({
-            var attempt = 0
-            while (!stopping && attempt < YouTubeSessionTelemetry.DISCOVERY_MAX_ATTEMPTS) {
-                when (YouTubeSessionTelemetry.discoveryDecision(attempt)) {
-                    YouTubeSessionTelemetry.DiscoveryAction.WAIT_FIRST,
-                    YouTubeSessionTelemetry.DiscoveryAction.DISCOVER -> {
-                        attempt += 1
-                        if (YouTubeSessionTelemetry.discoveryDecision(attempt) ==
-                            YouTubeSessionTelemetry.DiscoveryAction.DISCOVER) {
-                            handler.post { update("Looking for your YouTube broadcast…") }
-                            val found = discoverStudioBroadcastOnce(attempt)
-                            if (found) return@Thread
-                        }
-                        try { Thread.sleep(YouTubeSessionTelemetry.DISCOVERY_INTERVAL_MS) }
-                        catch (_: InterruptedException) { return@Thread }
-                    }
-                    YouTubeSessionTelemetry.DiscoveryAction.GIVE_UP -> {
-                        handler.post {
-                            if (!stopping) update(YouTubeSessionTelemetry.discoveryGiveUpMessage)
-                        }
-                        return@Thread
-                    }
-                }
-            }
-            handler.post {
-                if (!stopping) update(YouTubeSessionTelemetry.discoveryGiveUpMessage)
-            }
-        }, "MGS-StudioDiscovery")
-        worker.isDaemon = true
-        worker.start()
-    }
-
-    /**
-     * ONE discovery attempt. Returns true when a broadcast was found and
-     * the stats control plane started with the cached ids.
-     */
-    private fun discoverStudioBroadcastOnce(attempt: Int): Boolean {
-        val token = when (val auth = ChatManagerHolder.directTokens(this).authorizeSilently()) {
-            is SilentAuth.Granted -> auth.accessToken
-            else -> {
-                recordDiagnostic(DiagnosticEventId.DIRECT_STATS,
-                    "discovery attempt $attempt skipped: no silent token")
-                // A silent mint that needs interaction will keep needing
-                // it — give up honestly instead of looping.
-                handler.post {
-                    if (!stopping) {
-                        update(
-                            "Connect your YouTube account in the app to see live " +
-                                "statistics — the stream continues without them."
-                        )
-                    }
-                }
-                return true // stop the discovery loop (not a failure loop)
-            }
-        }
-        return when (
-            val outcome = YouTubeDirectApi.listActiveBroadcasts(
-                UrlConnectionTransport(), token
-            )
-        ) {
-            is YouTubeChatApi.ApiOutcome.Ok -> {
-                ytLedger.record(
-                    "liveBroadcasts.list", YouTubeSessionTelemetry.SessionLedger.Costs.LIVE_BROADCASTS_LIST,
-                    ok = true, nowMs = System.currentTimeMillis(),
-                    cause = "studio_discovery"
-                )
-                val candidates = outcome.value.map { bc ->
-                    YouTubeSessionTelemetry.DiscoveredBroadcast(
-                        broadcastId = bc.id,
-                        videoId = null, // videos.list identity: broadcast id serves
-                        liveChatId = null,
-                        lifeCycleStatus = bc.lifeCycleStatus.orEmpty(),
-                        actualStartMs = null
-                    )
-                }
-                val picked = YouTubeSessionTelemetry.pickBroadcast(candidates)
-                if (picked == null) {
-                    recordDiagnostic(DiagnosticEventId.DIRECT_STATS,
-                        "discovery attempt $attempt: no active broadcast yet")
-                    false
-                } else {
-                    recordDiagnostic(DiagnosticEventId.DIRECT_STATS,
-                        "discovery: found broadcast ${picked.broadcastId}")
-                    handler.post {
-                        if (stopping || !directBroadcastId.isNullOrBlank()) return@post
-                        directBroadcastId = picked.broadcastId
-                        directVideoId = null // stats fall back to the broadcast id
-                        startDirectControlPlane()
-                        update("YouTube dashboard attached to your Studio broadcast")
-                    }
-                    true
-                }
-            }
-            is YouTubeChatApi.ApiOutcome.Error -> {
-                ytLedger.record(
-                    "liveBroadcasts.list", YouTubeSessionTelemetry.SessionLedger.Costs.LIVE_BROADCASTS_LIST,
-                    ok = false, nowMs = System.currentTimeMillis(),
-                    cause = "studio_discovery"
-                )
-                recordDiagnostic(DiagnosticEventId.DIRECT_STATS,
-                    "discovery attempt $attempt failed: ${outcome.error.reason}")
-                false
-            }
-            YouTubeChatApi.ApiOutcome.TransportFailed -> {
-                recordDiagnostic(DiagnosticEventId.DIRECT_STATS,
-                    "discovery attempt $attempt: network unreachable")
-                false
-            }
-        }
-    }
-
     private fun maybeRestoreOverlayOnConfirm() {
         if (!streamingConfirmed || overlayRestoredOnConfirm) return
         if (!Settings.canDrawOverlays(this)) return
@@ -1262,8 +1100,7 @@ class RtmpBroadcastService : Service() {
                     appliedBps = appliedBitrateBps,
                     requestedBps = requestedBitrateBps,
                     profileMinBps = range.minBps,
-                    signalValid = valid,
-                    rapidDown = !directLiveConfirmed && requestedBitrateBps > 0
+                    signalValid = valid
                 ),
                 activeProfileQuality,
                 activeProfileFps
@@ -1750,21 +1587,12 @@ class RtmpBroadcastService : Service() {
         lastPositiveBitrateAt = 0L
         lastPositiveFpsAt = 0L
         lastOutputFps = 0
-        // Network memory: the previous session's smoothed delivered
-        // throughput becomes the next session's starting hint, so a weak
-        // uplink does not open at the top of the ladder and starve
-        // (device-reported: YouTube never confirmed LIVE on ~0.5 Mbps).
-        if (abrPolicy.measuredBps > 0.0) {
-            try {
-                getSharedPreferences(NetworkMemory.PREFS, MODE_PRIVATE).edit()
-                    .putString(
-                        NetworkMemory.KEY,
-                        NetworkMemory.encodeKbps((abrPolicy.measuredBps / 1000.0).toInt().coerceAtLeast(1))
-                    )
-                    .apply()
-            } catch (_: Exception) { }
-        }
         abrPolicy.startSession()
+        requestedBitrateBps = 0
+        appliedBitrateBps = 0
+        abrLastProof = ""
+        abrLastProofMs = 0L
+        liveTransitionFired = false
         // Dashboard stats cadence: the user's persisted choice (normal
         // 60s / battery saver 120s / manual), read fresh each session.
         ytStatsMode = YouTubeSessionTelemetry.decodeMode(
@@ -1773,17 +1601,12 @@ class RtmpBroadcastService : Service() {
         )
         ytQuotaExhausted = false
         ytManualPollPending = false
-        requestedBitrateBps = 0
-        appliedBitrateBps = 0
-        abrLastProof = ""
-        abrLastProofMs = 0L
-        liveTransitionFired = false
         directStatsConcurrent = null
         directStatsTotal = null
         directStatsLikes = null
         directLiveStartMs = 0L
         directStatsAtMs = 0L
-        rtmpConfirmedAtMs = 0L
+        directSessionUnits.set(0)
         stopDirectWorker()
         try {
             ChatManagerHolder.resetChatCountsIfPresent()
@@ -2053,7 +1876,6 @@ class RtmpBroadcastService : Service() {
                                 }
                             }
                             primaryConfirmed = true
-                            if (rtmpConfirmedAtMs == 0L) rtmpConfirmedAtMs = System.currentTimeMillis()
                             recomputeAggregate()
                             maybeFireLiveTransition()
                             lastBitrate = routing.bitrate
@@ -2070,10 +1892,7 @@ class RtmpBroadcastService : Service() {
                             if (!CaptureSessionPolicy.isInterrupted(captureState.phase)) {
                                 update("LIVE • ${routing.bitrate / 1000} kbps", routing.bitrate)
                             }
-                            if (firstConfirmation) {
-                                maybeRestoreOverlayOnConfirm()
-                                maybeStartStudioDiscovery()
-                            }
+                            if (firstConfirmation) maybeRestoreOverlayOnConfirm()
                         }
                     }
                 }
@@ -2550,14 +2369,6 @@ class RtmpBroadcastService : Service() {
         display = null
         captureState = CaptureSessionPolicy.onCaptureStarted(captureState)
         handler.postDelayed(dualStartupDeadline, STARTUP_TIMEOUT_MS)
-        // Dual sessions with a YouTube Direct output run the same control
-        // plane (stats + lifecycle confirmation) as the shared path. Before
-        // this call the worker that publishes WATCHING, VIEWS and the
-        // confirmed live start (TIME) existed only on the shared path, so a
-        // dual session showed "—" forever for all three. No-op for
-        // custom-only dual sessions (it returns early without a provisioned
-        // broadcast id).
-        startDirectControlPlane()
         publishState(false, BroadcastStatusMessages.CONNECTING, 0L)
         update(BroadcastStatusMessages.CONNECTING)
         recordDiagnostic(DiagnosticEventId.SESSION_STARTED, "dual output starting: " + plan.describeSafe())
@@ -2619,40 +2430,6 @@ class RtmpBroadcastService : Service() {
     @Volatile
     private var dualOverallLive = false
 
-    /**
-     * Start ONE bounded reconnect for a dropped dual output.
-     *
-     * The backoff and budget come from [DualReconnectPolicy]; the delay is
-     * carried by the library's own retry coroutine (`RtmpClient.reConnect`),
-     * which the engine's release path cancels through its normal disconnect.
-     * Returns true only when a retry was accepted and the session should
-     * therefore keep the output counted as recovering (STARTING) rather than
-     * ended.
-     */
-    private fun scheduleDualRetry(
-        engine: DualOutputEngine,
-        id: String,
-        reason: FailureReason
-    ): Boolean {
-        val reasonText = reason.describe()
-        if (!DualReconnectPolicy.isRetryable(reason, reasonText)) return false
-        val label = dualLabels[id] ?: id
-        if (engine.reconnectsExhausted(id)) {
-            recordDiagnostic(
-                DiagnosticEventId.SECONDARY_FAILED,
-                DualReconnectPolicy.exhaustedMessage(label)
-            )
-            return false
-        }
-        val accepted = engine.retryPipeline(id, reason, reasonText)
-        if (accepted) {
-            recordDiagnostic(
-                DiagnosticEventId.SECONDARY_RECONNECT,
-                "output $label dropped: bounded reconnect running"
-            )
-        }
-        return accepted
-    }
     /** Outputs currently inside a bounded recovery. Used only to report a recovery once. */
     private val dualRecovering = HashSet<String>()
 
@@ -2730,17 +2507,10 @@ class RtmpBroadcastService : Service() {
                     )
                     return@post
                 }
-                // After startup a transport drop is retried on this output
-                // alone (bounded backoff, socket-only retry): a mobile network
-                // blip must not permanently remove the second audience. The
-                // sibling keeps delivering while the retry runs.
-                val retried = if (engine != null && !stopping) {
-                    scheduleDualRetry(engine, id, reason)
-                } else {
-                    false
-                }
+                // After startup, one destination failing must not end the
+                // session while another is still delivering.
                 recomputeDualAggregate()
-                if (engine != null && !retried && !engine.lifecycle().sessionShouldContinue) {
+                if (engine != null && !engine.lifecycle().sessionShouldContinue) {
                     stopBroadcast("All outputs stopped: " + reason.describe())
                 }
             }
@@ -3261,13 +3031,7 @@ class RtmpBroadcastService : Service() {
         directLiveVerifyStop = false
         val worker = Thread({
             var transitionAttempts = 0
-            var deadlineMs = SystemClock.elapsedRealtime() + DIRECT_LIVE_VERIFY_TIMEOUT_MS
-            val hardDeadlineMs = SystemClock.elapsedRealtime() + DIRECT_LIVE_VERIFY_MAX_MS
-            var lastSentBytes = -1L
-            var prevSentAtMs = 0L
-            var lastSendKbps = -1
-            var stallPolls = 0
-            var sentEverGrew = false
+            val deadlineMs = SystemClock.elapsedRealtime() + DIRECT_LIVE_VERIFY_TIMEOUT_MS
             while (!directLiveVerifyStop && !stopping) {
                 val token = when (val auth = ChatManagerHolder.directTokens(this).authorizeSilently()) {
                     is SilentAuth.Granted -> auth.accessToken
@@ -3295,46 +3059,11 @@ class RtmpBroadcastService : Service() {
                     }
                 }
                 if (directLiveVerifyStop || stopping) return@Thread
-                // Request the broadcast LIVE while YouTube still reports it
-                // waiting. The old 5-attempt cap could burn out in the first
-                // minutes (ingest not yet marked active, or quota-guardrail
-                // skips) and then poll "status=ready" forever while the
-                // stream ran. Budget now spans the whole verification window,
-                // and a skipped call does not consume an attempt.
-                if (!directLiveConfirmed && transitionAttempts < DIRECT_LIVE_TRANSITION_ATTEMPTS) {
-                    if (requestDirectTransition(broadcastId, YouTubeDirectApi.Transition.LIVE, token)) {
-                        transitionAttempts += 1
-                    }
+                if (!directLiveConfirmed && transitionAttempts < 5) {
+                    transitionAttempts += 1
+                    requestDirectTransition(broadcastId, YouTubeDirectApi.Transition.LIVE, token)
                 }
                 if (directLiveVerifyStop || stopping) return@Thread
-                // Delivery evidence: bytes the RTMP socket accepted since
-                // the previous poll. Moving bytes keep the window open
-                // (capped by DIRECT_LIVE_VERIFY_MAX_MS); frozen bytes fail
-                // fast instead of burning the whole window.
-                val sentBytes = streamBytesSent()
-                val sampleMs = SystemClock.elapsedRealtime()
-                if (sentBytes != null) {
-                    if (lastSentBytes >= 0) {
-                        val delta = sentBytes - lastSentBytes
-                        when {
-                            delta > 0 -> {
-                                sentEverGrew = true
-                                stallPolls = 0
-                                deadlineMs = minOf(
-                                    sampleMs + DIRECT_LIVE_VERIFY_TIMEOUT_MS, hardDeadlineMs
-                                )
-                            }
-                            delta == 0L -> stallPolls += 1
-                            else -> stallPolls = 0 // counter reset (reconnect)
-                        }
-                        if (prevSentAtMs > 0 && delta > 0) {
-                            val dtMs = (sampleMs - prevSentAtMs).coerceAtLeast(1)
-                            lastSendKbps = ((delta * 8L) / dtMs).toInt().coerceAtLeast(0)
-                        }
-                    }
-                    prevSentAtMs = sampleMs
-                    lastSentBytes = sentBytes
-                }
                 when (val outcome = YouTubeDirectApi.getBroadcast(UrlConnectionTransport(), token, broadcastId)) {
                     is YouTubeChatApi.ApiOutcome.Ok -> {
                         val broadcast = outcome.value
@@ -3370,22 +3099,11 @@ class RtmpBroadcastService : Service() {
                                 } else {
                                     com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle.DirectPhase.STARTING
                                 }
-                                var detail =
-                                    "Waiting for YouTube LIVE confirmation (status=${lifecycle ?: "unknown"})."
-                                // Measured evidence only: the delivered kbps
-                                // is what the socket accepted, never a guess.
-                                if (lastSendKbps > 0 && requestedBitrateBps > 0) {
-                                    detail += if (lastSendKbps < requestedBitrateBps / 2) {
-                                        if (abrEnabled) {
-                                            " Sending ≈$lastSendKbps kbps of ${requestedBitrateBps / 1000} target — a slow upload delays LIVE; Auto bitrate is adapting."
-                                        } else {
-                                            " Sending ≈$lastSendKbps kbps of ${requestedBitrateBps / 1000} target — lower VIDEO BITRATE in the floating controls."
-                                        }
-                                    } else {
-                                        " Sending ≈$lastSendKbps kbps."
-                                    }
-                                }
-                                setDirectPhase(phase, detail, liveConfirmed = false)
+                                setDirectPhase(
+                                    phase,
+                                    "Waiting for YouTube LIVE confirmation (status=${lifecycle ?: "unknown"}).",
+                                    liveConfirmed = false
+                                )
                             }
                         }
                     }
@@ -3400,22 +3118,10 @@ class RtmpBroadcastService : Service() {
                         recordDiagnostic(DiagnosticEventId.DIRECT_TRANSITION, "verify failed: network unreachable")
                     }
                 }
-                if (sentEverGrew && stallPolls >= DIRECT_LIVE_VERIFY_STALL_POLLS) {
-                    setDirectPhase(
-                        com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle.DirectPhase.FAILED,
-                        "YouTube LIVE was not confirmed: data stopped reaching YouTube (send stalled).",
-                        liveConfirmed = false
-                    )
-                    return@Thread
-                }
                 if (SystemClock.elapsedRealtime() >= deadlineMs) {
                     setDirectPhase(
                         com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle.DirectPhase.FAILED,
-                        if (sentEverGrew) {
-                            "YouTube LIVE was not confirmed before timeout; the upload kept sending — check its speed and the stream quality."
-                        } else {
-                            "YouTube LIVE was not confirmed before timeout."
-                        },
+                        "YouTube LIVE was not confirmed before timeout.",
                         liveConfirmed = false
                     )
                     return@Thread
@@ -3428,17 +3134,6 @@ class RtmpBroadcastService : Service() {
         worker.start()
     }
 
-    /**
-     * Cumulative bytes the RTMP library's socket accepted, read from the
-     * verify thread. Null when no session/client exists — the caller then
-     * falls back to the plain fixed deadline (no invented evidence).
-     */
-    private fun streamBytesSent(): Long? = try {
-        display?.getStreamClient()?.getBytesSend()
-    } catch (_: Exception) {
-        null
-    }
-
     private fun sleepDirectVerify(ms: Long): Boolean {
         return try {
             Thread.sleep(ms)
@@ -3448,38 +3143,26 @@ class RtmpBroadcastService : Service() {
         }
     }
 
-    private fun requestDirectTransition(broadcastId: String, target: String, accessToken: String): Boolean {
+    private fun requestDirectTransition(broadcastId: String, target: String, accessToken: String) {
         try {
             if (!directSpend(YouTubeDirectApi.COST_TRANSITION)) {
                 recordDiagnostic(DiagnosticEventId.DIRECT_TRANSITION, "$target skipped: Direct quota guardrail")
-                return false
+                return
             }
             when (val outcome = YouTubeDirectApi.transitionBroadcast(
                 UrlConnectionTransport(), accessToken, broadcastId, target
             )) {
-                is YouTubeChatApi.ApiOutcome.Ok -> {
+                is YouTubeChatApi.ApiOutcome.Ok ->
                     recordDiagnostic(DiagnosticEventId.DIRECT_TRANSITION, "$target → ${outcome.value ?: "unanswered"}")
-                    // YouTube answered: the attempt happened. (The caller
-                    // counts it against the retry budget; skips must not.)
-                    return true
-                }
                 is YouTubeChatApi.ApiOutcome.Error -> {
                     settleDirectRefund(outcome, YouTubeDirectApi.COST_TRANSITION)
                     recordDiagnostic(DiagnosticEventId.DIRECT_TRANSITION, "$target failed: ${DirectErrors.fromApi(outcome.error).message}")
-                    // A REFUSED answer is still an answer: the ingest may not
-                    // have been marked active yet, so the caller retries on a
-                    // later poll until the window's budget is spent.
-                    return true
                 }
-                YouTubeChatApi.ApiOutcome.TransportFailed -> {
+                YouTubeChatApi.ApiOutcome.TransportFailed ->
                     recordDiagnostic(DiagnosticEventId.DIRECT_TRANSITION, "$target failed: network unreachable")
-                    // Nothing reached YouTube; do not consume the budget.
-                    return false
-                }
             }
         } catch (error: Exception) {
             recordDiagnostic(DiagnosticEventId.DIRECT_TRANSITION, "$target failed: ${error.javaClass.simpleName}")
-            return false
         }
     }
 
@@ -3590,8 +3273,6 @@ class RtmpBroadcastService : Service() {
     }
 
     /** Poll exact broadcast lifecycle; detect external end/revocation (worker thread). */
-
-
     private fun handleDirectExternalCompletion(detail: String) {
         if (directExternalCompletionHandled || stopping) return
         directExternalCompletionHandled = true
@@ -3622,28 +3303,39 @@ class RtmpBroadcastService : Service() {
                 return false
             }
         }
+        // The guardrail reservation decides whether a request actually
+        // goes out: a refused spend never reaches Google, so it must
+        // not land in the session ledger either.
+        var reserved = false
         val outcome = DirectStats.fetch(
             UrlConnectionTransport(), token, videoId,
-            refund = ::directRefund, spend = ::directSpend
+            refund = ::directStatsRefund,
+            spend = { cost ->
+                reserved = directStatsSpend(cost)
+                reserved
+            }
         )
         // Session ledger: count ONLY requests that actually reached
         // Google (Ok or API error cost real units; a transport failure
         // never reached the wire and is refunded by the guardrail).
-        when (outcome) {
-            is DirectStats.Outcome.Ok -> ytLedger.record(
-                "videos.list", YouTubeSessionTelemetry.SessionLedger.Costs.VIDEOS_LIST,
-                ok = true, nowMs = System.currentTimeMillis(),
-                cause = "stats_poll"
-            )
-            is DirectStats.Outcome.Unavailable ->
-                if (!outcome.failure.retryable || outcome.failure.kind !=
-                    com.jubersaleem.mobilegamingstreamer.direct.DirectErrors.Kind.NETWORK) {
-                    ytLedger.record(
-                        "videos.list", YouTubeSessionTelemetry.SessionLedger.Costs.VIDEOS_LIST,
-                        ok = false, nowMs = System.currentTimeMillis(),
-                        cause = "stats_poll"
-                    )
-                }
+        if (reserved) {
+            when (outcome) {
+                is DirectStats.Outcome.Ok -> ytLedger.record(
+                    "videos.list", YouTubeSessionTelemetry.SessionLedger.Costs.VIDEOS_LIST,
+                    ok = true, nowMs = System.currentTimeMillis(),
+                    cause = "stats_poll"
+                )
+                is DirectStats.Outcome.Unavailable ->
+                    if (!outcome.failure.retryable || outcome.failure.kind !=
+                        DirectErrors.Kind.NETWORK
+                    ) {
+                        ytLedger.record(
+                            "videos.list", YouTubeSessionTelemetry.SessionLedger.Costs.VIDEOS_LIST,
+                            ok = false, nowMs = System.currentTimeMillis(),
+                            cause = "stats_poll"
+                        )
+                    }
+            }
         }
         when (outcome) {
             is DirectStats.Outcome.Ok -> {
@@ -3662,9 +3354,10 @@ class RtmpBroadcastService : Service() {
                 // External-end detection from the combined response
                 // (quota-optimization task): actualEndTime published =
                 // YouTube ended the broadcast — no second
-                // liveBroadcasts.list per cycle (saves 120 units/hour).
+                // liveBroadcasts.list per cycle.
                 if (outcome.stats.actualEndMs != null &&
-                    !directExternalCompletionHandled && !stopping) {
+                    !directExternalCompletionHandled && !stopping
+                ) {
                     val decision = DirectExternalEndPolicy.decide(
                         lifecycle = "complete",
                         broadcastMissing = false,
@@ -3694,8 +3387,10 @@ class RtmpBroadcastService : Service() {
                 // Quota-optimization failure policy: quota exhaustion is
                 // DISTINCT from auth/permission/network trouble — slow
                 // bounded retry, cached values kept, honest stale line.
-                if (outcome.failure.kind == com.jubersaleem.mobilegamingstreamer.direct.DirectErrors.Kind.QUOTA &&
-                    !ytQuotaExhausted) {
+                if (outcome.failure.kind == DirectErrors.Kind.QUOTA &&
+                    outcome.failure.message != DirectErrors.quotaGuardrail().message &&
+                    !ytQuotaExhausted
+                ) {
                     ytQuotaExhausted = true
                     handler.post {
                         update(
@@ -3718,29 +3413,53 @@ class RtmpBroadcastService : Service() {
         }
     }
 
+    /** Direct units spent since GO LIVE, every Direct spend counted. Reported at stop. */
+    private val directSessionUnits = java.util.concurrent.atomic.AtomicInteger(0)
+
     /** Direct guardrail spend (caller persists the ledger first). */
-    private fun directSpend(cost: Int): Boolean {
+    private fun directSpend(cost: Int): Boolean =
+        directSpendCapped(cost, DirectQuota.CONTROL_CAP, DirectQuota.KEY_LEDGER)
+
+    /**
+     * Viewer stats spend from their own partition (cap
+     * [DirectQuota.STATS_CAP], own ledger slot): polling can never
+     * consume the control-plane budget the LIVE transitions need.
+     */
+    private fun directStatsSpend(cost: Int): Boolean =
+        directSpendCapped(cost, DirectQuota.STATS_CAP, DirectQuota.KEY_STATS_LEDGER)
+
+    private fun directSpendCapped(cost: Int, cap: Int, key: String): Boolean {
         return try {
             val prefs = getSharedPreferences(DirectQuota.PREFS, MODE_PRIVATE)
             val spent = DirectQuota.spend(
-                prefs.getString(DirectQuota.KEY_LEDGER, null),
-                System.currentTimeMillis(), cost
+                prefs.getString(key, null),
+                System.currentTimeMillis(), cost, cap
             ) ?: return false
-            prefs.edit().putString(DirectQuota.KEY_LEDGER, spent.second).apply()
+            prefs.edit().putString(key, spent.second).apply()
+            directSessionUnits.addAndGet(cost)
             true
         } catch (_: Exception) {
             false
         }
     }
 
-    /** P4 refund: return provably unprocessed units to the Direct ledger. */
+    /** Refund (control-plane slot): return provably unprocessed units. */
     private fun directRefund(cost: Int) {
+        directRefundCapped(cost, DirectQuota.KEY_LEDGER)
+    }
+
+    /** Refund (viewer-stats slot): returns to the same partition that spent. */
+    private fun directStatsRefund(cost: Int) {
+        directRefundCapped(cost, DirectQuota.KEY_STATS_LEDGER)
+    }
+
+    private fun directRefundCapped(cost: Int, key: String) {
         try {
             val prefs = getSharedPreferences(DirectQuota.PREFS, MODE_PRIVATE)
             prefs.edit().putString(
-                DirectQuota.KEY_LEDGER,
+                key,
                 DirectQuota.refund(
-                    prefs.getString(DirectQuota.KEY_LEDGER, null),
+                    prefs.getString(key, null),
                     System.currentTimeMillis(), cost
                 )
             ).apply()
@@ -3871,6 +3590,13 @@ class RtmpBroadcastService : Service() {
         // only when this app is initiating stop. Never block local teardown.
         val completedBroadcast = directBroadcastId
         val externallyCompleted = skipDirectComplete && !completedBroadcast.isNullOrBlank()
+        val sessionUnits = directSessionUnits.get()
+        if (sessionUnits > 0) {
+            recordDiagnostic(
+                DiagnosticEventId.DIRECT_STATS,
+                "Direct session used $sessionUnits units (transitions, stats, lifecycle)"
+            )
+        }
         stopDirectWorker()
         stopDirectLiveVerification()
         if (!completedBroadcast.isNullOrBlank()) {
@@ -3909,7 +3635,6 @@ class RtmpBroadcastService : Service() {
         } catch (_: Exception) { }
         directStatsConcurrent = null
         directStatsTotal = null
-        directStatsLikes = null
         directLiveStartMs = 0L
         directStatsAtMs = 0L
         captureState = CaptureSessionPolicy.onStopped(captureState)
@@ -3917,10 +3642,6 @@ class RtmpBroadcastService : Service() {
         streamingConfirmed = false
         primaryConfirmed = false
         secondaryConfirmed = false
-        // Batch 2: a STOP clears the session's LIVE confirmations and
-        // timestamps — the RTMP delivery proof must never survive into
-        // the stopped state (no stale LIVE pill, no running timer).
-        rtmpConfirmedAtMs = 0L
         secondaryBitrate = 0L
         lastBitrate = 0L
         val active = display
@@ -4076,17 +3797,12 @@ class RtmpBroadcastService : Service() {
             // the moment any output confirms (e.g. an extra wins the
             // race while the primary still handshakes).
             if (live && isStartingBroadcastMessage(text)) {
-                // Dual engine mode: the engine's own aggregate names every
-                // output from real pipeline state — the legacy single-output
-                // drivers never ran there.
-                text = "LIVE • " + currentOutputAggregate().outputsLine
+                text = "LIVE • " + OutputAggregate.combineAll(
+                    primaryOutputStatus(),
+                    listOf(secondaryOutputStatus()) + extraOutputStatuses()
+                ).outputsLine
             } else {
-                // Dual engine mode: every output is already named by the
-                // engine's own aggregate line, and the legacy single-output
-                // secondary driver never runs on that path — its permanent
-                // "connecting" state used to append a bogus
-                // "YouTube vertical connecting…" tail onto a LIVE line.
-                val compact = if (activeDualEngine != null) null else secondaryCompact()
+                val compact = secondaryCompact()
                 if (compact != null && !text.contains(secondaryLabel)) {
                     text = "$text • $compact"
                 }
@@ -4159,7 +3875,6 @@ class RtmpBroadcastService : Service() {
             .putInt(KEY_APPLIED_BITRATE, appliedBitrateBps)
             .putLong(KEY_MEASURED_BITRATE, measuredBps)
             .putBoolean(KEY_ABR_ENABLED, abrEnabled)
-            .putInt(KEY_YT_QUOTA_UNITS, ytLedger.totalUnits())
             .putString(KEY_ABR_PROOF, abrLastProof)
             .putLong(KEY_ABR_PROOF_MS, abrLastProofMs)
             .putBoolean(KEY_MIC_MUTED, micMuted)
@@ -4170,8 +3885,8 @@ class RtmpBroadcastService : Service() {
             .putLong(KEY_STATS_TOTAL, directStatsTotal ?: -1L)
             .putLong(KEY_STATS_LIKES, directStatsLikes ?: -1L)
             .putLong(KEY_STATS_AT, directStatsAtMs)
+            .putInt(KEY_YT_QUOTA_UNITS, ytLedger.totalUnits())
             .putLong(KEY_LIVE_START, directLiveStartMs)
-            .putLong(KEY_RTMP_CONFIRMED_AT, rtmpConfirmedAtMs)
             .putString(KEY_DIRECT_PHASE, directPhase)
             .putString(KEY_DIRECT_DETAIL, directPhaseDetail)
             .putBoolean(KEY_DIRECT_LIVE_CONFIRMED, directLiveConfirmed)
@@ -4215,9 +3930,6 @@ class RtmpBroadcastService : Service() {
             putExtra(EXTRA_STATUS_APPLIED_BITRATE, appliedBitrateBps)
             putExtra(EXTRA_STATUS_MEASURED_BITRATE, measuredBps)
             putExtra(EXTRA_STATUS_ABR_ENABLED, abrEnabled)
-            putExtra(EXTRA_STATUS_YT_QUOTA_UNITS, ytLedger.totalUnits())
-            putExtra(EXTRA_STATUS_YT_QUOTA_REQUESTS, ytLedger.totalRequests())
-            putExtra(EXTRA_STATUS_YT_DAILY_UNITS, ytDailyEstimateUnits())
             putExtra(EXTRA_STATUS_ABR_PROOF, abrLastProof)
             putExtra(EXTRA_STATUS_MIC_MUTED, micMuted)
             putExtra(EXTRA_STATUS_FPS, lastOutputFps)
@@ -4226,9 +3938,10 @@ class RtmpBroadcastService : Service() {
             putExtra(EXTRA_STATUS_STATS_TOTAL, directStatsTotal ?: -1L)
             putExtra(EXTRA_STATUS_STATS_LIKES, directStatsLikes ?: -1L)
             putExtra(EXTRA_STATUS_STATS_AT, directStatsAtMs)
+            putExtra(EXTRA_STATUS_YT_QUOTA_UNITS, ytLedger.totalUnits())
+            putExtra(EXTRA_STATUS_YT_QUOTA_REQUESTS, ytLedger.totalRequests())
+            putExtra(EXTRA_STATUS_YT_DAILY_UNITS, ytDailyEstimateUnits())
             putExtra(EXTRA_STATUS_LIVE_START, directLiveStartMs)
-            putExtra(EXTRA_STATUS_RTMP_CONFIRMED, rtmpConfirmedAtMs > 0L)
-            putExtra(EXTRA_STATUS_RTMP_CONFIRMED_AT, rtmpConfirmedAtMs)
             putExtra(EXTRA_STATUS_DIRECT_PHASE, directPhase)
             putExtra(EXTRA_STATUS_DIRECT_DETAIL, directPhaseDetail)
             putExtra(EXTRA_STATUS_DIRECT_LIVE_CONFIRMED, directLiveConfirmed)
@@ -4382,12 +4095,6 @@ class RtmpBroadcastService : Service() {
     companion object {
         const val ACTION_START = "com.jubersaleem.mobilegamingstreamer.action.START_RTMP"
         const val ACTION_STOP = "com.jubersaleem.mobilegamingstreamer.action.STOP_RTMP"
-        /** Mid-session governor switch (batch 3): the running service follows. */
-        const val ACTION_SET_ABR_ENABLED = "com.jubersaleem.mobilegamingstreamer.action.SET_ABR_ENABLED"
-        /** Manual dashboard statistics refresh (MANUAL mode / REFRESH button). */
-        const val ACTION_MANUAL_STATS_POLL = "com.jubersaleem.mobilegamingstreamer.action.MANUAL_STATS_POLL"
-        /** Mid-session stats-cadence switch: the running worker follows. */
-        const val ACTION_SET_STATS_MODE = "com.jubersaleem.mobilegamingstreamer.action.SET_STATS_MODE"
         const val ACTION_SET_BITRATE = "com.jubersaleem.mobilegamingstreamer.action.SET_BITRATE"
         const val ACTION_SET_VISUAL_QUALITY = "com.jubersaleem.mobilegamingstreamer.action.SET_VISUAL_QUALITY"
         const val EXTRA_VISUAL_MODE = "visual_quality_mode"
@@ -4397,30 +4104,21 @@ class RtmpBroadcastService : Service() {
         const val ACTION_UPDATE_SCENE = "com.jubersaleem.mobilegamingstreamer.action.UPDATE_SCENE"
         const val ACTION_REAUTHORIZE_CAPTURE = "com.jubersaleem.mobilegamingstreamer.action.REAUTHORIZE_CAPTURE"
         const val ACTION_CAPTURE_REAUTH_DENIED = "com.jubersaleem.mobilegamingstreamer.action.CAPTURE_REAUTH_DENIED"
+        const val ACTION_MANUAL_STATS_POLL = "com.jubersaleem.mobilegamingstreamer.action.MANUAL_STATS_POLL"
+        const val ACTION_SET_STATS_MODE = "com.jubersaleem.mobilegamingstreamer.action.SET_STATS_MODE"
+        const val EXTRA_STATS_MODE = "stats_mode"
         const val EXTRA_STREAM_AUDIO_MUTED = "stream_audio_muted"
         const val KEY_STREAM_AUDIO_MUTED = "stream_audio_muted"
         const val EXTRA_MIC_MUTED = "mic_muted"
         const val KEY_MIC_MUTED = "mic_muted"
 
         /** Shared stop entry point used by the app UI, notification and floating controls. */
-        fun requestStop(context: Context) {
-            context.sendBroadcast(Intent(ACTION_STOP).setPackage(context.packageName))
-        }
-        const val EXTRA_STATS_MODE = "stats_mode"
-        fun requestStatsMode(context: Context, mode: String) {
-            context.sendBroadcast(
-                Intent(ACTION_SET_STATS_MODE).setPackage(context.packageName)
-                    .putExtra(EXTRA_STATS_MODE, mode)
-            )
-        }
+        /** Manual stats refresh (dashboard REFRESH button). */
         fun requestManualStatsPoll(context: Context) {
             context.sendBroadcast(Intent(ACTION_MANUAL_STATS_POLL).setPackage(context.packageName))
         }
-        fun requestAbrEnabled(context: Context, enabled: Boolean) {
-            context.sendBroadcast(
-                Intent(ACTION_SET_ABR_ENABLED).setPackage(context.packageName)
-                    .putExtra(EXTRA_ABR_ENABLED, enabled)
-            )
+        fun requestStop(context: Context) {
+            context.sendBroadcast(Intent(ACTION_STOP).setPackage(context.packageName))
         }
         fun requestBitrate(context: Context, bitrate: Int) {
             context.sendBroadcast(Intent(ACTION_SET_BITRATE).setPackage(context.packageName).putExtra(EXTRA_BITRATE, bitrate))
@@ -4551,27 +4249,22 @@ class RtmpBroadcastService : Service() {
         const val EXTRA_STATUS_APPLIED_BITRATE = "status_applied_bitrate"
         const val EXTRA_STATUS_MEASURED_BITRATE = "status_measured_bitrate"
         const val EXTRA_STATUS_ABR_ENABLED = "status_abr_enabled"
-        /** Session quota ledger (actual requests × documented costs). */
-        const val EXTRA_STATUS_YT_QUOTA_UNITS = "status_yt_quota_units"
-        const val EXTRA_STATUS_YT_DAILY_UNITS = "status_yt_daily_units"
-        const val EXTRA_STATUS_YT_QUOTA_REQUESTS = "status_yt_quota_requests"
-        const val KEY_YT_QUOTA_UNITS = "yt_quota_units"
         const val EXTRA_STATUS_ABR_PROOF = "status_abr_proof"
         const val EXTRA_STATUS_MIC_MUTED = "status_mic_muted"
         const val EXTRA_STATUS_FPS = "status_fps"
         const val EXTRA_STATUS_SESSION_WALL_START = "status_session_wall_start"
         const val EXTRA_STATUS_STATS_CONCURRENT = "status_stats_concurrent"
         const val EXTRA_STATUS_STATS_TOTAL = "status_stats_total"
-        const val EXTRA_STATUS_STATS_LIKES = "status_stats_likes"
         const val EXTRA_STATUS_STATS_AT = "status_stats_at"
+        const val EXTRA_STATUS_STATS_LIKES = "status_stats_likes"
+        const val EXTRA_STATUS_YT_QUOTA_UNITS = "status_yt_quota_units"
+        const val EXTRA_STATUS_YT_QUOTA_REQUESTS = "status_yt_quota_requests"
+        const val EXTRA_STATUS_YT_DAILY_UNITS = "status_yt_daily_units"
+        const val KEY_YT_QUOTA_UNITS = "yt_quota_units"
         const val EXTRA_STATUS_LIVE_START = "status_live_start"
         const val EXTRA_STATUS_DIRECT_PHASE = "status_direct_phase"
         const val EXTRA_STATUS_DIRECT_DETAIL = "status_direct_detail"
         const val EXTRA_STATUS_DIRECT_LIVE_CONFIRMED = "status_direct_live_confirmed"
-        /** Genuine RTMP delivery proof for ANY output (device ask). */
-        const val EXTRA_STATUS_RTMP_CONFIRMED = "status_rtmp_confirmed"
-        /** Wall ms of the session's first confirmed RTMP output (0 = none). */
-        const val EXTRA_STATUS_RTMP_CONFIRMED_AT = "status_rtmp_confirmed_at"
         /** R9: scene-delivery ack ([DELIVERY_APPLIED]/[DELIVERY_FAILED]); absent on all other publishes. */
         const val EXTRA_STATUS_DELIVERY = "status_delivery"
         const val DELIVERY_APPLIED = "applied"
@@ -4618,7 +4311,6 @@ class RtmpBroadcastService : Service() {
 
         /** YouTube's authoritative live start (epoch ms; 0 = unknown). */
         const val KEY_LIVE_START = "live_start"
-        const val KEY_RTMP_CONFIRMED_AT = "rtmp_confirmed_at"
         const val KEY_DIRECT_PHASE = "direct_phase"
         const val KEY_DIRECT_DETAIL = "direct_detail"
         const val KEY_DIRECT_LIVE_CONFIRMED = "direct_live_confirmed"
@@ -4628,25 +4320,6 @@ class RtmpBroadcastService : Service() {
         private const val STARTUP_TIMEOUT_MS = 25_000L
         private const val DIRECT_LIVE_VERIFY_POLL_MS = 15_000L
         private const val DIRECT_LIVE_VERIFY_TIMEOUT_MS = 180_000L
-        /**
-         * While the upload demonstrably keeps sending, the confirmation
-         * window extends (a moving [DIRECT_LIVE_VERIFY_TIMEOUT_MS] window)
-         * up to this hard ceiling — a starved-but-alive uplink gets the
-         * time to reach a sustainable rate instead of a 3-minute failure
-         * (device-reported). When the send freezes or the ceiling passes,
-         * the verification fails on time.
-         */
-        private const val DIRECT_LIVE_VERIFY_MAX_MS = 600_000L
-        /** Consecutive polls without delivered bytes that mean "send stalled". */
-        private const val DIRECT_LIVE_VERIFY_STALL_POLLS = 2
-
-        /**
-         * LIVE-transition requests across one verification window (180 s /
-         * 15 s poll): one per poll for the full window. The transition is
-         * what flips an Autostart-off dual broadcast to live, so it must be
-         * retried until YouTube's ingest settles, not abandoned early.
-         */
-        private const val DIRECT_LIVE_TRANSITION_ATTEMPTS = 12
         private const val TAG = "MGS-RTMP"
         private const val CHANNEL_ID = "live_broadcast"
         private const val NOTIFICATION_ID = 1002

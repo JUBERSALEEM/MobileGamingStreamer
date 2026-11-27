@@ -44,7 +44,7 @@ class QuotaAccountingBehaviorTest {
     @Test
     fun directQuotaRefundIsBoundedAndSafe() {
         var ledger: String? = null
-        val spent = DirectQuota.spend(ledger, 1_000L, 100)
+        val spent = DirectQuota.spend(ledger, 1_000L, 100, DirectQuota.CONTROL_CAP)
         assertTrue(spent != null)
         ledger = spent!!.second
         assertEquals(100, DirectQuota.spentToday(ledger, 1_000L))

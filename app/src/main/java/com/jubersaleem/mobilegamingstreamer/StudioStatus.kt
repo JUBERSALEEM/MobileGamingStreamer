@@ -139,7 +139,7 @@ object BroadcastStatusMessages {
  * `app/build.gradle.kts`; `scripts/verify_release_readiness.py` enforces it
  * so the in-app build badge and legal pages can never drift from the release.
  */
-const val MgsVersionName = "0.5.39"
+const val MgsVersionName = "0.5.40"
 
 /**
  * One concise TalkBack announcement per broadcast-state transition. The
@@ -149,9 +149,9 @@ const val MgsVersionName = "0.5.39"
 fun broadcastAnnouncement(kind: BroadcastStatusKind, message: String): String =
     when (kind) {
         BroadcastStatusKind.LIVE -> "You are live"
+        BroadcastStatusKind.PARTIAL -> "Partly live. Some destinations are not connected"
         BroadcastStatusKind.RECONNECTING -> "Reconnecting to stream"
         BroadcastStatusKind.STARTING -> "Connecting to stream"
-        BroadcastStatusKind.PARTIAL -> "Partly live. Some destinations are not streaming."
         BroadcastStatusKind.ERROR -> "Broadcast error. $message"
         BroadcastStatusKind.STANDBY -> "Broadcast stopped"
     }

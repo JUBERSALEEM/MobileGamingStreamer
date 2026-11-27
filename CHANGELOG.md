@@ -1,219 +1,66 @@
-## 0.5.39-dev — Device feedback: quota truth, tabbed floating card, templates, new icon
+## 0.5.40-dev — Working base: Stream tab, dual-output groundwork, quota and theme follow-ups
 
-### Fixed
-- **False "quota limit reached" (device-reported).** The app's local safety cap was 1,000 units/day — a realistic day (provisioning + transitions + metadata + thumbnail + stats) peaks near 900, so GO LIVE could be refused while YouTube's real pool had balance (the Account ledger showed 569/10,000). The cap is now 3,000 (still far under Google's real 10,000/day), and the message says honestly that it is the APP's guardrail, not YouTube's own limit, with the ledger on the Account page.
-- **Lag-free overlay polish.** The floating chat log no longer re-renders while its window is hidden; renders resume on show.
+**Working base. Not device verified.** Physical-device acceptance, YouTube receiver acceptance, and Custom RTMP end-to-end behaviour are NOT VERIFIED. The CI checks in this build cover compilation, unit tests, and lint only.
 
-### Changed
-- **The floating big card is now three tabs — STREAM / CHAT / SETUP (device ask).** The old single tall card stacked stats, bitrate chips, controls and chat below the fold (chat invisible in landscape). STREAM keeps the live stats + one-tap STOP, CHAT carries the full chat (link, send, float-out), SETUP keeps bitrate requests, the three audio switches and app settings. The active tab wears the accent colour.
-- **Main cards now show the color wash even on the default plate (device ask: "cards didn't adapt").** A gentle rose wash (light) / deep rose (dark) is drawn over the clay material and under the content; picking a plate changes the wash. The light theme is also richer — warm blush paper, peach-cream cards, warmer accent soft, warm floating stat pills — with every text contrast value untouched.
-- **Thumbnail: pick up to 4 MB.** The chosen image is re-encoded and stepped down (JPEG quality ladder) to fit YouTube's hard 2 MB upload limit automatically; the sheet says exactly that.
+### Stream tab and destinations
+- One Stream tab with destination toggles. Removed items (Output Layout, Quality, Audio and Transport) are relocated, not deleted. Audio source and the encoder test are back in Advanced.
+- Custom RTMP no longer defaults to YouTube's primary ingest. Output Layout lists Custom RTMP and its toggle reads the saved destinations. Source-level fix only.
 
-### Added
-- **10 broadcast templates seeded on first load (device ask).** BGMI Ranked/Custom Rooms, Free Fire, Valorant Mobile, Warzone Mobile, GTA V RP, Minecraft, Fortnite, Clash of Clans, Ludo King — each with title/description/hashtags/game preset. Flag-guarded: your own presets and deletions always win.
-- **Game quick picks.** The game-name field now offers one-tap picks for the games mobile streamers actually play (BGMI, PUBG Mobile, Free Fire MAX, Valorant Mobile, Warzone Mobile, Fortnite, Minecraft, GTA V, Clash of Clans, Ludo King, Among Us, Roblox).
-- **Professional defaults.** Fresh broadcasts now carry a default title, a description with hashtags, and a tag line before you edit anything.
-- **New app icon and brand mark** (the red gamepad + LIVE mark you supplied) across the launcher, in-app header, floating bubble and the status-bar silhouette.
-- **docs/SCENE_LAYOUT_PLAN.md** — the Streamlabs/OBS-pattern scene upgrade plan (source ordering, shared sources, transitions, Studio Mode, widget sources, graphics layers, stinger) as agreed groundwork; plan only, nothing shipped.
+### Dual output (YouTube horizontal and vertical)
+- Horizontal 2560x1440 at 60 fps on the Direct key. Vertical 1080x1920 at 60 fps on a second key the user supplies. Not device verified.
+- Dual broadcasts only: autostart on the YouTube LIVE transition. Single outputs are unchanged.
 
-### Compatibility
-- GO LIVE, dual streaming, destination cards/sheets, the layout card, adaptive bitrate and the 0.5.37/0.5.38 fixes are unchanged. Seeded templates appear only when you have no presets of your own.
+### Reliability
+- Each output reconnects on its own endpoint with bounded backoff. A healthy output keeps running.
+- PARTIAL shows as "PARTLY LIVE". LIVE only when every configured output is live. Stop stays available during PARTIAL. Source-level behaviour; not device verified.
 
-### Reported limitations
-- NOT DEVICE VERIFIED — the tabbed floating card in landscape, the richer light theme on a real screen, the new launcher icon, template seeding, and a real GO LIVE under the raised guardrail need a phone glance.
+### YouTube chat
+- A 404 that is a gateway error is retried with backoff, and is no longer reported as "chat not found".
+- The chat-not-connecting report remains unresolved.
 
-## 0.5.38-dev — Professional YouTube pipeline + white & cream by default
+### Quota
+- Direct: 1,000-unit daily cap with a 300-unit reserve for LIVE transitions.
+- Stats poll stays at 20 s. After a quota error it waits 60 s before the next poll.
+- The background lifecycle check spends under the reserve, so it cannot use the units a LIVE transition needs.
+- Each Direct session logs its unit count to diagnostics at stop. The overlay does not show it yet.
+- Chat cadence (the poll interval YouTube requests) is recorded per page. Pacing is unchanged.
 
-### Fixed
-- **The Live page's GO LIVE trigger and plan line update instantly (device-reported).** Derived values (GO LIVE plan line, per-destination profile rows, readiness gate, layout card) were re-derived on a 1.5 s background ticker while the user changed quality/profiles/destinations, so the page felt one beat behind. Every mutating action now re-derives the page the moment the change lands.
+### Appearance
+- Surface styles: Clay (default), Glass (fully clear, 0% fill; blur on API 31+ only), Neumorphism, and Hybrid (64% blurred fill). Pinned by contrast tests, not device checked.
+- Five colour palettes (ProGlass plus four studio palettes), shown by name. The overlay follows the app's colour and surface. Pill and card layouts are unchanged.
+- Appearance inspector: a Wallpaper choice (Ambient, Aurora Mesh, Soft Matte, Tactical Grid), Frost blur (0 to 36 dp, glass and hybrid, API 31+), Neumorphic extrusion (50% to 150%), and a Reset. Defaults match the shipped look. Glass stays fully clear (0% fill); the design's 88 to 100% glass opacity is not applied. Source and unit-tested only, not device verified.
 
-### Changed
-- **2K (1440p) 60 fps is the default quality (device ask).** The Live page's default request and the default per-destination profile are now 2K60 instead of 1080p30. Auto selection still starts from what the device actually advertises — capped to the measured upload speed — so a capable device now opens at 2K60 and a weaker setup steps down with the reason shown before GO LIVE.
-- **The app opens WHITE & CREAM by default (device ask).** Fresh installs get the warm white/cream claymorphism paper (surfaces, cards and the 3D clay shadows retuned warm; text/semantic colours keep their tuned contrast). Dark remains a choice, and an explicitly saved System/Dark preference is still honoured.
-- **Main cards follow the color plates dynamically (device ask).** A chosen plate now washes the main cards with a gentle accent tint (drawn over the clay material, under the content — every text/status contrast unchanged); the default plate stays untinted.
-- **Enlisting a destination asks first (device ask).** Turning a destination card ON now opens its setup sheet immediately (keys/privacy/quality — the "ask"), instead of silently enabling it.
-
-### Added
-- **The professional YouTube metadata pipeline (device ask).** Until now the session shipped a hard-coded description and kept tags/category/game name/thumbnail local-only. For a NEW broadcast the app now writes the full metadata to YouTube: your description, tags, category (Gaming/Entertainment/Music/Education/People & Blogs/Science & Tech) and game name (a tag plus a visible "Game:" line in the description) via `videos.update`, and your custom thumbnail via `thumbnails.set` — both best-effort behind the same quota guardrail, never session-fatal. A REUSED broadcast keeps the title/description you tuned in YouTube Studio; only the thumbnail is still uploaded there. The YouTube sheet states exactly this and gained Category and Thumbnail controls (a picked image is re-encoded to ≤1280 px JPEG in app storage before upload; ≤2 MB enforced).
-
-### Compatibility
-- GO LIVE, dual streaming, destination cards/sheets, adaptive stats, LIKES, the layout card and the 0.5.37 fixes are unchanged. Existing users' saved theme/profiles/selections are respected.
-
-### Reported limitations
-- NOT DEVICE VERIFIED — the 2K60 default on real hardware, the white/cream look, the plate card wash, the enable-ask popup, and the metadata/thumbnail uploads on a real channel need a phone glance (quota: metadata write 50 + thumbnail 50 units per broadcast).
-
-## 0.5.37-dev — Color plates + device-reported stream-start & crash fixes
-
-### Fixed
-- **A configuration change could kill the app mid-stream (device-reported).** The floating dashboard's rebuild-on-rotation ran on the main thread and an exception there (unsettled display metrics, a rejected window mid-teardown) crashed the whole process — the overlay AND the live stream with it. The rebuild is now fully guarded: an unsettled display skips the tick, a rejected window rolls back to a clean state, and nothing can escape to the looper. The stream survives rotation, fold and density changes.
-- **Weak uplinks could never reach a sustainable bitrate (device-reported: stuck CONNECTING, stream partially started or not started).** The Auto-bitrate governor's floor was the profile minimum (up to 10–18 Mbps), so on a slow upload it stopped descending at a rate the network could never carry and YouTube never confirmed LIVE. The floor is now the global minimum: sustained measured starvation descends below the profile minimum (every such step says so in its proof line), reaching a rate the uplink can carry.
-- **Rapid descent while LIVE is unconfirmed.** While YouTube has not yet confirmed the broadcast, down-hysteresis collapses to one sample with a short cooldown — a starving session reaches sustainable ground in about a minute instead of after the 3-minute confirmation window.
-- **The LIVE confirmation window adapts to delivery evidence.** The old fixed 3-minute deadline failed a session whose upload was demonstrably still sending. Now moving bytes keep a moving window (capped at 10 minutes), a send that freezes for two polls fails fast with "data stopped reaching YouTube", and the waiting status shows the measured send rate ("Sending ≈X kbps of Y target") so a slow upload is visible instead of mysterious. Nothing is claimed without the measured number.
-
-### Changed
-- **One simple layout choice on the Control Centre (device ask).** A new "Stream layout" card right after your destinations: **Landscape** (one wide stream), **Portrait** (one vertical stream), or **Dual** (wide + vertical at once) — plain words, no resolution/fps/bitrate decisions. It drives the same saved profiles the advanced workspace uses, marks what is currently active, warns when Dual still needs the vertical feed key, and says honestly that it applies to your next GO LIVE. Everything technical (per-destination orientation lanes, profile editor, streaming modes) remains unchanged on the advanced workspace page.
-- **Quality selection got a memory and plainer words.** Auto now starts at what your device advertises capped to the upload speed it measured last session (network memory), so a weak connection doesn't open at the top of the ladder and starve; the per-destination profile editor is labelled "advanced" with the mode card explained as the one control most people need.
-
-### Added
-- **Color plates (Appearance → Color plate).** Six curated accent palettes — Clay (default, the shipped rose), Violet, Ocean, Emerald, Sunset, Midnight — recolor the app's accent system in one tap, in both light and dark mode: in-app buttons, switches and highlights; the floating dashboard's LIVE dot, icon disc and brand badge gradient; and the glass edge stroke on the floating chat log and chat cards. Surfaces, text and semantic statuses stay ProGlass clay, so a plate changes the personality without ever trading readability (contrast is test-enforced: body text ≥4.5:1, labels on accent ≥3.0:1). The picker shows live swatch dots per plate, marks the active one, and the choice persists; floating surfaces rebuild the moment the plate changes.
-
-### Compatibility
-- The default plate (Clay) reproduces the shipped palette exactly — with no plate selected nothing changes visually. GO LIVE, dual streaming, destination cards/sheets, adaptive stats, LIKES and the top-center chat default are unchanged.
-
-### Reported limitations
-- NOT DEVICE VERIFIED — plate switching and the instant floating-dashboard/chat-glass rebuild need a phone glance.
-
-## 0.5.36-dev — Live LIKES on the HUD + BGMI-safe chat position
-
-### Added
-- **LIKES, live-synced (device ask).** The floating HUD now shows a LIKES stat beside WATCHING/VIEWS — the video's accumulated like count read from the SAME videos.list poll that already feeds watching/views (zero extra quota), refreshed at the same adaptive pace. It appears on the compact pill (new LIKES cell between WATCHING and VIEWS), in the expanded card's LIVE tiles, and on the Live page's stats line ("Watching now: N • N likes • N views total"). It reads "—" until YouTube publishes a count, never a fake zero. Display-only by design: the Data API has no free "like" action to wire a button to.
-
-### Changed
-- **Floating chat log moved to TOP-CENTER (device ask).** The old default (top-left) sat on BGMI's minimap and fought the moving aim cursor. The new default is horizontally centered at the top edge — the one strip BGMI's HUD leaves free (minimap top-left, kill feed top-right, thumbs the bottom corners, cursor around the centre) and the natural reading eye-line. A position-scheme bump re-defaults an existing install ONCE; after that your own drag position persists exactly as before. Dragging and position memory are unchanged.
-
-### Compatibility
-- The compact pill now carries eight elements (app icon, status, WATCHING, LIKES, VIEWS, MSGS, TIME, expand) — nothing hidden; the dense fit stage still shrinks the chrome if a narrow screen would clip. GO LIVE, dual streaming, destination cards/sheets, adaptive stats and the chat root-cause fix are unchanged.
-
-### Reported limitations
-- NOT DEVICE VERIFIED — the LIKES pill and the top-center chat default need a phone glance; drag the log anywhere else if you prefer your own spot (it persists).
-
-## 0.5.35-dev — YouTube Live Chat root-cause fix: correct API endpoint (device-confirmed working)
-
-### Fixed
-- **YouTube Live Chat now connects (root cause).** Every `liveChatMessages.list` / `liveChatMessages.insert` call used the unrouted path `/youtube/v3/liveChatMessages`, which Google answers with its HTML 404 page — chat could never connect (the endless RECONNECTING `non_json_gateway` loop). Both operations now use the documented route `/youtube/v3/liveChat/messages` (official Live Streaming API reference + Google's own generated client), centralized in one route constant so GET and POST can never drift. Device-confirmed: chat messages, live watching/views and timestamps all work.
-- **Honest, evidence-based connection diagnostics.** A non-JSON response is no longer blamed on a VPN/proxy without proof. The transport now captures safe response evidence (content type, `Server` header, redirect-target host — never tokens, keys or ids), redirects are never followed, and the message states exactly what is known: redirected to another host → likely intermediary; non-Google server header → possible intermediary; Google's own edge answering 404 → wrong route or missing resource; otherwise origin unconfirmed (VPN suggested only as a thing to try). Provisioning and stats diagnostics carry the same evidence.
-
-### Changed
-- **Endpoint regression tests.** Exact GET/POST URL-equality tests, parameter-encoding tests, a legacy-path trap (any `/liveChatMessages` route call fails loudly), a redirect/never-followed transport contract test over a raw local socket, and the 400/401/403/404/429/500 status matrix. Every chat test fake and the mock API server now answer ONLY the documented route.
-
-### Compatibility
-- GO LIVE, dual streaming, destination cards/sheets, adaptive stats and every v0.5.34 surface are unchanged; the chat recovery policy (bounded backoff, terminal errors, quota halt) is unchanged.
-
-### Reported limitations
-- Google accounts with multiple YouTube channels: there is no channel picker yet — streaming and chat always use the grant's active channel (they cannot disagree with each other). Scoped as a separate future item.
-
-## 0.5.34-dev — Redesign phases 2–4: destination cards + sheets, retired pages
-
-### Added
-- **Destination cards on the Live page (redesign phase 2).** ONE card per destination — YouTube, YouTube Vertical (once its ingest + key are set up), and every Custom RTMP server — each with a real ON/OFF toggle and a per-card LIVE dot parsed from the broadcast service's own outputs line. The caption under the cards says the count in plain words: "1 destination ON — single stream.", "2 destinations ON — both get the same stream (dual)."
-- **Destination setup sheets (phase 3).** Tapping a card opens that destination's only settings surface: the YouTube sheet carries the stream details (title/description/privacy sent to YouTube), the local-only metadata + metadata presets, the vertical-feed toggle, and that destination's own quality profile; the Custom RTMP sheet keeps the vault fields (name / server / key, saved key never displayed) plus its quality profile; the vertical sheet deep-links the Account page.
-- **Adaptive stats sync (device-reported).** The WATCHING/VIEWS control plane no longer crawls at a fixed 60 s: 15 s during the first 3 minutes of a live session, 30 s steady, and 90 s only after 3 consecutive failed polls (quota-safe: ≤ 240 polls/hour at the cap).
-
-### Changed
-- **Output Layout and Broadcast Manager are retired (phase 4).** Both routes redirect to the Live page; the Settings page no longer lists them. The streaming mode (Auto / High Quality / Performance / Custom) moved to Output Engineering, where the encoder settings live. Destination setup vocabulary is now one set: destination / stream / account.
-- **Chat gateway guidance (device-reported).** The RECONNECTING line for an intercepted path now says exactly what to do: "The path to YouTube returned an invalid response (HTTP 404 — a VPN/proxy is intercepting it). Chat keeps retrying — turn the VPN off or switch Wi-Fi/mobile data to connect." Chat never dies on it.
-
-### Compatibility
-- The `OUTPUT_LAYOUT` / `BROADCAST_MANAGER` route tokens still resolve (deep links, process-death restore) — they land on the Live page instead of rendering the retired pages.
-- GO LIVE, the dual-stream engine, per-destination profiles, presets and vault keys behave exactly as before; the toggles reuse the same callbacks GO LIVE uses, so the cards cannot disagree with GO LIVE.
-
-### Reported limitations
-- **NOT DEVICE VERIFIED** — card toggles, sheets, redirects and the adaptive stats cadence need a phone glance.
-
-## 0.5.33-dev — Redesign phase 1: ACCOUNT is a dock destination
-
-### Added
-- **The dedicated ACCOUNT page (redesign phase 1).** The dock now carries FOUR destinations — Live, Studio, **Account**, Settings. Every sign-in task lives on the Account page: YouTube link/unlink (the same grant flow), Custom RTMP server vault (add / edit / delete / enable), and the dual vertical-feed settings. This implements the first phase of the approved one-card-per-destination redesign (`docs/UI_REDESIGN_PLAN.md`, mockups `docs/mockups/redesign-{a,b,c}*.png`).
-- Back behaviour follows the dock-page rule: the page's back arrow and the system back both return to the Live page.
-
-### Changed
-- **Settings no longer lists Accounts & Integrations** — that row moved to the dock. Settings keeps streaming-setup links, Output Engineering, Appearance, Diagnostics and Advanced.
-- Privacy-policy prose, the overlay client-ID hint, and page docs now point at the Account page instead of "Settings → Accounts & Integrations".
-
-### Compatibility
-- The `ACCOUNTS` page token is unchanged: every existing deep link (`EXTRA_OPEN_PAGE=ACCOUNTS`), process-death restore, and the connect/edit deep-links from Settings' streaming-setup slot keep landing on the page.
-
-### Reported limitations
-- **NOT DEVICE VERIFIED** — dock layout with four items and the new back behaviour need a phone glance.
-
-## 0.5.32-dev — Chat gateway fix, zoom saturation, overlay independence, bigger pill, redesign plan
-
-### Fixed
-- **The chat "ERROR: YouTube API HTTP 404: <!DOCTYPE html>…" is understood and survivable.** An HTML body means the call never reached YouTube's API — a VPN, proxy or captive portal intercepted it. The app now classifies a non-JSON response as a gateway interception, shows one honest line ("retrying — a VPN/proxy is likely intercepting"), keeps retrying with backoff, and never dumps raw HTML into the panel or halts the session. Real YouTube JSON errors still behave exactly as before (including the bounded liveChatNotFound re-resolve).
-- **Zooming the pill high no longer clips it.** The rendered zoom now saturates at the screen fit (the requested zoom is still saved and comes back once the dense stage shrinks the base row), so the scaled row can never hang off the window edge.
-- **The floating overlays are independent of the screen again.** No overlay window is FLAG_SECURE any more — a secure window made Samsung (and similar) ROMs refuse screenshots entirely while an overlay was visible. The full panel also stays non-focusable (it has no text field), so the game keeps key input and everything outside the overlays stays tappable. Screenshots and screen interaction work with every overlay up.
-
-### Added
-- **A bigger floating pill** (on top of 0.5.30's restyle): 54 dp tall, 32 dp icon badge, 14 sp values, 10 sp captions, 10 dp per-pill padding, 6 dp gaps, and a wider expand target — the button width grew (~46 dp on a normal phone).
-- **The redesign plan + approved mockups** (`docs/UI_REDESIGN_PLAN.md`, `docs/mockups/redesign-{a,b,c}*.png`): one card per destination, a dedicated ACCOUNT page, toggle-count = single/dual/multi. Four implementation phases follow in coming releases.
-
-### Reported limitations
-- **NOT DEVICE VERIFIED** — the gateway path needs a VPN-on test, the zoom cap a high-pinch test, screenshots a Samsung check.
-
-### Redesign plan (senior-developer analysis, to implement in phases)
-- **Pattern: one card per destination.** The LIVE page shows YouTube / YouTube Vertical / Custom RTMP as clay cards with an ON/OFF toggle and a live dot; 2+ ON = dual stream, all ON = multi (one caption states it, no jargon). Tap a card to configure it — Output Layout and Broadcast Manager fold into those sheets; Output Engineering keeps encoder-level settings only.
-- **A dedicated ACCOUNT page** (dock-level) owns all sign-in: YouTube grant, Custom RTMP vault, sign-out everywhere. The LIVE page never asks for a login — it deep-links to ACCOUNT.
-- Phases: (1) ACCOUNT page, (2) destination cards on LIVE, (3) destination sheets folding in Output Layout / Broadcast Manager, (4) cleanup + vocabulary pass. See `docs/UI_REDESIGN_PLAN.md` for scope, tests and acceptance per phase.
-
-## 0.5.31-dev — LIVE confirmation retries the whole window; pinch-to-zoom floating pill
-
-### Fixed
-- **"Waiting for YouTube LIVE confirmation (status=ready)" no longer hangs while the stream runs.** The LIVE-transition request budget was 5 attempts (~75 s) — and it was consumed even when the call was skipped by the quota guardrail or died on a network error. With an Autostart-off dual broadcast, the transitions could all fail while YouTube was still settling its ingest, after which the app polled "status=ready" until timeout with no transition ever succeeding. Transitions are now retried across the whole 180 s verification window (12 attempts, one per poll), and only a call YouTube actually answered consumes an attempt. Once the ingest settles, the next transition flips the broadcast live and the app confirms LIVE.
-
-### Added
-- **Pinch-to-zoom on the floating pill.** Two fingers pinch the pill bigger or smaller (0.8×–2.5×) in place — chrome and text zoom together, touch targets grow with them, and the size is remembered across sessions, rotations and rebuilds. The dense fit stage still watches the ZOOMED width, so all seven elements stay on screen at any zoom. Single-finger drag and tap behaviour are unchanged, and a pinch never accidentally folds the pill.
-
-### Reported limitations
-- **NOT DEVICE VERIFIED.** Both fixes are JVM-tested and structure-pinned; the LIVE flip and pinch ergonomics need a phone check on a dual broadcast.
-
-## 0.5.30-dev — Floating HUD: 3D claymorphic per-stat pills, sized up
-
-### Added
-- **The floating live pill now uses the claymorphic floating-HUD design pack.** Every element is its own opaque 3D clay pill on a transparent row: the app icon a rose-red clay circle (`#FF5874 → #E11D48 → #BE123C`), the status chip and each stat (WATCHING / VIEWS / MSGS / TIME) a dark slate 3D clay stadium with highlight bevel and specular rim (Light theme gets a light-clay equivalent so its dark text keeps contrast), and the expand control a round clay button. Opaque pills keep the values readable over any game frame. LIVE / ERROR colour rides the status text.
-- **Sized up — "a little big, not too small".** Normal pill 46 → 50 dp tall, icon badge 24 → 30 dp, stat values 11 → 13 sp, captions 8 → 9 sp, per-pill padding 3 → 8 dp, gaps 4 → 5 dp. The dense stage (42 dp / 11 sp) stays the automatic fit-safety net, so all seven elements still fit the smallest screens — nothing is ever clipped or hidden.
-
-### Reported limitations
-- **NOT DEVICE VERIFIED.** JVM-tested and structure-pinned; the clay look and the new sizing need a glance on a real phone over a bright game frame.
-
-## 0.5.29-dev — Multi-stream fixed: YouTube dual-ingest policy, Autostart/LIVE request, honest dual status
-
-### Added
-- **Dual-stream ingest policy that YouTube accepts.** The horizontal feed keeps YouTube's PRIMARY ingest; the vertical feed uses the BACKUP ingest (b.rtmps.youtube.com) with its own second stream key. Setup steps and docs updated to say exactly which URL to copy.
-- **Dual broadcasts request LIVE themselves.** Dual broadcasts are created with Autostart off (Studio's vertical-layout editor requires it), and when the horizontal feed is live on the wire the app starts the YouTube LIVE transition once per session — an Autostart-off broadcast can now actually go live.
-- **RECONNECTING is its own honest status** (top bar, Live page, floating pill): at least one output is retrying its transport; a partly-live running session still shows PARTLY LIVE.
-- **Reconnect episodes report themselves**: "output reconnecting, attempt N of 5" diagnostics and a recovery entry when the output is live again.
-- **Manual RTMP in Output Layout**: visible card, enable toggle, and key counts in the session summary; the Custom RTMP manual leg resolves from the live server before it is saved.
-
-### Fixed
-- **The vertical feed can no longer be saved against YouTube's primary ingest** — save and GO-LIVE preflight refuse it with a clear message. Two ingestions on the primary URL produce YouTube's "More than one ingestion is using the primary URL" error, which is what kept the vertical feed stuck on "connecting…" on device.
-- **The false "YouTube vertical connecting…" tail is gone from LIVE lines.** The legacy single-output secondary driver (which never runs in dual mode and sits at "connecting" forever) no longer leaks into dual notification/status aggregates; dual lines are built only from the engine's real per-output state.
-- **Custom RTMP no longer defaults to YouTube's primary ingest** — a pre-filled server field made Custom sessions collide with YouTube's own primary ingestion.
-- Reused dual broadcasts keep their stored Autostart setting; only newly inserted broadcasts receive the dual Autostart-off value.
-
-### Reported limitations
-- **NOT DEVICE VERIFIED.** The multi-stream fixes are JVM-tested and structure-pinned; a phone test must re-enter the vertical feed with YouTube's BACKUP ingest URL (b.rtmps) and confirm both feeds go live on one broadcast.
-- The saved vertical URL from an older build will be refused at GO LIVE with instructions — that refusal is the fix working.
-
-## 0.5.28-dev — Simplified three-page UI, dual-output reconnect, floating total-message chat
-
-### Added
-- **Three dock pages: LIVE · STUDIO · SETTINGS** (approved mockups, `docs/mockups/`). Scenes + Audio merged into ONE Studio page with a clay segmented control; both halves keep their full screens. Dead routes removed: the orphan Tools page and the hidden StudioHome landing page.
-- **QUICK AUDIO on the Live page.** Stream-audio and microphone mutes, wired to the same broadcast-service paths the floating panel uses. The local speaker mute stays floating-panel-owned (a second owner could double-apply).
-- **Floating total-message chat window** (`FLOAT` button in the panel's chat section). A separate draggable overlay window with the SESSION-total header, every message the chat bus holds, auto-scroll, persisted position, and per-provider connection dots (`YT● TW●`) — readable while gaming. Glancing cards pause while it is open. Read-only by design; sending stays in the panel.
-- **Bounded dual-output reconnect** (`DualReconnectPolicy`). A dropped dual feed is no longer dead forever: transport failures retry on that output alone (5 attempts per episode, 2 s → 30 s backoff, mirroring RootEncoder 2.8.1's own `reTry`), the sibling output is untouched, and a reconnected output must re-earn LIVE. Encoder, capture and internal failures are still not retried; startup stays all-or-nothing.
-
-### Fixed
-- **Dual sessions now receive WATCHING, VIEWS and TIME.** The YouTube stats/lifecycle worker started only on the shared-encoder path, so a dual session showed "—" and "--:--" forever. The dual start path runs the same control plane.
-- **PARTLY LIVE is honest in-app.** A running partly-live dual session showed an amber "CONNECTING" pill; it now shows PARTLY LIVE (top bar, Live page, accessibility announcement) and can never degrade to ERROR because of the failed output's wording.
-- **A reconnected dual transport is usable again.** The pipeline caches its own SPS/PPS and re-declares them on the new socket before requesting a keyframe; `mediaReported` resets so LIVE can be re-earned.
-- **The floating pill never clips and never hides a metric.** The window is content-sized and re-measured every render; when values grow past the screen fit, a dense chrome set takes over so all seven elements (icon, status, WATCHING, VIEWS, MSGS, TIME, expand) stay visible.
-- **The panel chat header shows the session total** (not the capped ring size that froze at 100), and the panel log renders every buffered message instead of the last 30.
-- **Local JVM verification fully restored** (2,183 tests green), and a new whole-tree syntax balance guard covers the Android files the harness census excludes.
-
-### Reported limitations
-- **NOT DEVICE VERIFIED.** All changes are JVM-tested and structure-pinned; streaming behaviour needs a phone soak test (airplane-mode toggles against a dual session).
-- CI builds the distributable APKs (`android-build.yml`); this repository's pre-release publisher attaches them to GitHub releases.
+### Known limits
+- Not in this build: channel-title cache, overlay unit display, the Settings > Advanced change pending confirmation, orientation model confirmation, and the Gemini OAuth poller (not applied).
+- Physical device and receiver acceptance are not claimed for any item above.
 
 ## 0.5.27-dev — Claymorphism UI redesign: control centre, Output Layout, Broadcast Manager, themes, diagnostics
 
-### Added
-- **Compact Stream control centre.** The Stream tab now shows destination summary, broadcast info, current scene, pre-flight readiness and GO LIVE — technical settings moved to Output Layout / Output Engineering.
-- **Output Layout (Settings → Output Layout).** Independent expandable cards per destination with the exact Settings pill toggle, per-destination resolution, frame rate, orientation, bitrate and scaling, plus encoder selection. OFF excludes from GO LIVE; ON but disconnected retains settings but is not ready.
-- **Metadata / Broadcast Manager (Settings → Metadata).** Title, description and privacy are sent to YouTube via the existing `liveBroadcasts.insert` (same OAuth grant, no new scopes). Tags, category, game name and thumbnail are local-only presets (the broadcast API has no fields for them). RTMP sends no metadata — the UI says so.
-- **Persistent Appearance (Settings → Appearance).** Dark, Light and System clay themes, saved on device and applied app-wide via the existing complete palettes.
-- **Stream Diagnostics (Settings → Diagnostics).** Genuine session telemetry (capture, bitrate, FPS, drops, reconnects, encoder/network, audio) with "—" for unavailable metrics. No keys, tokens or credentials shown.
-- **Advanced Settings (Settings → Advanced).** Bitrate governor, I-frame interval and visual-mode link — only settings the engine honours.
-- **Floating bar enhancements.** App icon tap opens the expanded dashboard; game, destination, resolution and FPS ride the pill's info line without new columns. Dragging, position persistence and `FLAG_SECURE` capture exclusion were already present and are preserved.
+### Theme engine: Clay, Glass and Neumorphism (source change, not device-verified)
+- **Surface style (Settings → Appearance).** Clay (default, unchanged), Glass or Neumorphism. Saved on device as `theme_material_v1` and applied globally to every card, section, icon tile, button, field, nav item and menu row.
+- **Interaction states.** Each surface renders rest, pressed, selected and focused. Neumorphic surfaces cross-fade from raised to pressed and sit in their well when selected. Glass surfaces dim their sheen when pressed and take an accent rim when selected. Every style draws a 2dp keyboard focus ring.
+- **Hybrid.** A 64% blurred surface with the glass edge, checked to 4.5:1 for every ink.
+- **Glass.** Fully clear surfaces over a soft colour field, in the iOS Liquid Glass style: no fill, frosted by blur on Android 12 (API 31) and newer, with a sheen and a rim. On Android 11 and below there is no blur, and the surface is clear with only the sheen and rim. Non-text inks are nudged for 4.5:1 contrast on the clear backdrop. Light mode adds a sheen and an accent tint for selected items. Dark mode uses the rim only, because a sheen was not re-tested at zero fill.
+- **Colour themes (Settings → Appearance).** ProGlass (default, follows Dark or Light), plus five fixed studio palettes: Tactical Slate, Soft Pastel, Neon Emerald, Sunset Coral and iOS Midnight. Saved as `theme_palette_v1`. Every ink reaches 4.5:1 on every backdrop, pinned by `StudioPaletteTest`. Hybrid Clay-Glass (a 64% blurred surface) and the overlay (floating bar, card and chat) follow the same theme. Not included: stage wallpapers, corner-radius presets and spring physics.
+- **Neumorphism.** One tone per base, soft light and dark shadows, and a 1dp hybrid border for edge contrast.
+- **Contrast.** Glass sheen, tint and ink nudge are pinned by `GlassContrastTest` (WCAG 4.5:1 for body text and status inks, on the GLASS palette). The focus ring is pinned at 3:1 (`MgsStyleEngineTest`).
+- Layouts, the overlay pill and floating views are unchanged.
+- Verification: Development CI and the emulator smoke run are green on `0ef5da7`. Not verified on a physical device or visually. Details in `docs/THEME_ENGINE.md`.
+
+### Quota review (Part A of the shared spec, applied to the existing code)
+- **Stats pace stays at 20 s.** The code already documents 20 s as a deliberate freshness choice (60 s was too stale), and the Direct reserve already protects LIVE transitions.
+- **Stats back off to 60 s after a quota error** (`DirectStats.nextPollDelayMs`), instead of retrying at the normal pace. Pinned by `DirectStatsBackoffTest`. Not verified on a live account.
+- **Chat `quotaExceeded` stays terminal for the day.** Part A's 60 s retry would only repeat a rejected call.
+- **Chat 404s** re-resolve up to three times with capped backoff (existing behaviour, unchanged).
+- **Not done:** the channel lookup runs once per chat session (1 unit) and is kept in memory, not persisted. A persisted cache needs clearing on disconnect and on account switch, so it is a separate change. Session units are kept in the quota ledgers, but no screen shows them yet; placement needs a decision.
+
+### Quota and theme follow-ups
+- **Background lifecycle check uses the LIVE reserve.** It was spending from the full 1,000-unit Direct cap, so it could take the units a LIVE transition needs. It now spends under the same 700-unit stats cap (`DirectSpendReserveSourceTest`).
+- **Session units are counted and reported.** Every successful Direct spend adds to a per-session counter, reset at GO LIVE and written to diagnostics at stop. The overlay does not show it yet (placement needs a decision).
+- **Chat cadence is measured, not changed.** Each chat page records the poll interval YouTube asked for (`poll_delay_ms`). Pacing is unchanged.
+- **Studio colour picker shows the names** (ProGlass, Tactical Slate, and so on), not enum names. Pinned by `StudioPickerTest`.
+- **Icon tints on glass and hybrid surfaces** are pinned at 3:1 on every ambient backdrop (`IconTintContrastTest`). Measured by calculation and by test, not on a device.
+- **Not changed:** the channel-title cache. A persisted cache needs an account key that is safe across account switches. Not added.
 
 ### Fixed (dual-output startup, pre-release build)
 - **LIVE now requires media.** A destination shows LIVE only after its RTMP publish is accepted and video has actually been written to its socket. An accepted connection alone shows "connected, waiting for media".

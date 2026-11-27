@@ -43,10 +43,10 @@ data class LiveDashboardState(
     val messages: Long? = null,
     /** Concurrent viewers; null = not published / unavailable. */
     val watching: Long? = null,
-    /** Total views; null = unavailable. */
-    val views: Long? = null,
     /** Video's accumulated likes; null = not published / unavailable. */
     val likes: Long? = null,
+    /** Total views; null = unavailable. */
+    val views: Long? = null,
     /**
      * Authoritative live start (YouTube actualStartTime, or the custom
      * destination's confirmed connect time). Null = not live yet.
@@ -103,8 +103,8 @@ data class LiveDashboardState(
             startedAtMs = null,
             messages = null,
             watching = null,
-            views = null,
             likes = null,
+            views = null,
             liveSinceMs = null,
             game = "",
             resolution = "",

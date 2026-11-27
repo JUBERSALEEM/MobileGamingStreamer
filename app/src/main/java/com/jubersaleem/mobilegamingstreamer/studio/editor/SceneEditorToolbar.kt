@@ -45,39 +45,10 @@ fun SceneEditorToolbar(
     onToggleSelectedLock: () -> Unit,
     onToggleSelectedVisibility: () -> Unit,
     onDeleteSelected: () -> Unit,
-    onClearSelection: () -> Unit,
-    /** Undo the last committed edit to this scene (phase 2). */
-    onUndo: () -> Unit = {},
-    /** Re-apply the last undone edit to this scene. */
-    onRedo: () -> Unit = {},
-    canUndo: Boolean = false,
-    canRedo: Boolean = false
+    onClearSelection: () -> Unit
 ) {
     val p = LocalMgsPalette.current
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        // Phase 2: edit history — UNDO/REDO as first-row buttons (the
-        // engines are pure and unit-tested; the funnel captures the
-        // pre-edit state). Honest disabled states when the stacks are
-        // empty.
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            ClayButton(
-                label = "UNDO",
-                onClick = onUndo,
-                enabled = canUndo,
-                modifier = Modifier.weight(1f),
-                style = ClayButtonStyle.Inset
-            )
-            ClayButton(
-                label = "REDO",
-                onClick = onRedo,
-                enabled = canRedo,
-                modifier = Modifier.weight(1f),
-                style = ClayButtonStyle.Inset
-            )
-        }
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp)

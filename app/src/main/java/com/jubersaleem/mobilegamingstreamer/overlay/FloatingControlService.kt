@@ -19,7 +19,6 @@ import android.provider.Settings
 import android.util.Log
 import android.view.Gravity
 import android.view.MotionEvent
-import android.view.ScaleGestureDetector
 import android.view.ViewTreeObserver
 import android.view.View
 import android.view.WindowManager
@@ -40,13 +39,7 @@ import com.jubersaleem.mobilegamingstreamer.capture.SpeakerMutePolicy
 import com.jubersaleem.mobilegamingstreamer.capture.SpeakerMuteState
 import com.jubersaleem.mobilegamingstreamer.capture.VitalFormats
 import kotlin.math.abs
-import kotlin.math.min
 import androidx.compose.ui.graphics.toArgb
-import com.jubersaleem.mobilegamingstreamer.ClayPalette
-import com.jubersaleem.mobilegamingstreamer.ClayDarkPalette
-import com.jubersaleem.mobilegamingstreamer.ColorPlateRegistry
-import com.jubersaleem.mobilegamingstreamer.ColorPlateSpec
-import com.jubersaleem.mobilegamingstreamer.ColorPlateTheme
 import com.jubersaleem.mobilegamingstreamer.MgsPalette
 
 /** Compact recorder-style bubble. The expanded controls are shown only on user tap. */
@@ -58,7 +51,6 @@ class FloatingControlService : Service() {
     private var compact: View? = null
     private var chatController: OverlayChatController? = null
     private var chatCards: OverlayChatCardsController? = null
-    private var chatLog: OverlayChatLogController? = null
     private var bubbleParams: WindowManager.LayoutParams? = null
     private var dismissTarget: TextView? = null
     private var dismissingBubble = false
@@ -67,15 +59,6 @@ class FloatingControlService : Service() {
     private var dashWindowType: Int = 0
     private var dashWindowFlags: Int = 0
     private var dashSnapshot: DashSnapshot? = null
-    /**
-     * User zoom for the compact pill (pinch to change, persisted). 1f is the
-     * design size; the window carries the scaled size and the view renders
-     * at that scale from its top-left pivot, so chrome AND text zoom
-     * together and touch targets grow with them.
-     */
-    private var dashZoom = 1f
-    /** The unscaled design height of the current compact pill's metrics. */
-    private var compactBaseHeightPx = 0
     /** Debug-only layout preview. Always false in a release build. */
     private var layoutPreview = false
     private var layoutPreviewDark: Boolean? = null
@@ -84,13 +67,7 @@ class FloatingControlService : Service() {
     private val configCallbacks = object : ComponentCallbacks {
         override fun onConfigurationChanged(newConfig: Configuration) {
             // Post so the new display metrics are settled before measuring.
-            handler.post {
-                refreshDashboardForDisplay()
-                // Batch 4: the open panel must follow the rotation too —
-                // a fixed 520dp panel was taller than a landscape screen,
-                // leaving the bottom controls unreachable.
-                fitPanelToScreen()
-            }
+            handler.post { refreshDashboardForDisplay() }
         }
         override fun onLowMemory() {}
     }
@@ -140,18 +117,12 @@ class FloatingControlService : Service() {
     private var statsTotal = -1L
     private var statsLikes = -1L
     private var statsAt = 0L
-    private var sessionWallStart = 0L
-    /**
-     * Genuine RTMP delivery proof (device ask): wall ms of the session's
-     * first confirmed output, straight from the broadcast service. The
-     * pill previously ran on the YouTube Direct confirmation only, so a
-     * custom-RTMP session never showed LIVE and TIME never ran.
-     */
-    private var rtmpConfirmedAt = 0L
-    /** Session YouTube quota ledger (units/requests) — honest debug counter. */
+    // Quota-optimization task: honest counters from the service's
+    // session ledger + the coordinated daily device estimate.
     private var ytQuotaUnits = 0
     private var ytQuotaRequests = 0
     private var ytDailyUnits = 0
+    private var sessionWallStart = 0L
     // N5 compact-dashboard session flags: auto-opened once per live
     // session, never against an explicit user hide.
     private var dashAutoShown = false
@@ -173,7 +144,6 @@ class FloatingControlService : Service() {
     private var streamTitle = ""
     // Expanded-card metric values and labels (null while the card is not built).
     private var metricWatching: TextView? = null
-    private var metricLikes: TextView? = null
     private var metricViews: TextView? = null
     private var metricMessages: TextView? = null
     private var metricTitle: TextView? = null
@@ -184,10 +154,6 @@ class FloatingControlService : Service() {
     private var connectionLabel: TextView? = null
     private var destinationLabel: TextView? = null
     private var chatSectionView: View? = null
-    /** Device ask: the big card is three tabs — STREAM / CHAT / SETUP. */
-    private var tabButtons: MutableMap<String, android.widget.Button> = mutableMapOf()
-    private var tabContainers: MutableMap<String, LinearLayout> = mutableMapOf()
-    private var activeTab: String = "STREAM"
     private var lastVitalsMs = 0L
 
     private val broadcastReceiver = object : BroadcastReceiver() {
@@ -215,12 +181,10 @@ class FloatingControlService : Service() {
             statsTotal = intent.getLongExtra(RtmpBroadcastService.EXTRA_STATUS_STATS_TOTAL, -1L)
             statsLikes = intent.getLongExtra(RtmpBroadcastService.EXTRA_STATUS_STATS_LIKES, -1L)
             statsAt = intent.getLongExtra(RtmpBroadcastService.EXTRA_STATUS_STATS_AT, 0L)
-            sessionWallStart = intent.getLongExtra(RtmpBroadcastService.EXTRA_STATUS_SESSION_WALL_START, 0L)
-            rtmpConfirmedAt = intent.getLongExtra(RtmpBroadcastService.EXTRA_STATUS_RTMP_CONFIRMED_AT, 0L)
             ytQuotaUnits = intent.getIntExtra(RtmpBroadcastService.EXTRA_STATUS_YT_QUOTA_UNITS, ytQuotaUnits)
             ytQuotaRequests = intent.getIntExtra(RtmpBroadcastService.EXTRA_STATUS_YT_QUOTA_REQUESTS, ytQuotaRequests)
             ytDailyUnits = intent.getIntExtra(RtmpBroadcastService.EXTRA_STATUS_YT_DAILY_UNITS, ytDailyUnits)
-            renderFooter()
+            sessionWallStart = intent.getLongExtra(RtmpBroadcastService.EXTRA_STATUS_SESSION_WALL_START, 0L)
             directLiveConfirmed = intent.getBooleanExtra(
                 RtmpBroadcastService.EXTRA_STATUS_DIRECT_LIVE_CONFIRMED, false
             )
@@ -285,9 +249,7 @@ class FloatingControlService : Service() {
         // Direct broadcast title for the pill's info column (the same
         // prefs key the Direct metadata UI owns; blank = app name).
         streamTitle = prefs.getString("direct_title", "").orEmpty()
-        if (intent?.action == ACTION_SHOW || intent?.action == ACTION_ARM) {
-            prefs.edit().putBoolean(KEY_BUBBLE_DISMISSED, false).apply()
-        }
+        if (intent?.action == ACTION_SHOW) prefs.edit().putBoolean(KEY_BUBBLE_DISMISSED, false).apply()
         if (prefs.getBoolean(KEY_BUBBLE_DISMISSED, false)) { stopSelf(); return START_NOT_STICKY }
         refreshBroadcastState()
         if (bubble == null) createBubble()
@@ -324,12 +286,8 @@ class FloatingControlService : Service() {
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
         val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY else WindowManager.LayoutParams.TYPE_PHONE
-        // No FLAG_SECURE: a secure window makes Samsung (and some other
-        // ROMs) refuse screenshots entirely while any overlay is visible,
-        // and the user explicitly wants screenshots and screen interaction
-        // to keep working. NOT_FOCUSABLE keeps the game in control of
-        // input; the overlay surfaces are touch-only.
-        val overlayFlags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+        val secureFlags = WindowManager.LayoutParams.FLAG_SECURE or
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
             WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
         val icon = ImageView(this).apply {
             setImageResource(R.drawable.ic_mgs_clay_mark)
@@ -348,7 +306,7 @@ class FloatingControlService : Service() {
         // inverted horizontal dragging and made the right edge
         // unreachable. TOP|START makes the stored numbers the real
         // offsets, so drag maths and clamping agree with the window.
-        val lp = WindowManager.LayoutParams(dp(48), dp(48), type, overlayFlags, PixelFormat.TRANSLUCENT).apply {
+        val lp = WindowManager.LayoutParams(dp(48), dp(48), type, secureFlags, PixelFormat.TRANSLUCENT).apply {
             gravity = Gravity.TOP or Gravity.START
             x = dp(12)
             y = dp(180)
@@ -373,11 +331,11 @@ class FloatingControlService : Service() {
         createDismissTarget(type)
         // N5: created once alongside the bubble/panel (visibility
         // toggles only — never duplicated, never stale).
-        if (compact == null) createCompact(type, overlayFlags)
+        if (compact == null) createCompact(type, secureFlags)
         // Layer-2 chat cards: their own window (created once with
         // the rest, shown only while cards are alive).
         if (chatCards == null) {
-            chatCards = OverlayChatCardsController(this, wm, type, overlayFlags)
+            chatCards = OverlayChatCardsController(this, wm, type, secureFlags, clayPalette)
             chatCards?.start()
         }
         icon.setOnTouchListener(object : View.OnTouchListener {
@@ -455,7 +413,7 @@ class FloatingControlService : Service() {
                 return false
             }
         })
-        createPanel(type, overlayFlags)
+        createPanel(type, secureFlags)
     }
 
     private fun attachWindowDrag(
@@ -472,38 +430,7 @@ class FloatingControlService : Service() {
             private var startX = 0
             private var startY = 0
             private var dragged = false
-            /** A pinch happened in this gesture: its UP must not fold the pill. */
-            private var pinched = false
-            // Two-finger pinch on the dashboard pill zooms it in place; the
-            // zoom is persisted and survives rebuilds. Single-finger drag
-            // and tap behaviour are unchanged. Other surfaces (panel, chat
-            // cards) are not zoomable.
-            private val scaleDetector = ScaleGestureDetector(
-                handle.context,
-                object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
-                    override fun onScale(detector: ScaleGestureDetector): Boolean {
-                        if (windowView !== compact) return true
-                        pinched = true
-                        val before = dashZoom
-                        dashZoom = (dashZoom * detector.scaleFactor).coerceIn(ZOOM_MIN, ZOOM_MAX)
-                        if (dashZoom != before) {
-                            applyCompactZoom()
-                            try {
-                                bubblePrefs.edit().putFloat(KEY_DASHBOARD_ZOOM, dashZoom).apply()
-                            } catch (_: Exception) {
-                            }
-                        }
-                        return true
-                    }
-                }
-            )
             override fun onTouch(v: View, event: MotionEvent): Boolean {
-                scaleDetector.onTouchEvent(event)
-                // An active pinch owns the gesture: no drag, no tap.
-                if (scaleDetector.isInProgress) {
-                    pinched = true
-                    return true
-                }
                 when (event.action) {
                     MotionEvent.ACTION_DOWN -> {
                         downRawX = event.rawX
@@ -536,12 +463,6 @@ class FloatingControlService : Service() {
                         return true
                     }
                     MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                        if (pinched) {
-                            // The gesture was a pinch: never fold on lift.
-                            pinched = false
-                            v.isPressed = false
-                            return true
-                        }
                         if (dragged) {
                             v.isPressed = false
                             // Only the dashboard persists here; the
@@ -653,36 +574,8 @@ class FloatingControlService : Service() {
         statusLabel = status
         content.addView(status)
 
-        // Device ask: the big card had "too many options" and chat was
-        // buried below the fold (invisible in landscape). Three plain
-        // tabs — STREAM / CHAT / SETUP — keep every control one tap
-        // away; the status line above stays global session truth.
-        val tabRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        listOf("STREAM", "CHAT", "SETUP").forEach { name ->
-            val button = clayOverlayButton(name, 10f).apply {
-                contentDescription = "$name tab"
-                setOnClickListener { switchToTab(name) }
-            }
-            tabButtons[name] = button
-            tabRow.addView(
-                button,
-                LinearLayout.LayoutParams(0, dp(40), 1f).apply { setMargins(dp(1), 0, dp(1), 0) }
-            )
-        }
-        content.addView(tabRow)
-
-        val tabStream = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val tabChat = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val tabSetup = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        tabContainers["STREAM"] = tabStream
-        tabContainers["CHAT"] = tabChat
-        tabContainers["SETUP"] = tabSetup
-        content.addView(tabStream)
-        content.addView(tabChat)
-        content.addView(tabSetup)
-
         // Stream title: the Direct title when one is set, otherwise "—".
-        tabStream.addView(sectionLabel("TITLE"))
+        content.addView(sectionLabel("TITLE"))
         metricTitle = TextView(this).apply {
             text = FloatingMetrics.UNAVAILABLE
             setTextColor(clayPalette.text.toArgb())
@@ -692,29 +585,27 @@ class FloatingControlService : Service() {
             ellipsize = android.text.TextUtils.TruncateAt.END
             setPadding(dp(2), 0, dp(2), 0)
         }
-        tabStream.addView(metricTitle)
+        content.addView(metricTitle)
 
         // Live statistics. Each is "—" until real. WATCHING is concurrent viewers;
-        // LIKES is the video's accumulated like count; VIEWS is the total.
-        // MESSAGES counts this session's chat only.
-        tabStream.addView(sectionLabel("LIVE"))
+        // VIEWS is the total. MESSAGES counts this session's chat only.
+        content.addView(sectionLabel("LIVE"))
         val liveRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         metricWatching = addMetricTile(liveRow, "WATCHING")
-        metricLikes = addMetricTile(liveRow, "LIKES")
         metricViews = addMetricTile(liveRow, "VIEWS")
-        tabStream.addView(liveRow)
+        content.addView(liveRow)
         val liveRow2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         metricMessages = addMetricTile(liveRow2, "MESSAGES")
         metricDuration = addMetricTile(liveRow2, "DURATION")
-        tabStream.addView(liveRow2)
+        content.addView(liveRow2)
 
         // Stream info: resolution, frame rate, bitrate, and the connection line.
-        tabStream.addView(sectionLabel("STREAM"))
+        content.addView(sectionLabel("STREAM"))
         val infoRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         metricResolution = addMetricTile(infoRow, "RESOLUTION")
         metricFps = addMetricTile(infoRow, "FPS")
         metricBitrate = addMetricTile(infoRow, "BITRATE")
-        tabStream.addView(infoRow)
+        content.addView(infoRow)
         connectionLabel = TextView(this).apply {
             text = FloatingMetrics.UNAVAILABLE
             setTextColor(clayPalette.muted.toArgb())
@@ -722,9 +613,81 @@ class FloatingControlService : Service() {
             typeface = Typeface.MONOSPACE
             setPadding(dp(2), dp(4), 0, dp(4))
         }
-        tabStream.addView(connectionLabel)
+        content.addView(connectionLabel)
 
-        // One tap STOP in the STREAM tab (two-tap confirm while live).
+        // Video bitrate requests (real requests to the encoder, not indicators).
+        content.addView(sectionLabel("VIDEO BITRATE REQUEST"))
+        val bitrateRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        listOf(4000, 6000, 8000, 12000, 16000, 18000).forEach { kbps ->
+            val button = clayOverlayButton("${kbps / 1000}M", 10f).apply {
+                contentDescription = "Request ${kbps} kilobits per second video"
+                setPadding(dp(1), 0, dp(1), 0)
+                setOnClickListener {
+                    RtmpBroadcastService.requestBitrate(this@FloatingControlService, kbps * 1000)
+                    status.text = "Requested ${kbps} kbps video"
+                }
+            }
+            bitrateRow.addView(button, LinearLayout.LayoutParams(0, dp(48), 1f))
+        }
+        content.addView(bitrateRow)
+
+        // Controls: three pill switches, each with its real ON/OFF state.
+        content.addView(sectionLabel("CONTROLS"))
+        val speakerSw = pillSwitch().apply {
+            contentDescription = "Local speaker"
+            onCheckedChange = { _ -> toggleSpeakerMute() }
+        }
+        speakerSwitch = speakerSw
+        content.addView(toggleRow("Local speaker", "Mutes this device only. Stream audio is unaffected.", speakerSw))
+        val streamSw = pillSwitch().apply {
+            contentDescription = "Stream audio"
+            onCheckedChange = { on ->
+                streamAudioMuted = !on
+                RtmpBroadcastService.requestStreamAudioMuted(this@FloatingControlService, streamAudioMuted)
+                renderStreamAudioState()
+            }
+        }
+        streamAudioSwitch = streamSw
+        content.addView(toggleRow("Stream audio", "Game and microphone in the stream.", streamSw))
+        // N6 independent mic mute (mic leg only; game keeps flowing).
+        val micSw = pillSwitch().apply {
+            contentDescription = "Microphone"
+            onCheckedChange = { on ->
+                micMuted = !on
+                RtmpBroadcastService.requestMicMuted(this@FloatingControlService, micMuted)
+                renderMicState()
+            }
+        }
+        micSwitch = micSw
+        content.addView(toggleRow("Microphone", "Mutes only the mic. Game audio keeps flowing.", micSw))
+
+        // Actions: Chat reveals the chat section below; Settings opens the app's
+        // Settings page. Both are real navigation, not decoration.
+        val actionRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        actionRow.addView(clayOverlayButton("REFRESH STATS", 11f).apply {
+            contentDescription = "Refresh YouTube statistics now"
+            setOnClickListener {
+                text = "REFRESHING…"
+                isEnabled = false
+                RtmpBroadcastService.requestManualStatsPoll(this@FloatingControlService)
+                handler.postDelayed({
+                    text = "REFRESH STATS"
+                    isEnabled = true
+                    renderFooter()
+                }, 1_500L)
+            }
+        }, LinearLayout.LayoutParams(0, dp(48), 1f).apply { rightMargin = dp(4) })
+        actionRow.addView(clayOverlayButton("CHAT", 11f).apply {
+            contentDescription = "Show live chat"
+            setOnClickListener { revealChatSection() }
+        }, LinearLayout.LayoutParams(0, dp(48), 1f).apply { rightMargin = dp(4) })
+        actionRow.addView(clayOverlayButton("SETTINGS", 11f).apply {
+            contentDescription = "Open Settings in the app"
+            setOnClickListener { openAppPage(PAGE_SETTINGS) }
+        }, LinearLayout.LayoutParams(0, dp(48), 1f).apply { leftMargin = dp(4) })
+        content.addView(actionRow)
+
+        // Stop: two taps while live or starting (see StopConfirmation).
         val stop = clayOverlayButton("", 12f).apply {
             setTextColor(clayPalette.onPrimary.toArgb())
             setOnClickListener {
@@ -755,83 +718,17 @@ class FloatingControlService : Service() {
             }
         }
         stopButton = stop
-        tabStream.addView(stop, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(48)).apply { topMargin = dp(6) })
-
-        // SETUP tab: bitrate requests (real requests to the encoder, not indicators).
-        tabSetup.addView(sectionLabel("VIDEO BITRATE REQUEST"))
-        val bitrateRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        listOf(4000, 6000, 8000, 12000, 16000, 18000).forEach { kbps ->
-            val button = clayOverlayButton("${kbps / 1000}M", 10f).apply {
-                contentDescription = "Request ${kbps} kilobits per second video"
-                setPadding(dp(1), 0, dp(1), 0)
-                setOnClickListener {
-                    RtmpBroadcastService.requestBitrate(this@FloatingControlService, kbps * 1000)
-                    status.text = "Requested ${kbps} kbps video"
-                }
-            }
-            bitrateRow.addView(button, LinearLayout.LayoutParams(0, dp(48), 1f))
-        }
-        tabSetup.addView(bitrateRow)
-
-        // Controls: three pill switches, each with its real ON/OFF state.
-        tabSetup.addView(sectionLabel("CONTROLS"))
-        val speakerSw = pillSwitch().apply {
-            contentDescription = "Local speaker"
-            onCheckedChange = { _ -> toggleSpeakerMute() }
-        }
-        speakerSwitch = speakerSw
-        tabSetup.addView(toggleRow("Local speaker", "Mutes this device only. Stream audio is unaffected.", speakerSw))
-        val streamSw = pillSwitch().apply {
-            contentDescription = "Stream audio"
-            onCheckedChange = { on ->
-                streamAudioMuted = !on
-                RtmpBroadcastService.requestStreamAudioMuted(this@FloatingControlService, streamAudioMuted)
-                renderStreamAudioState()
-            }
-        }
-        streamAudioSwitch = streamSw
-        tabSetup.addView(toggleRow("Stream audio", "Game and microphone in the stream.", streamSw))
-        // N6 independent mic mute (mic leg only; game keeps flowing).
-        val micSw = pillSwitch().apply {
-            contentDescription = "Microphone"
-            onCheckedChange = { on ->
-                micMuted = !on
-                RtmpBroadcastService.requestMicMuted(this@FloatingControlService, micMuted)
-                renderMicState()
-            }
-        }
-        micSwitch = micSw
-        tabSetup.addView(toggleRow("Microphone", "Mutes only the mic. Game audio keeps flowing.", micSw))
-
-        // SETUP tab footer: SETTINGS opens the app; the footer shows the
-        // session hint line. (The old CHAT/SETTINGS action row is replaced
-        // by the tabs themselves.)
-        tabSetup.addView(clayOverlayButton("REFRESH STATS", 11f).apply {
-            contentDescription = "Refresh YouTube statistics now"
-            setOnClickListener {
-                text = "REFRESHING…"
-                isEnabled = false
-                RtmpBroadcastService.requestManualStatsPoll(this@FloatingControlService)
-                handler.postDelayed({
-                    text = "REFRESH STATS"
-                    isEnabled = true
-                    renderFooter()
-                }, 1_500L)
-            }
-        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(44)).apply { topMargin = dp(6) })
-        tabSetup.addView(clayOverlayButton("OPEN APP SETTINGS", 11f).apply {
-            contentDescription = "Open Settings in the app"
-            setOnClickListener { openAppPage(PAGE_SETTINGS) }
-        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(44)).apply { topMargin = dp(6) })
+        content.addView(stop, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(48)).apply { topMargin = dp(6) })
 
         // L4b native chat (account linking + live messages + send), below the controls.
-        // The FLOAT control opens the layer-2b total-message chat window so the
-        // chat stays watchable while the card is collapsed.
-        val controller = OverlayChatController(this, ChatManagerHolder.get(this), onFloat = { toggleChatLog() })
+        val controller = OverlayChatController(this, ChatManagerHolder.get(this), clayPalette)
         chatController = controller
         val chatSection = controller.buildSection()
         chatSectionView = chatSection
-        tabChat.addView(chatSection)
+        // Breathing room between the Stop control and the chat element.
+        content.addView(chatSection, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(12) })
         val footer = TextView(this).apply {
             setTextColor(clayPalette.disabled.toArgb())
             textSize = 9f
@@ -840,8 +737,7 @@ class FloatingControlService : Service() {
             setPadding(0, dp(8), 0, 0)
         }
         footerLabel = footer
-        tabSetup.addView(footer)
-        applyTabStyles()
+        content.addView(footer)
 
         // The chat section makes the panel taller than one screen on
         // small devices — scroll instead of clipping controls away.
@@ -852,30 +748,19 @@ class FloatingControlService : Service() {
             addView(content)
         }
 
-        // Batch 4: the panel fits the ACTUAL screen (a phone's landscape
-        // height is well under 520dp; the content scrolls, so shrinking
-        // never clips controls away). The initial position is clamped so
-        // the whole panel opens on-screen in any orientation.
-        val panelW = min(dp(320), screenWidthPx() - dp(24))
-        val panelH = min(dp(520), screenHeightPx() - dp(24))
-        val lp = // NOT_FOCUSABLE stays: the panel has no text field, so it never
-            // needs input focus — the game keeps receiving keys and touches
-            // outside the panel while it is open.
-        WindowManager.LayoutParams(panelW, panelH, type, flags, PixelFormat.TRANSLUCENT).apply {
+        val lp = WindowManager.LayoutParams(dp(320), dp(520), type, flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv(), PixelFormat.TRANSLUCENT).apply {
             // TOP|START, matching the bubble: stored x/y are left/top
             // offsets, so the drag clamp means what it says.
             gravity = Gravity.TOP or Gravity.START
-            val placed = OverlayPosition(dp(12), dp(250))
-                .clamp(screenWidthPx(), screenHeightPx(), panelW, panelH)
-            x = placed.left
-            y = placed.top
+            x = dp(12)
+            y = dp(250)
             softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
         }
         panelParams = lp
         panel = root
         root.visibility = View.GONE
         wm.addView(root, lp)
-        attachWindowDrag(header, root, lp, panelW, panelH)
+        attachWindowDrag(header, root, lp, dp(320), dp(520))
     }
 
     /** A small section label inside the card (not a card of its own). */
@@ -932,25 +817,11 @@ class FloatingControlService : Service() {
         }
     }
 
-    /** Show exactly one tab; the active button wears the accent colour. */
-    private fun switchToTab(name: String) {
-        activeTab = name
-        applyTabStyles()
-    }
-
-    private fun applyTabStyles() {
-        for ((name, button) in tabButtons) {
-            val active = name == activeTab
-            button.setTextColor(
-                (if (active) clayPalette.onPrimary else clayPalette.muted).toArgb()
-            )
-            button.background = overlayButtonBackground(
-                (if (active) clayPalette.primary else clayPalette.inset).toArgb()
-            )
-        }
-        for ((name, container) in tabContainers) {
-            container.visibility = if (name == activeTab) View.VISIBLE else View.GONE
-        }
+    /** Scrolls the card to the chat section. The chat section is already part of the card. */
+    private fun revealChatSection() {
+        val scroll = panel as? ScrollView ?: return
+        val section = chatSectionView ?: return
+        scroll.smoothScrollTo(0, section.top)
     }
 
     /**
@@ -974,8 +845,8 @@ class FloatingControlService : Service() {
     /**
      * Part D: the SINGLE-ROW live dashboard.
      *
-     * One horizontal pill with exactly eight elements, in order: app icon,
-     * status, WATCHING, LIKES, VIEWS, MSGS, TIME, expand. The order and values
+     * One horizontal pill with exactly seven elements, in order: app icon,
+     * status, WATCHING, VIEWS, MSGS, TIME, expand. The order and the values
      * come from [FloatingPillLayout]. It is a real WindowManager overlay
      * (same surface and permission path as before), so it floats over BGMI
      * while the main activity is not visible.
@@ -990,52 +861,18 @@ class FloatingControlService : Service() {
         val density = resources.displayMetrics.density
         val screenW = screenWidthPx()
         val screenH = screenHeightPx()
-        // Nothing sane can be measured against an unsettled display; the
-        // next trigger rebuilds (device-reported crash guard).
-        if (screenW <= 0 || screenH <= 0) return
         val isDark = dashboardIsDark()
-        val colors = DashboardColors.forTheme(isDark, currentPlateSpec())
+        val colors = DashboardColors.forOverlay(clayPalette, OverlayTheme.material(bubblePrefs))
         val available = OverlayBarFit.availablePx(screenW, density)
         // The pill is the compact widget at every screen width. Its row is
         // fitted to the screen by LiveDashboardView, not by a larger metric set.
-        // Fit stage: when the normal compact row would clip on this screen,
-        // the dense metric set takes over — the chrome shrinks so every one
-        // of the eight elements stays visible; nothing is ever hidden.
-        val dense = dashSnapshot?.dense == true
-        var metrics = if (dense) {
-            LiveDashboardMetrics.forDensityDense(density, colors)
-        } else {
-            LiveDashboardMetrics.forDensity(density, expanded = false, colors = colors)
-        }
-        var view = buildDashboard(metrics)
-        var usedDense = dense
-        if (!dense && view.contentWidthPx() > available) {
-            metrics = LiveDashboardMetrics.forDensityDense(density, colors)
-            view = buildDashboard(metrics)
-            usedDense = true
-        }
+        val metrics = LiveDashboardMetrics.forDensity(density, expanded = false, colors = colors)
+        val view = buildDashboard(metrics)
         prime(view)
         val root = view.root
-        // User zoom (pinch, persisted): the window is the measured row scaled
-        // by dashZoom, and the view renders at that scale from its top-left
-        // pivot — chrome and text zoom together. Capped at the screen.
-        dashZoom = try {
-            bubblePrefs.getFloat(KEY_DASHBOARD_ZOOM, 1f).coerceIn(ZOOM_MIN, ZOOM_MAX)
-        } catch (_: Exception) {
-            1f
-        }
-        compactBaseHeightPx = metrics.heightPx
-        val baseWidth = CompactPillFit.widthPx(view.pillWidthPx(available), screenW, density)
-        // The ZOOM the screen can actually show: a scaled row wider than the
-        // screen would be clipped (device-reported at high pinch). The
-        // requested zoom persists; it saturates here instead of clipping.
-        val effective = effectiveZoom(baseWidth, screenW)
-        val width = (baseWidth * effective).toInt().coerceIn(1, screenW)
-        val height = Math.round(metrics.heightPx * effective).coerceAtLeast(1)
-        root.pivotX = 0f
-        root.pivotY = 0f
-        root.scaleX = effective
-        root.scaleY = effective
+        // Content-sized: the window is the measured row, capped at the screen.
+        val width = CompactPillFit.widthPx(view.pillWidthPx(available), screenW, density)
+        val height = metrics.heightPx
         val lp = WindowManager.LayoutParams(
             width,
             height,
@@ -1064,22 +901,9 @@ class FloatingControlService : Service() {
         lp.y = restoredCompact.top
         compactParams = lp
         compact = root
-        dashSnapshot = DashSnapshot(density, screenW, screenH, isDark, currentPlateId(), usedDense)
+        dashSnapshot = DashSnapshot(density, screenW, screenH, isDark)
         root.visibility = View.GONE
-        try {
-            wm.addView(root, lp)
-        } catch (error: Exception) {
-            // Device-reported: a rejected window token mid-configuration-
-            // change must not kill the process. Roll the bar back to a
-            // clean no-bar state; the snapshot is cleared so the next
-            // trigger rebuilds instead of believing the old one is shown.
-            Log.w(BAR_LOG_TAG, "dashboard window rejected: ${error.javaClass.simpleName}", error)
-            compact = null
-            compactParams = null
-            liveDashboardView = null
-            dashSnapshot = null
-            return
-        }
+        wm.addView(root, lp)
         if (layoutPreview) logLayoutPreview(view, root, lp, metrics.expanded, screenW, screenH, density, isDark, colors, available)
         // Draggable by the whole pill. The clamp reads the live width, because
         // the pill is resized to its content after each render.
@@ -1101,23 +925,9 @@ class FloatingControlService : Service() {
         val screenW = screenWidthPx()
         val screenH = screenHeightPx()
         val available = OverlayBarFit.availablePx(screenW, density)
-        // The fit stage can flip as values grow ("—" into "99.9K"): when the
-        // row no longer fits, switch to the dense metric set (or back) once,
-        // via the same rebuild a rotation uses, before resizing the window.
-        // The ZOOMED row is what must fit the screen.
-        val shouldDense = view.contentWidthPx() * dashZoom > available
-        if (shouldDense != (dashSnapshot?.dense == true)) {
-            dashSnapshot = dashSnapshot?.copy(dense = shouldDense)
-            refreshDashboardForDisplay()
-            return
-        }
-        val base = CompactPillFit.widthPx(view.pillWidthPx(available), screenW, density)
-        val effective = effectiveZoom(base, screenW)
-        val width = (base * effective).toInt().coerceIn(1, screenW)
-        val height = Math.round(compactBaseHeightPx * effective).coerceAtLeast(1)
-        if (width == lp.width && height == lp.height) return
+        val width = CompactPillFit.widthPx(view.pillWidthPx(available), screenW, density)
+        if (width == lp.width) return
         lp.width = width
-        lp.height = height
         val clamped = OverlayPosition(lp.x, lp.y).clamp(screenW, screenH, width, lp.height)
         lp.x = clamped.left
         lp.y = clamped.top
@@ -1126,66 +936,6 @@ class FloatingControlService : Service() {
             bubblePrefs.edit().putInt(KEY_DASHBOARD_LEFT, lp.x).putInt(KEY_DASHBOARD_TOP, lp.y).apply()
         } catch (_: Exception) {
         }
-    }
-
-    /**
-     * Re-fit the open panel to the current screen (rotation, fold,
-     * display-size change). The panel is a ScrollView, so a smaller
-     * landscape window scrolls instead of clipping the controls.
-     */
-    private fun fitPanelToScreen() {
-        val lp = panelParams ?: return
-        val root = panel ?: return
-        val w = min(dp(320), screenWidthPx() - dp(24))
-        val h = min(dp(520), screenHeightPx() - dp(24))
-        if (w == lp.width && h == lp.height) return
-        lp.width = w
-        lp.height = h
-        val clamped = OverlayPosition(lp.x, lp.y).clamp(screenWidthPx(), screenHeightPx(), w, h)
-        lp.x = clamped.left
-        lp.y = clamped.top
-        try { wm.updateViewLayout(root, lp) } catch (_: Exception) {}
-    }
-
-    /**
-     * The zoom the screen can actually render: min(user zoom, screen fit).
-     * The requested [dashZoom] is persisted unchanged — beyond the cap it
-     * simply saturates instead of clipping the scaled row off the window.
-     * (The dense fit stage keeps working on the REQUESTED zoom, so pushing
-     * past the cap first engages the dense set, which shrinks the base and
-     * lets the requested zoom fit again.)
-     */
-    private fun effectiveZoom(baseWidthPx: Int, screenW: Int): Float {
-        if (baseWidthPx <= 0) return dashZoom
-        return min(dashZoom, screenW.toFloat() / baseWidthPx).coerceIn(ZOOM_MIN, ZOOM_MAX)
-    }
-
-    /**
-     * Apply the user's pinch zoom to the compact pill in place: the window
-     * carries the scaled size and the view renders at that scale from its
-     * top-left pivot, so chrome and text zoom together and touch targets
-     * grow with them. Position is clamped onto the screen; zoom persists.
-     */
-    private fun applyCompactZoom() {
-        val view = liveDashboardView ?: return
-        val lp = compactParams ?: return
-        val root = compact ?: return
-        val density = resources.displayMetrics.density
-        val screenW = screenWidthPx()
-        val screenH = screenHeightPx()
-        val available = OverlayBarFit.availablePx(screenW, density)
-        val base = CompactPillFit.widthPx(view.pillWidthPx(available), screenW, density)
-        val effective = effectiveZoom(base, screenW)
-        root.pivotX = 0f
-        root.pivotY = 0f
-        root.scaleX = effective
-        root.scaleY = effective
-        lp.width = (base * effective).toInt().coerceIn(1, screenW)
-        lp.height = Math.round(compactBaseHeightPx * effective).coerceAtLeast(1)
-        val clamped = OverlayPosition(lp.x, lp.y).clamp(screenW, screenH, lp.width, lp.height)
-        lp.x = clamped.left
-        lp.y = clamped.top
-        try { wm.updateViewLayout(root, lp) } catch (_: Exception) {}
     }
 
     /** Refreshes the pill once a second, so the duration is current. Stops when the pill is gone. */
@@ -1219,22 +969,6 @@ class FloatingControlService : Service() {
             }
         )
 
-    /**
-     * The active color plate (pure spec, see [ColorPlateRegistry]). Read
-     * from the SAME prefs file the Appearance page writes, so a plate
-     * change reaches the overlay without a restart: the dashboard
-     * rebuilds when the snapshot (which carries the plate id) changes.
-     */
-    internal fun currentPlateId(): String = ColorPlateRegistry.decode(
-        bubblePrefs.getString(ColorPlateRegistry.KEY_COLOR_PLATE, null)
-    )
-
-    internal fun currentPlateSpec(): ColorPlateSpec =
-        ColorPlateRegistry.resolve(currentPlateId())
-
-    /** The plate's HUD badge accent — the stroke the chat glass wears. */
-    internal fun plateAccentColor(): Int = currentPlateSpec().hudMid
-
     /** Light or Dark, from the app's own theme choice (System follows the OS). */
     private fun dashboardIsDark(): Boolean {
         layoutPreviewDark?.let { return it }
@@ -1253,14 +987,14 @@ class FloatingControlService : Service() {
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY else WindowManager.LayoutParams.TYPE_PHONE
 
     /**
-     * NOT_FOCUSABLE + LAYOUT_IN_SCREEN, never FLAG_SECURE: a secure window
-     * makes several ROMs refuse screenshots while it is visible, and the
-     * user wants screenshots and full screen access with the overlays up.
-     * (The debug layout preview needs no special-casing any more.)
+     * The real bar is FLAG_SECURE, so it is kept out of screenshots and
+     * screen capture. Only the debug layout preview drops that flag.
      */
-    private fun dashboardWindowFlags(): Int =
-        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+    private fun dashboardWindowFlags(): Int {
+        val base = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
             WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+        return if (layoutPreview) base else base or WindowManager.LayoutParams.FLAG_SECURE
+    }
 
     private fun handleLayoutPreview(intent: Intent) {
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
@@ -1278,7 +1012,7 @@ class FloatingControlService : Service() {
         if (intent.getBooleanExtra(EXTRA_PREVIEW_HIDE, false)) compact?.visibility = View.GONE else showCompact()
     }
 
-    /** Back to the real bar: rebuild it with the (unsecured) overlay window. */
+    /** Back to the real bar: rebuild it with its FLAG_SECURE window. */
     private fun leaveLayoutPreview() {
         layoutPreview = false
         layoutPreviewDark = null
@@ -1334,35 +1068,16 @@ class FloatingControlService : Service() {
      */
     private fun refreshDashboardForDisplay() {
         val current = compact ?: return
-        try {
-            val density = resources.displayMetrics.density
-            val screenW = screenWidthPx()
-            val screenH = screenHeightPx()
-            // An unsettled display (mid-rotation, teardown) reports nothing
-            // usable: skip this tick — the next trigger rebuilds.
-            if (screenW <= 0 || screenH <= 0) return
-            val snapshot = DashSnapshot(
-                density, screenW, screenH, dashboardIsDark(), currentPlateId()
-            )
-            if (snapshot == dashSnapshot) return
-            val wasVisible = current.visibility == View.VISIBLE
-            try { wm.removeView(current) } catch (_: Exception) { }
-            compact = null
-            compactParams = null
-            liveDashboardView = null
-            createCompact(dashWindowType, dashWindowFlags)
-            compact?.visibility = if (wasVisible) View.VISIBLE else View.GONE
-        } catch (error: Exception) {
-            // Device-reported: this runs on the main thread via the config
-            // callback, so an exception here killed the whole process — the
-            // overlay AND the live stream. A cosmetic rebuild must never
-            // cost a session; leave a clean state and let the next trigger
-            // (render, resize, config change) try again.
-            Log.w(BAR_LOG_TAG, "dashboard rebuild skipped: ${error.javaClass.simpleName}", error)
-            compact = null
-            compactParams = null
-            liveDashboardView = null
-        }
+        val density = resources.displayMetrics.density
+        val snapshot = DashSnapshot(density, screenWidthPx(), screenHeightPx(), dashboardIsDark())
+        if (snapshot == dashSnapshot) return
+        val wasVisible = current.visibility == View.VISIBLE
+        try { wm.removeView(current) } catch (_: Exception) { }
+        compact = null
+        compactParams = null
+        liveDashboardView = null
+        createCompact(dashWindowType, dashWindowFlags)
+        compact?.visibility = if (wasVisible) View.VISIBLE else View.GONE
     }
 
     /** Push the current service truth into the dashboard. */
@@ -1394,12 +1109,11 @@ class FloatingControlService : Service() {
                     // through a startup, and never IDLE after a failed
                     // GO LIVE.
                     .withDirectPhase(directPhase),
-                // Authoritative only: YouTube's own lifeCycleStatus ==
-                // "live" for Direct, or the custom destination's real
-                // socket delivery proof. Never inferred from "the
-                // foreground service exists" (device ask: the pill must
-                // work on RTMP too).
-                live = directLiveConfirmed || rtmpConfirmedAt > 0L,
+                // Authoritative only: the service sets this from
+                // YouTube's own lifeCycleStatus == "live" (or the custom
+                // destination's real socket state). Never inferred from
+                // "the foreground service exists".
+                live = directLiveConfirmed,
                 destinations = outputsLine.ifBlank { defaultDestinationLabel() },
                 title = currentStreamTitle(),
                 channel = currentChannelLabel(),
@@ -1410,15 +1124,9 @@ class FloatingControlService : Service() {
                 watching = if (broadcastActive && statsConcurrent >= 0) statsConcurrent else null,
                 likes = if (broadcastActive && statsLikes >= 0) statsLikes else null,
                 views = if (broadcastActive && statsTotal >= 0) statsTotal else null,
-                // Only a live broadcast has a live start: the YouTube
-                // lifecycle start when Direct confirmed, else the custom
-                // output's genuine connect time. A stale confirmation from
-                // a previous session must not keep TIME running.
-                liveSinceMs = if (directLiveConfirmed) {
-                    liveSinceFor(broadcastActive, true, liveStartMs)
-                } else {
-                    if (broadcastActive && rtmpConfirmedAt > 0L) rtmpConfirmedAt else null
-                },
+                // Only a live broadcast has a live start. A stale confirmation
+                // from a previous session must not keep TIME running.
+                liveSinceMs = liveSinceFor(broadcastActive, directLiveConfirmed, liveStartMs),
                 game = currentGameLabel(),
                 resolution = currentResolutionLabel(),
                 fps = if (broadcastActive || broadcastStarting) lastFps else 0
@@ -1437,32 +1145,15 @@ class FloatingControlService : Service() {
         if (active && confirmed && startMs > 0L) startMs else null
 
     /** Game identity from the saved broadcast metadata; blank = unknown. */
-    /** Cached metadata blob + decoded game label (decoded only on change). */
-    private var cachedGameBlob: String? = null
-    private var cachedGameLabel: String = ""
-
-    /**
-     * Game identity from the saved broadcast metadata. Batch 5 perf: the
-     * pill ticks every second, so the JSON blob is decoded ONLY when the
-     * stored value actually changed — the previous per-tick decode was a
-     * needless main-thread cost while streaming.
-     */
     private fun currentGameLabel(): String {
         if (!broadcastActive && !broadcastStarting) return ""
-        val raw = try {
-            getSharedPreferences("mgs_preferences", MODE_PRIVATE)
+        return try {
+            val raw = getSharedPreferences("mgs_preferences", MODE_PRIVATE)
                 .getString(com.jubersaleem.mobilegamingstreamer.BroadcastMetadataCodec.PREFS_KEY, null)
-        } catch (_: Exception) {
-            null
-        }
-        if (raw == cachedGameBlob) return cachedGameLabel
-        cachedGameBlob = raw
-        cachedGameLabel = try {
             com.jubersaleem.mobilegamingstreamer.BroadcastMetadataCodec.decode(raw).first.gameName
         } catch (_: Exception) {
             ""
         }
-        return cachedGameLabel
     }
 
     /**
@@ -1497,38 +1188,15 @@ class FloatingControlService : Service() {
     private fun currentMessageCount(): Long? {
         if (!broadcastActive && !broadcastStarting) return null
         val chat = com.jubersaleem.mobilegamingstreamer.chat.ChatBus.current
-        // Null (not 0) until chat has actually delivered something, so
-        // the pill shows "—" rather than claiming zero messages.
-        if (chat.receivedCounts.isEmpty()) return null
-        return chat.totalReceived()
+        val connected = chat.providers.values.any {
+            it.state == com.jubersaleem.mobilegamingstreamer.chat.ChatConnectionState.LIVE
+        }
+        val received = if (chat.receivedCounts.isEmpty()) null else chat.totalReceived()
+        return FloatingMetrics.sessionMessages(connected, received)
     }
 
-    /** Layer-2 cards ask before showing (the open panel or chat log holds the log). */
-    fun isPanelVisible(): Boolean =
-        panel?.visibility == View.VISIBLE || chatLog?.isVisible() == true
-
-    /**
-     * Show or hide the floating total-message chat window. Created lazily on
-     * the first show, on the same window type as the other overlays, with the
-     * same touch-only treatment. No FLAG_SECURE: screenshots must keep
-     * working with every overlay visible.
-     */
-    private fun toggleChatLog() {
-        val existing = chatLog
-        if (existing != null && existing.isVisible()) {
-            existing.hide()
-            return
-        }
-        val controller = existing ?: OverlayChatLogController(
-            this, wm, overlayWindowType(),
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
-        ).also { created ->
-            chatLog = created
-            created.start()
-        }
-        controller.show()
-    }
+    /** Layer-2 cards ask before showing (the open panel already holds the log). */
+    fun isPanelVisible(): Boolean = panel?.visibility == View.VISIBLE
 
     /** Layer-2 card tap: raise the full Stream Controls panel. */
     fun openPanelFromCards() {
@@ -1607,8 +1275,6 @@ class FloatingControlService : Service() {
     private fun removeOverlayViews() {
         chatController?.stop()
         chatController = null
-        chatLog?.destroy()
-        chatLog = null
         dismissTarget?.let { try { wm.removeView(it) } catch (_: Exception) { } }; dismissTarget = null
         panel?.let { try { wm.removeView(it) } catch (_: Exception) { } }; panel = null
         compact?.let { try { wm.removeView(it) } catch (_: Exception) { } }; compact = null
@@ -1662,9 +1328,8 @@ class FloatingControlService : Service() {
         statsTotal = prefs.getLong(RtmpBroadcastService.KEY_STATS_TOTAL, -1L)
         statsLikes = prefs.getLong(RtmpBroadcastService.KEY_STATS_LIKES, -1L)
         statsAt = prefs.getLong(RtmpBroadcastService.KEY_STATS_AT, 0L)
+        ytQuotaUnits = prefs.getInt(RtmpBroadcastService.KEY_YT_QUOTA_UNITS, 0)
         sessionWallStart = prefs.getLong(RtmpBroadcastService.KEY_SESSION_WALL_START, 0L)
-        rtmpConfirmedAt = prefs.getLong(RtmpBroadcastService.KEY_RTMP_CONFIRMED_AT, 0L)
-            .takeIf { broadcastActive } ?: 0L
         // Recreated overlays must recover the lifecycle truth too, or a live
         // stream would show STARTING and no TIME until the next status update.
         directLiveConfirmed = prefs.getBoolean(RtmpBroadcastService.KEY_DIRECT_LIVE_CONFIRMED, false)
@@ -1793,7 +1458,6 @@ class FloatingControlService : Service() {
         val liveSince = liveSinceFor(active, directLiveConfirmed, liveStartMs)
         metricTitle?.text = FloatingMetrics.title(streamTitle)
         metricWatching?.text = FloatingMetrics.viewers(active, statsConcurrent)
-        metricLikes?.text = FloatingMetrics.views(active, statsLikes)
         metricViews?.text = FloatingMetrics.views(active, statsTotal)
         metricMessages?.text = FloatingMetrics.chatMessages(currentMessageCount())
         metricDuration?.text = FloatingMetrics.duration(liveSince, now)
@@ -1807,7 +1471,7 @@ class FloatingControlService : Service() {
 
     /** Drops the card's metric references when the card is torn down. */
     private fun clearMetricViews() {
-        metricTitle = null; metricWatching = null; metricLikes = null; metricViews = null; metricMessages = null
+        metricTitle = null; metricWatching = null; metricViews = null; metricMessages = null
         metricDuration = null
         metricResolution = null; metricFps = null; metricBitrate = null
         connectionLabel = null; destinationLabel = null; chatSectionView = null
@@ -1830,9 +1494,10 @@ class FloatingControlService : Service() {
             lines.add("YouTube API: $ytQuotaUnits units this session ($ytQuotaRequests requests)")
         }
         if (ytDailyUnits > 0) {
-            // Device-reported ESTIMATE across both persisted day
-            // guardrails (chat + direct) and discovery — explicitly
-            // labelled; never presented as a Cloud Console reading.
+            // Device-reported ESTIMATE across the coordinated persisted
+            // day ledgers (chat + Direct control + Direct stats) —
+            // explicitly labelled; never presented as a Cloud Console
+            // reading.
             lines.add("Today ≈ $ytDailyUnits units (device estimate)")
         }
         if (broadcastActive && statsAt > 0L) {
@@ -1882,7 +1547,7 @@ class FloatingControlService : Service() {
      * violet literals so the panel and the bar share one set of tokens.
      */
     private val clayPalette: MgsPalette
-        get() = ColorPlateTheme.paletteFor(currentPlateId(), dashboardIsDark())
+        get() = OverlayTheme.palette(bubblePrefs, dashboardIsDark())
 
     /**
      * Dark graphite panel that stays readable over gameplay. The fills mirror
@@ -2000,21 +1665,7 @@ class FloatingControlService : Service() {
         /** Persisted dashboard position, same frame. */
         const val KEY_DASHBOARD_LEFT = "dashboard_left"
         const val KEY_DASHBOARD_TOP = "dashboard_top"
-
-        /** Persisted user zoom for the dashboard pill (pinch to change). */
-        const val KEY_DASHBOARD_ZOOM = "dashboard_zoom"
-
-        /** Pinch-zoom clamp: a bit smaller than design, up to 2.5x bigger. */
-        const val ZOOM_MIN = 0.8f
-        const val ZOOM_MAX = 2.5f
         const val ACTION_SHOW = "com.jubersaleem.mobilegamingstreamer.action.SHOW_FLOATING_CONTROLS"
-        /**
-         * GO LIVE pre-arm (device ask): start the service without forcing
-         * the bubble over the game — the N5 auto-show raises the compact
-         * dashboard on the session's first confirmed delivery, and a
-         * still-off stream shows the bubble only after the user returns.
-         */
-        const val ACTION_ARM = "com.jubersaleem.mobilegamingstreamer.action.ARM_FLOATING_CONTROLS"
 
         /** Extra on the launch intent: an app page the app should open (e.g. "SETTINGS"). */
         const val EXTRA_OPEN_PAGE = "com.jubersaleem.mobilegamingstreamer.extra.OPEN_PAGE"
@@ -2022,11 +1673,11 @@ class FloatingControlService : Service() {
 
         /**
          * Debug builds only (see [isDebuggableBuild]). Shows the horizontal bar
-         * as a layout preview with NO broadcast. It is never LIVE and shows no
-         * stream metrics. (The preview no longer needs a flag difference: no
-         * overlay window is FLAG_SECURE.) The service is not exported; the UI
-         * QA driver starts it with `run-as <debug package>`, which runs as the
-         * app's own uid.
+         * as a layout preview with NO broadcast. It is never LIVE, shows no
+         * stream metrics, and drops FLAG_SECURE so the UI QA capture can see it.
+         * The real bar is unchanged and stays FLAG_SECURE. The service is not
+         * exported; the UI QA driver starts it with `run-as <debug package>`,
+         * which runs as the app's own uid.
          */
         const val ACTION_DEBUG_LAYOUT_PREVIEW =
             "com.jubersaleem.mobilegamingstreamer.action.DEBUG_LAYOUT_PREVIEW"
@@ -2052,8 +1703,6 @@ class FloatingControlService : Service() {
         chatController = null
         chatCards?.destroy()
         chatCards = null
-        chatLog?.destroy()
-        chatLog = null
         ChatManagerHolder.stopAllIfPresent()
         dismissTarget?.let { try { wm.removeView(it) } catch (_: Exception) { } }
         dismissTarget = null
@@ -2075,14 +1724,10 @@ class FloatingControlService : Service() {
     }
 }
 
-/** The display, theme, color plate and fit stage a dashboard bar was measured for. */
+/** The display and theme a dashboard bar was measured for. */
 private data class DashSnapshot(
     val density: Float,
     val screenWidthPx: Int,
     val screenHeightPx: Int,
-    val isDark: Boolean,
-    /** The color plate this bar was built with (change = rebuild). */
-    val plateId: String = ColorPlateRegistry.DEFAULT_ID,
-    /** True when the dense metric set built this bar (narrow-screen fit). */
-    val dense: Boolean = false
+    val isDark: Boolean
 )

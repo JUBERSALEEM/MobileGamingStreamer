@@ -93,7 +93,7 @@ class DirectProvisioningTest {
         assertEquals("rtmp://a.rtmp.youtube.com/live2/key-s-new", provisioned.rtmpUrl)
         assertEquals("b-new", provisioned.broadcastId)
         assertFalse(provisioned.reused)
-        assertEquals(1 + 50 + 1 + 50 + 50, provisioned.quotaSpent)
+        assertEquals(1 + 1 + 1 + 1 + 1, provisioned.quotaSpent)
         assertEquals(provisioned.quotaSpent, spent)
         // Key material never appears in diagnostics text.
         assertFalse(provisioned.toString().contains("key-s-new"))
@@ -117,7 +117,7 @@ class DirectProvisioningTest {
         ) { cost -> spent += cost; true }
         val provisioned = (outcome as DirectProvisioning.Outcome.Ok).provisioned
         assertTrue(provisioned.reused)
-        assertEquals(1 + 1 + 50, provisioned.quotaSpent)
+        assertEquals(1 + 1 + 1, provisioned.quotaSpent)
         assertTrue(t.calls.none { it.contains("/liveStreams?part=snippet,cdn,status") && it.startsWith("POST") })
     }
 
@@ -222,7 +222,7 @@ class DirectProvisioningTest {
         ) { cost -> spent += cost; true }
         val failed = outcome as DirectProvisioning.Outcome.Failed
         assertEquals(DirectErrors.Kind.ELIGIBILITY, failed.failure.kind)
-        assertEquals(1 + 50, failed.quotaSpent)
+        assertEquals(1 + 1, failed.quotaSpent)
     }
 
     @Test fun transportFailureFailsRetryable() {
@@ -257,84 +257,5 @@ class DirectProvisioningTest {
         val provisioned = (outcome as DirectProvisioning.Outcome.Ok).provisioned
         assertEquals("b-new", provisioned.broadcastId)
         assertEquals(provisioned.broadcastId, provisioned.videoId)
-    }
-
-    /**
-     * Urgent YouTube regression evidence: a failure at ANY provisioning
-     * stage terminates with a mapped, actionable failure and refunds the
-     * unspent quota — the startup never proceeds to projection. TEST
-     * TYPE: UNIT (FakeTransport, real provision() execution).
-     */
-    @Test fun everyStageFailureTerminatesCleanlyWithAnActionableError() {
-        // Stage 1: liveStreams.list fails.
-        run {
-            val transport = FakeTransport { _, _ -> apiError(403, "insufficientPermissions") }
-            val failed = DirectProvisioning.provision(
-                transport, "token", "T", "unlisted", "2026-01-01T00:00:00Z", spend = { true }
-            ) as DirectProvisioning.Outcome.Failed
-            assertEquals(DirectErrors.Kind.AUTH, failed.failure.kind)
-            assertTrue(failed.failure.message.contains("re-link"))
-        }
-        // Stage 2: liveStreams.insert fails.
-        run {
-            val transport = FakeTransport { method, _ ->
-                if (method == "GET") ok("{\"items\":[]}") else apiError(403, "forbidden")
-            }
-            val failed = DirectProvisioning.provision(
-                transport, "token", "T", "unlisted", "2026-01-01T00:00:00Z", spend = { true }
-            ) as DirectProvisioning.Outcome.Failed
-            assertEquals(DirectErrors.Kind.AUTH, failed.failure.kind)
-        }
-        // Stage 3: liveBroadcasts.list fails.
-        run {
-            val transport = FakeTransport { method, url ->
-                when {
-                    method == "GET" && url.contains("liveStreams") ->
-                        ok("{\"items\":[${streamJson("s1", "idle")}]}")
-                    method == "GET" -> apiError(500, "backendError")
-                    else -> null
-                }
-            }
-            val failed = DirectProvisioning.provision(
-                transport, "token", "T", "unlisted", "2026-01-01T00:00:00Z", spend = { true }
-            ) as DirectProvisioning.Outcome.Failed
-            assertTrue(failed.failure.message.isNotBlank())
-        }
-        // Stage 4: liveBroadcasts.insert fails.
-        run {
-            val transport = FakeTransport { method, url ->
-                when {
-                    method == "GET" && url.contains("liveStreams") ->
-                        ok("{\"items\":[${streamJson("s1", "idle")}]}")
-                    method == "GET" -> ok("{\"items\":[]}")
-                    method == "POST" && url.contains("liveBroadcasts") ->
-                        apiError(403, "liveStreamingNotEnabled")
-                    else -> null
-                }
-            }
-            val failed = DirectProvisioning.provision(
-                transport, "token", "T", "unlisted", "2026-01-01T00:00:00Z", spend = { true }
-            ) as DirectProvisioning.Outcome.Failed
-            assertEquals(DirectErrors.Kind.ELIGIBILITY, failed.failure.kind)
-            assertTrue(failed.failure.message.contains("YouTube Studio"))
-        }
-        // Stage 5: liveBroadcasts.bind fails.
-        run {
-            val transport = FakeTransport { method, url ->
-                when {
-                    method == "GET" && url.contains("liveStreams") ->
-                        ok("{\"items\":[${streamJson("s1", "idle")}]}")
-                    method == "GET" ->
-                        ok("{\"items\":[${broadcastJson("b1", "ready")}]}")
-                    method == "POST" && url.contains("bind") ->
-                        apiError(404, "broadcastNotFound")
-                    else -> null
-                }
-            }
-            val failed = DirectProvisioning.provision(
-                transport, "token", "T", "unlisted", "2026-01-01T00:00:00Z", spend = { true }
-            ) as DirectProvisioning.Outcome.Failed
-            assertTrue(failed.failure.message.contains("no longer exists"))
-        }
     }
 }

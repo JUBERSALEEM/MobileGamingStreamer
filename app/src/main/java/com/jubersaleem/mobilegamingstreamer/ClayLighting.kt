@@ -282,15 +282,12 @@ data class ClayTokens(
     val liftShadow: ClayShadowLayer
 )
 
-/**
- * ProGlass Claymorphism Light tokens — warm (cream paper) since the
- * white/cream default: lavender-tinted shadows read cold on cream.
- */
+/** ProGlass Claymorphism Light tokens (ThemeClaymorphism.Light.Extras.xaml). */
 internal val ClayLightTokens = ClayTokens(
-    shadowColor = 0xFFB3A78F.toInt(),
+    shadowColor = 0xFFA89CBC.toInt(),
     highlightColor = 0xFFFFFFFF.toInt(),
-    shadeColor = 0xFF6E5F4A.toInt(),
-    edgeColor = 0xFF5F5648.toInt(),
+    shadeColor = 0xFF675080.toInt(),
+    edgeColor = 0xFF5A5478.toInt(),
     highlight = 0.58,
     shade = 0.22,
     lightAngle = 135.0,

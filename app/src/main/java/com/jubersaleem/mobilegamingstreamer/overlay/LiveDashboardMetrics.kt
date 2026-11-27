@@ -3,7 +3,7 @@ package com.jubersaleem.mobilegamingstreamer.overlay
 import androidx.compose.ui.graphics.Color
 import com.jubersaleem.mobilegamingstreamer.ClayPalette
 import com.jubersaleem.mobilegamingstreamer.ClayDarkPalette
-import com.jubersaleem.mobilegamingstreamer.ColorPlateSpec
+import com.jubersaleem.mobilegamingstreamer.MgsMaterial
 import com.jubersaleem.mobilegamingstreamer.MgsPalette
 
 /**
@@ -63,16 +63,7 @@ data class LiveDashboardMetrics(
     val iconBackground: Int,
     val previewPlaceholderColor: Int,
     val rimLightColor: Int = 0x66FFFFFF,
-    val rimShadeColor: Int = 0x33000000,
-    /**
-     * The 3D clay pills of the HUD pack, resolved from [DashboardColors]:
-     * per-stat slate pills, the rose brand badge (three stops).
-     */
-    val statPillTopColor: Int = 0xFF252B3D.toInt(),
-    val statPillBottomColor: Int = 0xFF171B26.toInt(),
-    val iconPillTopColor: Int = 0xFFFF5874.toInt(),
-    val iconPillMidColor: Int = 0xFFE11D48.toInt(),
-    val iconPillBottomColor: Int = 0xFFBE123C.toInt()
+    val rimShadeColor: Int = 0x33000000
 ) {
     /** Alias used by the view for readability. */
     val iconBackgroundColor: Int get() = iconBackground
@@ -95,60 +86,6 @@ data class LiveDashboardMetrics(
             availableWidthDp - marginDp * 2 >= EXPANDED_WIDTH_DP
 
         /**
-         * The dense stage of the compact pill: every element of the same
-         * eight-element row with smaller text, padding and gaps. It takes
-         * over only when the normal compact row cannot fit the usable screen
-         * width, so the pill never clips a metric to fit — the chrome shrinks
-         * instead. The values keep every touch target >= 18px*density.
-         */
-        fun forDensityDense(density: Float, colors: DashboardColors): LiveDashboardMetrics {
-            fun dp(value: Float): Int = Math.round(value * density)
-            return LiveDashboardMetrics(
-                heightPx = dp(42f),
-                padHPx = dp(6f),
-                padVPx = dp(4f),
-                iconPx = dp(22f),
-                liveDotPx = dp(5f),
-                previewWidthPx = dp(34f),
-                previewHeightPx = dp(20f),
-                previewRadiusPx = dp(5f),
-                controlPx = dp(18f),
-                gapPx = dp(3f),
-                gapTightPx = dp(3f),
-                statPadHPx = dp(4f),
-                hairlinePx = maxOf(1, dp(0.75f)),
-                separatorHeightPx = dp(18f),
-                titleSp = 11,
-                subSp = 9,
-                liveTextSp = 9,
-                statValueSp = 11,
-                statLabelSp = 8,
-                controlSp = 9,
-                controlPadHPx = dp(4f),
-                controlPadVPx = dp(2f),
-                controlMinWidthPx = dp(24f),
-                controlMinHeightPx = dp(18f),
-                elevationPx = dp(3f),
-                expanded = false,
-                surfaceColor = colors.surface,
-                primaryTextColor = colors.primaryText,
-                secondaryTextColor = colors.secondaryText,
-                separatorColor = colors.separator,
-                liveColor = colors.live,
-                dangerColor = colors.danger,
-                iconBackground = colors.iconBackground,
-                previewPlaceholderColor = colors.previewPlaceholder,
-                rimLightColor = colors.rimLight,
-                rimShadeColor = colors.rimShade,
-                statPillTopColor = colors.statPillTop,
-                statPillBottomColor = colors.statPillBottom,
-                iconPillTopColor = colors.iconPillTop,
-                iconPillMidColor = colors.iconPillMid,
-                iconPillBottomColor = colors.iconPillBottom
-            )
-        }
-
-        /**
          * Build metrics for a density and mode.
          *
          * @param density device density (px per dp)
@@ -164,9 +101,9 @@ data class LiveDashboardMetrics(
             return if (expanded) {
                 LiveDashboardMetrics(
                     heightPx = dp(56f),
-                    padHPx = dp(12f),
+                    padHPx = dp(10f),
                     padVPx = dp(7f),
-                    iconPx = dp(34f),
+                    iconPx = dp(28f),
                     liveDotPx = dp(7f),
                     previewWidthPx = dp(48f),
                     previewHeightPx = dp(28f),
@@ -174,14 +111,14 @@ data class LiveDashboardMetrics(
                     controlPx = dp(24f),
                     gapPx = dp(7f),
                     gapTightPx = dp(4f),
-                    statPadHPx = dp(9f),
+                    statPadHPx = dp(5f),
                     hairlinePx = dp(1f),
                     separatorHeightPx = dp(26f),
                     titleSp = 13,
-                    subSp = 11,
-                    liveTextSp = 10,
-                    statValueSp = 15,
-                    statLabelSp = 11,
+                    subSp = 10,
+                    liveTextSp = 9,
+                    statValueSp = 13,
+                    statLabelSp = 9,
                     controlSp = 9,
                     controlPadHPx = dp(6f),
                     controlPadVPx = dp(3f),
@@ -198,40 +135,35 @@ data class LiveDashboardMetrics(
                     iconBackground = colors.iconBackground,
                     previewPlaceholderColor = colors.previewPlaceholder,
                     rimLightColor = colors.rimLight,
-                    rimShadeColor = colors.rimShade,
-                    statPillTopColor = colors.statPillTop,
-                    statPillBottomColor = colors.statPillBottom,
-                    iconPillTopColor = colors.iconPillTop,
-                    iconPillMidColor = colors.iconPillMid,
-                    iconPillBottomColor = colors.iconPillBottom
+                    rimShadeColor = colors.rimShade
                 )
             } else {
                 LiveDashboardMetrics(
-                    heightPx = dp(54f),
-                    padHPx = dp(10f),
-                    padVPx = dp(6f),
-                    iconPx = dp(32f),
-                    liveDotPx = dp(8f),
+                    heightPx = dp(46f),
+                    padHPx = dp(8f),
+                    padVPx = dp(5f),
+                    iconPx = dp(24f),
+                    liveDotPx = dp(6f),
                     previewWidthPx = dp(38f),
                     previewHeightPx = dp(22f),
                     previewRadiusPx = dp(5f),
                     controlPx = dp(20f),
-                    gapPx = dp(6f),
-                    gapTightPx = dp(4f),
-                    statPadHPx = dp(10f),
+                    gapPx = dp(4f),
+                    gapTightPx = dp(3f),
+                    statPadHPx = dp(3f),
                     hairlinePx = maxOf(1, dp(0.75f)),
-                    separatorHeightPx = dp(24f),
-                    titleSp = 12,
-                    subSp = 10,
-                    liveTextSp = 11,
-                    statValueSp = 14,
-                    statLabelSp = 10,
-                    controlSp = 9,
+                    separatorHeightPx = dp(20f),
+                    titleSp = 11,
+                    subSp = 9,
+                    liveTextSp = 9,
+                    statValueSp = 11,
+                    statLabelSp = 8,
+                    controlSp = 8,
                     controlPadHPx = dp(5f),
                     controlPadVPx = dp(3f),
                     controlMinWidthPx = dp(28f),
                     controlMinHeightPx = dp(20f),
-                    elevationPx = dp(6f),
+                    elevationPx = dp(4f),
                     expanded = false,
                     surfaceColor = colors.surface,
                     primaryTextColor = colors.primaryText,
@@ -242,12 +174,7 @@ data class LiveDashboardMetrics(
                     iconBackground = colors.iconBackground,
                     previewPlaceholderColor = colors.previewPlaceholder,
                     rimLightColor = colors.rimLight,
-                    rimShadeColor = colors.rimShade,
-                    statPillTopColor = colors.statPillTop,
-                    statPillBottomColor = colors.statPillBottom,
-                    iconPillTopColor = colors.iconPillTop,
-                    iconPillMidColor = colors.iconPillMid,
-                    iconPillBottomColor = colors.iconPillBottom
+                    rimShadeColor = colors.rimShade
                 )
             }
         }
@@ -266,21 +193,7 @@ data class DashboardColors(
     val iconBackground: Int,
     val previewPlaceholder: Int,
     val rimLight: Int = 0x66FFFFFF,
-    val rimShade: Int = 0x33000000,
-    /**
-     * Each statistic sits in its OWN opaque 3D clay pill (the HUD design
-     * pack): gradient from [statPillTop] (light clay) to [statPillBottom]
-     * (deep clay). Opaque so the numbers stay readable over any game frame.
-     */
-    val statPillTop: Int = 0xFF252B3D.toInt(),
-    val statPillBottom: Int = 0xFF171B26.toInt(),
-    /**
-     * The app-icon badge: the pack's vibrant rose-red 3D clay circle
-     * (#FF5874 → #E11D48 → #BE123C). Brand-fixed in both themes.
-     */
-    val iconPillTop: Int = 0xFFFF5874.toInt(),
-    val iconPillMid: Int = 0xFFE11D48.toInt(),
-    val iconPillBottom: Int = 0xFFBE123C.toInt()
+    val rimShade: Int = 0x33000000
 ) {
     companion object {
         /**
@@ -302,11 +215,6 @@ data class DashboardColors(
          * uses the full primary colour (also for secondary and status lines)
          * so it stays legible over a bright or dark game frame. Semantic
          * colours (LIVE, danger) mark dots and icons, which need only 3:1.
-         *
-         * The per-stat clay pills are OPAQUE (unlike the glass surface): the
-         * pack's dark slate in Dark theme, and a light clay equivalent in
-         * Light theme so dark text keeps its contrast. The icon badge keeps
-         * the pack's rose-red brand gradient in both themes.
          */
         fun fromPalette(p: MgsPalette, surfaceAlpha: Int): DashboardColors = DashboardColors(
             surface = withAlpha(p.surface, surfaceAlpha),
@@ -318,9 +226,7 @@ data class DashboardColors(
             iconBackground = argbOf(p.primary),
             previewPlaceholder = argbOf(p.surfaceDeep),
             rimLight = withAlpha(p.highlight, 0xCC),
-            rimShade = withAlpha(p.clayEdge, 0x66),
-            statPillTop = if (p.isDark) 0xFF252B3D.toInt() else 0xFFFFF3E4.toInt(),
-            statPillBottom = if (p.isDark) 0xFF171B26.toInt() else 0xFFEFDBC2.toInt()
+            rimShade = withAlpha(p.clayEdge, 0x66)
         )
 
         private fun withAlpha(color: Color, alpha: Int): Int =
@@ -329,25 +235,12 @@ data class DashboardColors(
         fun forTheme(isDark: Boolean): DashboardColors = if (isDark) DARK else LIGHT
 
         /**
-         * The dashboard colours for one theme + color plate: the plate
-         * re-skins the LIVE dot, the icon disc and the badge gradient
-         * (the accent surfaces the gamer sees). The glass surface, the
-         * text and the slate stat pills stay the pack's readability
-         * values — a plate never trades legibility for style.
+         * Overlay colours for the chosen palette and surface style. The surface
+         * alpha depends on the material, because the overlay sits over the game:
+         * glass and hybrid cannot blur the game, so their surfaces are more opaque.
          */
-        fun forTheme(isDark: Boolean, plate: ColorPlateSpec?): DashboardColors {
-            if (plate == null || plate.isDefault) return forTheme(isDark)
-            val base = if (isDark) DARK else LIGHT
-            val primary = if (isDark) plate.darkPrimary else plate.lightPrimary
-            val primaryInk = if (isDark) plate.darkPrimaryInk else plate.lightPrimaryInk
-            return base.copy(
-                live = primaryInk,
-                iconBackground = primary,
-                iconPillTop = plate.hudTop,
-                iconPillMid = plate.hudMid,
-                iconPillBottom = plate.hudBottom
-            )
-        }
+        fun forOverlay(p: MgsPalette, material: MgsMaterial): DashboardColors =
+            fromPalette(p, surfaceAlpha = overlaySurfaceAlpha(material, p.isDark))
     }
 }
 
@@ -361,3 +254,15 @@ internal fun argbOf(color: Color): Int =
         ((color.red * 255f + 0.5f).toInt() shl 16) or
         ((color.green * 255f + 0.5f).toInt() shl 8) or
         (color.blue * 255f + 0.5f).toInt()
+
+/**
+ * Surface alpha of the overlay card for each material. Clay keeps the shipped
+ * alphas. Hybrid uses its 64% fill. Glass and neumorphism are more opaque, so
+ * text stays legible over bright or busy game frames.
+ */
+internal fun overlaySurfaceAlpha(material: MgsMaterial, isDark: Boolean): Int = when (material) {
+    MgsMaterial.CLAY -> if (isDark) 0xC0 else 0xB3
+    MgsMaterial.HYBRID -> 0xA3
+    MgsMaterial.GLASS -> 0xB8
+    MgsMaterial.NEUMORPHISM -> 0xD9
+}

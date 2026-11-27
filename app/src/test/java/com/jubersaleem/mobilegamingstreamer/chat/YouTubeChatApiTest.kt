@@ -285,4 +285,26 @@ class YouTubeChatApiTest {
             )
         )
     }
+
+    @Test
+    fun chatFreshnessDefaultsTo20sAndTheFloorNeverUndercutsTheServer() {
+        // Default 20 s; 30/60 selectable; 5 s ONLY as the explicit
+        // compatibility option; anything unknown falls back to 20 s.
+        assertEquals(20_000L, YouTubeChatApi.decodeFreshnessMs(null))
+        assertEquals(20_000L, YouTubeChatApi.decodeFreshnessMs("garbage"))
+        assertEquals(30_000L, YouTubeChatApi.decodeFreshnessMs("30"))
+        assertEquals(60_000L, YouTubeChatApi.decodeFreshnessMs("60"))
+        assertEquals(5_000L, YouTubeChatApi.decodeFreshnessMs("5"))
+        assertEquals("20", YouTubeChatApi.encodeFreshnessMs(20_000L))
+        // The effective wait is max(server interval, user freshness):
+        // a slow server request is honored, a fast one is floored.
+        assertEquals(45_000L, YouTubeChatApi.effectivePollDelayMs(45_000L, 20_000L))
+        assertEquals(30_000L, YouTubeChatApi.effectivePollDelayMs(10_000L, 30_000L))
+        assertEquals(60_000L, YouTubeChatApi.effectivePollDelayMs(5_000L, 60_000L))
+        assertEquals(20_000L, YouTubeChatApi.effectivePollDelayMs(5_000L, 20_000L))
+        // The 5 s compatibility option still never undercuts the server.
+        assertEquals(8_000L, YouTubeChatApi.effectivePollDelayMs(8_000L, 5_000L))
+        // And it never goes below the protocol floor.
+        assertEquals(5_000L, YouTubeChatApi.effectivePollDelayMs(5_000L, 5_000L))
+    }
 }

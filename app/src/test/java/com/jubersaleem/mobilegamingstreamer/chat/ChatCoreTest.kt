@@ -33,18 +33,22 @@ class ChatCoreTest {
     }
 
     @Test
-    fun quotaLedgerGuardsAndRollsDays() {
+    fun quotaLedgerGuardsAndRollsPacificDays() {
         var ledger = ChatQuotaLedger()
-        val dayOne = 10 * ChatQuotaLedger.DAY_MS + 1_000L
-        ledger = ledger.trySpend(dayOne, 5, 10)!!
-        assertEquals(5, ledger.spentAt(dayOne))
-        assertNull("overspend must be denied", ledger.trySpend(dayOne, 6, 10))
-        // A new UTC day resets the spend.
-        val dayTwo = 11 * ChatQuotaLedger.DAY_MS + 1_000L
-        assertEquals(0, ledger.spentAt(dayTwo))
-        ledger = ledger.trySpend(dayTwo, 10, 10)!!
-        assertEquals(10, ledger.spentAt(dayTwo))
-        assertNull(ledger.trySpend(dayTwo, 1, 10))
+        val t0 = 1_800_000_000_000L
+        ledger = ledger.trySpend(t0, 5, 10)!!
+        assertEquals(5, ledger.spentAt(t0))
+        assertNull("overspend must be denied", ledger.trySpend(t0, 6, 10))
+        // A new PACIFIC day resets the spend (Google's reset boundary,
+        // DST-safe: walk forward until the day key changes).
+        var t1 = t0 + 3_600_000L
+        while (ChatQuotaLedger.dayKey(t1) == ChatQuotaLedger.dayKey(t0)) {
+            t1 += 3_600_000L
+        }
+        assertEquals(0, ledger.spentAt(t1))
+        ledger = ledger.trySpend(t1, 10, 10)!!
+        assertEquals(10, ledger.spentAt(t1))
+        assertNull(ledger.trySpend(t1, 1, 10))
     }
 
     @Test

@@ -64,8 +64,8 @@ class FloatingCardStructureTest {
 
     @Test
     fun metricsAreOrganisedAsTilesNotTextLines() {
-        assertEquals("eight metric tiles", 8, Regex("""addMetricTile\(""").findAll(panel).count())
-        listOf("metricWatching", "metricLikes", "metricViews", "metricMessages", "metricDuration", "metricResolution", "metricFps", "metricBitrate").forEach {
+        assertEquals("seven metric tiles", 7, Regex("""addMetricTile\(""").findAll(panel).count())
+        listOf("metricWatching", "metricViews", "metricMessages", "metricDuration", "metricResolution", "metricFps", "metricBitrate").forEach {
             assertTrue("$it must be bound to a tile", panel.contains("$it = addMetricTile("))
         }
         assertFalse("old unstructured session lines must be gone", service.contains("sessLine("))
@@ -81,17 +81,12 @@ class FloatingCardStructureTest {
     }
 
     @Test
-    fun theBigCardIsThreeTabsWithChatAlwaysReachable() {
-        // Device ask: the card had too many stacked options and the chat
-        // sat below the fold (invisible in landscape). The redesign is
-        // three plain tabs; the CHAT tab carries the card's own section.
-        assertTrue(panel.contains("listOf(\"STREAM\", \"CHAT\", \"SETUP\")"))
-        val switch = member(service, "private fun switchToTab(")
-        assertTrue("tab switch must not open a second window", !switch.contains("wm.addView"))
-        val styles = member(service, "private fun applyTabStyles(")
-        assertTrue("exactly one container visible per tab", styles.contains("if (name == activeTab) View.VISIBLE else View.GONE"))
+    fun chatRevealsTheChatSectionInsideTheCard() {
+        assertTrue(panel.contains("revealChatSection()"))
+        val reveal = member(service, "private fun revealChatSection(")
+        assertTrue("must scroll the card, not open a second window", reveal.contains("smoothScrollTo(0, section.top)"))
+        assertFalse("must not create a second window", reveal.contains("wm.addView"))
         assertTrue("chat section is the one the card built", panel.contains("chatSectionView = chatSection"))
-        assertTrue("the chat tab hosts the section", panel.contains("tabChat.addView(chatSection)"))
     }
 
     @Test
@@ -141,12 +136,7 @@ class FloatingCardStructureTest {
         val resize = member(service, "private fun resizeCompactToContent(")
         assertTrue("the window is updated in place", resize.contains("wm.updateViewLayout(root, lp)"))
         assertTrue("the position stays on screen after a resize", resize.contains("clamp(screenW, screenH, width, lp.height)"))
-        // The resize is a no-op unless a dimension actually changed; user
-        // zoom (pinch) makes the height participate alongside the width.
-        assertTrue(
-            "a width or height change is the only thing that resizes",
-            resize.contains("if (width == lp.width && height == lp.height) return")
-        )
+        assertTrue("a width change is the only thing that resizes", resize.contains("if (width == lp.width) return"))
         val render = member(service, "private fun renderDashboard(")
         assertTrue("every render re-measures the pill", render.contains("resizeCompactToContent()"))
     }
@@ -158,20 +148,15 @@ class FloatingCardStructureTest {
     }
 
     @Test
-    fun thePillCarriesTheEightElementsAndNoSecondChatControl() {
+    fun thePillCarriesTheSevenElementsAndNoSecondChatControl() {
         // The labels come from the shared layout that the view renders.
         val layout = read("overlay/FloatingPillLayout.kt")
         assertTrue("views is a pill element", layout.contains("\"VIEWS\""))
-        assertTrue("likes is a pill element", layout.contains("\"LIKES\""))
         assertTrue("messages is a pill element", layout.contains("\"MSGS\""))
         assertTrue("watching is a pill element", layout.contains("\"WATCHING\""))
         assertTrue("time is a pill element", layout.contains("\"TIME\""))
         val view = read("overlay/LiveDashboardView.kt")
         assertFalse("pill must not carry a second chat control (the card has Chat)", view.contains("\"CHAT\""))
-        assertTrue(
-            "the pill view must render the likes cell",
-            view.contains("likesCell") && view.contains("PillElement.LIKES -> likesValue.text = item.value")
-        )
     }
 
     @Test

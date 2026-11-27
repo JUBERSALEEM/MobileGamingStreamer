@@ -36,25 +36,17 @@ import com.jubersaleem.mobilegamingstreamer.chat.YouTubeChatApi
  */
 object YouTubeDirectApi {
     /** Documented quota costs (Data API quota table). */
+    // Official quota costs (Quota Calculator, 2026-11 revision): the
+    // Live Streaming write methods (liveStreams.insert,
+    // liveBroadcasts.insert/bind/transition) each cost ONE unit — the
+    // historical 50-unit pricing is gone. Reads stay at 1;
+    // videos.update / thumbnails.set remain 50.
     const val COST_LIST = 1
-    const val COST_INSERT = 50
-    const val COST_BIND = 50
-    const val COST_TRANSITION = 50
+    const val COST_INSERT = 1
+    const val COST_BIND = 1
+    const val COST_TRANSITION = 1
     /** Single-broadcast read / session chat resolve (list-by-id = 1 unit). */
     const val COST_BROADCAST_GET = 1
-
-    /** videos.update — the professional metadata write (tags/category). */
-    const val COST_VIDEO_UPDATE = 50
-
-    /** thumbnails.set — the custom thumbnail media upload. */
-    const val COST_THUMBNAIL_SET = 50
-
-    /**
-     * The upload root (thumbnails.set media upload). Kept beside the
-     * chat/liveBroadcast routes so every YouTube route stays in one
-     * place and GET/POST/PUT can never drift.
-     */
-    const val API_UPLOAD_BASE = "https://www.googleapis.com/upload/youtube/v3"
 
     /** Broadcast privacy values accepted by liveBroadcasts.insert. */
     object Privacy {
@@ -92,31 +84,6 @@ object YouTubeDirectApi {
      * filter; [streamableOnly] keeps client-side the lifecycles a
      * stream can still attach to (default true).
      */
-    /**
-     * Studio-managed discovery (quota-optimization task): ONE
-     * `liveBroadcasts.list?broadcastStatus=active&mine=true` request —
-     * used ONLY by the bounded discovery policy for RTMP sessions that
-     * did not provision a broadcast. Never polled per stats interval.
-     */
-    fun listActiveBroadcasts(
-        transport: HttpTransport,
-        accessToken: String
-    ): YouTubeChatApi.ApiOutcome<List<DirectBroadcast>> {
-        val result = transport.get(
-            YouTubeChatApi.API_BASE +
-                "/liveBroadcasts?part=snippet,status,contentDetails" +
-                "&broadcastStatus=active&mine=true&maxResults=50",
-            authHeaders(accessToken)
-        ) ?: return YouTubeChatApi.ApiOutcome.TransportFailed
-        if (result.code != 200) {
-            return YouTubeChatApi.ApiOutcome.Error(
-                YouTubeChatApi.parseApiError(result.body, result.code, "liveBroadcasts.list", YouTubeChatApi.transportMetaOf(result))
-            )
-        }
-        val items = JsonLite.parse(result.body)?.arr("items") ?: emptyList()
-        return YouTubeChatApi.ApiOutcome.Ok(items.mapNotNull { parseBroadcast(it) })
-    }
-
     fun listBroadcasts(
         transport: HttpTransport,
         accessToken: String,
@@ -391,80 +358,6 @@ object YouTubeDirectApi {
             )
         }
         return YouTubeChatApi.ApiOutcome.Ok(parseSingleBroadcast(JsonLite.parse(result.body)))
-    }
-
-    /**
-     * Professional metadata write (videos.update, part=snippet, 50
-     * units): title, description, tags and category on the video bound
-     * to the broadcast. videos.update REPLACES the whole snippet —
-     * omitted mutable fields are cleared and title/categoryId are
-     * REQUIRED — so the caller always passes the complete snippet (see
-     * [VideoMetadataPlan.snippetFor]).
-     */
-    fun updateVideoSnippet(
-        transport: HttpTransport,
-        accessToken: String,
-        videoId: String,
-        title: String,
-        description: String,
-        tags: List<String>,
-        categoryId: String
-    ): YouTubeChatApi.ApiOutcome<String?> {
-        val tagsJson = tags.joinToString(",") { "\"${YouTubeChatApi.jsonEscape(it)}\"".trim() }
-        val body = "{\"id\":\"${YouTubeChatApi.jsonEscape(videoId)}\"," +
-            "\"snippet\":{\"title\":\"${YouTubeChatApi.jsonEscape(title)}\"," +
-            "\"description\":\"${YouTubeChatApi.jsonEscape(description)}\"," +
-            "\"categoryId\":\"${YouTubeChatApi.jsonEscape(categoryId)}\"," +
-            "\"tags\":[$tagsJson]}}"
-        val result = transport.putJson(
-            YouTubeChatApi.API_BASE + "/videos?part=snippet",
-            authHeaders(accessToken),
-            body
-        ) ?: return YouTubeChatApi.ApiOutcome.TransportFailed
-        if (result.code != 200) {
-            return YouTubeChatApi.ApiOutcome.Error(
-                YouTubeChatApi.parseApiError(result.body, result.code, "videos.update", YouTubeChatApi.transportMetaOf(result))
-            )
-        }
-        return YouTubeChatApi.ApiOutcome.Ok(videoId)
-    }
-
-    /**
-     * Custom thumbnail upload (thumbnails.set, 50 units): the raw image
-     * bytes (JPEG/PNG/GIF, ≤2MB) posted to the media-upload root. The
-     * response carries the processed thumbnail item; any non-200 is a
-     * parseable API error, never a silent drop.
-     */
-    fun setThumbnail(
-        transport: HttpTransport,
-        accessToken: String,
-        videoId: String,
-        imageBytes: ByteArray,
-        contentType: String
-    ): YouTubeChatApi.ApiOutcome<String?> {
-        if (imageBytes.isEmpty()) {
-            return YouTubeChatApi.ApiOutcome.Error(
-                YouTubeChatApi.ApiError(0, "invalid_parameter", "Thumbnail bytes are empty.")
-            )
-        }
-        if (imageBytes.size > 2_097_152) {
-            return YouTubeChatApi.ApiOutcome.Error(
-                YouTubeChatApi.ApiError(0, "invalid_parameter", "Thumbnail exceeds YouTube's 2 MB limit.")
-            )
-        }
-        val result = transport.postRaw(
-            YouTubeDirectApi.API_UPLOAD_BASE +
-                "/thumbnails/set?videoId=${YouTubeChatApi.urlEncode(videoId)}&uploadType=media",
-            authHeaders(accessToken),
-            contentType,
-            imageBytes
-        ) ?: return YouTubeChatApi.ApiOutcome.TransportFailed
-        if (result.code != 200) {
-            return YouTubeChatApi.ApiOutcome.Error(
-                YouTubeChatApi.parseApiError(result.body, result.code, "thumbnails.set", YouTubeChatApi.transportMetaOf(result))
-            )
-        }
-        return YouTubeChatApi.ApiOutcome.Ok(videoId)
     }
 
     /**

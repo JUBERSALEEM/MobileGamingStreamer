@@ -193,7 +193,10 @@ class PhaseNStructureTest {
         assertFalse("stats must never stop the session", stats.contains("stopBroadcast("))
         // Quota guardrail gates every control-plane call.
         assertTrue(service.contains("directSpend(YouTubeDirectApi.COST_TRANSITION)"))
-        assertTrue(stats.contains("::directSpend"))
+        // Stats spend through the stats-partition guard (captured in
+        // the reservation lambda), never the control path.
+        assertTrue(stats.contains("reserved = directStatsSpend(cost)"))
+        assertFalse(stats.contains("::directSpend"))
     }
 
     @Test
@@ -269,7 +272,7 @@ class PhaseNStructureTest {
         // Controls: own window, policy-driven queue, persisted
         // position, panel handoff on tap, service-owned lifecycle.
         val overlay = src("overlay/FloatingControlService.kt")
-        assertTrue(overlay.contains("OverlayChatCardsController(this, wm, type, overlayFlags)"))
+        assertTrue(overlay.contains("OverlayChatCardsController(this, wm, type, secureFlags, clayPalette)"))
         assertTrue(overlay.contains("chatCards?.start()"))
         assertTrue(overlay.contains("chatCards?.destroy()"))
         assertTrue(overlay.contains("fun isPanelVisible()"))

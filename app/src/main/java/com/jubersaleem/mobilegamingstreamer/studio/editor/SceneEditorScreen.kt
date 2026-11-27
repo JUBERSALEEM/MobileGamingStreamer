@@ -144,11 +144,7 @@ fun SceneEditorScreen(
                     actions.onRemoveLayer(scene.id, effectiveSelection)
                 }
             },
-            onClearSelection = { editorState.selectLayer(scene.id, null) },
-            onUndo = { actions.onUndoScene(scene.id) },
-            onRedo = { actions.onRedoScene(scene.id) },
-            canUndo = actions.sceneCanUndo,
-            canRedo = actions.sceneCanRedo
+            onClearSelection = { editorState.selectLayer(scene.id, null) }
         )
         SceneErrorBanner(sceneError = sceneError, onDismiss = onDismissSceneError)
         // R8 unified inspector sheet (canvas tap or manager EDIT

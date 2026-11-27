@@ -29,24 +29,6 @@ interface HttpTransport {
     fun postForm(url: String, fields: Map<String, String>): Result?
 
     fun postJson(url: String, headers: Map<String, String>, body: String): Result?
-
-    /**
-     * JSON PUT (videos.update metadata). Default null so existing fakes
-     * stay valid: an implementation that cannot PUT simply reports a
-     * transport failure and the caller treats it as best-effort.
-     */
-    fun putJson(url: String, headers: Map<String, String>, body: String): Result? = null
-
-    /**
-     * Raw binary POST with an explicit content type (thumbnails.set
-     * media upload). Default null for the same reason as [putJson].
-     */
-    fun postRaw(
-        url: String,
-        headers: Map<String, String>,
-        contentType: String,
-        body: ByteArray
-    ): Result? = null
 }
 
 /**
@@ -82,27 +64,6 @@ internal class UrlConnectionTransport(
         val merged = headers.toMutableMap()
         merged["Content-Type"] = "application/json; charset=UTF-8"
         return exchange(url, "POST", merged, body.toByteArray(Charsets.UTF_8))
-    }
-
-    override fun putJson(
-        url: String,
-        headers: Map<String, String>,
-        body: String
-    ): HttpTransport.Result? {
-        val merged = headers.toMutableMap()
-        merged["Content-Type"] = "application/json; charset=UTF-8"
-        return exchange(url, "PUT", merged, body.toByteArray(Charsets.UTF_8))
-    }
-
-    override fun postRaw(
-        url: String,
-        headers: Map<String, String>,
-        contentType: String,
-        body: ByteArray
-    ): HttpTransport.Result? {
-        val merged = headers.toMutableMap()
-        merged["Content-Type"] = contentType
-        return exchange(url, "POST", merged, body)
     }
 
     private fun exchange(

@@ -51,26 +51,11 @@ CONNECTING and a failed output rolls back the whole session.
 
 ## Known limitations
 
-- ~~**No automatic reconnect for dual outputs.**~~ **Fixed:** a transport drop
-  after startup is retried on that output alone (`DualOutputEngine.retryPipeline`
-  + `DualReconnectPolicy`), mirroring RootEncoder 2.8.1's own `RtmpStreamClient.reTry`
-  (`shouldRetry` budget + `RtmpClient.reConnect(delay)`). Bounds: 5 attempts per
-  episode with the shared path's backoff (2 s → 30 s); an episode ends on a
-  successful connect. The encoder, EGL surface and sibling output are untouched;
-  the retried output moves FAILED → STARTING and reports PARTLY LIVE until media
-  flows again (`mediaReported` resets so LIVE can be re-earned). Exhausted
-  budgets keep the honest PARTLY LIVE state; encoder, capture and internal
-  failures are not retried (a socket dial cannot fix them). Startup still rolls
-  back the whole session on a first failure (all-or-nothing rule unchanged).
-- ~~In-app pill (`classifyBroadcastStatus`) shows CONNECTING (amber) for a PARTIAL
-  session, not ON AIR.~~ **Fixed:** PARTLY LIVE is now its own `BroadcastStatusKind`
-  (amber-warning pill in the top bar, PARTLY LIVE label on the Live page, a
-  dedicated accessibility announcement), checked before the keyword classifier
-  so a failed output's wording never degrades it to ERROR.
-- **Dual sessions with a YouTube Direct output now run the Direct control plane**
-  (`startDirectControlPlane` is called on the dual start path too), so WATCHING,
-  VIEWS and the confirmed live start (TIME) receive real values in dual mode.
-  Before this fix that worker started only on the shared encoder path.
+- **No automatic reconnect for dual outputs.** A dropped output is FAILED and reported;
+  it is not retried. RECONNECTING is not a dual-session state. The single-output
+  recovery driver is not used on the dual path.
+- In-app pill (`classifyBroadcastStatus`) shows CONNECTING (amber) for a PARTIAL
+  session, not ON AIR. The overlay shows PARTLY LIVE.
 - `promoteToLive` fires its callback outside `stateLock`. The service re-reads the model
   on every callback, so ordering cannot produce a LIVE that the model does not hold.
 - `DualOutputEngine` and `RtmpBroadcastService` are Android-bound and are not exercised

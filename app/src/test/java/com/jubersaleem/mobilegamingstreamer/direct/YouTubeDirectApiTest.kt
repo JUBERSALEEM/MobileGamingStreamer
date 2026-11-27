@@ -228,10 +228,14 @@ class YouTubeDirectApiTest {
 
     @Test fun quotaCostsArePinned() {
         // Documented Data API values: list calls are cheap, every
-        // mutation costs 50. Call sites spend these BEFORE calling.
+        // Official Quota Calculator (2026-11): every Live Streaming
+        // write — liveStreams.insert, liveBroadcasts.insert, .bind,
+        // .transition — costs ONE unit; reads stay at 1; the 50-unit
+        // write pricing is retired (videos.update/thumbnails.set keep
+        // their separate 50). Call sites spend these BEFORE calling.
         assertEquals(1, YouTubeDirectApi.COST_LIST)
-        assertEquals(50, YouTubeDirectApi.COST_INSERT)
-        assertEquals(50, YouTubeDirectApi.COST_BIND)
-        assertEquals(50, YouTubeDirectApi.COST_TRANSITION)
+        assertEquals(1, YouTubeDirectApi.COST_INSERT)
+        assertEquals(1, YouTubeDirectApi.COST_BIND)
+        assertEquals(1, YouTubeDirectApi.COST_TRANSITION)
     }
 }

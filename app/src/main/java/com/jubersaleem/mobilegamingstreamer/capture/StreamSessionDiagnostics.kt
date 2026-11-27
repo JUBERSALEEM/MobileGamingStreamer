@@ -39,7 +39,6 @@ object DiagnosticEventId {
     const val SECONDARY_CONFIRMED = "secondary_confirmed"
     const val SECONDARY_FAILED = "secondary_failed"
     const val PRIMARY_FAILED = "primary_failed"
-    const val SECONDARY_RECONNECT = "secondary_reconnect"
     const val ABR_ADJUSTED = "abr_adjusted"
     const val DIRECT_TRANSITION = "direct_transition"
     const val DIRECT_STATS = "direct_stats"

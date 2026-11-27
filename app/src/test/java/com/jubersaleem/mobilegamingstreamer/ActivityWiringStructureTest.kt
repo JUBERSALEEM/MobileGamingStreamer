@@ -161,9 +161,8 @@ class ActivityWiringStructureTest {
             "a denial surfaces the recorded reason",
             resume.contains("Google sign-in was cancelled")
         )
-        // A manual GO LIVE supersedes a pending wait (and re-arms the
-        // bounded interactive sign-in budget for the new generation).
-        assertTrue(activity.contains("awaitingYouTubeGrant = false\n        interactiveAuthRounds = 0\n        CrashCapture.crumb(this, \"go-live tapped dest=\""))
+        // A manual GO LIVE supersedes a pending wait.
+        assertTrue(activity.contains("awaitingYouTubeGrant = false\n        CrashCapture.crumb(this, \"go-live tapped dest=\""))
     }
 
     @Test fun destinationStoreMigratesLegacyOnce() {

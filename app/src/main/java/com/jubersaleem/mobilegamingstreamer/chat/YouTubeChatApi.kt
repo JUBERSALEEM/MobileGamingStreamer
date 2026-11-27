@@ -65,7 +65,60 @@ object YouTubeChatApi {
     const val COST_CHAT_LIST = 5
     const val COST_CHAT_INSERT = 20
     const val COST_CHANNEL_LIST = 1
-    const val DEFAULT_DAY_CAP = 10_000
+
+    // ---- Chat freshness (quota-optimization task) ----
+
+    /**
+     * User-selectable message-poll cadence floor. The default is 20 s:
+     * 180 pages/hour at 5 units per chat.list page ≈ 900 units/hour,
+     * so a six-hour session lands near 5,400 units, inside the
+     * coordinated budget. 30 s and 60 s are selectable; the legacy 5 s
+     * server floor remains ONLY as an explicitly selected
+     * compatibility option because it alone can spend 36,000+ units
+     * in six hours.
+     */
+    const val FRESHNESS_DEFAULT_MS = 20_000L
+    const val FRESHNESS_SLOWER_MS = 30_000L
+    const val FRESHNESS_SLOWEST_MS = 60_000L
+    const val FRESHNESS_COMPAT_MS = 5_000L
+
+    /** Decodes the persisted pref (unknown/blank → the 20 s default). */
+    fun decodeFreshnessMs(raw: String?): Long = when (raw?.trim()) {
+        "5" -> FRESHNESS_COMPAT_MS
+        "30" -> FRESHNESS_SLOWER_MS
+        "60" -> FRESHNESS_SLOWEST_MS
+        else -> FRESHNESS_DEFAULT_MS
+    }
+
+    /** Encodes a cadence back to the pref value (unknown → "20"). */
+    fun encodeFreshnessMs(freshnessMs: Long): String = when (freshnessMs) {
+        FRESHNESS_COMPAT_MS -> "5"
+        FRESHNESS_SLOWER_MS -> "30"
+        FRESHNESS_SLOWEST_MS -> "60"
+        else -> "20"
+    }
+
+    /**
+     * The effective message-poll wait: the user's freshness is a
+     * FLOOR on top of the server's pollingIntervalMillis (already
+     * floored at [MIN_POLL_MS]) — a slower request never undercuts
+     * the server, a faster one never goes below it either.
+     */
+    fun effectivePollDelayMs(serverDelayMs: Long, freshnessMs: Long): Long =
+        maxOf(serverDelayMs, freshnessMs).coerceAtLeast(MIN_POLL_MS)
+    /**
+     * Chat ledger ceiling (a DEVICE ESTIMATE, not a Cloud Console
+     * measurement): Google's default pool is 10,000 units/day reset
+     * midnight Pacific, shared with the Direct control plane. This
+     * partition leaves 600 for control (DirectQuota.CONTROL_CAP), 400
+     * for viewer stats (DirectQuota.STATS_CAP) and 600 headroom for
+     * calls outside the partitions. At the 20 s default freshness a
+     * six-hour session needs about 5,400 poll units plus sends; the
+     * 5 s compatibility option halts polling locally after about
+     * 2 h 20 m (labelled honestly in the UI), and a real
+     * `quotaExceeded` stays terminal for the day either way.
+     */
+    const val DEFAULT_DAY_CAP = 8_400
 
     /** Poll floor: the server interval is honored, never undercut below this. */
     const val MIN_POLL_MS = 5_000L

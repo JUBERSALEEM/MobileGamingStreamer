@@ -66,7 +66,7 @@ class DirectProvisioningRefundTest {
         )
         assertTrue(outcome is DirectProvisioning.Outcome.Failed)
         val failed = outcome as DirectProvisioning.Outcome.Failed
-        // listStreams(1, committed) + insertStream(50, REFUNDED).
+        // listStreams(1, committed) + insertStream(1, REFUNDED).
         assertEquals(1, ledger)
         assertEquals(1, failed.quotaSpent)
         assertEquals(DirectErrors.Kind.QUOTA, failed.failure.kind)
@@ -86,8 +86,8 @@ class DirectProvisioningRefundTest {
             refund = { cost -> ledger -= cost }
         )
         assertTrue(outcome is DirectProvisioning.Outcome.Failed)
-        assertEquals(51, ledger)
-        assertEquals(51, (outcome as DirectProvisioning.Outcome.Failed).quotaSpent)
+        assertEquals(2, ledger)
+        assertEquals(2, (outcome as DirectProvisioning.Outcome.Failed).quotaSpent)
     }
 
     @Test fun transportFailuresKeepTheirCharge() {
@@ -123,7 +123,7 @@ class DirectProvisioningRefundTest {
             refund = { cost -> ledger -= cost }
         )
         assertTrue(outcome is DirectProvisioning.Outcome.Ok)
-        assertEquals(152, ledger)
-        assertEquals(152, (outcome as DirectProvisioning.Outcome.Ok).provisioned.quotaSpent)
+        assertEquals(5, ledger)
+        assertEquals(5, (outcome as DirectProvisioning.Outcome.Ok).provisioned.quotaSpent)
     }
 }
