@@ -1,62 +1,69 @@
-# ARCSTREAM from-scratch UI rewrite
+# ARCSTREAM UI migration progress
 
-The backup archive is reference-only. No deleted file has been restored.
+## Implementation status
+New implementations have been written from scratch for 37 of the 47 inventoried files.
+The other 10 belong to the removed multi-theme engine and are intentionally retired,
+not recreated. ArcstreamControls.kt adds the new shared form/page/dialog primitives.
+No old UI implementation has been restored.
 
-## Current state
-- New fixed design tokens/theme, shared surface/navigation/switch components, and normal Settings page have been written from scratch.
-- Settings callbacks require real state; no demo destinations, fake OAuth, fake telemetry or fake port-test results.
-- Active source/resource display branding updated to ARCSTREAM. Package ID, storage keys and OAuth identity unchanged.
-- MainActivity and service bridges still target removed APIs; this intermediate tree is intentionally NOT buildable.
-- Other screen-specific references are still forthcoming. No claim of screenshot-exact rendering or completed wiring.
+## Important remaining work
+These are new presentation implementations, NOT an integrated, buildable app yet.
+MainActivity, retained overlay services, older state consumers and tests still use
+removed APIs. Adapters must map their real models/actions into the new view contracts.
+The GL scene renderer must be attached to the new canvas host; no fake preview is drawn.
+The floating service's old rendering is still present and must be migrated separately.
+No build, Android screenshot or screenshot-exact validation has been claimed.
 
-## File migration inventory
+The supplied reference defines Settings. Other screen layouts are new designs using
+its fixed colors, surfaces and controls, pending more specific references.
 
-| Former path | Status |
-|---|---|
-| `app/src/main/java/com/jubersaleem/mobilegamingstreamer/AdvancedSettingsPage.kt` | Deleted; replacement pending |
-| `app/src/main/java/com/jubersaleem/mobilegamingstreamer/AetherSettingsPage.kt` | New implementation started; integration pending |
-| `app/src/main/java/com/jubersaleem/mobilegamingstreamer/AppShell.kt` | Deleted; replacement pending |
-| `app/src/main/java/com/jubersaleem/mobilegamingstreamer/AppTheme.kt` | New implementation started; integration pending |
-| `app/src/main/java/com/jubersaleem/mobilegamingstreamer/AppearancePage.kt` | Deleted; replacement pending |
-| `app/src/main/java/com/jubersaleem/mobilegamingstreamer/BroadcastManagerPage.kt` | Deleted; replacement pending |
-| `app/src/main/java/com/jubersaleem/mobilegamingstreamer/ClayComponents.kt` | New implementation started; integration pending |
-| `app/src/main/java/com/jubersaleem/mobilegamingstreamer/ClayLighting.kt` | Deleted; replacement pending |
-| `app/src/main/java/com/jubersaleem/mobilegamingstreamer/ClayMaterial.kt` | Deleted; replacement pending |
-| `app/src/main/java/com/jubersaleem/mobilegamingstreamer/DiagnosticsPage.kt` | Deleted; replacement pending |
-| `app/src/main/java/com/jubersaleem/mobilegamingstreamer/GlassMaterial.kt` | Deleted; replacement pending |
-| `app/src/main/java/com/jubersaleem/mobilegamingstreamer/MgsMaterialTokens.kt` | Deleted; replacement pending |
-| `app/src/main/java/com/jubersaleem/mobilegamingstreamer/MgsStyle.kt` | Deleted; replacement pending |
-| `app/src/main/java/com/jubersaleem/mobilegamingstreamer/MgsStyleEngine.kt` | Deleted; replacement pending |
-| `app/src/main/java/com/jubersaleem/mobilegamingstreamer/NeuMaterial.kt` | Deleted; replacement pending |
-| `app/src/main/java/com/jubersaleem/mobilegamingstreamer/NeuSky.kt` | Deleted; replacement pending |
-| `app/src/main/java/com/jubersaleem/mobilegamingstreamer/ProductPages.kt` | Deleted; replacement pending |
-| `app/src/main/java/com/jubersaleem/mobilegamingstreamer/StreamControlCentre.kt` | Deleted; replacement pending |
-| `app/src/main/java/com/jubersaleem/mobilegamingstreamer/StudioPages.kt` | Deleted; replacement pending |
-| `app/src/main/java/com/jubersaleem/mobilegamingstreamer/StudioPalettes.kt` | Deleted; replacement pending |
-| `app/src/main/java/com/jubersaleem/mobilegamingstreamer/ThemePrefs.kt` | Deleted; replacement pending |
-| `app/src/main/java/com/jubersaleem/mobilegamingstreamer/product/DestinationSettingsPage.kt` | Deleted; replacement pending |
-| `app/src/main/java/com/jubersaleem/mobilegamingstreamer/product/MgsPillToggle.kt` | Deleted; replacement pending |
-| `app/src/main/java/com/jubersaleem/mobilegamingstreamer/product/OrientationLanesCard.kt` | Deleted; replacement pending |
-| `app/src/main/java/com/jubersaleem/mobilegamingstreamer/studio/accounts/AccountsPage.kt` | Deleted; replacement pending |
-| `app/src/main/java/com/jubersaleem/mobilegamingstreamer/studio/canvas/SceneCanvas.kt` | Deleted; replacement pending |
-| `app/src/main/java/com/jubersaleem/mobilegamingstreamer/studio/canvas/SceneCanvasOrientationSelector.kt` | Deleted; replacement pending |
-| `app/src/main/java/com/jubersaleem/mobilegamingstreamer/studio/canvas/ScenePreviewMeasure.kt` | Deleted; replacement pending |
-| `app/src/main/java/com/jubersaleem/mobilegamingstreamer/studio/chat/ChatStatusPanel.kt` | Deleted; replacement pending |
-| `app/src/main/java/com/jubersaleem/mobilegamingstreamer/studio/components/LayerControls.kt` | Deleted; replacement pending |
-| `app/src/main/java/com/jubersaleem/mobilegamingstreamer/studio/components/RenameDialog.kt` | Deleted; replacement pending |
-| `app/src/main/java/com/jubersaleem/mobilegamingstreamer/studio/components/SceneErrorBanner.kt` | Deleted; replacement pending |
-| `app/src/main/java/com/jubersaleem/mobilegamingstreamer/studio/components/StudioEmptyState.kt` | Deleted; replacement pending |
-| `app/src/main/java/com/jubersaleem/mobilegamingstreamer/studio/editor/SceneEditorScreen.kt` | Deleted; replacement pending |
-| `app/src/main/java/com/jubersaleem/mobilegamingstreamer/studio/editor/SceneEditorToolbar.kt` | Deleted; replacement pending |
-| `app/src/main/java/com/jubersaleem/mobilegamingstreamer/studio/editor/SceneEditorTopBar.kt` | Deleted; replacement pending |
-| `app/src/main/java/com/jubersaleem/mobilegamingstreamer/studio/home/CollectionSelector.kt` | Deleted; replacement pending |
-| `app/src/main/java/com/jubersaleem/mobilegamingstreamer/studio/home/ImportPreviewDialog.kt` | Deleted; replacement pending |
-| `app/src/main/java/com/jubersaleem/mobilegamingstreamer/studio/home/MiniScenePreview.kt` | Deleted; replacement pending |
-| `app/src/main/java/com/jubersaleem/mobilegamingstreamer/studio/home/SceneHomeCard.kt` | Deleted; replacement pending |
-| `app/src/main/java/com/jubersaleem/mobilegamingstreamer/studio/home/ScenesHomeScreen.kt` | Deleted; replacement pending |
-| `app/src/main/java/com/jubersaleem/mobilegamingstreamer/studio/home/TemplatePickerSheet.kt` | Deleted; replacement pending |
-| `app/src/main/java/com/jubersaleem/mobilegamingstreamer/studio/inspector/LayerInspectorSheet.kt` | Deleted; replacement pending |
-| `app/src/main/java/com/jubersaleem/mobilegamingstreamer/studio/layers/LayerManagerSheet.kt` | Deleted; replacement pending |
-| `app/src/main/java/com/jubersaleem/mobilegamingstreamer/studio/live/LiveTransitionSection.kt` | Deleted; replacement pending |
-| `app/src/main/java/com/jubersaleem/mobilegamingstreamer/studio/sources/SourcePickerSheet.kt` | Deleted; replacement pending |
-| `app/src/main/java/com/jubersaleem/mobilegamingstreamer/studio/themes/ThemePickerSheet.kt` | Deleted; replacement pending |
+## Rewritten files
+- `app/src/main/java/com/jubersaleem/mobilegamingstreamer/AdvancedSettingsPage.kt`
+- `app/src/main/java/com/jubersaleem/mobilegamingstreamer/AetherSettingsPage.kt`
+- `app/src/main/java/com/jubersaleem/mobilegamingstreamer/AppShell.kt`
+- `app/src/main/java/com/jubersaleem/mobilegamingstreamer/AppTheme.kt`
+- `app/src/main/java/com/jubersaleem/mobilegamingstreamer/AppearancePage.kt`
+- `app/src/main/java/com/jubersaleem/mobilegamingstreamer/BroadcastManagerPage.kt`
+- `app/src/main/java/com/jubersaleem/mobilegamingstreamer/ClayComponents.kt`
+- `app/src/main/java/com/jubersaleem/mobilegamingstreamer/DiagnosticsPage.kt`
+- `app/src/main/java/com/jubersaleem/mobilegamingstreamer/NeuSky.kt`
+- `app/src/main/java/com/jubersaleem/mobilegamingstreamer/ProductPages.kt`
+- `app/src/main/java/com/jubersaleem/mobilegamingstreamer/StreamControlCentre.kt`
+- `app/src/main/java/com/jubersaleem/mobilegamingstreamer/StudioPages.kt`
+- `app/src/main/java/com/jubersaleem/mobilegamingstreamer/product/DestinationSettingsPage.kt`
+- `app/src/main/java/com/jubersaleem/mobilegamingstreamer/product/MgsPillToggle.kt`
+- `app/src/main/java/com/jubersaleem/mobilegamingstreamer/product/OrientationLanesCard.kt`
+- `app/src/main/java/com/jubersaleem/mobilegamingstreamer/studio/accounts/AccountsPage.kt`
+- `app/src/main/java/com/jubersaleem/mobilegamingstreamer/studio/canvas/SceneCanvas.kt`
+- `app/src/main/java/com/jubersaleem/mobilegamingstreamer/studio/canvas/SceneCanvasOrientationSelector.kt`
+- `app/src/main/java/com/jubersaleem/mobilegamingstreamer/studio/canvas/ScenePreviewMeasure.kt`
+- `app/src/main/java/com/jubersaleem/mobilegamingstreamer/studio/chat/ChatStatusPanel.kt`
+- `app/src/main/java/com/jubersaleem/mobilegamingstreamer/studio/components/LayerControls.kt`
+- `app/src/main/java/com/jubersaleem/mobilegamingstreamer/studio/components/RenameDialog.kt`
+- `app/src/main/java/com/jubersaleem/mobilegamingstreamer/studio/components/SceneErrorBanner.kt`
+- `app/src/main/java/com/jubersaleem/mobilegamingstreamer/studio/components/StudioEmptyState.kt`
+- `app/src/main/java/com/jubersaleem/mobilegamingstreamer/studio/editor/SceneEditorScreen.kt`
+- `app/src/main/java/com/jubersaleem/mobilegamingstreamer/studio/editor/SceneEditorToolbar.kt`
+- `app/src/main/java/com/jubersaleem/mobilegamingstreamer/studio/editor/SceneEditorTopBar.kt`
+- `app/src/main/java/com/jubersaleem/mobilegamingstreamer/studio/home/CollectionSelector.kt`
+- `app/src/main/java/com/jubersaleem/mobilegamingstreamer/studio/home/ImportPreviewDialog.kt`
+- `app/src/main/java/com/jubersaleem/mobilegamingstreamer/studio/home/MiniScenePreview.kt`
+- `app/src/main/java/com/jubersaleem/mobilegamingstreamer/studio/home/SceneHomeCard.kt`
+- `app/src/main/java/com/jubersaleem/mobilegamingstreamer/studio/home/ScenesHomeScreen.kt`
+- `app/src/main/java/com/jubersaleem/mobilegamingstreamer/studio/home/TemplatePickerSheet.kt`
+- `app/src/main/java/com/jubersaleem/mobilegamingstreamer/studio/inspector/LayerInspectorSheet.kt`
+- `app/src/main/java/com/jubersaleem/mobilegamingstreamer/studio/layers/LayerManagerSheet.kt`
+- `app/src/main/java/com/jubersaleem/mobilegamingstreamer/studio/live/LiveTransitionSection.kt`
+- `app/src/main/java/com/jubersaleem/mobilegamingstreamer/studio/sources/SourcePickerSheet.kt`
+
+## Retired old theme engine files
+- `app/src/main/java/com/jubersaleem/mobilegamingstreamer/ClayLighting.kt`
+- `app/src/main/java/com/jubersaleem/mobilegamingstreamer/ClayMaterial.kt`
+- `app/src/main/java/com/jubersaleem/mobilegamingstreamer/GlassMaterial.kt`
+- `app/src/main/java/com/jubersaleem/mobilegamingstreamer/MgsMaterialTokens.kt`
+- `app/src/main/java/com/jubersaleem/mobilegamingstreamer/MgsStyle.kt`
+- `app/src/main/java/com/jubersaleem/mobilegamingstreamer/MgsStyleEngine.kt`
+- `app/src/main/java/com/jubersaleem/mobilegamingstreamer/NeuMaterial.kt`
+- `app/src/main/java/com/jubersaleem/mobilegamingstreamer/StudioPalettes.kt`
+- `app/src/main/java/com/jubersaleem/mobilegamingstreamer/ThemePrefs.kt`
+- `app/src/main/java/com/jubersaleem/mobilegamingstreamer/studio/themes/ThemePickerSheet.kt`
