@@ -7,7 +7,6 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.isDialog
 import com.jubersaleem.mobilegamingstreamer.studio.navigation.SceneStudioRoute
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.jubersaleem.mobilegamingstreamer.*
@@ -61,12 +60,10 @@ class SceneStudioScreenshotTest {
     }
 
     @Test fun selectedLayerInspector() {
-        // Use a fresh Activity: native hardware PixelCopy capture initializes a
-        // renderer; opening another window after capture can leave Robolectric
-        // continuously scheduling traversals. Test the real dialog before capture.
+        // The complete inspector is a same-window page, not a tall dialog.
         showPopulatedEditor()
         compose.onNodeWithText("Inspect selected layer").performScrollTo().performClick()
         compose.onNodeWithText("Layer inspector · TEXT").assertIsDisplayed()
-        compose.onNode(isDialog()).captureRoboImage("build/outputs/roborazzi/arcstream_layer_inspector.png")
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/arcstream_layer_inspector.png")
     }
 }

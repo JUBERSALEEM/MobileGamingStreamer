@@ -196,3 +196,10 @@ now separate tests/Activity lifecycles, so a PixelCopy renderer initialized for
 the first window cannot leak traversals into a newly opened dialog. Restored the
 original live CLOCK/TIMER fixture and default API 35 configuration; no static
 substitution or frozen clock remains. Both screenshot assertions still execute.
+
+Native window attempts remained unsuccessful, including separate Activity tests
+and API 34. Those hypotheses were not fixes. The long inspector is now presented
+as an in-window, full-height scrollable page with Back/Close and system Back,
+not a nested native dialog. All inspector controls and manager entry paths are
+unchanged; native screenshot and interaction assertions remain enabled. This also
+avoids constraining the complete numeric/media/style form to a tall modal window.

@@ -1,6 +1,9 @@
 package com.jubersaleem.mobilegamingstreamer.studio.editor
 
 import androidx.compose.material3.Text
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onSizeChanged
 import com.jubersaleem.mobilegamingstreamer.studio.layers.ArcstreamLayerReorderHandle
@@ -23,6 +26,7 @@ fun ArcstreamEditorWorkspace(state: StudioUiState, actions: StudioActions, scene
     val selected = scene.layers.firstOrNull { it.id == editor.selectedLayerId(scene.id) }
     val layer = scene.layers.firstOrNull { it.id == inspected }
     fun inspect(id: String?) { editor.selectLayer(scene.id, id); inspected = id }
+    Box(Modifier.fillMaxSize()) {
     ArcstreamPage(scene.name, { actions.onEditScene(null) }) {
         SceneErrorBanner(state.sceneError, actions.onDismissSceneError)
         Text("Saved locally · ${if(scene.id == state.activeSceneId) "Active scene" else "Not the active scene"}", color = ArcstreamDesign.text)
@@ -93,7 +97,9 @@ fun ArcstreamEditorWorkspace(state: StudioUiState, actions: StudioActions, scene
             else -> ArcstreamTransitionControls(state, actions)
         }
     } }
-    if(layer != null) ArcstreamDialog("Layer inspector · ${layer.kind.name}", { inspected = null }) {
+    if(layer != null) {
+    BackHandler { inspected = null }
+    ArcstreamPage("Layer inspector · ${layer.kind.name}", { inspected = null }) {
         ArcstreamAction("Close inspector", onClick = { inspected = null })
         Text(if(layer.locked) "Locked: unlock before editing" else "Editing this scene placement", color = ArcstreamDesign.text)
         ArcstreamAction(if(layer.locked) "Unlock layer" else "Lock layer", onClick = { actions.onToggleLayerLock(scene.id, layer.id) })
@@ -109,6 +115,8 @@ fun ArcstreamEditorWorkspace(state: StudioUiState, actions: StudioActions, scene
         ArcstreamLayerAdvanced(state, actions, scene, layer)
         ArcstreamAction("Save this layer style as a preset", onClick = { actions.onCaptureTheme(scene.id, layer.id) })
         ArcstreamAction("Delete inspected layer", onClick = { inspected = null; editor.selectLayer(scene.id, null); actions.onRemoveLayer(scene.id, layer.id) })
+    }
+    }
     }
 }
 
