@@ -16,8 +16,17 @@ import org.junit.Test
  */
 class SecurityComplianceStructureTest {
 
-    private fun root(path: String): String =
-        File(path).let { if (it.isFile) it.readText() else throw AssertionError("missing: $path") }
+    /**
+     * Repo-root file reader with the established dual-path convention:
+     * the JVM harness runs from the repo root, Gradle unit tests run
+     * from the MODULE dir (app/), so both spellings are tried.
+     */
+    private fun root(path: String): String {
+        val candidates = listOf(File(path), File("app/$path"), File("../$path"))
+        val file = candidates.firstOrNull { it.isFile }
+            ?: throw AssertionError("missing: $path")
+        return file.readText()
+    }
 
     private fun src(path: String): String =
         root("app/src/main/java/com/jubersaleem/mobilegamingstreamer/$path")
