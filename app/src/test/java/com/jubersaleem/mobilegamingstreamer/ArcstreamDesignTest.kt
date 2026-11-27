@@ -13,23 +13,22 @@ class ArcstreamDesignTest {
     }
     @Test fun textHasReadableContrastOnAllSurfaces() {
         for (bg in ArcstreamDesign.background + ArcstreamDesign.card + ArcstreamDesign.pill) {
-            for (fg in listOf(ArcstreamDesign.text, ArcstreamDesign.navy)) {
+            for (fg in listOf(ArcstreamDesign.text, ArcstreamDesign.navy, ArcstreamDesign.muted)) {
                 val a = luminance(bg); val b = luminance(fg)
                 assertTrue("Normal text contrast must be at least 4.5:1", (maxOf(a,b)+.05)/(minOf(a,b)+.05) >= 4.5)
             }
         }
     }
-    // The supplied muted token is only ~3.94:1 on the darkest reference background.
-    // Pin it separately without falsely claiming WCAG AA for normal-sized muted copy.
+    // Device feedback requested deeper surfaces; muted text must also pass AA.
     @Test fun referenceMutedContrastDoesNotRegress() {
         val a = luminance(ArcstreamDesign.background.last())
         val b = luminance(ArcstreamDesign.muted)
-        assertTrue((a + .05) / (b + .05) >= 3.9)
+        assertTrue((a + .05) / (b + .05) >= 4.5)
     }
-    @Test fun referenceColorsAreExact() {
-        assertEquals(Color(0xFFF2F8FE), ArcstreamDesign.background[0])
-        assertEquals(Color(0xFFE6EFF9), ArcstreamDesign.background[1])
-        assertEquals(Color(0xFFDCE8F6), ArcstreamDesign.background[2])
+    @Test fun deepenedSkyTokensAreIntentional() {
+        assertEquals(Color(0xFFE2EDF8), ArcstreamDesign.background[0])
+        assertEquals(Color(0xFFD2E0EF), ArcstreamDesign.background[1])
+        assertEquals(Color(0xFFC2D3E6), ArcstreamDesign.background[2])
         assertEquals(Color(0xFF0F253D), ArcstreamDesign.text)
     }
     @Test fun previewFitsLandscapeBounds() {

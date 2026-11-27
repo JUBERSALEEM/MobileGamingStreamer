@@ -13,6 +13,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.*
 import androidx.compose.ui.unit.*
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.disabled
 
 @Composable
 fun ArcstreamCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
@@ -23,7 +25,7 @@ fun ArcstreamCard(modifier: Modifier = Modifier, content: @Composable ColumnScop
 @Composable
 fun ArcstreamAction(label: String, enabled: Boolean = true, onClick: () -> Unit) {
     Box(Modifier.defaultMinSize(minHeight = 46.dp).arcstreamSurface(50.dp, 4.dp)
-        .clickable(enabled = enabled, onClick = onClick).padding(horizontal = 18.dp, vertical = 12.dp),
+        .clickable(enabled = enabled, onClick = onClick).semantics { if (!enabled) disabled() }.padding(horizontal = 18.dp, vertical = 12.dp),
         contentAlignment = Alignment.Center) {
         Text(label, color = if (enabled) ArcstreamDesign.blue else ArcstreamDesign.muted,
             fontSize = 13.sp, fontWeight = FontWeight.Bold)

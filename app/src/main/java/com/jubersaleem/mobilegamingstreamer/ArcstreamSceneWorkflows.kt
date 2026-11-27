@@ -7,6 +7,9 @@ import com.jubersaleem.mobilegamingstreamer.scene.*
 @Composable
 fun ArcstreamSceneLibrary(state: StudioUiState, actions: StudioActions) {
     var rename by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var expanded by remember { mutableStateOf(false) }
+    ArcstreamAction(if(expanded) "Hide studio library" else "Collections, sources & transitions", onClick = { expanded = !expanded })
+    if(!expanded) return
     ArcstreamCard {
         Text("Collections", color = ArcstreamDesign.text)
         ArcstreamAction("All scenes", onClick = { actions.onSelectCollection(ALL_SCENES_COLLECTION_ID) })

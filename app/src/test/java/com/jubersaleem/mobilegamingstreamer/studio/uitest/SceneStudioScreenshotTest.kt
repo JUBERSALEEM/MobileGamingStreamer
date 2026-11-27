@@ -34,7 +34,7 @@ class SceneStudioScreenshotTest {
     }
     @Test fun audioNormal() {
         show("AUDIO")
-        compose.onNodeWithText("Stream audio").assertExists()
+        compose.onNodeWithText("Audio source").assertExists()
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/arcstream_audio.png")
     }
     @Test fun streamIdle() {
