@@ -140,7 +140,7 @@ jobs:
             echo "::error::android lint failed (see findings)"
             REPORT=app/build/reports/lint-results-debug.txt
             if [ -f "$REPORT" ]; then
-              grep -E "Fatal:|Error:|Warning:" "$REPORT" | head -n 25 | sed 's/%/%25/g; s/\r//g' \
+              grep -E "Fatal:|Error:" "$REPORT" | head -n 9 | sed 's/%/%25/g; s/\r//g' \
                 | while IFS= read -r line; do echo "::error::$line"; done
             fi
             grep -nE "^e: |Lint found|errors?, |FAILURE|Execution failed|Fatal|What went wrong" /tmp/lint.log \
@@ -150,6 +150,21 @@ jobs:
             tail -n 20 /tmp/lint.log | sed 's/%/%25/g; s/\r//g' \
               | while IFS= read -r line; do echo "::error::$line"; done
           fi
+
+      - name: Lint log errors and exceptions
+        if: failure()
+        run: |
+          grep -E "Exception|Caused by|What went wrong|BUILD FAILED|Error:" /tmp/lint.log 2>/dev/null \
+            | head -n 10 | sed 's/%/%25/g; s/\r//g' \
+            | while IFS= read -r line; do echo "::error::$line"; done
+          true
+
+      - name: Lint log tail
+        if: failure()
+        run: |
+          tail -n 10 /tmp/lint.log 2>/dev/null | sed 's/%/%25/g; s/\r//g' \
+            | while IFS= read -r line; do echo "::error::$line"; done
+          true
           exit "$STATUS"
 
       - name: Upload test and lint reports on failure
