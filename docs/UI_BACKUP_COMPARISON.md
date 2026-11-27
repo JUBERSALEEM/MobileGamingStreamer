@@ -203,3 +203,18 @@ as an in-window, full-height scrollable page with Back/Close and system Back,
 not a nested native dialog. All inspector controls and manager entry paths are
 unchanged; native screenshot and interaction assertions remain enabled. This also
 avoids constraining the complete numeric/media/style form to a tall modal window.
+
+## Successful release build and publication
+
+Source d8eb633d75a60fc87594bf585ed7875f7c6c182b passed full release validation
+46073216631 and publication run 46074060789. Publication run: 2,354 executed
+JUnit tests, zero failures/errors/skips across 195 reports; lint, release assembly,
+signing identity, zipalign, upload-copy equality, packaging attestation and API 34
+emulator install/launch all successful. The existing v0.5.43 prerelease APK asset
+was replaced with explicit user authorization; the prerelease status was retained.
+Asset ID 802237999, 58,410,486 bytes; GitHub's uploaded-asset digest matches CI:
+fe47b4ed3872640a896e0f2d2fa156ea143f36119d634d1655e05d36529e7267.
+Only failure-only diagnostics/uploads and the optional review-only job were
+skipped. Release-specific unit/lint tasks are not configured: the workflow uses
+testDebugUnitTest/lintDebug before assembleRelease. Physical-device/live-stream/
+OAuth end-to-end and fresh screenshot visual approval remain separate acceptance.
