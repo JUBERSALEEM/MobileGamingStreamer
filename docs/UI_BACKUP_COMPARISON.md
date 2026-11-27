@@ -1,0 +1,43 @@
+# Backup → new UI: control-level comparison
+
+Baseline: root `UI_REWRITE_BACKUP/pre-rewrite-source-and-wiring.tar.gz`, extracted
+read-only under ignored `build/backup-ui-reference/`. This review compares actual
+control rendering and navigation, not `actions.*` occurrence counts. The prior
+callback audit did not establish visible UI parity.
+
+## Confirmed gaps before this pass
+
+| Area | Backup evidence (paths relative to package) | New UI before this pass | Required correction |
+|---|---|---|---|
+| Narrow screens/font scaling | responsive ClayButtonRow controls | AppShell four intrinsic-width actions; long Row actions may clip | equal-width nav, wrapping actions, small-screen bounds tests |
+| Audio | StudioPages.kt:975–1180 mixer/status/bridge | source/mute/bridge exist but are a tall undifferentiated form | explicit sections and honest voice-chain diagnostics |
+| Floating controls | AdvancedSettingsPage.kt:122 SHOW when ready | bridge disables control once permission is available | keep show action operable, restore advanced entry |
+| Capture test | AdvancedSettingsPage.kt:71–78 separate start/stop | same constant label whether active or stopped | truthful start/stop state and advanced entry |
+| Stream telemetry | StudioPages.kt:633–773 bitrate/outputs/stats | telemetry omits output states, governor rates/proof and viewers | render all real values; unavailable is not zero |
+| Per-output summary | StudioPages.kt:1282 dimensions/auto bitrate/save state | no dimensions or saved/dirty state | actual dimensions and selected-mode result |
+| Scene home operations | studio/home/SceneHomeCard.kt popup rename/delete | only open/activate/duplicate | visible rename/delete with existing confirmation |
+| Collection navigation | studio/home/CollectionSelector.kt | collection/source/transition stacked behind one hidden toggle | separate visible entry points, active name/count/empty state |
+| Editor selected layer | studio/editor/SceneEditorScreen.kt:103–185 | canvas tap selects only; no inspected layer opens | tap opens inspector, explicit inspect and selection toolbar |
+| Geometry | studio/inspector/LayerInspectorSheet.kt:269–466 | only offset/scale/rotation sliders | center X/Y, width/height, FIT/FILL/FULL/reset, same measurement math |
+| Layer manager | studio/editor/SceneEditorScreen.kt:188–214 | full property cards under canvas; manager component unused | discoverable manager and inspect/select controls |
+| Live apply | scene/SceneLiveApply.kt; editor top bar | push enabled for any broadcast, status not shown | exact canPush gate, staged/applied/failed feedback |
+| Editor transitions | studio/editor/SceneEditorScreen.kt:254 | only hidden in home library | explicit editor transition entry |
+| Source sharing safety | studio/sources/SourcePickerSheet.kt | no placement count or delete guard in source card | ref counts, inheritance vs local override and cap explanation |
+| Multiline input | BroadcastManagerPage.kt:75; inspector text | every BasicTextField singleLine=true | genuine multiline description/overlay/source text |
+| Metadata limits | BroadcastManagerPage.kt uses BroadcastMetadata.cap | raw unbounded edits | preserve limits and validation feedback |
+| Accounts truth | studio/accounts/AccountsPage.kt:206–368 | authorization can be displayed as DISCONNECTED idle chat | accountLinkStatus + actual grant/auth failure detail |
+| YouTube recovery | accounts:266,284 | no create-channel link/quota view | channel creation/retry and real quota |
+| Chat status/history | studio/chat/ChatStatusPanel.kt | not called from any reachable route | settings account chat status/latest-message preview |
+| Diagnostics | DiagnosticsPage.kt:105–118 audio/privacy | missing audio fields; copy report only five fields | same fields displayed and copied, no credentials |
+| Coming soon providers | studio/accounts/AccountsPage.kt:529–595 | absent informational capability list | restore truthful non-operable capability descriptions |
+| Media info | inspector:852–1060 | only replace action; no asset metadata/live pause note | URI/load failure, dimensions/duration and paused/live explanation |
+
+## Acceptance method
+
+Each correction gets code evidence and interaction/bounds tests where possible.
+CI compile, tests, lint and launch remain separate from physical-device/OAuth/live
+broadcast acceptance. Screenshots must be inspected before claiming visual approval.
+App theme engine removal remains intentional; content scene style presets remain.
+
+Implementation batches and test results are appended below, not inferred from
+this checklist. This document does not certify anything still awaiting checks.
