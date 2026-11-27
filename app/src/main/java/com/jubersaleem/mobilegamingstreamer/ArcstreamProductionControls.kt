@@ -16,6 +16,8 @@ fun ArcstreamAudioMixer(state: StudioUiState, actions: StudioActions) {
             Text("Playback capture depends on Android, the game and device support.", color = ArcstreamDesign.muted)
         }
         ArcstreamCard {
+            Text("Studio voice chain · ${if (state.voiceOptimizationActive) "active" else "standby"}", color = ArcstreamDesign.text)
+            Text("Automatic voice processing gates background hum, levels quiet commentary and limits shouts when the running microphone path supports it. The status below reports the actual service; it is not a switch that guarantees device effects.", color = ArcstreamDesign.muted)
             Text("Microphone mute (game audio is unaffected)", color = ArcstreamDesign.text)
             ArcstreamSwitch(state.streamQuality.micMuted, state.audioMode != "GAME", "Mute microphone") { actions.onMicMuteChange(!state.streamQuality.micMuted) }
             Text("GAME mode contains no microphone. Echo cancellation and noise suppression attach automatically when Android provides them; these are live status values, not effect switches.", color = ArcstreamDesign.muted)

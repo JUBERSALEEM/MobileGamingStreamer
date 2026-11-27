@@ -88,3 +88,13 @@ Overlay comparison: backup/current FloatingControlService, LiveDashboardView,
 OverlayChatController and OverlayChatCardsController retain their function sets
 and control-label literals (apart from the authorized app-name replacement).
 This is a code cross-check, not a device-window/gesture visual acceptance claim.
+
+## Batch 5 — second review of interaction details
+
+Restored front-first drag reorder handles in the layer manager (stable layer-key
+pointer input; current row-height thresholds; same persistent display-index action),
+not just callback mentions or front/back buttons. Restored About developer/product
+information and direct legal shortcuts, plus the Audio voice-chain explanation.
+App-theme controls remain intentionally removed per the redesign instruction.
+Transition preview now has a real Play control and samples the shared timing,
+slide/wipe/zoom/fade math; it is explicitly a simplified diagram, not gameplay.

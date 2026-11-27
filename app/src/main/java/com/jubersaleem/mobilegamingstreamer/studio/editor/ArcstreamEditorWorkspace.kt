@@ -1,6 +1,9 @@
 package com.jubersaleem.mobilegamingstreamer.studio.editor
 
 import androidx.compose.material3.Text
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
+import com.jubersaleem.mobilegamingstreamer.studio.layers.ArcstreamLayerReorderHandle
 import androidx.compose.runtime.*
 import com.jubersaleem.mobilegamingstreamer.*
 import com.jubersaleem.mobilegamingstreamer.scene.*
@@ -67,7 +70,11 @@ fun ArcstreamEditorWorkspace(state: StudioUiState, actions: StudioActions, scene
                     ArcstreamAction("Add viewers", onClick = { actions.onAddViewersLayer(scene.id) })
                     ArcstreamAction("Add status", onClick = { actions.onAddStatusLayer(scene.id) })
                 }
-                scene.layers.asReversed().forEach { item -> ArcstreamCard {
+                Text("Frontmost layer first. Drag its handle or use order controls in the inspector.", color = ArcstreamDesign.muted)
+                scene.layers.asReversed().forEachIndexed { index, item -> key(item.id) {
+                    var rowHeight by remember { mutableStateOf(0) }
+                    ArcstreamCard(Modifier.onSizeChanged { rowHeight = it.height }) {
+                    ArcstreamLayerReorderHandle(item.id, index, rowHeight, scene.layers.size, item.locked) { target -> actions.onMoveLayerToIndex(scene.id, item.id, target) }
                     Text("${item.zOrder}: ${item.text.ifBlank { item.kind.name }} · ${if(item.enabled) "visible" else "hidden"} · ${if(item.locked) "locked" else "unlocked"}", color = ArcstreamDesign.text)
                     ArcstreamActionGroup {
                         ArcstreamAction("Inspect ${item.id}", onClick = { panel = null; inspect(item.id) })
@@ -79,7 +86,7 @@ fun ArcstreamEditorWorkspace(state: StudioUiState, actions: StudioActions, scene
                         ArcstreamAction("Back", enabled = !item.locked, onClick = { actions.onMoveLayerToEdge(scene.id, item.id, false) })
                         ArcstreamAction("Delete layer", onClick = { actions.onRemoveLayer(scene.id, item.id) })
                     }
-                } }
+                } } }
             }
             "sources" -> ArcstreamSourceLibrary(state, actions, true)
             "styles" -> ArcstreamSceneStyles(state, actions, scene)

@@ -131,7 +131,7 @@ fun StudioShell(state: StudioUiState, actions: StudioActions, editorState: Scene
                 val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
                 clipboard.setPrimaryClip(android.content.ClipData.newPlainText("ARCSTREAM diagnostics", report))
             })
-            "ABOUT" -> ArcstreamAboutPage(MgsVersionName, { navigate("Settings") })
+            "ABOUT" -> ArcstreamAboutPage(MgsVersionName, { navigate("Settings") }, onTerms = { navigate("Terms") }, onPrivacy = { navigate("Privacy") })
             "TERMS", "PRIVACY" -> ArcstreamLegalPage(if (state.page == "TERMS") "Terms & Conditions" else "Privacy Policy",
                 listOf(if (state.page == "TERMS") TermsText else PrivacyText), { navigate("Settings") })
             SettingsRoutes.APPEARANCE -> ArcstreamDesignInfoPage { navigate("Settings") }
