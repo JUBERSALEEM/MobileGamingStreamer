@@ -103,7 +103,7 @@ fun ArcstreamSceneOverlayPreview(scene: StreamScene, sessionWallStart: Long, sel
             onSelect(SceneTransformResolve.pickTopmost(picks, point.x, point.y))
         }
     }
-    Canvas(Modifier.fillMaxWidth().aspectRatio(reference.widthPx.toFloat()/reference.heightPx).background(Color(0xFF15283E)).then(gestures)) { 
+    Canvas(Modifier.fillMaxWidth().aspectRatio(reference.widthPx.toFloat()/reference.heightPx).background(Color(0xFF15283E)).then(gestures)) {
         val canvas = drawContext.canvas.nativeCanvas
         boxes.orEmpty().filter { it.enabled }.forEach { box ->
             val layer = layers[box.id] ?: return@forEach

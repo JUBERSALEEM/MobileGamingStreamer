@@ -71,3 +71,12 @@ No old UI implementation has been restored.
 - `app/src/main/java/com/jubersaleem/mobilegamingstreamer/StudioPalettes.kt`
 - `app/src/main/java/com/jubersaleem/mobilegamingstreamer/ThemePrefs.kt`
 - `app/src/main/java/com/jubersaleem/mobilegamingstreamer/studio/themes/ThemePickerSheet.kt`
+
+## Corrective wiring pass after 0.5.43 review
+
+The sparse 0.5.43 review build is not the latest UI implementation. The phased
+corrective work is recorded in `docs/ARCSTREAM_PARITY_VALIDATION.md`, with the
+callback inventory in `docs/ARCSTREAM_WIRING_AUDIT.md`. Source 627dfb5 passed unit
+tests, lint, APK verification and emulator launch. Original screen implementations
+were not restored. Device/OAuth/broadcast and visual acceptance remain explicitly
+unverified; do not infer parity approval from those CI results.
