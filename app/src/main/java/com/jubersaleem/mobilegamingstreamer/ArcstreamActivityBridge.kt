@@ -68,6 +68,7 @@ fun StudioShell(state: StudioUiState, actions: StudioActions, editorState: Scene
                 }
                 ArcstreamAction("Manage destinations", onClick = { navigate("Settings") })
             }
+            state.outputDestinations.forEach { output -> ArcstreamProfileEditor(output, actions.onSaveDestinationProfile) }
             ArcstreamAction("Enable floating controls", enabled = !state.floatingControlsAvailable, onClick = actions.onEnableFloatingControls)
             ArcstreamAction("Capture test", enabled = !state.broadcastActive, onClick = { if (state.captureActive) actions.onStopCaptureTest() else actions.onStartCaptureTest() })
         }
@@ -160,6 +161,11 @@ fun StudioShell(state: StudioUiState, actions: StudioActions, editorState: Scene
     state.sceneDeleteTargetName?.let { name -> ArcstreamDialog("Delete $name?", actions.onDismissDeleteScene) {
         ArcstreamAction("Delete scene", onClick = actions.onConfirmDeleteScene)
         ArcstreamAction("Cancel", onClick = actions.onDismissDeleteScene)
+    } }
+    state.crashReport?.let { report -> ArcstreamDialog("Previous session crash", actions.onDismissCrashReport) {
+        Text(report, color = ArcstreamDesign.text)
+        ArcstreamAction("COPY REPORT", onClick = actions.onCopyCrashReport)
+        ArcstreamAction("Dismiss", onClick = actions.onDismissCrashReport)
     } }
     if (state.showAccessibilityDisclosure) ArcstreamDialog("Microphone accessibility", actions.onDismissAccessibility) {
         Text(context.getString(R.string.accessibility_service_description), color = ArcstreamDesign.text)

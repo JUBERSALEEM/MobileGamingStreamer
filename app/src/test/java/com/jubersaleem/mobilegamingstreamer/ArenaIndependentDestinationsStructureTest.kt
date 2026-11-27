@@ -147,12 +147,13 @@ class ArenaIndependentDestinationsStructureTest {
 
     @Test
     fun theEditorIsReachableFromTheStreamPage() {
-        val pages = src("StudioPages.kt")
-        val shell = src("AppShell.kt")
-        assertTrue(pages.contains("DestinationProfileEditorCard("))
-        assertTrue(pages.contains("onSaveDestinationProfile"))
-        assertTrue(shell.contains("onSaveDestinationProfile = actions.onSaveDestinationProfile"))
-        assertTrue(shell.contains("destinationProfiles = state.destinationProfiles"))
+        val bridge = src("ArcstreamActivityBridge.kt")
+        val editor = src("ArcstreamProfileEditor.kt")
+        assertTrue(bridge.contains("state.outputDestinations.forEach"))
+        assertTrue(bridge.contains("ArcstreamProfileEditor(output, actions.onSaveDestinationProfile)"))
+        assertTrue(editor.contains("DestinationProfileRules.validate(candidate)"))
+        assertTrue(editor.contains("onSave(destination.id, candidate)"))
+
     }
 
     // ---- dashboard wiring ---------------------------------------------

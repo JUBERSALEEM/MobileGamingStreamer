@@ -111,7 +111,7 @@ class ActivityWiringStructureTest {
         assertTrue(activity.contains("crashReport = pendingCrashReport,"))
         assertTrue(activity.contains("onCopyCrashReport = { copyCrashReport() }"))
         assertTrue(activity.contains("CrashCapture.clearReport(this@MainActivity)"))
-        val shell = src("AppShell.kt")
+        val shell = src("ArcstreamWiring.kt") + src("ArcstreamActivityBridge.kt")
         assertTrue(shell.contains("val crashReport: String? = null"))
         assertTrue(shell.contains("COPY REPORT"))
     }

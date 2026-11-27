@@ -170,7 +170,7 @@ jobs:
           [ -f unit-test.log ] && tail -8 unit-test.log | emit testlog-tail 8
           echo "::notice::FAILURE-EXCERPT-EMITTER-BEGIN"
           ls app/build/test-results/testDebugUnitTest/ | head -5 || echo "::notice::results dir missing"
-          python3 -u scripts/emit_test_failure_annotations.py app/build/test-results/testDebugUnitTest 12 2>&1 | head -60 || true
+          python3 -u scripts/emit_test_failure_annotations.py app/build/test-results/testDebugUnitTest 250 2>&1 | head -300 || true
           echo "::notice::FAILURE-EXCERPT-EMITTER-END"
           true
 

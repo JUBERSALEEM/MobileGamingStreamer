@@ -1,134 +1,46 @@
 package com.jubersaleem.mobilegamingstreamer
 
 import java.io.File
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 
-/**
- * Pins the simplified streaming screens. The Stream tab is the one place to
- * choose destinations and go live. The duplicate pages stay removed:
- * Output Layout, the Settings destinations card, the Accounts Custom RTMP
- * list, and the Advanced page's destination picker and Manual RTMP form.
- */
+/** New presentation locations, same real dispatch/validation boundaries. */
 class StreamScreenStructureTest {
-
-    private fun src(path: String): String {
-        val candidates = listOf(
-            File("app/src/main/java/com/jubersaleem/mobilegamingstreamer/$path"),
-            File("src/main/java/com/jubersaleem/mobilegamingstreamer/$path")
-        )
-        val file = candidates.firstOrNull { it.isFile }
-            ?: throw AssertionError("missing source: $path")
-        return file.readText()
+    private fun src(name: String): String = listOf(File("app/src/main/java/com/jubersaleem/mobilegamingstreamer/$name"), File("src/main/java/com/jubersaleem/mobilegamingstreamer/$name")).first { it.isFile }.readText()
+    @Test fun goLiveUsesActivityReadinessAndStop() {
+        val s = src("ArcstreamActivityBridge.kt")
+        assertTrue(s.contains("state.canGoLive")); assertTrue(s.contains("actions.onGoLive, actions.onStopLive"))
+        assertTrue(src("StreamControlCentre.kt").contains("!state.busy && (state.live || state.ready)"))
     }
-
-    @Test
-    fun outputLayoutPageIsGone() {
-        val gone = listOf(
-            File("app/src/main/java/com/jubersaleem/mobilegamingstreamer/OutputLayoutPage.kt"),
-            File("src/main/java/com/jubersaleem/mobilegamingstreamer/OutputLayoutPage.kt")
-        )
-        assertTrue("Output Layout page file must be removed", gone.none { it.exists() })
-        val shell = src("AppShell.kt")
-        assertFalse(shell.contains("OUTPUT_LAYOUT"))
-        assertFalse(shell.contains("OutputLayoutPage("))
-        val settings = src("ProductPages.kt")
-        assertFalse("Settings must not list Output Layout", settings.contains("\"Output Layout\""))
+    @Test fun destinationChangesUsePersistentCallbacks() {
+        val s = src("ArcstreamActivityBridge.kt")
+        assertTrue(s.contains("actions.onToggleYouTubeSelection(enabled)"))
+        assertTrue(s.contains("actions.onToggleCustomDestination(id, enabled)"))
+        assertTrue(s.contains("actions.onAddCustomDestination(name, server, key)"))
+        assertTrue(s.contains("actions.onUpdateCustomDestination(item.id, name, server, key.ifBlank { null })"))
     }
-
-    @Test
-    fun streamTabIsTheOnlyPlaceToChooseDestinations() {
-        val stream = src("StreamControlCentre.kt")
-        assertTrue(stream.contains("fun StreamControlCentrePage("))
-        assertTrue(stream.contains("\"ADD RTMP DESTINATION\""))
-        assertTrue(stream.contains("RtmpDestinationDialog("))
-        assertTrue(stream.contains("onToggleDestination"))
-        assertTrue(stream.contains("\"GO LIVE\""))
-        assertTrue(stream.contains("onConnectYouTube"))
-        val shell = src("AppShell.kt")
-        assertTrue(shell.contains("\"STREAM\" -> StreamControlCentrePage("))
-        assertTrue(shell.contains("onToggleDestination = { id, on ->"))
+    @Test fun advancedControlsUseEncoderActions() {
+        val s = src("ArcstreamActivityBridge.kt")
+        assertTrue(s.contains("actions.onIframeChange")); assertTrue(s.contains("actions.onAbrChange(!state.streamQuality.abrEnabled)"))
+        assertTrue(s.contains("actions.onAudioModeChange(mode)"))
     }
-
-    @Test
-    fun accountsNoLongerDuplicatesTheRtmpList() {
-        val accounts = src("studio/accounts/AccountsPage.kt")
-        assertFalse(accounts.contains("CustomRtmpDestinationsSection("))
-        assertFalse(accounts.contains("onAddCustomDestination"))
-        assertTrue("Accounts keeps YouTube sign-in", accounts.contains("YouTubeAccountCard("))
-        assertTrue("Accounts keeps the dual-stream vertical", accounts.contains("YouTubeDualVerticalSection("))
+    @Test fun accountUiNeverCollectsGooglePassword() {
+        val s = src("studio/accounts/AccountsPage.kt")
+        assertTrue(s.contains("onSignIn(account.id)")); assertFalse(s.contains("PasswordVisualTransformation"))
     }
-
-    @Test
-    fun advancedPageKeepsOnlyEncoderSettings() {
-        val pages = src("StudioPages.kt")
-        assertFalse("destination picker must not repeat on the Advanced page", pages.contains("StreamDestinationSection("))
-        assertFalse("Manual RTMP form must not repeat on the Advanced page", pages.contains("Manual RTMP setup"))
-        assertTrue("streaming mode moved here", pages.contains("onSelectStreamingMode"))
-        assertTrue("video profile stays", pages.contains("ClaySectionLabel(\"Video profile\")"))
-        assertTrue("per-destination profile editor stays", pages.contains("DestinationProfileEditorCard("))
+    @Test fun perOutputProfilesRemainEditable() {
+        val s = src("ArcstreamProfileEditor.kt")
+        assertTrue(s.contains("destination.profile")); assertTrue(s.contains("DestinationProfileRules.QUALITIES"))
+        assertTrue(s.contains("OutputOrientation.entries")); assertTrue(s.contains("onSave(destination.id, candidate)"))
     }
-
-    @Test
-    fun simpleQualityPageShowsOnlyTheBasics() {
-        // Stream > Video quality: mode, resolution, frame rate, auto quality.
-        // Everything detailed starts at the "Detailed video" section.
-        val pages = src("StudioPages.kt")
-        val start = pages.indexOf("fun StreamWorkspacePage(")
-        assertTrue(start >= 0)
-        val body = pages.substring(start, pages.indexOf("\n}\n", start))
-        val detailed = body.indexOf("ClaySectionLabel(\"Detailed video\")")
-        assertTrue("the detailed section must exist", detailed > 0)
-        assertTrue("the basics come before the detailed section", body.indexOf("\"Resolution\"") in 0 until detailed)
-        assertTrue("the frame rate is a basic", body.indexOf("\"Frame rate\"") in 0 until detailed)
-        assertTrue("I-frame stays in the detailed section", body.indexOf("\"I-frame interval\"") > detailed)
-        assertTrue("orientation stays in the detailed section", body.indexOf("\"Orientation\"") > detailed)
-        assertTrue("picture quality stays in the detailed section", body.indexOf("VisualQualityCard(") > detailed)
-        assertTrue("per-output editor is gated", body.indexOf("DestinationProfileEditorCard(") > body.indexOf("if (showAdvanced)"))
-        assertTrue("the simple page links to advanced settings", body.indexOf("\"ADVANCED SETTINGS\"") in 0 until detailed)
-        assertFalse("no second GO LIVE on the quality page", body.contains("\"GO LIVE\""))
+    @Test fun captureTestRemainsAvailableButNotDuringBroadcast() {
+        val s = src("ArcstreamActivityBridge.kt")
+        assertTrue(s.contains("enabled = !state.broadcastActive"))
+        assertTrue(s.contains("actions.onStopCaptureTest() else actions.onStartCaptureTest()"))
     }
-
-    @Test
-    fun advancedSettingsHostsTheDetailedSectionOnce() {
-        val advanced = src("AdvancedSettingsPage.kt")
-        assertTrue(advanced.contains("streamSettings: (@Composable () -> Unit)?"))
-        assertTrue(advanced.contains("\"Floating controls\""))
-        val shell = src("AppShell.kt")
-        assertTrue(shell.contains("val streamWorkspace: @Composable (Boolean) -> Unit"))
-        assertTrue(shell.contains("SettingsRoutes.OUTPUT_ENGINEERING -> streamWorkspace(true)"))
-        assertTrue(shell.contains("streamSettings = { streamWorkspace(false) }"))
-        assertFalse("the quality page must not be built twice", shell.contains("SettingsRoutes.OUTPUT_ENGINEERING -> StreamWorkspacePage("))
-    }
-
-    @Test
-    fun newUsersSeeThreeStepsOnTheStreamTab() {
-        val stream = src("StreamControlCentre.kt")
-        assertTrue(stream.contains("\"Start in three steps\""))
-        assertTrue("steps hide once a destination is on", stream.contains("destinations.none { it.enabled }"))
-    }
-
-    @Test
-    fun removedControlsAreKeptInTheirNewHomes() {
-        // Restored, not deleted: audio source (detailed section, read-only) and
-        // the encoder test (Settings > Advanced). Duplicate GO LIVE stays removed.
-        val pages = src("StudioPages.kt")
-        assertTrue(pages.contains("ClaySectionLabel(\"Audio source\")"))
-        assertTrue(pages.contains("audioModeLabel(audioMode)"))
-        val advanced = src("AdvancedSettingsPage.kt")
-        assertTrue(advanced.contains("\"START TEST\""))
-        assertTrue(advanced.contains("\"Encoder test\""))
-        val shell = src("AppShell.kt")
-        assertTrue(shell.contains("onStartCaptureTest = actions.onStartCaptureTest"))
-        assertTrue(shell.contains("audioMode = state.audioMode"))
-    }
-
-    @Test
-    fun settingsDestinationsCardIsGone() {
-        val shell = src("AppShell.kt")
-        assertFalse("Settings must not render a second destinations card", shell.contains("destinations = {"))
-        val settings = src("ProductPages.kt")
-        assertFalse(settings.contains("destinations?.invoke()"))
+    @Test fun noDemoDestinationsOrFakePortResult() {
+        val s = src("AetherSettingsPage.kt")
+        assertFalse(s.contains("defaultDestinations()")); assertFalse(s.contains("test passed"))
+        assertTrue(s.contains("items(destinations, key = { it.id })"))
     }
 }
