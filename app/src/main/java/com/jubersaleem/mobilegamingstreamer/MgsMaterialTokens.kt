@@ -5,8 +5,9 @@ import androidx.compose.ui.graphics.Color
 /**
  * Surface material for every card, section, icon tile and button.
  *
- * CLAY is the original ProGlass look and stays the default. GLASS is a frosted,
- * translucent surface over an ambient backdrop, with backdrop blur on API 31+.
+ * CLAY is the original ProGlass look and stays the default. GLASS is a fully clear
+ * surface over an ambient backdrop: no fill, frosted by backdrop blur on API 31+,
+ * defined by a sheen and a rim. Its ink is nudged for contrast (see GlassTokens).
  * NEUMORPHISM is one tone with soft opposing shadows and inset wells.
  *
  * Pure Kotlin tokens only (no Android types), so the parameters are unit-tested
@@ -32,14 +33,31 @@ object GlassTokens {
     const val BLUR_DP = 18f
 
     /**
-     * Fill opacity by rank, per base. Lower values let more of the backdrop through.
-     * Pinned by GlassContrastTest: body text and status inks reach 4.5:1 over every
-     * surface, including over the strongest ambient spot.
+     * Fill opacity by rank. Glass is fully clear (0), as in iOS Liquid Glass: the
+     * surface shows the ambient backdrop, and the blur, sheen and rim define it.
+     * Legibility without a fill comes from [inked] on the ink colours. Pinned by
+     * GlassContrastTest and MgsMaterialTokensTest.
      */
-    fun fillAlpha(rank: ClayRank, isDark: Boolean): Float = when (rank) {
-        ClayRank.Card -> 0.66f
-        ClayRank.Control -> if (isDark) 0.76f else 0.78f
-        ClayRank.Chip -> 0.84f
+    fun fillAlpha(rank: ClayRank, isDark: Boolean): Float = 0f
+
+    /**
+     * Ink nudge for glass. Non-text inks move toward black on light and toward white
+     * on dark, by this fraction, so they reach 4.5:1 on the clear backdrop. Text is
+     * never nudged. Values come from the offline check in docs/THEME_ENGINE.md; the
+     * minimum margins they give are 4.61:1 (light) and 4.64:1 (dark).
+     */
+    fun inkNudge(isDark: Boolean): Float = if (isDark) 0.20f else 0.06f
+
+    /** [ink] moved toward the nudge target by [inkNudge]. Alpha is kept. */
+    fun inked(ink: Color, isDark: Boolean): Color {
+        val k = inkNudge(isDark)
+        val target = if (isDark) 1f else 0f
+        return Color(
+            red = ink.red + (target - ink.red) * k,
+            green = ink.green + (target - ink.green) * k,
+            blue = ink.blue + (target - ink.blue) * k,
+            alpha = ink.alpha
+        )
     }
 
     /**
@@ -61,8 +79,8 @@ object GlassTokens {
     /** Opacity of the colour spots on the ambient backdrop. */
     fun spotAlpha(isDark: Boolean): Float = if (isDark) 0.22f else 0.12f
 
-    /** Fill opacity for inset wells. Wells hold status text, so they are more opaque than cards. */
-    const val WELL_ALPHA = 0.92f
+    /** Fill opacity for inset wells. Zero, like every glass surface. */
+    const val WELL_ALPHA = 0f
 
     /** Ambient spots, drawn in window coordinates so cards can sample the same field. */
     val SPOTS: List<GlassSpot> = listOf(
@@ -126,7 +144,27 @@ object NeuTokens {
  */
 fun MgsPalette.withMaterial(material: MgsMaterial): MgsPalette = when (material) {
     MgsMaterial.CLAY -> copy(material = MgsMaterial.CLAY)
-    MgsMaterial.GLASS -> copy(material = MgsMaterial.GLASS)
+    MgsMaterial.GLASS -> {
+        // Surfaces and the primary and secondary base colours are unchanged. Ink
+        // fields move by GlassTokens.inkNudge. The ambient spots read accent, so they
+        // use the nudged accent too, which keeps the contrast check on one palette.
+        fun ink(c: Color): Color = GlassTokens.inked(c, isDark)
+        copy(
+            material = MgsMaterial.GLASS,
+            muted = ink(muted),
+            disabled = ink(disabled),
+            primaryInk = ink(primaryInk),
+            secondaryInk = ink(secondaryInk),
+            accent = ink(accent),
+            accentDeep = ink(accentDeep),
+            danger = ink(danger),
+            dangerDeep = ink(dangerDeep),
+            success = ink(success),
+            successDeep = ink(successDeep),
+            warning = ink(warning),
+            warningDeep = ink(warningDeep)
+        )
+    }
     MgsMaterial.NEUMORPHISM -> copy(
         material = MgsMaterial.NEUMORPHISM,
         surface = background,

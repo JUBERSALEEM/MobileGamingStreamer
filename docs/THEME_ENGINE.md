@@ -35,12 +35,20 @@ reaches this path through `clayRaisedModifier` / `clayInsetModifier` or
 
 ## Glass
 
+- Fully clear: the fill is 0 on every rank and on wells (`GlassTokens.fillAlpha`,
+  `GlassTokens.WELL_ALPHA`). This follows the iOS Liquid Glass look that the user
+  asked for. Decision recorded from the user's answer, not a default.
 - Layers: backdrop blur (API 31+, `RenderEffect` on a `GraphicsLayer` that
-  re-draws the root backdrop at the surface's window position), translucent fill,
-  accent tint when selected, sheen and specular highlight, gradient rim, and an
-  accent rim when selected.
-- Below API 31 the blur is skipped. The surface is the translucent fill, the sheen
-  and the rim.
+  re-draws the root backdrop at the surface's window position), accent tint when
+  selected, sheen and specular highlight, gradient rim, and an accent rim when
+  selected. The fill layer is drawn only when a token sets it above 0.
+- Below API 31 the blur is skipped, and no other frost is drawn: there is no fill
+  and no film on any version. The sheen and the rim define the surface there.
+  This was the user's choice over a thin film on API 29 and 30.
+- Legibility without a fill: non-text inks are nudged (`GlassTokens.inked`,
+  applied in `withMaterial(GLASS)`). Light moves 0.06 toward black, dark moves
+  0.20 toward white. `text` is never nudged. Surfaces, spots and the primary and
+  secondary base colours are unchanged.
 - Light mode: sheen alpha 0.30, selected tint alpha 0.10.
 - Dark mode: no sheen and no tint. A white layer at any strength over the dark
   fill lowers `primaryInk` below 4.5:1 (measured, see Verification), so dark glass
@@ -92,8 +100,12 @@ reaches this path through `clayRaisedModifier` / `clayInsetModifier` or
 ## Verification
 
 - Contrast, computed offline with the WCAG formula, then pinned by tests:
-  - Light glass body text and status inks: minimum 4.5:1 or higher on every fill,
-    spot and sheen case (GlassContrastTest). Light selected-tint minimum was 5.24:1.
+  - Clear glass (fill 0) with the ink nudge: an offline check, run before the change
+    and not saved in the repo, gives a worst case of 4.61:1 in light (`warning`) and
+    4.64:1 in dark (`primaryInk`) over every surface, spot and sheen case. Text needs
+    no nudge: 9.71:1 light, 7.77:1 dark. `GlassContrastTest` pins this on the GLASS
+    palette, and it is the enforced check.
+  - Earlier fill-based measurements (fills 0.66 to 0.84) no longer apply to glass.
   - Dark glass with sheen or tint at any strength: `primaryInk` fell to 3.3 to 3.8:1.
     That is why dark sheen and tint are zero.
   - Focus ring (primary) against background: light 5.10:1, dark 6.55:1, against

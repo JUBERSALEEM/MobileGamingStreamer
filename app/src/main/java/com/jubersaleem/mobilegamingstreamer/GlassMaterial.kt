@@ -29,14 +29,15 @@ import androidx.compose.ui.unit.dp
 import kotlin.math.max
 
 /**
- * Glass surface: a blurred copy of the ambient backdrop, a translucent fill, and
- * light on the edges.
+ * Glass surface: a blurred copy of the ambient backdrop, with light on the edges.
+ * The surface is fully clear (GlassTokens.fillAlpha is 0), like iOS Liquid Glass.
  *
  * Layers, back to front:
  *  1. backdrop blur (API 31+): a RenderEffect layer that redraws the root backdrop
  *     at this surface's window position, so the blur samples the same field the
- *     root shows, not the card's own content. Below API 31 this layer is skipped.
- *  2. translucent fill. Wells use a more opaque fill (GlassTokens.WELL_ALPHA).
+ *     root shows, not the card's own content. Below API 31 this layer is skipped,
+ *     and the surface is clear with only the sheen and rim.
+ *  2. fill: zero by default. The fill is drawn only if a token sets it above zero.
  *  3. selected: accent tint (light mode only, see GlassTokens).
  *  4. sheen and specular highlight, light mode only, dimmed while pressed.
  *  5. rim: a gradient edge that catches light top-left and fades bottom-right.
@@ -115,7 +116,7 @@ internal fun Modifier.glassMaterial(
                     }
                     clipPath(path) { drawLayer(blurLayer) }
                 }
-                drawPath(path, color = fillColor)
+                if (fillAlpha > 0f) drawPath(path, color = fillColor)
                 if (selected && tint.alpha > 0f) {
                     drawPath(path, color = tint)
                 }

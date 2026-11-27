@@ -79,8 +79,8 @@ fun AppearancePage(
                 }
                 Text(
                     text = "Clay: raised, inflated surfaces with a lit top edge. " +
-                        "Glass: translucent frosted surfaces over a soft colour field, " +
-                        "blurred on Android 12 and newer. " +
+                        "Glass: fully clear surfaces over a soft colour field, " +
+                        "frosted by blur on Android 12 and newer. " +
                         "Neumorphism: one tone, with soft light and dark shadows. " +
                         "System follows Android's light or dark setting.",
                     color = p.muted,

@@ -85,11 +85,14 @@ class GlassContrastTest {
         assertTrue("Glass text below 4.5:1: $failures", failures.isEmpty())
     }
 
+    // Glass is checked on the GLASS palette, which carries the ink nudge the app renders.
     @Test
-    fun lightGlassTextMeetsAaOnEveryFillAndBackdrop() = assertGlassTextPasses("LIGHT", ClayPalette)
+    fun lightGlassTextMeetsAaOnEveryFillAndBackdrop() =
+        assertGlassTextPasses("LIGHT", ClayPalette.withMaterial(MgsMaterial.GLASS))
 
     @Test
-    fun darkGlassTextMeetsAaOnEveryFillAndBackdrop() = assertGlassTextPasses("DARK", ClayDarkPalette)
+    fun darkGlassTextMeetsAaOnEveryFillAndBackdrop() =
+        assertGlassTextPasses("DARK", ClayDarkPalette.withMaterial(MgsMaterial.GLASS))
 
     @Test
     fun spotsStayBelowTheirFullTintSoTheBackdropReadsAsAField() {

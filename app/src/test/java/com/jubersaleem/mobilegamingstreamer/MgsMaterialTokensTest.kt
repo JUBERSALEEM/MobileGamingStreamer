@@ -29,25 +29,44 @@ class MgsMaterialTokensTest {
     }
 
     @Test
-    fun glassKeepsThePaletteColoursAndOnlyChangesTheMaterial() {
-        val glass = ClayPalette.withMaterial(MgsMaterial.GLASS)
-        assertEquals(MgsMaterial.GLASS, glass.material)
-        assertEquals(ClayPalette.surface, glass.surface)
-        assertEquals(ClayPalette.background, glass.background)
+    fun glassKeepsSurfacesAndTextAndOnlyNudgesInk() {
+        for (base in listOf(ClayPalette, ClayDarkPalette)) {
+            val glass = base.withMaterial(MgsMaterial.GLASS)
+            assertEquals(MgsMaterial.GLASS, glass.material)
+            assertEquals(base.surface, glass.surface)
+            assertEquals(base.background, glass.background)
+            assertEquals(base.primary, glass.primary)
+            assertEquals(base.secondary, glass.secondary)
+            // Body text is never nudged; it already passes on the clear backdrop.
+            assertEquals(base.text, glass.text)
+        }
     }
 
     @Test
-    fun fillOpacityStaysInTheTranslucentRangeAndRisesWithRank() {
+    fun inkNudgeMovesTowardBlackOnLightAndWhiteOnDark() {
+        val lightBase = ClayPalette.warning
+        val lightGlass = ClayPalette.withMaterial(MgsMaterial.GLASS).warning
+        assertTrue(lightGlass.red <= lightBase.red && lightGlass.green <= lightBase.green)
+        val darkBase = ClayDarkPalette.primaryInk
+        val darkGlass = ClayDarkPalette.withMaterial(MgsMaterial.GLASS).primaryInk
+        assertTrue(darkGlass.red >= darkBase.red && darkGlass.blue >= darkBase.blue)
+    }
+
+    @Test
+    fun glassIsFullyClearOnEveryRankAndWell() {
         for (dark in listOf(false, true)) {
-            val card = GlassTokens.fillAlpha(ClayRank.Card, dark)
-            val control = GlassTokens.fillAlpha(ClayRank.Control, dark)
-            val chip = GlassTokens.fillAlpha(ClayRank.Chip, dark)
-            listOf(card, control, chip, GlassTokens.WELL_ALPHA).forEach {
-                assertTrue("alpha $it must be translucent but readable", it in 0.5f..0.95f)
-            }
-            assertTrue(card <= control && control <= chip)
-            assertTrue(GlassTokens.WELL_ALPHA >= chip)
+            assertEquals(0f, GlassTokens.fillAlpha(ClayRank.Card, dark), 0f)
+            assertEquals(0f, GlassTokens.fillAlpha(ClayRank.Control, dark), 0f)
+            assertEquals(0f, GlassTokens.fillAlpha(ClayRank.Chip, dark), 0f)
         }
+        assertEquals(0f, GlassTokens.WELL_ALPHA, 0f)
+    }
+
+    @Test
+    fun inkNudgeStaysWithinTheOfflineCheckedRange() {
+        // Values checked offline (docs/THEME_ENGINE.md): light 0.06, dark 0.20.
+        assertEquals(0.06f, GlassTokens.inkNudge(isDark = false), 0.0001f)
+        assertEquals(0.20f, GlassTokens.inkNudge(isDark = true), 0.0001f)
     }
 
     @Test
