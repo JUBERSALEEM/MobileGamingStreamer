@@ -54,10 +54,14 @@ fun ArcstreamField(label: String, value: String, onValueChange: (String) -> Unit
 
 @Composable
 fun ArcstreamDialog(title: String, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    // Read the host viewport before entering Dialog's window configuration.
+    // Deriving a wrap-content dialog's max height from its own window can
+    // trigger repeated resize/layout cycles on native Android rendering.
+    val maxHeight = (LocalConfiguration.current.screenHeightDp * .8f).dp
     key(title) {
     Dialog(onDismissRequest = onDismiss) {
         ArcstreamTheme {
-            ArcstreamCard(Modifier.heightIn(max = (LocalConfiguration.current.screenHeightDp * .8f).dp).verticalScroll(rememberScrollState())) {
+            ArcstreamCard(Modifier.heightIn(max = maxHeight).verticalScroll(rememberScrollState())) {
                 Text(title, color = ArcstreamDesign.text, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold)
                 content()
             }
