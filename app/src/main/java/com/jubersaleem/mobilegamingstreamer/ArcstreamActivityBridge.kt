@@ -1,0 +1,174 @@
+package com.jubersaleem.mobilegamingstreamer
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import com.jubersaleem.mobilegamingstreamer.destinations.CustomDestinationPolicy
+import com.jubersaleem.mobilegamingstreamer.destinations.NeuSettingsPresenter
+import com.jubersaleem.mobilegamingstreamer.product.ArcstreamDestinationEditor
+import com.jubersaleem.mobilegamingstreamer.scene.*
+import com.jubersaleem.mobilegamingstreamer.studio.accounts.*
+import com.jubersaleem.mobilegamingstreamer.studio.editor.SceneEditorState
+import com.jubersaleem.mobilegamingstreamer.studio.home.*
+import com.jubersaleem.mobilegamingstreamer.studio.layers.*
+import com.jubersaleem.mobilegamingstreamer.studio.components.*
+import com.jubersaleem.mobilegamingstreamer.studio.navigation.SceneStudioRoute
+import com.jubersaleem.mobilegamingstreamer.chat.*
+
+/** Adapts preserved Activity contracts to the newly written presentation. */
+@Composable
+fun StudioShell(state: StudioUiState, actions: StudioActions, editorState: SceneEditorState) {
+    val context = LocalContext.current
+    var adding by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf<String?>(null) }
+    var renameId by remember { mutableStateOf<String?>(null) }
+    val selected = ArcstreamRoute.entries.firstOrNull { it.name == state.page } ?: ArcstreamRoute.SETTINGS
+    val destinationModels = state.outputDestinations.map { row ->
+        val youtube = row.id == CustomDestinationPolicy.YOUTUBE_ID
+        ArcstreamDestinationUi(row.id, row.initial, if (youtube) Color(0xFFE11D48) else ArcstreamDesign.sky,
+            row.name, row.detail, row.chip, row.enabled, row.selectable, youtube && !row.selectable)
+    }
+    fun navigate(route: String) {
+        actions.onPageChange(when (route) {
+            "Advanced" -> SettingsRoutes.ADVANCED
+            "Diagnostics" -> SettingsRoutes.DIAGNOSTICS
+            "About" -> "ABOUT"
+            "Privacy" -> "PRIVACY"
+            "Terms" -> "TERMS"
+            else -> route.uppercase()
+        })
+    }
+    val settingsActions = ArcstreamSettingsActions(
+        back = { actions.onPageChange("STREAM") }, addDestination = { adding = true },
+        signInYouTube = actions.onYouTubeSignIn, configureDestination = { editing = it },
+        toggleDestination = { id, enabled ->
+            if (id == CustomDestinationPolicy.YOUTUBE_ID) actions.onToggleYouTubeSelection(enabled)
+            else actions.onToggleCustomDestination(id, enabled)
+        }, navigate = ::navigate
+    )
+    ArcstreamAppShell(selected, { actions.onPageChange(it.name) }, notification = {}, stream = {
+        ArcstreamPage("ARCSTREAM", { actions.onPageChange("SETTINGS") }) {
+            ArcstreamStreamControlCentre(ArcstreamBroadcastUi(state.status, state.broadcastActive, state.broadcastStarting, state.canGoLive), actions.onGoLive, actions.onStopLive)
+            state.goLiveBlockReason?.let { Text(it, color = ArcstreamDesign.muted) }
+            Text("${state.liveBitrate / 1000} kbps", color = ArcstreamDesign.muted)
+            ArcstreamField("Broadcast title", state.broadcastMetadata.title, { actions.onMetadataChange(state.broadcastMetadata.copy(title = it)) })
+            ArcstreamCard {
+                Text("Streaming mode", color = ArcstreamDesign.text)
+                com.jubersaleem.mobilegamingstreamer.capture.StreamingMode.entries.forEach { mode ->
+                    ArcstreamAction((if (mode == state.streamingMode) "✓ " else "") + mode.name.replace('_', ' '), onClick = { actions.onSelectStreamingMode(mode) })
+                }
+            }
+            ArcstreamCard {
+                Text("Stream destinations", color = ArcstreamDesign.text)
+                destinationModels.forEach { row ->
+                    Text(row.name + " • " + row.status, color = ArcstreamDesign.text)
+                    ArcstreamSwitch(row.selected, row.configured, row.name) { settingsActions.toggleDestination(row.id, !row.selected) }
+                }
+                ArcstreamAction("Manage destinations", onClick = { navigate("Settings") })
+            }
+            ArcstreamAction("Enable floating controls", enabled = !state.floatingControlsAvailable, onClick = actions.onEnableFloatingControls)
+            ArcstreamAction("Capture test", enabled = !state.broadcastActive, onClick = { if (state.captureActive) actions.onStopCaptureTest() else actions.onStartCaptureTest() })
+        }
+    }, scenes = {
+        val route = state.sceneRoute
+        val scene = (route as? SceneStudioRoute.Editor)?.sceneId?.let { id -> state.scenes.firstOrNull { it.id == id } }
+        if (scene == null) {
+            ArcstreamScenesHomeScreen(state.scenes.map { ArcstreamSceneCardUi(it.id, it.name, it.layers.size, it.id == state.activeSceneId) },
+                SceneHomeActions(onOpenEditor = { actions.onEditScene(it) }, onCreateScene = actions.onCreateScene,
+                    onActiveScene = actions.onActiveScene, onDuplicateScene = actions.onDuplicateScene,
+                    onDeleteScene = actions.onDeleteScene, onRenameScene = actions.onRenameScene,
+                    onImportStudio = actions.onImportStudio, onExportStudio = actions.onExportStudio),
+                onBack = { actions.onPageChange("STREAM") })
+        } else {
+            ArcstreamPage(scene.name, { actions.onEditScene(null) }) {
+                SceneErrorBanner(state.sceneError, actions.onDismissSceneError)
+                ArcstreamAction("Rename scene", onClick = { renameId = scene.id })
+                ArcstreamAction("Set active", enabled = scene.id != state.activeSceneId, onClick = { actions.onActiveScene(scene.id) })
+                ArcstreamAction("Push scene live", enabled = state.broadcastActive && !state.pushLiveInFlight, onClick = { actions.onPushLive(scene.id) })
+                ArcstreamAction("Add text", onClick = { actions.onAddLayer(scene.id) })
+                ArcstreamAction("Add image", onClick = { actions.onAddImageLayer(scene.id) })
+                ArcstreamAction("Add video", onClick = { actions.onAddVideoLayer(scene.id) })
+                ArcstreamAction("Add clock", onClick = { actions.onAddClockLayer(scene.id) })
+                scene.layers.forEach { layer ->
+                    ArcstreamCard {
+                        Text(layer.text.ifBlank { layer.kind.name }, color = ArcstreamDesign.text)
+                        if (layer.kind == SceneLayerKind.TEXT) ArcstreamField("Text", layer.text, { actions.onLayerText(scene.id, layer.id, it) })
+                        ArcstreamLayerControls(layer.locked, layer.enabled,
+                            { actions.onToggleLayerLock(scene.id, layer.id) }, { actions.onToggleLayer(scene.id, layer.id) },
+                            { actions.onDuplicateLayer(scene.id, layer.id) }, { actions.onRemoveLayer(scene.id, layer.id) })
+                    }
+                }
+            }
+        }
+    }, audio = {
+        ArcstreamAudioPage(listOf(ArcstreamAudioInputUi("stream", "Stream audio", !state.streamAudioMuted, true)),
+            { _, enabled -> actions.onMicMuteChange(!enabled) }, { actions.onPageChange("STREAM") })
+    }, settings = {
+        when (state.page) {
+            SettingsRoutes.ADVANCED, SettingsRoutes.OUTPUT_ENGINEERING -> ArcstreamPage("Advanced Settings", { navigate("Settings") }) {
+                ArcstreamCard {
+                    ArcstreamField("Keyframe interval (seconds)", state.streamQuality.iframeSeconds, actions.onIframeChange)
+                    Text("Adaptive bitrate", color = ArcstreamDesign.text)
+                    ArcstreamSwitch(state.streamQuality.abrEnabled, true, "Adaptive bitrate") { actions.onAbrChange(!state.streamQuality.abrEnabled) }
+                    Text("Audio mode", color = ArcstreamDesign.text)
+                    listOf("BALANCED", "VOICE", "GAME").forEach { mode -> ArcstreamAction(mode, onClick = { actions.onAudioModeChange(mode) }) }
+                }
+            }
+            SettingsRoutes.DIAGNOSTICS -> ArcstreamDiagnosticsPage(listOf(
+                ArcstreamMetric("Status", state.status), ArcstreamMetric("Capture", state.capturePhase),
+                ArcstreamMetric("Outputs", state.diagOutputsLine.ifBlank { null }),
+                ArcstreamMetric("Bitrate", if (state.broadcastActive) "${state.liveBitrate / 1000} kbps" else null),
+                ArcstreamMetric("Video frames dropped", if (state.broadcastActive) state.diagDroppedVideo.toString() else null)
+            ), { navigate("Settings") }, { actions.onCopyCrashReport() })
+            "ABOUT" -> ArcstreamAboutPage(MgsVersionName, { navigate("Settings") })
+            "TERMS", "PRIVACY" -> ArcstreamLegalPage(if (state.page == "TERMS") "Terms & Conditions" else "Privacy Policy",
+                listOf(if (state.page == "TERMS") TermsText else PrivacyText), { navigate("Settings") })
+            SettingsRoutes.APPEARANCE -> ArcstreamDesignInfoPage { navigate("Settings") }
+            SettingsRoutes.ACCOUNTS -> {
+                val yt = destinationModels.firstOrNull { it.id == CustomDestinationPolicy.YOUTUBE_ID }
+                ArcstreamAccountsPage(listOf(ArcstreamAccountUi("youtube", "YouTube", yt?.status ?: "Not linked", yt?.requiresSignIn == false, false)),
+                    { navigate("Settings") }, { actions.onYouTubeSignIn() }, { ChatManagerHolder.get(context).unlink(ChatProviderId.YOUTUBE) })
+            }
+            SettingsRoutes.BROADCAST_MANAGER -> ArcstreamPage("Broadcast Manager", { navigate("Settings") }) {
+                ArcstreamField("Title", state.broadcastMetadata.title, { actions.onMetadataChange(state.broadcastMetadata.copy(title = it)) })
+                ArcstreamField("Description", state.broadcastMetadata.description, { actions.onMetadataChange(state.broadcastMetadata.copy(description = it)) })
+                listOf("private", "unlisted", "public").forEach { privacy -> ArcstreamAction(privacy, onClick = { actions.onMetadataChange(state.broadcastMetadata.copy(privacy = privacy)) }) }
+                state.metadataPresets.forEach { preset -> ArcstreamAction(preset.name, onClick = { actions.onApplyMetadataPreset(preset.id) }) }
+            }
+            else -> ArcstreamSettingsPage(destinationModels, settingsActions)
+        }
+    })
+    if (adding || editing != null) {
+        val item = state.customDestinations.firstOrNull { it.id == editing }
+        ArcstreamDestinationEditor(item?.name ?: "", item?.serverUrl ?: "", { adding = false; editing = null },
+            { name, server, key ->
+                if (item == null) actions.onAddCustomDestination(name, server, key)
+                else actions.onUpdateCustomDestination(item.id, name, server, key.ifBlank { null })
+                adding = false; editing = null
+            }, { name, server, key -> when {
+                name.isBlank() -> "Enter a destination label."
+                !StreamUrlValidator.isValidRtmpServerUrl(server) -> "Enter a valid rtmp:// or rtmps:// server URL."
+                item == null && key.isBlank() -> "Enter a stream key."
+                else -> null
+            } })
+    }
+    renameId?.let { id -> state.scenes.firstOrNull { it.id == id }?.let { scene ->
+        RenameDialog("Rename scene", scene.name, { renameId = null }, { actions.onRenameScene(id, it); renameId = null })
+    } }
+    state.sceneDeleteTargetName?.let { name -> ArcstreamDialog("Delete $name?", actions.onDismissDeleteScene) {
+        ArcstreamAction("Delete scene", onClick = actions.onConfirmDeleteScene)
+        ArcstreamAction("Cancel", onClick = actions.onDismissDeleteScene)
+    } }
+    if (state.showAccessibilityDisclosure) ArcstreamDialog("Microphone accessibility", actions.onDismissAccessibility) {
+        Text(context.getString(R.string.accessibility_service_description), color = ArcstreamDesign.text)
+        ArcstreamAction("Continue", onClick = actions.onConfirmAccessibility)
+        ArcstreamAction("Cancel", onClick = actions.onDismissAccessibility)
+    }
+    if (state.showStreamKeyDialog) ArcstreamDialog("Stream key", actions.onDismissStreamKey) {
+        ArcstreamField("Server", state.server, actions.onServerChange)
+        ArcstreamField("Stream key", state.key, actions.onKeyChange, secret = true)
+        ArcstreamAction("Save", onClick = actions.onConfirmStreamKey)
+    }
+}

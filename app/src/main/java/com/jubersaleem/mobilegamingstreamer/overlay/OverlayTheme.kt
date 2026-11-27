@@ -1,10 +1,8 @@
 package com.jubersaleem.mobilegamingstreamer.overlay
 
 import android.content.SharedPreferences
-import com.jubersaleem.mobilegamingstreamer.MgsMaterial
-import com.jubersaleem.mobilegamingstreamer.MgsPalette
-import com.jubersaleem.mobilegamingstreamer.ThemePrefs
-import com.jubersaleem.mobilegamingstreamer.withMaterial
+import com.jubersaleem.mobilegamingstreamer.ArcstreamOverlayMaterial
+import com.jubersaleem.mobilegamingstreamer.ArcstreamOverlayPalette
 
 /**
  * The app's theme choices, read for the floating overlay: the colour theme, the
@@ -15,13 +13,8 @@ import com.jubersaleem.mobilegamingstreamer.withMaterial
  * overlay is shown.
  */
 internal object OverlayTheme {
-    fun material(prefs: SharedPreferences): MgsMaterial =
-        ThemePrefs.decodeMaterial(prefs.getString(ThemePrefs.KEY_THEME_MATERIAL, null))
-
-    fun palette(prefs: SharedPreferences, darkTheme: Boolean): MgsPalette =
-        ThemePrefs.decodePalette(prefs.getString(ThemePrefs.KEY_THEME_PALETTE, null))
-            .palette(darkTheme)
-            .withMaterial(material(prefs))
+    fun material(prefs: SharedPreferences): ArcstreamOverlayMaterial = ArcstreamOverlayMaterial.ARCSTREAM
+    fun palette(prefs: SharedPreferences, darkTheme: Boolean): ArcstreamOverlayPalette = ArcstreamOverlayColors
 }
 
 /**
@@ -29,7 +22,7 @@ internal object OverlayTheme {
  * fixed purple-grey literals the chat views used before, so the chat follows the
  * app's colour theme.
  */
-internal class OverlayChatColors(p: MgsPalette) {
+internal class OverlayChatColors(p: ArcstreamOverlayPalette) {
     val card: Int = argbOf(p.surface)
     val cardFill: Int = (0xCC shl 24) or (argbOf(p.surface) and 0xFFFFFF)
     val stroke: Int = argbOf(p.edge)

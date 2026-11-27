@@ -1,10 +1,9 @@
 package com.jubersaleem.mobilegamingstreamer.overlay
 
 import androidx.compose.ui.graphics.Color
-import com.jubersaleem.mobilegamingstreamer.ClayPalette
-import com.jubersaleem.mobilegamingstreamer.ClayDarkPalette
-import com.jubersaleem.mobilegamingstreamer.MgsMaterial
-import com.jubersaleem.mobilegamingstreamer.MgsPalette
+import com.jubersaleem.mobilegamingstreamer.ArcstreamOverlayColors
+import com.jubersaleem.mobilegamingstreamer.ArcstreamOverlayMaterial
+import com.jubersaleem.mobilegamingstreamer.ArcstreamOverlayPalette
 
 /**
  * Sizing for the single-row dashboard (Part D §3/§5).
@@ -201,13 +200,13 @@ data class DashboardColors(
          * through), dark text. The surface alpha is on the BACKGROUND only;
          * the text and icons stay fully opaque.
          */
-        val LIGHT = fromPalette(ClayPalette, surfaceAlpha = 0xB3)
+        val LIGHT = fromPalette(ArcstreamOverlayColors, surfaceAlpha = 0xB3)
 
         /**
          * Dark glass: a 64% near-black surface with light text. Follows the
          * app's Dark theme so the bar matches the rest of the app.
          */
-        val DARK = fromPalette(ClayDarkPalette, surfaceAlpha = 0xC0)
+        val DARK = fromPalette(ArcstreamOverlayColors, surfaceAlpha = 0xC0)
 
         /**
          * The overlay colours come from the ProGlass Clay palette, so the bar
@@ -216,7 +215,7 @@ data class DashboardColors(
          * so it stays legible over a bright or dark game frame. Semantic
          * colours (LIVE, danger) mark dots and icons, which need only 3:1.
          */
-        fun fromPalette(p: MgsPalette, surfaceAlpha: Int): DashboardColors = DashboardColors(
+        fun fromPalette(p: ArcstreamOverlayPalette, surfaceAlpha: Int): DashboardColors = DashboardColors(
             surface = withAlpha(p.surface, surfaceAlpha),
             primaryText = argbOf(p.text),
             secondaryText = argbOf(p.text),
@@ -239,7 +238,7 @@ data class DashboardColors(
          * alpha depends on the material, because the overlay sits over the game:
          * glass and hybrid cannot blur the game, so their surfaces are more opaque.
          */
-        fun forOverlay(p: MgsPalette, material: MgsMaterial): DashboardColors =
+        fun forOverlay(p: ArcstreamOverlayPalette, material: ArcstreamOverlayMaterial): DashboardColors =
             fromPalette(p, surfaceAlpha = overlaySurfaceAlpha(material, p.isDark))
     }
 }
@@ -260,9 +259,4 @@ internal fun argbOf(color: Color): Int =
  * alphas. Hybrid uses its 64% fill. Glass and neumorphism are more opaque, so
  * text stays legible over bright or busy game frames.
  */
-internal fun overlaySurfaceAlpha(material: MgsMaterial, isDark: Boolean): Int = when (material) {
-    MgsMaterial.CLAY -> if (isDark) 0xC0 else 0xB3
-    MgsMaterial.HYBRID -> 0xA3
-    MgsMaterial.GLASS -> 0xB8
-    MgsMaterial.NEUMORPHISM -> 0xD9
-}
+internal fun overlaySurfaceAlpha(material: ArcstreamOverlayMaterial, isDark: Boolean): Int = 0xED

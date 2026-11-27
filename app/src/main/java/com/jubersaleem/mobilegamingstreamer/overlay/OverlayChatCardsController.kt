@@ -1,7 +1,7 @@
 package com.jubersaleem.mobilegamingstreamer.overlay
 
-import com.jubersaleem.mobilegamingstreamer.ClayPalette
-import com.jubersaleem.mobilegamingstreamer.MgsPalette
+import com.jubersaleem.mobilegamingstreamer.ArcstreamOverlayColors
+import com.jubersaleem.mobilegamingstreamer.ArcstreamOverlayPalette
 import android.content.Context
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -39,7 +39,7 @@ class OverlayChatCardsController(
     private val wm: WindowManager,
     private val type: Int,
     private val flags: Int,
-    palette: MgsPalette = ClayPalette
+    palette: ArcstreamOverlayPalette = ArcstreamOverlayColors
 ) {
     private val chatColors = OverlayChatColors(palette)
     private val handler = Handler(Looper.getMainLooper())

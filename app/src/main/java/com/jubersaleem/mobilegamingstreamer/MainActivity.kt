@@ -131,10 +131,6 @@ class MainActivity : ComponentActivity() {
     private var status by mutableStateOf("Ready to stream")
     private var liveBitrate by mutableStateOf(0L)
     private var page by mutableStateOf("STREAM")
-    private var themeMode by mutableStateOf(ThemeMode.SYSTEM)
-    private var materialStyle by mutableStateOf(MgsMaterial.CLAY)
-    private var studioPalette by mutableStateOf(StudioPalette.DEFAULT)
-    private var styleSettings by mutableStateOf(MgsStyleSettings())
     private var broadcastMetadata by mutableStateOf(BroadcastMetadata())
     private var metadataPresets by mutableStateOf<List<MetadataPreset>>(emptyList())
     private var showStreamKeyDialog by mutableStateOf(false)
@@ -1046,26 +1042,6 @@ class MainActivity : ComponentActivity() {
             ?.takeIf { YouTubeDirectApi.Privacy.isValid(it) }
             ?: "unlisted"
         // Appearance + broadcast metadata (persistent, local-only).
-        themeMode = ThemePrefs.decode(
-            appPreferences.getString(ThemePrefs.KEY_THEME_MODE, null)
-        )
-        materialStyle = ThemePrefs.decodeMaterial(
-            appPreferences.getString(ThemePrefs.KEY_THEME_MATERIAL, null)
-        )
-        styleSettings = MgsStyleSettings(
-            wallpaper = ThemePrefs.decodeWallpaper(
-                appPreferences.getString(ThemePrefs.KEY_THEME_WALLPAPER, null)
-            ),
-            frostBlurDp = ThemePrefs.decodeFrost(
-                appPreferences.getString(ThemePrefs.KEY_THEME_FROST, null)
-            ),
-            neuExtrude = ThemePrefs.decodeExtrude(
-                appPreferences.getString(ThemePrefs.KEY_THEME_EXTRUDE, null)
-            )
-        )
-        studioPalette = ThemePrefs.decodePalette(
-            appPreferences.getString(ThemePrefs.KEY_THEME_PALETTE, null)
-        )
         val (loadedMeta, loadedPresets) = BroadcastMetadataCodec.decode(
             appPreferences.getString(BroadcastMetadataCodec.PREFS_KEY, null)
         )
@@ -1077,15 +1053,7 @@ class MainActivity : ComponentActivity() {
         // M2: pre-flight encoder support (background; UI fail-open).
         refreshEncoderSupport()
         setContent {
-            MgsTheme(
-                darkTheme = ThemePrefs.isDark(
-                    themeMode,
-                    androidx.compose.foundation.isSystemInDarkTheme()
-                ),
-                material = materialStyle,
-                studio = studioPalette,
-                style = styleSettings
-            ) {
+            ArcstreamTheme {
                 BackHandler(enabled = page != "STREAM") {
                     // R1 back order: editor -> Scenes Home -> Stream
                     // (R6-R8 sheets plug in before the editor step).
@@ -1226,10 +1194,6 @@ class MainActivity : ComponentActivity() {
                         importRoomCollections =
                             (MAX_STORED_COLLECTIONS - sceneCollections.size).coerceAtLeast(0),
                         importRoomThemes = (MAX_STORED_THEMES - sceneThemes.size).coerceAtLeast(0),
-                        themeMode = themeMode,
-                        materialStyle = materialStyle,
-                        studioPalette = studioPalette,
-                        styleSettings = styleSettings,
                         broadcastMetadata = broadcastMetadata,
                         metadataPresets = metadataPresets,
                         activeSceneName = scenes.firstOrNull { it.id == activeSceneId }?.name,
@@ -1571,33 +1535,6 @@ class MainActivity : ComponentActivity() {
                             updateLayer(sceneId, layerId) { it.copy(shadowColor = color) }
                         },
                         onDismissSceneError = { sceneError = null },
-                        onThemeModeChange = { mode ->
-                            themeMode = mode
-                            appPreferences.edit()
-                                .putString(ThemePrefs.KEY_THEME_MODE, ThemePrefs.encode(mode))
-                                .apply()
-                        },
-                        onMaterialChange = { style ->
-                            materialStyle = style
-                            appPreferences.edit()
-                                .putString(ThemePrefs.KEY_THEME_MATERIAL, ThemePrefs.encodeMaterial(style))
-                                .apply()
-                        },
-                        onStudioPaletteChange = { palette ->
-                            studioPalette = palette
-                            appPreferences.edit()
-                                .putString(ThemePrefs.KEY_THEME_PALETTE, ThemePrefs.encodePalette(palette))
-                                .apply()
-                        },
-                        onStyleChange = { next ->
-                            val clean = next.clamped()
-                            styleSettings = clean
-                            appPreferences.edit()
-                                .putString(ThemePrefs.KEY_THEME_WALLPAPER, ThemePrefs.encodeWallpaper(clean.wallpaper))
-                                .putString(ThemePrefs.KEY_THEME_FROST, ThemePrefs.encodeFloat(clean.frostBlurDp))
-                                .putString(ThemePrefs.KEY_THEME_EXTRUDE, ThemePrefs.encodeFloat(clean.neuExtrude))
-                                .apply()
-                        },
                         onMetadataChange = { meta ->
                             broadcastMetadata = meta
                             directTitle = meta.title
@@ -2580,9 +2517,9 @@ class MainActivity : ComponentActivity() {
                         else -> "OFF"
                     },
                     chipTone = when {
-                        !linked -> ClayTone.Warning
-                        selection.youtube -> ClayTone.Active
-                        else -> ClayTone.Idle
+                        !linked -> ArcstreamTone.Warning
+                        selection.youtube -> ArcstreamTone.Active
+                        else -> ArcstreamTone.Idle
                     },
                     enabled = selection.youtube,
                     selectable = selectable,
@@ -2615,9 +2552,9 @@ class MainActivity : ComponentActivity() {
                         else -> "OFF"
                     },
                     chipTone = when {
-                        !selectable -> ClayTone.Warning
-                        enabled -> ClayTone.Active
-                        else -> ClayTone.Idle
+                        !selectable -> ArcstreamTone.Warning
+                        enabled -> ArcstreamTone.Active
+                        else -> ArcstreamTone.Idle
                     },
                     enabled = enabled,
                     selectable = selectable,

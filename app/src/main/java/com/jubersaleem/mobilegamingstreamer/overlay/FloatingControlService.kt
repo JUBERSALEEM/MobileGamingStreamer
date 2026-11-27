@@ -29,7 +29,6 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import com.jubersaleem.mobilegamingstreamer.R
-import com.jubersaleem.mobilegamingstreamer.ThemePrefs
 import com.jubersaleem.mobilegamingstreamer.AudioRouteLabels
 import com.jubersaleem.mobilegamingstreamer.capture.RtmpBroadcastService
 import com.jubersaleem.mobilegamingstreamer.chat.ChatManagerHolder
@@ -40,7 +39,7 @@ import com.jubersaleem.mobilegamingstreamer.capture.SpeakerMuteState
 import com.jubersaleem.mobilegamingstreamer.capture.VitalFormats
 import kotlin.math.abs
 import androidx.compose.ui.graphics.toArgb
-import com.jubersaleem.mobilegamingstreamer.MgsPalette
+import com.jubersaleem.mobilegamingstreamer.ArcstreamOverlayPalette
 
 /** Compact recorder-style bubble. The expanded controls are shown only on user tap. */
 class FloatingControlService : Service() {
@@ -970,13 +969,7 @@ class FloatingControlService : Service() {
         )
 
     /** Light or Dark, from the app's own theme choice (System follows the OS). */
-    private fun dashboardIsDark(): Boolean {
-        layoutPreviewDark?.let { return it }
-        val mode = ThemePrefs.decode(bubblePrefs.getString(ThemePrefs.KEY_THEME_MODE, null))
-        val systemDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
-            Configuration.UI_MODE_NIGHT_YES
-        return ThemePrefs.isDark(mode, systemDark)
-    }
+    private fun dashboardIsDark(): Boolean = false
 
     /** Runtime gate: true only for debuggable (debug) builds. */
     private fun isDebuggableBuild(): Boolean =
@@ -1546,7 +1539,7 @@ class FloatingControlService : Service() {
      * (the same choice the dashboard bar makes). Replaces the old graphite and
      * violet literals so the panel and the bar share one set of tokens.
      */
-    private val clayPalette: MgsPalette
+    private val clayPalette: ArcstreamOverlayPalette
         get() = OverlayTheme.palette(bubblePrefs, dashboardIsDark())
 
     /**

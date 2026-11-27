@@ -20,3 +20,8 @@ fun ArcstreamLayerControls(locked: Boolean, visible: Boolean, onToggleLock: () -
         }
     }
 }
+
+internal const val SCENE_IMAGE_DEFAULT_MAX_WIDTH_PX = 640
+internal const val SCENE_LAYER_MAX_MARGIN_UI_PX = com.jubersaleem.mobilegamingstreamer.scene.InspectorPolicy.MARGIN_MAX_PX
+internal const val SCENE_LAYER_MIN_MAX_WIDTH_UI_PX = com.jubersaleem.mobilegamingstreamer.scene.InspectorPolicy.MAX_WIDTH_MIN_PX
+internal const val SCENE_LAYER_MAX_MAX_WIDTH_UI_PX = com.jubersaleem.mobilegamingstreamer.scene.InspectorPolicy.MAX_WIDTH_MAX_PX
