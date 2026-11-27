@@ -276,6 +276,12 @@ data class StudioActions(
     val onAudioModeChange: (String) -> Unit = {},
     val onCreateScene: () -> Unit = {},
     val onPushLive: (String) -> Unit = { _ -> },
+    /** Undo the last committed edit to the open scene. */
+    val onUndoScene: (String) -> Unit = { _ -> },
+    /** Re-apply the last undone edit to the open scene. */
+    val onRedoScene: (String) -> Unit = { _ -> },
+    val sceneCanUndo: Boolean = false,
+    val sceneCanRedo: Boolean = false,
     val onCreateSceneFromTemplate: (String) -> Unit = { _ -> },
     val onApplyTheme: (String, String) -> Unit = { _, _ -> },
     val onCaptureTheme: (String, String) -> Unit = { _, _ -> },

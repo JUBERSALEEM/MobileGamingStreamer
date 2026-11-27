@@ -1465,6 +1465,12 @@ class MainActivity : ComponentActivity() {
                             }
                         },
                         onPushLive = { id -> applyStagedSceneToLive(id) },
+                        onUndoScene = { id -> undoScene(id) },
+                        onRedoScene = { id -> redoScene(id) },
+                        sceneCanUndo = (studioNav.current as? SceneStudioRoute.Editor)
+                            ?.let { historyFor(it.sceneId).canUndo() } == true,
+                        sceneCanRedo = (studioNav.current as? SceneStudioRoute.Editor)
+                            ?.let { historyFor(it.sceneId).canRedo() } == true,
                         onEditScene = { id ->
                             // R1 route semantics: null/unknown -> Home.
                             if (id == null || scenes.none { it.id == id }) studioNav.goHome()
@@ -3369,8 +3375,37 @@ class MainActivity : ComponentActivity() {
         ).save(sceneCollections, activeCollectionId, defaultCollectionId, scenes.map { it.id }.toSet())
     }
 
+    /**
+     * Per-scene edit history (master prompt phase 2): every committed
+     * scene mutation funnels through [updateScene], so the pre-edit state
+     * is captured here exactly once. Pure engine (SceneUndoRedo, bounded).
+     */
+    private val sceneHistory = HashMap<String, SceneUndoRedo>()
+
+    private fun historyFor(id: String): SceneUndoRedo =
+        sceneHistory.getOrPut(id) { SceneUndoRedo() }
+
     private fun updateScene(id: String, transform: (StreamScene) -> StreamScene) {
+        scenes.firstOrNull { it.id == id }?.let { preEdit ->
+            historyFor(id).commit(preEdit)
+        }
         scenes = scenes.map { if (it.id == id) transform(it).normalizedZ() else it }
+        persistScenes()
+    }
+
+    /** Undo the last committed edit to a scene (no-op when empty). */
+    private fun undoScene(id: String) {
+        val current = scenes.firstOrNull { it.id == id } ?: return
+        val restored = historyFor(id).undo(current) ?: return
+        scenes = scenes.map { if (it.id == id) restored.normalizedZ() else it }
+        persistScenes()
+    }
+
+    /** Re-apply the last undone edit to a scene (no-op when empty). */
+    private fun redoScene(id: String) {
+        val current = scenes.firstOrNull { it.id == id } ?: return
+        val restored = historyFor(id).redo(current) ?: return
+        scenes = scenes.map { if (it.id == id) restored.normalizedZ() else it }
         persistScenes()
     }
 

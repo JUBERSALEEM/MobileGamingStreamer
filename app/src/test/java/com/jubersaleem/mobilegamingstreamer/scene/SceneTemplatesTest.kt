@@ -150,4 +150,54 @@ class SceneTemplatesTest {
             ?: throw AssertionError("templates structure test cannot find ScenesHomeScreen.kt")
         return file.readText()
     }
+
+    // ---- Master prompt phase 3: professional gaming layout presets ----
+
+    @Test fun gamingPresetsBuildRealHonestModels() {
+        // Gameplay-first: exactly one discreet title label (clean capture).
+        val gameplay = SceneTemplates.instantiate(
+            SceneTemplates.GAMEPLAY_FIRST, "s", "S"
+        )!!
+        assertEquals(1, gameplay.layers.size)
+        assertEquals(SceneLayerKind.TEXT, gameplay.layers.single().kind)
+
+        // Facecam-ready: title + the live uptime widget (the model's own
+        // validation gate drops content-less image layers — a layer with
+        // no content is not a layer — so presets fabricate no empty
+        // image "slots"; the user adds frame art via ADD IMAGE).
+        val facecam = SceneTemplates.instantiate(
+            SceneTemplates.FACECAM_READY, "s", "S"
+        )!!
+        assertEquals(
+            listOf(SceneLayerKind.TEXT, SceneLayerKind.TIMER),
+            facecam.layers.map { it.kind }
+        )
+
+        // Full stack adds the on-air status widget (live truth).
+        val full = SceneTemplates.instantiate(
+            SceneTemplates.FULL_STACK, "s", "S"
+        )!!
+        assertEquals(
+            listOf(SceneLayerKind.TEXT, SceneLayerKind.TIMER, SceneLayerKind.STATUS),
+            full.layers.map { it.kind }
+        )
+        // The widgets store no invented content: text stays blank.
+        assertTrue(full.layers.filter { it.kind != SceneLayerKind.TEXT }.all { it.text.isBlank() })
+    }
+
+    @Test fun gamingPresetsStreamAndRoundTrip() {
+        for (id in listOf(SceneTemplates.GAMEPLAY_FIRST, SceneTemplates.FACECAM_READY, SceneTemplates.FULL_STACK)) {
+            val scene = SceneTemplates.instantiate(id, "s", "S")!!
+            // Real-model proof: valid H4 specs through the service gate
+            // (the empty image slot is dropped honestly — nothing fake).
+            scene.normalizedZ().streamableSpecs()
+            val decoded = SceneConfigCodec.decodeStore(
+                SceneConfigCodec.encodeStore(listOf(scene))
+            )
+            assertEquals(
+                scene.layers.map { it.kind to it.anchor },
+                decoded.single().layers.map { it.kind to it.anchor }
+            )
+        }
+    }
 }

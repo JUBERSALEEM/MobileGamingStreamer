@@ -27,6 +27,9 @@ internal object SceneTemplates {
     const val TITLE_CARD = "title_card"
     const val LOWER_THIRD = "lower_third"
     const val STREAM_TIMER = "stream_timer"
+    const val GAMEPLAY_FIRST = "gameplay_first"
+    const val FACECAM_READY = "facecam_ready"
+    const val FULL_STACK = "full_stack"
 
     val ALL: List<Template> = listOf(
         Template(
@@ -43,6 +46,22 @@ internal object SceneTemplates {
             id = STREAM_TIMER,
             name = "Stream timer",
             description = "Live uptime clock with a caption underneath."
+        ),
+        Template(
+            id = GAMEPLAY_FIRST,
+            name = "Gameplay first",
+            description = "Clean gameplay with one discreet stream-title label."
+        ),
+        Template(
+            id = FACECAM_READY,
+            name = "Facecam ready",
+            description = "Title, uptime timer and caption — add your frame " +
+                "image from the Layers panel."
+        ),
+        Template(
+            id = FULL_STACK,
+            name = "Full stack",
+            description = "Title, timer, caption and a live status widget."
         )
     )
 
@@ -76,6 +95,34 @@ internal object SceneTemplates {
                 ),
                 textLayer("layer-2", "Elapsed", SceneOverlayAnchor.BOTTOM_LEFT)
             )
+            // Master prompt phase 3: professional gaming layouts. Each is
+            // REAL-model (ordinary layers, normalized z) and honest —
+            // widgets (timer/status) render live truth, never stored or
+            // invented values, and NO empty image slot is fabricated: the
+            // model's own validation gate drops content-less image layers
+            // (a layer with no content is not a layer), so the user adds
+            // their frame/camera art through the normal ADD IMAGE action.
+            GAMEPLAY_FIRST -> listOf(
+                textLayer("layer-1", "Stream title", SceneOverlayAnchor.BOTTOM_LEFT)
+            )
+            FACECAM_READY -> listOf(
+                textLayer("layer-1", "Stream title", SceneOverlayAnchor.BOTTOM_LEFT),
+                timerLayer("layer-2", SceneOverlayAnchor.TOP_RIGHT)
+            )
+            FULL_STACK -> listOf(
+                textLayer("layer-1", "Stream title", SceneOverlayAnchor.BOTTOM_LEFT),
+                timerLayer("layer-2", SceneOverlayAnchor.TOP_RIGHT),
+                StreamSceneLayer(
+                    id = "layer-3",
+                    text = "",
+                    anchor = SceneOverlayAnchor.TOP_LEFT,
+                    zOrder = 3,
+                    marginPx = SceneTextLayerLayout.marginPxFor(1080),
+                    maxWidthPx = 1920,
+                    alpha = 1f,
+                    kind = SceneLayerKind.STATUS
+                )
+            )
             else -> return null
         }
         return StreamScene(id = sceneId, name = sceneName, layers = layers).normalizedZ()
@@ -92,4 +139,18 @@ internal object SceneTemplates {
             alpha = 1f,
             kind = SceneLayerKind.TEXT
         )
+
+    /** Live uptime widget (rendered, never stored). */
+    private fun timerLayer(id: String, anchor: SceneOverlayAnchor): StreamSceneLayer =
+        StreamSceneLayer(
+            id = id,
+            text = "",
+            anchor = anchor,
+            zOrder = 1,
+            marginPx = SceneTextLayerLayout.marginPxFor(1080),
+            maxWidthPx = 1920,
+            alpha = 1f,
+            kind = SceneLayerKind.TIMER
+        )
+
 }

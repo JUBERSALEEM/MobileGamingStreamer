@@ -597,7 +597,9 @@ fun ClayIconButton(
     icon: ImageVector,
     contentDescription: String,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** Disabled buttons are honest: no click, visibly dimmed. */
+    enabled: Boolean = true
 ) {
     val p = LocalMgsPalette.current
     val shape = RoundedCornerShape(16.dp)
@@ -605,7 +607,12 @@ fun ClayIconButton(
         modifier = modifier
             .size(48.dp)
             .then(clayRaisedModifier(shape, ClayDepth.Subtle))
-            .clickable(onClickLabel = contentDescription, role = Role.Button, onClick = onClick),
+            .clickable(
+                onClickLabel = contentDescription,
+                role = Role.Button,
+                enabled = enabled,
+                onClick = onClick
+            ),
         contentAlignment = Alignment.Center
     ) {
         // R2: the description is a real content description (screen
@@ -615,7 +622,7 @@ fun ClayIconButton(
             imageVector = icon,
             contentDescription = contentDescription,
             modifier = Modifier.size(19.dp),
-            tint = p.primaryInk
+            tint = p.primaryInk.copy(alpha = if (enabled) 1f else 0.38f)
         )
     }
 }

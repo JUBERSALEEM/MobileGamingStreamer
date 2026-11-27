@@ -95,7 +95,11 @@ fun SceneEditorScreen(
             onSetActive = { actions.onActiveScene(scene.id) },
             onRename = { renameOpen = true },
             onDelete = { actions.onDeleteScene(scene.id) },
-            onPushLive = { actions.onPushLive(scene.id) }
+            onPushLive = { actions.onPushLive(scene.id) },
+            onUndo = { actions.onUndoScene(scene.id) },
+            onRedo = { actions.onRedoScene(scene.id) },
+            canUndo = actions.sceneCanUndo,
+            canRedo = actions.sceneCanRedo
         )
         SceneCanvasOrientationSelector(
             selected = scene.orientation,
