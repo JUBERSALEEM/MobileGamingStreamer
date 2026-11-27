@@ -48,12 +48,18 @@ class SceneStudioScreenshotTest {
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/arcstream_stream.png")
     }
     @Test fun populatedEditorAndInspector() {
+        // Live widget ticks must not race native screenshot idling.
+        compose.mainClock.autoAdvance = false
         val scene = portraitShowcaseScene()
         val editor = SceneEditorState().apply { selectLayer(scene.id, "l1") }
         compose.setContent { StudioShell(StudioUiState(page = "SCENES", scenes = listOf(scene), activeSceneId = scene.id,
             sceneRoute = SceneStudioRoute.Editor(scene.id)), StudioActions(), editor) }
+        compose.mainClock.advanceTimeBy(300)
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/arcstream_populated_editor.png")
-        compose.onNodeWithText("Inspect selected layer").performScrollTo().performClick()
+        compose.onNodeWithText("Inspect selected layer").performScrollTo()
+        compose.mainClock.advanceTimeBy(300)
+        compose.onNodeWithText("Inspect selected layer").performClick()
+        compose.mainClock.advanceTimeBy(300)
         compose.onNodeWithText("Layer inspector · TEXT").assertIsDisplayed()
         compose.onNode(isDialog()).captureRoboImage("build/outputs/roborazzi/arcstream_layer_inspector.png")
     }

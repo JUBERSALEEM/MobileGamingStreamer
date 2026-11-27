@@ -174,3 +174,8 @@ inspector scroll sequence (46057119578). The inspector capture now uses the othe
 real entry, Inspect selected layer, with activity-owned preselection. The separate
 manager→inspector interaction regression still runs unchanged; no assertion or
 test was suppressed. The long native manager screenshot path is not accepted.
+
+Selected-action capture also hit native idling with the periodic live widget
+fixture. The test clock is now controlled from before setContent, with explicit
+frame advancement after initial layout, scroll and dialog open (rather than
+freezing mid-transition). This is still under validation, not accepted evidence.
