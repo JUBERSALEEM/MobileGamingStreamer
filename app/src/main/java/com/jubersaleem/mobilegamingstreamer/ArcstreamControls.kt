@@ -61,7 +61,7 @@ fun ArcstreamDialog(title: String, onDismiss: () -> Unit, content: @Composable C
     key(title) {
     Dialog(onDismissRequest = onDismiss) {
         ArcstreamTheme {
-            ArcstreamCard(Modifier.heightIn(max = maxHeight).verticalScroll(rememberScrollState())) {
+            ArcstreamCard(Modifier.height(maxHeight).verticalScroll(rememberScrollState())) {
                 Text(title, color = ArcstreamDesign.text, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold)
                 content()
             }
