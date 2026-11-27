@@ -242,6 +242,12 @@ class MainActivity : ComponentActivity() {
 
     /** One resume-wait at a time (resume can fire more than once). */
     @Volatile private var goLiveResumeArmed = false
+
+    // P0 diagnostics: whether THIS GO LIVE attempt actually dispatched
+    // ACTION_START to the RTMP service. Persisted with the failure
+    // record so "RTMP failed" is never claimed when the app failed
+    // before dispatching the start action.
+    private var lastGoLiveStartDispatched = false
     private var startupToken = 0L
     // Part A/E destination store: custom RTMP records (keys in vault
     // slots) plus the multi-select GO LIVE selection, migrated once
@@ -484,6 +490,14 @@ class MainActivity : ComponentActivity() {
         outputsLine = if (broadcastActive) prefs.getString(RtmpBroadcastService.KEY_OUTPUTS_LINE, "").orEmpty() else ""
         primaryState = prefs.getString(RtmpBroadcastService.KEY_PRIMARY_STATE, "IDLE") ?: "IDLE"
         secondaryState = prefs.getString(RtmpBroadcastService.KEY_SECONDARY_STATE, "IDLE") ?: "IDLE"
+        // P0: activity-side Direct phase truth survives process
+        // recreation — a FAILED GO LIVE must never come back as IDLE
+        // after the user reopens the app.
+        directPhase = prefs.getString(
+            RtmpBroadcastService.KEY_DIRECT_PHASE,
+            com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle.DirectPhase.IDLE
+        ) ?: com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle.DirectPhase.IDLE
+        directPhaseDetail = prefs.getString(RtmpBroadcastService.KEY_DIRECT_DETAIL, "").orEmpty()
         secondaryBitrate = if (broadcastActive) prefs.getLong(RtmpBroadcastService.KEY_SECONDARY_BITRATE, 0L) else 0L
         secondaryHealth = prefs.getString(RtmpBroadcastService.KEY_SECONDARY_HEALTH, StreamHealth.UNKNOWN.name)
             ?: StreamHealth.UNKNOWN.name
@@ -541,6 +555,13 @@ class MainActivity : ComponentActivity() {
     private var authGateTicker: Thread? = null
 
     private companion object {
+        // P0 GO-LIVE diagnostics: the last startup failure, persisted so
+        // process recreation keeps the evidence (stage, reason, whether
+        // ACTION_START was ever dispatched). No secrets — reason strings
+        // are user-facing status lines, never tokens or keys.
+        private const val KEY_LAST_GO_LIVE_FAIL_STAGE = "last_go_live_fail_stage"
+        private const val KEY_LAST_GO_LIVE_FAIL_REASON = "last_go_live_fail_reason"
+        private const val KEY_LAST_GO_LIVE_FAIL_DISPATCHED = "last_go_live_fail_dispatched"
         /** Gate refresh cadence while the activity is shown (cheap reads only). */
         const val AUTH_GATE_TICK_MS = 1_500L
 
@@ -664,6 +685,13 @@ class MainActivity : ComponentActivity() {
             broadcastStarting = false
             provisioned = null
             status = "Audio permission is required for microphone or eligible game-audio capture"
+            // P0: the Direct phase must record the failure — the old
+            // code left a YouTube GO LIVE showing PROVISIONING forever.
+            applyDirectPhase(
+                com.jubersaleem.mobilegamingstreamer.direct.GoLivePhasePolicy.decide(
+                    directPhase, com.jubersaleem.mobilegamingstreamer.direct.GoLivePhasePolicy.Event.MicDenied
+                )
+            )
         }
     }
 
@@ -687,6 +715,11 @@ class MainActivity : ComponentActivity() {
                 // it (a fresh GO LIVE provisions fresh — no stale keys
                 // linger in memory).
                 provisioned = null
+                applyDirectPhase(
+                    com.jubersaleem.mobilegamingstreamer.direct.GoLivePhasePolicy.decide(
+                        directPhase, com.jubersaleem.mobilegamingstreamer.direct.GoLivePhasePolicy.Event.ConsentDenied
+                    )
+                )
             }
             return@registerForActivityResult
         }
@@ -707,6 +740,11 @@ class MainActivity : ComponentActivity() {
                 provisioned = null
                 status = BroadcastStatusMessages.STOPPED
                 CrashCapture.crumb(this, "stale consent ignored")
+                applyDirectPhase(
+                    com.jubersaleem.mobilegamingstreamer.direct.GoLivePhasePolicy.decide(
+                        directPhase, com.jubersaleem.mobilegamingstreamer.direct.GoLivePhasePolicy.Event.StoppedBeforeStart
+                    )
+                )
                 return@registerForActivityResult
             }
             CrashCapture.crumb(this, "consent granted")
@@ -752,6 +790,11 @@ class MainActivity : ComponentActivity() {
                 status = refusal.describe()
                 CrashCapture.crumb(this, "output routing refused")
                 broadcastStarting = false
+                applyDirectPhase(
+                    com.jubersaleem.mobilegamingstreamer.direct.GoLivePhasePolicy.decide(
+                        directPhase, com.jubersaleem.mobilegamingstreamer.direct.GoLivePhasePolicy.Event.RoutingRefused(status)
+                    )
+                )
                 startupGate.cancel()
                 return@registerForActivityResult
             }
@@ -760,6 +803,11 @@ class MainActivity : ComponentActivity() {
             if (!independent && plan == null) {
                 // resolveOutputPlan already set an actionable status line.
                 broadcastStarting = false
+                applyDirectPhase(
+                    com.jubersaleem.mobilegamingstreamer.direct.GoLivePhasePolicy.decide(
+                        directPhase, com.jubersaleem.mobilegamingstreamer.direct.GoLivePhasePolicy.Event.RoutingRefused(status)
+                    )
+                )
                 // Kill the startup token so a later consent completion
                 // cannot resurrect this refused session.
                 startupGate.cancel()
@@ -926,9 +974,23 @@ class MainActivity : ComponentActivity() {
                 broadcastActive = false
                 broadcastStarting = true
                 status = "Starting stream service • preparing encoders"
+                // P0 diagnostics: the start action WAS dispatched — any
+                // later failure is the service's to report (encoder,
+                // RTMP connect), never a phantom "provisioning failed".
+                lastGoLiveStartDispatched = true
+                applyDirectPhase(
+                    com.jubersaleem.mobilegamingstreamer.direct.GoLivePhasePolicy.decide(
+                        directPhase, com.jubersaleem.mobilegamingstreamer.direct.GoLivePhasePolicy.Event.StartDispatched
+                    )
+                )
             } catch (error: Exception) {
                 broadcastStarting = false
                 status = "Could not start streaming service: ${error.message ?: error.javaClass.simpleName}"
+                applyDirectPhase(
+                    com.jubersaleem.mobilegamingstreamer.direct.GoLivePhasePolicy.decide(
+                        directPhase, com.jubersaleem.mobilegamingstreamer.direct.GoLivePhasePolicy.Event.ServiceStartFailed(status)
+                    )
+                )
             }
             pendingLive = false
         } else {
@@ -1876,6 +1938,12 @@ class MainActivity : ComponentActivity() {
         provisioning = true
         provisionCancelled = false
         broadcastStarting = true
+        lastGoLiveStartDispatched = false
+        applyDirectPhase(
+            com.jubersaleem.mobilegamingstreamer.direct.GoLivePhasePolicy.decide(
+                directPhase, com.jubersaleem.mobilegamingstreamer.direct.GoLivePhasePolicy.Event.ProvisionStart
+            )
+        )
         status = "Preparing your YouTube broadcast…"
         CrashCapture.crumb(this, "provisioning started")
         prepareFloatingForGoLive()
@@ -1979,6 +2047,13 @@ class MainActivity : ComponentActivity() {
                                             GoLiveAuthContinuation.openFailedMessage()
                                         else -> decision.message
                                     }
+                                    applyDirectPhase(
+                                        com.jubersaleem.mobilegamingstreamer.direct.GoLivePhasePolicy.decide(
+                                            directPhase,
+                                            if (opened) com.jubersaleem.mobilegamingstreamer.direct.GoLivePhasePolicy.Event.AuthWait
+                                            else com.jubersaleem.mobilegamingstreamer.direct.GoLivePhasePolicy.Event.AuthTerminal(status)
+                                        )
+                                    )
                                 }
                                 else -> {
                                     // ALREADY_AUTHORIZED_STOP / INTERACTIVE_BUDGET_SPENT:
@@ -1987,6 +2062,12 @@ class MainActivity : ComponentActivity() {
                                     provisioning = false
                                     broadcastStarting = false
                                     status = decision.message
+                                    applyDirectPhase(
+                                        com.jubersaleem.mobilegamingstreamer.direct.GoLivePhasePolicy.decide(
+                                            directPhase,
+                                            com.jubersaleem.mobilegamingstreamer.direct.GoLivePhasePolicy.Event.AuthTerminal(decision.message)
+                                        )
+                                    )
                                 }
                             }
                         }
@@ -2189,6 +2270,52 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /**
+     * P0: apply one ACTIVITY-side GO-LIVE phase transition (pure
+     * policy), persist it (process recreation must never resurrect a
+     * misleading IDLE), and mirror it to a live overlay over the same
+     * status broadcast channel the service uses — the service is not
+     * running during these pre-service phases, so without this mirror
+     * an armed overlay would show a bare IDLE chip through the whole
+     * startup and after a failure.
+     */
+    private fun applyDirectPhase(
+        outcome: com.jubersaleem.mobilegamingstreamer.direct.GoLivePhasePolicy.Outcome
+    ) {
+        if (outcome.phase == directPhase && outcome.detail == directPhaseDetail) return
+        directPhase = outcome.phase
+        directPhaseDetail = outcome.detail
+        try {
+            val prefs = getSharedPreferences(RtmpBroadcastService.STATE_PREFS, MODE_PRIVATE).edit()
+                .putString(RtmpBroadcastService.KEY_DIRECT_PHASE, outcome.phase)
+                .putString(RtmpBroadcastService.KEY_DIRECT_DETAIL, outcome.detail)
+            if (outcome.failureStage != null) {
+                prefs.putString(KEY_LAST_GO_LIVE_FAIL_STAGE, outcome.failureStage)
+                    .putString(KEY_LAST_GO_LIVE_FAIL_REASON, outcome.detail)
+                    .putBoolean(KEY_LAST_GO_LIVE_FAIL_DISPATCHED, lastGoLiveStartDispatched)
+            }
+            prefs.apply()
+        } catch (_: Exception) {
+        }
+        CrashCapture.crumb(
+            this,
+            "direct phase " + outcome.phase +
+                (if (outcome.failureStage != null) " stage=" + outcome.failureStage else "")
+        )
+        // Mirror to a live overlay (implicit broadcast; same-app
+        // RECEIVER_NOT_EXPORTED receivers receive it).
+        try {
+            sendBroadcast(
+                Intent(RtmpBroadcastService.ACTION_STATUS)
+                    .putExtra(RtmpBroadcastService.EXTRA_STATUS_ACTIVE, false)
+                    .putExtra(RtmpBroadcastService.EXTRA_STATUS_MESSAGE, status)
+                    .putExtra(RtmpBroadcastService.EXTRA_STATUS_DIRECT_PHASE, outcome.phase)
+                    .putExtra(RtmpBroadcastService.EXTRA_STATUS_DIRECT_DETAIL, outcome.detail)
+            )
+        } catch (_: Exception) {
+        }
+    }
+
     private fun finishProvisioning(
         generation: Long,
         provisioned: DirectProvisioning.Provisioned?,
@@ -2203,6 +2330,11 @@ class MainActivity : ComponentActivity() {
             if (failure != null || provisioned == null) {
                 broadcastStarting = false
                 status = failure?.message ?: "YouTube provisioning failed."
+                applyDirectPhase(
+                    com.jubersaleem.mobilegamingstreamer.direct.GoLivePhasePolicy.decide(
+                        directPhase, com.jubersaleem.mobilegamingstreamer.direct.GoLivePhasePolicy.Event.ProvisionFailed(status)
+                    )
+                )
                 CrashCapture.crumb(
                     this@MainActivity,
                     "provisioning failed kind=" + (failure?.kind?.name ?: "empty")
@@ -2217,6 +2349,11 @@ class MainActivity : ComponentActivity() {
             pendingLive = true
             broadcastStarting = true
             status = "YouTube broadcast ready • Requesting screen/app selection permission…"
+            applyDirectPhase(
+                com.jubersaleem.mobilegamingstreamer.direct.GoLivePhasePolicy.decide(
+                    directPhase, com.jubersaleem.mobilegamingstreamer.direct.GoLivePhasePolicy.Event.ProvisionOk
+                )
+            )
             requestProjection()
         }
     }

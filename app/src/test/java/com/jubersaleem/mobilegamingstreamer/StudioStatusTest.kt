@@ -2,6 +2,8 @@ package com.jubersaleem.mobilegamingstreamer
 
 import android.media.MediaRecorder
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -348,5 +350,32 @@ class StudioStatusTest {
         )
         return candidates.firstOrNull { it.isFile }?.readText()
             ?: throw AssertionError("missing source: $path")
+    }
+
+    // ---- P0 GO-LIVE: the Direct phase line (GO LIVE card) ----
+
+    @Test
+    fun failedPhaseIsNeverRenderedAsIdle() {
+        val line = directPhaseLine("FAILED", "YouTube API quota is exhausted for today.")
+        assertNotNull(line)
+        assertTrue(line!!.contains("FAILED"))
+        assertTrue(line.contains("quota"))
+        // Blank detail still names the failure honestly.
+        assertTrue(directPhaseLine("FAILED", "  ")!!.contains("startup stopped"))
+    }
+
+    @Test
+    fun inFlightPhasesShowTheirStage() {
+        assertEquals(
+            "YouTube Direct: PROVISIONING — Waiting for YouTube sign-in…",
+            directPhaseLine("PROVISIONING", "Waiting for YouTube sign-in…")
+        )
+        assertEquals("YouTube Direct: STARTING", directPhaseLine("STARTING", ""))
+    }
+
+    @Test
+    fun idleWithNoDetailRendersNothing() {
+        assertNull(directPhaseLine("IDLE", ""))
+        assertNotNull(directPhaseLine("IDLE", "leftover detail"))
     }
 }

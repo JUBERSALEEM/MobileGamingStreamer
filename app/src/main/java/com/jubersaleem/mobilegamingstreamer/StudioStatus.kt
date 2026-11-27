@@ -46,6 +46,24 @@ private val ERROR_KEYWORDS = listOf(
     "stall"
 )
 
+/**
+ * P0 GO-LIVE: the user-visible Direct-phase line (Studio GO LIVE card).
+ * Null when nothing is worth showing (IDLE with no detail). The phase
+ * string is one of [com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle.DirectPhase];
+ * the detail is the preserved failure reason or the in-flight stage —
+ * never key material. Pure; unit-tested.
+ */
+fun directPhaseLine(phase: String, detail: String): String? {
+    val trimmed = detail.trim()
+    return when {
+        phase == "FAILED" ->
+            "YouTube Direct: FAILED — " + (if (trimmed.isBlank()) "startup stopped" else trimmed)
+        phase == "IDLE" && trimmed.isBlank() -> null
+        trimmed.isBlank() -> "YouTube Direct: $phase"
+        else -> "YouTube Direct: $phase — $trimmed"
+    }
+}
+
 /** True while the service reports a transitional pre-live phase. */
 fun isStartingBroadcastMessage(message: String): Boolean =
     STARTING_KEYWORDS.any { message.contains(it, ignoreCase = true) }

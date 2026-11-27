@@ -68,6 +68,31 @@ fun FloatingStatus.gatedByLifecycle(directPhase: String, directLiveConfirmed: Bo
     }
 }
 
+/**
+ * P0 GO-LIVE startup promotion: the ACTIVITY-side Direct phases
+ * (before the RTMP service exists) must be visible on the overlay
+ * too. Without this, an armed overlay shows a bare IDLE chip through
+ * the whole prepare/auth/provision/consent window — and, worst, AFTER
+ * a failed GO LIVE (the reported misleading-IDLE defect).
+ *
+ * - FAILED → ERROR (the failure reason travels on the status message).
+ * - PROVISIONING on an otherwise IDLE chip → STARTING (honest work in
+ *   flight; never LIVE).
+ * - Everything else returns the input unchanged (STARTING/LIVE and the
+ *   service-owned states are already correct or more specific).
+ *
+ * Pure — unit-tested alongside [gatedByLifecycle].
+ */
+fun FloatingStatus.withDirectPhase(directPhase: String): FloatingStatus {
+    val phases = DirectLifecycle.DirectPhase
+    return when {
+        directPhase == phases.FAILED -> FloatingStatus.ERROR
+        directPhase == phases.PROVISIONING && this == FloatingStatus.IDLE ->
+            FloatingStatus.STARTING
+        else -> this
+    }
+}
+
 /** The word the card and tests show for each state. */
 fun FloatingStatus.label(): String = when (this) {
     FloatingStatus.IDLE -> "IDLE"

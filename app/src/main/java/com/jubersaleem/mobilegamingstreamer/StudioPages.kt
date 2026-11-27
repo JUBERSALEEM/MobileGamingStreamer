@@ -191,6 +191,10 @@ fun StreamWorkspacePage(
     broadcastActive: Boolean,
     broadcastStarting: Boolean,
     capturePhase: String,
+    // P0 GO-LIVE: the Direct startup stage + preserved failure reason
+    // (failed GO LIVE must render its real cause, never a silent IDLE).
+    directPhase: String = "IDLE",
+    directPhaseDetail: String = "",
     onGoLive: () -> Unit,
     onStopLive: () -> Unit,
     onReconnectCapture: () -> Unit,
@@ -737,6 +741,16 @@ fun StreamWorkspacePage(
                 DestinationGateLine(
                     reason = goLiveBlockReason?.takeIf { !canGoLive && !broadcastActive && !broadcastStarting }
                 )
+                // P0 GO-LIVE: the actual Direct stage (and a preserved
+                // failure reason) instead of a misleading silent IDLE.
+                directPhaseLine(directPhase, directPhaseDetail)?.let { line ->
+                    Text(
+                        text = line,
+                        color = if (directPhase == "FAILED") p.danger else p.muted,
+                        fontSize = 12.sp,
+                        lineHeight = 16.sp
+                    )
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     ClayButton(
                         label = "GO LIVE",

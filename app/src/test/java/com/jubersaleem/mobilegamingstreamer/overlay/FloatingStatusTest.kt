@@ -101,4 +101,49 @@ class FloatingStatusTest {
         assertFalse(status(partlyMessage, active = false) == FloatingStatus.LIVE)
         assertEquals(FloatingStatus.LIVE, status("LIVE · horizontal: live • vertical: live", active = true))
     }
+
+    // ---- P0 GO-LIVE: activity-side Direct phases must be visible ----
+
+    @Test
+    fun provisioningPhasePromotesAnIdleChipToStarting() {
+        // The armed overlay must not show a bare IDLE chip while the
+        // activity is preparing/authenticating/provisioning.
+        assertEquals(
+            FloatingStatus.STARTING,
+            FloatingStatus.IDLE.withDirectPhase(
+                com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle.DirectPhase.PROVISIONING
+            )
+        )
+    }
+
+    @Test
+    fun failedDirectPhaseShowsErrorEvenWhenWordingMissesKeywords() {
+        // "Screen sharing permission was not granted" contains NO
+        // classifier keyword — the phase itself decides, so a failed
+        // GO LIVE can never decay into a misleading IDLE chip.
+        assertEquals(
+            FloatingStatus.ERROR,
+            FloatingStatus.IDLE.withDirectPhase(
+                com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle.DirectPhase.FAILED
+            )
+        )
+        assertEquals(
+            FloatingStatus.ERROR,
+            FloatingStatus.STARTING.withDirectPhase(
+                com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle.DirectPhase.FAILED
+            )
+        )
+    }
+
+    @Test
+    fun withDirectPhaseNeverTouchestLiveOrReconnecting() {
+        val phases = com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle.DirectPhase
+        assertEquals(FloatingStatus.LIVE, FloatingStatus.LIVE.withDirectPhase(phases.PROVISIONING))
+        assertEquals(
+            FloatingStatus.RECONNECTING,
+            FloatingStatus.RECONNECTING.withDirectPhase(phases.PROVISIONING)
+        )
+        assertEquals(FloatingStatus.IDLE, FloatingStatus.IDLE.withDirectPhase(phases.IDLE))
+        assertEquals(FloatingStatus.IDLE, FloatingStatus.IDLE.withDirectPhase(phases.COMPLETED))
+    }
 }

@@ -1387,7 +1387,13 @@ class FloatingControlService : Service() {
                 floatingStatus = floatingStatusFor(
                     classifyBroadcastStatus(broadcastMessage, broadcastActive, broadcastStarting),
                     broadcastActive, broadcastMessage, stopRequested
-                ).gatedByLifecycle(directPhase, directLiveConfirmed),
+                ).gatedByLifecycle(directPhase, directLiveConfirmed)
+                    // P0: activity-side Direct phases (prepare/auth/
+                    // provision/consent, and failures there) must be
+                    // visible on the overlay — never a bare IDLE chip
+                    // through a startup, and never IDLE after a failed
+                    // GO LIVE.
+                    .withDirectPhase(directPhase),
                 // Authoritative only: YouTube's own lifeCycleStatus ==
                 // "live" for Direct, or the custom destination's real
                 // socket delivery proof. Never inferred from "the
@@ -1677,6 +1683,7 @@ class FloatingControlService : Service() {
         val kind = classifyBroadcastStatus(broadcastMessage, broadcastActive, broadcastStarting)
         val status = floatingStatusFor(kind, broadcastActive, broadcastMessage, stopRequested)
             .gatedByLifecycle(directPhase, directLiveConfirmed)
+            .withDirectPhase(directPhase)
         val armed = (broadcastActive || broadcastStarting) && stopConfirm.isArmed(android.os.SystemClock.elapsedRealtime())
         // The Direct detail says why YouTube is not confirmed (e.g. sign-in
         // needed). It replaces the generic line only while that gap is shown.

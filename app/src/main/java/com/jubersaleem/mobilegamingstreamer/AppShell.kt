@@ -903,6 +903,8 @@ fun StudioShell(
                         broadcastActive = state.broadcastActive,
                         broadcastStarting = state.broadcastStarting,
                         capturePhase = state.capturePhase,
+                        directPhase = state.directPhase,
+                        directPhaseDetail = state.directPhaseDetail,
                         onGoLive = actions.onGoLive,
                         onStopLive = actions.onStopLive,
                         onReconnectCapture = actions.onReconnectCapture,
