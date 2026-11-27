@@ -346,6 +346,11 @@ jobs:
         # Same contract: API 34 x86_64 default image, pixel_6 profile, the
         # checked-in verification script, all GitHub-hosted tooling.
         run: |
+          # avdmanager resolves $ANDROID_SDK_HOME/.android/avd while the
+          # emulator resolves $ANDROID_SDK_HOME/avd — pin the AVD home so
+          # both agree (root cause of "Unknown AVD name" on this runner).
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
           export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
           sdkmanager --install "system-images;android-34;default;x86_64"
           echo "no" | avdmanager create avd -n verify-avd -k "system-images;android-34;default;x86_64" -d pixel_6 --force
