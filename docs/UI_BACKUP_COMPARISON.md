@@ -179,3 +179,13 @@ Selected-action capture also hit native idling with the periodic live widget
 fixture. The test clock is now controlled from before setContent, with explicit
 frame advancement after initial layout, scroll and dialog open (rather than
 freezing mid-transition). This is still under validation, not accepted evidence.
+
+## Release validation follow-up
+
+Release run 46068800159 failed before assembly: 2,353 tests executed, one native
+screenshot test exhausted the Java heap. No lint/APK/install pass is claimed.
+Freezing the Compose clock while a scroll operation waits for frames was not a
+valid workaround. The native screenshot fixture now uses static TEXT placements
+in place of its CLOCK/TIMER placements and uses normal clock advancement. This
+is test-only deterministic capture data, not a production widget change; the
+inspector assertion and all interaction/unit tests remain enabled.

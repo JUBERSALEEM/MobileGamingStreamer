@@ -48,18 +48,22 @@ class SceneStudioScreenshotTest {
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/arcstream_stream.png")
     }
     @Test fun populatedEditorAndInspector() {
-        // Live widget ticks must not race native screenshot idling.
-        compose.mainClock.autoAdvance = false
-        val scene = portraitShowcaseScene()
+        // A native screenshot must have stable pixels. Live widget behavior is
+        // covered separately; keep this fixture static rather than freezing
+        // Compose's clock while performScrollTo waits for layout frames.
+        val showcase = portraitShowcaseScene()
+        val scene = showcase.copy(layers = showcase.layers.map { layer ->
+            if (layer.kind == com.jubersaleem.mobilegamingstreamer.scene.SceneLayerKind.CLOCK ||
+                layer.kind == com.jubersaleem.mobilegamingstreamer.scene.SceneLayerKind.TIMER)
+                layer.copy(kind = com.jubersaleem.mobilegamingstreamer.scene.SceneLayerKind.TEXT, text = "Static capture label")
+            else layer
+        })
         val editor = SceneEditorState().apply { selectLayer(scene.id, "l1") }
         compose.setContent { StudioShell(StudioUiState(page = "SCENES", scenes = listOf(scene), activeSceneId = scene.id,
             sceneRoute = SceneStudioRoute.Editor(scene.id)), StudioActions(), editor) }
-        compose.mainClock.advanceTimeBy(300)
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/arcstream_populated_editor.png")
         compose.onNodeWithText("Inspect selected layer").performScrollTo()
-        compose.mainClock.advanceTimeBy(300)
         compose.onNodeWithText("Inspect selected layer").performClick()
-        compose.mainClock.advanceTimeBy(300)
         compose.onNodeWithText("Layer inspector · TEXT").assertIsDisplayed()
         compose.onNode(isDialog()).captureRoboImage("build/outputs/roborazzi/arcstream_layer_inspector.png")
     }
