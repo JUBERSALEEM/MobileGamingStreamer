@@ -178,7 +178,17 @@ jobs:
           emit() { sed 's/%/%25/g' | head -"$2" | while IFS= read -r line; do echo "::error file=$1::$line"; done; }
           [ -f unit-test.log ] && (grep -E -A 4 "^e: |FAILED|FAILURE:|Execution failed|error:" unit-test.log || true) | emit unit-test.log 40
           [ -f lint.log ] && (grep -E "Error|FAILED|FAILURE:|Execution failed" lint.log || true) | emit lint.log 12
-          [ -f lint.log ] && tail -n 80 lint.log | emit lint-tail 80
+      - name: Lint error findings
+        if: failure()
+        run: |
+          [ -f lint.log ] && (grep -E ": Error:|Error: " lint.log || true) | head -10 | while IFS= read -r line; do echo "::error file=lint.log::$line"; done
+          true
+
+      - name: Lint log tail
+        if: failure()
+        run: |
+          [ -f lint.log ] && tail -n 15 lint.log | while IFS= read -r line; do echo "::error file=lint-tail::$line"; done
+          true
           [ -f verify.log ] && cat verify.log | emit verify.log 6
           (ls app/build/test-results/ 2>&1 || true) | emit results-dir 4
           (ls app/build/test-results/testDebugUnitTest/ 2>&1 || true) | emit reports-dir 4
