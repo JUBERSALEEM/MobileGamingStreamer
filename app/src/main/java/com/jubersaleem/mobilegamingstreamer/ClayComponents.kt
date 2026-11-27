@@ -22,7 +22,7 @@ fun Modifier.arcstreamSurface(radius: Dp = 22.dp, elevation: Dp = 7.dp, card: Bo
     return shadow(elevation, shape, ambientColor = ArcstreamDesign.shadow, spotColor = ArcstreamDesign.shadow)
         .clip(shape)
         .background(Brush.linearGradient(if (card) ArcstreamDesign.card else ArcstreamDesign.pill))
-        .border(1.dp, ArcstreamDesign.border, shape)
+        .border(1.dp, Brush.linearGradient(listOf(Color.White.copy(alpha = .8f), Color(0xFF8CA5C2).copy(alpha = .55f))), shape)
 }
 
 @Composable

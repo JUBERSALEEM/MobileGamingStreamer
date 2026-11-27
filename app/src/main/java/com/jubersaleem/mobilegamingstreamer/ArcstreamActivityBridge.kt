@@ -159,9 +159,8 @@ fun StudioShell(state: StudioUiState, actions: StudioActions, editorState: Scene
                 listOf(if (state.page == "TERMS") TermsText else PrivacyText), { navigate("Settings") })
             SettingsRoutes.APPEARANCE -> ArcstreamDesignInfoPage { navigate("Settings") }
             SettingsRoutes.ACCOUNTS -> {
-                val yt = destinationModels.firstOrNull { it.id == CustomDestinationPolicy.YOUTUBE_ID }
-                ArcstreamAccountsPage(listOf(ArcstreamAccountUi("youtube", "YouTube", yt?.status ?: "Not linked", yt?.requiresSignIn == false, false)),
-                    { navigate("Settings") }, { actions.onYouTubeSignIn() }, { ChatManagerHolder.get(context).unlink(ChatProviderId.YOUTUBE) }) {
+                ArcstreamPage("Accounts & integrations", { navigate("Settings") }) {
+                    ArcstreamProviderControls(manager, actions.onYouTubeSignIn)
                     ArcstreamYouTubeDualSection(state.youTubeDualVertical, actions.onToggleYouTubeDualVertical,
                         actions.onSaveYouTubeDualVertical, actions.onClearYouTubeDualKey)
                 }
