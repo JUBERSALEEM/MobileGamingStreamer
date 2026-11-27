@@ -6,16 +6,20 @@ The other 10 belong to the removed multi-theme engine and are intentionally reti
 not recreated. ArcstreamControls.kt adds the new shared form/page/dialog primitives.
 No old UI implementation has been restored.
 
-## Important remaining work
-These are new presentation implementations, NOT an integrated, buildable app yet.
-MainActivity, retained overlay services, older state consumers and tests still use
-removed APIs. Adapters must map their real models/actions into the new view contracts.
-The GL scene renderer must be attached to the new canvas host; no fake preview is drawn.
-The floating service's old rendering is still present and must be migrated separately.
-No build, Android screenshot or screenshot-exact validation has been claimed.
+## Build/integration status — 0.5.43
+- Activity state/actions are adapted in ArcstreamWiring.kt and ArcstreamActivityBridge.kt; no old screen implementation was restored.
+- Runtime app-theme preferences are removed; retained Android View overlays use fixed ARCSTREAM roles.
+- Actions run 46032388646 at 5b37d28c4e7529abe4e0882ade36da708b903074 passed production/test compilation, all 2331 tests, lint, signing/zipalign and emulator install/launch.
+- Real Compose captures were produced for Settings, Stream, Scenes and Audio, as CI artifacts only (no screenshots added to app source).
+- v0.5.43 is explicitly a UI-review prerelease, not full feature acceptance.
 
-The supplied reference defines Settings. Other screen layouts are new designs using
-its fixed colors, surfaces and controls, pending more specific references.
+## Known limitations / remaining acceptance
+- Scene previews show saved overlays, not captured gameplay; video uses a still thumbnail.
+- Layer properties and transforms use controls; former canvas resize/rotate handles and viewport interactions need parity work.
+- Advanced scene/source/collection workflows need a complete UI parity/device review.
+- Supplied reference muted text has ~3.94:1 contrast on the darkest background; no WCAG AA claim is made for normal-sized muted copy.
+- Full device streaming, OAuth and visual acceptance remain pending. Emulator smoke verification is install/launch only.
+- New screenshot tests record actual output but do not establish screenshot-exact parity to user references.
 
 ## Rewritten files
 - `app/src/main/java/com/jubersaleem/mobilegamingstreamer/AdvancedSettingsPage.kt`
