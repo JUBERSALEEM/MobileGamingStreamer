@@ -52,12 +52,12 @@ class SceneStudioScreenshotTest {
         compose.setContent { StudioShell(StudioUiState(page = "SCENES", scenes = listOf(scene), activeSceneId = scene.id,
             sceneRoute = SceneStudioRoute.Editor(scene.id)), StudioActions(), SceneEditorState()) }
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/arcstream_populated_editor.png")
-        // Keep the live CLOCK fixture deterministic while transitioning dialogs.
-        // Automatic idling otherwise keeps advancing its periodic preview update.
-        compose.mainClock.autoAdvance = false
         compose.onNodeWithText("Layers (4)").performScrollTo().performClick()
-        compose.mainClock.advanceTimeBy(300)
-        compose.onNodeWithText("Inspect l1").performScrollTo().performClick()
+        compose.onNodeWithText("Layer manager").assertIsDisplayed()
+        compose.onNodeWithText("Inspect l1").performScrollTo()
+        // The scroll must settle before freezing the dynamic CLOCK fixture.
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithText("Inspect l1").performClick()
         compose.mainClock.advanceTimeBy(300)
         compose.onNodeWithText("Layer inspector · TEXT").assertIsDisplayed()
         compose.waitForIdle()
