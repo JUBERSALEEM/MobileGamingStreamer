@@ -97,6 +97,24 @@ reaches this path through `clayRaisedModifier` / `clayInsetModifier` or
   changes with short, fixed-length tweens (130 ms here). Source: whoavidwivedi/Fold
   PR #13 (M3 state layers, opacities 0.08 hover and 0.12 press and focus).
 
+## Colour themes
+
+- Settings › Appearance › Colour theme, saved as `theme_palette_v1`. Choices: ProGlass
+  (default, follows Dark or Light), Tactical Slate, Soft Pastel, Neon Emerald,
+  Sunset Coral and iOS Midnight. The four studio palettes are fixed and ignore the
+  Dark or Light setting. Pastel is the only light one.
+- Each studio theme is given six colours (surface, highlight, shadow, accent, text,
+  muted). Everything else is derived in `StudioPalettes.kt` (`buildStudioPalette`).
+  Status and info hues come from the ProGlass family for the theme's base, so their
+  meaning stays the same.
+- Each ink is blended toward the theme's text colour until it reaches 4.5:1 on every
+  backdrop, including the soft status fills (`readableInk`). Text is never blended.
+  Pinned by `StudioPaletteTest`.
+- Surface style still applies on top: Clay, Glass (fully clear, see Glass above) or
+  Neumorphism.
+- Not part of this change: Hybrid mode, stage wallpapers, corner-radius presets, and
+  the squish spring physics from the shared spec. Those need a separate decision.
+
 ## Verification
 
 - Contrast, computed offline with the WCAG formula, then pinned by tests:

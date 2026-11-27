@@ -12,6 +12,15 @@ enum class ThemeMode { SYSTEM, LIGHT, DARK }
 object ThemePrefs {
     const val KEY_THEME_MODE = "theme_mode_v1"
     const val KEY_THEME_MATERIAL = "theme_material_v1"
+    const val KEY_THEME_PALETTE = "theme_palette_v1"
+
+    /** Colour theme. Missing or unknown values fall back to DEFAULT (ProGlass). */
+    fun decodePalette(raw: String?): StudioPalette {
+        val key = raw?.trim()?.uppercase()
+        return StudioPalette.values().firstOrNull { it.name == key } ?: StudioPalette.DEFAULT
+    }
+
+    fun encodePalette(palette: StudioPalette): String = palette.name
 
     /** Surface style. Missing or unknown values fall back to CLAY, the shipped look. */
     fun decodeMaterial(raw: String?): MgsMaterial = when (raw?.trim()?.uppercase()) {

@@ -29,6 +29,8 @@ fun AppearancePage(
     onModeChange: (ThemeMode) -> Unit,
     material: MgsMaterial,
     onMaterialChange: (MgsMaterial) -> Unit,
+    studio: StudioPalette,
+    onStudioChange: (StudioPalette) -> Unit,
     onBack: () -> Unit
 ) {
     val p = LocalMgsPalette.current
@@ -63,6 +65,12 @@ fun AppearancePage(
                     material.name,
                     { v -> onMaterialChange(MgsMaterial.valueOf(v)) }
                 )
+                ClayOptionGroup(
+                    "Colour theme",
+                    StudioPalette.values().map { it.name },
+                    studio.name,
+                    { v -> onStudioChange(StudioPalette.valueOf(v)) }
+                )
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     ClaySwatch(p.background, Modifier.weight(1f))
                     ClaySwatch(p.surface, Modifier.weight(1f))
@@ -82,6 +90,8 @@ fun AppearancePage(
                         "Glass: fully clear surfaces over a soft colour field, " +
                         "frosted by blur on Android 12 and newer. " +
                         "Neumorphism: one tone, with soft light and dark shadows. " +
+                        "Colour theme: ProGlass follows Dark or Light. " +
+                        "The studio themes are fixed palettes; Pastel is the light one. " +
                         "System follows Android's light or dark setting.",
                     color = p.muted,
                     fontSize = 11.sp,

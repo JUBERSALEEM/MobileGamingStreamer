@@ -163,10 +163,14 @@ enum class ClayDepth { Subtle, Medium, Deep }
 fun MgsTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     material: MgsMaterial = MgsMaterial.CLAY,
+    studio: StudioPalette = StudioPalette.DEFAULT,
     content: @Composable () -> Unit
 ) {
-    val p = (if (darkTheme) ClayDarkPalette else ClayPalette).withMaterial(material)
-    val scheme = if (darkTheme) {
+    // A fixed studio palette sets its own light or dark base, so the scheme follows it.
+    val base = studio.palette(darkTheme)
+    val dark = base.isDark
+    val p = base.withMaterial(material)
+    val scheme = if (dark) {
         darkColorScheme(
             primary = p.primary,
             onPrimary = p.onPrimary,

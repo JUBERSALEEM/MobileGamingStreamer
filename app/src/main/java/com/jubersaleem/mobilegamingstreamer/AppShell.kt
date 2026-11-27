@@ -173,6 +173,8 @@ data class StudioUiState(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     /** Appearance: surface material (Clay, Glass or Neumorphism). */
     val materialStyle: MgsMaterial = MgsMaterial.CLAY,
+    /** Appearance: colour theme (ProGlass, or a fixed studio palette). */
+    val studioPalette: StudioPalette = StudioPalette.DEFAULT,
     /** Broadcast metadata + presets (local persistence, YouTube title/desc/privacy sent). */
     val broadcastMetadata: BroadcastMetadata = BroadcastMetadata(),
     val metadataPresets: List<MetadataPreset> = emptyList(),
@@ -319,6 +321,7 @@ data class StudioActions(
     /** Appearance: persistent theme mode. */
     val onThemeModeChange: (ThemeMode) -> Unit = { _ -> },
     val onMaterialChange: (MgsMaterial) -> Unit = { _ -> },
+    val onStudioPaletteChange: (StudioPalette) -> Unit = { _ -> },
     /** Broadcast metadata + presets. */
     val onMetadataChange: (BroadcastMetadata) -> Unit = { _ -> },
     val onSaveMetadataPreset: (String) -> Unit = { _ -> },
@@ -629,6 +632,8 @@ fun StudioShell(
                         onModeChange = actions.onThemeModeChange,
                         material = state.materialStyle,
                         onMaterialChange = actions.onMaterialChange,
+                        studio = state.studioPalette,
+                        onStudioChange = actions.onStudioPaletteChange,
                         onBack = { actions.onPageChange("SETTINGS") }
                     )
                     SettingsRoutes.ADVANCED -> AdvancedSettingsPage(
