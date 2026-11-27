@@ -17,7 +17,8 @@ fun ArcstreamAudioMixer(state: StudioUiState, actions: StudioActions) {
         }
         ArcstreamCard {
             Text("Microphone mute (game audio is unaffected)", color = ArcstreamDesign.text)
-            ArcstreamSwitch(state.streamQuality.micMuted, true, "Mute microphone") { actions.onMicMuteChange(!state.streamQuality.micMuted) }
+            ArcstreamSwitch(state.streamQuality.micMuted, state.audioMode != "GAME", "Mute microphone") { actions.onMicMuteChange(!state.streamQuality.micMuted) }
+            Text("GAME mode contains no microphone. Echo cancellation and noise suppression attach automatically when Android provides them; these are live status values, not effect switches.", color = ArcstreamDesign.muted)
             Text("Capture: ${if (state.audioCaptureActive) "active" else "inactive"}\nStream audio: ${if (state.streamAudioMuted) "muted" else "not muted"}\nHeadset: ${if (state.headsetConnected) "connected" else "not connected"}\nMicrophone source: ${AudioRouteLabels.micSourceLabel(state.micSource)}\nEcho cancellation: ${state.aecActive}\nNoise suppression: ${state.nsActive}\nVoice optimization: ${state.voiceOptimizationActive}", color = ArcstreamDesign.text)
         }
         ArcstreamCard {

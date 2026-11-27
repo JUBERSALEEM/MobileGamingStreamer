@@ -17,16 +17,16 @@ This is a callback-reference inventory, NOT proof that every control is reachabl
 | `onStartCaptureTest` | `ArcstreamActivityBridge.kt:83` |
 | `onStopCaptureTest` | `ArcstreamActivityBridge.kt:83` |
 | `onEnableFloatingControls` | `ArcstreamActivityBridge.kt:82` |
-| `onEnableAccessibility` | `ArcstreamProductionControls.kt:26` |
-| `onDismissAccessibility` | `ArcstreamActivityBridge.kt:234`; `ArcstreamActivityBridge.kt:237` |
-| `onConfirmAccessibility` | `ArcstreamActivityBridge.kt:236` |
-| `onDismissStreamKey` | `ArcstreamActivityBridge.kt:239` |
-| `onConfirmStreamKey` | `ArcstreamActivityBridge.kt:244` |
-| `onCopyCrashReport` | `ArcstreamActivityBridge.kt:231` |
-| `onDismissCrashReport` | `ArcstreamActivityBridge.kt:229`; `ArcstreamActivityBridge.kt:232` |
-| `onServerChange` | `ArcstreamActivityBridge.kt:240` |
-| `onKeyChange` | `ArcstreamActivityBridge.kt:241` |
-| `onRememberStreamKeyChange` | `ArcstreamActivityBridge.kt:243` |
+| `onEnableAccessibility` | `ArcstreamProductionControls.kt:27` |
+| `onDismissAccessibility` | `ArcstreamActivityBridge.kt:241`; `ArcstreamActivityBridge.kt:244` |
+| `onConfirmAccessibility` | `ArcstreamActivityBridge.kt:243` |
+| `onDismissStreamKey` | `ArcstreamActivityBridge.kt:246` |
+| `onConfirmStreamKey` | `ArcstreamActivityBridge.kt:251` |
+| `onCopyCrashReport` | `ArcstreamActivityBridge.kt:238` |
+| `onDismissCrashReport` | `ArcstreamActivityBridge.kt:236`; `ArcstreamActivityBridge.kt:239` |
+| `onServerChange` | `ArcstreamActivityBridge.kt:247` |
+| `onKeyChange` | `ArcstreamActivityBridge.kt:248` |
+| `onRememberStreamKeyChange` | `ArcstreamActivityBridge.kt:250` |
 | `onQualityChange` | Per-destination quality is edited through onSaveDestinationProfile; global quality must not drive the encoder. |
 | `onFpsChange` | Per-destination FPS is edited through onSaveDestinationProfile. |
 | `onOrientationChange` | Per-destination output orientation is edited through onSaveDestinationProfile; scene orientation has its own action. |
@@ -37,20 +37,20 @@ This is a callback-reference inventory, NOT proof that every control is reachabl
 | `onMicMuteChange` | `ArcstreamProductionControls.kt:20` |
 | `onDestinationChange` | Multi-output selection supersedes the single legacy destination picker. |
 | `onSaveDestination` | onAddCustomDestination/onUpdateCustomDestination supersede the single legacy record save. |
-| `onAddCustomDestination` | `ArcstreamActivityBridge.kt:197` |
-| `onUpdateCustomDestination` | `ArcstreamActivityBridge.kt:198` |
-| `onDeleteCustomDestination` | `ArcstreamActivityBridge.kt:190` |
+| `onAddCustomDestination` | `ArcstreamActivityBridge.kt:204` |
+| `onUpdateCustomDestination` | `ArcstreamActivityBridge.kt:205` |
+| `onDeleteCustomDestination` | `ArcstreamActivityBridge.kt:197` |
 | `onToggleCustomDestination` | `ArcstreamActivityBridge.kt:51` |
-| `onYouTubeSignIn` | `ArcstreamActivityBridge.kt:48`; `ArcstreamActivityBridge.kt:169` |
+| `onYouTubeSignIn` | `ArcstreamActivityBridge.kt:48`; `ArcstreamActivityBridge.kt:176` |
 | `onToggleYouTubeSelection` | `ArcstreamActivityBridge.kt:50` |
-| `onToggleYouTubeDualVertical` | `ArcstreamActivityBridge.kt:170` |
-| `onSaveYouTubeDualVertical` | `ArcstreamActivityBridge.kt:171` |
-| `onClearYouTubeDualKey` | `ArcstreamActivityBridge.kt:171` |
+| `onToggleYouTubeDualVertical` | `ArcstreamActivityBridge.kt:177` |
+| `onSaveYouTubeDualVertical` | `ArcstreamActivityBridge.kt:178` |
+| `onClearYouTubeDualKey` | `ArcstreamActivityBridge.kt:178` |
 | `onSaveDestinationProfile` | `ArcstreamActivityBridge.kt:81` |
 | `onSelectStreamingMode` | `ArcstreamActivityBridge.kt:69` |
-| `onVisualModeChange` | `ArcstreamProductionControls.kt:35` |
-| `onVisualCustomChange` | `ArcstreamProductionControls.kt:39`; `ArcstreamProductionControls.kt:40`; `ArcstreamProductionControls.kt:41`; `ArcstreamProductionControls.kt:42`; `ArcstreamProductionControls.kt:43`; `ArcstreamProductionControls.kt:44` |
-| `onVisualReset` | `ArcstreamProductionControls.kt:45` |
+| `onVisualModeChange` | `ArcstreamProductionControls.kt:36` |
+| `onVisualCustomChange` | `ArcstreamProductionControls.kt:40`; `ArcstreamProductionControls.kt:41`; `ArcstreamProductionControls.kt:42`; `ArcstreamProductionControls.kt:43`; `ArcstreamProductionControls.kt:44`; `ArcstreamProductionControls.kt:45` |
+| `onVisualReset` | `ArcstreamProductionControls.kt:46` |
 | `onAudioModeChange` | `ArcstreamActivityBridge.kt:149`; `ArcstreamProductionControls.kt:14` |
 | `onCreateScene` | `ArcstreamActivityBridge.kt:90`; `studio/home/ScenesHomeScreen.kt:24` |
 | `onPushLive` | `ArcstreamActivityBridge.kt:107` |
@@ -63,28 +63,28 @@ This is a callback-reference inventory, NOT proof that every control is reachabl
 | `onEditScene` | `ArcstreamActivityBridge.kt:90`; `ArcstreamActivityBridge.kt:100` |
 | `onDuplicateScene` | `ArcstreamActivityBridge.kt:92`; `studio/home/ScenesHomeScreen.kt:18` |
 | `onDeleteScene` | `ArcstreamActivityBridge.kt:93`; `ArcstreamActivityBridge.kt:104` |
-| `onConfirmDeleteScene` | `ArcstreamActivityBridge.kt:226` |
-| `onDismissDeleteScene` | `ArcstreamActivityBridge.kt:225`; `ArcstreamActivityBridge.kt:227` |
-| `onRenameScene` | `ArcstreamActivityBridge.kt:93`; `ArcstreamActivityBridge.kt:215` |
+| `onConfirmDeleteScene` | `ArcstreamActivityBridge.kt:233` |
+| `onDismissDeleteScene` | `ArcstreamActivityBridge.kt:232`; `ArcstreamActivityBridge.kt:234` |
+| `onRenameScene` | `ArcstreamActivityBridge.kt:93`; `ArcstreamActivityBridge.kt:222` |
 | `onSelectCollection` | `ArcstreamSceneWorkflows.kt:16`; `ArcstreamSceneWorkflows.kt:19` |
 | `onCreateCollection` | `ArcstreamSceneWorkflows.kt:17` |
 | `onDeleteCollection` | `ArcstreamSceneWorkflows.kt:21` |
-| `onConfirmDeleteCollection` | `ArcstreamActivityBridge.kt:218` |
-| `onDismissDeleteCollection` | `ArcstreamActivityBridge.kt:217`; `ArcstreamActivityBridge.kt:219` |
+| `onConfirmDeleteCollection` | `ArcstreamActivityBridge.kt:225` |
+| `onDismissDeleteCollection` | `ArcstreamActivityBridge.kt:224`; `ArcstreamActivityBridge.kt:226` |
 | `onRenameCollection` | `ArcstreamSceneWorkflows.kt:31` |
 | `onAddSceneToActiveCollection` | `ArcstreamSceneWorkflows.kt:27` |
 | `onRemoveSceneFromActiveCollection` | `ArcstreamSceneWorkflows.kt:27` |
 | `onExportStudio` | `ArcstreamActivityBridge.kt:94`; `studio/home/ScenesHomeScreen.kt:21` |
 | `onImportStudio` | `ArcstreamActivityBridge.kt:94`; `studio/home/ScenesHomeScreen.kt:20` |
-| `onConfirmImport` | `ArcstreamActivityBridge.kt:212` |
-| `onDismissImport` | `ArcstreamActivityBridge.kt:212` |
+| `onConfirmImport` | `ArcstreamActivityBridge.kt:219` |
+| `onDismissImport` | `ArcstreamActivityBridge.kt:219` |
 | `onCreateSource` | `ArcstreamSceneWorkflows.kt:41` |
 | `onRenameSource` | `ArcstreamSceneWorkflows.kt:51` |
 | `onUpdateSourceText` | `ArcstreamSceneWorkflows.kt:45` |
 | `onReplaceSourceMedia` | `ArcstreamSceneWorkflows.kt:46` |
 | `onDeleteSource` | `ArcstreamSceneWorkflows.kt:48` |
-| `onConfirmDeleteSource` | `ArcstreamActivityBridge.kt:222` |
-| `onDismissDeleteSource` | `ArcstreamActivityBridge.kt:221`; `ArcstreamActivityBridge.kt:223` |
+| `onConfirmDeleteSource` | `ArcstreamActivityBridge.kt:229` |
+| `onDismissDeleteSource` | `ArcstreamActivityBridge.kt:228`; `ArcstreamActivityBridge.kt:230` |
 | `onPlaceSource` | `ArcstreamSceneWorkflows.kt:47` |
 | `onLinkLayerToSource` | `ArcstreamSceneWorkflows.kt:99` |
 | `onUnlinkLayer` | `ArcstreamSceneWorkflows.kt:100` |
@@ -123,7 +123,7 @@ This is a callback-reference inventory, NOT proof that every control is reachabl
 | `onLayerShadowOffset` | `studio/inspector/LayerInspectorSheet.kt:44` |
 | `onLayerShadowColor` | `ArcstreamSceneWorkflows.kt:97` |
 | `onDismissSceneError` | `ArcstreamActivityBridge.kt:96`; `ArcstreamActivityBridge.kt:101` |
-| `onMetadataChange` | `ArcstreamActivityBridge.kt:65`; `ArcstreamActivityBridge.kt:175`; `ArcstreamActivityBridge.kt:176`; `ArcstreamActivityBridge.kt:178`; `ArcstreamActivityBridge.kt:179`; `ArcstreamActivityBridge.kt:180`; `ArcstreamActivityBridge.kt:181`; `ArcstreamActivityBridge.kt:183` |
-| `onSaveMetadataPreset` | `ArcstreamProductionControls.kt:62` |
-| `onApplyMetadataPreset` | `ArcstreamProductionControls.kt:65` |
-| `onDeleteMetadataPreset` | `ArcstreamProductionControls.kt:70` |
+| `onMetadataChange` | `ArcstreamActivityBridge.kt:65`; `ArcstreamActivityBridge.kt:182`; `ArcstreamActivityBridge.kt:183`; `ArcstreamActivityBridge.kt:185`; `ArcstreamActivityBridge.kt:186`; `ArcstreamActivityBridge.kt:187`; `ArcstreamActivityBridge.kt:188`; `ArcstreamActivityBridge.kt:190` |
+| `onSaveMetadataPreset` | `ArcstreamProductionControls.kt:63` |
+| `onApplyMetadataPreset` | `ArcstreamProductionControls.kt:66` |
+| `onDeleteMetadataPreset` | `ArcstreamProductionControls.kt:71` |

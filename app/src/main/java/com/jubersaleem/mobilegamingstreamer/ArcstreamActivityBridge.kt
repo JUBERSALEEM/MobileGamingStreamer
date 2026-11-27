@@ -99,8 +99,8 @@ fun StudioShell(state: StudioUiState, actions: StudioActions, editorState: Scene
         } else {
             ArcstreamPage(scene.name, { actions.onEditScene(null) }) {
                 SceneErrorBanner(state.sceneError, actions.onDismissSceneError)
-                ArcstreamSourceLibrary(state, actions, true)
-                ArcstreamSceneStyles(state, actions, scene)
+                ArcstreamDisclosure("Reusable source library") { ArcstreamSourceLibrary(state, actions, true) }
+                ArcstreamDisclosure("Scene style presets") { ArcstreamSceneStyles(state, actions, scene) }
                 ArcstreamAction("Delete scene", onClick = { actions.onDeleteScene(scene.id) })
                 ArcstreamAction("Rename scene", onClick = { renameId = scene.id })
                 ArcstreamAction("Set active", enabled = scene.id != state.activeSceneId, onClick = { actions.onActiveScene(scene.id) })
@@ -123,7 +123,7 @@ fun StudioShell(state: StudioUiState, actions: StudioActions, editorState: Scene
                 scene.layers.forEach { layer ->
                     ArcstreamCard {
                         Text(layer.text.ifBlank { layer.kind.name }, color = ArcstreamDesign.text)
-                        if (layer.kind == SceneLayerKind.TEXT) ArcstreamField("Text", layer.text, { actions.onLayerText(scene.id, layer.id, it) })
+                        if (layer.kind == SceneLayerKind.TEXT && !layer.locked) ArcstreamField("Text", layer.overrideText ?: layer.text, { actions.onLayerText(scene.id, layer.id, it) })
                         com.jubersaleem.mobilegamingstreamer.studio.inspector.ArcstreamLayerTransformControls(scene.id, layer, actions)
                         com.jubersaleem.mobilegamingstreamer.studio.inspector.ArcstreamLayerStyleControls(scene.id, layer, actions)
                         ArcstreamAction("Move to front", enabled = !layer.locked, onClick = { actions.onMoveLayerToEdge(scene.id, layer.id, true) })
@@ -154,7 +154,14 @@ fun StudioShell(state: StudioUiState, actions: StudioActions, editorState: Scene
                 ArcstreamMetric("Status", state.status), ArcstreamMetric("Capture", state.capturePhase),
                 ArcstreamMetric("Outputs", state.diagOutputsLine.ifBlank { null }),
                 ArcstreamMetric("Bitrate", if (state.broadcastActive) "${state.liveBitrate / 1000} kbps" else null),
-                ArcstreamMetric("Video frames dropped", if (state.broadcastActive) state.diagDroppedVideo.toString() else null)
+                ArcstreamMetric("Video frames dropped", if (state.broadcastActive) state.diagDroppedVideo.toString() else null),
+                ArcstreamMetric("Audio frames dropped", if (state.broadcastActive) state.diagDroppedAudio.toString() else null),
+                ArcstreamMetric("Output FPS", if (state.broadcastActive) state.diagOutputFps.toString() else null),
+                ArcstreamMetric("Primary reconnects", if (state.broadcastActive) state.diagReconnectsPrimary.toString() else null),
+                ArcstreamMetric("Secondary reconnects", if (state.broadcastActive) state.diagReconnectsSecondary.toString() else null),
+                ArcstreamMetric("Encoder", if (state.broadcastActive) state.diagEncoderOk.toString() else null),
+                ArcstreamMetric("Network", if (state.broadcastActive) state.diagNetworkOk.toString() else null),
+                ArcstreamMetric("Health", state.diagHealth.ifBlank { null })
             ), { navigate("Settings") }, {
                 val report = "ARCSTREAM diagnostics\nStatus: ${state.status}\nCapture: ${state.capturePhase}\nBitrate: ${state.liveBitrate}\nDropped video: ${state.diagDroppedVideo}"
                 val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager

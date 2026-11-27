@@ -68,15 +68,24 @@ fun ArcstreamSceneOverlayPreview(scene: StreamScene, sessionWallStart: Long, sel
     }
     // Key is geometry/media, not the one-second widget clock.
     val imageById = remember(measured, images) { images }
-    val boxes = remember(measured, reference) { ScenePreviewBoxes.layout(reference.widthPx,reference.heightPx,measured) }
+    val hasAnimation = scene.layers.any { it.enabled && it.animation != null }
+    var animationElapsed by remember(scene.id) { mutableStateOf(0L) }
+    LaunchedEffect(scene.id, hasAnimation) {
+        if (hasAnimation) {
+            val start = withFrameNanos { it }
+            while (true) withFrameNanos { animationElapsed = (it - start) / 1_000_000L }
+        } else animationElapsed = 0L
+    }
+    val boxes = remember(measured, reference, animationElapsed) { ScenePreviewBoxes.layout(reference.widthPx,reference.heightPx,measured,animationElapsed) }
+    val latestBoxes by rememberUpdatedState(boxes)
     val layers = remember(scene) { scene.layers.associateBy { it.id } }
     val latestTransform by rememberUpdatedState(onTransform)
     val latestLayers by rememberUpdatedState(layers)
     Text("Scene overlays • captured gameplay is not shown", color = ArcstreamDesign.muted)
     if (onTransform != null) Text("Tap to select; drag, pinch and rotate the selected unlocked layer. Use sliders for precise values.", color = ArcstreamDesign.muted)
-    Canvas(Modifier.fillMaxWidth().aspectRatio(reference.widthPx.toFloat()/reference.heightPx).background(Color(0xFF15283E)).pointerInput(boxes) {
+    Canvas(Modifier.fillMaxWidth().aspectRatio(reference.widthPx.toFloat()/reference.heightPx).background(Color(0xFF15283E)).pointerInput(scene.id) {
         detectTapGestures { point ->
-            val picks = boxes.orEmpty().filter { it.enabled }.map { box -> ScenePickQuad(box.id, box.quad.mapIndexed { i,v -> v * if(i % 2 == 0) size.width else size.height }.toFloatArray()) }
+            val picks = latestBoxes.orEmpty().filter { it.enabled }.map { box -> ScenePickQuad(box.id, box.quad.mapIndexed { i,v -> v * if(i % 2 == 0) size.width else size.height }.toFloatArray()) }
             onSelect(SceneTransformResolve.pickTopmost(picks, point.x, point.y))
         }
     }.pointerInput(selectedId, onTransform != null) {

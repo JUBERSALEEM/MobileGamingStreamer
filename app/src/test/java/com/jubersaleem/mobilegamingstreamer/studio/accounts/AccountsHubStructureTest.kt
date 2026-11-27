@@ -9,9 +9,13 @@ class AccountsHubStructureTest {
     @Test fun accountsRouteAndDirectSignInAreWired() {
         val bridge = src("ArcstreamActivityBridge.kt")
         assertTrue(bridge.contains("SettingsRoutes.ACCOUNTS ->"))
-        assertTrue(bridge.contains("ArcstreamAccountsPage("))
+        assertTrue(bridge.contains("ArcstreamProviderControls(manager, actions.onYouTubeSignIn)"))
         assertTrue(bridge.contains("signInYouTube = actions.onYouTubeSignIn"))
-        assertTrue(bridge.contains("ChatManagerHolder.get(context).unlink(ChatProviderId.YOUTUBE)"))
+        val providers = src("ArcstreamProviderControls.kt")
+        assertTrue(providers.contains("manager.unlink(id); manager.setEnabled(id, false)"))
+        assertTrue(providers.contains("if(id == ChatProviderId.YOUTUBE) onYouTubeSignIn()"))
+        assertTrue(providers.contains("manager.beginLink(id)"))
+        assertTrue(providers.contains("manager.linkCode(id)"))
     }
     @Test fun mainOwnsTheSingleRealOAuthFlow() {
         val main = src("MainActivity.kt")

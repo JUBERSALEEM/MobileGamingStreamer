@@ -74,3 +74,11 @@ fun ArcstreamPage(title: String, onBack: () -> Unit, content: @Composable Column
         content()
     }
 }
+
+/** Bounded disclosure sections keep the canvas and primary actions reachable. */
+@Composable
+fun ArcstreamDisclosure(title: String, content: @Composable () -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    ArcstreamAction((if (expanded) "▾ " else "▸ ") + title, onClick = { expanded = !expanded })
+    if (expanded) content()
+}
