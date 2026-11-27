@@ -7,11 +7,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.jubersaleem.mobilegamingstreamer.*
 
-data class ArcstreamSceneCardUi(val id: String, val name: String, val layerCount: Int, val active: Boolean)
+data class ArcstreamSceneCardUi(val id: String, val name: String, val layerCount: Int, val active: Boolean, val scene: com.jubersaleem.mobilegamingstreamer.scene.StreamScene? = null)
 
 @Composable
 fun ArcstreamSceneHomeCard(scene: ArcstreamSceneCardUi, onOpen: () -> Unit, onActivate: () -> Unit, onDuplicate: () -> Unit) {
     ArcstreamCard {
+        scene.scene?.let { com.jubersaleem.mobilegamingstreamer.studio.canvas.ArcstreamSceneOverlayPreview(it, 0L) }
         Text(scene.name, color = ArcstreamDesign.text)
         Text("${scene.layerCount} layers" + if (scene.active) " • Active" else "", color = ArcstreamDesign.muted)
         ArcstreamAction("Open editor", onClick = onOpen)

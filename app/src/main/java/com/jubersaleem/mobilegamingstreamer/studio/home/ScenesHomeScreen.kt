@@ -9,8 +9,9 @@ import com.jubersaleem.mobilegamingstreamer.*
 
 @Composable
 fun ArcstreamScenesHomeScreen(scenes: List<ArcstreamSceneCardUi>, actions: SceneHomeActions, onBack: () -> Unit) {
+    var pickerOpen by remember { mutableStateOf(false) }
     ArcstreamPage("Scenes", onBack) {
-        ArcstreamAction("Create scene", onClick = actions.onCreateScene)
+        ArcstreamAction("Create scene", onClick = { pickerOpen = true })
         if (scenes.isEmpty()) Text("No scenes yet. Create your first scene.", color = ArcstreamDesign.muted)
         scenes.forEach { scene ->
             ArcstreamSceneHomeCard(scene, { actions.onOpenEditor(scene.id) }, { actions.onActiveScene(scene.id) }, { actions.onDuplicateScene(scene.id) })
@@ -18,4 +19,12 @@ fun ArcstreamScenesHomeScreen(scenes: List<ArcstreamSceneCardUi>, actions: Scene
         ArcstreamAction("Import studio", onClick = actions.onImportStudio)
         ArcstreamAction("Export studio", onClick = actions.onExportStudio)
     }
+    if (pickerOpen) ArcstreamDialog("Create scene", { pickerOpen = false }) {
+        ArcstreamAction("Blank scene", onClick = { pickerOpen = false; actions.onCreateScene() })
+        com.jubersaleem.mobilegamingstreamer.scene.SceneTemplates.ALL.forEach { template ->
+            Text(template.description, color = ArcstreamDesign.muted)
+            ArcstreamAction(template.name, onClick = { pickerOpen = false; actions.onCreateSceneFromTemplate(template.id) })
+        }
+    }
+
 }

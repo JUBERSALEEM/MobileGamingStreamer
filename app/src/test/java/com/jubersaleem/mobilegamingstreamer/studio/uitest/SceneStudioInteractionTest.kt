@@ -37,6 +37,7 @@ class SceneStudioInteractionTest {
         var calls = 0
         compose.setContent { StudioShell(StudioUiState(page = "SCENES"), StudioActions(onCreateScene = { calls++ }), SceneEditorState()) }
         compose.onNodeWithText("Create scene").performClick()
+        compose.onNodeWithText("Blank scene").performClick()
         assertEquals(1, calls)
     }
     @Test fun unreadyGoLiveCannotStart() {

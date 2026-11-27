@@ -43,3 +43,19 @@ fun ArcstreamLayerStyleControls(sceneId: String, layer: com.jubersaleem.mobilega
     Text("Shadow", color = ArcstreamDesign.muted)
     androidx.compose.material3.Slider(InspectorPolicy.displayShadow(layer.shadowOffsetPx), { change(it, actions.onLayerShadowOffset) }, enabled = !layer.locked, valueRange = 0f..InspectorPolicy.SHADOW_MAX_PX.toFloat())
 }
+
+@Composable
+fun ArcstreamLayerTransformControls(sceneId: String, layer: com.jubersaleem.mobilegamingstreamer.scene.StreamSceneLayer, actions: StudioActions) {
+    val transform = layer.transform.sanitized()
+    fun save(value: com.jubersaleem.mobilegamingstreamer.scene.SceneLayerTransform) {
+        if (!layer.locked) actions.onUpdateLayerTransform(sceneId, layer.id, value.clamped())
+    }
+    Text("Horizontal position", color = ArcstreamDesign.muted)
+    androidx.compose.material3.Slider(transform.dxPx.toFloat().coerceIn(-1920f,1920f), { save(transform.copy(dxPx = it.toInt())) }, enabled = !layer.locked, valueRange = -1920f..1920f)
+    Text("Vertical position", color = ArcstreamDesign.muted)
+    androidx.compose.material3.Slider(transform.dyPx.toFloat().coerceIn(-1920f,1920f), { save(transform.copy(dyPx = it.toInt())) }, enabled = !layer.locked, valueRange = -1920f..1920f)
+    Text("Scale", color = ArcstreamDesign.muted)
+    androidx.compose.material3.Slider(transform.scalePct.toFloat(), { save(com.jubersaleem.mobilegamingstreamer.scene.SceneInspector.transformForScale(transform,it.toInt())) }, enabled = !layer.locked, valueRange = 1f..400f)
+    Text("Rotation", color = ArcstreamDesign.muted)
+    androidx.compose.material3.Slider(transform.rotDeg.toFloat(), { save(com.jubersaleem.mobilegamingstreamer.scene.SceneInspector.transformForRotation(transform,it.toInt())) }, enabled = !layer.locked, valueRange = 0f..359f)
+}

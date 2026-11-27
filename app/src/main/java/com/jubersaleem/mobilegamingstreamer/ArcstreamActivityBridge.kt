@@ -21,6 +21,7 @@ import com.jubersaleem.mobilegamingstreamer.chat.*
 @Composable
 fun StudioShell(state: StudioUiState, actions: StudioActions, editorState: SceneEditorState) {
     val context = LocalContext.current
+    LaunchedEffect(Unit) { ChatManagerHolder.get(context).startAll() }
     var adding by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<String?>(null) }
     var renameId by remember { mutableStateOf<String?>(null) }
@@ -79,8 +80,9 @@ fun StudioShell(state: StudioUiState, actions: StudioActions, editorState: Scene
         val route = state.sceneRoute
         val scene = (route as? SceneStudioRoute.Editor)?.sceneId?.let { id -> state.scenes.firstOrNull { it.id == id } }
         if (scene == null) {
-            ArcstreamScenesHomeScreen(state.scenes.map { ArcstreamSceneCardUi(it.id, it.name, it.layers.size, it.id == state.activeSceneId) },
+            ArcstreamScenesHomeScreen(state.scenes.map { ArcstreamSceneCardUi(it.id, it.name, it.layers.size, it.id == state.activeSceneId, SceneSourceRegistry.resolveScene(it, state.sceneSources)) },
                 SceneHomeActions(onOpenEditor = { actions.onEditScene(it) }, onCreateScene = actions.onCreateScene,
+                    onCreateSceneFromTemplate = actions.onCreateSceneFromTemplate,
                     onActiveScene = actions.onActiveScene, onDuplicateScene = actions.onDuplicateScene,
                     onDeleteScene = actions.onDeleteScene, onRenameScene = actions.onRenameScene,
                     onImportStudio = actions.onImportStudio, onExportStudio = actions.onExportStudio),
@@ -101,13 +103,16 @@ fun StudioShell(state: StudioUiState, actions: StudioActions, editorState: Scene
                 Text("Orientation", color = ArcstreamDesign.text)
                 SceneDesignOrientation.entries.forEach { orientation -> ArcstreamAction(orientation.name, onClick = { actions.onSceneOrientation(scene.id, orientation) }) }
                 com.jubersaleem.mobilegamingstreamer.studio.canvas.ArcstreamSceneOverlayPreview(
-                    SceneSourceRegistry.resolveScene(scene, state.sceneSources), state.streamQuality.sessionWallStart)
+                    SceneSourceRegistry.resolveScene(scene, state.sceneSources), state.streamQuality.sessionWallStart) { id -> editorState.selectLayer(scene.id, id) }
 
                 scene.layers.forEach { layer ->
                     ArcstreamCard {
                         Text(layer.text.ifBlank { layer.kind.name }, color = ArcstreamDesign.text)
                         if (layer.kind == SceneLayerKind.TEXT) ArcstreamField("Text", layer.text, { actions.onLayerText(scene.id, layer.id, it) })
+                        com.jubersaleem.mobilegamingstreamer.studio.inspector.ArcstreamLayerTransformControls(scene.id, layer, actions)
                         com.jubersaleem.mobilegamingstreamer.studio.inspector.ArcstreamLayerStyleControls(scene.id, layer, actions)
+                        ArcstreamAction("Move to front", enabled = !layer.locked, onClick = { actions.onMoveLayerToEdge(scene.id, layer.id, true) })
+                        ArcstreamAction("Move to back", enabled = !layer.locked, onClick = { actions.onMoveLayerToEdge(scene.id, layer.id, false) })
                         ArcstreamLayerControls(layer.locked, layer.enabled,
                             { actions.onToggleLayerLock(scene.id, layer.id) }, { actions.onToggleLayer(scene.id, layer.id) },
                             { actions.onDuplicateLayer(scene.id, layer.id) }, { actions.onRemoveLayer(scene.id, layer.id) })
@@ -146,7 +151,10 @@ fun StudioShell(state: StudioUiState, actions: StudioActions, editorState: Scene
             SettingsRoutes.ACCOUNTS -> {
                 val yt = destinationModels.firstOrNull { it.id == CustomDestinationPolicy.YOUTUBE_ID }
                 ArcstreamAccountsPage(listOf(ArcstreamAccountUi("youtube", "YouTube", yt?.status ?: "Not linked", yt?.requiresSignIn == false, false)),
-                    { navigate("Settings") }, { actions.onYouTubeSignIn() }, { ChatManagerHolder.get(context).unlink(ChatProviderId.YOUTUBE) })
+                    { navigate("Settings") }, { actions.onYouTubeSignIn() }, { ChatManagerHolder.get(context).unlink(ChatProviderId.YOUTUBE) }) {
+                    ArcstreamYouTubeDualSection(state.youTubeDualVertical, actions.onToggleYouTubeDualVertical,
+                        actions.onSaveYouTubeDualVertical, actions.onClearYouTubeDualKey)
+                }
             }
             SettingsRoutes.BROADCAST_MANAGER -> ArcstreamPage("Broadcast Manager", { navigate("Settings") }) {
                 ArcstreamField("Title", state.broadcastMetadata.title, { actions.onMetadataChange(state.broadcastMetadata.copy(title = it)) })

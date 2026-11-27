@@ -4,6 +4,8 @@ import android.graphics.Bitmap
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.RectF
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -24,7 +26,7 @@ import kotlin.math.ceil
 
 /** Overlay preview only: never pretends that a static editor is showing captured gameplay. */
 @Composable
-fun ArcstreamSceneOverlayPreview(scene: StreamScene, sessionWallStart: Long) {
+fun ArcstreamSceneOverlayPreview(scene: StreamScene, sessionWallStart: Long, onSelect: (String?) -> Unit = {}) {
     val resolver = LocalContext.current.contentResolver
     val media = remember(scene.layers) { scene.layers.filter { it.kind == SceneLayerKind.IMAGE || it.kind == SceneLayerKind.VIDEO }.associate { it.id to it.imageUri } }
     var images by remember { mutableStateOf<Map<String, Bitmap>>(emptyMap()) }
@@ -39,7 +41,8 @@ fun ArcstreamSceneOverlayPreview(scene: StreamScene, sessionWallStart: Long) {
         }
     }
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(scene.id) { while (true) { now = System.currentTimeMillis(); delay(1000) } }
+    val hasDynamicWidgets = scene.layers.any { it.kind in setOf(SceneLayerKind.CLOCK, SceneLayerKind.TIMER, SceneLayerKind.VIEWERS, SceneLayerKind.STATUS) }
+    LaunchedEffect(scene.id, hasDynamicWidgets) { if (hasDynamicWidgets) while (true) { now = System.currentTimeMillis(); delay(1_000L) } }
     val reference = SceneCanvasProfile.referenceCanvas(scene.orientation)
     val textSize = SceneTextLayerLayout.textSizePxFor(reference.heightPx).toFloat()
     val paint = remember(textSize) { Paint(Paint.ANTI_ALIAS_FLAG).apply { this.textSize = textSize } }
@@ -66,7 +69,12 @@ fun ArcstreamSceneOverlayPreview(scene: StreamScene, sessionWallStart: Long) {
     val boxes = remember(measured, reference) { ScenePreviewBoxes.layout(reference.widthPx,reference.heightPx,measured) }
     val layers = remember(scene) { scene.layers.associateBy { it.id } }
     Text("Scene overlays • captured gameplay is not shown", color = ArcstreamDesign.muted)
-    Canvas(Modifier.fillMaxWidth().aspectRatio(reference.widthPx.toFloat()/reference.heightPx).background(Color(0xFF15283E))) {
+    Canvas(Modifier.fillMaxWidth().aspectRatio(reference.widthPx.toFloat()/reference.heightPx).background(Color(0xFF15283E)).pointerInput(boxes) {
+        detectTapGestures { point ->
+            val picks = boxes.orEmpty().filter { it.enabled }.map { box -> ScenePickQuad(box.id, box.quad.mapIndexed { i,v -> v * if(i % 2 == 0) size.width else size.height }.toFloatArray()) }
+            onSelect(SceneTransformResolve.pickTopmost(picks, point.x, point.y))
+        }
+    }) {
         val canvas = drawContext.canvas.nativeCanvas
         boxes.orEmpty().filter { it.enabled }.forEach { box ->
             val layer = layers[box.id] ?: return@forEach

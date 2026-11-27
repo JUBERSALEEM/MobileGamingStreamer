@@ -220,7 +220,7 @@ data class DashboardColors(
             primaryText = argbOf(p.text),
             secondaryText = argbOf(p.text),
             separator = withAlpha(p.edge, 0x66),
-            live = argbOf(p.primaryInk),
+            live = argbOf(p.secondary),
             danger = argbOf(p.danger),
             iconBackground = argbOf(p.primary),
             previewPlaceholder = argbOf(p.surfaceDeep),

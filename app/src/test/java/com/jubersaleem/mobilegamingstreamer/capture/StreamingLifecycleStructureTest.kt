@@ -598,7 +598,7 @@ class StreamingLifecycleStructureTest {
     fun previewTicksHonestly() {
         // H9: the preview recomposes each second only with a dynamic
         // layer, formatting through the shared contract.
-        val preview = functionBody(studioUi(), "fun ScenePreviewCanvas")
+        val preview = functionBody(studioUi(), "fun ArcstreamSceneOverlayPreview")
         assertTrue(preview.contains("hasDynamicWidgets"))
         assertTrue(preview.contains("LaunchedEffect"))
         assertTrue(preview.contains("delay(1_000L)"))
