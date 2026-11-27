@@ -83,6 +83,8 @@ jobs:
           fi
           APK_SHA256="$(sha256sum "$APK" | cut -d' ' -f1)"
           APK_NAME="$(basename "$APK")"
+          CHANGES="$(awk -v h="## ${VERSION_NAME}-dev" 'index($0, h) == 1 { f = 1; next } f && /^## / { exit } f' CHANGELOG.md)"
+          test -n "$CHANGES" || { echo "::error::CHANGELOG.md has no ${VERSION_NAME}-dev section for the release notes"; exit 1; }
           NOTES_FILE="$(mktemp)"
           cat > "$NOTES_FILE" <<EOF
           MobileGamingStreamer ${VERSION_NAME} (versionCode ${VERSION_CODE}), release variant. PRE-RELEASE TEST BUILD.
@@ -99,11 +101,8 @@ jobs:
 
           Signing: repository pinned development key. Updates install only over builds signed with the same key.
 
-          Changes in this build (see CHANGELOG.md, 0.5.27-dev, "Fixed"):
-          - LIVE is shown only after media has been sent, not on connection.
-          - Static screens keep feeding the encoders.
-          - Microphone access is checked before a dual start, with a clear message.
-          - Failure messages name the destination and the next step.
+          Changes in this build (see CHANGELOG.md, ${VERSION_NAME}-dev):
+          ${CHANGES}
 
           Install: verify the SHA-256, copy the APK to the phone, and open it with the package installer.
           EOF

@@ -1,3 +1,38 @@
+## 0.5.40-dev — Working base: Stream tab, dual-output groundwork, quota and theme follow-ups
+
+**Working base. Not device verified.** Physical-device acceptance, YouTube receiver acceptance, and Custom RTMP end-to-end behaviour are NOT VERIFIED. The CI checks in this build cover compilation, unit tests, and lint only.
+
+### Stream tab and destinations
+- One Stream tab with destination toggles. Removed items (Output Layout, Quality, Audio and Transport) are relocated, not deleted. Audio source and the encoder test are back in Advanced.
+- Custom RTMP no longer defaults to YouTube's primary ingest. Output Layout lists Custom RTMP and its toggle reads the saved destinations. Source-level fix only.
+
+### Dual output (YouTube horizontal and vertical)
+- Horizontal 2560x1440 at 60 fps on the Direct key. Vertical 1080x1920 at 60 fps on a second key the user supplies. Not device verified.
+- Dual broadcasts only: autostart on the YouTube LIVE transition. Single outputs are unchanged.
+
+### Reliability
+- Each output reconnects on its own endpoint with bounded backoff. A healthy output keeps running.
+- PARTIAL shows as "PARTLY LIVE". LIVE only when every configured output is live. Stop stays available during PARTIAL. Source-level behaviour; not device verified.
+
+### YouTube chat
+- A 404 that is a gateway error is retried with backoff, and is no longer reported as "chat not found".
+- The chat-not-connecting report remains unresolved.
+
+### Quota
+- Direct: 1,000-unit daily cap with a 300-unit reserve for LIVE transitions.
+- Stats poll stays at 20 s. After a quota error it waits 60 s before the next poll.
+- The background lifecycle check spends under the reserve, so it cannot use the units a LIVE transition needs.
+- Each Direct session logs its unit count to diagnostics at stop. The overlay does not show it yet.
+- Chat cadence (the poll interval YouTube requests) is recorded per page. Pacing is unchanged.
+
+### Appearance
+- Surface styles: Clay (default), Glass (fully clear, 0% fill; blur on API 31+ only), Neumorphism, and Hybrid (64% blurred fill). Pinned by contrast tests, not device checked.
+- Five colour palettes (ProGlass plus four studio palettes), shown by name. The overlay follows the app's colour and surface. Pill and card layouts are unchanged.
+
+### Known limits
+- Not in this build: channel-title cache, overlay unit display, the Settings > Advanced change pending confirmation, orientation model confirmation, and the Gemini OAuth poller (not applied).
+- Physical device and receiver acceptance are not claimed for any item above.
+
 ## 0.5.27-dev — Claymorphism UI redesign: control centre, Output Layout, Broadcast Manager, themes, diagnostics
 
 ### Theme engine: Clay, Glass and Neumorphism (source change, not device-verified)
