@@ -10,11 +10,6 @@ on:
       - main
   workflow_dispatch:
     inputs:
-      visual_review:
-        description: Expose synthetic UI test review images through check metadata
-        required: false
-        default: false
-        type: boolean
       attach_release:
         description: Explicitly replace an asset on an existing release
         required: false
@@ -167,12 +162,6 @@ jobs:
 
       - name: Annotate screenshot inventory
         run: python3 scripts/annotate_roborazzi.py app/build/outputs/roborazzi
-
-      - name: Optional synthetic screenshot review transport
-        if: github.event_name == 'workflow_dispatch' && inputs.visual_review
-        run: |
-          python3 -m pip install --quiet Pillow==11.3.0
-          python3 scripts/emit_visual_review.py
 
       - name: Publish failure excerpt
         if: failure()

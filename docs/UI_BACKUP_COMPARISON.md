@@ -127,3 +127,9 @@ synthetic Roborazzi fixtures through GitHub check metadata. No PNG is committed,
 no live device/account image is read, and the default is off. This permits actual
 visual inspection through the available GitHub API instead of declaring screenshots
 reviewed from filenames or a successful capture step.
+
+Transport correction: GitHub truncated annotation payloads to 4096 bytes and ten
+notices per step. Those partial images were rejected, not treated as reviewed.
+The dedicated `Synthetic UI artifact review` workflow instead downloads the existing
+synthetic artifact inside CI and publishes neutral review-only check output in
+bounded chunks; it does not rebuild the app or mark visual acceptance as passed.
