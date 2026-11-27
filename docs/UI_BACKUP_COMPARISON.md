@@ -168,3 +168,9 @@ after the long manager scroll. Dialog identity is now keyed by title, so changin
 from manager to inspector cannot reuse the previous window/scroll state. Capture
 explicitly returns the inspector title to view rather than freezing its clock.
 The earlier clock workaround was insufficient and has been removed.
+
+Native screenshot execution still timed out on the long four-layer manager→
+inspector scroll sequence (46057119578). The inspector capture now uses the other
+real entry, Inspect selected layer, with activity-owned preselection. The separate
+manager→inspector interaction regression still runs unchanged; no assertion or
+test was suppressed. The long native manager screenshot path is not accepted.

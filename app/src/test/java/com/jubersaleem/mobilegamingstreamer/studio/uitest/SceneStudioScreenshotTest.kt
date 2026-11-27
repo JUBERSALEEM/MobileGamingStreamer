@@ -49,14 +49,12 @@ class SceneStudioScreenshotTest {
     }
     @Test fun populatedEditorAndInspector() {
         val scene = portraitShowcaseScene()
+        val editor = SceneEditorState().apply { selectLayer(scene.id, "l1") }
         compose.setContent { StudioShell(StudioUiState(page = "SCENES", scenes = listOf(scene), activeSceneId = scene.id,
-            sceneRoute = SceneStudioRoute.Editor(scene.id)), StudioActions(), SceneEditorState()) }
+            sceneRoute = SceneStudioRoute.Editor(scene.id)), StudioActions(), editor) }
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/arcstream_populated_editor.png")
-        compose.onNodeWithText("Layers (4)").performScrollTo().performClick()
-        compose.onNodeWithText("Layer manager").assertIsDisplayed()
-        compose.onNodeWithText("Inspect l1").performScrollTo()
-        compose.onNodeWithText("Inspect l1").performClick()
-        compose.onNodeWithText("Layer inspector · TEXT").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Inspect selected layer").performScrollTo().performClick()
+        compose.onNodeWithText("Layer inspector · TEXT").assertIsDisplayed()
         compose.onNode(isDialog()).captureRoboImage("build/outputs/roborazzi/arcstream_layer_inspector.png")
     }
 
