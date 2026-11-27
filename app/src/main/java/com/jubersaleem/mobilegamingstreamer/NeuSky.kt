@@ -137,7 +137,7 @@ object NeuSky {
  * bottom-right plus a light blurred silhouette offset to the
  * top-left, both drawn behind the plate's own gradient.
  */
-fun Modifier.neuRaised(shape: Shape, blur: Dp = 12.dp, distance: Dp = 5.dp): Modifier =
+fun Modifier.neuRaised(shape: Shape, blur: Dp = 11.dp, distance: Dp = 5.dp): Modifier =
     drawBehind {
         val path = shape.createOutline(size, layoutDirection, this).path
         val blurPx = blur.toPx()
