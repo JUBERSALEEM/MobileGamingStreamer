@@ -1968,6 +1968,7 @@ class MainActivity : ComponentActivity() {
         try {
             sendBroadcast(
                 Intent(RtmpBroadcastService.ACTION_STATUS)
+                    .setPackage(packageName)
                     .putExtra(RtmpBroadcastService.EXTRA_STATUS_ACTIVE, false)
                     .putExtra(RtmpBroadcastService.EXTRA_STATUS_MESSAGE, status)
                     .putExtra(RtmpBroadcastService.EXTRA_STATUS_DIRECT_PHASE, outcome.phase)
