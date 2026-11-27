@@ -96,6 +96,7 @@ import com.jubersaleem.mobilegamingstreamer.scene.SceneCollectionStore
 import com.jubersaleem.mobilegamingstreamer.scene.SceneExchange
 import com.jubersaleem.mobilegamingstreamer.scene.SceneSourceRegistry
 import com.jubersaleem.mobilegamingstreamer.scene.SceneConfigCodec
+import com.jubersaleem.mobilegamingstreamer.scene.SceneUndoRedo
 import com.jubersaleem.mobilegamingstreamer.scene.SceneLayerKind
 import com.jubersaleem.mobilegamingstreamer.scene.LayerManagerPolicy
 import com.jubersaleem.mobilegamingstreamer.scene.DeliveryOutcome
