@@ -18,6 +18,10 @@ fun ArcstreamDestinationEditor(initialName: String, initialServer: String, onDis
         ArcstreamField("RTMP server URL", server, { server = it })
         ArcstreamField("Stream key", key, { key = it }, secret = true)
         error?.let { Text(it, color = ArcstreamDesign.muted) }
+        ArcstreamAction("Validate endpoint format", onClick = {
+            error = validate(name.trim(), server.trim(), key) ?: "Endpoint format is valid. Network connection and stream-key acceptance are not tested until GO LIVE."
+        })
+        Text("Leave the key blank when editing to keep the encrypted saved key. This screen does not retrieve or display saved keys.", color = ArcstreamDesign.muted)
         ArcstreamAction("Save destination", onClick = {
             error = validate(name.trim(), server.trim(), key)
             if (error == null) onSave(name.trim(), server.trim(), key)

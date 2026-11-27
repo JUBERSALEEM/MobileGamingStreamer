@@ -73,3 +73,18 @@ shared latest messages, and non-connectable future API capability descriptions.
 Stream telemetry now renders the omitted governor/output/viewer/freshness values.
 Diagnostics export uses exactly the same safe field list as the screen, including
 audio. No sample account, message, viewer count or port success was introduced.
+
+## Additional side-by-side finding — configured endpoints were not editable
+
+The Settings row's configured branch toggled selection instead of opening the
+endpoint editor. Thus `onUpdateCustomDestination` had a reference but no usable
+entry for an already configured RTMP endpoint. Fixed: row/Configure opens editing,
+selection uses its separate switch, Delete is offered in Settings with the existing
+confirmation. YouTube Configure opens Accounts. Endpoint-format validation is
+explicitly local and never claims network success (the backup's standalone
+DestinationSettingsSection test callback was not mounted by its shell).
+
+Overlay comparison: backup/current FloatingControlService, LiveDashboardView,
+OverlayChatController and OverlayChatCardsController retain their function sets
+and control-label literals (apart from the authorized app-name replacement).
+This is a code cross-check, not a device-window/gesture visual acceptance claim.

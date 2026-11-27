@@ -46,11 +46,11 @@ fun StudioShell(state: StudioUiState, actions: StudioActions, editorState: Scene
     }
     val settingsActions = ArcstreamSettingsActions(
         back = { actions.onPageChange("STREAM") }, addDestination = { adding = true },
-        signInYouTube = actions.onYouTubeSignIn, configureDestination = { editing = it },
+        signInYouTube = actions.onYouTubeSignIn, configureDestination = { if (it == CustomDestinationPolicy.YOUTUBE_ID) navigate("ACCOUNTS") else editing = it },
         toggleDestination = { id, enabled ->
             if (id == CustomDestinationPolicy.YOUTUBE_ID) actions.onToggleYouTubeSelection(enabled)
             else actions.onToggleCustomDestination(id, enabled)
-        }, navigate = ::navigate
+        }, navigate = ::navigate, deleteDestination = { deletingDestination = it }
     )
     ArcstreamAppShell(selected, { actions.onPageChange(it.name) }, notification = {}, stream = {
         ArcstreamPage("ARCSTREAM", { actions.onPageChange("SETTINGS") }) {

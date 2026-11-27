@@ -450,10 +450,10 @@ class StreamingLifecycleStructureTest {
         assertTrue(act.contains("fun addViewersLayer"))
         assertTrue(act.contains("fun addStatusLayer"))
         val ui = studioUi()
-        assertTrue(ui.contains("ADD CLOCK"))
-        assertTrue(ui.contains("ADD TIMER"))
-        assertTrue(ui.contains("ADD VIEWERS"))
-        assertTrue(ui.contains("ADD STATUS"))
+        assertTrue(ui.contains("actions.onAddClockLayer(scene.id)"))
+        assertTrue(ui.contains("actions.onAddTimerLayer(scene.id)"))
+        assertTrue(ui.contains("actions.onAddViewersLayer(scene.id)"))
+        assertTrue(ui.contains("actions.onAddStatusLayer(scene.id)"))
     }
 
     @Test
@@ -666,7 +666,7 @@ class StreamingLifecycleStructureTest {
         val editor = studioUi()
         // R3 renamed the toggle title Canvas -> Orientation (same
         // wiring, now directly above the canvas).
-        assertTrue(editor.contains("Text(\"Orientation\""))
+        assertTrue(editor.contains("Canvas orientation:"))
         assertTrue(editor.contains("9f / 16f"))
         assertTrue(editor.contains("SceneCanvasProfile.referenceCanvas"))
         assertTrue(editor.contains("onSceneOrientation"))

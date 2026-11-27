@@ -30,7 +30,8 @@ data class ArcstreamSettingsActions(
     val signInYouTube: () -> Unit,
     val configureDestination: (String) -> Unit,
     val toggleDestination: (String, Boolean) -> Unit,
-    val navigate: (String) -> Unit
+    val navigate: (String) -> Unit,
+    val deleteDestination: (String) -> Unit = {}
 )
 
 @Composable
@@ -47,7 +48,7 @@ fun ArcstreamSettingsPage(destinations: List<ArcstreamDestinationUi>, actions: A
         when {
             item.requiresSignIn -> actions.signInYouTube()
             !item.configured -> actions.configureDestination(item.id)
-            else -> actions.toggleDestination(item.id, !item.selected)
+            else -> actions.configureDestination(item.id)
         }
     }
     LazyColumn(Modifier.fillMaxSize().background(Brush.verticalGradient(ArcstreamDesign.background)).statusBarsPadding(),
@@ -91,7 +92,7 @@ fun ArcstreamSettingsPage(destinations: List<ArcstreamDestinationUi>, actions: A
                 Text("${destinations.count { it.selected }} SELECTED", Modifier.arcstreamSurface(50.dp, 4.dp).padding(horizontal = 10.dp, vertical = 5.dp),
                     fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, color = ArcstreamDesign.muted)
             }
-            Text("Tap any pill plate to configure or toggle GO LIVE.", fontSize = 11.5.sp, color = ArcstreamDesign.muted)
+            Text("Tap a destination to configure it. Use its switch to select it for GO LIVE.", fontSize = 11.5.sp, color = ArcstreamDesign.muted)
         }
         items(destinations, key = { it.id }) { item ->
             Row(Modifier.fillMaxWidth().arcstreamSurface(24.dp).clickable { activate(item) }.padding(horizontal = 12.dp, vertical = 9.dp),
@@ -102,9 +103,14 @@ fun ArcstreamSettingsPage(destinations: List<ArcstreamDestinationUi>, actions: A
                 Column(Modifier.weight(1f)) {
                     Text(item.name, color = ArcstreamDesign.text, fontSize = 13.5.sp, fontWeight = FontWeight.Bold)
                     Text(item.status, color = ArcstreamDesign.muted, fontSize = 11.sp)
+                    Text(item.chip, fontSize = 9.5.sp, color = if (item.selected) Color(0xFF15803D) else Color(0xFF854D0E))
                 }
-                Text(item.chip, fontSize = 9.5.sp, fontWeight = FontWeight.ExtraBold, color = if (item.selected) Color(0xFF15803D) else Color(0xFFB45309))
-                ArcstreamSwitch(item.selected, item.configured && !item.requiresSignIn, item.name) { activate(item) }
+                ArcstreamSwitch(item.selected, item.configured && !item.requiresSignIn, item.name) { actions.toggleDestination(item.id, !item.selected) }
+            }
+            ArcstreamActionGroup {
+                ArcstreamAction("Configure ${item.name}", onClick = { if(item.requiresSignIn) actions.signInYouTube() else actions.configureDestination(item.id) })
+                if(item.id != com.jubersaleem.mobilegamingstreamer.destinations.CustomDestinationPolicy.YOUTUBE_ID)
+                    ArcstreamAction("Delete ${item.name}", onClick = { actions.deleteDestination(item.id) })
             }
         }
         item {
