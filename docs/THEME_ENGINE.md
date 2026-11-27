@@ -101,7 +101,7 @@ reaches this path through `clayRaisedModifier` / `clayInsetModifier` or
 
 - Settings › Appearance › Colour theme, saved as `theme_palette_v1`. Choices: ProGlass
   (default, follows Dark or Light), Tactical Slate, Soft Pastel, Neon Emerald,
-  Sunset Coral and iOS Midnight. The four studio palettes are fixed and ignore the
+  Sunset Coral and iOS Midnight. The five studio palettes are fixed and ignore the
   Dark or Light setting. Pastel is the only light one.
 - Each studio theme is given six colours (surface, highlight, shadow, accent, text,
   muted). Everything else is derived in `StudioPalettes.kt` (`buildStudioPalette`).
