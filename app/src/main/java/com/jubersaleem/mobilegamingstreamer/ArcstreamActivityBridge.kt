@@ -21,7 +21,8 @@ import com.jubersaleem.mobilegamingstreamer.chat.*
 @Composable
 fun StudioShell(state: StudioUiState, actions: StudioActions, editorState: SceneEditorState) {
     val context = LocalContext.current
-    LaunchedEffect(Unit) { ChatManagerHolder.get(context).startAll() }
+    val manager = remember(context) { ChatManagerHolder.get(context) }
+    LaunchedEffect(manager) { manager.startAll() }
     var adding by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<String?>(null) }
     var renameId by remember { mutableStateOf<String?>(null) }

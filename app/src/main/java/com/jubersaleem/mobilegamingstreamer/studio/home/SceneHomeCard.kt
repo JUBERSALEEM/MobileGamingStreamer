@@ -12,7 +12,7 @@ data class ArcstreamSceneCardUi(val id: String, val name: String, val layerCount
 @Composable
 fun ArcstreamSceneHomeCard(scene: ArcstreamSceneCardUi, onOpen: () -> Unit, onActivate: () -> Unit, onDuplicate: () -> Unit) {
     ArcstreamCard {
-        scene.scene?.let { com.jubersaleem.mobilegamingstreamer.studio.canvas.ArcstreamSceneOverlayPreview(it, 0L) }
+        scene.scene?.let { com.jubersaleem.mobilegamingstreamer.studio.canvas.ArcstreamSceneOverlayPreview(it, 0L) {} }
         Text(scene.name, color = ArcstreamDesign.text)
         Text("${scene.layerCount} layers" + if (scene.active) " • Active" else "", color = ArcstreamDesign.muted)
         ArcstreamAction("Open editor", onClick = onOpen)

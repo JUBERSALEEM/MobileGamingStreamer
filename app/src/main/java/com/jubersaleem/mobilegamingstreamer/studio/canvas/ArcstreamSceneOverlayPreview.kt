@@ -26,7 +26,7 @@ import kotlin.math.ceil
 
 /** Overlay preview only: never pretends that a static editor is showing captured gameplay. */
 @Composable
-fun ArcstreamSceneOverlayPreview(scene: StreamScene, sessionWallStart: Long, onSelect: (String?) -> Unit = {}) {
+fun ArcstreamSceneOverlayPreview(scene: StreamScene, sessionWallStart: Long, onSelect: (String?) -> Unit) {
     val resolver = LocalContext.current.contentResolver
     val media = remember(scene.layers) { scene.layers.filter { it.kind == SceneLayerKind.IMAGE || it.kind == SceneLayerKind.VIDEO }.associate { it.id to it.imageUri } }
     var images by remember { mutableStateOf<Map<String, Bitmap>>(emptyMap()) }
