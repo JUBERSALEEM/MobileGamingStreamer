@@ -46,10 +46,10 @@ class ArcstreamWiringInteractionTest {
         compose.onNodeWithText("Save current metadata as preset").performClick()
         assertEquals("Match night", saved)
     }
-    @Test fun collectionCreationIsReachableBehindLibraryDisclosure() {
+    @Test fun collectionCreationIsReachableFromVisibleCollectionsEntry() {
         var created = false
         compose.setContent { ArcstreamTheme { ArcstreamPage("Test", {}) { ArcstreamSceneLibrary(StudioUiState(), StudioActions(onCreateCollection = { created = true })) } } }
-        compose.onNodeWithText("Collections, sources & transitions").performClick()
+        compose.onNodeWithText("Collections").performClick()
         compose.onNodeWithText("Create collection").performScrollTo().performClick()
         assertTrue(created)
     }

@@ -70,8 +70,12 @@ fun ArcstreamTransitionControls(state: StudioUiState, actions: StudioActions) {
     ArcstreamCard {
         Text("Scene transition", color = ArcstreamDesign.text)
         SceneTransitionType.entries.forEach { type -> ArcstreamAction((if(t.type == type) "✓ " else "") + type.name, onClick = { actions.onSceneTransition(t.copy(type = type)) }) }
+        if(t.type == SceneTransitionType.CUT) Text("Cut switches instantly — nothing to preview.", color = ArcstreamDesign.muted)
+        else {
         ArcstreamRange("Duration (ms)", t.durationMs.toFloat(), 200f..2000f) { actions.onSceneTransition(t.copy(durationMs = it.toInt())) }
-        SceneAnimEasing.entries.forEach { easing -> ArcstreamAction(easing.name, onClick = { actions.onSceneTransition(t.copy(easing = easing)) }) }
+        SceneAnimEasing.entries.forEach { easing -> ArcstreamAction((if(t.easing == easing) "✓ " else "") + easing.name, onClick = { actions.onSceneTransition(t.copy(easing = easing)) }) }
+        ArcstreamTransitionDemo(t)
+        }
     }
 }
 
