@@ -507,6 +507,8 @@ class YouTubeChatProvider(
                         for (message in page.value.messages) host.postMessage(message)
                         pageToken = page.value.nextPageToken
                         host.postNote(id, "quota_spent", ledgerSpent().toString())
+                        // Measurement: the cadence YouTube asked for. Not used for pacing.
+                        host.postNote(id, "poll_delay_ms", page.value.pollDelayMs.toString())
                         if (page.value.offline) {
                             host.postState(id, ChatConnectionState.ERROR, "The stream ended.")
                             return

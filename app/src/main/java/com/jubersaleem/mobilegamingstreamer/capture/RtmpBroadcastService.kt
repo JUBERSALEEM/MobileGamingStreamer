@@ -1523,6 +1523,7 @@ class RtmpBroadcastService : Service() {
         directStatsTotal = null
         directLiveStartMs = 0L
         directStatsAtMs = 0L
+        directSessionUnits.set(0)
         stopDirectWorker()
         try {
             ChatManagerHolder.resetChatCountsIfPresent()
@@ -3164,7 +3165,9 @@ class RtmpBroadcastService : Service() {
             is SilentAuth.Granted -> auth.accessToken
             else -> return
         }
-        if (!directSpend(YouTubeDirectApi.COST_BROADCAST_GET)) return
+        // Background check: spends under the LIVE reserve, like the stats poll, so it
+        // can never use the units the LIVE transition needs.
+        if (!directStatsSpend(YouTubeDirectApi.COST_BROADCAST_GET)) return
         when (val outcome = YouTubeDirectApi.getBroadcast(UrlConnectionTransport(), token, broadcastId)) {
             is YouTubeChatApi.ApiOutcome.Ok -> {
                 val bc = outcome.value
@@ -3276,6 +3279,9 @@ class RtmpBroadcastService : Service() {
         return DirectStats.nextPollDelayMs(outcome)
     }
 
+    /** Direct units spent since GO LIVE, every Direct spend counted. Reported at stop. */
+    private val directSessionUnits = java.util.concurrent.atomic.AtomicInteger(0)
+
     /** Direct guardrail spend (caller persists the ledger first). */
     private fun directSpend(cost: Int): Boolean = directSpendCapped(cost, DirectQuota.DAY_CAP)
 
@@ -3294,6 +3300,7 @@ class RtmpBroadcastService : Service() {
                 System.currentTimeMillis(), cost, cap
             ) ?: return false
             prefs.edit().putString(DirectQuota.KEY_LEDGER, spent.second).apply()
+            directSessionUnits.addAndGet(cost)
             true
         } catch (_: Exception) {
             false
@@ -3438,6 +3445,13 @@ class RtmpBroadcastService : Service() {
         // only when this app is initiating stop. Never block local teardown.
         val completedBroadcast = directBroadcastId
         val externallyCompleted = skipDirectComplete && !completedBroadcast.isNullOrBlank()
+        val sessionUnits = directSessionUnits.get()
+        if (sessionUnits > 0) {
+            recordDiagnostic(
+                DiagnosticEventId.DIRECT_STATS,
+                "Direct session used $sessionUnits units (transitions, stats, lifecycle)"
+            )
+        }
         stopDirectWorker()
         stopDirectLiveVerification()
         if (!completedBroadcast.isNullOrBlank()) {

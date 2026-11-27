@@ -67,9 +67,9 @@ fun AppearancePage(
                 )
                 ClayOptionGroup(
                     "Colour theme",
-                    StudioPalette.values().map { it.name },
-                    studio.name,
-                    { v -> onStudioChange(StudioPalette.valueOf(v)) }
+                    StudioPalette.values().map { it.label },
+                    studio.label,
+                    { v -> onStudioChange(StudioPalette.fromLabel(v)) }
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     ClaySwatch(p.background, Modifier.weight(1f))

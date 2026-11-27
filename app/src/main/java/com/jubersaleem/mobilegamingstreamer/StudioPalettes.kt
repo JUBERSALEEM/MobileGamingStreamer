@@ -58,6 +58,12 @@ enum class StudioPalette(val label: String, val spec: StudioSpec?) {
         val fixed = spec ?: return if (darkTheme) ClayDarkPalette else ClayPalette
         return buildStudioPalette(fixed)
     }
+
+    companion object {
+        /** The choice with this picker label. An unknown label falls back to DEFAULT. */
+        fun fromLabel(label: String): StudioPalette =
+            values().firstOrNull { it.label == label } ?: DEFAULT
+    }
 }
 
 /** The six colours a studio theme is given. Status hues come from the base family for [isDark]. */

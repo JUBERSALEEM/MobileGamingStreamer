@@ -18,6 +18,14 @@
 - **Chat 404s** re-resolve up to three times with capped backoff (existing behaviour, unchanged).
 - **Not done:** the channel lookup runs once per chat session (1 unit) and is kept in memory, not persisted. A persisted cache needs clearing on disconnect and on account switch, so it is a separate change. Session units are kept in the quota ledgers, but no screen shows them yet; placement needs a decision.
 
+### Quota and theme follow-ups
+- **Background lifecycle check uses the LIVE reserve.** It was spending from the full 1,000-unit Direct cap, so it could take the units a LIVE transition needs. It now spends under the same 700-unit stats cap (`DirectSpendReserveSourceTest`).
+- **Session units are counted and reported.** Every successful Direct spend adds to a per-session counter, reset at GO LIVE and written to diagnostics at stop. The overlay does not show it yet (placement needs a decision).
+- **Chat cadence is measured, not changed.** Each chat page records the poll interval YouTube asked for (`poll_delay_ms`). Pacing is unchanged.
+- **Studio colour picker shows the names** (ProGlass, Tactical Slate, and so on), not enum names. Pinned by `StudioPickerTest`.
+- **Icon tints on glass and hybrid surfaces** are pinned at 3:1 on every ambient backdrop (`IconTintContrastTest`). Measured by calculation and by test, not on a device.
+- **Not changed:** the channel-title cache. A persisted cache needs an account key that is safe across account switches. Not added.
+
 ### Fixed (dual-output startup, pre-release build)
 - **LIVE now requires media.** A destination shows LIVE only after its RTMP publish is accepted and video has actually been written to its socket. An accepted connection alone shows "connected, waiting for media".
 - **Static screens keep feeding the encoders.** The last frame is re-sent at no less than 10 per second, and presentation times stay monotonic on one clock, so an output no longer stalls when the screen does not change.

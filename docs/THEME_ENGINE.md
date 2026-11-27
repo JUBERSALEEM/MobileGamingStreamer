@@ -162,3 +162,9 @@ reaches this path through `clayRaisedModifier` / `clayInsetModifier` or
 - Not verified: physical device, visual appearance of Glass or Neumorphism, blur
   output on Android 12+, and reduced-transparency behaviour. No screenshots were
   taken in this change.
+
+## Icon tints and the colour picker
+
+- Icons use the palette's primary colour. On glass and hybrid surfaces it must reach 3:1 (WCAG 1.4.11, non-text graphics) on every ambient backdrop (`ambientBackdrops`) and every hybrid composite (`hybridBackdrops`). Pinned by `IconTintContrastTest`. The primary colour is not nudged, because it is also the ambient spot colour.
+- The colour-theme picker shows `StudioPalette.label`. The choice is mapped back with `StudioPalette.fromLabel`, which falls back to ProGlass for an unknown label. Pinned by `StudioPickerTest`.
+- Verification: the contrast values come from the calculation and the JVM tests. Nothing here is checked on a device.

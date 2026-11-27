@@ -143,17 +143,10 @@ object NeuTokens {
 }
 
 /**
- * Applies a material to a palette. Clay keeps the palette unchanged. Glass keeps
- * the palette colours (its translucency comes from [GlassTokens]). Neumorphism
- * uses a single tone, so every surface equals the background and the shadows do
- * the work.
+ * The ambient surfaces a glass or hybrid surface can sit on: the root wash and each
+ * colour spot, before any fill. Built the same way the drawing code builds them.
  */
-/**
- * The surfaces a Hybrid surface can sit on: the hybrid fill over each ambient
- * backdrop, with the light-mode sheen. Built the same way the drawing code builds
- * them, so the ink check and the screen agree.
- */
-internal fun hybridBackdrops(p: MgsPalette): List<Color> {
+internal fun ambientBackdrops(p: MgsPalette): List<Color> {
     val spotAlpha = GlassTokens.spotAlpha(p.isDark)
     val bases = listOf(p.background, p.surfaceDeep)
     val unders = mutableListOf<Color>()
@@ -168,13 +161,28 @@ internal fun hybridBackdrops(p: MgsPalette): List<Color> {
             unders += mixColor(base, tint, spotAlpha)
         }
     }
+    return unders
+}
+
+/**
+ * The surfaces a Hybrid surface can sit on: the hybrid fill over each ambient
+ * backdrop, with the light-mode sheen. Built the same way the drawing code builds
+ * them, so the ink check and the screen agree.
+ */
+internal fun hybridBackdrops(p: MgsPalette): List<Color> {
     val sheen = GlassTokens.sheenAlpha(p.isDark)
-    return unders.map { under ->
+    return ambientBackdrops(p).map { under ->
         val filled = mixColor(under, p.surface, GlassTokens.HYBRID_FILL_ALPHA)
         mixColor(filled, Color.White, sheen)
     }
 }
 
+/**
+ * Applies a material to a palette. Clay keeps the palette unchanged. Glass keeps
+ * the palette colours (its translucency comes from [GlassTokens]). Neumorphism
+ * uses a single tone, so every surface equals the background and the shadows do
+ * the work.
+ */
 fun MgsPalette.withMaterial(material: MgsMaterial): MgsPalette = when (material) {
     MgsMaterial.CLAY -> copy(material = MgsMaterial.CLAY)
     MgsMaterial.GLASS -> {
