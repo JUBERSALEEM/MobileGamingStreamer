@@ -156,3 +156,9 @@ regressions: border/shadow properties were measured but not painted, and bitmap
 previews ignored FILL crop. The new canvas now paints shadow/background/border
 and preserves ARGB opacity times animation alpha, with content inset by style
 padding and the shared `SceneImageLayer.fillCrop` rule. No old screen restored.
+
+Run 46055654747 compiled and executed 2,353 tests; one screenshot test failed
+Espresso idling while waiting for the inspector with a live CLOCK fixture.
+The capture now freezes the test clock and advances dialog frames explicitly;
+this keeps the clock widget in the capture without disabling production updates.
+Fresh green validation and reinspection remain required.
