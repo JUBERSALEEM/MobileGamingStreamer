@@ -241,6 +241,8 @@ data class StudioActions(
     val onUpdateCustomDestination: (String, String, String, String?) -> Unit = { _, _, _, _ -> },
     val onDeleteCustomDestination: (String) -> Unit = { _ -> },
     val onToggleCustomDestination: (String, Boolean) -> Unit = { _, _ -> },
+    /** Settings: launch the real Google OAuth flow directly. */
+    val onYouTubeSignIn: () -> Unit = {},
     val onToggleYouTubeSelection: (Boolean) -> Unit = { _ -> },
     val onToggleYouTubeDualVertical: (Boolean) -> Unit = { _ -> },
     /** Returns the named error to show, or null when saved. */
