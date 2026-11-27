@@ -993,8 +993,11 @@ class RtmpBroadcastService : Service() {
         if (stopping || !streamingConfirmed) return
         studioDiscoveryStarted = true
         val linked = try {
-            ChatManagerHolder.get(this).authState(ChatProviderId.YOUTUBE)
-                is com.jubersaleem.mobilegamingstreamer.chat.ChatDeviceAuth.State.Authorized
+            val chatState = ChatManagerHolder.get(this)
+                .authState(
+                    com.jubersaleem.mobilegamingstreamer.chat.ChatProviderId.YOUTUBE
+                )
+            chatState is com.jubersaleem.mobilegamingstreamer.chat.ChatDeviceAuth.State.Authorized
         } catch (_: Exception) {
             false
         }

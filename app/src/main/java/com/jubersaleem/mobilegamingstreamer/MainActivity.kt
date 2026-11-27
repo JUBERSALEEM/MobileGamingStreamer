@@ -1142,6 +1142,7 @@ class MainActivity : ComponentActivity() {
                         directPhase = directPhase,
                         directPhaseDetail = directPhaseDetail,
                         directLiveConfirmed = directLiveConfirmed,
+                        statsModeLabel = statsModeLabel,
                         floatingControlsAvailable = Settings.canDrawOverlays(this@MainActivity),
                         server = server,
                         key = key,

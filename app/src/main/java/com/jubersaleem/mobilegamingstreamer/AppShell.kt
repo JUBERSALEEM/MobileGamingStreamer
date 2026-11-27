@@ -168,6 +168,8 @@ data class StudioUiState(
     val visualCustom: VisualQualitySettings = VisualQualitySettings(),
     val canGoLive: Boolean = false,
     val goLiveBlockReason: String? = null,
+    /** Stats-pacing mode label for the Direct dashboard (NORMAL / BATTERY SAVER / MANUAL). */
+    val statsModeLabel: String = "",
     val audioMode: String = "BALANCED",
     val showStreamKeyDialog: Boolean = false,
     val showAccessibilityDisclosure: Boolean = false,
@@ -246,7 +248,6 @@ data class StudioActions(
     val onOrientationChange: (String) -> Unit = {},
     val onIframeChange: (String) -> Unit = {},
     val onAbrChange: (Boolean) -> Unit = {},
-    val statsModeLabel: String = "",
     val onStatsModeChange: (String) -> Unit = {},
     val onDirectTitleChange: (String) -> Unit = {},
     val onDirectPrivacyChange: (String) -> Unit = {},
