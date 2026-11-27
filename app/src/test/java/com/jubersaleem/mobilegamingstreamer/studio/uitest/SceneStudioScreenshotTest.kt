@@ -6,7 +6,6 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.onNode
 import androidx.compose.ui.test.isDialog
 import com.jubersaleem.mobilegamingstreamer.studio.navigation.SceneStudioRoute
 import com.github.takahirom.roborazzi.captureRoboImage
