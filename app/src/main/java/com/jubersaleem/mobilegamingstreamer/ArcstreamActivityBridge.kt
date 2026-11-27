@@ -11,6 +11,7 @@ import com.jubersaleem.mobilegamingstreamer.product.ArcstreamDestinationEditor
 import com.jubersaleem.mobilegamingstreamer.scene.*
 import com.jubersaleem.mobilegamingstreamer.studio.accounts.*
 import com.jubersaleem.mobilegamingstreamer.studio.editor.SceneEditorState
+import com.jubersaleem.mobilegamingstreamer.studio.editor.ArcstreamEditorWorkspace
 import com.jubersaleem.mobilegamingstreamer.studio.home.*
 import com.jubersaleem.mobilegamingstreamer.studio.layers.*
 import com.jubersaleem.mobilegamingstreamer.studio.components.*
@@ -106,44 +107,7 @@ fun StudioShell(state: StudioUiState, actions: StudioActions, editorState: Scene
                     ArcstreamSceneLibrary(state, actions)
                 })
         } else {
-            ArcstreamPage(scene.name, { actions.onEditScene(null) }) {
-                SceneErrorBanner(state.sceneError, actions.onDismissSceneError)
-                ArcstreamDisclosure("Reusable source library") { ArcstreamSourceLibrary(state, actions, true) }
-                ArcstreamDisclosure("Scene style presets") { ArcstreamSceneStyles(state, actions, scene) }
-                ArcstreamAction("Delete scene", onClick = { actions.onDeleteScene(scene.id) })
-                ArcstreamAction("Rename scene", onClick = { renameId = scene.id })
-                ArcstreamAction("Set active", enabled = scene.id != state.activeSceneId, onClick = { actions.onActiveScene(scene.id) })
-                ArcstreamAction("Push scene live", enabled = state.broadcastActive && !state.pushLiveInFlight, onClick = { actions.onPushLive(scene.id) })
-                ArcstreamAction("Add text", onClick = { actions.onAddLayer(scene.id) })
-                ArcstreamAction("Add image", onClick = { actions.onAddImageLayer(scene.id) })
-                ArcstreamAction("Add video", onClick = { actions.onAddVideoLayer(scene.id) })
-                ArcstreamAction("ADD CLOCK", onClick = { actions.onAddClockLayer(scene.id) })
-                ArcstreamAction("ADD TIMER", onClick = { actions.onAddTimerLayer(scene.id) })
-                ArcstreamAction("ADD VIEWERS", onClick = { actions.onAddViewersLayer(scene.id) })
-                ArcstreamAction("ADD STATUS", onClick = { actions.onAddStatusLayer(scene.id) })
-                Text("Orientation", color = ArcstreamDesign.text)
-                SceneDesignOrientation.entries.forEach { orientation -> ArcstreamAction(orientation.name, onClick = { actions.onSceneOrientation(scene.id, orientation) }) }
-                com.jubersaleem.mobilegamingstreamer.studio.canvas.ArcstreamSceneOverlayPreview(
-                    SceneSourceRegistry.resolveScene(scene, state.sceneSources), state.streamQuality.sessionWallStart,
-                    selectedId = editorState.selectedLayerId(scene.id),
-                    onTransform = { id, transform -> actions.onUpdateLayerTransform(scene.id, id, transform) }
-                ) { id -> editorState.selectLayer(scene.id, id) }
-
-                scene.layers.forEach { layer ->
-                    ArcstreamCard {
-                        Text(layer.text.ifBlank { layer.kind.name }, color = ArcstreamDesign.text)
-                        if (layer.kind == SceneLayerKind.TEXT && !layer.locked) ArcstreamField("Text", layer.overrideText ?: layer.text, { actions.onLayerText(scene.id, layer.id, it) })
-                        com.jubersaleem.mobilegamingstreamer.studio.inspector.ArcstreamLayerTransformControls(scene.id, layer, actions)
-                        com.jubersaleem.mobilegamingstreamer.studio.inspector.ArcstreamLayerStyleControls(scene.id, layer, actions)
-                        ArcstreamAction("Move to front", enabled = !layer.locked, onClick = { actions.onMoveLayerToEdge(scene.id, layer.id, true) })
-                        ArcstreamAction("Move to back", enabled = !layer.locked, onClick = { actions.onMoveLayerToEdge(scene.id, layer.id, false) })
-                        ArcstreamLayerAdvanced(state, actions, scene, layer)
-                        ArcstreamLayerControls(layer.locked, layer.enabled,
-                            { actions.onToggleLayerLock(scene.id, layer.id) }, { actions.onToggleLayer(scene.id, layer.id) },
-                            { actions.onDuplicateLayer(scene.id, layer.id) }, { actions.onRemoveLayer(scene.id, layer.id) })
-                    }
-                }
-            }
+            ArcstreamEditorWorkspace(state, actions, scene, editorState)
         }
     }, audio = {
         ArcstreamAudioMixer(state, actions)

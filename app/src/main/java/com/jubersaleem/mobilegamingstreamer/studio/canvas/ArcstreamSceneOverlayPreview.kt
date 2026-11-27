@@ -27,9 +27,11 @@ import kotlinx.coroutines.withContext
 import java.time.ZoneId
 import kotlin.math.ceil
 
+data class ArcstreamLayerFrame(val left: Int, val top: Int, val right: Int, val bottom: Int, val canvasWidth: Int, val canvasHeight: Int)
+
 /** Overlay preview only: never pretends that a static editor is showing captured gameplay. */
 @Composable
-fun ArcstreamSceneOverlayPreview(scene: StreamScene, sessionWallStart: Long, selectedId: String? = null, onTransform: ((String, SceneLayerTransform) -> Unit)? = null, onSelect: (String?) -> Unit) {
+fun ArcstreamSceneOverlayPreview(scene: StreamScene, sessionWallStart: Long, selectedId: String? = null, onTransform: ((String, SceneLayerTransform) -> Unit)? = null, onFrames: ((Map<String, ArcstreamLayerFrame>) -> Unit)? = null, onSelect: (String?) -> Unit) {
     val resolver = LocalContext.current.contentResolver
     val media = remember(scene.layers) { scene.layers.filter { it.kind == SceneLayerKind.IMAGE || it.kind == SceneLayerKind.VIDEO }.associate { it.id to it.imageUri } }
     var images by remember { mutableStateOf<Map<String, Bitmap>>(emptyMap()) }
@@ -67,6 +69,14 @@ fun ArcstreamSceneOverlayPreview(scene: StreamScene, sessionWallStart: Long, sel
             SceneOverlayLayerInput(spec,size)
         }
     }
+    val frames = remember(measured, reference) {
+        measured.mapNotNull { input ->
+            SceneOverlayStack.placeRect(SceneCanvas(reference.widthPx, reference.heightPx), input.measuredPx, input.spec)?.let { rect ->
+                input.spec.id to ArcstreamLayerFrame(rect.left, rect.top, rect.right, rect.bottom, reference.widthPx, reference.heightPx)
+            }
+        }.toMap()
+    }
+    SideEffect { onFrames?.invoke(frames) }
     // Key is geometry/media, not the one-second widget clock.
     val imageById = remember(measured, images) { images }
     val hasAnimation = scene.layers.any { it.enabled && it.animation != null }

@@ -51,3 +51,13 @@ remain operable after permission is granted; capture tests say Start/Stop. Strea
 has direct visible shortcuts; output editors are named disclosures with dimensions,
 effective bitrate, dirty state and real mode-plan summaries, also reachable from
 Advanced. These are code changes; device visibility testing is still pending.
+
+## Batch 2 — selected-layer editor restored in new presentation
+
+`studio/editor/ArcstreamEditorWorkspace.kt` replaces the giant inline property list
+with visible Layers/Add source/Scene styles/Transitions panels and a selected-layer
+action strip. Canvas taps and manager Inspect open an actual inspector. Numeric
+center X/Y, aspect-locked W/H, FIT/FILL/FULL/reset use the same pure geometry core
+as backup; anchor rectangles now come from the renderer's measured inputs, not
+fabricated dimensions. Delivery status uses SceneLiveApply and its exact canPush
+gate. Media details read the real asset asynchronously, including failure state.
