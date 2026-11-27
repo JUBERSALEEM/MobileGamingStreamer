@@ -156,7 +156,7 @@ class ScreenCaptureService : Service() {
         )
 
         return Notification.Builder(this, CHANNEL_ID)
-            .setContentTitle("Mobile Gaming Streamer")
+            .setContentTitle("ARCSTREAM")
             .setContentText("Screen capture is active. Nothing is being broadcast.")
             .setSmallIcon(com.jubersaleem.mobilegamingstreamer.R.drawable.ic_stat_mgs)
             .setContentIntent(openApp)

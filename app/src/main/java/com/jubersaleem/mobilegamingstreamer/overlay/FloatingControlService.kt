@@ -299,7 +299,7 @@ class FloatingControlService : Service() {
                 setStroke(dp(2), clayPalette.highlight.toArgb())
             }
             alpha = 1f
-            contentDescription = "Open Mobile Gaming Streamer controls"
+            contentDescription = "Open ARCSTREAM controls"
         }
         // Gravity TOP|END measures x from the RIGHT, but every drag and
         // clamp below thinks in left/top from the top-left. That mismatch
@@ -537,7 +537,7 @@ class FloatingControlService : Service() {
         }, LinearLayout.LayoutParams(dp(32), dp(32)).apply { rightMargin = dp(10) })
         val titles = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         titles.addView(TextView(this).apply {
-            text = "Mobile Gaming Streamer"
+            text = "ARCSTREAM"
             setTextColor(clayPalette.text.toArgb())
             textSize = 13f
             typeface = Typeface.DEFAULT_BOLD
@@ -1170,7 +1170,7 @@ class FloatingControlService : Service() {
     private fun defaultDestinationLabel(): String = outputsLine
 
     /** Stream title: the Direct title when known, else the app name. */
-    private fun currentStreamTitle(): String = streamTitle.ifBlank { "Mobile Gaming Streamer" }
+    private fun currentStreamTitle(): String = streamTitle.ifBlank { "ARCSTREAM" }
 
     /** Channel identity from the chat notes, never fabricated. */
     private fun currentChannelLabel(): String {

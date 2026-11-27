@@ -213,7 +213,7 @@ class MainActivity : ComponentActivity() {
     // N3 provisioning state (per GO LIVE; the RTMP key inside
     // [provisioned] is memory-only and cleared after handoff).
     private var provisioning by mutableStateOf(false)
-    private var directTitle by mutableStateOf("Mobile Gaming Streamer")
+    private var directTitle by mutableStateOf("ARCSTREAM")
     private var directPrivacy by mutableStateOf("unlisted")
     private var provisionThread: Thread? = null
     @Volatile private var provisionCancelled = false
@@ -1040,8 +1040,8 @@ class MainActivity : ComponentActivity() {
         loadStreamingMode()
         // N3/N6: governor switch + Direct broadcast metadata (validated).
         abrEnabled = appPreferences.getBoolean("abr_enabled", true)
-        directTitle = appPreferences.getString("direct_title", "Mobile Gaming Streamer")
-            ?.ifBlank { "Mobile Gaming Streamer" } ?: "Mobile Gaming Streamer"
+        directTitle = appPreferences.getString("direct_title", "ARCSTREAM")
+            ?.ifBlank { "ARCSTREAM" } ?: "ARCSTREAM"
         directPrivacy = appPreferences.getString("direct_privacy", "unlisted")
             ?.takeIf { YouTubeDirectApi.Privacy.isValid(it) }
             ?: "unlisted"
@@ -1817,7 +1817,7 @@ class MainActivity : ComponentActivity() {
         )
         status = "Preparing your YouTube broadcast…"
         CrashCapture.crumb(this, "provisioning started")
-        val title = directTitle.ifBlank { "Mobile Gaming Streamer" }
+        val title = directTitle.ifBlank { "ARCSTREAM" }
         val privacy = directPrivacy
         // The rendition this session will actually encode, declared to
         // YouTube with the stream. Captured HERE (UI thread, before the

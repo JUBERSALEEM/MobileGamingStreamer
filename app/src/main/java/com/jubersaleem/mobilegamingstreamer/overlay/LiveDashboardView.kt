@@ -192,7 +192,7 @@ class LiveDashboardView(
                 background = rounded(metrics.iconPx / 2, metrics.iconBackground)
             }
         }
-        view.contentDescription = "Mobile Gaming Streamer"
+        view.contentDescription = "ARCSTREAM"
         view.isClickable = true
         view.setOnClickListener { onExpand() }
         return view

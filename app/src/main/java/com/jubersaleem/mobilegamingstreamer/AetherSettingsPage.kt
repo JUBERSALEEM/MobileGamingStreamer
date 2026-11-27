@@ -1,1119 +1,128 @@
 package com.jubersaleem.mobilegamingstreamer
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Cast
-import androidx.compose.material.icons.rounded.Group
-import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.MonitorHeart
-import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material.icons.rounded.Tune
-import androidx.compose.material.icons.rounded.VerifiedUser
-import androidx.compose.material.icons.rounded.WbSunny
-import androidx.compose.material3.Icon
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.*
+import androidx.compose.ui.graphics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import com.jubersaleem.mobilegamingstreamer.destinations.CustomDestinationPolicy
-import com.jubersaleem.mobilegamingstreamer.destinations.CustomRtmpDestination
-import com.jubersaleem.mobilegamingstreamer.destinations.NeuSettingsPresenter
-import com.jubersaleem.mobilegamingstreamer.destinations.NeuSettingsPresenter.Dot
-import com.jubersaleem.mobilegamingstreamer.destinations.NeuSettingsPresenter.Plate
-import com.jubersaleem.mobilegamingstreamer.destinations.NeuSettingsPresenter.Toggle
+import androidx.compose.ui.unit.*
 
-private val YT_RED = Color(0xFFFF0033)
-private val TWITCH_PURPLE = Color(0xFF9146FF)
-private val TIKTOK_CYAN = Color(0xFF25F4EE)
-private val KICK_GREEN = Color(0xFF53FC18)
-private val FB_BLUE = Color(0xFF1877F2)
-private val IG_PINK = Color(0xFFF472B6)
-private val CUSTOM_SKY = Color(0xFF0284C7)
+/** UI-only projection of real destination state. No demo defaults or credentials. */
+data class ArcstreamDestinationUi(
+    val id: String, val badge: String, val badgeColor: Color,
+    val name: String, val status: String, val chip: String,
+    val selected: Boolean, val configured: Boolean, val requiresSignIn: Boolean = false
+)
 
-/** Dot color for the studio-palette swatches (each palette's accent). */
-private fun paletteDot(palette: StudioPalette): Color = when (palette) {
-    StudioPalette.DEFAULT -> Color(0xFF38BDF8)
-    StudioPalette.SLATE -> Color(0xFF22D3EE)
-    StudioPalette.PASTEL -> Color(0xFF4F46E5)
-    StudioPalette.EMERALD -> Color(0xFF10B981)
-    StudioPalette.CORAL -> Color(0xFFFB7185)
-    StudioPalette.OBSIDIAN -> Color(0xFFA78BFA)
-}
+/** Implemented by the application bridge, not by local remember-based demo state. */
+data class ArcstreamSettingsActions(
+    val back: () -> Unit,
+    val addDestination: () -> Unit,
+    val signInYouTube: () -> Unit,
+    val configureDestination: (String) -> Unit,
+    val toggleDestination: (String, Boolean) -> Unit,
+    val navigate: (String) -> Unit
+)
 
-/** Platform accent + monogram for a destination row (real rows only). */
-private fun platformLook(id: String, name: String): Pair<Color, String> = when {
-    id == CustomDestinationPolicy.YOUTUBE_ID -> YT_RED to "YT"
-    else -> when {
-        name.contains("twitch", true) -> TWITCH_PURPLE to "TW"
-        name.contains("tiktok", true) -> TIKTOK_CYAN to "TT"
-        name.contains("kick", true) -> KICK_GREEN to "K"
-        name.contains("facebook", true) || name.contains("meta", true) -> FB_BLUE to "f"
-        name.contains("instagram", true) -> IG_PINK to "IG"
-        name.contains("youtube", true) -> YT_RED to "YT"
-        else -> CUSTOM_SKY to name.trim().take(2).uppercase().ifBlank { "R" }
-    }
-}
-
-private sealed interface AetherSheet {
-    data object None : AetherSheet
-    data object AddRtmp : AetherSheet
-    data class EditRtmp(val record: CustomRtmpDestination) : AetherSheet
-    data class YouTube(val dest: OutputLayoutDestination) : AetherSheet
-}
-
-/**
- * The AetherCast Streaming Settings page — the approved sky-neumorphic
- * redesign, implemented 1:1 from the design spec while wired to the
- * app's REAL state and actions: the destination rows are the live
- * GO LIVE selection, the toggles arm real outputs, stream keys go
- * into the Keystore vault through the existing handlers, YouTube
- * sign-in is the real Google OAuth flow (never an email/password
- * form), and the appearance swatches select the real studio palettes.
- */
 @Composable
-fun AetherSettingsPage(
-    versionLabel: String,
-    destinations: List<OutputLayoutDestination>,
-    customRecords: List<CustomRtmpDestination>,
-    customDestinationKeys: Map<String, Boolean>,
-    studioPalette: StudioPalette,
-    broadcastActive: Boolean,
-    broadcastStarting: Boolean,
-    onToggleDestination: (String, Boolean) -> Unit,
-    onYouTubeSignIn: () -> Unit,
-    onManageAccounts: () -> Unit,
-    onAddCustomDestination: (String, String, String) -> Unit,
-    onUpdateCustomDestination: (String, String, String, String?) -> Unit,
-    onDeleteCustomDestination: (String) -> Unit,
-    onStudioPaletteChange: (StudioPalette) -> Unit,
-    onBroadcastManager: () -> Unit,
-    onAppearance: () -> Unit,
-    onAdvanced: () -> Unit,
-    onDiagnostics: () -> Unit,
-    onAbout: () -> Unit,
-    onTerms: () -> Unit,
-    onPrivacy: () -> Unit
-) {
-    var sheet by remember { mutableStateOf<AetherSheet>(AetherSheet.None) }
-    var toast by remember { mutableStateOf<Pair<String, Color>?>(null) }
+private fun ArcstreamEyebrow(text: String) {
+    Text(text, color = ArcstreamDesign.blue, fontSize = 10.5.sp,
+        fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
+}
 
-    fun showToast(message: String, tone: Color) {
-        toast = message to tone
+/** Normal Settings view, newly written against the user's ARCSTREAM reference. */
+@Composable
+fun ArcstreamSettingsPage(destinations: List<ArcstreamDestinationUi>, actions: ArcstreamSettingsActions) {
+    var menu by remember { mutableStateOf(false) }
+    fun activate(item: ArcstreamDestinationUi) {
+        when {
+            item.requiresSignIn -> actions.signInYouTube()
+            !item.configured -> actions.configureDestination(item.id)
+            else -> actions.toggleDestination(item.id, !item.selected)
+        }
     }
-
-    Box(Modifier.fillMaxWidth()) {
-        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            // ---- Top panel: brand plate + quick action cluster ----
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                val plateShape = RoundedCornerShape(26.dp)
-                Row(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(plateShape)
-                        .neuRaised(plateShape)
-                        .background(NeuSky.raisedBrush, plateShape)
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    NeuBrandEmblem(tile = 44.dp)
-                    Column(Modifier.weight(1f)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                "AETHERCAST",
-                                color = NeuSky.ink,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.ExtraBold
-                            )
-                            Spacer(Modifier.width(6.dp))
-                            // The dot is the live session truth, not decoration.
-                            Box(
-                                Modifier
-                                    .size(8.dp)
-                                    .clip(CircleShape)
-                                    .background(
-                                        when {
-                                            broadcastActive -> NeuSky.emeraldDot
-                                            broadcastStarting -> NeuSky.amber
-                                            else -> NeuSky.slateDot
-                                        }
-                                    )
-                            )
-                        }
-                        Text(
-                            "Multi-Relay Deck • v$versionLabel",
-                            color = NeuSky.inkSecondary,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1
-                        )
+    LazyColumn(Modifier.fillMaxSize().background(Brush.verticalGradient(ArcstreamDesign.background)).statusBarsPadding(),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        item {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ArcstreamIconButton(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, "Go back", actions.back)
+                Row(Modifier.weight(1f).arcstreamSurface(50.dp, 6.dp).padding(horizontal = 10.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(Modifier.size(26.dp).background(Brush.linearGradient(ArcstreamDesign.brand), CircleShape), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Rounded.PlayArrow, null, tint = Color.White, modifier = Modifier.size(15.dp))
                     }
+                    Text("ARCSTREAM", color = ArcstreamDesign.text, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = .2.sp, maxLines = 1)
                 }
-                val clusterShape = RoundedCornerShape(26.dp)
-                Row(
-                    modifier = Modifier
-                        .clip(clusterShape)
-                        .neuRaised(clusterShape)
-                        .background(NeuSky.raisedBrush, clusterShape)
-                        .padding(8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    NeuIconWellButton(icon = Icons.Rounded.Add, tint = NeuSky.skyEyebrow) {
-                        sheet = AetherSheet.AddRtmp
-                    }
-                    NeuIconWellButton(icon = Icons.Rounded.Tune, tint = NeuSky.ink) {
-                        onAppearance()
-                    }
-                }
-            }
-
-            // ---- Heading block ----
-            Column(Modifier.padding(horizontal = 4.dp)) {
-                Text(
-                    "BROADCAST ROUTING",
-                    color = NeuSky.skyEyebrow,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    letterSpacing = 1.7.sp
-                )
-                Text(
-                    "Your studio, your rules",
-                    color = NeuSky.ink,
-                    fontSize = 26.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    lineHeight = 30.sp
-                )
-                Text(
-                    "Configure stream targets, account auth, and encrypted RTMP endpoints.",
-                    color = NeuSky.inkSecondary,
-                    fontSize = 13.sp,
-                    lineHeight = 18.sp
-                )
-            }
-
-            // ---- Streaming destinations ----
-            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-                    verticalAlignment = Alignment.Top,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            "Streaming destinations",
-                            color = NeuSky.ink,
-                            fontSize = 17.5.sp,
-                            fontWeight = FontWeight.ExtraBold
-                        )
-                        Text(
-                            "Tap any pill plate to configure or toggle GO LIVE.",
-                            color = NeuSky.inkSecondary,
-                            fontSize = 12.sp,
-                            lineHeight = 16.sp
-                        )
-                    }
-                    Spacer(Modifier.width(8.dp))
-                    val count = destinations.count { it.enabled }
-                    val pillShape = RoundedCornerShape(50)
-                    Row(
-                        modifier = Modifier
-                            .clip(pillShape)
-                            .neuRaised(pillShape, blur = 7.dp, distance = 2.dp)
-                            .background(NeuSky.raisedBrush, pillShape)
-                            .padding(horizontal = 14.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Box(
-                            Modifier
-                                .size(8.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    if (NeuSettingsPresenter.selectedCountIsHot(count)) {
-                                        NeuSky.rose
-                                    } else {
-                                        NeuSky.slateDot
-                                    }
-                                )
-                        )
-                        Text(
-                            NeuSettingsPresenter.selectedCountText(count),
-                            color = if (NeuSettingsPresenter.selectedCountIsHot(count)) {
-                                NeuSky.rose
-                            } else {
-                                NeuSky.inkMuted
-                            },
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            letterSpacing = 1.sp
-                        )
-                    }
-                }
-
-                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    destinations.forEach { dest ->
-                        val isYouTube = dest.id == CustomDestinationPolicy.YOUTUBE_ID
-                        val record = customRecords.firstOrNull { it.id == dest.id }
-                        val (badgeTint, badge) = platformLook(dest.id, dest.name)
-                        val meta = NeuSettingsPresenter.present(
-                            isYouTube = isYouTube,
-                            linked = dest.selectable,
-                            selected = dest.enabled,
-                            urlValid = record?.let {
-                                com.jubersaleem.mobilegamingstreamer.StreamUrlValidator
-                                    .isValidRtmpServerUrl(it.serverUrl)
-                            } ?: (dest.detail != "Invalid server URL"),
-                            hasKey = customDestinationKeys[dest.id] == true
-                        )
-                        AetherDestCard(
-                            dest = dest,
-                            meta = meta,
-                            badge = badge,
-                            badgeTint = badgeTint,
-                            onCardClick = {
-                                when {
-                                    isYouTube -> sheet = AetherSheet.YouTube(dest)
-                                    record != null -> sheet = AetherSheet.EditRtmp(record)
-                                }
-                            },
-                            onToggle = {
-                                when {
-                                    isYouTube && !dest.selectable -> {
-                                        showToast("Sign in to YouTube first", NeuSky.amber)
-                                        sheet = AetherSheet.YouTube(dest)
-                                    }
-                                    !isYouTube && !meta.toggleDirect -> {
-                                        showToast("Add server URL & stream key first", NeuSky.amber)
-                                        record?.let { sheet = AetherSheet.EditRtmp(it) }
-                                    }
-                                    else -> {
-                                        onToggleDestination(dest.id, !dest.enabled)
-                                        showToast(
-                                            if (!dest.enabled) "${dest.name} enabled for GO LIVE"
-                                            else "${dest.name} turned OFF",
-                                            if (!dest.enabled) NeuSky.emeraldDot else NeuSky.slateDot
-                                        )
-                                    }
-                                }
-                            }
-                        )
-                    }
-                }
-
-                // Add Destination pill + the encryption truth.
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    val addShape = RoundedCornerShape(50)
-                    val addInteractions = remember { MutableInteractionSource() }
-                    Row(
-                        modifier = Modifier
-                            .clip(addShape)
-                            .neuRaised(addShape, blur = 9.dp, distance = 3.dp)
-                            .background(NeuSky.raisedBrush, addShape)
-                            .neuScaleOnPress(addInteractions)
-                            .clickable(
-                                interactionSource = addInteractions, indication = null
-                            ) { sheet = AetherSheet.AddRtmp }
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Box(
-                            Modifier
-                                .size(24.dp)
-                                .clip(CircleShape)
-                                .background(NeuSky.sky.copy(alpha = 0.2f)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                Icons.Rounded.Add,
-                                contentDescription = null,
-                                tint = NeuSky.skyEyebrow,
-                                modifier = Modifier.size(14.dp)
-                            )
-                        }
-                        Text(
-                            "Add Destination",
-                            color = NeuSky.ink,
-                            fontSize = 12.5.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                    Text(
-                        "Keys stay encrypted locally on this device",
-                        color = NeuSky.inkFaint,
-                        fontSize = 11.sp,
-                        lineHeight = 14.sp,
-                        modifier = Modifier.width(165.dp)
-                    )
-                }
-
-                Text(
-                    "Selections apply to your next GO LIVE. Custom RTMP streams start directly without YouTube sign-in or quota limits.",
-                    color = NeuSky.inkSecondary,
-                    fontSize = 12.sp,
-                    lineHeight = 17.sp,
-                    modifier = Modifier.padding(horizontal = 4.dp)
-                )
-                Text(
-                    "Connecting or enabling a platform here only makes it available. Choose which platforms each stream uses on the stream page.",
-                    color = NeuSky.inkFaint,
-                    fontSize = 11.5.sp,
-                    lineHeight = 16.sp,
-                    modifier = Modifier.padding(horizontal = 4.dp)
-                )
-            }
-
-            // ---- Accounts (moved into Settings; real link state) ----
-            val youtubeRow = destinations.firstOrNull { it.id == CustomDestinationPolicy.YOUTUBE_ID }
-            val youtubeLinked = youtubeRow?.selectable ?: false
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                NeuSectionEyebrow("ACCOUNTS")
-                NeuRowCard(
-                    icon = Icons.Rounded.Person,
-                    iconTint = YT_RED,
-                    title = "YouTube account",
-                    subtitle = if (youtubeLinked) {
-                        youtubeRow?.detail ?: "Connected"
-                    } else {
-                        "Not linked — tap to sign in with Google"
-                    },
-                    onClick = { if (youtubeLinked) onManageAccounts() else onYouTubeSignIn() }
-                )
-                NeuRowCard(
-                    icon = Icons.Rounded.Group,
-                    iconTint = NeuSky.skyEyebrow,
-                    title = "Manage accounts",
-                    subtitle = "Grants, linked providers and privacy controls.",
-                    onClick = onManageAccounts
-                )
-            }
-
-            // ---- Appearance / Neumorphism studio card ----
-            val cardShape = RoundedCornerShape(32.dp)
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(cardShape)
-                    .neuRaised(cardShape)
-                    .background(NeuSky.raisedBrush, cardShape)
-                    .padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Row(verticalAlignment = Alignment.Top) {
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            "APPEARANCE",
-                            color = NeuSky.skyEyebrow,
-                            fontSize = 10.5.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            letterSpacing = 1.7.sp
-                        )
-                        Text(
-                            "Neumorphism studio",
-                            color = NeuSky.ink,
-                            fontSize = 19.sp,
-                            fontWeight = FontWeight.ExtraBold
-                        )
-                    }
-                    Spacer(Modifier.width(8.dp))
-                    val badgeShape = RoundedCornerShape(50)
-                    Row(
-                        modifier = Modifier
-                            .clip(badgeShape)
-                            .neuInset(badgeShape, blur = 6.dp, distance = 2.dp)
-                            .padding(horizontal = 14.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Box(Modifier.size(8.dp).clip(CircleShape).background(NeuSky.emerald))
-                        Text(
-                            "${studioPalette.label.uppercase()} ACTIVE",
-                            color = NeuSky.emeraldBadge,
-                            fontSize = 10.5.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            letterSpacing = 1.sp
-                        )
-                    }
-                }
-                Text(
-                    "Every screen, menu and dialog is sculpted from the same surfaces: raised plates lit from top-left, carved inset wells and tactile pill states.",
-                    color = NeuSky.inkSecondary,
-                    fontSize = 12.5.sp,
-                    lineHeight = 17.sp
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    StudioPalette.values().forEach { palette ->
-                        Box(Modifier.weight(1f)) {
-                            NeuSwatchPill(
-                                selected = palette == studioPalette,
-                                dotColor = paletteDot(palette),
-                                contentDescription = palette.label
-                            ) {
-                                onStudioPaletteChange(palette)
-                            }
+                ArcstreamIconButton(Icons.Rounded.Add, "Add RTMP destination", actions.addDestination)
+                Box {
+                    ArcstreamIconButton(Icons.Rounded.MoreVert, "Deck menus", { menu = true })
+                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        listOf("Stream", "Scenes", "Audio", "Accounts", "Settings").forEach { route ->
+                            DropdownMenuItem(text = { Text(route) }, onClick = { menu = false; actions.navigate(route) })
                         }
                     }
                 }
-                Text(
-                    "Swatches switch the studio palette for every themed screen. No account, no cloud theme and no extra downloads.",
-                    color = NeuSky.inkFaint,
-                    fontSize = 11.5.sp,
-                    lineHeight = 15.sp
-                )
-            }
-
-            // ---- APP SETTINGS ----
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                NeuSectionEyebrow("APP SETTINGS")
-                NeuRowCard(
-                    icon = Icons.Rounded.WbSunny,
-                    iconTint = NeuSky.skyEyebrow,
-                    title = "Appearance",
-                    subtitle = "Palettes, surface style, wallpapers and frost.",
-                    onClick = onAppearance
-                )
-                NeuRowCard(
-                    icon = Icons.Rounded.Cast,
-                    iconTint = NeuSky.emeraldBadge,
-                    title = "Broadcast Manager",
-                    subtitle = "Stream presets, metadata and destination profiles.",
-                    onClick = onBroadcastManager
-                )
-                NeuRowCard(
-                    icon = Icons.Rounded.Tune,
-                    iconTint = Color(0xFF4F46E5),
-                    title = "Advanced Settings",
-                    subtitle = "Bitrate governor, keyframes and encoder options.",
-                    onClick = onAdvanced
-                )
-                NeuRowCard(
-                    icon = Icons.Rounded.MonitorHeart,
-                    iconTint = NeuSky.emeraldBadge,
-                    title = "Stream Diagnostics",
-                    subtitle = "Measured session telemetry. No secrets shown.",
-                    onClick = onDiagnostics
-                )
-            }
-
-            // ---- LEGAL & PRIVACY ----
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                NeuSectionEyebrow("LEGAL & PRIVACY")
-                NeuRowCard(
-                    icon = Icons.Rounded.Info,
-                    iconTint = NeuSky.skyEyebrow,
-                    title = "About Aethercast",
-                    subtitle = "The relay engine, build info and studio architecture.",
-                    onClick = onAbout
-                )
-                NeuRowCard(
-                    icon = Icons.Rounded.Lock,
-                    iconTint = NeuSky.rose,
-                    title = "Privacy Policy",
-                    subtitle = "What the app captures, stores and shares.",
-                    onClick = onPrivacy
-                )
-                NeuRowCard(
-                    icon = Icons.Rounded.VerifiedUser,
-                    iconTint = NeuSky.amber,
-                    title = "Terms & Conditions",
-                    subtitle = "The rules that apply when you broadcast.",
-                    onClick = onTerms
-                )
-            }
-
-            Text(
-                "Preferences are saved on this device. No account is required.",
-                color = NeuSky.inkFaint,
-                fontSize = 11.5.sp,
-                modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 8.dp),
-                textAlign = TextAlign.Center
-            )
-        }
-
-        // Toast (top-center over the page content).
-        Row(
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .fillMaxWidth(),
-            horizontalArrangement = Arrangement.Center
-        ) {
-            NeuToastHost(
-                message = toast?.first,
-                tone = toast?.second ?: NeuSky.emeraldDot,
-                onShown = { toast = null }
-            )
-        }
-    }
-
-    // ---- Sheets ----
-    when (val open = sheet) {
-        is AetherSheet.AddRtmp -> NeuBottomSheet(
-            visible = true,
-            onDismiss = { sheet = AetherSheet.None }
-        ) {
-            AddRtmpSheetContent(
-                onAdd = { name, url, key ->
-                    onAddCustomDestination(name, url, key)
-                    sheet = AetherSheet.None
-                    showToast("$name added & enabled", NeuSky.emeraldDot)
-                }
-            )
-        }
-        is AetherSheet.EditRtmp -> NeuBottomSheet(
-            visible = true,
-            onDismiss = { sheet = AetherSheet.None }
-        ) {
-            EditRtmpSheetContent(
-                record = open.record,
-                hasKey = customDestinationKeys[open.record.id] == true,
-                enabled = destinations.firstOrNull { it.id == open.record.id }?.enabled ?: false,
-                onToggle = {
-                    onToggleDestination(open.record.id, !(destinations.firstOrNull { it.id == open.record.id }?.enabled ?: false))
-                },
-                onSave = { id, name, url, key ->
-                    onUpdateCustomDestination(id, name, url, key)
-                    sheet = AetherSheet.None
-                    showToast("$name saved", NeuSky.emeraldDot)
-                },
-                onRemove = { id, name ->
-                    onDeleteCustomDestination(id)
-                    sheet = AetherSheet.None
-                    showToast("$name removed", NeuSky.slateDot)
-                }
-            )
-        }
-        is AetherSheet.YouTube -> NeuBottomSheet(
-            visible = true,
-            onDismiss = { sheet = AetherSheet.None }
-        ) {
-            YouTubeSheetContent(
-                dest = open.dest,
-                onToggle = {
-                    onToggleDestination(open.dest.id, !open.dest.enabled)
-                    showToast(
-                        if (!open.dest.enabled) "YouTube enabled for GO LIVE" else "YouTube turned OFF",
-                        if (!open.dest.enabled) NeuSky.emeraldDot else NeuSky.slateDot
-                    )
-                },
-                onSignIn = {
-                    sheet = AetherSheet.None
-                    onYouTubeSignIn()
-                }
-            )
-        }
-        AetherSheet.None -> Unit
-    }
-}
-
-/** Compact inset-well icon button for the top action cluster. */
-@Composable
-private fun NeuIconWellButton(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    tint: Color,
-    contentDescription: String? = null,
-    onClick: () -> Unit
-) {
-    val interactions = remember { MutableInteractionSource() }
-    Box(
-        modifier = Modifier
-            .size(40.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .neuInset(RoundedCornerShape(16.dp))
-            .neuScaleOnPress(interactions)
-            .clickable(interactionSource = interactions, indication = null) { onClick() },
-        contentAlignment = Alignment.Center
-    ) {
-        Icon(icon, contentDescription = contentDescription, tint = tint, modifier = Modifier.size(17.dp))
-    }
-}
-
-private fun Dot.color(): Color = when (this) {
-    Dot.EMERALD -> NeuSky.emeraldDot
-    Dot.AMBER -> NeuSky.amber
-    Dot.SLATE -> NeuSky.slateDot
-    Dot.ROSE -> NeuSky.rose
-    Dot.SKY -> NeuSky.sky
-}
-
-/** One destination card (the mockup's pill plate, real state). */
-@Composable
-private fun AetherDestCard(
-    dest: OutputLayoutDestination,
-    meta: NeuSettingsPresenter.Meta,
-    badge: String,
-    badgeTint: Color,
-    onCardClick: () -> Unit,
-    onToggle: () -> Unit
-) {
-    val shape = RoundedCornerShape(50)
-    val interactions = remember { MutableInteractionSource() }
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .then(
-                if (meta.plate == Plate.DISABLED) {
-                    Modifier.neuInset(shape)
-                } else {
-                    Modifier.neuRaised(shape).background(NeuSky.raisedBrush, shape)
-                }
-            )
-            .neuScaleOnPress(interactions, 0.97f)
-            .clickable(interactionSource = interactions, indication = null) { onCardClick() }
-            .padding(start = 10.dp, end = 14.dp, top = 10.dp, bottom = 10.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Row(
-            Modifier.weight(1f),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            NeuPlatformMark(badge, badgeTint)
-            Column(Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        dest.name,
-                        color = NeuSky.ink,
-                        fontSize = 14.5.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        maxLines = 1
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Box(
-                        Modifier
-                            .size(6.dp)
-                            .clip(CircleShape)
-                            .background(meta.dot.color())
-                    )
-                }
-                Text(
-                    meta.subtitle,
-                    color = NeuSky.inkSecondary,
-                    fontSize = 11.5.sp,
-                    maxLines = 1
-                )
             }
         }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            NeuStateLabel(
-                meta.stateText,
-                when (meta.dot) {
-                    Dot.EMERALD -> NeuSky.emeraldBadge
-                    Dot.AMBER -> NeuSky.amberText
-                    Dot.SLATE -> NeuSky.inkMuted
-                    Dot.ROSE -> NeuSky.rose
-                    Dot.SKY -> NeuSky.skyEyebrow
-                }
-            )
-            Spacer(Modifier.width(8.dp))
-            NeuPillToggle(
-                checked = meta.toggle == Toggle.ON,
-                enabled = meta.toggle != Toggle.LOCKED,
-                onCheckedChange = onToggle,
-                contentDescription = "Toggle ${dest.name}"
-            )
-        }
-    }
-}
-
-/** Platform quick-preset chip row inside the Add sheet. */
-@Composable
-private fun PresetChips(onPick: (NeuSettingsPresenter.RtmpPreset) -> Unit) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        NeuSettingsPresenter.PRESETS.forEach { preset ->
-            val shape = RoundedCornerShape(50)
-            val interactions = remember { MutableInteractionSource() }
-            Row(
-                modifier = Modifier
-                    .clip(shape)
-                    .then(
-                        if (preset.available) {
-                            Modifier.neuRaised(shape, blur = 6.dp, distance = 2.dp)
-                                .background(NeuSky.raisedBrush, shape)
-                        } else {
-                            Modifier.neuInset(shape)
-                        }
-                    )
-                    .neuScaleOnPress(interactions, 0.95f)
-                    .clickable(interactionSource = interactions, indication = null) {
-                        if (preset.available) onPick(preset)
-                    }
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                val (tint, badge) = platformLook(preset.id, preset.label)
-                Box(
-                    Modifier
-                        .size(8.dp)
-                        .clip(CircleShape)
-                        .background(if (preset.available) tint else NeuSky.soonDot)
-                )
-                Text(
-                    preset.label,
-                    color = if (preset.available) NeuSky.ink else NeuSky.inkMuted,
-                    fontSize = 11.5.sp,
-                    fontWeight = FontWeight.Bold
-                )
-                if (!preset.available) {
-                    NeuStateLabel("SOON", NeuSky.inkMuted)
-                }
+        item {
+            Column(Modifier.padding(horizontal = 2.dp, vertical = 4.dp)) {
+                ArcstreamEyebrow("BROADCAST ROUTING")
+                Spacer(Modifier.height(3.dp))
+                Text("Your studio, your rules", fontSize = 25.sp, lineHeight = 29.sp,
+                    letterSpacing = (-.5).sp, fontWeight = FontWeight.ExtraBold, color = ArcstreamDesign.text)
+                Spacer(Modifier.height(5.dp))
+                Text("Configure stream targets, account auth, and encrypted RTMP endpoints.", fontSize = 13.sp, lineHeight = 18.sp, color = ArcstreamDesign.muted)
             }
         }
-    }
-}
-
-/** Shared stream-key field with the raised show/hide well. */
-@Composable
-private fun KeyField(
-    value: String,
-    onValueChange: (String) -> Unit,
-    hint: String
-) {
-    var showKey by remember { mutableStateOf(false) }
-    NeuPillInput(
-        value = value,
-        onValueChange = onValueChange,
-        hint = hint,
-        password = !showKey,
-        trailing = {
-            val t = remember { MutableInteractionSource() }
-            Box(
-                Modifier
-                    .size(32.dp)
-                    .clip(CircleShape)
-                    .neuRaised(CircleShape, blur = 4.dp, distance = 1.dp)
-                    .background(NeuSky.raisedBrush, CircleShape)
-                    .clickable(interactionSource = t, indication = null) { showKey = !showKey },
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    Icons.Rounded.Lock,
-                    contentDescription = if (showKey) "Hide stream key" else "Show stream key",
-                    tint = NeuSky.inkMuted,
-                    modifier = Modifier.size(15.dp)
-                )
+        item {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("Streaming destinations", Modifier.weight(1f), fontSize = 15.sp, fontWeight = FontWeight.Bold, color = ArcstreamDesign.text)
+                Text("${destinations.count { it.selected }} SELECTED", Modifier.arcstreamSurface(50.dp, 4.dp).padding(horizontal = 10.dp, vertical = 5.dp),
+                    fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, color = ArcstreamDesign.muted)
+            }
+            Text("Tap any pill plate to configure or toggle GO LIVE.", fontSize = 11.5.sp, color = ArcstreamDesign.muted)
+        }
+        items(destinations, key = { it.id }) { item ->
+            Row(Modifier.fillMaxWidth().arcstreamSurface(24.dp).clickable { activate(item) }.padding(horizontal = 12.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(Modifier.size(38.dp).arcstreamSurface(50.dp, 3.dp), contentAlignment = Alignment.Center) {
+                    Text(item.badge, color = item.badgeColor, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
+                }
+                Column(Modifier.weight(1f)) {
+                    Text(item.name, color = ArcstreamDesign.text, fontSize = 13.5.sp, fontWeight = FontWeight.Bold)
+                    Text(item.status, color = ArcstreamDesign.muted, fontSize = 11.sp)
+                }
+                Text(item.chip, fontSize = 9.5.sp, fontWeight = FontWeight.ExtraBold, color = if (item.selected) Color(0xFF15803D) else Color(0xFFB45309))
+                ArcstreamSwitch(item.selected, item.configured && !item.requiresSignIn, item.name) { activate(item) }
             }
         }
-    )
-}
-
-@Composable
-private fun SheetLabel(text: String) {
-    Text(
-        text,
-        color = NeuSky.inkSecondary,
-        fontSize = 11.sp,
-        fontWeight = FontWeight.ExtraBold,
-        letterSpacing = 1.sp
-    )
-}
-
-@Composable
-private fun AddRtmpSheetContent(onAdd: (String, String, String) -> Unit) {
-    var name by remember { mutableStateOf("") }
-    var url by remember { mutableStateOf("") }
-    var key by remember { mutableStateOf("") }
-    var banner by remember { mutableStateOf<Pair<String, Color>?>(null) }
-
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            NeuPlatformMark("+", NeuSky.skyEyebrow)
-            Column {
-                Text(
-                    "Add RTMP Destination",
-                    color = NeuSky.ink,
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.ExtraBold
-                )
-                Text(
-                    "Connect any custom or platform RTMP endpoint",
-                    color = NeuSky.inkSecondary,
-                    fontSize = 12.sp
-                )
+        item {
+            Column(Modifier.fillMaxWidth().arcstreamSurface(card = true).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                TextButton(onClick = actions.addDestination) { Icon(Icons.Rounded.Add, null); Text("Add Destination") }
+                Text("Keys stay encrypted locally on this device", fontSize = 11.5.sp, color = ArcstreamDesign.navy)
+                HorizontalDivider(color = Color.White.copy(alpha = .75f))
+                Text("Selections apply to your next GO LIVE. Custom RTMP streams start directly without YouTube sign-in or quota limits.", fontSize = 11.5.sp, lineHeight = 16.sp, color = ArcstreamDesign.muted)
+                Text("Connecting or enabling a platform here only makes it available. Choose which platforms each stream uses on the stream page.", fontSize = 11.5.sp, lineHeight = 16.sp, color = ArcstreamDesign.muted)
             }
         }
-
-        PresetChips(onPick = { preset -> name = preset.label; url = preset.serverUrl })
-
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            SheetLabel("DESTINATION LABEL")
-            NeuPillInput(value = name, onValueChange = { name = it }, hint = "e.g., Kick, Trovo, Backup RTMP")
-        }
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            SheetLabel("RTMP SERVER URL")
-            NeuPillInput(value = url, onValueChange = { url = it }, hint = "rtmp://a.rtmp.youtube.com/live2")
-        }
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            SheetLabel("STREAM KEY")
-            KeyField(value = key, onValueChange = { key = it }, hint = "Enter stream key (required)")
-        }
-
-        banner?.let { (message, tone) ->
-            Text(message, color = tone, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-        }
-
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-            NeuRaisedButton(
-                label = "Test Port",
-                modifier = Modifier.weight(1f),
-                onClick = {
-                    val valid = com.jubersaleem.mobilegamingstreamer.StreamUrlValidator
-                        .isValidRtmpServerUrl(url)
-                    banner = NeuSettingsPresenter.testPortMessage(url, valid) to
-                        if (valid) NeuSky.sky else NeuSky.rose
-                }
-            )
-            NeuAccentButton(
-                label = "Add & Enable",
-                brush = NeuSky.saveBrush,
-                modifier = Modifier.weight(1f),
-                onClick = {
-                    val error = NeuSettingsPresenter.addError(name, url, key)
-                    if (error == null) onAdd(name.trim(), url.trim(), key.trim()) else banner = error to NeuSky.rose
-                }
-            )
-        }
-    }
-}
-
-@Composable
-private fun EditRtmpSheetContent(
-    record: CustomRtmpDestination,
-    hasKey: Boolean,
-    enabled: Boolean,
-    onToggle: () -> Unit,
-    onSave: (String, String, String, String?) -> Unit,
-    onRemove: (String, String) -> Unit
-) {
-    var name by remember { mutableStateOf(record.displayName()) }
-    var url by remember { mutableStateOf(record.serverUrl) }
-    var key by remember { mutableStateOf("") }
-    var banner by remember { mutableStateOf<Pair<String, Color>?>(null) }
-
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Row(
-                Modifier.weight(1f),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                val (tint, badge) = platformLook(record.id, record.displayName())
-                NeuPlatformMark(badge, tint)
-                Column {
-                    Text(
-                        record.displayName(),
-                        color = NeuSky.ink,
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        maxLines = 1
-                    )
-                    Text("RTMP Server & Stream Key", color = NeuSky.inkSecondary, fontSize = 12.sp)
-                }
-            }
-            NeuPillToggle(
-                checked = enabled,
-                enabled = record.let {
-                    com.jubersaleem.mobilegamingstreamer.StreamUrlValidator
-                        .isValidRtmpServerUrl(it.serverUrl)
-                } && hasKey,
-                large = true,
-                onCheckedChange = onToggle
-            )
-        }
-
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            SheetLabel("DESTINATION NAME")
-            NeuPillInput(value = name, onValueChange = { name = it }, hint = "e.g., Twitch, Kick, Custom RTMP")
-        }
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            SheetLabel("RTMP SERVER URL")
-            NeuPillInput(value = url, onValueChange = { url = it }, hint = "rtmp://a.rtmp.youtube.com/live2")
-        }
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            SheetLabel("STREAM KEY")
-            KeyField(value = key, onValueChange = { key = it }, hint = if (hasKey) "Saved • leave blank to keep it" else "Paste stream key")
-        }
-
-        banner?.let { (message, tone) ->
-            Text(message, color = tone, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-        }
-
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-            NeuRaisedButton(
-                label = "Test Connection",
-                modifier = Modifier.weight(1f),
-                onClick = {
-                    val valid = com.jubersaleem.mobilegamingstreamer.StreamUrlValidator
-                        .isValidRtmpServerUrl(url)
-                    banner = NeuSettingsPresenter.testPortMessage(url, valid) to
-                        if (valid) NeuSky.sky else NeuSky.rose
-                }
-            )
-            NeuAccentButton(
-                label = "Save Changes",
-                brush = NeuSky.saveBrush,
-                modifier = Modifier.weight(1f),
-                onClick = {
-                    val error = NeuSettingsPresenter.saveError(name, url)
-                    if (error == null) {
-                        // Blank key = keep the saved one (null passes through).
-                        onSave(record.id, name.trim(), url.trim(), key.trim().ifEmpty { null })
-                    } else {
-                        banner = error to NeuSky.rose
-                    }
-                }
-            )
-        }
-
-        val removeInteractions = remember { MutableInteractionSource() }
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(50))
-                .neuInset(RoundedCornerShape(50))
-                .neuScaleOnPress(removeInteractions)
-                .clickable(interactionSource = removeInteractions, indication = null) {
-                    onRemove(record.id, record.displayName())
-                }
-                .padding(vertical = 10.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Text("Remove Destination", color = NeuSky.rose, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-        }
-    }
-}
-
-@Composable
-private fun YouTubeSheetContent(
-    dest: OutputLayoutDestination,
-    onToggle: () -> Unit,
-    onSignIn: () -> Unit
-) {
-    val linked = dest.selectable
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Row(
-                Modifier.weight(1f),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                NeuPlatformMark("YT", YT_RED)
-                Column {
-                    Text(
-                        "YouTube Live",
-                        color = NeuSky.ink,
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.ExtraBold
-                    )
-                    Text(
-                        if (linked) dest.detail else "Creator account sign-in",
-                        color = NeuSky.inkSecondary,
-                        fontSize = 12.sp
-                    )
-                }
-            }
-            if (linked) {
-                NeuPillToggle(checked = dest.enabled, large = true, onCheckedChange = onToggle)
-            }
-        }
-
-        val wellShape = RoundedCornerShape(16.dp)
-        if (linked) {
-            Column(
-                modifier = Modifier.neuInset(wellShape).padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("Channel", color = NeuSky.inkSecondary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                    Text(dest.detail, color = NeuSky.ink, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
-                }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("GO LIVE Routing", color = NeuSky.inkSecondary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                    Text(
-                        if (dest.enabled) "Enabled" else "Paused",
-                        color = if (dest.enabled) NeuSky.emeraldBadge else NeuSky.inkSecondary,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.ExtraBold
-                    )
-                }
-            }
-            NeuRaisedButton(
-                label = "Manage in Accounts",
-                modifier = Modifier.fillMaxWidth(),
-                onClick = onSignIn
-            )
-        } else {
-            Column(
-                modifier = Modifier.neuInset(wellShape).padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Text(
-                    "Sign-in is Google OAuth",
-                    color = NeuSky.ink,
-                    fontSize = 12.5.sp,
-                    fontWeight = FontWeight.ExtraBold
-                )
-                Text(
-                    "The app never collects your Google email or password. Continue to the secure Google account chooser to link your YouTube channel.",
-                    color = NeuSky.inkSecondary,
-                    fontSize = 12.sp,
-                    lineHeight = 16.sp
-                )
-            }
-            NeuAccentButton(
-                label = "Sign In to YouTube",
-                brush = NeuSky.signInBrush,
-                modifier = Modifier.fillMaxWidth(),
-                onClick = onSignIn
-            )
-        }
+        item { ArcstreamEyebrow("APP SETTINGS") }
+        item { ArcstreamNavRow(Icons.Rounded.Tune, ArcstreamDesign.blue, "Advanced Settings", "Bitrate governor, keyframes and encoder options.") { actions.navigate("Advanced") } }
+        item { ArcstreamNavRow(Icons.Rounded.ShowChart, Color(0xFF059669), "Stream Diagnostics", "Measured session telemetry. No secrets shown.") { actions.navigate("Diagnostics") } }
+        item { ArcstreamEyebrow("LEGAL & PRIVACY") }
+        item { ArcstreamNavRow(Icons.Rounded.Info, ArcstreamDesign.sky, "About ARCSTREAM", "The relay engine, build info and studio architecture.") { actions.navigate("About") } }
+        item { ArcstreamNavRow(Icons.Rounded.Lock, Color(0xFFE11D48), "Privacy Policy", "What the app captures, stores and shares.") { actions.navigate("Privacy") } }
+        item { ArcstreamNavRow(Icons.Rounded.CheckCircle, Color(0xFFF59E0B), "Terms & Conditions", "The rules that apply when you broadcast.") { actions.navigate("Terms") } }
+        item { Text("Preferences are saved on this device. No account is required.", Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 18.dp), textAlign = TextAlign.Center, color = ArcstreamDesign.muted, fontSize = 11.sp) }
     }
 }
