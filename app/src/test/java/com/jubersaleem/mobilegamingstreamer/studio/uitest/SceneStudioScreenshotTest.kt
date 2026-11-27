@@ -47,27 +47,26 @@ class SceneStudioScreenshotTest {
         compose.onNodeWithText("GO LIVE").assertExists()
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/arcstream_stream.png")
     }
-    // Match the API 34 install-verification emulator for native modal capture.
-    @Config(sdk = [34], qualifiers = "w411dp-h900dp")
-    @Test fun populatedEditorAndInspector() {
-        // A native screenshot must have stable pixels. Live widget behavior is
-        // covered separately; keep this fixture static rather than freezing
-        // Compose's clock while performScrollTo waits for layout frames.
-        val showcase = portraitShowcaseScene()
-        val scene = showcase.copy(layers = showcase.layers.map { layer ->
-            if (layer.kind == com.jubersaleem.mobilegamingstreamer.scene.SceneLayerKind.CLOCK ||
-                layer.kind == com.jubersaleem.mobilegamingstreamer.scene.SceneLayerKind.TIMER)
-                layer.copy(kind = com.jubersaleem.mobilegamingstreamer.scene.SceneLayerKind.TEXT, text = "Static capture label")
-            else layer
-        })
+    private fun showPopulatedEditor() {
+        val scene = portraitShowcaseScene()
         val editor = SceneEditorState().apply { selectLayer(scene.id, "l1") }
         compose.setContent { StudioShell(StudioUiState(page = "SCENES", scenes = listOf(scene), activeSceneId = scene.id,
             sceneRoute = SceneStudioRoute.Editor(scene.id)), StudioActions(), editor) }
+    }
+
+    @Test fun populatedEditor() {
+        showPopulatedEditor()
+        compose.onNodeWithText("Layers (4)").assertIsDisplayed()
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/arcstream_populated_editor.png")
-        compose.onNodeWithText("Inspect selected layer").performScrollTo()
-        compose.onNodeWithText("Inspect selected layer").performClick()
+    }
+
+    @Test fun selectedLayerInspector() {
+        // Use a fresh Activity: native hardware PixelCopy capture initializes a
+        // renderer; opening another window after capture can leave Robolectric
+        // continuously scheduling traversals. Test the real dialog before capture.
+        showPopulatedEditor()
+        compose.onNodeWithText("Inspect selected layer").performScrollTo().performClick()
         compose.onNodeWithText("Layer inspector · TEXT").assertIsDisplayed()
         compose.onNode(isDialog()).captureRoboImage("build/outputs/roborazzi/arcstream_layer_inspector.png")
     }
-
 }

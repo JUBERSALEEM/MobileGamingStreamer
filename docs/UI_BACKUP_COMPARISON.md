@@ -189,3 +189,10 @@ valid workaround. The native screenshot fixture now uses static TEXT placements
 in place of its CLOCK/TIMER placements and uses normal clock advancement. This
 is test-only deterministic capture data, not a production widget change; the
 inspector assertion and all interaction/unit tests remain enabled.
+
+Further diagnosis: the timeout consistently occurs on the inspector assertion
+*after* the first native hardware capture. The editor and inspector captures are
+now separate tests/Activity lifecycles, so a PixelCopy renderer initialized for
+the first window cannot leak traversals into a newly opened dialog. Restored the
+original live CLOCK/TIMER fixture and default API 35 configuration; no static
+substitution or frozen clock remains. Both screenshot assertions still execute.
