@@ -59,7 +59,13 @@ class PrefsChatQuotaStore(context: Context) : ChatQuotaStore {
 
     companion object {
         const val PREFS = "mgs_chat_prefs"
-        private const val KEY_LEDGER = "youtube_quota_ledger_v1"
+
+        /**
+         * Public for the service-side DAILY quota estimate (the overlay
+         * "today ≈ N units" line reads this persisted ledger directly;
+         * the encoding format is [ChatQuotaLedger.encode]).
+         */
+        const val KEY_LEDGER = "youtube_quota_ledger_v1"
     }
 }
 

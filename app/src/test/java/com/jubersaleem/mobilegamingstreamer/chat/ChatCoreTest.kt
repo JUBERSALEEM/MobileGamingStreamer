@@ -25,6 +25,14 @@ class ChatCoreTest {
     }
 
     @Test
+    fun idleResolveCadenceIsSlowAndDistinctFromReconnectLadder() {
+        // The idle cadence must be far slower than the reconnect cap —
+        // each idle retry is a billable liveBroadcasts.list (1 unit).
+        assertTrue(ChatBackoff.IDLE_RESOLVE_DELAY_MS >= 10 * ChatBackoff.MAX_DELAY_MS)
+        assertEquals(600_000L, ChatBackoff.IDLE_RESOLVE_DELAY_MS)
+    }
+
+    @Test
     fun quotaLedgerGuardsAndRollsDays() {
         var ledger = ChatQuotaLedger()
         val dayOne = 10 * ChatQuotaLedger.DAY_MS + 1_000L

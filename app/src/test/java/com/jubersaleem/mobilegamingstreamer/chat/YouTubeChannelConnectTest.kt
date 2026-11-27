@@ -248,7 +248,7 @@ class YouTubeChannelConnectTest {
                 url.contains("channels?") ->
                     result(200, "{\"items\":[{\"snippet\":{\"title\":\"G\"}}]}")
                 url.contains("liveBroadcasts") ->
-                    result(200, "{\"items\":[{\"snippet\":{\"liveChatId\":\"chat9\"}}]}")
+                    result(200, "{\"items\":[{\"snippet\":{\"liveChatId\":\"chat9\"},\"status\":{\"lifeCycleStatus\":\"live\"}}]}")
                 url.contains("liveChat") ->
                     result(200, "{\"pollingIntervalMillis\":60000,\"items\":[]}")
                 else -> result(404, "{}")
@@ -381,7 +381,7 @@ class YouTubeChannelConnectTest {
                     "{\"error\":{\"errors\":[{\"reason\":\"accessNotConfigured\"}]}}"
                 )
                 url.contains("liveBroadcasts") ->
-                    result(200, "{\"items\":[{\"snippet\":{\"liveChatId\":\"chat1\"}}]}")
+                    result(200, "{\"items\":[{\"snippet\":{\"liveChatId\":\"chat1\"},\"status\":{\"lifeCycleStatus\":\"live\"}}]}")
                 url.startsWith("https://www.googleapis.com/youtube/v3/liveChat/messages?") ->
                     result(200, "{\"pollingIntervalMillis\":60000,\"items\":[]}")
                 url.contains("/youtube/v3/liveChatMessages") ->

@@ -93,7 +93,7 @@ class YouTubeAuthFlowTest {
     private fun liveHandler(): (String, String) -> HttpTransport.Result? = { _, url ->
         when {
             url.contains("liveBroadcasts") ->
-                ok("{\"items\":[{\"snippet\":{\"liveChatId\":\"chat9\"}}]}")
+                ok("{\"items\":[{\"snippet\":{\"liveChatId\":\"chat9\"},\"status\":{\"lifeCycleStatus\":\"live\"}}]}")
             url.contains("liveChat") ->
                 ok(
                     "{\"pollingIntervalMillis\":60000," +
@@ -191,7 +191,7 @@ class YouTubeAuthFlowTest {
         val transport = FakeTransport { _, url ->
             when {
                 url.contains("liveBroadcasts") ->
-                    ok("{\"items\":[{\"snippet\":{\"liveChatId\":\"chat9\"}}]}")
+                    ok("{\"items\":[{\"snippet\":{\"liveChatId\":\"chat9\"},\"status\":{\"lifeCycleStatus\":\"live\"}}]}")
                 url.contains("liveChat") -> {
                     lists++
                     if (lists == 1) {
@@ -229,7 +229,7 @@ class YouTubeAuthFlowTest {
         val transport = FakeTransport { _, url ->
             when {
                 url.contains("liveBroadcasts") ->
-                    ok("{\"items\":[{\"snippet\":{\"liveChatId\":\"chat9\"}}]}")
+                    ok("{\"items\":[{\"snippet\":{\"liveChatId\":\"chat9\"},\"status\":{\"lifeCycleStatus\":\"live\"}}]}")
                 url.contains("liveChat") -> {
                     lists++
                     if (lists == 1) {

@@ -5,6 +5,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import com.jubersaleem.mobilegamingstreamer.chat.ChatQuotaLedger
 import com.jubersaleem.mobilegamingstreamer.chat.JsonLite
 import com.jubersaleem.mobilegamingstreamer.direct.YouTubeSessionTelemetry.FailureAction
 import org.junit.Test
@@ -250,5 +251,71 @@ class YouTubeSessionTelemetryTest {
         assertEquals(7L, stats.likes)
         assertNotNull(stats.actualStartMs)
         assertNull("no actualEndTime → still live", stats.actualEndMs)
+    }
+
+    // ---- Daily combined estimate (instrumentation audit) ----
+
+    @Test
+    fun ledgerEntriesCarryTheirCause() {
+        val ledger = YouTubeSessionTelemetry.SessionLedger()
+        ledger.record(
+            "liveBroadcasts.list", YouTubeSessionTelemetry.SessionLedger.Costs.LIVE_BROADCASTS_LIST,
+            true, 1_000L, cause = "studio_discovery"
+        )
+        ledger.record(
+            "videos.list", YouTubeSessionTelemetry.SessionLedger.Costs.VIDEOS_LIST,
+            true, 2_000L, cause = "stats_poll"
+        )
+        ledger.record(
+            "videos.list", YouTubeSessionTelemetry.SessionLedger.Costs.VIDEOS_LIST,
+            false, 3_000L, cause = "stats_poll"
+        )
+        assertEquals("studio_discovery", ledger.stat("liveBroadcasts.list")!!.lastCause)
+        assertEquals("stats_poll", ledger.stat("videos.list")!!.lastCause)
+        // A blank cause never clobbers the last known one.
+        ledger.record(
+            "videos.list", YouTubeSessionTelemetry.SessionLedger.Costs.VIDEOS_LIST,
+            true, 4_000L
+        )
+        assertEquals("stats_poll", ledger.stat("videos.list")!!.lastCause)
+    }
+
+    @Test
+    fun theDailyEstimateCombinesBothGuardrailsAndDiscovery() {
+        val now = 100 * ChatQuotaLedger.DAY_MS + 5_000L
+        val currentDay = ChatQuotaLedger(dayBucket = now / ChatQuotaLedger.DAY_MS, spentUnits = 300)
+        val staleDay = ChatQuotaLedger(dayBucket = now / ChatQuotaLedger.DAY_MS - 1, spentUnits = 9_000)
+        // chat 300 + direct 120 + discovery 5 = 425.
+        assertEquals(
+            425,
+            YouTubeSessionTelemetry.combinedDailyUnits(
+                chatLedgerEncoded = currentDay.encode(),
+                directLedgerEncoded = ChatQuotaLedger(
+                    dayBucket = now / ChatQuotaLedger.DAY_MS, spentUnits = 120
+                ).encode(),
+                nowMs = now,
+                discoveryUnits = 5
+            )
+        )
+        // A stale (previous-day) bucket contributes ZERO — never a
+        // yesterday's spend rolled into today's estimate.
+        assertEquals(
+            5,
+            YouTubeSessionTelemetry.combinedDailyUnits(
+                chatLedgerEncoded = staleDay.encode(),
+                directLedgerEncoded = staleDay.encode(),
+                nowMs = now,
+                discoveryUnits = 5
+            )
+        )
+        // Missing/garbled ledgers are honest zeros, not guesses.
+        assertEquals(
+            7,
+            YouTubeSessionTelemetry.combinedDailyUnits(null, "garbage", now, 7)
+        )
+        assertEquals(
+            0,
+            YouTubeSessionTelemetry.combinedDailyUnits(null, null, now)
+        )
     }
 }

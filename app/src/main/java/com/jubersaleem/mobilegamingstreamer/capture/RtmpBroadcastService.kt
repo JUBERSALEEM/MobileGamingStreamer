@@ -182,6 +182,35 @@ class RtmpBroadcastService : Service() {
     // ---- YouTube session telemetry (quota-optimization task) ----
     /** Session quota ledger: ACTUAL Data API requests, official costs. */
     private val ytLedger = YouTubeSessionTelemetry.SessionLedger()
+
+    /**
+     * Device-reported DAILY estimate (quota-optimization follow-up):
+     * chat provider ledger + direct control-plane ledger (both
+     * persisted per UTC day bucket) + Studio-discovery units (the one
+     * session-ledger method outside those guardrails). Displayed as
+     * "today ≈ N units" — an ESTIMATE from MGS's own ledgers, never a
+     * Cloud Console measurement.
+     */
+    private fun ytDailyEstimateUnits(): Int {
+        val now = System.currentTimeMillis()
+        val chatEncoded = try {
+            getSharedPreferences(
+                com.jubersaleem.mobilegamingstreamer.chat.PrefsChatQuotaStore.PREFS, MODE_PRIVATE
+            ).getString(
+                com.jubersaleem.mobilegamingstreamer.chat.PrefsChatQuotaStore.KEY_LEDGER, null
+            )
+        } catch (_: Exception) {
+            null
+        }
+        val directEncoded = try {
+            getSharedPreferences(DirectQuota.PREFS, MODE_PRIVATE)
+                .getString(DirectQuota.KEY_LEDGER, null)
+        } catch (_: Exception) {
+            null
+        }
+        val discovery = ytLedger.stat("liveBroadcasts.list")?.units ?: 0
+        return YouTubeSessionTelemetry.combinedDailyUnits(chatEncoded, directEncoded, now, discovery)
+    }
     /** User-selectable stats cadence (normal 60s / saver 120s / manual). */
     @Volatile private var ytStatsMode = YouTubeSessionTelemetry.StatsMode.NORMAL
     /** 403 quotaExceeded latch: slow bounded retry, cached values kept. */
@@ -1065,7 +1094,8 @@ class RtmpBroadcastService : Service() {
             is YouTubeChatApi.ApiOutcome.Ok -> {
                 ytLedger.record(
                     "liveBroadcasts.list", YouTubeSessionTelemetry.SessionLedger.Costs.LIVE_BROADCASTS_LIST,
-                    ok = true, nowMs = System.currentTimeMillis()
+                    ok = true, nowMs = System.currentTimeMillis(),
+                    cause = "studio_discovery"
                 )
                 val candidates = outcome.value.map { bc ->
                     YouTubeSessionTelemetry.DiscoveredBroadcast(
@@ -1097,7 +1127,8 @@ class RtmpBroadcastService : Service() {
             is YouTubeChatApi.ApiOutcome.Error -> {
                 ytLedger.record(
                     "liveBroadcasts.list", YouTubeSessionTelemetry.SessionLedger.Costs.LIVE_BROADCASTS_LIST,
-                    ok = false, nowMs = System.currentTimeMillis()
+                    ok = false, nowMs = System.currentTimeMillis(),
+                    cause = "studio_discovery"
                 )
                 recordDiagnostic(DiagnosticEventId.DIRECT_STATS,
                     "discovery attempt $attempt failed: ${outcome.error.reason}")
@@ -3601,14 +3632,16 @@ class RtmpBroadcastService : Service() {
         when (outcome) {
             is DirectStats.Outcome.Ok -> ytLedger.record(
                 "videos.list", YouTubeSessionTelemetry.SessionLedger.Costs.VIDEOS_LIST,
-                ok = true, nowMs = System.currentTimeMillis()
+                ok = true, nowMs = System.currentTimeMillis(),
+                cause = "stats_poll"
             )
             is DirectStats.Outcome.Unavailable ->
                 if (!outcome.failure.retryable || outcome.failure.kind !=
                     com.jubersaleem.mobilegamingstreamer.direct.DirectErrors.Kind.NETWORK) {
                     ytLedger.record(
                         "videos.list", YouTubeSessionTelemetry.SessionLedger.Costs.VIDEOS_LIST,
-                        ok = false, nowMs = System.currentTimeMillis()
+                        ok = false, nowMs = System.currentTimeMillis(),
+                        cause = "stats_poll"
                     )
                 }
         }
@@ -4184,6 +4217,7 @@ class RtmpBroadcastService : Service() {
             putExtra(EXTRA_STATUS_ABR_ENABLED, abrEnabled)
             putExtra(EXTRA_STATUS_YT_QUOTA_UNITS, ytLedger.totalUnits())
             putExtra(EXTRA_STATUS_YT_QUOTA_REQUESTS, ytLedger.totalRequests())
+            putExtra(EXTRA_STATUS_YT_DAILY_UNITS, ytDailyEstimateUnits())
             putExtra(EXTRA_STATUS_ABR_PROOF, abrLastProof)
             putExtra(EXTRA_STATUS_MIC_MUTED, micMuted)
             putExtra(EXTRA_STATUS_FPS, lastOutputFps)
@@ -4519,6 +4553,7 @@ class RtmpBroadcastService : Service() {
         const val EXTRA_STATUS_ABR_ENABLED = "status_abr_enabled"
         /** Session quota ledger (actual requests × documented costs). */
         const val EXTRA_STATUS_YT_QUOTA_UNITS = "status_yt_quota_units"
+        const val EXTRA_STATUS_YT_DAILY_UNITS = "status_yt_daily_units"
         const val EXTRA_STATUS_YT_QUOTA_REQUESTS = "status_yt_quota_requests"
         const val KEY_YT_QUOTA_UNITS = "yt_quota_units"
         const val EXTRA_STATUS_ABR_PROOF = "status_abr_proof"

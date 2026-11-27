@@ -117,6 +117,42 @@ object YouTubeChatApi {
     }
 
     /**
+     * Idle-safe variant of [resolveLiveChatId] (quota-optimization
+     * follow-up): picks a chat ONLY from broadcasts in the `live` or
+     * `liveStarting` stage. The unconstrained fallback above can
+     * attach to the LAST COMPLETED broadcast's archived chat when
+     * nothing is live — an idle dashboard (no bound session) would
+     * then poll a dead chat at the server floor, which is pure quota
+     * burn. Used only while NO session is bound; an in-session attach
+     * keeps the fallback so a broadcast that starts mid-session is
+     * never missed.
+     */
+    fun resolveLiveChatIdStrict(
+        transport: HttpTransport,
+        accessToken: String
+    ): ApiOutcome<String?> {
+        val result = transport.get(
+            "$API_BASE/liveBroadcasts?part=snippet,status&mine=true&maxResults=10",
+            mapOf("Authorization" to "Bearer $accessToken")
+        ) ?: return ApiOutcome.TransportFailed
+        if (result.code != 200) return ApiOutcome.Error(parseApiError(result.body, result.code, "liveBroadcasts.list"))
+        return ApiOutcome.Ok(pickLiveChatIdStrict(JsonLite.parse(result.body)))
+    }
+
+    /** Stage-only liveness pick (no completed-broadcast fallback). */
+    fun pickLiveChatIdStrict(root: JsonLite.Value?): String? {
+        val items = root?.arr("items") ?: return null
+        for (stage in listOf("live", "liveStarting")) {
+            for (item in items) {
+                if (item.obj("status")?.str("lifeCycleStatus") != stage) continue
+                val chat = item.obj("snippet")?.str("liveChatId")?.ifBlank { null } ?: continue
+                return chat
+            }
+        }
+        return null
+    }
+
+    /**
      * Own channel title for the "connected as" line (1 unit). Needs no
      * new scope (`youtube.readonly` covers `channels.list&mine=true`);
      * the title is display-only, kept in memory, never persisted.

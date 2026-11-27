@@ -151,6 +151,7 @@ class FloatingControlService : Service() {
     /** Session YouTube quota ledger (units/requests) — honest debug counter. */
     private var ytQuotaUnits = 0
     private var ytQuotaRequests = 0
+    private var ytDailyUnits = 0
     // N5 compact-dashboard session flags: auto-opened once per live
     // session, never against an explicit user hide.
     private var dashAutoShown = false
@@ -218,6 +219,7 @@ class FloatingControlService : Service() {
             rtmpConfirmedAt = intent.getLongExtra(RtmpBroadcastService.EXTRA_STATUS_RTMP_CONFIRMED_AT, 0L)
             ytQuotaUnits = intent.getIntExtra(RtmpBroadcastService.EXTRA_STATUS_YT_QUOTA_UNITS, ytQuotaUnits)
             ytQuotaRequests = intent.getIntExtra(RtmpBroadcastService.EXTRA_STATUS_YT_QUOTA_REQUESTS, ytQuotaRequests)
+            ytDailyUnits = intent.getIntExtra(RtmpBroadcastService.EXTRA_STATUS_YT_DAILY_UNITS, ytDailyUnits)
             renderFooter()
             directLiveConfirmed = intent.getBooleanExtra(
                 RtmpBroadcastService.EXTRA_STATUS_DIRECT_LIVE_CONFIRMED, false
@@ -1819,6 +1821,12 @@ class FloatingControlService : Service() {
         val lines = mutableListOf(base)
         if (ytQuotaUnits > 0) {
             lines.add("YouTube API: $ytQuotaUnits units this session ($ytQuotaRequests requests)")
+        }
+        if (ytDailyUnits > 0) {
+            // Device-reported ESTIMATE across both persisted day
+            // guardrails (chat + direct) and discovery — explicitly
+            // labelled; never presented as a Cloud Console reading.
+            lines.add("Today ≈ $ytDailyUnits units (device estimate)")
         }
         if (broadcastActive && statsAt > 0L) {
             val ageSec = (System.currentTimeMillis() - statsAt) / 1000L

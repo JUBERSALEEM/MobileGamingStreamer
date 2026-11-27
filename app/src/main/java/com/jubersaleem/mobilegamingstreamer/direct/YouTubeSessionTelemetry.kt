@@ -1,5 +1,7 @@
 package com.jubersaleem.mobilegamingstreamer.direct
 
+import com.jubersaleem.mobilegamingstreamer.chat.ChatQuotaLedger
+
 /**
  * YouTube session telemetry policies + quota ledger (reliability &
  * quota-optimization task; pure Kotlin, unit-tested, no Android deps).
@@ -214,21 +216,30 @@ object YouTubeSessionTelemetry {
             val requests: Int = 0,
             val units: Int = 0,
             val lastSuccessMs: Long = 0L,
-            val lastFailureMs: Long = 0L
+            val lastFailureMs: Long = 0L,
+            /** What triggered the last request (e.g. "stats_poll"). */
+            val lastCause: String = ""
         )
 
         private val lock = Any()
         private val methods = LinkedHashMap<String, MethodStat>()
 
         /** Record ONE actual request (success or failure — both cost units). */
-        fun record(method: String, cost: Int, ok: Boolean, nowMs: Long) {
+        fun record(
+            method: String,
+            cost: Int,
+            ok: Boolean,
+            nowMs: Long,
+            cause: String = ""
+        ) {
             synchronized(lock) {
                 val prev = methods[method] ?: MethodStat()
                 methods[method] = prev.copy(
                     requests = prev.requests + 1,
                     units = prev.units + cost,
                     lastSuccessMs = if (ok) nowMs else prev.lastSuccessMs,
-                    lastFailureMs = if (ok) prev.lastFailureMs else nowMs
+                    lastFailureMs = if (ok) prev.lastFailureMs else nowMs,
+                    lastCause = cause.ifBlank { prev.lastCause }
                 )
             }
         }
@@ -248,5 +259,29 @@ object YouTubeSessionTelemetry {
         fun toDisplay(): String = "YouTube API: ${totalUnits()} units this session"
 
         fun snapshot(): Map<String, MethodStat> = synchronized(lock) { methods.toMap() }
+    }
+
+    /**
+     * Device-reported DAILY quota estimate across BOTH persisted day
+     * guardrails — the chat provider's ledger and the direct control
+     * plane's ledger (both ChatQuotaLedger day buckets, persisted per
+     * UTC midnight) — plus session-ledger units that live outside
+     * those guardrails (Studio discovery's liveBroadcasts.list).
+     *
+     * This is an ESTIMATE built from MGS's own ledgers, for honest
+     * display ("today ≈ N units, device estimate"). It is NEVER a
+     * Cloud Console measurement: the real bill is whatever Google
+     * reports for the credential's project, which may include OTHER
+     * apps sharing that project. Stale day buckets contribute zero.
+     */
+    fun combinedDailyUnits(
+        chatLedgerEncoded: String?,
+        directLedgerEncoded: String?,
+        nowMs: Long,
+        discoveryUnits: Int = 0
+    ): Int {
+        val chat = ChatQuotaLedger.decode(chatLedgerEncoded)?.spentAt(nowMs) ?: 0
+        val direct = ChatQuotaLedger.decode(directLedgerEncoded)?.spentAt(nowMs) ?: 0
+        return chat + direct + discoveryUnits.coerceAtLeast(0)
     }
 }

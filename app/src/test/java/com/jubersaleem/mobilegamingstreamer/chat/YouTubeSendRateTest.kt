@@ -94,7 +94,7 @@ class YouTubeSendRateTest {
         val transport = FakeTransport { method, url ->
             when {
                 url.contains("liveBroadcasts") ->
-                    ok("{\"items\":[{\"snippet\":{\"liveChatId\":\"chat1\"}}]}")
+                    ok("{\"items\":[{\"snippet\":{\"liveChatId\":\"chat1\"},\"status\":{\"lifeCycleStatus\":\"live\"}}]}")
                 url.contains("/channels") ->
                     ok("{\"items\":[{\"snippet\":{\"title\":\"Me\"}}]}")
                 method == "POST" &&

@@ -47,6 +47,8 @@ class YouTubeChatApiTest {
 
     private fun ok(body: String) = HttpTransport.Result(200, body)
 
+    private fun json(text: String): JsonLite.Value? = JsonLite.parse(text)
+
     @Test
     fun quotaCostsMatchDocs() {
         // Pinned by audit against the Live Streaming API reference:
@@ -220,5 +222,67 @@ class YouTubeChatApiTest {
         val id = provider.queueSend("  ")
         provider.retrySend(id)
         provider.retrySend("nope")
+    }
+
+    @Test
+    fun strictPickAttachesOnlyLiveStageBroadcasts() {
+        // live stage wins.
+        assertEquals(
+            "chatLive",
+            YouTubeChatApi.pickLiveChatIdStrict(
+                json(
+                    """
+                    {"items":[
+                      {"snippet":{"liveChatId":"chatDone"},"status":{"lifeCycleStatus":"complete"}},
+                      {"snippet":{"liveChatId":"chatLive"},"status":{"lifeCycleStatus":"live"}}
+                    ]}
+                    """.trimIndent()
+                )
+            )
+        )
+        // liveStarting also qualifies.
+        assertEquals(
+            "chatStart",
+            YouTubeChatApi.pickLiveChatIdStrict(
+                json(
+                    """
+                    {"items":[
+                      {"snippet":{"liveChatId":"chatStart"},"status":{"lifeCycleStatus":"liveStarting"}}
+                    ]}
+                    """.trimIndent()
+                )
+            )
+        )
+        // A completed broadcast with a liveChatId is IGNORED by the
+        // strict pick — an idle dashboard must never attach to and poll
+        // an archived chat (pure quota burn at the server floor).
+        assertNull(
+            YouTubeChatApi.pickLiveChatIdStrict(
+                json(
+                    """
+                    {"items":[
+                      {"snippet":{"liveChatId":"chatDone"},"status":{"lifeCycleStatus":"complete"}}
+                    ]}
+                    """.trimIndent()
+                )
+            )
+        )
+        // No items / garbage → null, never a guess.
+        assertNull(YouTubeChatApi.pickLiveChatIdStrict(json("{}")))
+        assertNull(YouTubeChatApi.pickLiveChatIdStrict(null))
+        // Compatibility: the UNSTRICT pick still serves in-session
+        // attach (documented fallback over completed broadcasts).
+        assertEquals(
+            "chatDone",
+            YouTubeChatApi.pickLiveChatId(
+                json(
+                    """
+                    {"items":[
+                      {"snippet":{"liveChatId":"chatDone"},"status":{"lifeCycleStatus":"complete"}}
+                    ]}
+                    """.trimIndent()
+                )
+            )
+        )
     }
 }

@@ -143,6 +143,16 @@ class YouTubeChatProvider(
     private var parkPosted = false
 
     /**
+     * True when the LAST resolve returned "signed in, nothing live"
+     * (Ok with a blank chat id) — the only case the idle resolution
+     * cadence applies to. Recoverable resolve errors keep the fast
+     * reconnect ladder so auth renewal and transport blips recover
+     * promptly (and the provider tests drive those flows without
+     * waiting minutes). Single worker thread — no races.
+     */
+    private var lastResolveWasEmpty = false
+
+    /**
      * Bind the live session window. The worker picks it up on its
      * next resolve tick — no interrupt (interrupting a backoff or
      * poll sleep would kill the worker, and bind has no revive
@@ -484,7 +494,19 @@ class YouTubeChatProvider(
                 if (liveChatId == null) {
                     liveChatId = ensureLiveChatId(host, tokens)
                     if (liveChatId == null) {
-                        if (!sleepBackoff(host, ++failures)) return
+                        // Idle (no bound session): wait on the slow
+                        // idle cadence — every fast-ladder retry is a
+                        // billable liveBroadcasts.list, and with no
+                        // session there is nothing to attach to yet.
+                        // A bindSessionMode(...) call flips the worker
+                        // back to the fast ladder (chatBindingVersion
+                        // bump resets the resolve state immediately).
+                        val waited = if (sessionMode == null && lastResolveWasEmpty) {
+                            sleepInterruptibly(ChatBackoff.IDLE_RESOLVE_DELAY_MS)
+                        } else {
+                            sleepBackoff(host, ++failures)
+                        }
+                        if (!waited) return
                         continue
                     }
                     failures = 0
@@ -813,9 +835,27 @@ class YouTubeChatProvider(
             haltQuota(host, "YouTube quota spent for today.")
             return null
         }
-        return when (val resolved = YouTubeChatApi.resolveLiveChatId(transport, tokens.accessToken)) {
+        // Idle (no bound session): stage-strict resolve. An archived
+        // or completed broadcast's chat must NOT be attached while
+        // idle — the server floor would poll a dead chat for hours
+        // (pure quota burn, the shape behind unexplained daily usage).
+        // An in-session resolve keeps the fallback so a broadcast that
+        // starts mid-session is never missed.
+        val resolvedResponse = if (sessionMode == null) {
+            YouTubeChatApi.resolveLiveChatIdStrict(transport, tokens.accessToken)
+        } else {
+            YouTubeChatApi.resolveLiveChatId(transport, tokens.accessToken)
+        }
+        lastResolveWasEmpty = false
+        return when (val resolved = resolvedResponse) {
             is YouTubeChatApi.ApiOutcome.Ok -> {
                 if (resolved.value.isNullOrBlank()) {
+                    // Nothing live to attach to: the ONE case where the
+                    // idle cadence applies (the worker has nothing to
+                    // do until a broadcast appears). Recoverable API
+                    // errors below keep the fast reconnect ladder so
+                    // auth renewal / transport blips recover promptly.
+                    lastResolveWasEmpty = true
                     host.postState(
                         id, ChatConnectionState.RECONNECTING,
                         "Waiting for your YouTube broadcast…"
