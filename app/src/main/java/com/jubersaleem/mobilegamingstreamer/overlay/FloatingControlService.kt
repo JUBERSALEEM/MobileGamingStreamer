@@ -40,8 +40,6 @@ import com.jubersaleem.mobilegamingstreamer.capture.SpeakerMuteState
 import com.jubersaleem.mobilegamingstreamer.capture.VitalFormats
 import kotlin.math.abs
 import androidx.compose.ui.graphics.toArgb
-import com.jubersaleem.mobilegamingstreamer.ClayPalette
-import com.jubersaleem.mobilegamingstreamer.ClayDarkPalette
 import com.jubersaleem.mobilegamingstreamer.MgsPalette
 
 /** Compact recorder-style bubble. The expanded controls are shown only on user tap. */
@@ -327,7 +325,7 @@ class FloatingControlService : Service() {
         // Layer-2 chat cards: their own window (created once with
         // the rest, shown only while cards are alive).
         if (chatCards == null) {
-            chatCards = OverlayChatCardsController(this, wm, type, secureFlags)
+            chatCards = OverlayChatCardsController(this, wm, type, secureFlags, clayPalette)
             chatCards?.start()
         }
         icon.setOnTouchListener(object : View.OnTouchListener {
@@ -700,7 +698,7 @@ class FloatingControlService : Service() {
         content.addView(stop, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(48)).apply { topMargin = dp(6) })
 
         // L4b native chat (account linking + live messages + send), below the controls.
-        val controller = OverlayChatController(this, ChatManagerHolder.get(this))
+        val controller = OverlayChatController(this, ChatManagerHolder.get(this), clayPalette)
         chatController = controller
         val chatSection = controller.buildSection()
         chatSectionView = chatSection
@@ -841,7 +839,7 @@ class FloatingControlService : Service() {
         val screenW = screenWidthPx()
         val screenH = screenHeightPx()
         val isDark = dashboardIsDark()
-        val colors = DashboardColors.forTheme(isDark)
+        val colors = DashboardColors.forOverlay(clayPalette, OverlayTheme.material(bubblePrefs))
         val available = OverlayBarFit.availablePx(screenW, density)
         // The pill is the compact widget at every screen width. Its row is
         // fitted to the screen by LiveDashboardView, not by a larger metric set.
@@ -1497,7 +1495,7 @@ class FloatingControlService : Service() {
      * violet literals so the panel and the bar share one set of tokens.
      */
     private val clayPalette: MgsPalette
-        get() = if (dashboardIsDark()) ClayDarkPalette else ClayPalette
+        get() = OverlayTheme.palette(bubblePrefs, dashboardIsDark())
 
     /**
      * Dark graphite panel that stays readable over gameplay. The fills mirror

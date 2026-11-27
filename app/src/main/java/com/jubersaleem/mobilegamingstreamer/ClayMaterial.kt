@@ -58,6 +58,7 @@ fun Modifier.clayMaterial(
     val surface = when (palette.material) {
         MgsMaterial.CLAY -> clayMaterialDrawn(palette, shape, fill, relief, rank, lift, drop, rim)
         MgsMaterial.GLASS -> glassMaterial(palette, shape, fill, relief, rank, rim, state)
+        MgsMaterial.HYBRID -> glassMaterial(palette, shape, fill, relief, rank, rim, state)
         MgsMaterial.NEUMORPHISM -> neumorphicMaterial(palette, shape, fill, relief, rank, lift, drop, rim, state)
     }
     return surface.mgsFocusRing(palette, shape, state)

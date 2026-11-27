@@ -26,6 +26,7 @@ object ThemePrefs {
     fun decodeMaterial(raw: String?): MgsMaterial = when (raw?.trim()?.uppercase()) {
         "GLASS" -> MgsMaterial.GLASS
         "NEUMORPHISM" -> MgsMaterial.NEUMORPHISM
+        "HYBRID" -> MgsMaterial.HYBRID
         else -> MgsMaterial.CLAY
     }
 

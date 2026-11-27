@@ -14,7 +14,7 @@ import androidx.compose.ui.graphics.Color
  * on the JVM. The drawing lives in ClayMaterial.kt, GlassMaterial.kt and
  * NeuMaterial.kt.
  */
-enum class MgsMaterial { CLAY, GLASS, NEUMORPHISM }
+enum class MgsMaterial { CLAY, GLASS, NEUMORPHISM, HYBRID }
 
 /** Which colour of the palette a glass ambient spot uses. */
 enum class GlassSpotRole { PRIMARY, ACCENT, SECONDARY }
@@ -82,6 +82,12 @@ object GlassTokens {
     /** Fill opacity for inset wells. Zero, like every glass surface. */
     const val WELL_ALPHA = 0f
 
+    /**
+     * Fill opacity of a Hybrid surface: a blurred, mostly opaque layer over the
+     * ambient field (Hybrid Clay-Glass). Checked by HybridMaterialTest. Glass stays clear.
+     */
+    const val HYBRID_FILL_ALPHA = 0.64f
+
     /** Ambient spots, drawn in window coordinates so cards can sample the same field. */
     val SPOTS: List<GlassSpot> = listOf(
         GlassSpot(fx = 0.12f, fy = 0.10f, radiusFrac = 0.55f, role = GlassSpotRole.PRIMARY),
@@ -142,6 +148,33 @@ object NeuTokens {
  * uses a single tone, so every surface equals the background and the shadows do
  * the work.
  */
+/**
+ * The surfaces a Hybrid surface can sit on: the hybrid fill over each ambient
+ * backdrop, with the light-mode sheen. Built the same way the drawing code builds
+ * them, so the ink check and the screen agree.
+ */
+internal fun hybridBackdrops(p: MgsPalette): List<Color> {
+    val spotAlpha = GlassTokens.spotAlpha(p.isDark)
+    val bases = listOf(p.background, p.surfaceDeep)
+    val unders = mutableListOf<Color>()
+    unders += bases
+    for (base in bases) {
+        for (spot in GlassTokens.SPOTS) {
+            val tint = when (spot.role) {
+                GlassSpotRole.PRIMARY -> p.primary
+                GlassSpotRole.ACCENT -> p.accent
+                GlassSpotRole.SECONDARY -> p.secondary
+            }
+            unders += mixColor(base, tint, spotAlpha)
+        }
+    }
+    val sheen = GlassTokens.sheenAlpha(p.isDark)
+    return unders.map { under ->
+        val filled = mixColor(under, p.surface, GlassTokens.HYBRID_FILL_ALPHA)
+        mixColor(filled, Color.White, sheen)
+    }
+}
+
 fun MgsPalette.withMaterial(material: MgsMaterial): MgsPalette = when (material) {
     MgsMaterial.CLAY -> copy(material = MgsMaterial.CLAY)
     MgsMaterial.GLASS -> {
@@ -151,6 +184,27 @@ fun MgsPalette.withMaterial(material: MgsMaterial): MgsPalette = when (material)
         fun ink(c: Color): Color = GlassTokens.inked(c, isDark)
         copy(
             material = MgsMaterial.GLASS,
+            muted = ink(muted),
+            disabled = ink(disabled),
+            primaryInk = ink(primaryInk),
+            secondaryInk = ink(secondaryInk),
+            accent = ink(accent),
+            accentDeep = ink(accentDeep),
+            danger = ink(danger),
+            dangerDeep = ink(dangerDeep),
+            success = ink(success),
+            successDeep = ink(successDeep),
+            warning = ink(warning),
+            warningDeep = ink(warningDeep)
+        )
+    }
+    MgsMaterial.HYBRID -> {
+        // The inks are checked against the 64% hybrid composites, so each one reaches
+        // 4.5:1 on the surface it actually sits on. Text is not nudged.
+        val backs = hybridBackdrops(this)
+        fun ink(c: Color): Color = readableInk(c, text, backs)
+        copy(
+            material = MgsMaterial.HYBRID,
             muted = ink(muted),
             disabled = ink(disabled),
             primaryInk = ink(primaryInk),

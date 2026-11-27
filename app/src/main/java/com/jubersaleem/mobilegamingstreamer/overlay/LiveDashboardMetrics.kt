@@ -3,6 +3,7 @@ package com.jubersaleem.mobilegamingstreamer.overlay
 import androidx.compose.ui.graphics.Color
 import com.jubersaleem.mobilegamingstreamer.ClayPalette
 import com.jubersaleem.mobilegamingstreamer.ClayDarkPalette
+import com.jubersaleem.mobilegamingstreamer.MgsMaterial
 import com.jubersaleem.mobilegamingstreamer.MgsPalette
 
 /**
@@ -232,6 +233,14 @@ data class DashboardColors(
             (alpha shl 24) or (argbOf(color) and 0xFFFFFF)
 
         fun forTheme(isDark: Boolean): DashboardColors = if (isDark) DARK else LIGHT
+
+        /**
+         * Overlay colours for the chosen palette and surface style. The surface
+         * alpha depends on the material, because the overlay sits over the game:
+         * glass and hybrid cannot blur the game, so their surfaces are more opaque.
+         */
+        fun forOverlay(p: MgsPalette, material: MgsMaterial): DashboardColors =
+            fromPalette(p, surfaceAlpha = overlaySurfaceAlpha(material, p.isDark))
     }
 }
 
@@ -245,3 +254,15 @@ internal fun argbOf(color: Color): Int =
         ((color.red * 255f + 0.5f).toInt() shl 16) or
         ((color.green * 255f + 0.5f).toInt() shl 8) or
         (color.blue * 255f + 0.5f).toInt()
+
+/**
+ * Surface alpha of the overlay card for each material. Clay keeps the shipped
+ * alphas. Hybrid uses its 64% fill. Glass and neumorphism are more opaque, so
+ * text stays legible over bright or busy game frames.
+ */
+internal fun overlaySurfaceAlpha(material: MgsMaterial, isDark: Boolean): Int = when (material) {
+    MgsMaterial.CLAY -> if (isDark) 0xC0 else 0xB3
+    MgsMaterial.HYBRID -> 0xA3
+    MgsMaterial.GLASS -> 0xB8
+    MgsMaterial.NEUMORPHISM -> 0xD9
+}

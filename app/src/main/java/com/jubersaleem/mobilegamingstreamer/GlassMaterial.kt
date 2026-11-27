@@ -77,7 +77,11 @@ internal fun Modifier.glassMaterial(
             } else {
                 null
             }
-            val fillAlpha = if (insetWell) GlassTokens.WELL_ALPHA else GlassTokens.fillAlpha(rank, isDark)
+            val fillAlpha = when {
+                palette.material == MgsMaterial.HYBRID -> GlassTokens.HYBRID_FILL_ALPHA
+                insetWell -> GlassTokens.WELL_ALPHA
+                else -> GlassTokens.fillAlpha(rank, isDark)
+            }
             val fillColor = fill.copy(alpha = fillAlpha)
             val sheen = recipe.glassSheenAlpha * GlassTokens.pressedSheenScale(pressed)
             val rimWidth = 1.dp.toPx()
@@ -151,7 +155,7 @@ fun DrawScope.drawMgsRootBackground(palette: MgsPalette, canvasSize: Size = size
             brush = Brush.verticalGradient(listOf(palette.background, palette.surfaceDeep)),
             size = canvasSize
         )
-        MgsMaterial.GLASS -> {
+        MgsMaterial.GLASS, MgsMaterial.HYBRID -> {
             drawRect(
                 brush = Brush.verticalGradient(listOf(palette.background, palette.surfaceDeep)),
                 size = canvasSize

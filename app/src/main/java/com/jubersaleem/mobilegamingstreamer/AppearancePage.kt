@@ -61,7 +61,7 @@ fun AppearancePage(
                 )
                 ClayOptionGroup(
                     "Surface style",
-                    listOf("CLAY", "GLASS", "NEUMORPHISM"),
+                    listOf("CLAY", "GLASS", "NEUMORPHISM", "HYBRID"),
                     material.name,
                     { v -> onMaterialChange(MgsMaterial.valueOf(v)) }
                 )
@@ -89,6 +89,7 @@ fun AppearancePage(
                     text = "Clay: raised, inflated surfaces with a lit top edge. " +
                         "Glass: fully clear surfaces over a soft colour field, " +
                         "frosted by blur on Android 12 and newer. " +
+                        "Hybrid: a blurred, mostly opaque surface with the glass edge. " +
                         "Neumorphism: one tone, with soft light and dark shadows. " +
                         "Colour theme: ProGlass follows Dark or Light. " +
                         "The studio themes are fixed palettes; Pastel is the light one. " +

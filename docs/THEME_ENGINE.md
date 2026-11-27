@@ -112,8 +112,33 @@ reaches this path through `clayRaisedModifier` / `clayInsetModifier` or
   Pinned by `StudioPaletteTest`.
 - Surface style still applies on top: Clay, Glass (fully clear, see Glass above) or
   Neumorphism.
-- Not part of this change: Hybrid mode, stage wallpapers, corner-radius presets, and
-  the squish spring physics from the shared spec. Those need a separate decision.
+- Not part of this change: stage wallpapers, corner-radius presets, and the squish
+  spring physics from the shared spec. Those need a separate decision.
+
+## Hybrid Clay-Glass
+
+- Surface style Hybrid (`theme_material_v1` = `HYBRID`). It draws the glass path with
+  a 64% fill (`GlassTokens.HYBRID_FILL_ALPHA`), a blurred backdrop on API 31+,
+  the glass edge, and the light-mode sheen.
+- Inks are checked against the 64% composites over every ambient backdrop, including
+  the spots (`hybridBackdrops`). Text is not nudged. Pinned by `HybridMaterialTest`.
+- Offline check before the change: with the ProGlass palettes, the worst ink is 5.23:1
+  in light and 4.85:1 in dark, with no ink blend needed.
+
+## Overlay
+
+- The floating bar, the live card and the chat overlay read the same colour theme and
+  surface style as the app (`overlay/OverlayTheme.kt`). Before this change they used
+  only the Dark or Light setting.
+- Surface alpha over the game depends on the material (`overlaySurfaceAlpha`). Clay keeps
+  its shipped alphas. Hybrid uses 64%. Glass uses 72%, because the overlay cannot blur
+  the game behind it. Neumorphism uses 85%.
+- The overlay reads the theme when it is built. A theme change takes effect the next time
+  the overlay is shown.
+- The chat overlay literals (purple-grey) are replaced with palette roles
+  (`OverlayChatColors`).
+- Not verified on a device. Readability over bright game frames needs a physical-device
+  check, especially for Glass and Hybrid over light content.
 
 ## Verification
 
