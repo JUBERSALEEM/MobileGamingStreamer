@@ -150,7 +150,7 @@ class ArenaIndependentDestinationsStructureTest {
         val bridge = src("ArcstreamActivityBridge.kt")
         val editor = src("ArcstreamProfileEditor.kt")
         assertTrue(bridge.contains("state.outputDestinations.forEach"))
-        assertTrue(bridge.contains("ArcstreamProfileEditor(output, actions.onSaveDestinationProfile)"))
+        assertTrue(bridge.contains("ArcstreamProfileEditor(output, actions.onSaveDestinationProfile, state.streamQuality.profileSupport)"))
         assertTrue(editor.contains("DestinationProfileRules.validate(candidate)"))
         assertTrue(editor.contains("onSave(destination.id, candidate)"))
 

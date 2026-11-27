@@ -71,7 +71,7 @@ class StreamingLifecycleStructureTest {
         )
         val dir = candidates.firstOrNull { it.isDirectory }
             ?: throw AssertionError("studio structure test cannot find studio/")
-        return dir.walkTopDown().filter { it.isFile && it.name.endsWith(".kt") }
+        return source("java/com/jubersaleem/mobilegamingstreamer/ArcstreamActivityBridge.kt") + dir.walkTopDown().filter { it.isFile && it.name.endsWith(".kt") }
             .sortedBy { it.path }.joinToString("\n") { it.readText() }
     }
 
@@ -483,9 +483,9 @@ class StreamingLifecycleStructureTest {
         // (rejections surface as scene errors), and merges only on
         // explicit IMPORT confirmation through the persist funnels.
         val ui = studioUi()
-        assertTrue(ui.contains("\"EXPORT\""))
-        assertTrue(ui.contains("\"IMPORT\""))
-        assertTrue(ui.contains("fun ImportPreviewDialog"))
+        assertTrue(ui.contains("Export studio"))
+        assertTrue(ui.contains("Import studio"))
+        assertTrue(ui.contains("fun ArcstreamImportPreviewDialog"))
         val act = activity()
         assertTrue(act.contains("CreateDocument"))
         assertTrue(act.contains("SceneExchange.exportPackage"))
@@ -640,7 +640,7 @@ class StreamingLifecycleStructureTest {
     fun previewThumbnailsNeverReloadPerTick() {
         // H10: thumbnail bitmaps reload only when the measured set
         // changes — the 1s widget tick recomposes glyphs, never bytes.
-        assertTrue(studioUi().contains("val imageById = remember(measured)"))
+        assertTrue(studioUi().contains("val imageById = remember(measured, images)"))
     }
 
     @Test
@@ -666,7 +666,7 @@ class StreamingLifecycleStructureTest {
         val editor = studioUi()
         // R3 renamed the toggle title Canvas -> Orientation (same
         // wiring, now directly above the canvas).
-        assertTrue(editor.contains("title = \"Orientation\""))
+        assertTrue(editor.contains("Text(\"Orientation\""))
         assertTrue(editor.contains("9f / 16f"))
         assertTrue(editor.contains("SceneCanvasProfile.referenceCanvas"))
         assertTrue(editor.contains("onSceneOrientation"))

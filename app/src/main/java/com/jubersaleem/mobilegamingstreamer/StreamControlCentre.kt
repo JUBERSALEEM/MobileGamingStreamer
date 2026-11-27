@@ -18,3 +18,8 @@ fun ArcstreamStreamControlCentre(state: ArcstreamBroadcastUi, onStart: () -> Uni
             enabled = !state.busy && (state.live || state.ready), onClick = { if (state.live) onStop() else onStart() })
     }
 }
+
+@Composable
+fun ArcstreamCaptureGuidance() {
+    Text("Android asks whether to Share One App or Share Entire Screen. Choose the screen you intend to broadcast.", color = ArcstreamDesign.muted)
+}

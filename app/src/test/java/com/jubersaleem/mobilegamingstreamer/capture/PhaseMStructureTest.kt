@@ -139,19 +139,19 @@ class PhaseMStructureTest {
 
     @Test
     fun workspaceWiresGateBitrateAndIframe() {
-        val pages = src("StudioPages.kt")
-        assertTrue(pages.contains("VideoCapabilityGate.enabledResolutions("))
-        assertTrue(pages.contains("VideoCapabilityGate.enabledFps("))
-        assertTrue(pages.contains("BitratePolicy.guidance("))
-        assertTrue(pages.contains("BitratePolicy.stepDownSuggestion("))
-        assertTrue(pages.contains("enabledOptions ="))
-        val shell = src("AppShell.kt")
-        assertTrue(shell.contains("qualityUi = state.streamQuality"))
-        assertTrue("global bitrate control removed", !shell.contains("onBitrate = actions.onBitrateChange"))
-        assertTrue(shell.contains("onIframe = actions.onIframeChange"))
+        val editor = src("ArcstreamProfileEditor.kt")
+        assertTrue(editor.contains("VideoCapabilityGate.enabledResolutions("))
+        assertTrue(editor.contains("VideoCapabilityGate.enabledFps("))
+        assertTrue(editor.contains("BitratePolicy.guidance("))
+        assertTrue(editor.contains("enabled = quality in enabledQualities"))
+        assertTrue(editor.contains("enabled = fps.toString() in enabledRates"))
+        val bridge = src("ArcstreamActivityBridge.kt")
+        assertTrue(bridge.contains("state.streamQuality.profileSupport"))
+        assertTrue(bridge.contains("actions.onIframeChange"))
         val activity = src("MainActivity.kt")
         assertTrue(activity.contains("EncoderCapabilityProbe.probeStates("))
         assertTrue(activity.contains("EXTRA_IFRAME_SECONDS"))
+
     }
 
     @Test

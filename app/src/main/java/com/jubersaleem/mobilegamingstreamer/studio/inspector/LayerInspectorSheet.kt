@@ -6,6 +6,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.jubersaleem.mobilegamingstreamer.*
+import com.jubersaleem.mobilegamingstreamer.scene.InspectorPolicy
 
 data class ArcstreamLayerGeometry(val x: Float, val y: Float, val width: Float, val height: Float)
 
@@ -24,4 +25,21 @@ fun ArcstreamLayerInspector(name: String, geometry: ArcstreamLayerGeometry, lock
             if (valid && !locked) onApply(ArcstreamLayerGeometry(numbers[0]!!, numbers[1]!!, numbers[2]!!, numbers[3]!!))
         })
     }
+}
+
+@Composable
+fun ArcstreamLayerStyleControls(sceneId: String, layer: com.jubersaleem.mobilegamingstreamer.scene.StreamSceneLayer, actions: StudioActions) {
+    fun change(value: Float, action: (String, String, Int) -> Unit) { if (!layer.locked) action(sceneId, layer.id, value.toInt()) }
+    Text("Margin", color = ArcstreamDesign.muted)
+    androidx.compose.material3.Slider(InspectorPolicy.displayMargin(layer.marginPx), { change(it, actions.onLayerMargin) }, enabled = !layer.locked, valueRange = 0f..InspectorPolicy.MARGIN_MAX_PX.toFloat())
+    Text("Maximum width", color = ArcstreamDesign.muted)
+    androidx.compose.material3.Slider(InspectorPolicy.displayMaxWidth(layer.maxWidthPx), { change(it, actions.onLayerMaxWidth) }, enabled = !layer.locked, valueRange = InspectorPolicy.MAX_WIDTH_MIN_PX.toFloat()..InspectorPolicy.MAX_WIDTH_MAX_PX.toFloat())
+    Text("Opacity", color = ArcstreamDesign.muted)
+    androidx.compose.material3.Slider(InspectorPolicy.displayAlpha(layer.alpha), { if (!layer.locked) actions.onLayerAlpha(sceneId, layer.id, it) }, enabled = !layer.locked)
+    Text("Border", color = ArcstreamDesign.muted)
+    androidx.compose.material3.Slider(InspectorPolicy.displayBorder(layer.borderWidthPx), { change(it, actions.onLayerBorderWidth) }, enabled = !layer.locked, valueRange = 0f..InspectorPolicy.BORDER_MAX_PX.toFloat())
+    Text("Corner radius", color = ArcstreamDesign.muted)
+    androidx.compose.material3.Slider(InspectorPolicy.displayRadius(layer.cornerRadiusPx), { change(it, actions.onLayerCornerRadius) }, enabled = !layer.locked, valueRange = 0f..InspectorPolicy.RADIUS_MAX_PX.toFloat())
+    Text("Shadow", color = ArcstreamDesign.muted)
+    androidx.compose.material3.Slider(InspectorPolicy.displayShadow(layer.shadowOffsetPx), { change(it, actions.onLayerShadowOffset) }, enabled = !layer.locked, valueRange = 0f..InspectorPolicy.SHADOW_MAX_PX.toFloat())
 }

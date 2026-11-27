@@ -21,3 +21,27 @@ fun ArcstreamAudioPage(inputs: List<ArcstreamAudioInputUi>, onToggle: (String, B
         }
     }
 }
+
+@Composable
+fun ArcstreamCaptureRecovery(interrupted: Boolean, onReconnect: () -> Unit) {
+    if (interrupted) ArcstreamCard {
+        Text(com.jubersaleem.mobilegamingstreamer.capture.CaptureSessionPolicy.CAPTURE_INTERRUPTED_MESSAGE, color = ArcstreamDesign.text)
+        ArcstreamAction("Reconnect capture", onClick = onReconnect)
+    }
+}
+
+@Composable
+fun ArcstreamTelemetry(qualityUi: StreamQualityUiState) {
+    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(qualityUi.sessionWallStart) {
+        while (true) { kotlinx.coroutines.delay(1000); now = System.currentTimeMillis() }
+    }
+    val snapshot = com.jubersaleem.mobilegamingstreamer.capture.StreamTelemetry(
+        encoderOk = qualityUi.encoderOk, senderOk = qualityUi.senderOk, networkOk = qualityUi.networkOk,
+        droppedVideo = qualityUi.droppedVideo, droppedAudio = qualityUi.droppedAudio, surfaceHint = qualityUi.surfaceHint)
+    ArcstreamCard {
+        snapshot.summaryLines().forEach { Text(it, color = ArcstreamDesign.muted) }
+        Text(formatSessionElapsed(qualityUi.sessionWallStart, now), color = ArcstreamDesign.text)
+        Text(sessionChatLine(qualityUi.sessionChatYt, qualityUi.sessionChatTw), color = ArcstreamDesign.muted)
+    }
+}

@@ -1,0 +1,102 @@
+package com.jubersaleem.mobilegamingstreamer.studio.canvas
+
+import android.graphics.Bitmap
+import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.RectF
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import com.jubersaleem.mobilegamingstreamer.ArcstreamDesign
+import com.jubersaleem.mobilegamingstreamer.scene.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import java.time.ZoneId
+import kotlin.math.ceil
+
+/** Overlay preview only: never pretends that a static editor is showing captured gameplay. */
+@Composable
+fun ArcstreamSceneOverlayPreview(scene: StreamScene, sessionWallStart: Long) {
+    val resolver = LocalContext.current.contentResolver
+    val media = remember(scene.layers) { scene.layers.filter { it.kind == SceneLayerKind.IMAGE || it.kind == SceneLayerKind.VIDEO }.associate { it.id to it.imageUri } }
+    var images by remember { mutableStateOf<Map<String, Bitmap>>(emptyMap()) }
+    LaunchedEffect(media) {
+        images = withContext(Dispatchers.IO) {
+            media.mapNotNull { (id, uri) ->
+                val bitmap = try {
+                    resolver.loadThumbnail(android.net.Uri.parse(uri), android.util.Size(512,512), null)
+                } catch (_: Exception) { null }
+                bitmap?.let { id to it }
+            }.toMap()
+        }
+    }
+    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(scene.id) { while (true) { now = System.currentTimeMillis(); delay(1000) } }
+    val reference = SceneCanvasProfile.referenceCanvas(scene.orientation)
+    val textSize = SceneTextLayerLayout.textSizePxFor(reference.heightPx).toFloat()
+    val paint = remember(textSize) { Paint(Paint.ANTI_ALIAS_FLAG).apply { this.textSize = textSize } }
+    val measured = remember(scene, images, reference) {
+        scene.layers.mapNotNull { layer ->
+            val spec = layer.toOverlaySpec() ?: return@mapNotNull null
+            val sample = when (layer.kind) {
+                SceneLayerKind.CLOCK -> SceneClockWidgets.WALL_CLOCK_WORST_CASE
+                SceneLayerKind.TIMER -> SceneClockWidgets.TIMER_WORST_CASE
+                SceneLayerKind.VIEWERS -> SceneLiveWidgets.VIEWERS_WORST_CASE
+                SceneLayerKind.STATUS -> SceneLiveWidgets.STATUS_WORST_CASE
+                else -> layer.text
+            }
+            val bitmap = images[layer.id]
+            val contentSize = if (bitmap != null) SceneSizePx(bitmap.width,bitmap.height)
+                else if (layer.kind == SceneLayerKind.IMAGE || layer.kind == SceneLayerKind.VIDEO) SceneSizePx(160,90)
+                else SceneSizePx(ceil(paint.measureText(sample)).toInt().coerceAtLeast(1), ceil(paint.fontSpacing).toInt().coerceAtLeast(1))
+            val size = SceneLayerStyle.styledSize(contentSize,layer.borderWidthPx,layer.shadowOffsetPx) ?: return@mapNotNull null
+            SceneOverlayLayerInput(spec,size)
+        }
+    }
+    // Key is geometry/media, not the one-second widget clock.
+    val imageById = remember(measured, images) { images }
+    val boxes = remember(measured, reference) { ScenePreviewBoxes.layout(reference.widthPx,reference.heightPx,measured) }
+    val layers = remember(scene) { scene.layers.associateBy { it.id } }
+    Text("Scene overlays • captured gameplay is not shown", color = ArcstreamDesign.muted)
+    Canvas(Modifier.fillMaxWidth().aspectRatio(reference.widthPx.toFloat()/reference.heightPx).background(Color(0xFF15283E))) {
+        val canvas = drawContext.canvas.nativeCanvas
+        boxes.orEmpty().filter { it.enabled }.forEach { box ->
+            val layer = layers[box.id] ?: return@forEach
+            val input = measured.firstOrNull { it.spec.id == box.id } ?: return@forEach
+            val w = input.measuredPx.widthPx.toFloat(); val h = input.measuredPx.heightPx.toFloat()
+            // ScenePreviewBox quad order is bottom-left, bottom-right, top-left, top-right.
+            val target = box.quad.mapIndexed { index, v -> v * if (index % 2 == 0) size.width else size.height }.toFloatArray()
+            val matrix = Matrix().apply { setPolyToPoly(floatArrayOf(0f,h,w,h,0f,0f,w,0f),0,target,0,4) }
+            val saved = canvas.save()
+            canvas.concat(matrix)
+            paint.alpha = (box.drawAlpha.coerceIn(0f,1f)*255).toInt()
+            paint.style = Paint.Style.FILL
+            layer.backgroundColor?.let { paint.color = it; canvas.drawRoundRect(RectF(0f,0f,w,h),layer.cornerRadiusPx.toFloat(),layer.cornerRadiusPx.toFloat(),paint) }
+            val bitmap = imageById[layer.id]
+            if (bitmap != null) canvas.drawBitmap(bitmap,null,RectF(0f,0f,w,h),paint)
+            else {
+                val label = when(layer.kind) {
+                    SceneLayerKind.CLOCK -> SceneClockWidgets.formatWallClock(now, ZoneId.systemDefault())
+                    SceneLayerKind.TIMER -> SceneClockWidgets.formatElapsed(0, if(sessionWallStart > 0) (now-sessionWallStart).coerceAtLeast(0) else 0)
+                    SceneLayerKind.VIEWERS -> SceneLiveWidgets.renderViewers(WidgetMetricsBus.current)
+                    SceneLayerKind.STATUS -> SceneLiveWidgets.renderStatus(WidgetMetricsBus.current)
+                    SceneLayerKind.IMAGE, SceneLayerKind.VIDEO -> "Media unavailable"
+                    else -> layer.text
+                }
+                paint.color = layer.textColor
+                paint.alpha = (box.drawAlpha.coerceIn(0f,1f)*255).toInt()
+                canvas.drawText(label,layer.borderWidthPx.toFloat(),layer.borderWidthPx - paint.fontMetrics.ascent,paint)
+            }
+            canvas.restoreToCount(saved)
+        }
+    }
+    if (boxes == null) Text("Scene geometry could not be resolved.", color = ArcstreamDesign.muted)
+}

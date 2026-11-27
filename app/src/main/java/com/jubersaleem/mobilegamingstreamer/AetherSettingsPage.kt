@@ -116,7 +116,19 @@ fun ArcstreamSettingsPage(destinations: List<ArcstreamDestinationUi>, actions: A
                 Text("Connecting or enabling a platform here only makes it available. Choose which platforms each stream uses on the stream page.", fontSize = 11.5.sp, lineHeight = 16.sp, color = ArcstreamDesign.muted)
             }
         }
+        item {
+            Column(Modifier.fillMaxWidth().arcstreamSurface(card = true).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                ArcstreamEyebrow("APPEARANCE")
+                Text("Neumorphism studio", fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, color = ArcstreamDesign.text)
+                Text("Every screen, menu and dialog is sculpted from the same sky-blue inset wells and tactile pill states.", fontSize = 12.sp, lineHeight = 17.sp, color = ArcstreamDesign.muted)
+                Text("The sky-blue neumorphic palette is the default surface style in the app. No account, no cloud theme and no extra downloads.", fontSize = 11.5.sp, lineHeight = 16.sp, color = ArcstreamDesign.muted)
+            }
+        }
         item { ArcstreamEyebrow("APP SETTINGS") }
+        item { ArcstreamNavRow(Icons.Rounded.WbSunny, ArcstreamDesign.blue, "Appearance", "Light Sky-Blue neumorphic theme.") { actions.navigate("APPEARANCE") } }
+        item { ArcstreamNavRow(Icons.Rounded.Person, ArcstreamDesign.sky, "Accounts", "Linked providers and Google sign-in.") { actions.navigate("ACCOUNTS") } }
+        item { ArcstreamNavRow(Icons.Rounded.Tune, ArcstreamDesign.blue, "Broadcast Manager", "Stream metadata and saved presets.") { actions.navigate("BROADCAST_MANAGER") } }
+
         item { ArcstreamNavRow(Icons.Rounded.Tune, ArcstreamDesign.blue, "Advanced Settings", "Bitrate governor, keyframes and encoder options.") { actions.navigate("Advanced") } }
         item { ArcstreamNavRow(Icons.Rounded.ShowChart, Color(0xFF059669), "Stream Diagnostics", "Measured session telemetry. No secrets shown.") { actions.navigate("Diagnostics") } }
         item { ArcstreamEyebrow("LEGAL & PRIVACY") }

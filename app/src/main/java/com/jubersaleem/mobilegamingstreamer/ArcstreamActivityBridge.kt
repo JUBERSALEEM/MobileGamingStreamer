@@ -51,6 +51,9 @@ fun StudioShell(state: StudioUiState, actions: StudioActions, editorState: Scene
     ArcstreamAppShell(selected, { actions.onPageChange(it.name) }, notification = {}, stream = {
         ArcstreamPage("ARCSTREAM", { actions.onPageChange("SETTINGS") }) {
             ArcstreamStreamControlCentre(ArcstreamBroadcastUi(state.status, state.broadcastActive, state.broadcastStarting, state.canGoLive), actions.onGoLive, actions.onStopLive)
+            ArcstreamCaptureGuidance()
+            ArcstreamCaptureRecovery(state.streamQuality.surfaceHint, actions.onReconnectCapture)
+            if (state.broadcastActive) ArcstreamTelemetry(state.streamQuality)
             state.goLiveBlockReason?.let { Text(it, color = ArcstreamDesign.muted) }
             Text("${state.liveBitrate / 1000} kbps", color = ArcstreamDesign.muted)
             ArcstreamField("Broadcast title", state.broadcastMetadata.title, { actions.onMetadataChange(state.broadcastMetadata.copy(title = it)) })
@@ -68,7 +71,7 @@ fun StudioShell(state: StudioUiState, actions: StudioActions, editorState: Scene
                 }
                 ArcstreamAction("Manage destinations", onClick = { navigate("Settings") })
             }
-            state.outputDestinations.forEach { output -> ArcstreamProfileEditor(output, actions.onSaveDestinationProfile) }
+            state.outputDestinations.forEach { output -> ArcstreamProfileEditor(output, actions.onSaveDestinationProfile, state.streamQuality.profileSupport) }
             ArcstreamAction("Enable floating controls", enabled = !state.floatingControlsAvailable, onClick = actions.onEnableFloatingControls)
             ArcstreamAction("Capture test", enabled = !state.broadcastActive, onClick = { if (state.captureActive) actions.onStopCaptureTest() else actions.onStartCaptureTest() })
         }
@@ -91,11 +94,20 @@ fun StudioShell(state: StudioUiState, actions: StudioActions, editorState: Scene
                 ArcstreamAction("Add text", onClick = { actions.onAddLayer(scene.id) })
                 ArcstreamAction("Add image", onClick = { actions.onAddImageLayer(scene.id) })
                 ArcstreamAction("Add video", onClick = { actions.onAddVideoLayer(scene.id) })
-                ArcstreamAction("Add clock", onClick = { actions.onAddClockLayer(scene.id) })
+                ArcstreamAction("ADD CLOCK", onClick = { actions.onAddClockLayer(scene.id) })
+                ArcstreamAction("ADD TIMER", onClick = { actions.onAddTimerLayer(scene.id) })
+                ArcstreamAction("ADD VIEWERS", onClick = { actions.onAddViewersLayer(scene.id) })
+                ArcstreamAction("ADD STATUS", onClick = { actions.onAddStatusLayer(scene.id) })
+                Text("Orientation", color = ArcstreamDesign.text)
+                SceneDesignOrientation.entries.forEach { orientation -> ArcstreamAction(orientation.name, onClick = { actions.onSceneOrientation(scene.id, orientation) }) }
+                com.jubersaleem.mobilegamingstreamer.studio.canvas.ArcstreamSceneOverlayPreview(
+                    SceneSourceRegistry.resolveScene(scene, state.sceneSources), state.streamQuality.sessionWallStart)
+
                 scene.layers.forEach { layer ->
                     ArcstreamCard {
                         Text(layer.text.ifBlank { layer.kind.name }, color = ArcstreamDesign.text)
                         if (layer.kind == SceneLayerKind.TEXT) ArcstreamField("Text", layer.text, { actions.onLayerText(scene.id, layer.id, it) })
+                        com.jubersaleem.mobilegamingstreamer.studio.inspector.ArcstreamLayerStyleControls(scene.id, layer, actions)
                         ArcstreamLayerControls(layer.locked, layer.enabled,
                             { actions.onToggleLayerLock(scene.id, layer.id) }, { actions.onToggleLayer(scene.id, layer.id) },
                             { actions.onDuplicateLayer(scene.id, layer.id) }, { actions.onRemoveLayer(scene.id, layer.id) })
@@ -122,7 +134,11 @@ fun StudioShell(state: StudioUiState, actions: StudioActions, editorState: Scene
                 ArcstreamMetric("Outputs", state.diagOutputsLine.ifBlank { null }),
                 ArcstreamMetric("Bitrate", if (state.broadcastActive) "${state.liveBitrate / 1000} kbps" else null),
                 ArcstreamMetric("Video frames dropped", if (state.broadcastActive) state.diagDroppedVideo.toString() else null)
-            ), { navigate("Settings") }, { actions.onCopyCrashReport() })
+            ), { navigate("Settings") }, {
+                val report = "ARCSTREAM diagnostics\nStatus: ${state.status}\nCapture: ${state.capturePhase}\nBitrate: ${state.liveBitrate}\nDropped video: ${state.diagDroppedVideo}"
+                val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                clipboard.setPrimaryClip(android.content.ClipData.newPlainText("ARCSTREAM diagnostics", report))
+            })
             "ABOUT" -> ArcstreamAboutPage(MgsVersionName, { navigate("Settings") })
             "TERMS", "PRIVACY" -> ArcstreamLegalPage(if (state.page == "TERMS") "Terms & Conditions" else "Privacy Policy",
                 listOf(if (state.page == "TERMS") TermsText else PrivacyText), { navigate("Settings") })
@@ -154,6 +170,11 @@ fun StudioShell(state: StudioUiState, actions: StudioActions, editorState: Scene
                 item == null && key.isBlank() -> "Enter a stream key."
                 else -> null
             } })
+    }
+    state.pendingImportPreview?.let { preview ->
+        ArcstreamImportPreviewDialog(preview.scenes.map { it.name },
+            listOf("${preview.droppedBlocks} rejected blocks; ${preview.strippedUris} media references removed"),
+            true, actions.onDismissImport, actions.onConfirmImport)
     }
     renameId?.let { id -> state.scenes.firstOrNull { it.id == id }?.let { scene ->
         RenameDialog("Rename scene", scene.name, { renameId = null }, { actions.onRenameScene(id, it); renameId = null })
