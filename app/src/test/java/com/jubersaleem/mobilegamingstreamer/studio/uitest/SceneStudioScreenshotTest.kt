@@ -4,6 +4,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.isDialog
@@ -53,6 +54,8 @@ class SceneStudioScreenshotTest {
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/arcstream_populated_editor.png")
         compose.onNodeWithText("Layers (4)").performScrollTo().performClick()
         compose.onNodeWithText("Inspect l1").performScrollTo().performClick()
+        compose.onNodeWithText("Layer inspector · TEXT").assertIsDisplayed()
+        compose.waitForIdle()
         compose.onNode(isDialog()).captureRoboImage("build/outputs/roborazzi/arcstream_layer_inspector.png")
     }
 

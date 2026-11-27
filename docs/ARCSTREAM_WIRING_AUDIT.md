@@ -89,7 +89,7 @@ This is a callback-reference inventory, NOT proof that every control is reachabl
 | `onLinkLayerToSource` | `ArcstreamSceneWorkflows.kt:118` |
 | `onUnlinkLayer` | `ArcstreamSceneWorkflows.kt:119` |
 | `onClearLayerOverride` | `ArcstreamSceneWorkflows.kt:120` |
-| `onUpdateLayerTransform` | `studio/editor/ArcstreamEditorWorkspace.kt:41`; `studio/editor/ArcstreamEditorWorkspace.kt:133`; `studio/editor/ArcstreamEditorWorkspace.kt:136`; `studio/editor/ArcstreamEditorWorkspace.kt:137`; `studio/editor/ArcstreamEditorWorkspace.kt:138`; `studio/editor/ArcstreamEditorWorkspace.kt:139`; `studio/inspector/LayerInspectorSheet.kt:51` |
+| `onUpdateLayerTransform` | `studio/editor/ArcstreamEditorWorkspace.kt:47`; `studio/editor/ArcstreamEditorWorkspace.kt:133`; `studio/editor/ArcstreamEditorWorkspace.kt:136`; `studio/editor/ArcstreamEditorWorkspace.kt:137`; `studio/editor/ArcstreamEditorWorkspace.kt:138`; `studio/editor/ArcstreamEditorWorkspace.kt:139`; `studio/inspector/LayerInspectorSheet.kt:51` |
 | `onSceneTransition` | `ArcstreamSceneWorkflows.kt:72`; `ArcstreamSceneWorkflows.kt:75`; `ArcstreamSceneWorkflows.kt:76` |
 | `onSceneOrientation` | `studio/editor/ArcstreamEditorWorkspace.kt:38` |
 | `onAddLayer` | `studio/editor/ArcstreamEditorWorkspace.kt:65` |

@@ -144,7 +144,7 @@ class BackupParityInteractionTest {
         var picked: String? = null
         compose.setContent { ArcstreamTheme { Column {
             com.jubersaleem.mobilegamingstreamer.studio.canvas.ArcstreamSceneOverlayPreview(scene, 0,
-                onFrames = { frames = it }, onSelect = { picked = it })
+                onTransform = { _, _ -> }, onFrames = { frames = it }, onSelect = { picked = it })
         } } }
         val frame = frames.getValue("l1")
         val canvas = compose.onNodeWithTag("scene_overlay_canvas")
@@ -164,6 +164,13 @@ class BackupParityInteractionTest {
             swipe(center, center + Offset(0f, 220f), durationMillis = 500)
         }
         assertEquals(2, target)
+    }
+
+    @Test fun portraitEditorToolbarIsVisibleBeforeScrolling() {
+        val scene = portraitShowcaseScene()
+        compose.setContent { ArcstreamTheme { ArcstreamEditorWorkspace(StudioUiState(scenes = listOf(scene)), StudioActions(), scene, SceneEditorState()) } }
+        compose.onNodeWithText("Layers (4)").assertIsDisplayed()
+        compose.onNodeWithText("Add source").assertIsDisplayed()
     }
 
 }

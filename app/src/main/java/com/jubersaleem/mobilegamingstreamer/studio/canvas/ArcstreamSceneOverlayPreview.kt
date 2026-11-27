@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.platform.LocalContext
@@ -98,12 +100,16 @@ fun ArcstreamSceneOverlayPreview(scene: StreamScene, sessionWallStart: Long, sel
     val layerState = rememberUpdatedState(scene.layers)
     val touchSlop = LocalViewConfiguration.current.touchSlop
     val layers = remember(scene) { scene.layers.associateBy { it.id } }
-    Text("Scene overlays • captured gameplay is not shown; video uses a still thumbnail", color = ArcstreamDesign.muted)
+    Text("Overlay preview — no game capture; video uses a poster.", color = ArcstreamDesign.muted)
     if (onTransform != null) {
-        Text("Drag a layer to move it. Drag empty space to pan; pinch to zoom the editor. Selected corner handles resize; the top handle rotates.", color = ArcstreamDesign.muted)
-        Text("Alignment snapping", color = ArcstreamDesign.text)
-        ArcstreamSwitch(snap, true, "Alignment snapping") { snap = !snap }
-        ArcstreamAction("Reset editor viewport", onClick = { viewport.value = SceneEditorViewport.default(reference.widthPx, reference.heightPx) })
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Alignment snapping", modifier = Modifier.weight(1f), color = ArcstreamDesign.text)
+            ArcstreamSwitch(snap, true, "Alignment snapping") { snap = !snap }
+            ArcstreamAction("Reset view", onClick = { viewport.value = SceneEditorViewport.default(reference.widthPx, reference.heightPx) })
+        }
+        com.jubersaleem.mobilegamingstreamer.ArcstreamDisclosure("Canvas gesture help") {
+            Text("Tap a layer to inspect. Drag a layer to move it; drag empty space to pan. Pinch to zoom the editor. Selected corner handles resize; the top handle rotates.", color = ArcstreamDesign.muted)
+        }
     }
     val gestures = if (onTransform != null) Modifier.canvasGestures(scene.id, boxesState, layerState, viewport, selectedId,
         reference.widthPx, reference.heightPx, touchSlop, snapState, guides,
@@ -114,7 +120,10 @@ fun ArcstreamSceneOverlayPreview(scene: StreamScene, sessionWallStart: Long, sel
             onSelect(SceneTransformResolve.pickTopmost(picks, point.x, point.y))
         }
     }
-    Canvas(Modifier.testTag("scene_overlay_canvas").fillMaxWidth().aspectRatio(reference.widthPx.toFloat()/reference.heightPx).background(Color(0xFF15283E)).then(gestures)) {
+    val aspect = reference.widthPx.toFloat() / reference.heightPx
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+    Canvas(Modifier.testTag("scene_overlay_canvas").widthIn(max = (if(onTransform != null) 420.dp else 240.dp) * aspect)
+        .fillMaxWidth().aspectRatio(aspect).clipToBounds().background(Color(0xFF15283E)).then(gestures)) {
         val canvas = drawContext.canvas.nativeCanvas
         boxes.orEmpty().filter { it.enabled }.forEach { box ->
             val layer = layers[box.id] ?: return@forEach
@@ -170,6 +179,7 @@ fun ArcstreamSceneOverlayPreview(scene: StreamScene, sessionWallStart: Long, sel
         val vp = viewport.value
         guides.value.verticalX.forEach { x -> val sx = vp.toScreenX(x, size.width, reference.widthPx.toFloat()); canvas.drawLine(sx, 0f, sx, size.height, guidePaint) }
         guides.value.horizontalY.forEach { y -> val sy = vp.toScreenY(y, size.height, reference.heightPx.toFloat()); canvas.drawLine(0f, sy, size.width, sy, guidePaint) }
+    }
     }
     if (boxes == null) Text("Scene geometry could not be resolved.", color = ArcstreamDesign.muted)
 }

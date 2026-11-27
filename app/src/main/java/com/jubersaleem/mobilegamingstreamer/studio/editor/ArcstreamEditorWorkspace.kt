@@ -36,16 +36,16 @@ fun ArcstreamEditorWorkspace(state: StudioUiState, actions: StudioActions, scene
         }
         Text("Canvas orientation: ${scene.orientation.name}", color = ArcstreamDesign.text)
         ArcstreamActionGroup { SceneDesignOrientation.entries.forEach { orientation -> ArcstreamAction(orientation.name, onClick = { actions.onSceneOrientation(scene.id, orientation) }) } }
-        ArcstreamSceneOverlayPreview(display, state.streamQuality.sessionWallStart,
-            selectedId = selected?.id,
-            onTransform = { id, transform -> actions.onUpdateLayerTransform(scene.id, id, transform) },
-            onFrames = { if(frames != it) frames = it }, onSelect = ::inspect)
         ArcstreamActionGroup {
             ArcstreamAction("Layers (${scene.layers.size})", onClick = { panel = "layers" })
             ArcstreamAction("Add source", onClick = { panel = "sources" })
             ArcstreamAction("Scene styles", onClick = { panel = "styles" })
             ArcstreamAction("Transitions", onClick = { panel = "transitions" })
         }
+        ArcstreamSceneOverlayPreview(display, state.streamQuality.sessionWallStart,
+            selectedId = selected?.id,
+            onTransform = { id, transform -> actions.onUpdateLayerTransform(scene.id, id, transform) },
+            onFrames = { if(frames != it) frames = it }, onSelect = ::inspect)
         Text("Selected: ${selected?.let { it.text.ifBlank { it.kind.name } } ?: "None — tap a layer or open Layers"}", color = ArcstreamDesign.text)
         if(selected != null) ArcstreamActionGroup {
             ArcstreamAction("Inspect selected layer", onClick = { inspected = selected.id })

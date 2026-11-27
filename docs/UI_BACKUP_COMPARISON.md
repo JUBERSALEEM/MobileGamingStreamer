@@ -133,3 +133,20 @@ notices per step. Those partial images were rejected, not treated as reviewed.
 The dedicated `Synthetic UI artifact review` workflow instead downloads the existing
 synthetic artifact inside CI and publishes neutral review-only check output in
 bounded chunks; it does not rebuild the app or mark visual acceptance as passed.
+
+## Actual rendered review — additional defects found and corrected
+
+The neutral check-output transport succeeded. All six JPEG review copies from
+validated source f8e94d0 were reconstructed and opened, rather than inferred from
+artifact names. Settings, Stream, empty Scenes and Audio showed their controls.
+The populated portrait editor revealed overlay drawing outside canvas bounds and
+an over-tall preview pushing Layers/Add source below the first viewport. Fixed:
+clip the canvas, bound its editor/thumbnail height while preserving aspect ratio,
+put the editor toolbar before the preview, and collapse lengthy gesture help.
+
+The image named layer_inspector was still the previous Layer Manager dialog
+because capture raced the dialog transition. The capture now asserts the actual
+inspector title is displayed and waits for idle first. This filename mismatch is
+why screenshot generation alone was not accepted as review. Added an initial-
+viewport toolbar visibility test, and canvas picking now exercises the same
+retained gesture policy used by the real editor, not the thumbnail tap handler.
