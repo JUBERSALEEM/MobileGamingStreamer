@@ -349,16 +349,25 @@ jobs:
           export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
           sdkmanager --install "system-images;android-34;default;x86_64"
           echo "no" | avdmanager create avd -n verify-avd -k "system-images;android-34;default;x86_64" -d pixel_6 --force
-          emulator -avd verify-avd -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -accel on &
+          emulator -avd verify-avd -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -accel on > emulator-log.txt 2>&1 &
           EMU_PID=$!
+          adb start-server
+          adb wait-for-device || true
           BOOTED=""
-          for i in $(seq 1 190); do
+          for i in $(seq 1 300); do
+            if ! kill -0 $EMU_PID 2>/dev/null; then
+              echo "::error::Emulator process exited early; last log lines follow"
+              tail -6 emulator-log.txt | while IFS= read -r line; do echo "::error::$line"; done
+              exit 1
+            fi
             BOOT_COMPLETED="$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')"
             if [ "$BOOT_COMPLETED" = "1" ]; then BOOTED=yes; break; fi
             sleep 3
           done
           if [ -z "$BOOTED" ]; then
-            echo "::error::Emulator did not finish booting"
+            echo "::error::Emulator did not finish booting in time; adb state and last log lines follow"
+            adb devices | tail -3 | while IFS= read -r line; do echo "::error::$line"; done
+            tail -6 emulator-log.txt | while IFS= read -r line; do echo "::error::$line"; done
             kill $EMU_PID 2>/dev/null || true
             exit 1
           fi
