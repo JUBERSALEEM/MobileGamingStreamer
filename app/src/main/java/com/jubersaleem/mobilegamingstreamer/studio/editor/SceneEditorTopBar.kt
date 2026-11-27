@@ -10,6 +10,8 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Publish
+import androidx.compose.material.icons.rounded.Redo
+import androidx.compose.material.icons.rounded.Undo
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -111,13 +113,13 @@ fun SceneEditorTopBar(
         // editors provide. Disabled-looking state stays honest: the
         // buttons no-op when the stacks are empty.
         ClayIconButton(
-            icon = Icons.AutoMirrored.Rounded.Undo,
+            icon = Icons.Rounded.Undo,
             contentDescription = "Undo last scene edit",
             onClick = onUndo,
             enabled = canUndo
         )
         ClayIconButton(
-            icon = Icons.AutoMirrored.Rounded.Redo,
+            icon = Icons.Rounded.Redo,
             contentDescription = "Redo last scene edit",
             onClick = onRedo,
             enabled = canRedo
