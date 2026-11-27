@@ -38,7 +38,7 @@ class StudioPhaseStructureTest {
             "undo/redo persist and never re-push",
             activity.contains("private fun undoScene(id: String)") &&
                 activity.contains("private fun redoScene(id: String)") &&
-                activity.count("persistScenes()") >= 3
+                Regex("persistScenes()").findAll(activity).count() >= 3
         )
         val shell = src("AppShell.kt")
         assertTrue(
