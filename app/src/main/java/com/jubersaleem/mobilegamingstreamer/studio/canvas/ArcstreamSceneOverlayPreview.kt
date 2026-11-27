@@ -138,11 +138,35 @@ fun ArcstreamSceneOverlayPreview(scene: StreamScene, sessionWallStart: Long, sel
             val matrix = Matrix().apply { setPolyToPoly(floatArrayOf(0f,h,w,h,0f,0f,w,0f),0,target,0,4) }
             val saved = canvas.save()
             canvas.concat(matrix)
-            paint.alpha = (box.drawAlpha.coerceIn(0f,1f)*255).toInt()
-            paint.style = Paint.Style.FILL
-            layer.backgroundColor?.let { paint.color = it; canvas.drawRoundRect(RectF(0f,0f,w,h),layer.cornerRadiusPx.toFloat(),layer.cornerRadiusPx.toFloat(),paint) }
+            val alpha = box.drawAlpha.coerceIn(0f,1f)
+            fun color(argb: Int) {
+                paint.color = argb
+                paint.alpha = (android.graphics.Color.alpha(argb) * alpha).toInt()
+                paint.style = Paint.Style.FILL
+            }
+            val border = layer.borderWidthPx.toFloat()
+            val shadow = layer.shadowOffsetPx.toFloat()
+            val body = RectF(0f, 0f, w - shadow, h - shadow)
+            val radius = layer.cornerRadiusPx.toFloat().coerceAtMost(minOf(body.width(), body.height()) / 2f)
+            if (shadow > 0f) {
+                color(layer.shadowColor)
+                canvas.drawRoundRect(RectF(shadow, shadow, w, h), radius, radius, paint)
+            }
+            layer.backgroundColor?.let { color(it); canvas.drawRoundRect(body, radius, radius, paint) }
+            if (border > 0f) {
+                color(layer.borderColor)
+                paint.style = Paint.Style.STROKE
+                paint.strokeWidth = border
+                canvas.drawRoundRect(RectF(border/2, border/2, w-shadow-border/2, h-shadow-border/2), radius, radius, paint)
+            }
             val bitmap = imageById[layer.id]
-            if (bitmap != null) canvas.drawBitmap(bitmap,null,RectF(0f,0f,w,h),paint)
+            if (bitmap != null) {
+                val content = RectF(border, border, w-shadow-border, h-shadow-border)
+                val crop = if(layer.scaleMode == SceneScaleMode.FILL) SceneImageLayer.fillCrop(bitmap.width, bitmap.height,
+                    content.width().toInt().coerceAtLeast(1), content.height().toInt().coerceAtLeast(1)) else null
+                color(android.graphics.Color.WHITE)
+                canvas.drawBitmap(bitmap, crop?.let { android.graphics.Rect(it.left, it.top, it.right, it.bottom) }, content, paint)
+            }
             else {
                 val label = when(layer.kind) {
                     SceneLayerKind.CLOCK -> SceneClockWidgets.formatWallClock(now, ZoneId.systemDefault())
@@ -152,8 +176,7 @@ fun ArcstreamSceneOverlayPreview(scene: StreamScene, sessionWallStart: Long, sel
                     SceneLayerKind.IMAGE, SceneLayerKind.VIDEO -> "Media unavailable"
                     else -> layer.text
                 }
-                paint.color = layer.textColor
-                paint.alpha = (box.drawAlpha.coerceIn(0f,1f)*255).toInt()
+                color(layer.textColor)
                 canvas.drawText(label,layer.borderWidthPx.toFloat(),layer.borderWidthPx - paint.fontMetrics.ascent,paint)
             }
             canvas.restoreToCount(saved)

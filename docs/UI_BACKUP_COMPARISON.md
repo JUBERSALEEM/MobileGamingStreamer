@@ -150,3 +150,9 @@ inspector title is displayed and waits for idle first. This filename mismatch is
 why screenshot generation alone was not accepted as review. Added an initial-
 viewport toolbar visibility test, and canvas picking now exercises the same
 retained gesture policy used by the real editor, not the thumbnail tap handler.
+
+A second direct read of backup `SceneCanvas.kt` draw code found styled preview
+regressions: border/shadow properties were measured but not painted, and bitmap
+previews ignored FILL crop. The new canvas now paints shadow/background/border
+and preserves ARGB opacity times animation alpha, with content inset by style
+padding and the shared `SceneImageLayer.fillCrop` rule. No old screen restored.
