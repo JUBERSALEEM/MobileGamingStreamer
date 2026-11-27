@@ -73,7 +73,7 @@ fun StudioShell(state: StudioUiState, actions: StudioActions, editorState: Scene
             ArcstreamCard {
                 Text("Streaming mode", color = ArcstreamDesign.text)
                 com.jubersaleem.mobilegamingstreamer.capture.StreamingMode.entries.forEach { mode ->
-                    ArcstreamAction((if (mode == state.streamingMode) "✓ " else "") + mode.name.replace('_', ' '), onClick = { actions.onSelectStreamingMode(mode) })
+                    ArcstreamAction((if (mode == state.streamingMode) "✓ " else "") + mode.label, onClick = { actions.onSelectStreamingMode(mode) })
                 }
             }
             ArcstreamCard {
@@ -179,6 +179,7 @@ fun StudioShell(state: StudioUiState, actions: StudioActions, editorState: Scene
         ArcstreamImportPreviewDialog(preview.scenes.map { it.name },
             listOf("${preview.droppedBlocks} rejected blocks; ${preview.strippedUris} media references removed",
                 "Import: ${preview.scenes.size} scenes, ${preview.sources.size} sources, ${preview.collections.size} collections, ${preview.themes.size} styles",
+                "Existing items are kept. Imported name collisions get fresh names; nothing is overwritten.",
                 "Available capacity: ${state.importRoomScenes} scenes, ${state.importRoomSources} sources, ${state.importRoomCollections} collections, ${state.importRoomThemes} styles. Excess entries are skipped.") + preview.unknownSections.map { "Unknown section skipped: $it" },
             true, actions.onDismissImport, actions.onConfirmImport)
     }

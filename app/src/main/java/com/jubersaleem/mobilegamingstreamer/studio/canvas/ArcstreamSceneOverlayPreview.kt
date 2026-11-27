@@ -15,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalViewConfiguration
 import com.jubersaleem.mobilegamingstreamer.ArcstreamAction
 import com.jubersaleem.mobilegamingstreamer.ArcstreamSwitch
@@ -113,7 +114,7 @@ fun ArcstreamSceneOverlayPreview(scene: StreamScene, sessionWallStart: Long, sel
             onSelect(SceneTransformResolve.pickTopmost(picks, point.x, point.y))
         }
     }
-    Canvas(Modifier.fillMaxWidth().aspectRatio(reference.widthPx.toFloat()/reference.heightPx).background(Color(0xFF15283E)).then(gestures)) {
+    Canvas(Modifier.testTag("scene_overlay_canvas").fillMaxWidth().aspectRatio(reference.widthPx.toFloat()/reference.heightPx).background(Color(0xFF15283E)).then(gestures)) {
         val canvas = drawContext.canvas.nativeCanvas
         boxes.orEmpty().filter { it.enabled }.forEach { box ->
             val layer = layers[box.id] ?: return@forEach

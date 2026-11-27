@@ -18,15 +18,15 @@ This is a callback-reference inventory, NOT proof that every control is reachabl
 | `onStopCaptureTest` | `ArcstreamActivityBridge.kt:93`; `ArcstreamActivityBridge.kt:124` |
 | `onEnableFloatingControls` | `ArcstreamActivityBridge.kt:92`; `ArcstreamActivityBridge.kt:125` |
 | `onEnableAccessibility` | `ArcstreamProductionControls.kt:29` |
-| `onDismissAccessibility` | `ArcstreamActivityBridge.kt:205`; `ArcstreamActivityBridge.kt:208` |
-| `onConfirmAccessibility` | `ArcstreamActivityBridge.kt:207` |
-| `onDismissStreamKey` | `ArcstreamActivityBridge.kt:210` |
-| `onConfirmStreamKey` | `ArcstreamActivityBridge.kt:215` |
-| `onCopyCrashReport` | `ArcstreamActivityBridge.kt:202` |
-| `onDismissCrashReport` | `ArcstreamActivityBridge.kt:200`; `ArcstreamActivityBridge.kt:203` |
-| `onServerChange` | `ArcstreamActivityBridge.kt:211` |
-| `onKeyChange` | `ArcstreamActivityBridge.kt:212` |
-| `onRememberStreamKeyChange` | `ArcstreamActivityBridge.kt:214` |
+| `onDismissAccessibility` | `ArcstreamActivityBridge.kt:206`; `ArcstreamActivityBridge.kt:209` |
+| `onConfirmAccessibility` | `ArcstreamActivityBridge.kt:208` |
+| `onDismissStreamKey` | `ArcstreamActivityBridge.kt:211` |
+| `onConfirmStreamKey` | `ArcstreamActivityBridge.kt:216` |
+| `onCopyCrashReport` | `ArcstreamActivityBridge.kt:203` |
+| `onDismissCrashReport` | `ArcstreamActivityBridge.kt:201`; `ArcstreamActivityBridge.kt:204` |
+| `onServerChange` | `ArcstreamActivityBridge.kt:212` |
+| `onKeyChange` | `ArcstreamActivityBridge.kt:213` |
+| `onRememberStreamKeyChange` | `ArcstreamActivityBridge.kt:215` |
 | `onQualityChange` | Per-destination quality is edited through onSaveDestinationProfile; global quality must not drive the encoder. |
 | `onFpsChange` | Per-destination FPS is edited through onSaveDestinationProfile. |
 | `onOrientationChange` | Per-destination output orientation is edited through onSaveDestinationProfile; scene orientation has its own action. |
@@ -63,28 +63,28 @@ This is a callback-reference inventory, NOT proof that every control is reachabl
 | `onEditScene` | `ArcstreamActivityBridge.kt:100`; `studio/editor/ArcstreamEditorWorkspace.kt:26` |
 | `onDuplicateScene` | `ArcstreamActivityBridge.kt:102`; `studio/home/ScenesHomeScreen.kt:20` |
 | `onDeleteScene` | `ArcstreamActivityBridge.kt:103`; `studio/home/ScenesHomeScreen.kt:20`; `studio/editor/ArcstreamEditorWorkspace.kt:35` |
-| `onConfirmDeleteScene` | `ArcstreamActivityBridge.kt:197` |
-| `onDismissDeleteScene` | `ArcstreamActivityBridge.kt:196`; `ArcstreamActivityBridge.kt:198` |
-| `onRenameScene` | `ArcstreamActivityBridge.kt:103`; `ArcstreamActivityBridge.kt:186`; `studio/home/ScenesHomeScreen.kt:25`; `studio/editor/ArcstreamEditorWorkspace.kt:59` |
+| `onConfirmDeleteScene` | `ArcstreamActivityBridge.kt:198` |
+| `onDismissDeleteScene` | `ArcstreamActivityBridge.kt:197`; `ArcstreamActivityBridge.kt:199` |
+| `onRenameScene` | `ArcstreamActivityBridge.kt:103`; `ArcstreamActivityBridge.kt:187`; `studio/home/ScenesHomeScreen.kt:25`; `studio/editor/ArcstreamEditorWorkspace.kt:59` |
 | `onSelectCollection` | `ArcstreamSceneWorkflows.kt:24`; `ArcstreamSceneWorkflows.kt:27` |
 | `onCreateCollection` | `ArcstreamSceneWorkflows.kt:25` |
 | `onDeleteCollection` | `ArcstreamSceneWorkflows.kt:29` |
-| `onConfirmDeleteCollection` | `ArcstreamActivityBridge.kt:189` |
-| `onDismissDeleteCollection` | `ArcstreamActivityBridge.kt:188`; `ArcstreamActivityBridge.kt:190` |
+| `onConfirmDeleteCollection` | `ArcstreamActivityBridge.kt:190` |
+| `onDismissDeleteCollection` | `ArcstreamActivityBridge.kt:189`; `ArcstreamActivityBridge.kt:191` |
 | `onRenameCollection` | `ArcstreamSceneWorkflows.kt:43` |
 | `onAddSceneToActiveCollection` | `ArcstreamSceneWorkflows.kt:35` |
 | `onRemoveSceneFromActiveCollection` | `ArcstreamSceneWorkflows.kt:35` |
 | `onExportStudio` | `ArcstreamActivityBridge.kt:104`; `studio/home/ScenesHomeScreen.kt:23` |
 | `onImportStudio` | `ArcstreamActivityBridge.kt:104`; `studio/home/ScenesHomeScreen.kt:22` |
-| `onConfirmImport` | `ArcstreamActivityBridge.kt:183` |
-| `onDismissImport` | `ArcstreamActivityBridge.kt:183` |
+| `onConfirmImport` | `ArcstreamActivityBridge.kt:184` |
+| `onDismissImport` | `ArcstreamActivityBridge.kt:184` |
 | `onCreateSource` | `ArcstreamSceneWorkflows.kt:52` |
 | `onRenameSource` | `ArcstreamSceneWorkflows.kt:64` |
 | `onUpdateSourceText` | `ArcstreamSceneWorkflows.kt:57` |
 | `onReplaceSourceMedia` | `ArcstreamSceneWorkflows.kt:58` |
 | `onDeleteSource` | `ArcstreamSceneWorkflows.kt:61` |
-| `onConfirmDeleteSource` | `ArcstreamActivityBridge.kt:193` |
-| `onDismissDeleteSource` | `ArcstreamActivityBridge.kt:192`; `ArcstreamActivityBridge.kt:194` |
+| `onConfirmDeleteSource` | `ArcstreamActivityBridge.kt:194` |
+| `onDismissDeleteSource` | `ArcstreamActivityBridge.kt:193`; `ArcstreamActivityBridge.kt:195` |
 | `onPlaceSource` | `ArcstreamSceneWorkflows.kt:59` |
 | `onLinkLayerToSource` | `ArcstreamSceneWorkflows.kt:118` |
 | `onUnlinkLayer` | `ArcstreamSceneWorkflows.kt:119` |

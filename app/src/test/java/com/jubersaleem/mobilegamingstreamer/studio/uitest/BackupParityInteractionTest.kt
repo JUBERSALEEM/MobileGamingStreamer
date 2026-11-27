@@ -2,6 +2,9 @@ package com.jubersaleem.mobilegamingstreamer.studio.uitest
 
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.*
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.*
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.test.*
@@ -133,6 +136,34 @@ class BackupParityInteractionTest {
             com.jubersaleem.mobilegamingstreamer.chat.ChatBus.Snapshot()) } }
         compose.onNodeWithText("Account: CONNECTED").assertIsDisplayed()
         compose.onNodeWithText("test-grant-never-displayed").assertDoesNotExist()
+    }
+
+    @Test fun canvasTapPicksMeasuredLayer() {
+        val scene = testScene("tap")
+        var frames: Map<String, ArcstreamLayerFrame> = emptyMap()
+        var picked: String? = null
+        compose.setContent { ArcstreamTheme { Column {
+            com.jubersaleem.mobilegamingstreamer.studio.canvas.ArcstreamSceneOverlayPreview(scene, 0,
+                onFrames = { frames = it }, onSelect = { picked = it })
+        } } }
+        val frame = frames.getValue("l1")
+        val canvas = compose.onNodeWithTag("scene_overlay_canvas")
+        val bounds = canvas.fetchSemanticsNode().boundsInRoot
+        canvas.performTouchInput { click(Offset(
+            (frame.left + frame.right) / 2f / frame.canvasWidth * bounds.width,
+            (frame.top + frame.bottom) / 2f / frame.canvasHeight * bounds.height)) }
+        assertEquals("l1", picked)
+    }
+
+    @Test fun dragHandleDispatchesFrontFirstDisplayIndex() {
+        var target = -1
+        compose.setContent { ArcstreamTheme { Column(Modifier.fillMaxSize()) {
+            com.jubersaleem.mobilegamingstreamer.studio.layers.ArcstreamLayerReorderHandle("l", 0, 100, 3, false) { target = it }
+        } } }
+        compose.onNodeWithContentDescription("Reorder layer l").performTouchInput {
+            swipe(center, center + Offset(0f, 220f), durationMillis = 500)
+        }
+        assertEquals(2, target)
     }
 
 }
