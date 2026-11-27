@@ -8,16 +8,24 @@ import com.jubersaleem.mobilegamingstreamer.studio.components.RenameDialog
 @Composable
 fun ArcstreamSceneLibrary(state: StudioUiState, actions: StudioActions) {
     var rename by remember { mutableStateOf<Pair<String, String>?>(null) }
-    var expanded by remember { mutableStateOf(false) }
-    ArcstreamAction(if(expanded) "Hide studio library" else "Collections, sources & transitions", onClick = { expanded = !expanded })
-    if(!expanded) return
+    var panel by remember { mutableStateOf<String?>(null) }
+    val selectedCollection = state.sceneCollections.firstOrNull { it.id == state.activeCollectionId }
+    Text("Collection: ${selectedCollection?.name ?: "All scenes"} · ${selectedCollection?.sceneIds?.size ?: state.scenes.size} scenes", color = ArcstreamDesign.text)
+    ArcstreamActionGroup {
+        ArcstreamAction("Collections", onClick = { panel = "collections" })
+        ArcstreamAction("Reusable sources", onClick = { panel = "sources" })
+        ArcstreamAction("Scene transitions", onClick = { panel = "transitions" })
+    }
+    if(panel != null) ArcstreamDialog(when(panel) { "collections" -> "Collections"; "sources" -> "Reusable sources"; else -> "Scene transitions" }, { panel = null }) {
+        ArcstreamAction("Close library", onClick = { panel = null })
+        if(panel == "collections") {
     ArcstreamCard {
         Text("Collections", color = ArcstreamDesign.text)
         ArcstreamAction("All scenes", onClick = { actions.onSelectCollection(ALL_SCENES_COLLECTION_ID) })
         ArcstreamAction("Create collection", onClick = actions.onCreateCollection)
         state.sceneCollections.forEach { c ->
             ArcstreamAction((if(c.id == state.activeCollectionId) "✓ " else "") + c.name, onClick = { actions.onSelectCollection(c.id) })
-            ArcstreamAction("Rename ${c.name}", onClick = { rename = c.id to c.name })
+            ArcstreamAction("Rename ${c.name}", onClick = { rename = c.id to c.name; panel = null })
             ArcstreamAction("Delete ${c.name}", onClick = { actions.onDeleteCollection(c.id) })
         }
         val active = state.sceneCollections.firstOrNull { it.id == state.activeCollectionId }
@@ -28,9 +36,11 @@ fun ArcstreamSceneLibrary(state: StudioUiState, actions: StudioActions) {
             })
         }
     }
+        }
+        if(panel == "sources") ArcstreamSourceLibrary(state, actions, false)
+        if(panel == "transitions") ArcstreamTransitionControls(state, actions)
+    }
     rename?.let { (id, name) -> RenameDialog("Rename collection", name, { rename = null }, { actions.onRenameCollection(id, it); rename = null }) }
-    ArcstreamSourceLibrary(state, actions, false)
-    ArcstreamTransitionControls(state, actions)
 }
 
 @Composable
@@ -38,14 +48,17 @@ fun ArcstreamSourceLibrary(state: StudioUiState, actions: StudioActions, placing
     var rename by remember { mutableStateOf<Pair<String, String>?>(null) }
     ArcstreamCard {
         Text("Reusable sources", color = ArcstreamDesign.text)
-        SceneLayerKind.entries.forEach { kind -> ArcstreamAction("Create ${kind.name} source", onClick = { actions.onCreateSource(kind) }) }
+        Text("${state.sceneSources.size} / $MAX_STORED_SOURCES sources. Editing a shared source changes every linked placement unless it has a local override.", color = ArcstreamDesign.muted)
+        SceneLayerKind.entries.forEach { kind -> ArcstreamAction("Create ${kind.name} source", enabled = state.sceneSources.size < MAX_STORED_SOURCES, onClick = { actions.onCreateSource(kind) }) }
         state.sceneSources.forEach { source ->
-            Text(source.name + " · " + source.kind.name, color = ArcstreamDesign.text)
+            val references = SceneSourceRegistry.placementRefCount(state.scenes, source.id)
+            Text(source.name + " · " + source.kind.name + " · $references placements", color = ArcstreamDesign.text)
             ArcstreamAction("Rename ${source.name}", onClick = { rename = source.id to source.name })
-            if(source.kind == SceneLayerKind.TEXT) ArcstreamField("Source text", source.text, { actions.onUpdateSourceText(source.id, it) })
+            if(source.kind == SceneLayerKind.TEXT) ArcstreamField("Source text", source.text, { actions.onUpdateSourceText(source.id, it.take(MAX_TEXT_LAYER_CHARS)) }, singleLine = false)
             if(source.kind == SceneLayerKind.IMAGE || source.kind == SceneLayerKind.VIDEO) ArcstreamAction("Replace source media", onClick = { actions.onReplaceSourceMedia(source.id) })
             if(placing) ArcstreamAction("Place ${source.name} in this scene", onClick = { actions.onPlaceSource(source.id) })
-            ArcstreamAction("Delete source ${source.name}", onClick = { actions.onDeleteSource(source.id) })
+            if(references > 0) Text("Remove or unlink its placements before deleting this shared source.", color = ArcstreamDesign.muted)
+            ArcstreamAction("Delete source ${source.name}", enabled = references == 0, onClick = { actions.onDeleteSource(source.id) })
         }
     }
     rename?.let { (id, name) -> RenameDialog("Rename source", name, { rename = null }, { actions.onRenameSource(id, it); rename = null }) }
@@ -95,7 +108,9 @@ fun ArcstreamLayerAdvanced(state: StudioUiState, actions: StudioActions, scene: 
     ArcstreamAction("Clear background", onClick = { actions.onLayerBackground(scene.id, layer.id, null) })
     ArcstreamColorField("Border ARGB", layer.borderColor) { actions.onLayerBorderColor(scene.id, layer.id, it) }
     ArcstreamColorField("Shadow ARGB", layer.shadowColor) { actions.onLayerShadowColor(scene.id, layer.id, it) }
-    Text("Source binding: ${layer.sourceId.ifBlank { "standalone" }}", color = ArcstreamDesign.text)
+    val source = state.sceneSources.firstOrNull { it.id == layer.sourceId }
+    Text("Source: ${source?.name ?: "standalone"} · ${SceneSourceRegistry.placementRefCount(state.scenes, layer.sourceId)} placements", color = ArcstreamDesign.text)
+    Text(if(layer.overrideText != null || layer.overrideUri != null) "This placement has local overrides; Clear restores inherited content." else "This placement inherits shared source content.", color = ArcstreamDesign.muted)
     state.sceneSources.filter { it.kind == layer.kind }.forEach { source -> ArcstreamAction("Link to ${source.name}", onClick = { actions.onLinkLayerToSource(scene.id, layer.id, source.id) }) }
     ArcstreamAction("Unlink source", enabled = layer.sourceId.isNotBlank(), onClick = { actions.onUnlinkLayer(scene.id, layer.id) })
     ArcstreamAction("Clear placement overrides", enabled = layer.sourceId.isNotBlank(), onClick = { actions.onClearLayerOverride(scene.id, layer.id) })

@@ -21,3 +21,25 @@ fun ArcstreamDiagnosticsPage(metrics: List<ArcstreamMetric>, onBack: () -> Unit,
         ArcstreamAction("Export diagnostics", onClick = onExport)
     }
 }
+
+
+/** One safe source for the displayed and copied diagnostic report. */
+fun arcstreamDiagnosticMetrics(state: StudioUiState): List<ArcstreamMetric> = listOf(
+    ArcstreamMetric("Status", state.status), ArcstreamMetric("Capture phase", state.capturePhase),
+    ArcstreamMetric("Broadcast", if(state.broadcastActive) "Running" else if(state.broadcastStarting) "Starting" else "Stopped"),
+    ArcstreamMetric("Outputs", state.diagOutputsLine.ifBlank { null }),
+    ArcstreamMetric("Bitrate", state.liveBitrate.takeIf { it > 0 }?.let { "${it / 1000} kbps" }),
+    ArcstreamMetric("Video frames dropped", state.diagDroppedVideo.toString()),
+    ArcstreamMetric("Audio frames dropped", state.diagDroppedAudio.toString()),
+    ArcstreamMetric("Output FPS", state.diagOutputFps.takeIf { it > 0 }?.toString()),
+    ArcstreamMetric("Reconnects primary / secondary", "${state.diagReconnectsPrimary} / ${state.diagReconnectsSecondary}"),
+    ArcstreamMetric("Encoder", if(state.diagEncoderOk) "OK" else null),
+    ArcstreamMetric("Network", if(state.diagNetworkOk) "OK" else null),
+    ArcstreamMetric("Health", state.diagHealth.ifBlank { null }),
+    ArcstreamMetric("Microphone", if(state.streamQuality.micMuted) "Muted" else if(state.audioCaptureActive && state.audioMode != "GAME") "Capturing" else "Inactive"),
+    ArcstreamMetric("Stream audio", if(state.streamAudioMuted) "Muted" else if(state.audioCaptureActive) "Capturing" else "Inactive"),
+    ArcstreamMetric("Audio capture", if(state.audioCaptureActive) "Active" else "Inactive")
+)
+
+fun arcstreamDiagnosticReport(state: StudioUiState): String = "ARCSTREAM diagnostics\n" +
+    arcstreamDiagnosticMetrics(state).joinToString("\n") { "${it.label}: ${it.value ?: "Not measured"}" }

@@ -43,5 +43,15 @@ fun ArcstreamTelemetry(qualityUi: StreamQualityUiState) {
         snapshot.summaryLines().forEach { Text(it, color = ArcstreamDesign.muted) }
         Text(formatSessionElapsed(qualityUi.sessionWallStart, now), color = ArcstreamDesign.text)
         Text(sessionChatLine(qualityUi.sessionChatYt, qualityUi.sessionChatTw), color = ArcstreamDesign.muted)
+        Text("Outputs: ${qualityUi.outputsLine.ifBlank { "Not reported" }}", color = ArcstreamDesign.text)
+        Text("Primary: ${qualityUi.primaryState} · Secondary: ${qualityUi.secondaryState}", color = ArcstreamDesign.text)
+        Text("Reconnects: ${qualityUi.reconnectsPrimary} primary / ${qualityUi.reconnectsSecondary} secondary", color = ArcstreamDesign.muted)
+        Text("Governor: requested ${qualityUi.requestedBitrate / 1000} kbps · applied ${qualityUi.appliedBitrate / 1000} kbps · measured ${qualityUi.measuredBitrate / 1000} kbps", color = ArcstreamDesign.text)
+        if(qualityUi.abrProof.isNotBlank()) Text(qualityUi.abrProof, color = ArcstreamDesign.muted)
+        Text("Output FPS: ${qualityUi.outputFps.takeIf { it > 0 } ?: "Not measured"}", color = ArcstreamDesign.text)
+        Text("Secondary: ${qualityUi.secondaryBitrate / 1000} kbps · ${qualityUi.secondaryHealth} · drops ${qualityUi.secondaryDroppedVideo} video / ${qualityUi.secondaryDroppedAudio} audio", color = ArcstreamDesign.muted)
+        Text("YouTube viewers: ${qualityUi.statsConcurrent.takeIf { it >= 0 } ?: "Not available"} · Total views: ${qualityUi.statsTotal.takeIf { it >= 0 } ?: "Not available"}", color = ArcstreamDesign.text)
+        Text(if(qualityUi.statsAt > 0) "YouTube stats updated ${((now - qualityUi.statsAt).coerceAtLeast(0) / 1000)}s ago" else "YouTube stats have not been measured.", color = ArcstreamDesign.muted)
+        Text("YouTube ingest and viewer-side health are not visible to the app; sender status is not proof of viewer playback.", color = ArcstreamDesign.muted)
     }
 }

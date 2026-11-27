@@ -126,20 +126,8 @@ fun StudioShell(state: StudioUiState, actions: StudioActions, editorState: Scene
                 state.outputDestinations.forEach { output -> ArcstreamDisclosure("Edit ${output.name} output profile") { ArcstreamProfileEditor(output, actions.onSaveDestinationProfile, state.streamQuality.profileSupport) } }
                 ArcstreamVisualControls(state, actions)
             }
-            SettingsRoutes.DIAGNOSTICS -> ArcstreamDiagnosticsPage(listOf(
-                ArcstreamMetric("Status", state.status), ArcstreamMetric("Capture", state.capturePhase),
-                ArcstreamMetric("Outputs", state.diagOutputsLine.ifBlank { null }),
-                ArcstreamMetric("Bitrate", if (state.broadcastActive) "${state.liveBitrate / 1000} kbps" else null),
-                ArcstreamMetric("Video frames dropped", if (state.broadcastActive) state.diagDroppedVideo.toString() else null),
-                ArcstreamMetric("Audio frames dropped", if (state.broadcastActive) state.diagDroppedAudio.toString() else null),
-                ArcstreamMetric("Output FPS", if (state.broadcastActive) state.diagOutputFps.toString() else null),
-                ArcstreamMetric("Primary reconnects", if (state.broadcastActive) state.diagReconnectsPrimary.toString() else null),
-                ArcstreamMetric("Secondary reconnects", if (state.broadcastActive) state.diagReconnectsSecondary.toString() else null),
-                ArcstreamMetric("Encoder", if (state.broadcastActive) state.diagEncoderOk.toString() else null),
-                ArcstreamMetric("Network", if (state.broadcastActive) state.diagNetworkOk.toString() else null),
-                ArcstreamMetric("Health", state.diagHealth.ifBlank { null })
-            ), { navigate("Settings") }, {
-                val report = "ARCSTREAM diagnostics\nStatus: ${state.status}\nCapture: ${state.capturePhase}\nBitrate: ${state.liveBitrate}\nDropped video: ${state.diagDroppedVideo}"
+            SettingsRoutes.DIAGNOSTICS -> ArcstreamDiagnosticsPage(arcstreamDiagnosticMetrics(state), { navigate("Settings") }, {
+                val report = arcstreamDiagnosticReport(state)
                 val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
                 clipboard.setPrimaryClip(android.content.ClipData.newPlainText("ARCSTREAM diagnostics", report))
             })

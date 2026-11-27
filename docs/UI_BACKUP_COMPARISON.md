@@ -61,3 +61,15 @@ center X/Y, aspect-locked W/H, FIT/FILL/FULL/reset use the same pure geometry co
 as backup; anchor rectangles now come from the renderer's measured inputs, not
 fabricated dimensions. Delivery status uses SceneLiveApply and its exact canPush
 gate. Media details read the real asset asynchronously, including failure state.
+
+## Batch 3 — home/library, accounts and real telemetry
+
+Scene cards now expose Rename/Delete directly. Collection name/count and separate
+Collections/Sources/Transitions entry points stay visible. Sources show placement
+reference counts, cap and inheritance explanations, and referenced sources cannot
+be deleted accidentally. Accounts distinguish grant status from chat transport,
+show denied/expired/failed details, no-channel repair, real quota/viewer notes,
+shared latest messages, and non-connectable future API capability descriptions.
+Stream telemetry now renders the omitted governor/output/viewer/freshness values.
+Diagnostics export uses exactly the same safe field list as the screen, including
+audio. No sample account, message, viewer count or port success was introduced.
