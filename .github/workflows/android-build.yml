@@ -315,7 +315,7 @@ jobs:
     needs: release-build
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - name: Check out verification script
         uses: actions/checkout@v4
@@ -352,12 +352,28 @@ jobs:
           emulator -avd verify-avd -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -accel on > emulator-log.txt 2>&1 &
           EMU_PID=$!
           adb start-server
-          adb wait-for-device || true
-          BOOTED=""
-          for i in $(seq 1 300); do
+          dump_log() { tail -8 emulator-log.txt | while IFS= read -r line; do echo "::error::$line"; done; }
+          SEEN_DEVICE=""
+          for i in $(seq 1 90); do
             if ! kill -0 $EMU_PID 2>/dev/null; then
-              echo "::error::Emulator process exited early; last log lines follow"
-              tail -6 emulator-log.txt | while IFS= read -r line; do echo "::error::$line"; done
+              echo "::error::Emulator process exited during startup; last log lines:"
+              dump_log
+              exit 1
+            fi
+            if adb devices | awk 'NR>1 {print $2}' | grep -qx "device"; then SEEN_DEVICE=yes; break; fi
+            sleep 2
+          done
+          if [ -z "$SEEN_DEVICE" ]; then
+            echo "::error::adb never saw the emulator device; last log lines:"
+            dump_log
+            kill $EMU_PID 2>/dev/null || true
+            exit 1
+          fi
+          BOOTED=""
+          for i in $(seq 1 240); do
+            if ! kill -0 $EMU_PID 2>/dev/null; then
+              echo "::error::Emulator process died while booting; last log lines:"
+              dump_log
               exit 1
             fi
             BOOT_COMPLETED="$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')"
@@ -365,9 +381,9 @@ jobs:
             sleep 3
           done
           if [ -z "$BOOTED" ]; then
-            echo "::error::Emulator did not finish booting in time; adb state and last log lines follow"
+            echo "::error::Emulator did not finish booting in time; adb state and last log lines:"
             adb devices | tail -3 | while IFS= read -r line; do echo "::error::$line"; done
-            tail -6 emulator-log.txt | while IFS= read -r line; do echo "::error::$line"; done
+            dump_log
             kill $EMU_PID 2>/dev/null || true
             exit 1
           fi
