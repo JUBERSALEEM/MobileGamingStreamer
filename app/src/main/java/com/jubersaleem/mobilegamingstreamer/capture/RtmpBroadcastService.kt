@@ -2830,19 +2830,20 @@ class RtmpBroadcastService : Service() {
         val worker = Thread({
             // First poll lands soon after GO LIVE (stats take
             // ~30-60s to exist server-side; the null reads as
-            // "counting…" until then), then every minute.
-            var first = true
+            // "counting…" until then). Later polls follow the delay the
+            // last poll returned: 20 s normally, 60 s after a quota error.
+            var sleepMs = 10_000L
             while (!directWorkerStop) {
                 try {
-                    Thread.sleep(if (first) 10_000L else DirectStats.POLL_INTERVAL_MS)
+                    Thread.sleep(sleepMs)
                 } catch (_: InterruptedException) {
                     break
                 }
                 if (directWorkerStop) break
-                first = false
-                try {
+                sleepMs = try {
                     pollDirectStatsOnce(broadcastId)
                 } catch (_: Exception) {
+                    DirectStats.POLL_INTERVAL_MS
                 }
                 if (directWorkerStop || stopping) break
                 try {
@@ -3219,7 +3220,8 @@ class RtmpBroadcastService : Service() {
     }
 
     /** One low-quota stats poll (worker thread only). */
-    private fun pollDirectStatsOnce(broadcastId: String) {
+    /** One stats poll. Returns the delay before the next one (see [DirectStats.nextPollDelayMs]). */
+    private fun pollDirectStatsOnce(broadcastId: String): Long {
         // Explicit video id wins (provisioning supplies it); the
         // broadcast id is the documented fallback — the Live
         // Streaming API defines the liveBroadcast and its video as
@@ -3231,13 +3233,14 @@ class RtmpBroadcastService : Service() {
                 recordDiagnostic(DiagnosticEventId.DIRECT_STATS, "poll skipped: sign-in needed")
                 WidgetMetricsBus.markViewerState(SceneLiveWidgets.ViewerState.DISCONNECTED)
                 handler.post { update(currentMessage) }
-                return
+                return DirectStats.POLL_INTERVAL_MS
             }
         }
-        when (val outcome = DirectStats.fetch(
+        val outcome = DirectStats.fetch(
             UrlConnectionTransport(), token, videoId,
             refund = ::directRefund, spend = ::directStatsSpend
-        )) {
+        )
+        when (outcome) {
             is DirectStats.Outcome.Ok -> {
                 directStatsConcurrent = outcome.stats.concurrentViewers
                 directStatsTotal = outcome.stats.totalViews
@@ -3270,6 +3273,7 @@ class RtmpBroadcastService : Service() {
                 handler.post { update(currentMessage) }
             }
         }
+        return DirectStats.nextPollDelayMs(outcome)
     }
 
     /** Direct guardrail spend (caller persists the ledger first). */

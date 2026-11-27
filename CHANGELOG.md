@@ -11,6 +11,13 @@
 - Layouts, the overlay pill and floating views are unchanged.
 - Verification: Development CI and the emulator smoke run are green on `0ef5da7`. Not verified on a physical device or visually. Details in `docs/THEME_ENGINE.md`.
 
+### Quota review (Part A of the shared spec, applied to the existing code)
+- **Stats pace stays at 20 s.** The code already documents 20 s as a deliberate freshness choice (60 s was too stale), and the Direct reserve already protects LIVE transitions.
+- **Stats back off to 60 s after a quota error** (`DirectStats.nextPollDelayMs`), instead of retrying at the normal pace. Pinned by `DirectStatsBackoffTest`. Not verified on a live account.
+- **Chat `quotaExceeded` stays terminal for the day.** Part A's 60 s retry would only repeat a rejected call.
+- **Chat 404s** re-resolve up to three times with capped backoff (existing behaviour, unchanged).
+- **Not done:** the channel lookup runs once per chat session (1 unit) and is kept in memory, not persisted. A persisted cache needs clearing on disconnect and on account switch, so it is a separate change. Session units are kept in the quota ledgers, but no screen shows them yet; placement needs a decision.
+
 ### Fixed (dual-output startup, pre-release build)
 - **LIVE now requires media.** A destination shows LIVE only after its RTMP publish is accepted and video has actually been written to its socket. An accepted connection alone shows "connected, waiting for media".
 - **Static screens keep feeding the encoders.** The last frame is re-sent at no less than 10 per second, and presentation times stay monotonic on one clock, so an output no longer stalls when the screen does not change.

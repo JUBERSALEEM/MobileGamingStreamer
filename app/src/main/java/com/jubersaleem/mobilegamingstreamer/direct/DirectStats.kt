@@ -40,7 +40,22 @@ object DirectStats {
      * a minute stale. Chat polling (5 units per page) remains the larger cost.
      */
     const val POLL_INTERVAL_MS = 20_000L
+
+    /**
+     * After a quota error (from YouTube, or the local guardrail), wait this long
+     * before the next poll instead of retrying at the normal pace. The requirement
+     * is Part A's 60 s backoff. Other errors keep [POLL_INTERVAL_MS].
+     */
+    const val QUOTA_BACKOFF_MS = 60_000L
+
     const val COST = 1
+
+    /** Milliseconds until the next poll, given how the last one ended. */
+    fun nextPollDelayMs(outcome: Outcome): Long = when (outcome) {
+        is Outcome.Ok -> POLL_INTERVAL_MS
+        is Outcome.Unavailable ->
+            if (outcome.failure.kind == DirectErrors.Kind.QUOTA) QUOTA_BACKOFF_MS else POLL_INTERVAL_MS
+    }
 
     data class Stats(
         /** Live watchers now (null = not published yet — show "counting…"). */
