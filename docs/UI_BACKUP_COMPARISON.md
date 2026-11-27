@@ -113,3 +113,17 @@ existing normal-page captures, rather than relying only on empty scenes.
 First cross-check run compiled and passed all but the Rename test, which matched
 two actual controls across the underlying page and open dialog. The test is now
 scoped to the dialog; production controls were not removed to make it pass.
+
+## Validation checkpoint and visual-review transport
+
+Source `48b44e3` passed Android workflow 46053311487: **2,352 executed tests,
+0 failures/errors/skips**, lint, APK verification and emulator install/launch.
+The new pointer tests exercise measured canvas picking and drag-reorder dispatch.
+Six captures were generated (four normal pages plus populated editor/inspector).
+
+Because normal artifact download returned EOF at GitHub's blob-storage redirect,
+an opt-in CI transport now publishes JPEG review copies of only those six
+synthetic Roborazzi fixtures through GitHub check metadata. No PNG is committed,
+no live device/account image is read, and the default is off. This permits actual
+visual inspection through the available GitHub API instead of declaring screenshots
+reviewed from filenames or a successful capture step.
