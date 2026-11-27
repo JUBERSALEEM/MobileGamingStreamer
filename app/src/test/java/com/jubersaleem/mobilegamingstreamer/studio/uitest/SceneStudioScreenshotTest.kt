@@ -47,6 +47,8 @@ class SceneStudioScreenshotTest {
         compose.onNodeWithText("GO LIVE").assertExists()
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/arcstream_stream.png")
     }
+    // Match the API 34 install-verification emulator for native modal capture.
+    @Config(sdk = [34], qualifiers = "w411dp-h900dp")
     @Test fun populatedEditorAndInspector() {
         // A native screenshot must have stable pixels. Live widget behavior is
         // covered separately; keep this fixture static rather than freezing
