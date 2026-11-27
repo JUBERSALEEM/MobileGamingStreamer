@@ -46,4 +46,30 @@ class ArcstreamWiringInteractionTest {
         compose.onNodeWithText("Save current metadata as preset").performClick()
         assertEquals("Match night", saved)
     }
+    @Test fun collectionCreationIsReachableBehindLibraryDisclosure() {
+        var created = false
+        compose.setContent { ArcstreamTheme { ArcstreamPage("Test", {}) { ArcstreamSceneLibrary(StudioUiState(), StudioActions(onCreateCollection = { created = true })) } } }
+        compose.onNodeWithText("Collections, sources & transitions").performClick()
+        compose.onNodeWithText("Create collection").performScrollTo().performClick()
+        assertTrue(created)
+    }
+
+    @Test fun sourceCreationForwardsTheChosenKind() {
+        var kind: com.jubersaleem.mobilegamingstreamer.scene.SceneLayerKind? = null
+        compose.setContent { ArcstreamTheme { ArcstreamPage("Test", {}) { ArcstreamSourceLibrary(StudioUiState(), StudioActions(onCreateSource = { kind = it }), true) } } }
+        compose.onNodeWithText("Create VIDEO source").performScrollTo().performClick()
+        assertEquals(com.jubersaleem.mobilegamingstreamer.scene.SceneLayerKind.VIDEO, kind)
+    }
+
+    @Test fun invalidArgbCannotBeApplied() {
+        var color: Int? = null
+        compose.setContent { ArcstreamTheme { ArcstreamPage("Test", {}) { ArcstreamColorField("Text ARGB", -1) { color = it } } } }
+        compose.onNode(hasSetTextAction()).performTextReplacement("not hex")
+        compose.onNodeWithText("Apply Text ARGB").assertIsNotEnabled()
+        assertNull(color)
+        compose.onNode(hasSetTextAction()).performTextReplacement("FF123456")
+        compose.onNodeWithText("Apply Text ARGB").performClick()
+        assertEquals(0xFF123456.toInt(), color)
+    }
+
 }
