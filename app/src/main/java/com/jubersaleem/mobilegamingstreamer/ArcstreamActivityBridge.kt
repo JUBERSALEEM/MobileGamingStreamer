@@ -99,6 +99,7 @@ fun StudioShell(state: StudioUiState, actions: StudioActions, editorState: Scene
                 SceneErrorBanner(state.sceneError, actions.onDismissSceneError)
                 ArcstreamSourceLibrary(state, actions, true)
                 ArcstreamSceneStyles(state, actions, scene)
+                ArcstreamAction("Delete scene", onClick = { actions.onDeleteScene(scene.id) })
                 ArcstreamAction("Rename scene", onClick = { renameId = scene.id })
                 ArcstreamAction("Set active", enabled = scene.id != state.activeSceneId, onClick = { actions.onActiveScene(scene.id) })
                 ArcstreamAction("Push scene live", enabled = state.broadcastActive && !state.pushLiveInFlight, onClick = { actions.onPushLive(scene.id) })
@@ -112,7 +113,10 @@ fun StudioShell(state: StudioUiState, actions: StudioActions, editorState: Scene
                 Text("Orientation", color = ArcstreamDesign.text)
                 SceneDesignOrientation.entries.forEach { orientation -> ArcstreamAction(orientation.name, onClick = { actions.onSceneOrientation(scene.id, orientation) }) }
                 com.jubersaleem.mobilegamingstreamer.studio.canvas.ArcstreamSceneOverlayPreview(
-                    SceneSourceRegistry.resolveScene(scene, state.sceneSources), state.streamQuality.sessionWallStart) { id -> editorState.selectLayer(scene.id, id) }
+                    SceneSourceRegistry.resolveScene(scene, state.sceneSources), state.streamQuality.sessionWallStart,
+                    selectedId = editorState.selectedLayerId(scene.id),
+                    onTransform = { id, transform -> actions.onUpdateLayerTransform(scene.id, id, transform) }
+                ) { id -> editorState.selectLayer(scene.id, id) }
 
                 scene.layers.forEach { layer ->
                     ArcstreamCard {

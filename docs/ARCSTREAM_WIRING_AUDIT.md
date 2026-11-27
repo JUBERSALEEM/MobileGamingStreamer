@@ -18,112 +18,112 @@ This is a callback-reference inventory, NOT proof that every control is reachabl
 | `onStopCaptureTest` | `ArcstreamActivityBridge.kt:81` |
 | `onEnableFloatingControls` | `ArcstreamActivityBridge.kt:80` |
 | `onEnableAccessibility` | `ArcstreamProductionControls.kt:26` |
-| `onDismissAccessibility` | `ArcstreamActivityBridge.kt:221`; `ArcstreamActivityBridge.kt:224` |
-| `onConfirmAccessibility` | `ArcstreamActivityBridge.kt:223` |
-| `onDismissStreamKey` | `ArcstreamActivityBridge.kt:226` |
-| `onConfirmStreamKey` | `ArcstreamActivityBridge.kt:231` |
-| `onCopyCrashReport` | `ArcstreamActivityBridge.kt:218` |
-| `onDismissCrashReport` | `ArcstreamActivityBridge.kt:216`; `ArcstreamActivityBridge.kt:219` |
-| `onServerChange` | `ArcstreamActivityBridge.kt:227` |
-| `onKeyChange` | `ArcstreamActivityBridge.kt:228` |
-| `onRememberStreamKeyChange` | `ArcstreamActivityBridge.kt:230` |
+| `onDismissAccessibility` | `ArcstreamActivityBridge.kt:224`; `ArcstreamActivityBridge.kt:227` |
+| `onConfirmAccessibility` | `ArcstreamActivityBridge.kt:226` |
+| `onDismissStreamKey` | `ArcstreamActivityBridge.kt:229` |
+| `onConfirmStreamKey` | `ArcstreamActivityBridge.kt:234` |
+| `onCopyCrashReport` | `ArcstreamActivityBridge.kt:221` |
+| `onDismissCrashReport` | `ArcstreamActivityBridge.kt:219`; `ArcstreamActivityBridge.kt:222` |
+| `onServerChange` | `ArcstreamActivityBridge.kt:230` |
+| `onKeyChange` | `ArcstreamActivityBridge.kt:231` |
+| `onRememberStreamKeyChange` | `ArcstreamActivityBridge.kt:233` |
 | `onQualityChange` | Per-destination quality is edited through onSaveDestinationProfile; global quality must not drive the encoder. |
 | `onFpsChange` | Per-destination FPS is edited through onSaveDestinationProfile. |
 | `onOrientationChange` | Per-destination output orientation is edited through onSaveDestinationProfile; scene orientation has its own action. |
-| `onIframeChange` | `ArcstreamActivityBridge.kt:139` |
-| `onAbrChange` | `ArcstreamActivityBridge.kt:141` |
+| `onIframeChange` | `ArcstreamActivityBridge.kt:143` |
+| `onAbrChange` | `ArcstreamActivityBridge.kt:145` |
 | `onDirectTitleChange` | onMetadataChange persists title and direct_title together. |
 | `onDirectPrivacyChange` | onMetadataChange persists privacy and direct_privacy together. |
 | `onMicMuteChange` | `ArcstreamProductionControls.kt:20` |
 | `onDestinationChange` | Multi-output selection supersedes the single legacy destination picker. |
 | `onSaveDestination` | onAddCustomDestination/onUpdateCustomDestination supersede the single legacy record save. |
-| `onAddCustomDestination` | `ArcstreamActivityBridge.kt:186` |
-| `onUpdateCustomDestination` | `ArcstreamActivityBridge.kt:187` |
-| `onDeleteCustomDestination` | `ArcstreamActivityBridge.kt:179` |
+| `onAddCustomDestination` | `ArcstreamActivityBridge.kt:189` |
+| `onUpdateCustomDestination` | `ArcstreamActivityBridge.kt:190` |
+| `onDeleteCustomDestination` | `ArcstreamActivityBridge.kt:182` |
 | `onToggleCustomDestination` | `ArcstreamActivityBridge.kt:51` |
-| `onYouTubeSignIn` | `ArcstreamActivityBridge.kt:48`; `ArcstreamActivityBridge.kt:164` |
+| `onYouTubeSignIn` | `ArcstreamActivityBridge.kt:48`; `ArcstreamActivityBridge.kt:167` |
 | `onToggleYouTubeSelection` | `ArcstreamActivityBridge.kt:50` |
-| `onToggleYouTubeDualVertical` | `ArcstreamActivityBridge.kt:165` |
-| `onSaveYouTubeDualVertical` | `ArcstreamActivityBridge.kt:166` |
-| `onClearYouTubeDualKey` | `ArcstreamActivityBridge.kt:166` |
+| `onToggleYouTubeDualVertical` | `ArcstreamActivityBridge.kt:168` |
+| `onSaveYouTubeDualVertical` | `ArcstreamActivityBridge.kt:169` |
+| `onClearYouTubeDualKey` | `ArcstreamActivityBridge.kt:169` |
 | `onSaveDestinationProfile` | `ArcstreamActivityBridge.kt:79` |
 | `onSelectStreamingMode` | `ArcstreamActivityBridge.kt:67` |
 | `onVisualModeChange` | `ArcstreamProductionControls.kt:35` |
 | `onVisualCustomChange` | `ArcstreamProductionControls.kt:39`; `ArcstreamProductionControls.kt:40`; `ArcstreamProductionControls.kt:41`; `ArcstreamProductionControls.kt:42`; `ArcstreamProductionControls.kt:43`; `ArcstreamProductionControls.kt:44` |
 | `onVisualReset` | `ArcstreamProductionControls.kt:45` |
-| `onAudioModeChange` | `ArcstreamActivityBridge.kt:143`; `ArcstreamProductionControls.kt:14` |
+| `onAudioModeChange` | `ArcstreamActivityBridge.kt:147`; `ArcstreamProductionControls.kt:14` |
 | `onCreateScene` | `ArcstreamActivityBridge.kt:88`; `studio/home/ScenesHomeScreen.kt:24` |
-| `onPushLive` | `ArcstreamActivityBridge.kt:104` |
+| `onPushLive` | `ArcstreamActivityBridge.kt:105` |
 | `onCreateSceneFromTemplate` | `ArcstreamActivityBridge.kt:89`; `studio/home/ScenesHomeScreen.kt:27` |
-| `onApplyTheme` | `ArcstreamSceneWorkflows.kt:67` |
-| `onCaptureTheme` | `ArcstreamSceneWorkflows.kt:71` |
-| `onRenameTheme` | `ArcstreamSceneWorkflows.kt:73` |
-| `onDeleteTheme` | `ArcstreamSceneWorkflows.kt:69` |
-| `onActiveScene` | `ArcstreamActivityBridge.kt:90`; `ArcstreamActivityBridge.kt:103`; `studio/home/ScenesHomeScreen.kt:18` |
+| `onApplyTheme` | `ArcstreamSceneWorkflows.kt:70` |
+| `onCaptureTheme` | `ArcstreamSceneWorkflows.kt:74` |
+| `onRenameTheme` | `ArcstreamSceneWorkflows.kt:76` |
+| `onDeleteTheme` | `ArcstreamSceneWorkflows.kt:72` |
+| `onActiveScene` | `ArcstreamActivityBridge.kt:90`; `ArcstreamActivityBridge.kt:104`; `studio/home/ScenesHomeScreen.kt:18` |
 | `onEditScene` | `ArcstreamActivityBridge.kt:88`; `ArcstreamActivityBridge.kt:98` |
 | `onDuplicateScene` | `ArcstreamActivityBridge.kt:90`; `studio/home/ScenesHomeScreen.kt:18` |
-| `onDeleteScene` | `ArcstreamActivityBridge.kt:91` |
-| `onConfirmDeleteScene` | `ArcstreamActivityBridge.kt:213` |
-| `onDismissDeleteScene` | `ArcstreamActivityBridge.kt:212`; `ArcstreamActivityBridge.kt:214` |
-| `onRenameScene` | `ArcstreamActivityBridge.kt:91`; `ArcstreamActivityBridge.kt:202` |
-| `onSelectCollection` | `ArcstreamSceneWorkflows.kt:12`; `ArcstreamSceneWorkflows.kt:15` |
-| `onCreateCollection` | `ArcstreamSceneWorkflows.kt:13` |
-| `onDeleteCollection` | `ArcstreamSceneWorkflows.kt:17` |
-| `onConfirmDeleteCollection` | `ArcstreamActivityBridge.kt:205` |
-| `onDismissDeleteCollection` | `ArcstreamActivityBridge.kt:204`; `ArcstreamActivityBridge.kt:206` |
-| `onRenameCollection` | `ArcstreamSceneWorkflows.kt:27` |
-| `onAddSceneToActiveCollection` | `ArcstreamSceneWorkflows.kt:23` |
-| `onRemoveSceneFromActiveCollection` | `ArcstreamSceneWorkflows.kt:23` |
+| `onDeleteScene` | `ArcstreamActivityBridge.kt:91`; `ArcstreamActivityBridge.kt:102` |
+| `onConfirmDeleteScene` | `ArcstreamActivityBridge.kt:216` |
+| `onDismissDeleteScene` | `ArcstreamActivityBridge.kt:215`; `ArcstreamActivityBridge.kt:217` |
+| `onRenameScene` | `ArcstreamActivityBridge.kt:91`; `ArcstreamActivityBridge.kt:205` |
+| `onSelectCollection` | `ArcstreamSceneWorkflows.kt:15`; `ArcstreamSceneWorkflows.kt:18` |
+| `onCreateCollection` | `ArcstreamSceneWorkflows.kt:16` |
+| `onDeleteCollection` | `ArcstreamSceneWorkflows.kt:20` |
+| `onConfirmDeleteCollection` | `ArcstreamActivityBridge.kt:208` |
+| `onDismissDeleteCollection` | `ArcstreamActivityBridge.kt:207`; `ArcstreamActivityBridge.kt:209` |
+| `onRenameCollection` | `ArcstreamSceneWorkflows.kt:30` |
+| `onAddSceneToActiveCollection` | `ArcstreamSceneWorkflows.kt:26` |
+| `onRemoveSceneFromActiveCollection` | `ArcstreamSceneWorkflows.kt:26` |
 | `onExportStudio` | `ArcstreamActivityBridge.kt:92`; `studio/home/ScenesHomeScreen.kt:21` |
 | `onImportStudio` | `ArcstreamActivityBridge.kt:92`; `studio/home/ScenesHomeScreen.kt:20` |
-| `onConfirmImport` | `ArcstreamActivityBridge.kt:199` |
-| `onDismissImport` | `ArcstreamActivityBridge.kt:199` |
-| `onCreateSource` | `ArcstreamSceneWorkflows.kt:37` |
-| `onRenameSource` | `ArcstreamSceneWorkflows.kt:47` |
-| `onUpdateSourceText` | `ArcstreamSceneWorkflows.kt:41` |
-| `onReplaceSourceMedia` | `ArcstreamSceneWorkflows.kt:42` |
-| `onDeleteSource` | `ArcstreamSceneWorkflows.kt:44` |
-| `onConfirmDeleteSource` | `ArcstreamActivityBridge.kt:209` |
-| `onDismissDeleteSource` | `ArcstreamActivityBridge.kt:208`; `ArcstreamActivityBridge.kt:210` |
-| `onPlaceSource` | `ArcstreamSceneWorkflows.kt:43` |
-| `onLinkLayerToSource` | `ArcstreamSceneWorkflows.kt:95` |
-| `onUnlinkLayer` | `ArcstreamSceneWorkflows.kt:96` |
-| `onClearLayerOverride` | `ArcstreamSceneWorkflows.kt:97` |
-| `onUpdateLayerTransform` | `studio/inspector/LayerInspectorSheet.kt:51` |
-| `onSceneTransition` | `ArcstreamSceneWorkflows.kt:55`; `ArcstreamSceneWorkflows.kt:56`; `ArcstreamSceneWorkflows.kt:57` |
-| `onSceneOrientation` | `ArcstreamActivityBridge.kt:113` |
-| `onAddLayer` | `ArcstreamActivityBridge.kt:105` |
-| `onAddImageLayer` | `ArcstreamActivityBridge.kt:106` |
-| `onAddVideoLayer` | `ArcstreamActivityBridge.kt:107` |
-| `onAddClockLayer` | `ArcstreamActivityBridge.kt:108` |
-| `onAddTimerLayer` | `ArcstreamActivityBridge.kt:109` |
-| `onAddViewersLayer` | `ArcstreamActivityBridge.kt:110` |
-| `onAddStatusLayer` | `ArcstreamActivityBridge.kt:111` |
-| `onReplaceImageLayer` | `ArcstreamSceneWorkflows.kt:82` |
-| `onReplaceVideoLayer` | `ArcstreamSceneWorkflows.kt:83` |
-| `onRemoveLayer` | `ArcstreamActivityBridge.kt:128` |
-| `onMoveLayer` | `ArcstreamSceneWorkflows.kt:84`; `ArcstreamSceneWorkflows.kt:85` |
-| `onMoveLayerToIndex` | `ArcstreamSceneWorkflows.kt:86` |
-| `onDuplicateLayer` | `ArcstreamActivityBridge.kt:128` |
-| `onToggleLayerLock` | `ArcstreamActivityBridge.kt:127` |
-| `onMoveLayerToEdge` | `ArcstreamActivityBridge.kt:123`; `ArcstreamActivityBridge.kt:124` |
-| `onToggleLayer` | `ArcstreamActivityBridge.kt:127` |
-| `onLayerText` | `ArcstreamActivityBridge.kt:120` |
-| `onLayerAnchor` | `ArcstreamSceneWorkflows.kt:87` |
+| `onConfirmImport` | `ArcstreamActivityBridge.kt:202` |
+| `onDismissImport` | `ArcstreamActivityBridge.kt:202` |
+| `onCreateSource` | `ArcstreamSceneWorkflows.kt:40` |
+| `onRenameSource` | `ArcstreamSceneWorkflows.kt:50` |
+| `onUpdateSourceText` | `ArcstreamSceneWorkflows.kt:44` |
+| `onReplaceSourceMedia` | `ArcstreamSceneWorkflows.kt:45` |
+| `onDeleteSource` | `ArcstreamSceneWorkflows.kt:47` |
+| `onConfirmDeleteSource` | `ArcstreamActivityBridge.kt:212` |
+| `onDismissDeleteSource` | `ArcstreamActivityBridge.kt:211`; `ArcstreamActivityBridge.kt:213` |
+| `onPlaceSource` | `ArcstreamSceneWorkflows.kt:46` |
+| `onLinkLayerToSource` | `ArcstreamSceneWorkflows.kt:98` |
+| `onUnlinkLayer` | `ArcstreamSceneWorkflows.kt:99` |
+| `onClearLayerOverride` | `ArcstreamSceneWorkflows.kt:100` |
+| `onUpdateLayerTransform` | `ArcstreamActivityBridge.kt:118`; `studio/inspector/LayerInspectorSheet.kt:51` |
+| `onSceneTransition` | `ArcstreamSceneWorkflows.kt:58`; `ArcstreamSceneWorkflows.kt:59`; `ArcstreamSceneWorkflows.kt:60` |
+| `onSceneOrientation` | `ArcstreamActivityBridge.kt:114` |
+| `onAddLayer` | `ArcstreamActivityBridge.kt:106` |
+| `onAddImageLayer` | `ArcstreamActivityBridge.kt:107` |
+| `onAddVideoLayer` | `ArcstreamActivityBridge.kt:108` |
+| `onAddClockLayer` | `ArcstreamActivityBridge.kt:109` |
+| `onAddTimerLayer` | `ArcstreamActivityBridge.kt:110` |
+| `onAddViewersLayer` | `ArcstreamActivityBridge.kt:111` |
+| `onAddStatusLayer` | `ArcstreamActivityBridge.kt:112` |
+| `onReplaceImageLayer` | `ArcstreamSceneWorkflows.kt:85` |
+| `onReplaceVideoLayer` | `ArcstreamSceneWorkflows.kt:86` |
+| `onRemoveLayer` | `ArcstreamActivityBridge.kt:132` |
+| `onMoveLayer` | `ArcstreamSceneWorkflows.kt:87`; `ArcstreamSceneWorkflows.kt:88` |
+| `onMoveLayerToIndex` | `ArcstreamSceneWorkflows.kt:89` |
+| `onDuplicateLayer` | `ArcstreamActivityBridge.kt:132` |
+| `onToggleLayerLock` | `ArcstreamActivityBridge.kt:131` |
+| `onMoveLayerToEdge` | `ArcstreamActivityBridge.kt:127`; `ArcstreamActivityBridge.kt:128` |
+| `onToggleLayer` | `ArcstreamActivityBridge.kt:131` |
+| `onLayerText` | `ArcstreamActivityBridge.kt:124` |
+| `onLayerAnchor` | `ArcstreamSceneWorkflows.kt:90` |
 | `onLayerMargin` | `studio/inspector/LayerInspectorSheet.kt:34` |
 | `onLayerMaxWidth` | `studio/inspector/LayerInspectorSheet.kt:36` |
 | `onLayerAlpha` | `studio/inspector/LayerInspectorSheet.kt:38` |
-| `onLayerScaleMode` | `ArcstreamSceneWorkflows.kt:88` |
-| `onLayerAnimation` | `ArcstreamSceneWorkflows.kt:99`; `ArcstreamSceneWorkflows.kt:101`; `ArcstreamSceneWorkflows.kt:102`; `ArcstreamSceneWorkflows.kt:103`; `ArcstreamSceneWorkflows.kt:104` |
-| `onLayerTextColor` | `ArcstreamSceneWorkflows.kt:89` |
-| `onLayerBackground` | `ArcstreamSceneWorkflows.kt:90`; `ArcstreamSceneWorkflows.kt:91` |
+| `onLayerScaleMode` | `ArcstreamSceneWorkflows.kt:91` |
+| `onLayerAnimation` | `ArcstreamSceneWorkflows.kt:102`; `ArcstreamSceneWorkflows.kt:104`; `ArcstreamSceneWorkflows.kt:105`; `ArcstreamSceneWorkflows.kt:106`; `ArcstreamSceneWorkflows.kt:107` |
+| `onLayerTextColor` | `ArcstreamSceneWorkflows.kt:92` |
+| `onLayerBackground` | `ArcstreamSceneWorkflows.kt:93`; `ArcstreamSceneWorkflows.kt:94` |
 | `onLayerBorderWidth` | `studio/inspector/LayerInspectorSheet.kt:40` |
-| `onLayerBorderColor` | `ArcstreamSceneWorkflows.kt:92` |
+| `onLayerBorderColor` | `ArcstreamSceneWorkflows.kt:95` |
 | `onLayerCornerRadius` | `studio/inspector/LayerInspectorSheet.kt:42` |
 | `onLayerShadowOffset` | `studio/inspector/LayerInspectorSheet.kt:44` |
-| `onLayerShadowColor` | `ArcstreamSceneWorkflows.kt:93` |
+| `onLayerShadowColor` | `ArcstreamSceneWorkflows.kt:96` |
 | `onDismissSceneError` | `ArcstreamActivityBridge.kt:94`; `ArcstreamActivityBridge.kt:99` |
-| `onMetadataChange` | `ArcstreamActivityBridge.kt:63`; `ArcstreamActivityBridge.kt:170`; `ArcstreamActivityBridge.kt:171`; `ArcstreamActivityBridge.kt:172` |
+| `onMetadataChange` | `ArcstreamActivityBridge.kt:63`; `ArcstreamActivityBridge.kt:173`; `ArcstreamActivityBridge.kt:174`; `ArcstreamActivityBridge.kt:175` |
 | `onSaveMetadataPreset` | `ArcstreamProductionControls.kt:62` |
 | `onApplyMetadataPreset` | `ArcstreamProductionControls.kt:65` |
 | `onDeleteMetadataPreset` | `ArcstreamProductionControls.kt:70` |

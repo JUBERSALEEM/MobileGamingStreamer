@@ -10,6 +10,11 @@ on:
       - main
   workflow_dispatch:
     inputs:
+      attach_release:
+        description: Explicitly replace an asset on an existing release
+        required: false
+        default: false
+        type: boolean
       variant:
         description: 'Android build variant to assemble and verify'
         required: false
@@ -265,7 +270,7 @@ jobs:
           retention-days: 30
 
       - name: Attach APK to the matching release
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'workflow_dispatch' && inputs.attach_release
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash

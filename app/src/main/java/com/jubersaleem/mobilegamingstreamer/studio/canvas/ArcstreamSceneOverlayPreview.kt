@@ -5,6 +5,8 @@ import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.RectF
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
+import kotlin.math.roundToInt
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -26,7 +28,7 @@ import kotlin.math.ceil
 
 /** Overlay preview only: never pretends that a static editor is showing captured gameplay. */
 @Composable
-fun ArcstreamSceneOverlayPreview(scene: StreamScene, sessionWallStart: Long, onSelect: (String?) -> Unit) {
+fun ArcstreamSceneOverlayPreview(scene: StreamScene, sessionWallStart: Long, selectedId: String? = null, onTransform: ((String, SceneLayerTransform) -> Unit)? = null, onSelect: (String?) -> Unit) {
     val resolver = LocalContext.current.contentResolver
     val media = remember(scene.layers) { scene.layers.filter { it.kind == SceneLayerKind.IMAGE || it.kind == SceneLayerKind.VIDEO }.associate { it.id to it.imageUri } }
     var images by remember { mutableStateOf<Map<String, Bitmap>>(emptyMap()) }
@@ -68,11 +70,30 @@ fun ArcstreamSceneOverlayPreview(scene: StreamScene, sessionWallStart: Long, onS
     val imageById = remember(measured, images) { images }
     val boxes = remember(measured, reference) { ScenePreviewBoxes.layout(reference.widthPx,reference.heightPx,measured) }
     val layers = remember(scene) { scene.layers.associateBy { it.id } }
+    val latestTransform by rememberUpdatedState(onTransform)
+    val latestLayers by rememberUpdatedState(layers)
     Text("Scene overlays • captured gameplay is not shown", color = ArcstreamDesign.muted)
+    if (onTransform != null) Text("Tap to select; drag, pinch and rotate the selected unlocked layer. Use sliders for precise values.", color = ArcstreamDesign.muted)
     Canvas(Modifier.fillMaxWidth().aspectRatio(reference.widthPx.toFloat()/reference.heightPx).background(Color(0xFF15283E)).pointerInput(boxes) {
         detectTapGestures { point ->
             val picks = boxes.orEmpty().filter { it.enabled }.map { box -> ScenePickQuad(box.id, box.quad.mapIndexed { i,v -> v * if(i % 2 == 0) size.width else size.height }.toFloatArray()) }
             onSelect(SceneTransformResolve.pickTopmost(picks, point.x, point.y))
+        }
+    }.pointerInput(selectedId, onTransform != null) {
+        if (onTransform != null && selectedId != null) {
+            var draft = latestLayers[selectedId]?.transform?.sanitized() ?: SceneLayerTransform.IDENTITY
+            detectTransformGestures { _, pan, zoom, rotation ->
+                val layer = latestLayers[selectedId]
+                if (layer != null && !layer.locked) {
+                    draft = draft.copy(
+                        dxPx = draft.dxPx + (pan.x * reference.widthPx / size.width).roundToInt(),
+                        dyPx = draft.dyPx + (pan.y * reference.heightPx / size.height).roundToInt(),
+                        scalePct = (draft.scalePct * zoom).roundToInt(),
+                        rotDeg = draft.rotDeg + rotation.roundToInt()
+                    ).clamped()
+                    latestTransform?.invoke(selectedId, draft)
+                }
+            }
         }
     }) {
         val canvas = drawContext.canvas.nativeCanvas
@@ -104,6 +125,13 @@ fun ArcstreamSceneOverlayPreview(scene: StreamScene, sessionWallStart: Long, onS
                 canvas.drawText(label,layer.borderWidthPx.toFloat(),layer.borderWidthPx - paint.fontMetrics.ascent,paint)
             }
             canvas.restoreToCount(saved)
+            if (box.id == selectedId) {
+                val path = android.graphics.Path().apply {
+                    moveTo(target[0], target[1]); lineTo(target[2], target[3]); lineTo(target[6], target[7]); lineTo(target[4], target[5]); close()
+                }
+                val selectionPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.CYAN; style = Paint.Style.STROKE; strokeWidth = 2.dp.toPx() }
+                canvas.drawPath(path, selectionPaint)
+            }
         }
     }
     if (boxes == null) Text("Scene geometry could not be resolved.", color = ArcstreamDesign.muted)
