@@ -1348,6 +1348,23 @@ class MainActivity : ComponentActivity() {
                             toggleCustomDestinationSelection(id, selected)
                         },
                         onToggleYouTubeSelection = { selected -> toggleYouTubeSelection(selected) },
+                        onYouTubeSignIn = {
+                            // The settings page's Sign In button must ask
+                            // for the login directly — same flow the GO
+                            // LIVE gate uses (arm the provider, open the
+                            // real Google account chooser).
+                            try {
+                                val manager = ChatManagerHolder.get(this)
+                                manager.setEnabled(ChatProviderId.YOUTUBE, true)
+                                manager.beginLink(ChatProviderId.YOUTUBE)
+                                if (!YouTubeAuthActivity.open(this)) {
+                                    manager.unlink(ChatProviderId.YOUTUBE)
+                                    status = "Couldn't open Google sign-in — try again."
+                                }
+                            } catch (_: Exception) {
+                                status = "Couldn't start Google sign-in — try again."
+                            }
+                        },
                         onToggleYouTubeDualVertical = { on -> setYouTubeDualVerticalEnabled(on) },
                         onSaveYouTubeDualVertical = { server, key -> saveYouTubeDualVertical(server, key) },
                         onClearYouTubeDualKey = { clearYouTubeDualKey() },

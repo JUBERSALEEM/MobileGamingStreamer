@@ -936,7 +936,8 @@ private fun AetherSettingsSlot(state: StudioUiState, actions: StudioActions) {
                 actions.onToggleCustomDestination(id, on)
             }
         },
-        onConnectYouTube = { actions.onPageChange(AccountsHub.ROUTE) },
+        onYouTubeSignIn = { actions.onYouTubeSignIn() },
+        onManageAccounts = { actions.onPageChange(AccountsHub.ROUTE) },
         onAddCustomDestination = { name, server, key ->
             actions.onAddCustomDestination(name, server, key)
         },

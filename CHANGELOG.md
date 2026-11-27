@@ -1,3 +1,12 @@
+## 0.5.42-dev — Settings fix round: on-device icon/text rendering, direct Google sign-in, accounts in Settings
+
+**CI-compiled release build; not device verified.**
+
+### Fixes driven by on-device screenshots
+- Icons, dock selection tile, selected swatch and sheet text were blank on device: the custom inset/raised shadows relied on BlurMaskFilter, which the hardware canvas skips — leaving near-opaque silhouettes over content. Raised plates now use the render system's real elevation shadow and inset wells use gradient inner strokes (no MaskFilter, no native canvas state).
+- YouTube sign-in in Settings now opens the real Google account chooser directly (same flow as the GO LIVE gate) instead of routing through the Accounts page.
+- New ACCOUNTS section in Settings: YouTube account state (real link status) and Manage accounts (full hub).
+
 ## 0.5.41-dev — AetherCast sky-neumorphic redesign (settings, top panel, dock, launcher icon)
 
 **CI-compiled release build; not device verified.** Physical-device acceptance is pending.

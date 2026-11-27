@@ -29,13 +29,21 @@ class AccountsHubStructureTest {
         assertTrue("AppShell must mount AccountsPage", shell.contains("AccountsPage("))
         val settings = src("AetherSettingsPage.kt")
         assertTrue(
-            "Settings must link the hub",
-            settings.contains("onConnectYouTube") && settings.contains("Sign In to YouTube")
+            "Settings must offer the real Google sign-in directly",
+            settings.contains("onYouTubeSignIn") && settings.contains("Sign In to YouTube")
+        )
+        assertTrue(
+            "Settings must surface the YouTube account state",
+            settings.contains("YouTube account") && settings.contains("Not linked — tap to sign in with Google")
         )
         val shellWiring = src("AppShell.kt")
         assertTrue(
-            "the settings bridge must route the hub through the real accounts route",
-            shellWiring.contains("onConnectYouTube = { actions.onPageChange(AccountsHub.ROUTE) }")
+            "the settings bridge must launch the real OAuth flow (no intermediate hop)",
+            shellWiring.contains("onYouTubeSignIn = { actions.onYouTubeSignIn() }")
+        )
+        assertTrue(
+            "the settings bridge must keep the hub reachable for account management",
+            shellWiring.contains("onManageAccounts = { actions.onPageChange(AccountsHub.ROUTE) }")
         )
         val main = src("MainActivity.kt")
         assertTrue(

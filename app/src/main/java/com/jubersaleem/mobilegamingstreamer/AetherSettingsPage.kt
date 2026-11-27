@@ -19,9 +19,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Cast
+import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.MonitorHeart
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material.icons.rounded.WbSunny
@@ -105,7 +107,8 @@ fun AetherSettingsPage(
     broadcastActive: Boolean,
     broadcastStarting: Boolean,
     onToggleDestination: (String, Boolean) -> Unit,
-    onConnectYouTube: () -> Unit,
+    onYouTubeSignIn: () -> Unit,
+    onManageAccounts: () -> Unit,
     onAddCustomDestination: (String, String, String) -> Unit,
     onUpdateCustomDestination: (String, String, String, String?) -> Unit,
     onDeleteCustomDestination: (String) -> Unit,
@@ -396,6 +399,31 @@ fun AetherSettingsPage(
                 )
             }
 
+            // ---- Accounts (moved into Settings; real link state) ----
+            val youtubeRow = destinations.firstOrNull { it.id == CustomDestinationPolicy.YOUTUBE_ID }
+            val youtubeLinked = youtubeRow?.selectable ?: false
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                NeuSectionEyebrow("ACCOUNTS")
+                NeuRowCard(
+                    icon = Icons.Rounded.Person,
+                    iconTint = YT_RED,
+                    title = "YouTube account",
+                    subtitle = if (youtubeLinked) {
+                        youtubeRow?.detail ?: "Connected"
+                    } else {
+                        "Not linked — tap to sign in with Google"
+                    },
+                    onClick = { if (youtubeLinked) onManageAccounts() else onYouTubeSignIn() }
+                )
+                NeuRowCard(
+                    icon = Icons.Rounded.Group,
+                    iconTint = NeuSky.skyEyebrow,
+                    title = "Manage accounts",
+                    subtitle = "Grants, linked providers and privacy controls.",
+                    onClick = onManageAccounts
+                )
+            }
+
             // ---- Appearance / Neumorphism studio card ----
             val cardShape = RoundedCornerShape(32.dp)
             Column(
@@ -608,7 +636,7 @@ fun AetherSettingsPage(
                 },
                 onSignIn = {
                     sheet = AetherSheet.None
-                    onConnectYouTube()
+                    onYouTubeSignIn()
                 }
             )
         }

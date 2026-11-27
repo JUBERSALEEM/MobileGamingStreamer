@@ -46,6 +46,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
@@ -54,14 +55,11 @@ import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TileMode
-import androidx.compose.ui.graphics.asAndroidPath
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -82,9 +80,11 @@ import kotlinx.coroutines.delay
  * toggles, bottom sheets and top toasts. The existing clay theme
  * engine is untouched — other pages keep their look.
  *
- * The soft duotone shadows use BlurMaskFilter (renders under hardware
- * acceleration); Paint.setShadowLayer is never used (it is ignored
- * for shapes under HW rendering).
+ * Shadows never use Paint.setShadowLayer (ignored for shapes under
+ * hardware rendering) or BlurMaskFilter (observed on-device to be
+ * skipped by the hardware canvas, leaving opaque silhouettes over
+ * content). Raised plates use the render system's real elevation
+ * shadow; inset wells use gradient inner strokes — both HW-safe.
  */
 object NeuSky {
     // ---- Ink ----
@@ -144,44 +144,26 @@ private fun DrawScope.outlinePath(shape: Shape): Path =
     }
 
 /**
- * Soft duotone outer shadow: a dark blurred silhouette offset to the
- * bottom-right plus a light blurred silhouette offset to the
- * top-left, both drawn behind the plate's own gradient.
+ * Soft duotone outer shadow, rendered with the render system's real
+ * elevation shadow: a dark spot shadow toward the bottom-right plus a
+ * light ambient wash (the mockup's lit-from-top-left plate). HW-safe
+ * on every supported device — no custom blur is involved.
  */
 fun Modifier.neuRaised(shape: Shape, blur: Dp = 11.dp, distance: Dp = 5.dp): Modifier =
-    drawBehind {
-        val path = outlinePath(shape)
-        val blurPx = blur.toPx()
-        val distPx = distance.toPx()
-        drawIntoCanvas { canvas ->
-            val native = canvas.nativeCanvas
-            val darkPaint = android.graphics.Paint().apply {
-                isAntiAlias = true
-                color = NeuSky.shadowDark.toArgb()
-                maskFilter = android.graphics.BlurMaskFilter(
-                    blurPx, android.graphics.BlurMaskFilter.Blur.NORMAL
-                )
-            }
-            val lightPaint = android.graphics.Paint().apply {
-                isAntiAlias = true
-                color = NeuSky.shadowLight.toArgb()
-                maskFilter = android.graphics.BlurMaskFilter(
-                    blurPx, android.graphics.BlurMaskFilter.Blur.NORMAL
-                )
-            }
-            val save = native.save()
-            native.translate(distPx, distPx)
-            native.drawPath(path.asAndroidPath(), darkPaint)
-            native.translate(-2f * distPx, -2f * distPx)
-            native.drawPath(path.asAndroidPath(), lightPaint)
-            native.restoreToCount(save)
-        }
-    }
+    shadow(
+        elevation = blur * 0.72f,
+        shape = shape,
+        clip = false,
+        ambientColor = NeuSky.shadowLight,
+        spotColor = NeuSky.shadowDark
+    )
 
 /**
- * Carved inset well: the inset gradient plus blurred inner shadows
- * clipped to the shape (dark from the top-left, light from the
- * bottom-right).
+ * Carved inset well: the inset gradient plus soft inner shadows as two
+ * gradient strokes clipped inside the shape (dark fading from the
+ * top-left, light fading from the bottom-right). Pure DrawScope
+ * rendering — no MaskFilter, no native canvas state — so the content
+ * drawn above always stays visible on hardware.
  */
 fun Modifier.neuInset(shape: Shape, blur: Dp = 9.dp, distance: Dp = 3.dp): Modifier =
     this
@@ -190,31 +172,26 @@ fun Modifier.neuInset(shape: Shape, blur: Dp = 9.dp, distance: Dp = 3.dp): Modif
         .drawWithContent {
             drawContent()
             val path = outlinePath(shape)
-            val blurPx = blur.toPx()
-            val distPx = distance.toPx()
-            drawIntoCanvas { canvas ->
-                val native = canvas.nativeCanvas
-                val darkPaint = android.graphics.Paint().apply {
-                    isAntiAlias = true
-                    color = NeuSky.insetDark.toArgb()
-                    maskFilter = android.graphics.BlurMaskFilter(
-                        blurPx, android.graphics.BlurMaskFilter.Blur.NORMAL
-                    )
-                }
-                val lightPaint = android.graphics.Paint().apply {
-                    isAntiAlias = true
-                    color = NeuSky.insetLight.toArgb()
-                    maskFilter = android.graphics.BlurMaskFilter(
-                        blurPx, android.graphics.BlurMaskFilter.Blur.NORMAL
-                    )
-                }
-                native.save()
-                native.clipPath(path.asAndroidPath())
-                native.translate(distPx, distPx)
-                native.drawPath(path.asAndroidPath(), darkPaint)
-                native.translate(-2f * distPx, -2f * distPx)
-                native.drawPath(path.asAndroidPath(), lightPaint)
-                native.restore()
+            val w = blur.toPx() * 1.4f
+            clipPath(path) {
+                drawPath(
+                    path,
+                    Brush.linearGradient(
+                        listOf(NeuSky.insetDark, Color.Transparent),
+                        start = Offset.Zero,
+                        end = Offset(size.width * 0.72f, size.height * 0.72f)
+                    ),
+                    style = Stroke(w)
+                )
+                drawPath(
+                    path,
+                    Brush.linearGradient(
+                        listOf(NeuSky.insetLight, Color.Transparent),
+                        start = Offset(size.width, size.height),
+                        end = Offset(size.width * 0.28f, size.height * 0.28f)
+                    ),
+                    style = Stroke(w)
+                )
             }
         }
 

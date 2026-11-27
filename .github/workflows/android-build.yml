@@ -19,8 +19,9 @@ on:
           - release
           - debug
 
-# Read-only: this workflow builds, verifies, and uploads APK artifacts.
-# It never publishes a GitHub Release and never creates tags.
+# This workflow builds, verifies, and uploads APK artifacts. It never
+# creates a GitHub Release or a tag; on a manual dispatch it uploads the
+# APK as an asset to an already-existing release matching the app version.
 permissions:
   contents: read
 
@@ -31,6 +32,8 @@ concurrency:
 jobs:
   release-build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -260,6 +263,21 @@ jobs:
           path: app/build/outputs/apk/${{ steps.variant.outputs.name }}/bundle/MobileGamingStreamer-Arena-${{ steps.variant.outputs.name }}-bundle.zip
           if-no-files-found: error
           retention-days: 30
+
+      - name: Attach APK to the matching release
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          VERSION="${{ steps.meta.outputs.version_name }}"
+          APK="app/build/outputs/apk/${{ steps.variant.outputs.name }}/${{ steps.apk.outputs.apk_name }}"
+          if gh release view "v$VERSION" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "v$VERSION" "$APK" --clobber -R "$GITHUB_REPOSITORY"
+            echo "::notice::APK attached to release v$VERSION"
+          else
+            echo "::notice::No existing release v$VERSION; nothing attached (this workflow never creates releases)."
+          fi
 
       - name: Write build summary
         shell: bash
