@@ -290,4 +290,19 @@ class DirectProvisioningTest {
         assertEquals("new", (outcome as DirectProvisioning.Outcome.Ok).provisioned.broadcastId)
     }
 
+    @Test fun usesYouTubeSuppliedTlsIngestInsteadOfPort1935WhenAvailable() {
+        val t = FakeTransport { method, url ->
+            when {
+                method == "GET" && url.contains("/liveStreams") -> ok("{\"items\":[" + streamJson("s").replace(
+                    "\"ingestionAddress\":", "\"rtmpsIngestionAddress\":\"rtmps://a.rtmps.youtube.com:443/live2\",\"ingestionAddress\":"
+                ) + "]}")
+                method == "GET" && url.contains("/liveBroadcasts") -> ok("{\"items\":[" + broadcastJson("b", "ready") + "]}")
+                method == "POST" && url.contains("/bind") -> ok(broadcastJson("b", "ready", "s"))
+                else -> null
+            }
+        }
+        val result = DirectProvisioning.provision(t, "tok", "Title", "unlisted", "2026-11-23T12:00:00Z") { true }
+        assertEquals("rtmps://a.rtmps.youtube.com:443/live2/key-s", (result as DirectProvisioning.Outcome.Ok).provisioned.rtmpUrl)
+    }
+
 }

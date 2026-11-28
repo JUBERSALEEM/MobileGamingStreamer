@@ -77,3 +77,9 @@ receiver's legacy registration overload. Switched to ContextCompat's explicit
 NOT_EXPORTED registration across Android versions (no lint suppression). Further
 review drops measured-rate callbacks unless that output is currently LIVE, so a
 late transport callback cannot restore stale metrics during recovery.
+
+YouTube parser also ignored `rtmpsIngestionAddress`, forcing plaintext RTMP/1935
+even when Google supplied TLS/443. Prefer the valid API-supplied RTMPS endpoint,
+with the original supplied RTMP fallback. This can avoid carrier/firewall port
+1935 blocks; no user-entered Custom RTMP hostname/key is rewritten. Added a full
+provisioning test proving the TLS address flows to the final publish URL.
