@@ -321,13 +321,16 @@ class YouTubeChannelConnectTest {
             provider.onInteractiveGrant("live-token")
             awaitState(host, ChatConnectionState.CONNECTING, ChatConnectionState.RECONNECTING,
                 ChatConnectionState.LIVE, ChatConnectionState.ERROR)
+            // Cold start may legitimately authorize before the interactive
+            // grant. Measure calls AFTER unlink, not a racy lifetime total.
+            val silentBeforeDisconnect = supplier.silentCalls
             provider.unlink()
             assertTrue(provider.authState is ChatDeviceAuth.State.Idle)
             // A stopped/idle worker must not silently re-mint the
             // grant the user just removed.
             assertEquals(
                 "no silent re-authorize after an explicit disconnect",
-                0,
+                silentBeforeDisconnect,
                 supplier.silentCalls
             )
             // Linking again takes the interactive path: an armed
