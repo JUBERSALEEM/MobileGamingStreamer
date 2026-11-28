@@ -977,8 +977,10 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val startupCommands = IntentFilter(RtmpBroadcastService.ACTION_STOP)
-        if (Build.VERSION.SDK_INT >= 33) registerReceiver(startupStopReceiver, startupCommands, Context.RECEIVER_NOT_EXPORTED)
-        else registerReceiver(startupStopReceiver, startupCommands)
+        androidx.core.content.ContextCompat.registerReceiver(
+            this, startupStopReceiver, startupCommands,
+            androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED
+        )
         // A crash report left by the previous process shows once (COPY
         // lets it leave the phone with no PC involved).
         pendingCrashReport = CrashCapture.pendingReport(this)

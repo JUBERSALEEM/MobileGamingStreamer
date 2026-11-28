@@ -15,6 +15,7 @@ class DualOutputEngine {
         fun onPipelineFailed(id: String, reason: FailureReason)
         fun onPipelineReconnecting(id: String, attempt: Int, reason: FailureReason)
         fun onRenderFps(fps: Double)
+        fun onPipelineBitrate(id: String, bps: Long) {}
         fun onAllPipelinesEnded()
     }
 }

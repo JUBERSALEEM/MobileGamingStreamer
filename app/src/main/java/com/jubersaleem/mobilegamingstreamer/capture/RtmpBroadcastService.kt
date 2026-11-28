@@ -2454,6 +2454,7 @@ class RtmpBroadcastService : Service() {
         override fun onPipelineBitrate(id: String, bps: Long) {
             handler.post {
                 if (!dualGate.accepts(token) || stopping) return@post
+                if (activeDualEngine?.lifecycle()?.byId(id)?.state != PipelineState.LIVE) return@post
                 dualMeasuredBitrates[id] = bps
                 lastBitrate = dualPrimaryBitrate()
                 update(currentMessage)

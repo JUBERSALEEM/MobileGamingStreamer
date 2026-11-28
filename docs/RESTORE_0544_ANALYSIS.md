@@ -71,3 +71,9 @@ new-session metrics. No requested target is passed off as measured throughput.
 Review also clears the pending Google-grant wait before broadcasting STOP. This
 prevents the Activity's new startup receiver from re-entering cancellation on its
 own echoed command while the user is in account consent.
+
+Run 46165169023: unit tests passed; lint correctly caught the new startup STOP
+receiver's legacy registration overload. Switched to ContextCompat's explicit
+NOT_EXPORTED registration across Android versions (no lint suppression). Further
+review drops measured-rate callbacks unless that output is currently LIVE, so a
+late transport callback cannot restore stale metrics during recovery.
