@@ -597,6 +597,10 @@ class MainActivity : ComponentActivity() {
      */
     private fun onStopLive() {
         CrashCapture.crumb(this, "stop requested")
+        // Clear the pre-service grant wait before broadcasting STOP, so the
+        // startup receiver cannot re-enter cancellation on its own echo.
+        awaitingYouTubeGrant = false
+        goLiveResumeArmed = false
         startupGate.cancel()
         provisionCancelled = true
         try {

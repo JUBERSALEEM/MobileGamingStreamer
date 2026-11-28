@@ -67,3 +67,7 @@ through engine/session callbacks into the existing status channel. The headline
 is explicitly the first planned output; each output has its own measured detail.
 Measurements clear on failure/reconnect/stop, and a stale session cannot overwrite
 new-session metrics. No requested target is passed off as measured throughput.
+
+Review also clears the pending Google-grant wait before broadcasting STOP. This
+prevents the Activity's new startup receiver from re-entering cancellation on its
+own echoed command while the user is in account consent.
