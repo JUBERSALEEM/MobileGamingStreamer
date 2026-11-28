@@ -119,18 +119,18 @@ class PlannedEndpoint(
 /** Preflight for the YouTube destinations of one session. Pure. */
 object YouTubeDualStreamPolicy {
 
-    /** Profile for the horizontal feed: 2560x1440 at 60 fps. */
+    /** Profile for the horizontal feed: 2560x1440 at 30 fps. */
     val HORIZONTAL_PROFILE = DestinationProfile(
         orientation = OutputOrientation.LANDSCAPE,
         quality = "1440p",
-        fps = 60
+        fps = 30
     )
 
-    /** Profile for the vertical feed: 1080x1920 at 60 fps, composed independently. */
+    /** Profile for the vertical feed: 1440x2560 at 30 fps, composed independently. */
     val VERTICAL_PROFILE = DestinationProfile(
         orientation = OutputOrientation.PORTRAIT,
-        quality = "1080p",
-        fps = 60,
+        quality = "1440p",
+        fps = 30,
         scaling = ScalingMode.FIT
     )
 

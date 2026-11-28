@@ -183,9 +183,9 @@ class YouTubeDualStreamTest {
         assertNull(DestinationProfileRules.validate(horizontal))
         assertNull(DestinationProfileRules.validate(vertical))
         assertEquals(Pair(2560, 1440), horizontal.dimensions())
-        assertEquals(60, horizontal.fps)
-        assertEquals(Pair(1080, 1920), vertical.dimensions())
-        assertEquals(60, vertical.fps)
+        assertEquals(30, horizontal.fps)
+        assertEquals(Pair(1440, 2560), vertical.dimensions())
+        assertEquals(30, vertical.fps)
         assertEquals(ScalingMode.FIT, vertical.scaling)
     }
 

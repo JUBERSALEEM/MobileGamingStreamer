@@ -458,12 +458,9 @@ internal class DualOutputEngine(
 
     /** Retune each independent codec using that output's own profile rails. */
     fun setVideoBitrate(requestedBps: Int): Map<String, Int> {
-        val applied = linkedMapOf<String, Int>()
-        for (input in inputs) {
-            val target = BitratePolicy.clampBitrate(input.profile.quality, input.profile.fps, requestedBps)
-            if (outputs[input.id]?.setVideoBitrate(target) == true) applied[input.id] = target
+        return LiveBitrateRetune.apply(inputs.associate { it.id to it.profile }, requestedBps) { id, target ->
+            outputs[id]?.setVideoBitrate(target) == true
         }
-        return applied
     }
 
     private fun bringUp(input: PipelineInput, sourceWidth: Int, sourceHeight: Int) {

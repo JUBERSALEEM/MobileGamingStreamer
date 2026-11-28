@@ -10,7 +10,8 @@ import com.jubersaleem.mobilegamingstreamer.chat.YouTubeTokenSupplier
 internal class AuthorizedYouTubeTransport(
     private val delegate: HttpTransport,
     initialToken: String,
-    private val tokens: YouTubeTokenSupplier
+    private val tokens: YouTubeTokenSupplier,
+    private val reserveRetry: () -> Boolean = { true }
 ) : HttpTransport {
     private var token = initialToken
     private var refreshed = false
@@ -23,6 +24,7 @@ internal class AuthorizedYouTubeTransport(
         tokens.dropCached(token)
         val auth = tokens.authorizeSilently()
         if (auth !is SilentAuth.Granted) return result
+        if (!reserveRetry()) return result
         token = auth.accessToken
         return call(currentHeaders())
     }

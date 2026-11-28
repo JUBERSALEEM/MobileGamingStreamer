@@ -326,12 +326,17 @@ class MainActivity : ComponentActivity() {
         onImportFilePicked(uri)
     }
 
+    // Keep startup cancellation reachable while this Activity is backgrounded
+    // and no foreground broadcast service exists yet.
+    private val startupStopReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == RtmpBroadcastService.ACTION_STOP &&
+                (provisioning || pendingLive || awaitingYouTubeGrant || (broadcastStarting && !broadcastActive))) onStopLive()
+        }
+    }
+
     private val broadcastStatusReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
-            if (intent?.action == RtmpBroadcastService.ACTION_STOP) {
-                if (provisioning || pendingLive || awaitingYouTubeGrant || (broadcastStarting && !broadcastActive)) onStopLive()
-                return
-            }
             if (intent?.action != RtmpBroadcastService.ACTION_STATUS) return
             broadcastActive = intent.getBooleanExtra(RtmpBroadcastService.EXTRA_STATUS_ACTIVE, false)
             status = intent.getStringExtra(RtmpBroadcastService.EXTRA_STATUS_MESSAGE) ?: status
@@ -503,9 +508,7 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         restoreBroadcastState()
-        val filter = IntentFilter(RtmpBroadcastService.ACTION_STATUS).apply {
-            addAction(RtmpBroadcastService.ACTION_STOP)
-        }
+        val filter = IntentFilter(RtmpBroadcastService.ACTION_STATUS)
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(broadcastStatusReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
         else registerReceiver(broadcastStatusReceiver, filter)
         // Keep the GO LIVE gate live while the Stream page is open:
@@ -560,6 +563,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        try { unregisterReceiver(startupStopReceiver) } catch (_: IllegalArgumentException) { }
         // A provisioning round must never outlive the activity: cancel
         // it so no stale handoff can fire after recreation.
         startupGate.cancel()
@@ -968,6 +972,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val startupCommands = IntentFilter(RtmpBroadcastService.ACTION_STOP)
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(startupStopReceiver, startupCommands, Context.RECEIVER_NOT_EXPORTED)
+        else registerReceiver(startupStopReceiver, startupCommands)
         // A crash report left by the previous process shows once (COPY
         // lets it leave the phone with no PC involved).
         pendingCrashReport = CrashCapture.pendingReport(this)
@@ -1926,7 +1933,8 @@ class MainActivity : ComponentActivity() {
                 }
                 val outcome = DirectProvisioning.provision(
                     com.jubersaleem.mobilegamingstreamer.direct.AuthorizedYouTubeTransport(
-                        UrlConnectionTransport(), token, ChatManagerHolder.directTokens(this)
+                        UrlConnectionTransport(), token, ChatManagerHolder.directTokens(this),
+                        reserveRetry = { directSpend(YouTubeDirectApi.COST_LIST) }
                     ), token, title, privacy,
                     provisioningNowIso(), profile = declaredProfile,
                     refund = ::directRefund, spend = ::directSpend,
