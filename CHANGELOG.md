@@ -1,3 +1,13 @@
+## 0.5.45 — Audio cleanup, multistream reliability and privacy hardening
+
+- Added local microphone-only adaptive steady-noise reduction, rumble/hiss filtering and speech-qualified automatic gain with lower boost limits to avoid amplifying fan noise.
+- Preserved the gentler Accessibility/speaker-compatible path for acoustic teammate voices; internal game playback is not voice-filtered.
+- Fixed independent/shared microphone-effect parity, verified effect enablement, microphone-stall handling, audio reprepare cleanup and mixer timestamp/worker safety.
+- Hardened multistream startup, teardown, keyframe requests, reconnect/media watchdog handling and late shared-output metadata.
+- Strengthened internal IPC, TLS identity checks, diagnostic redaction, provider unlink/chat-state cleanup and scene/media privacy boundaries.
+- Added regression sources and exact-APK native-page alignment attestations. Retained the restored UI, floating controls, 2K/30 defaults and Public default for new YouTube metadata.
+- Physical-device listening, authenticated streaming, thermal/endurance and 16 KB runtime acceptance remain pending. Fan reduction is not measured or guaranteed; frequency overlap can affect quiet speech. This is not a Play approval or production-signing certification.
+
 ## 0.5.44-dev — Restore pre-rewrite UI and repair local stream controls
 
 - Restored the complete 8256edf working source baseline (not the ARCSTREAM rewrite).
