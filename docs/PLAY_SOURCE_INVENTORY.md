@@ -2,12 +2,12 @@
 
 Generated 25 November 2026 from the current working tree. This is an inventory and repository-wide boundary scan scope, **not a claim of line-by-line manual review**. SHA-256 identifies the text inspected at this milestone; later edits invalidate that row. See PLAY_PUBLISH_AUDIT.md for findings and manual boundary-review coverage.
 
-Production Kotlin files: **234**.
+Production Kotlin files: **235**.
 
 | Package | Files |
 |---|---:|
 | `.` | 32 |
-| `capture` | 55 |
+| `capture` | 56 |
 | `chat` | 25 |
 | `destinations` | 12 |
 | `diagnostics` | 4 |
@@ -71,7 +71,7 @@ Production Kotlin files: **234**.
 | `capture/CaptureSessionPolicy.kt` | `da76c34fd7a83e98e996d55ebee13f0a5343bd606a293853156b1cafb7b040a4` |
 | `capture/DestinationRouting.kt` | `0e025616bf873b6aec81084b4d7ad2d90f2f3f7defbc893de33014f643374b13` |
 | `capture/DeviceVitals.kt` | `60b98c591f7d65ec081e4390b859a07d95a755ea9a54884550a2060ce19acf71` |
-| `capture/DualOutputEngine.kt` | `e4dbc8e04e1b16115ab9c6f0c2c36c5d5ba763d20834d0e58d93c01f59be3480` |
+| `capture/DualOutputEngine.kt` | `8e814e805d56281259fad309dee9a318ecb6a5fac507f753d243f292eebde278` |
 | `capture/DualOutputPlan.kt` | `0bb6a5610bd383bec28d984a1ad6f313e5dc3044cbe24cc47aa4174707a6d2b8` |
 | `capture/DualRtmpStreamClient.kt` | `c32aa44feae74084120e3d0c5529fa41031d8cce64f72e9cc14a5a5918bea5fb` |
 | `capture/EncoderCapabilityProbe.kt` | `1f6a858044f7a69e2afaad13391e423b477bfd8307622d69c75f918944c7421c` |
@@ -83,7 +83,7 @@ Production Kotlin files: **234**.
 | `capture/H264SurfaceEncoder.kt` | `536e21b225de91293439cee49e4a7869de9cf19aa16b66c89f927653797d4c91` |
 | `capture/LiveBitrateRetune.kt` | `4c5b1bef2e12160622f0ae521fdf70e1b4f48173f8629ab6b68a482ccae0a869` |
 | `capture/MgsMicAccessibilityService.kt` | `f2a795983bf4e3f3bdeccbb4f9c24dceab4a6ebddc6271cd4727dcc4bd1547cd` |
-| `capture/MicrophoneAudioDsp.kt` | `e832a01ac41dd80cf299f280565eb565b8bf02c2802ed0827a039f23258cad04` |
+| `capture/MicrophoneAudioDsp.kt` | `a234126d7357f2e28e4da2ac9b719d700e43f66991363b41032ddf97436c9814` |
 | `capture/MicrophoneAudioSourcePolicy.kt` | `1576a52221bf21f29b82da857f901ced26baacad45e43f5b4ccd8b22ee7228eb` |
 | `capture/MultiRtmpStream.kt` | `95d3f7882d3df7aa1a7c204838090aa942acd8742f38c1dd98bd41cf29bd712a` |
 | `capture/OutputAggregate.kt` | `1d9eb08ecb118cf23376690e7c869d19e0c06fd0484db640445ac5b4d96ef886` |
@@ -93,7 +93,7 @@ Production Kotlin files: **234**.
 | `capture/OutputReconnectPolicy.kt` | `6400ab77259c5891fea010cc6a2af048842168007d71953357976cb1519d3e8e` |
 | `capture/OutputTransform.kt` | `2f6a8896751b515a0abbc7516cfeb430f35063e60cf9459395f2a00f0491c391` |
 | `capture/PipelineLifecycle.kt` | `6d0e117c8d0e5aa1018f12474d3d65796d3c5107e4e0f15e84ba528917cad1c4` |
-| `capture/ProcessedMixAudioSource.kt` | `10f972bc2a03c0bffb6ff9649630077c182e9c81cf76844e65c1be5ef40706f9` |
+| `capture/ProcessedMixAudioSource.kt` | `f7028b928c04d90d430dd55b0668eda7578b94e55ab40fa3c77f6708b5466c65` |
 | `capture/RtmpBroadcastService.kt` | `1ac01be7a75445510af31876da51a125c93e554939cda3072a63fbda34abe6d9` |
 | `capture/ScreenCaptureService.kt` | `76b24e36171f4ff06a44247f9da3aa8c8f4ca2bb8ec459ce6730d331880d955c` |
 | `capture/SessionLifecycle.kt` | `f608d41cf26c112041783c7bbfe31d1c9e82a55278cafd9ba12706e412688ccb` |
@@ -117,6 +117,7 @@ Production Kotlin files: **234**.
 | `capture/VideoSourcePolicy.kt` | `788afde1be601c9339d4a28f3c93700756f322d7e506b58d67fc9f140d3d48ea` |
 | `capture/VisualQuality.kt` | `bf653d6bb82a3ae78fae49c21ea0ddd81f81496a221bd100659f30784ad25b59` |
 | `capture/VitalFormats.kt` | `991950739ef41614a3a544ac2a787b1a3cb835ff075f7929670971aa1c043361` |
+| `capture/VoiceNoiseReducer.kt` | `570ec04b394b5b5ea8555dd5f72e0b1e62d3bc58fe18f255a708c4e62d38c190` |
 | `capture/WatchdogHealthDiagnosis.kt` | `3efba8ef0b8e629febfad7385b45547d71f04da33527c09d14c30cf95fae41aa` |
 | `capture/WatchdogTickSequence.kt` | `eb3fd75aa991c04405d02e2132e1cf95fef9a1d55d5d33834307ed68eacf4d6c` |
 | `chat/ChatAndroidWiring.kt` | `36b54ce30503e497dd62a716e9a6557a2055ed903e36d973e9c655973df132fc` |

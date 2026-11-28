@@ -1,5 +1,8 @@
 # Google Play publication gates — Mobile Gaming Streamer 0.5.44
 
+Microphone fan-noise source upgrade and required listening matrix: [audio hardening](docs/AUDIO_NOISE_HARDENING.md). Implemented but **not built or device-validated**; the build hold remains.
+
+
 Updated 25 November 2026. **Not a publication certificate.** Current code audit and implementation ledger: [docs/PLAY_PUBLISH_AUDIT.md](docs/PLAY_PUBLISH_AUDIT.md). No new Android build is authorized until the implementation phases are applied and reviewed. Previous APK verification does not verify the current edits.
 
 Device steps and multistream pass/fail criteria: [docs/PLAY_DEVICE_MULTISTREAM_ACCEPTANCE.md](docs/PLAY_DEVICE_MULTISTREAM_ACCEPTANCE.md).

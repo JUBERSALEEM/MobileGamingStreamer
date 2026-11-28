@@ -1,5 +1,8 @@
 # Play publication audit — phased execution ledger
 
+Microphone fan-noise source upgrade and required listening matrix: [audio hardening](AUDIO_NOISE_HARDENING.md). Implemented but **not built or device-validated**; the build hold remains.
+
+
 Status: IN PROGRESS. No new build or workflow is permitted until all planned code phases are applied and reviewed. Earlier successful APKs do not verify this patchset. Signing/AAB remain deferred by the owner's earlier instruction, not waived as release requirements.
 
 ## Review scope and limits

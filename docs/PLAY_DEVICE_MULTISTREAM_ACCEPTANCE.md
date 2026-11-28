@@ -1,5 +1,8 @@
 # Device and publication acceptance — actionable test plan
 
+Microphone fan-noise source upgrade and required listening matrix: [audio hardening](AUDIO_NOISE_HARDENING.md). Implemented but **not built or device-validated**; the build hold remains.
+
+
 Updated 25 November 2026. **Execution status: NOT RUN for the current hardening patch.** This is a test plan, not fabricated device evidence. Do not publish on the strength of source checks. The no-build hold remains until the open implementation/review phases are completed. Signing/AAB are still deferred by the owner.
 
 ## What changed in code

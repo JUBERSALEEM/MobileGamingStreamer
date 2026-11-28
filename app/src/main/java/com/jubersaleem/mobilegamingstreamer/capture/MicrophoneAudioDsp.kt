@@ -16,8 +16,10 @@ import kotlin.math.sqrt
  * defence whenever Android exposes them on the microphone session. This pure-JVM
  * chain then shapes the microphone signal before it is mixed with game audio:
  *
- *   HighPass (rumble) -> NoiseGate (fan/hiss) -> AutoGain (steady loudness)
- *     -> Compressor (shouts) -> PresenceEq (clarity)
+ *   HighPass (rumble) -> adaptive noise reduction / gentle hiss low-pass
+ *     -> NoiseGate -> speech-qualified AutoGain -> Compressor -> PresenceEq
+ *
+ * Only the microphone uses this chain; game playback remains full-band.
  *
  * Every stage keeps its state across [process] calls, so frames must be fed in
  * capture order. Gain is always computed from the combined channels and applied
@@ -61,8 +63,8 @@ internal class MicrophoneHighPass(sampleRate: Int, private val channels: Int, cu
     }
 
     fun process(input: ByteArray, offset: Int = 0, size: Int = input.size - offset): ByteArray {
-        require(offset >= 0 && size >= 0 && offset + size <= input.size)
-        val n = size - size % 2
+        require(offset >= 0 && offset <= input.size && size >= 0 && size <= input.size - offset)
+        val n = size - size % (channels * 2)
         val out = ByteArray(n)
         var i = 0
         while (i < n) {
@@ -114,7 +116,7 @@ internal class VoiceNoiseGate(
     }
 
     fun process(input: ByteArray, offset: Int = 0, size: Int = input.size - offset): ByteArray {
-        require(offset >= 0 && size >= 0 && offset + size <= input.size)
+        require(offset >= 0 && offset <= input.size && size >= 0 && size <= input.size - offset)
         val stride = channels * 2
         val n = size - size % stride
         val out = ByteArray(n)
@@ -176,8 +178,11 @@ internal class VoiceAutoGain(
         require(sampleRate > 0 && (channels == 1 || channels == 2))
     }
 
-    fun process(input: ByteArray, offset: Int = 0, size: Int = input.size - offset): ByteArray {
-        require(offset >= 0 && size >= 0 && offset + size <= input.size)
+    fun process(
+        input: ByteArray, offset: Int = 0, size: Int = input.size - offset,
+        allowBoost: Boolean = true
+    ): ByteArray {
+        require(offset >= 0 && offset <= input.size && size >= 0 && size <= input.size - offset)
         val stride = channels * 2
         val n = size - size % stride
         val out = ByteArray(n)
@@ -190,8 +195,10 @@ internal class VoiceAutoGain(
             }
             meanSquare += (power / channels - meanSquare) * window
             val rms = sqrt(meanSquare)
-            if (rms > freezeLevel) {
-                val desired = (targetRms / rms).coerceIn(minGain, maxGain)
+            if (!allowBoost || rms > freezeLevel) {
+                // Do not keep an old boosted gain through a fan-only pause.
+                val desired = if (!allowBoost) targetGain.coerceAtMost(1f)
+                    else (targetRms / rms).coerceIn(minGain, maxGain)
                 val rate = if (desired > targetGain) adaptUp else adaptDown
                 targetGain += (desired - targetGain) * rate
             }
@@ -232,7 +239,7 @@ internal class VoiceCompressor(
     }
 
     fun process(input: ByteArray, offset: Int = 0, size: Int = input.size - offset): ByteArray {
-        require(offset >= 0 && size >= 0 && offset + size <= input.size)
+        require(offset >= 0 && offset <= input.size && size >= 0 && size <= input.size - offset)
         val stride = channels * 2
         val n = size - size % stride
         val out = ByteArray(n)
@@ -302,7 +309,7 @@ internal class VoicePresenceEq(
     }
 
     fun process(input: ByteArray, offset: Int = 0, size: Int = input.size - offset): ByteArray {
-        require(offset >= 0 && size >= 0 && offset + size <= input.size)
+        require(offset >= 0 && offset <= input.size && size >= 0 && size <= input.size - offset)
         val stride = channels * 2
         val n = size - size % stride
         val out = ByteArray(n)
@@ -324,17 +331,27 @@ internal class VoicePresenceEq(
 }
 
 /** The full microphone voice chain applied before mixing with game audio. */
-internal class VoiceOptimizer(sampleRate: Int, channels: Int, cutoffHz: Float = 80f) {
+internal class VoiceOptimizer(
+    sampleRate: Int, channels: Int, cutoffHz: Float = 80f,
+    preserveSpeakerPlayback: Boolean = false
+) {
     private val highPass = MicrophoneHighPass(sampleRate, channels, cutoffHz)
+    // Two gentle poles reject motor/handling rumble; keep one pole for distant speaker voices.
+    private val rumblePass = if (preserveSpeakerPlayback) null else MicrophoneHighPass(sampleRate, channels, cutoffHz)
     private val gate = VoiceNoiseGate(sampleRate, channels)
-    private val autoGain = VoiceAutoGain(sampleRate, channels)
+    private val noiseReducer = VoiceNoiseReducer(sampleRate, channels, preserveSpeakerPlayback)
+    // The former +12 dB boost could make an open-gate fan four times as loud.
+    private val autoGain = VoiceAutoGain(sampleRate, channels,
+        maxGainDb = if (preserveSpeakerPlayback) 3f else 6f)
     private val compressor = VoiceCompressor(sampleRate, channels)
-    private val presence = VoicePresenceEq(sampleRate, channels)
+    private val presence = VoicePresenceEq(sampleRate, channels, gainDb = 1f)
 
     fun process(input: ByteArray, offset: Int = 0, size: Int = input.size - offset): ByteArray {
         var stage = highPass.process(input, offset, size)
+        stage = rumblePass?.process(stage) ?: stage
+        stage = noiseReducer.process(stage)
         stage = gate.process(stage)
-        stage = autoGain.process(stage)
+        stage = autoGain.process(stage, allowBoost = noiseReducer.speechLikely)
         stage = compressor.process(stage)
         return presence.process(stage)
     }
@@ -345,10 +362,12 @@ internal object Pcm16AudioMixer {
         val ms = microphone.size - microphone.size % 2
         val gs = game?.size?.let { it - it % 2 } ?: 0
         val out = ByteArray(maxOf(ms, gs))
+        val safeMicGain = if (microphoneGain.isFinite()) microphoneGain else 1f
+        val safeGameGain = if (gameGain.isFinite()) gameGain else 1f
         var i = 0
         while (i < out.size) {
-            val m = if (i < ms) readS16(microphone, i) * microphoneGain else 0f
-            val g = if (game != null && i < gs) readS16(game, i) * gameGain else 0f
+            val m = if (i < ms) readS16(microphone, i) * safeMicGain else 0f
+            val g = if (game != null && i < gs) readS16(game, i) * safeGameGain else 0f
             val sum = m + g
             val a = abs(sum)
             val lim = if (a <= 28000f) sum else (if (sum < 0f) -1f else 1f) * (28000f + (a - 28000f) * .22f).coerceAtMost(32400f)

@@ -915,7 +915,10 @@ internal class DualOutputEngine(
         val source = audioSource ?: return true
         audioFailureLeg = null
         try {
-            if (!source.init(audioSampleRate, true, false, false)) {
+            // Match the shared path: effects apply only to the microphone-capable
+            // source, which still protects its acoustic speaker-compatibility route.
+            val microphoneEffects = source is ProcessedMixAudioSource
+            if (!source.init(audioSampleRate, true, microphoneEffects, microphoneEffects)) {
                 Log.w(TAG, "audio source init failed")
                 // The mixed source knows which leg failed (microphone or game audio).
                 audioFailureLeg = (source as? ProcessedMixAudioSource)?.failedLeg
