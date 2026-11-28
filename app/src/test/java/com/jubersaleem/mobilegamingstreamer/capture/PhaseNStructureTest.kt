@@ -125,7 +125,10 @@ class PhaseNStructureTest {
         assertTrue(source.contains("fun setMicMuted("))
         val legs = "effectiveMicGain\\(\\)".toRegex().findAll(source).count()
         assertTrue("both mix paths must use the mic gate (found $legs)", legs == 3)
-        assertTrue(source.contains("Pcm16AudioMixer.mix(mic.buffer,game?.buffer,effectiveMicGain(),gameGain)"))
+        // A stalled mic now supplies silence while game PCM continues; the same
+        // independent mic gate must still be applied to that nullable-mic path.
+        assertTrue(source.contains("val micData=mic?.buffer?:ByteArray(game!!.size)"))
+        assertTrue(source.contains("Pcm16AudioMixer.mix(micData,game?.buffer,effectiveMicGain(),gameGain)"))
         val service = src("capture/RtmpBroadcastService.kt")
         assertTrue(service.contains("ACTION_SET_MIC_MUTED"))
         assertTrue(service.contains("fun requestMicMuted("))
