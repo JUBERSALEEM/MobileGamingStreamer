@@ -118,6 +118,9 @@ internal class DualOutputEngine(
         /** Frames per second the renderer is actually achieving. */
         fun onRenderFps(fps: Double)
 
+        /** Measured transport bitrate, never inferred from the requested target. */
+        fun onPipelineBitrate(id: String, bps: Long) {}
+
         /** All pipelines have ended; the session may tear down. */
         fun onAllPipelinesEnded()
     }
@@ -486,6 +489,7 @@ internal class DualOutputEngine(
             transport = pipelineTransport(input.id),
             onFatal = { message -> outputFaulted(input.id, message) },
             onMediaSent = { generation -> promoteToLive(input.id, generation) },
+            onMeasuredBitrate = { bps -> callbacks.onPipelineBitrate(input.id, bps) },
             requestedIframeSeconds = input.iframeSeconds
         )
 

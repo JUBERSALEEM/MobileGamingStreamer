@@ -88,6 +88,10 @@ internal class SessionScopedCallbacks(
         if (gate.accepts(token)) target.onPipelineReconnecting(id, attempt, reason)
     }
 
+    override fun onPipelineBitrate(id: String, bps: Long) {
+        if (gate.accepts(token)) target.onPipelineBitrate(id, bps)
+    }
+
     override fun onRenderFps(fps: Double) {
         if (gate.accepts(token)) target.onRenderFps(fps)
     }

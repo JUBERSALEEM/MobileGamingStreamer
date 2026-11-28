@@ -16,8 +16,8 @@ import org.junit.Test
 class DirectStatsBackoffTest {
 
     @Test
-    fun theFirstPollLandsAfterTenSeconds() {
-        assertEquals(10_000L, YouTubeSessionTelemetry.FIRST_POLL_DELAY_MS)
+    fun theFirstPollHasNoArtificialStartupDelay() {
+        assertEquals(0L, YouTubeSessionTelemetry.FIRST_POLL_DELAY_MS)
     }
 
     @Test

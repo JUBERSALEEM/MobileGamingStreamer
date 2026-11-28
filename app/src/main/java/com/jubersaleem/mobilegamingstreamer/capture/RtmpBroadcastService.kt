@@ -2401,6 +2401,10 @@ class RtmpBroadcastService : Service() {
 
     /** Dual label per pipeline id, for every status line that names an output. */
     private var dualLabels: Map<String, String> = emptyMap()
+    private val dualMeasuredBitrates = mutableMapOf<String, Long>()
+
+    /** Headline matches the first planned output; per-output values are in status. */
+    private fun dualPrimaryBitrate(): Long = dualMeasuredBitrates[dualLabels.keys.firstOrNull()] ?: 0L
 
     /** True once every dual output has connected at least once. */
     private var dualFullyLive = false
@@ -2447,6 +2451,15 @@ class RtmpBroadcastService : Service() {
 
     /** Callbacks from one dual session, marshalled onto the service handler. */
     private inner class DualCallbacks(private val token: Long) : DualOutputEngine.Callbacks {
+        override fun onPipelineBitrate(id: String, bps: Long) {
+            handler.post {
+                if (!dualGate.accepts(token) || stopping) return@post
+                dualMeasuredBitrates[id] = bps
+                lastBitrate = dualPrimaryBitrate()
+                update(currentMessage)
+            }
+        }
+
         override fun onPipelineLive(id: String) {
             handler.post {
                 if (!dualGate.accepts(token)) return@post
@@ -2477,6 +2490,8 @@ class RtmpBroadcastService : Service() {
         override fun onPipelineReconnecting(id: String, attempt: Int, reason: FailureReason) {
             handler.post {
                 if (!dualGate.accepts(token) || stopping) return@post
+                dualMeasuredBitrates.remove(id)
+                lastBitrate = dualPrimaryBitrate()
                 val label = dualLabels[id] ?: id
                 // Startup rule: before every destination has been live once, a
                 // lost connection rolls the session back, as any startup failure does.
@@ -2502,6 +2517,8 @@ class RtmpBroadcastService : Service() {
         override fun onPipelineFailed(id: String, reason: FailureReason) {
             handler.post {
                 if (!dualGate.accepts(token)) return@post
+                dualMeasuredBitrates.remove(id)
+                lastBitrate = dualPrimaryBitrate()
                 val label = dualLabels[id] ?: id
                 recordDiagnostic(
                     DiagnosticEventId.SECONDARY_FAILED,
@@ -2606,7 +2623,7 @@ class RtmpBroadcastService : Service() {
             OutputAggregate.OutputStatus(
                 label = dualLabels[pipeline.id] ?: pipeline.id,
                 state = state,
-                detail = pipeline.failure?.describe() ?: ""
+                detail = pipeline.failure?.describe() ?: dualMeasuredBitrates[pipeline.id]?.takeIf { pipeline.state == PipelineState.LIVE && it > 0L }?.let { "${it / 1000} kbps measured" } ?: ""
             )
         }
     }
@@ -3548,6 +3565,7 @@ class RtmpBroadcastService : Service() {
         // End the session identity first, so no callback from this engine can
         // be applied after the release, even if one is already queued.
         dualGate.invalidate()
+        dualMeasuredBitrates.clear()
         dualOverallLive = false
         val engine = activeDualEngine ?: return
         activeDualEngine = null
@@ -3852,7 +3870,8 @@ class RtmpBroadcastService : Service() {
         val primary = dualStatuses.getOrNull(0) ?: primaryOutputStatus()
         val secondary = dualStatuses.getOrNull(1) ?: secondaryOutputStatus()
         val aggregate = currentOutputAggregate()
-        val measuredBps = abrPolicy.measuredBps.toLong().coerceAtLeast(0L)
+        val measuredBps = if (activeDualEngine != null) dualPrimaryBitrate()
+            else abrPolicy.measuredBps.toLong().coerceAtLeast(0L)
         // K9: the service owns the live bit (same truth as the status
         // broadcast); the provider half persists so a recreated UI shows
         // the last-known count instead of UNAVAILABLE. Live itself is

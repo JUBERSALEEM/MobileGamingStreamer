@@ -159,6 +159,7 @@ class SessionLifecycleTest {
             events += "reconnecting:$id:$attempt"
         }
         override fun onRenderFps(fps: Double) { events += "fps" }
+        override fun onPipelineBitrate(id: String, bps: Long) { events += "bitrate:$id:$bps" }
         override fun onAllPipelinesEnded() { events += "ended" }
     }
 
@@ -218,4 +219,14 @@ class SessionLifecycleTest {
         assertFalse(text.contains("rtmp"))
         assertFalse(text.contains("://"))
     }
+    @Test fun measuredBitrateIsForwardedOnlyForCurrentSession() {
+        val gate = DualSessionGate()
+        val sink = RecordingCallbacks()
+        val old = SessionScopedCallbacks(gate, gate.begin(), sink)
+        old.onPipelineBitrate(horizontal, 8_000_000L)
+        gate.invalidate()
+        old.onPipelineBitrate(horizontal, 12_000_000L)
+        assertEquals(listOf("bitrate:horizontal:8000000"), sink.events)
+    }
+
 }

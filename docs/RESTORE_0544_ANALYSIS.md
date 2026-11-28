@@ -58,3 +58,12 @@ Run 46164315817 executed 2,419 tests, one stale default expectation failed;
 run 46164639294 executed 2,422 tests, one source test picked the new startup
 receiver instead of the existing scene-delivery receiver. Expectations now name
 the explicit legacy seed and the specific scene receiver; assertions retained.
+
+Additional concrete floating telemetry defect: independent OutputPipeline discarded
+its real onNewBitrate callbacks and the service exposed only the single-encoder
+ABR measurement, so floating controls could continue to display unavailable even
+when dual encoders sent media. Wired generation-checked transport measurements
+through engine/session callbacks into the existing status channel. The headline
+is explicitly the first planned output; each output has its own measured detail.
+Measurements clear on failure/reconnect/stop, and a stale session cannot overwrite
+new-session metrics. No requested target is passed off as measured throughput.

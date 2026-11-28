@@ -72,6 +72,7 @@ class OutputPipeline(
      * connection alone is not media. The engine ignores a stale generation.
      */
     private val onMediaSent: ((Long) -> Unit)? = null,
+    private val onMeasuredBitrate: ((Long) -> Unit)? = null,
     /**
      * The workspace I-frame interval, in seconds, as requested. This pipeline
      * owns its own copy: the value is coerced to the supported 1–4 s window
@@ -418,8 +419,7 @@ class OutputPipeline(
         }
 
         override fun onNewBitrate(bitrate: Long) {
-            // Per-pipeline telemetry only; never surfaced as a headline number.
-            Log.i(TAG, "[$id] bitrate ${bitrate / 1000} kbps")
+            if (isCurrent(gen)) onMeasuredBitrate?.invoke(bitrate.coerceAtLeast(0L))
         }
     }
 
