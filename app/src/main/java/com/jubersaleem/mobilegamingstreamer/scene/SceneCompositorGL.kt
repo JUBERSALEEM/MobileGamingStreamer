@@ -431,10 +431,10 @@ internal class SceneCompositorGL(
 
     private fun failFrame(message: String, error: RuntimeException) {
         if (controller.isAcceptingFrames) {
-            Log.e(TAG, message, error)
+            Log.e(TAG, "$message (${error.javaClass.simpleName})")
             controller.onRenderFailure()
         } else {
-            Log.w(TAG, "$message (teardown race, expected): ${error.message}")
+            Log.w(TAG, "$message (teardown race, expected): ${error.javaClass.simpleName}")
         }
     }
 

@@ -126,6 +126,55 @@ class YouTubeAuthFlowTest {
     }
 
     @Test
+    fun oldInteractiveResultCannotOverwriteAnExplicitRelink() {
+        val provider = YouTubeChatProvider(FakeTransport(), FakeSupplier())
+        val ticket = provider.interactiveGeneration()
+        provider.beginLink()
+        provider.unlink()
+        provider.beginLink()
+        provider.onInteractiveGrant("old-account", ticket)
+        assertTrue(provider.authState is ChatDeviceAuth.State.Idle)
+        provider.onInteractiveGrant("new-account", provider.interactiveGeneration())
+        assertEquals("new-account", (provider.authState as ChatDeviceAuth.State.Authorized).tokens.accessToken)
+        provider.stop()
+    }
+
+    @Test
+    fun blockedColdStartGrantCannotRestoreAccountAfterUnlink() {
+        val entered = java.util.concurrent.CountDownLatch(1)
+        val release = java.util.concurrent.CountDownLatch(1)
+        val remembered = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val supplier = object : YouTubeTokenSupplier {
+            override fun authorizeSilently(): SilentAuth {
+                entered.countDown()
+                // Model an API call which does not honor Thread.interrupt().
+                while (true) {
+                    try { release.await(); break } catch (_: InterruptedException) { }
+                }
+                return SilentAuth.Granted("obsolete-token")
+            }
+            override fun dropCached(accessToken: String) = Unit
+            override fun rememberToken(accessToken: String) { remembered += accessToken }
+        }
+        val provider = YouTubeChatProvider(FakeTransport(), supplier)
+        try {
+            provider.start(FakeHost())
+            assertTrue(entered.await(5, TimeUnit.SECONDS))
+            provider.unlink()
+            release.countDown()
+            provider.stop() // joins the worker after it consumes the obsolete response
+            assertTrue(provider.authState is ChatDeviceAuth.State.Idle)
+            assertTrue(remembered.isEmpty())
+            provider.onInteractiveGrant("late-interactive-token")
+            assertTrue(provider.authState is ChatDeviceAuth.State.Idle)
+            assertTrue(remembered.isEmpty())
+        } finally {
+            release.countDown()
+            provider.stop()
+        }
+    }
+
+    @Test
     fun coldStartSilentGrantGoesLive() {
         val transport = FakeTransport(liveHandler())
         val supplier = FakeSupplier(SilentAuth.Granted("tok1"))

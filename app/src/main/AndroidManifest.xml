@@ -10,6 +10,11 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
+    <!-- Authenticate legacy dynamic broadcasts on Android 10–12. -->
+    <permission android:name="${applicationId}.permission.INTERNAL_CONTROL"
+        android:protectionLevel="signature" />
+    <uses-permission android:name="${applicationId}.permission.INTERNAL_CONTROL" />
+
     <application
         android:name=".MgsApplication"
         android:allowBackup="false"

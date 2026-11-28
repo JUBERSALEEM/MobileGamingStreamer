@@ -130,7 +130,7 @@ class UrlConnectionTransportContractTest {
                 "{\"id\":\"sent-1\"}"
             )
         }) { server ->
-            val transport = UrlConnectionTransport()
+            val transport = UrlConnectionTransport(allowLoopbackForTests = true)
             val result = transport.postJson(
                 "http://127.0.0.1:${server.port}/youtube/v3/liveChat/messages?part=snippet",
                 mapOf("Authorization" to "Bearer tok"),
@@ -165,7 +165,7 @@ class UrlConnectionTransportContractTest {
                 "<html>302</html>"
             )
         }) { server ->
-            val transport = UrlConnectionTransport()
+            val transport = UrlConnectionTransport(allowLoopbackForTests = true)
             val result = transport.get("http://127.0.0.1:${server.port}/fake/chat")
             // instanceFollowRedirects=false: the 3xx IS the result.
             assertEquals(302, result?.code)
@@ -183,8 +183,16 @@ class UrlConnectionTransportContractTest {
     }
 
     @Test
-    fun plainHttpIsRefusedOutsideLoopbackBeforeAnyConnection() {
+    fun productionTransportRefusesCleartextEvenOnLoopback() {
         val transport = UrlConnectionTransport()
+        assertNull(transport.get("http://127.0.0.1:1/private"))
+        assertNull(transport.get("http://localhost:1/private"))
+        assertNull(transport.get("http://10.0.2.2:1/private"))
+    }
+
+    @Test
+    fun plainHttpIsRefusedOutsideLoopbackBeforeAnyConnection() {
+        val transport = UrlConnectionTransport(allowLoopbackForTests = true)
         // Not loopback, not TLS: refused locally (no socket, no DNS).
         assertNull(transport.get("http://203.0.113.7/steal"))
         assertNull(transport.postJson("http://203.0.113.7/steal", emptyMap(), "{}"))
@@ -193,7 +201,7 @@ class UrlConnectionTransportContractTest {
     @Test
     fun connectionFailuresComeBackNullNotThrown() {
         // Port 1 on loopback is never listening: connect refused -> null.
-        val transport = UrlConnectionTransport(connectTimeoutMs = 500, readTimeoutMs = 500)
+        val transport = UrlConnectionTransport(connectTimeoutMs = 500, readTimeoutMs = 500, allowLoopbackForTests = true)
         assertNull(transport.get("http://127.0.0.1:1/nothing"))
     }
 

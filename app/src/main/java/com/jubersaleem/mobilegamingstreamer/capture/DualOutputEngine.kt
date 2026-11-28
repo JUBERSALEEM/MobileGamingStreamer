@@ -624,7 +624,7 @@ internal class DualOutputEngine(
         // The socket is closed outside the lock: a close may join a thread that
         // is itself waiting on these locks.
         target.closeTransport(superseded)
-        Log.w(TAG, "[$id] transport lost ($reason): $detail")
+        Log.w(TAG, "[$id] transport lost ($reason): ${sanitizeDiagnosticText(detail)}")
         when (outcome) {
             is LossOutcome.Retrying -> callbacks.onPipelineReconnecting(id, outcome.attempt, outcome.reason)
             is LossOutcome.Failed -> callbacks.onPipelineFailed(id, outcome.reason)
@@ -681,7 +681,7 @@ internal class DualOutputEngine(
                     try {
                         task()
                     } catch (error: Throwable) {
-                        Log.e(TAG, "[$id] recovery task failed", error)
+                        Log.e(TAG, sanitizeDiagnosticText("[$id] recovery task failed") + " (" + error.javaClass.simpleName + ")")
                     }
                 },
                 delayMs,
@@ -896,7 +896,7 @@ internal class DualOutputEngine(
             Log.i(TAG, "shared audio encode started: $audioSampleRate Hz, ${audioBitrate / 1000} kbps")
             return true
         } catch (error: Exception) {
-            Log.w(TAG, "audio start failed: " + (error.message ?: "unknown"))
+            Log.w(TAG, "audio start failed: " + sanitizeDiagnosticText(error.message ?: "unknown"))
             // Undo a partial start instead of leaking the encoder or the
             // source; stopAudio() honours audioOwned.
             stopAudio()
@@ -946,7 +946,7 @@ internal class DualOutputEngine(
      */
     private fun audioDeliveryFailed(id: String, error: Exception) {
         if (released.get()) return
-        val message = error.message ?: error.javaClass.simpleName
+        val message = sanitizeDiagnosticText(error.message ?: error.javaClass.simpleName)
         val lifecycle = state.byId(id) ?: return
         if (lifecycle.state != PipelineState.LIVE) {
             Log.w(TAG, "[$id] audio not yet deliverable: $message")
@@ -965,7 +965,7 @@ internal class DualOutputEngine(
         if (released.get()) return
         val lifecycle = state.byId(id) ?: return
         if (!lifecycle.state.isActive) return
-        Log.e(TAG, "[$id] output faulted: $message")
+        Log.e(TAG, "[$id] output faulted: ${sanitizeDiagnosticText(message)}")
         failOutput(id, FailureReason.INTERNAL)
     }
 
@@ -1036,7 +1036,7 @@ internal class DualOutputEngine(
             }
             created
         } catch (error: Exception) {
-            Log.e(TAG, "createVirtualDisplay refused: " + (error.message ?: "unknown"))
+            Log.e(TAG, "createVirtualDisplay refused: " + sanitizeDiagnosticText(error.message ?: "unknown"))
             virtualDisplay = null
             false
         }
@@ -1075,7 +1075,7 @@ internal class DualOutputEngine(
                 )
                 releasePipelineResources(removed)
             } catch (error: Exception) {
-                Log.w(TAG, "[$id] stop: " + (error.message ?: "error"))
+                Log.w(TAG, "[$id] stop: " + sanitizeDiagnosticText(error.message ?: "error"))
             }
         } else if (removed != null) {
             removed.output.release()
@@ -1127,7 +1127,7 @@ internal class DualOutputEngine(
             try {
                 releaseInternal(blocking = true)
             } catch (error: Throwable) {
-                Log.e(TAG, "async engine release failed", error)
+                Log.e(TAG, sanitizeDiagnosticText("async engine release failed") + " (" + error.javaClass.simpleName + ")")
             }
         }, "DualOutputEngine-release").start()
     }
@@ -1193,7 +1193,7 @@ internal class DualOutputEngine(
                     sharedTextureId = 0
                 }
             } catch (error: Exception) {
-                Log.w(TAG, "GL teardown: " + (error.message ?: "error"))
+                Log.w(TAG, "GL teardown: " + sanitizeDiagnosticText(error.message ?: "error"))
             }
         } else {
             synchronized(frameLock) {
@@ -1218,7 +1218,7 @@ internal class DualOutputEngine(
                 EGL14.eglDestroyContext(eglDisplay, eglContext)
                 EGL14.eglTerminate(eglDisplay)
             } catch (error: Exception) {
-                Log.w(TAG, "EGL teardown: " + (error.message ?: "error"))
+                Log.w(TAG, "EGL teardown: " + sanitizeDiagnosticText(error.message ?: "error"))
             }
         }
         scratchSurface = EGL14.EGL_NO_SURFACE

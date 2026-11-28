@@ -36,6 +36,33 @@ class TwitchChatTest {
     private fun ok(body: String) = HttpTransport.Result(200, body)
 
     @Test
+    fun pendingDeviceCodeResponseCannotRestoreUnlinkedState() {
+        val entered = java.util.concurrent.CountDownLatch(1)
+        val release = java.util.concurrent.CountDownLatch(1)
+        val transport = FakeTransport { _, _ ->
+            entered.countDown()
+            release.await(5, TimeUnit.SECONDS)
+            ok("{\"device_code\":\"d1\",\"user_code\":\"U1\",\"verification_uri\":\"https://id.twitch.tv/activate\",\"expires_in\":300,\"interval\":5}")
+        }
+        val provider = TwitchChatProvider(transport, LoopFactory(LoopSocket(emptyList())), authStore(), { "client" })
+        // Do not start the worker: this isolates the in-flight code request boundary.
+        val linking = Thread { provider.beginLink() }
+        try {
+            linking.start()
+            assertTrue(entered.await(5, TimeUnit.SECONDS))
+            provider.unlink()
+            release.countDown()
+            linking.join(5_000L)
+            assertTrue(!linking.isAlive)
+            assertTrue(provider.authState is ChatDeviceAuth.State.Idle)
+        } finally {
+            release.countDown()
+            linking.join(5_000L)
+            provider.stop()
+        }
+    }
+
+    @Test
     fun deviceIssueAndGrantRoundTrip() {
         val transport = FakeTransport { _, _ ->
             ok(

@@ -245,7 +245,7 @@ class FloatingControlService : Service() {
         super.onCreate()
         val filter = IntentFilter(RtmpBroadcastService.ACTION_STATUS)
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(broadcastReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
-        else registerReceiver(broadcastReceiver, filter)
+        else registerReceiver(broadcastReceiver, filter, packageName + ".permission.INTERNAL_CONTROL", null)
         statusReceiverRegistered = true
         registerComponentCallbacks(configCallbacks)
     }

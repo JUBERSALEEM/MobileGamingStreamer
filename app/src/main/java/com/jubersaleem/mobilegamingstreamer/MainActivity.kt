@@ -515,7 +515,7 @@ class MainActivity : ComponentActivity() {
         restoreBroadcastState()
         val filter = IntentFilter(RtmpBroadcastService.ACTION_STATUS)
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(broadcastStatusReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
-        else registerReceiver(broadcastStatusReceiver, filter)
+        else registerReceiver(broadcastStatusReceiver, filter, packageName + ".permission.INTERNAL_CONTROL", null)
         // Keep the GO LIVE gate live while the Stream page is open:
         // a sign-in that completed in another activity (or in the
         // overlay) must unblock GO LIVE here within a second, without
@@ -1325,6 +1325,11 @@ class MainActivity : ComponentActivity() {
                         },
                         onDismissStreamKey = { showStreamKeyDialog = false },
                         onCopyCrashReport = { copyCrashReport() },
+                        onClearLocalCrashHistory = {
+                            CrashCapture.clearLocalHistory(this@MainActivity).also { cleared ->
+                                if (cleared) pendingCrashReport = null
+                            }
+                        },
                         onDismissCrashReport = {
                             CrashCapture.clearReport(this@MainActivity)
                             pendingCrashReport = null

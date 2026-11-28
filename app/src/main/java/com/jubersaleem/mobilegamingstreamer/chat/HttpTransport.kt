@@ -38,7 +38,9 @@ interface HttpTransport {
  */
 internal class UrlConnectionTransport(
     private val connectTimeoutMs: Int = 15_000,
-    private val readTimeoutMs: Int = 20_000
+    private val readTimeoutMs: Int = 20_000,
+    // Explicit test seam. Production call sites never opt into cleartext.
+    private val allowLoopbackForTests: Boolean = false
 ) : HttpTransport {
     override fun wallMs(): Long = System.currentTimeMillis()
 
@@ -110,7 +112,7 @@ internal class UrlConnectionTransport(
 
     private fun isAllowedUrl(url: String): Boolean {
         if (url.startsWith("https://")) return true
-        if (!url.startsWith("http://")) return false
+        if (!allowLoopbackForTests || !url.startsWith("http://")) return false
         // Test/mock only: allow loopback so deterministic local mock
         // servers can be used in JVM/instrumented tests. Never used by
         // production Google endpoints.

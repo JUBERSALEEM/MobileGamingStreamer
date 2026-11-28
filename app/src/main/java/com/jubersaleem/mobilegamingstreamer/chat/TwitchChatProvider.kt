@@ -42,6 +42,9 @@ class TwitchChatProvider(
     @Volatile
     private var hostRef: ChatSessionHost? = null
 
+    private val authLock = Any()
+    private var authGeneration = 0L
+
     private val sendSeq = AtomicLong(0L)
     private val outbox = ConcurrentHashMap<String, ChatSend>()
 
@@ -133,40 +136,47 @@ class TwitchChatProvider(
 
     /** Issue a device code (no-op while linked or one pends). Wakes a parked worker. */
     override fun beginLink() {
+        val generation = synchronized(authLock) {
+            if (authState is ChatDeviceAuth.State.CodeIssued ||
+                authState is ChatDeviceAuth.State.Authorized) return
+            authGeneration
+        }
         try {
-            if (authState is ChatDeviceAuth.State.CodeIssued) return
-            if (authState is ChatDeviceAuth.State.Authorized) return
             val code = TwitchChatApi.requestDeviceCode(transport, clientId())
-                ?: run {
-                    authState = ChatDeviceAuth.State.Failed("Couldn't reach Twitch. Check the network.")
-                    return
+            synchronized(authLock) {
+                if (generation != authGeneration) return
+                authState = if (code == null) {
+                    ChatDeviceAuth.State.Failed("Couldn't reach Twitch. Check the network.")
+                } else {
+                    ChatDeviceAuth.next(ChatDeviceAuth.State.Idle, ChatDeviceAuth.Event.CodeReceived(code))
                 }
-            authState = ChatDeviceAuth.next(
-                ChatDeviceAuth.State.Idle,
-                ChatDeviceAuth.Event.CodeReceived(code)
-            )
-            try {
-                worker?.interrupt()
-            } catch (_: Exception) {
             }
+            worker?.interrupt()
         } catch (_: Exception) {
-            authState = ChatDeviceAuth.State.Failed("Couldn't start linking.")
+            synchronized(authLock) {
+                if (generation == authGeneration) {
+                    authState = ChatDeviceAuth.State.Failed("Couldn't start linking.")
+                }
+            }
         }
     }
 
     /** Forget the grant (tokens wiped, state idle). */
     override fun unlink() {
-        try {
-            tokenStore.clear(TOKEN_SLOT)
-        } catch (_: Exception) {
+        // Invalidate network results BEFORE waiting for socket/worker shutdown.
+        synchronized(authLock) {
+            authGeneration += 1
+            authState = ChatDeviceAuth.State.Idle
+            try { tokenStore.clear(TOKEN_SLOT) } catch (_: Exception) { }
         }
-        authState = ChatDeviceAuth.State.Idle
+        stop()
+        outbox.clear()
     }
 
     private fun runLoop(host: ChatSessionHost) {
         var failures = 0
         var lastViewersMs = 0L
-        while (running) {
+        while (running && Thread.currentThread() === worker) {
             try {
                 val tokens = ensureAuthorized(host) ?: continue
                 val identity = ensureIdentity(host, tokens) ?: continue
@@ -222,7 +232,8 @@ class TwitchChatProvider(
     }
 
     private fun ensureAuthorized(host: ChatSessionHost): ChatDeviceAuth.Tokens? {
-        when (val state = authState) {
+        val (generation, state) = synchronized(authLock) { authGeneration to authState }
+        when (state) {
             is ChatDeviceAuth.State.Authorized -> {
                 if (ChatDeviceAuth.needsRefresh(state.tokens, host.wallMs())) {
                     return if (tryRefresh(host)) {
@@ -243,10 +254,13 @@ class TwitchChatProvider(
                     transport, clientId(), state.code.deviceCode
                 )) {
                     is TwitchChatApi.DevicePoll.Granted -> {
-                        authState = ChatDeviceAuth.next(
-                            state, ChatDeviceAuth.Event.PollGranted, poll.tokens
-                        )
-                        ChatTokenBundle.encode(poll.tokens)?.let { tokenStore.save(TOKEN_SLOT, it) }
+                        synchronized(authLock) {
+                            if (generation != authGeneration) return null
+                            authState = ChatDeviceAuth.next(
+                                state, ChatDeviceAuth.Event.PollGranted, poll.tokens
+                            )
+                            ChatTokenBundle.encode(poll.tokens)?.let { tokenStore.save(TOKEN_SLOT, it) }
+                        }
                         return poll.tokens
                     }
                     is TwitchChatApi.DevicePoll.Pending -> {
@@ -323,7 +337,14 @@ class TwitchChatProvider(
         } catch (_: Exception) {
             null
         } ?: return null
-        socket = session
+        synchronized(authLock) {
+            if (!running || Thread.currentThread() !== worker ||
+                (authState as? ChatDeviceAuth.State.Authorized)?.tokens != tokens) {
+                try { session.close() } catch (_: Exception) { }
+                return null
+            }
+            socket = session
+        }
         for (line in TwitchIrc.loginLines(tokens.accessToken, identity.login, identity.login)) {
             try {
                 if (!session.sendLine(line)) {
@@ -346,7 +367,7 @@ class TwitchChatProvider(
         var joined = false
         var lastLineMs = host.elapsedMs()
         var lastViewersMs = 0L
-        while (running) {
+        while (running && Thread.currentThread() === worker) {
             // Outbox drains only once joined (Twitch drops pre-JOIN sends).
             if (joined) drainOutbox(host, session, identity)
             if (!running) return SessionEnd.Stopped
@@ -446,26 +467,29 @@ class TwitchChatProvider(
     }
 
     private fun tryRefresh(host: ChatSessionHost): Boolean {
-        val current = (authState as? ChatDeviceAuth.State.Authorized)?.tokens ?: return false
+        val (generation, current) = synchronized(authLock) {
+            authGeneration to ((authState as? ChatDeviceAuth.State.Authorized)?.tokens ?: return false)
+        }
         val refresh = current.refreshToken
         if (refresh.isNullOrBlank()) return false
         val fresh = TwitchChatApi.refreshAccessToken(transport, clientId(), refresh) ?: return false
-        authState = ChatDeviceAuth.State.Authorized(fresh)
-        ChatTokenBundle.encode(fresh)?.let {
-            try {
-                tokenStore.save(TOKEN_SLOT, it)
-            } catch (_: Exception) {
+        synchronized(authLock) {
+            if (generation != authGeneration) return false
+            authState = ChatDeviceAuth.State.Authorized(fresh)
+            ChatTokenBundle.encode(fresh)?.let {
+                try { tokenStore.save(TOKEN_SLOT, it) } catch (_: Exception) { }
             }
         }
         return true
     }
 
     private fun closeQuietly() {
-        try {
-            socket?.close()
-        } catch (_: Exception) {
+        val owned = synchronized(authLock) {
+            // A superseded worker must never close the replacement worker's socket.
+            if (Thread.currentThread() !== worker) return
+            socket.also { socket = null }
         }
-        socket = null
+        try { owned?.close() } catch (_: Exception) { }
     }
 
     private fun sleepBackoff(failures: Int): Boolean {
@@ -527,6 +551,10 @@ internal class TlsTwitchSocketFactory : TwitchSocketFactory {
             try {
                 raw.connect(java.net.InetSocketAddress(host, port), timeoutMs)
                 raw.soTimeout = timeoutMs
+                // A trusted certificate must also identify the requested IRC host.
+                raw.sslParameters = raw.sslParameters.apply {
+                    endpointIdentificationAlgorithm = "HTTPS"
+                }
                 raw.startHandshake()
             } catch (_: Exception) {
                 try {

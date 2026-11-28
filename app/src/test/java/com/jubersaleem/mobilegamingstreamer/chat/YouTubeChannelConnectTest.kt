@@ -303,9 +303,9 @@ class YouTubeChannelConnectTest {
         val start = text.indexOf("\"mgs-yt-unlink\"")
         val blockStart = text.lastIndexOf("Thread({", start)
         val block = text.substring(blockStart, start)
-        val revokeAt = block.indexOf("tokens.revokeGrant()")
+        val revokeAt = block.indexOf("tokens.revokeGrant(stale)")
         val dropAt = block.indexOf("tokens.dropCached(")
-        assertTrue("unlink must revoke", revokeAt >= 0)
+        assertTrue("unlink must revoke the token captured before a possible relink", revokeAt >= 0)
         assertTrue("unlink must still drop the cache", dropAt >= 0)
         assertTrue("revoke must run BEFORE the cache drop", revokeAt < dropAt)
     }

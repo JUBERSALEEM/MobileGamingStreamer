@@ -182,7 +182,7 @@ class SceneSource(
                 if (sceneConfig.isNullOrBlank()) "" else " sceneLayers=${editorSpecs.size}")
         } catch (error: Throwable) {
             // Sanitized: framework error text only, never URLs or keys.
-            Log.e(TAG, "SceneSource start failed (${error.message ?: error.javaClass.simpleName}); torn down", error)
+            Log.e(TAG, "SceneSource start failed (${error.javaClass.simpleName}); torn down")
             controller.onStartFailure()
             teardown()
             throw error

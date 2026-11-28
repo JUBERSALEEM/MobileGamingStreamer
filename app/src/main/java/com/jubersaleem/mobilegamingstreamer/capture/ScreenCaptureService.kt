@@ -47,36 +47,36 @@ class ScreenCaptureService : Service() {
     }
 
     private fun startCapture(intent: Intent) {
-        // Avoid leaving an earlier capture session attached if Start is tapped again.
-        releaseCaptureResources()
-        val resultCode = intent.getIntExtra(EXTRA_RESULT_CODE, 0)
-        val resultData = getResultData(intent) ?: run {
-            Log.e(TAG, "Capture start aborted: missing MediaProjection permission result")
-            stopSelf()
-            return
-        }
-
-        // Single capture owner (Directive Priority 3): the capture test never
-        // runs beside a broadcast. It refuses before any projection exists.
-        val ticket = CaptureOwnership.gate.acquire(CaptureOwner.DIAGNOSTIC)
-        if (ticket == null) {
-            Log.w(TAG, "capture test refused: another screen capture is running")
-            stopSelf()
-            return
-        }
-        diagnosticCaptureTicket = ticket
-
         try {
+            // Fulfil startForegroundService promptly, before old encoder cleanup or parsing.
             startForeground(
                 NOTIFICATION_ID,
                 buildNotification(),
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
             )
+            releaseCaptureResources()
+            val resultCode = intent.getIntExtra(EXTRA_RESULT_CODE, 0)
+            val resultData = getResultData(intent) ?: run {
+                Log.e(TAG, "Capture start aborted: missing MediaProjection permission result")
+                stopCapture()
+                return
+            }
+            val ticket = CaptureOwnership.gate.acquire(CaptureOwner.DIAGNOSTIC)
+            if (ticket == null) {
+                Log.w(TAG, "capture test refused: another screen capture is running")
+                stopCapture()
+                return
+            }
+            diagnosticCaptureTicket = ticket
 
             val manager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-            projection = manager.getMediaProjection(resultCode, resultData)
-            projection?.registerCallback(object : MediaProjection.Callback() {
+            val activeProjection = manager.getMediaProjection(resultCode, resultData)
+                ?: throw IllegalStateException("Android did not provide a capture projection")
+            projection = activeProjection
+            activeProjection.registerCallback(object : MediaProjection.Callback() {
                 override fun onStop() {
+                    // An old projection's queued callback must not tear down its replacement.
+                    if (projection !== activeProjection) return
                     Log.i(TAG, "MediaProjection stopped or revoked by the system/user")
                     releaseCaptureResources()
                     stopForeground(STOP_FOREGROUND_REMOVE)
@@ -106,7 +106,7 @@ class ScreenCaptureService : Service() {
             }
             Log.i(TAG, "Capture started: ${width}x${height}, densityDpi=$density")
         } catch (error: RuntimeException) {
-            Log.e(TAG, "Unable to start screen capture", error)
+            Log.e(TAG, "Unable to start screen capture: ${error.javaClass.simpleName}")
             stopCapture()
         }
     }
@@ -166,29 +166,25 @@ class ScreenCaptureService : Service() {
     }
 
     private fun stopCapture() {
-        val activeProjection = projection
-        projection = null
         releaseCaptureResources()
-        activeProjection?.stop()
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
 
     private fun releaseCaptureResources() {
+        val oldProjection = projection
+        projection = null // fence a queued onStop callback before stopping/replacing it
+        try { virtualDisplay?.release() } catch (_: RuntimeException) { }
+        virtualDisplay = null
+        try { videoEncoder?.stop() } catch (_: RuntimeException) { }
+        videoEncoder = null
+        try { oldProjection?.stop() } catch (_: RuntimeException) { }
+        // Keep ownership until all resources have actually been released.
         diagnosticCaptureTicket?.let { CaptureOwnership.gate.release(it) }
         diagnosticCaptureTicket = null
-        virtualDisplay?.release()
-        virtualDisplay = null
-        videoEncoder?.stop()
-        videoEncoder = null
-        projection = null
     }
 
     override fun onDestroy() {
-        // stopCapture() already stops the projection on the normal path; this
-        // only guards a system-initiated destroy while capture is still live
-        // so no orphaned projection session survives the service.
-        try { projection?.stop() } catch (_: Exception) { }
         releaseCaptureResources()
         super.onDestroy()
     }

@@ -1,31 +1,44 @@
-# Google Play readiness review — Mobile Gaming Streamer 0.5.22
+# Google Play publication gates — Mobile Gaming Streamer 0.5.44
 
-Review date: 20 November 2026. This is a code-level readiness checklist, not a Play approval guarantee.
+Updated 25 November 2026. **Not a publication certificate.** Current code audit and implementation ledger: [docs/PLAY_PUBLISH_AUDIT.md](docs/PLAY_PUBLISH_AUDIT.md). No new Android build is authorized until the implementation phases are applied and reviewed. Previous APK verification does not verify the current edits.
 
-## Implemented in this repository
-- targetSdk and compileSdk are API 36; this meets the current Android 16/API 36 target requirement for new apps and updates submitted from 31 August 2026.
-- In-app privacy policy and terms screens.
-- Standalone HTML privacy and terms pages under docs/ for GitHub Pages hosting.
-- About screen attributes development to Juber Saleem and identifies the project as independent, not affiliated with BGMI/PUBG MOBILE/Krafton/Tencent/Google.
-- Optional Glip-style microphone AccessibilityService is declared with canRetrieveWindowContent=false and listens only for window-state events; it does not inspect UI content or automate other apps.
-- The setup screen displays a prominent disclosure and requires an affirmative CONTINUE action before opening Android Accessibility settings; NOT NOW declines the setup.
-- Runtime screen-capture consent remains controlled by Android MediaProjection.
-- Debug APK workflow filename mismatch corrected for 0.5.6.
+## Feature-preserving implementation scope
 
-## Must be completed by the developer in Play Console
-1. AccessibilityService declaration: this is not an accessibility tool. Complete the non-accessibility-tool declaration accurately, explain the narrow microphone-concurrency use, and provide the required video showing the disclosure, accept and decline paths, enabling the service, and the feature in use. Google Play may reject this use case; approval is not guaranteed.
-2. Foreground service declarations: declare mediaProjection and microphone, describe the user-initiated screen livestream use, explain why interruption breaks the live session, and provide a demonstration video for each applicable type.
-3. Privacy policy hosting: enable GitHub Pages for the repository with the docs/ folder as the publishing source. Confirm that https://jubersaleem.github.io/MobileGamingStreamer/privacy-policy.html is publicly reachable over HTTPS before entering it in Play Console. Repository files alone do not make a public policy URL live.
-4. Data safety: complete the form for the exact release and all SDKs. Screen video and microphone/game audio are sensitive. Describe user-initiated transmission to the RTMP destination and optional YouTube WebView accurately. Recheck after any SDK or network change.
-5. Store listing: supply accurate title, short/full descriptions, app icon, phone screenshots, feature graphic, category, contact email, privacy URL and content rating. Do not claim audio capture works for every game or that the app is certified.
-6. Testing: complete internal testing on supported Android versions and OEMs, including accessibility on/off, microphone permission denied, notification permission denied, overlay permission denied, screen-share cancellation, RTMP authentication failure, network loss, app-window capture, long sessions, thermal throttling and lifecycle/restart.
-7. Release signing: current workflow produces a debug APK for device testing. A Play upload requires a properly signed release Android App Bundle (AAB), Play App Signing setup and a protected upload key. Do not upload the debug APK as the production release.
-8. Developer identity and support: confirm the developer display name, contact email and support URL in Play Console. The in-app developer attribution is Juber Saleem.
-9. Third-party branding: maintain the non-affiliation statement and use only artwork/screenshots you own or are licensed to use.
+Keep screen/app streaming, microphone/game audio and concurrency support, optional Accessibility microphone path, floating controls, scenes/media, YouTube Direct/chat, Twitch and custom RTMP destinations. Do not remove core functionality simply to simplify a declaration. Preserve the current UI layout except targeted consent/privacy controls.
 
-## Known technical/policy risks
-- AccessibilityService use for microphone concurrency is policy-sensitive and requires declaration and review; an in-app disclosure is necessary but does not ensure approval.
-- Microphone and MediaProjection foreground-service types require valid runtime behaviour and Play Console declarations.
-- Plain rtmp:// does not encrypt stream content in transit. Prefer rtmps:// where the streaming provider supports it.
-- The floating overlay uses FLAG_SECURE; verify its behaviour and ensure it does not interfere with capture or violate other apps' security flags.
-- No signed release AAB, release keystore configuration, automated UI tests, privacy-policy hosting verification, Play Console declarations, store assets or physical-device test evidence are included in this repository update.
+Source declares minSdk 29, compile/targetSdk 36, mediaProjection/microphone foreground service types, runtime microphone and notification permissions, optional overlays and a content-retrieval-disabled Accessibility service. SDK numbers are source facts, not evidence that every Android 16 behavior or current Console rule has been satisfied.
+
+## Release gates and responsible party
+
+| Gate | Required evidence | Status |
+|---|---|---|
+| Source hardening | Internal IPC protection, TLS identity, diagnostic minimization, unlink lifecycle, media boundaries, regression sources | Applied/in review; see audit ledger |
+| Android regression gate | Compile, full enabled unit/UI suites, lint, executed-tests gate, APK assembly and install identity | HOLD until code phases complete; not run for current edits |
+| Feature acceptance | Real supported devices/OEMs: capture consent/revoke, screen/app mode, notifications/STOP, floating controls, mic/game/voice concurrency, provider auth/link/disconnect, thermal/long sessions | Required; emulator launch is insufficient |
+| Native compatibility | Inspect exact release APK/AAB and every packaged native library for required 16 KB alignment/compatibility; exercise 16 KB device image | Unverified; dependency version alone is insufficient |
+| Accessibility declaration | Actual non-accessibility-tool use case, prominent disclosure/accept/decline, reviewer demonstration video; do not claim disability assistance | Owner/platform review; approval not guaranteed |
+| Foreground service declarations | mediaProjection and microphone use descriptions, user impact and stoppability, demonstration videos | Owner/Console task |
+| OAuth / YouTube | Production Android package/signing identity registration, consent/scopes verification as applicable, privacy URL and YouTube API compliance, quota accuracy | Owner/Cloud/Google review plus authenticated device tests |
+| Data safety | Classify the exact artifact, SDKs and user-directed destinations under current form definitions/exemptions; include screen/audio, chat/account metadata and diagnostics as applicable | Owner attestation; not automatically “no collection” because no developer server |
+| Privacy policy | Host docs/privacy-policy.html at a public non-login HTTPS URL, verify reachability, supply a real private privacy/support contact and matching developer identity | Not verified; do not invent email/contact details |
+| Credentials / signing | Protected production upload identity and Play App Signing; do not ship public debug key as release identity | **Deferred by owner**; release currently uses development signing |
+| Play artifact | Correctly signed Android App Bundle and versionCode accepted by Console | **AAB deferred by owner**; an internal APK is not a Play upload substitute |
+| Listing / legal | Accurate assets, content rating, ads/target audience/countries declarations, licensed third-party material, non-affiliation, SDK/license notices | Owner completion and review required |
+| Account/data controls | Explain third-party unlink/revocation separately from deletion of Google/Twitch accounts or provider recordings; confirm whether developer account creation exists in final artifact | No developer-operated account service observed; re-evaluate if changed |
+
+## Explicit safety limits
+
+- RTMP without TLS remains supported for compatibility. It is not encrypted in transit; prefer RTMPS and retain the pre-stream warning.
+- Accessibility microphone concurrency is policy-sensitive. Consent does not itself guarantee Play approval or work on every OEM/game.
+- Removing a saved key, disconnecting an account or clearing local crash history does not delete copies/recordings already held by a destination provider.
+- Revocation is best effort and can fail offline. Users can also remove access in their Google/Twitch account settings. Rapid reconnect during remote revocation needs authenticated device acceptance.
+- Do not publish or dispatch unrelated workflows merely to make this checklist appear complete.
+
+## References
+
+- FGS and protected-content policy: https://support.google.com/googleplay/android-developer/answer/16559646
+- Accessibility declarations/disclosures: https://support.google.com/googleplay/android-developer/answer/10964491
+- Signing: https://developer.android.com/studio/publish/app-signing
+- Native 16 KB guidance: https://developer.android.com/guide/practices/page-sizes
+
+Consult the current official policy and the actual Console forms at submission. Repository documentation is not evidence that a form has been submitted or approved.

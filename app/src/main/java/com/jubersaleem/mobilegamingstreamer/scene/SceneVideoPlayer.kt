@@ -65,6 +65,10 @@ internal class SceneVideoPlayer(
                 val mp = MediaPlayer()
                 player = mp
                 try {
+                    if (!isValidImageUri(uriString)) {
+                        reportError(listener, MediaPlayer.MEDIA_ERROR_UNKNOWN, 0)
+                        return@post
+                    }
                     val uri = Uri.parse(uriString)
                     if (uri == null) {
                         reportError(listener, MediaPlayer.MEDIA_ERROR_UNKNOWN, 0)

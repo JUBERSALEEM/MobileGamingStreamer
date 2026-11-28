@@ -9,7 +9,8 @@ unreachable. Hard-fails the build on any integrity failure.
 Checks:
   1. SHA-256 + byte size of the APK (recorded for user verification).
   2. apksigner verify --verbose --print-certs (scheme matrix + signer).
-  3. zipalign -c 4 (4-byte aligned uncompressed data).
+  3. zipalign -c -P 16 4 (16 KB native pages + ordinary 4-byte alignment).
+     ELF64 PT_LOAD alignment for every packaged arm64-v8a/x86_64 library.
   4. aapt dump badging package line (id/version/SDK ground truth).
   5. DEX integrity per classesN.dex: magic, adler32 checksum, SHA-1
      signature, method_ids/class_defs counts (pure-python parse).
@@ -30,6 +31,7 @@ import subprocess
 import sys
 import zipfile
 import zlib
+from verify_native_pages import inspect_apk
 
 # 64K method-ref limit is PER classesN.dex (multidex APKs carry many).
 METHOD_REF_WARN_PER_DEX = 60000
@@ -215,8 +217,8 @@ def main(argv):
         fail("packaging", "zipalign not found under ANDROID_HOME/build-tools")
         failures += 1
     else:
-        code, out = run_tool(zipalign, ["-c", "4", apk])
-        summary.add("zipalign -c 4 exit=%d" % code)
+        code, out = run_tool(zipalign, ["-c", "-P", "16", "4", apk])
+        summary.add("zipalign -c -P 16 4 exit=%d" % code)
         emit("packaging", "zipalign exit=%d" % code)
         if code != 0:
             fail("packaging", "zipalign check failed: %s" % out.strip()[-300:])
@@ -269,6 +271,13 @@ def main(argv):
     else:
         summary.add("native ABIs in lib/: none (pure bytecode)")
         emit("packaging", "native ABIs none")
+
+    native_checked, native_errors = inspect_apk(apk)
+    summary.add("ELF 16 KB check: %d packaged 64-bit libraries" % len(native_checked))
+    emit("packaging", "ELF 16 KB check: %d packaged 64-bit libraries" % len(native_checked))
+    for error in native_errors:
+        fail("packaging", error)
+        failures += 1
 
     if not check_dex(apk, summary):
         failures += 1

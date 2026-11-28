@@ -517,7 +517,7 @@ class RtmpBroadcastService : Service() {
             addAction(ACTION_SET_STATS_MODE)
         }
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(commandReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
-        else registerReceiver(commandReceiver, filter)
+        else registerReceiver(commandReceiver, filter, packageName + ".permission.INTERNAL_CONTROL", null)
         commandReceiverRegistered = true
     }
 
@@ -1391,7 +1391,7 @@ class RtmpBroadcastService : Service() {
             val newProjection = try {
                 projectionManager.getMediaProjection(resultCode, resultData)
             } catch (error: Exception) {
-                Log.w(TAG, "reauth projection request failed", error)
+                Log.w(TAG, sanitizeDiagnosticText("reauth projection request failed") + " (" + error.javaClass.simpleName + ")")
                 null
             }
             if (newProjection == null) {
@@ -1411,7 +1411,7 @@ class RtmpBroadcastService : Service() {
                                 interruptCapture()
                             }
                         } catch (error: Throwable) {
-                            Log.e(TAG, "capture stop handling failed; broadcast retained", error)
+                            Log.e(TAG, sanitizeDiagnosticText("capture stop handling failed; broadcast retained") + " (" + error.javaClass.simpleName + ")")
                         }
                     }
                 }
@@ -1427,7 +1427,7 @@ class RtmpBroadcastService : Service() {
             try {
                 newProjection.registerCallback(projectionCallback, handler)
             } catch (error: Exception) {
-                Log.w(TAG, "reauth callback registration failed", error)
+                Log.w(TAG, sanitizeDiagnosticText("reauth callback registration failed") + " (" + error.javaClass.simpleName + ")")
                 failAttach("projection callback registration failed", newProjection, newVideo)
                 return
             }
@@ -1435,7 +1435,7 @@ class RtmpBroadcastService : Service() {
             try {
                 active.changeVideoSource(newVideo)
             } catch (error: Exception) {
-                Log.w(TAG, "capture video swap failed; previous source retained", error)
+                Log.w(TAG, sanitizeDiagnosticText("capture video swap failed; previous source retained") + " (" + error.javaClass.simpleName + ")")
                 failAttach("video source swap failed", newProjection, newVideo, projectionCallback)
                 return
             }
@@ -1458,12 +1458,12 @@ class RtmpBroadcastService : Service() {
                     if (streamMuted) setAudioSourceMuted(newAudio, true)
                     if (micMuted) setAudioSourceMicMuted(newAudio, true)
                 } catch (error: Exception) {
-                    Log.w(TAG, "capture audio swap failed; previous audio retained", error)
+                    Log.w(TAG, sanitizeDiagnosticText("capture audio swap failed; previous audio retained") + " (" + error.javaClass.simpleName + ")")
                 }
             }
             captureAttachElapsedMs = SystemClock.elapsedRealtime()
         } catch (error: Throwable) {
-            Log.w(TAG, "capture attach failed unexpectedly; broadcast retained", error)
+            Log.w(TAG, sanitizeDiagnosticText("capture attach failed unexpectedly; broadcast retained") + " (" + error.javaClass.simpleName + ")")
             try {
                 failAttach(
                     "unexpected attach failure (${error.javaClass.simpleName})",
@@ -1849,7 +1849,7 @@ class RtmpBroadcastService : Service() {
                     activeMicSource = AudioRouteLabels.SOURCE_NONE
                     activeHeadset = false
                     try { disconnected?.release() } catch (error: Exception) {
-                        Log.w(TAG, "Error releasing disconnected stream", error)
+                        Log.w(TAG, sanitizeDiagnosticText("Error releasing disconnected stream") + " (" + error.javaClass.simpleName + ")")
                     }
                     releaseProjection()
                     // The session ends here (stopSelf below): free its capture claim.
@@ -2005,7 +2005,7 @@ class RtmpBroadcastService : Service() {
                                 interruptCapture()
                             }
                         } catch (error: Throwable) {
-                            Log.e(TAG, "capture stop handling failed; broadcast retained", error)
+                            Log.e(TAG, sanitizeDiagnosticText("capture stop handling failed; broadcast retained") + " (" + error.javaClass.simpleName + ")")
                         }
                     }
                 }
@@ -2126,7 +2126,7 @@ class RtmpBroadcastService : Service() {
                         iframeSeconds, 0
                     )
                 } catch (error: Exception) {
-                    Log.w(TAG, "Encoder rejected ${candidate.label}; trying next profile", error)
+                    Log.w(TAG, sanitizeDiagnosticText("Encoder rejected ${candidate.label}; trying next profile") + " (" + error.javaClass.simpleName + ")")
                     false
                 }
                 if (prepared) {
@@ -2244,7 +2244,7 @@ class RtmpBroadcastService : Service() {
                 // head tears down the partial scene attempt via the same
                 // release path as a duplicate GO LIVE — no new cleanup logic.
                 val reason = error.message ?: error.javaClass.simpleName
-                Log.e(TAG, "SceneSource start failed ($reason); falling back to ScreenSource", error)
+                Log.e(TAG, sanitizeDiagnosticText("SceneSource start failed ($reason); falling back to ScreenSource") + " (" + error.javaClass.simpleName + ")")
                 publishState(false, BroadcastStatusMessages.sceneFallbackMessage(reason), 0L)
                 // The retry strips the scene configuration (not just the
                 // source flag): a preserved scene_config would reselect
@@ -2257,7 +2257,7 @@ class RtmpBroadcastService : Service() {
                     removeExtra(EXTRA_SCENE_CONFIG)
                 })
             } else {
-                Log.e(TAG, "Unable to start RTMP broadcast", error)
+                Log.e(TAG, sanitizeDiagnosticText("Unable to start RTMP broadcast") + " (" + error.javaClass.simpleName + ")")
                 stopBroadcast(BroadcastStatusMessages.UNABLE_TO_START_PREFIX + (error.message ?: "encoder error"))
             }
         }
@@ -2356,7 +2356,7 @@ class RtmpBroadcastService : Service() {
         val started = try {
             engine.start(sourceWidth, sourceHeight)
         } catch (error: Throwable) {
-            Log.e(TAG, "dual engine start failed", error)
+            Log.e(TAG, sanitizeDiagnosticText("dual engine start failed") + " (" + error.javaClass.simpleName + ")")
             false
         }
         if (!started) {
@@ -2694,7 +2694,7 @@ class RtmpBroadcastService : Service() {
         try {
             stream.startSecondaryStream(url)
         } catch (error: Exception) {
-            Log.w(TAG, "secondary start failed", error)
+            Log.w(TAG, sanitizeDiagnosticText("secondary start failed") + " (" + error.javaClass.simpleName + ")")
             failSecondaryOutput("start failed")
         }
     }
@@ -3676,7 +3676,7 @@ class RtmpBroadcastService : Service() {
             engine.releaseAsync()
             Log.i(TAG, "dual engine release requested")
         } catch (error: Throwable) {
-            Log.e(TAG, "dual engine release failed", error)
+            Log.e(TAG, sanitizeDiagnosticText("dual engine release failed") + " (" + error.javaClass.simpleName + ")")
         }
         currentDualFps = 0.0
     }
@@ -3783,7 +3783,7 @@ class RtmpBroadcastService : Service() {
         activeMicSource = AudioRouteLabels.SOURCE_NONE
         activeHeadset = false
         try { active?.release() } catch (error: Exception) {
-            Log.w(TAG, "Error while releasing RTMP stream", error)
+            Log.w(TAG, sanitizeDiagnosticText("Error while releasing RTMP stream") + " (" + error.javaClass.simpleName + ")")
         }
         releaseProjection()
         releaseCaptureOwnership()
@@ -3950,7 +3950,7 @@ class RtmpBroadcastService : Service() {
         try {
             notifications.notify(NOTIFICATION_ID, notification(message))
         } catch (error: Exception) {
-            Log.w(TAG, "status notification update failed", error)
+            Log.w(TAG, sanitizeDiagnosticText("status notification update failed") + " (" + error.javaClass.simpleName + ")")
         }
     }
 

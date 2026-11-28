@@ -257,7 +257,7 @@ class OutputPipeline(
         try {
             client.resizeCache(VideoBacklogPolicy.queueCapacityFor(fps))
         } catch (error: RuntimeException) {
-            Log.w(TAG, "[$id] could not bound transport queue: ${error.message}")
+            Log.w(TAG, "[$id] could not bound transport queue: ${error.javaClass.simpleName}")
         }
     }
 
@@ -394,7 +394,7 @@ class OutputPipeline(
         }
 
         override fun onConnectionFailed(reason: String) {
-            Log.w(TAG, "[$id] connection failed (transport $gen): $reason")
+            Log.w(TAG, "[$id] connection failed (transport $gen): ${sanitizeDiagnosticText(reason)}")
             if (isCurrent(gen)) {
                 transport.onTransportLost(gen, FailureReason.TRANSPORT_FAILED, "connection failed")
             }

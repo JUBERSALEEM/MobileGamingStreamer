@@ -227,6 +227,7 @@ data class StudioActions(
     val onConfirmStreamKey: () -> Unit = {},
     val onCopyCrashReport: () -> Unit = {},
     val onDismissCrashReport: () -> Unit = {},
+    val onClearLocalCrashHistory: () -> Boolean = { false },
     val onServerChange: (String) -> Unit = {},
     val onKeyChange: (String) -> Unit = {},
     val onRememberStreamKeyChange: (Boolean) -> Unit = {},
@@ -714,7 +715,8 @@ fun StudioShell(
                     "PRIVACY" -> LegalPage(
                         title = "Privacy Policy",
                         body = PrivacyText,
-                        onBack = { actions.onPageChange("SETTINGS") }
+                        onBack = { actions.onPageChange("SETTINGS") },
+                        onClearLocalCrashHistory = actions.onClearLocalCrashHistory
                     )
                     "STREAM" -> StreamControlCentrePage(
                         status = state.status,

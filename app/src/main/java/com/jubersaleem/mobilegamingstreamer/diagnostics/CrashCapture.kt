@@ -79,8 +79,9 @@ object CrashCapture {
     /**
      * Record one breadcrumb (short tag line — CALLERS must never
      * pass URLs, keys, tokens, or chat content; [CrashReportFormat]
-     * re-scrubs at report time as defense in depth). Never throws.
+     * scrubs before storage and again at report time). Never throws.
      */
+    @Synchronized
     fun crumb(context: Context, event: String) {
         try {
             val prefs = context.applicationContext
@@ -95,16 +96,22 @@ object CrashCapture {
     }
 
     /** The pending next-launch report (null = none). Never throws. */
+    @Synchronized
     fun pendingReport(context: Context): String? {
         return try {
-            context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-                .getString(KEY_REPORT, null)?.ifBlank { null }
+            val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val stored = prefs.getString(KEY_REPORT, null) ?: return null
+            // Migrate reports written by an older, narrower redactor on first read.
+            val clean = stored.lines().joinToString("\n") { CrashReportFormat.redact(it) }
+            if (clean != stored) prefs.edit().putString(KEY_REPORT, clean).apply()
+            clean.ifBlank { null }
         } catch (_: Exception) {
             null
         }
     }
 
     /** Clear the pending report (after the user dismisses it). Never throws. */
+    @Synchronized
     fun clearReport(context: Context) {
         try {
             context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -113,6 +120,16 @@ object CrashCapture {
         }
     }
 
+    /** Delete only app-private crash history, never account keys or stream settings. */
+    @Synchronized
+    fun clearLocalHistory(context: Context): Boolean = try {
+        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().remove(KEY_REPORT).remove(KEY_CRUMBS).commit()
+    } catch (_: Exception) {
+        false
+    }
+
+    @Synchronized
     private fun persistReport(context: Context, thread: Thread?, error: Throwable?) {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val crumbs = CrashBreadcrumbs.decode(prefs.getString(KEY_CRUMBS, null))

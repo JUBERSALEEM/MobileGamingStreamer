@@ -15,6 +15,12 @@ import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.VerifiedUser
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -134,7 +140,29 @@ fun AboutPage(onTerms: () -> Unit, onPrivacy: () -> Unit) {
 
 /** Legal document page: privacy policy or terms and conditions. */
 @Composable
-fun LegalPage(title: String, body: String, onBack: () -> Unit) {
+fun LegalPage(
+    title: String,
+    body: String,
+    onBack: () -> Unit,
+    onClearLocalCrashHistory: () -> Boolean = { false }
+) {
+    var confirmClear by remember { mutableStateOf(false) }
+    var clearResult by remember { mutableStateOf<String?>(null) }
+    if (confirmClear) {
+        AlertDialog(
+            onDismissRequest = { confirmClear = false },
+            title = { Text("Clear local crash history?") },
+            text = { Text("Deletes saved crash reports and breadcrumbs on this device. Does not change accounts, stream keys, scenes or an active broadcast. New diagnostic events may be recorded as you keep using the app. Copies already shared and Android system logs are not deleted.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    clearResult = if (onClearLocalCrashHistory())
+                        "Saved crash history cleared." else "Could not clear crash history. Try again."
+                    confirmClear = false
+                }) { Text("CLEAR") }
+            },
+            dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("CANCEL") } }
+        )
+    }
     val p = LocalMgsPalette.current
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         ClayButton(
@@ -144,6 +172,15 @@ fun LegalPage(title: String, body: String, onBack: () -> Unit) {
             icon = Icons.AutoMirrored.Rounded.ArrowBack,
             modifier = Modifier.fillMaxWidth()
         )
+        if (body == PrivacyText) {
+            ClayButton(
+                label = "CLEAR LOCAL CRASH HISTORY",
+                onClick = { confirmClear = true },
+                style = ClayButtonStyle.Raised,
+                modifier = Modifier.fillMaxWidth()
+            )
+            clearResult?.let { Text(it, color = p.muted, fontSize = 12.sp) }
+        }
         ClayPageHeader(
             eyebrow = "Legal",
             title = title,
@@ -251,7 +288,7 @@ The current development build does not require an account and does not include d
 
 5. Sharing and retention
 Audiovisual content is sent to the destination you choose. The destination provider's collection, retention, access and deletion practices are controlled by that provider. The app does not operate a separate stream archive or developer-operated analytics backend in this build. Android may retain system diagnostics according to device settings.
-Local crash reports and diagnostic breadcrumbs may include app/device/build information, errors, timestamps and session-operation details. They are kept in app-private storage; sharing or copying a report is a user action, not automatic upload to the developer. Review any report before sharing it, and never post stream keys or access tokens in a public issue. Local preferences, saved encrypted credentials and diagnostics can be removed by clearing app storage or uninstalling. Removing app data does not delete a broadcast or recording already held by YouTube, Twitch or your chosen destination.
+Local crash reports and diagnostic breadcrumbs may include app/device/build information, errors, timestamps and session-operation details. They are kept in app-private storage; sharing or copying a report is a user action, not automatic upload to the developer. Review any report before sharing it, and never post stream keys or access tokens in a public issue. Use Settings → Privacy Policy → Clear local crash history to delete saved app crash reports and breadcrumbs without changing stream settings or accounts. New diagnostic events may be recorded as you continue using the app; this does not erase Android system logs or copies you already shared. Local preferences, saved encrypted credentials and other diagnostics can be removed by clearing app storage or uninstalling. Removing app data does not delete a broadcast or recording already held by YouTube, Twitch or your chosen destination.
 
 
 6. Security
