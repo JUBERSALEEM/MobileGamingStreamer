@@ -1577,6 +1577,7 @@ class RtmpBroadcastService : Service() {
                 return
             }
         }
+        directCompletionGeneration.incrementAndGet()
         CrashCapture.crumb(this, "service start received")
         // Invalidate old ownership BEFORE releasing previous resources:
         // release() itself triggers an async library onDisconnect that must
@@ -3153,15 +3154,23 @@ class RtmpBroadcastService : Service() {
                             }
                             else -> {
                                 val boundId = broadcast.boundStreamId
+                                var verificationDetail = "broadcast=$broadcastId; lifecycle=${lifecycle ?: "unknown"}; monitor=${broadcast.monitorStreamEnabled}"
                                 if (!boundId.isNullOrBlank() && directSpend(YouTubeDirectApi.COST_LIST)) {
                                     val ingest = YouTubeDirectApi.getStreamStatus(UrlConnectionTransport(), token, boundId)
                                     settleDirectRefund(ingest, YouTubeDirectApi.COST_LIST)
                                     val active = ingest is YouTubeChatApi.ApiOutcome.Ok && ingest.value == "active"
+                                    verificationDetail += when (ingest) {
+                                        is YouTubeChatApi.ApiOutcome.Ok -> "; ingest=${ingest.value ?: "missing stream"}"
+                                        is YouTubeChatApi.ApiOutcome.Error -> "; ingest read failed: ${DirectErrors.fromApi(ingest.error).message}"
+                                        YouTubeChatApi.ApiOutcome.TransportFailed -> "; ingest read failed: network unreachable"
+                                    }
                                     val target = com.jubersaleem.mobilegamingstreamer.direct.YouTubeLiveTransitionPolicy.next(
                                         lifecycle, broadcast.monitorStreamEnabled, active)
                                     if (target != null && !stopping && !directLiveVerifyStop) {
-                                        requestDirectTransition(broadcastId, target, token)
+                                        verificationDetail += "; " + requestDirectTransition(broadcastId, target, token)
                                     }
+                                } else {
+                                    verificationDetail += if (boundId.isNullOrBlank()) "; no bound stream" else "; ingest check blocked by daily control budget"
                                 }
                                 val phase = if (recoveryDriver.state.phase == StreamPhase.RECONNECTING) {
                                     com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle.DirectPhase.RECONNECTING
@@ -3170,7 +3179,7 @@ class RtmpBroadcastService : Service() {
                                 }
                                 setDirectPhase(
                                     phase,
-                                    "Waiting for YouTube LIVE confirmation (status=${lifecycle ?: "unknown"}).",
+                                    "Waiting for YouTube LIVE confirmation: $verificationDetail.",
                                     liveConfirmed = false
                                 )
                             }
@@ -3179,12 +3188,13 @@ class RtmpBroadcastService : Service() {
                     is YouTubeChatApi.ApiOutcome.Error -> {
                         val failure = DirectErrors.fromApi(outcome.error)
                         recordDiagnostic(DiagnosticEventId.DIRECT_TRANSITION, "verify failed: ${failure.message}")
-                        if (outcome.error.isAuth()) {
-                            // token may refresh next loop
-                        }
+                        setDirectPhase(com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle.DirectPhase.STARTING,
+                            "YouTube confirmation read failed for $broadcastId: ${failure.message}", liveConfirmed = false)
                     }
                     YouTubeChatApi.ApiOutcome.TransportFailed -> {
                         recordDiagnostic(DiagnosticEventId.DIRECT_TRANSITION, "verify failed: network unreachable")
+                        setDirectPhase(com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle.DirectPhase.STARTING,
+                            "YouTube confirmation read failed for $broadcastId: network unreachable", liveConfirmed = false)
                     }
                 }
                 if (SystemClock.elapsedRealtime() >= deadlineMs) {
@@ -3212,27 +3222,27 @@ class RtmpBroadcastService : Service() {
         }
     }
 
-    private fun requestDirectTransition(broadcastId: String, target: String, accessToken: String) {
-        try {
+    private fun requestDirectTransition(broadcastId: String, target: String, accessToken: String): String {
+        val detail = try {
             if (!directSpend(YouTubeDirectApi.COST_TRANSITION)) {
-                recordDiagnostic(DiagnosticEventId.DIRECT_TRANSITION, "$target skipped: Direct quota guardrail")
-                return
-            }
-            when (val outcome = YouTubeDirectApi.transitionBroadcast(
-                UrlConnectionTransport(), accessToken, broadcastId, target
-            )) {
-                is YouTubeChatApi.ApiOutcome.Ok ->
-                    recordDiagnostic(DiagnosticEventId.DIRECT_TRANSITION, "$target → ${outcome.value ?: "unanswered"}")
-                is YouTubeChatApi.ApiOutcome.Error -> {
-                    settleDirectRefund(outcome, YouTubeDirectApi.COST_TRANSITION)
-                    recordDiagnostic(DiagnosticEventId.DIRECT_TRANSITION, "$target failed: ${DirectErrors.fromApi(outcome.error).message}")
+                "$target skipped: Direct quota guardrail"
+            } else {
+                when (val outcome = YouTubeDirectApi.transitionBroadcast(
+                    UrlConnectionTransport(), accessToken, broadcastId, target
+                )) {
+                    is YouTubeChatApi.ApiOutcome.Ok -> "$target requested → ${outcome.value ?: "unanswered"}"
+                    is YouTubeChatApi.ApiOutcome.Error -> {
+                        settleDirectRefund(outcome, YouTubeDirectApi.COST_TRANSITION)
+                        "$target failed: ${DirectErrors.fromApi(outcome.error).message}"
+                    }
+                    YouTubeChatApi.ApiOutcome.TransportFailed -> "$target failed: network unreachable"
                 }
-                YouTubeChatApi.ApiOutcome.TransportFailed ->
-                    recordDiagnostic(DiagnosticEventId.DIRECT_TRANSITION, "$target failed: network unreachable")
             }
         } catch (error: Exception) {
-            recordDiagnostic(DiagnosticEventId.DIRECT_TRANSITION, "$target failed: ${error.javaClass.simpleName}")
+            "$target failed: ${error.javaClass.simpleName}"
         }
+        recordDiagnostic(DiagnosticEventId.DIRECT_TRANSITION, detail)
+        return detail
     }
 
     /**
@@ -3283,10 +3293,12 @@ class RtmpBroadcastService : Service() {
     }
 
     private fun requestDirectCompleteAsync(broadcastId: String) {
+        val generation = directCompletionGeneration.get()
         Thread({
             var ok = false
             var last = "not attempted"
             for (attempt in 1..3) {
+                if (directCompletionGeneration.get() != generation) return@Thread
                 if (attempt > 1) {
                     try {
                         Thread.sleep(2_000L * attempt)
@@ -3300,6 +3312,37 @@ class RtmpBroadcastService : Service() {
                         last = "YouTube sign-in needed"
                         continue
                     }
+                }
+                // Re-read on every retry: auto-stop may already have ended it,
+                // or the user may have stopped before ingest ever became live.
+                if (!directSpend(YouTubeDirectApi.COST_BROADCAST_GET)) {
+                    last = "Direct quota guardrail (completion lifecycle read)"
+                    break
+                }
+                val read = YouTubeDirectApi.getBroadcast(UrlConnectionTransport(), token, broadcastId)
+                settleDirectRefund(read, YouTubeDirectApi.COST_BROADCAST_GET)
+                if (directCompletionGeneration.get() != generation) return@Thread
+                if (read !is YouTubeChatApi.ApiOutcome.Ok) {
+                    last = if (read is YouTubeChatApi.ApiOutcome.Error) DirectErrors.fromApi(read.error).message else "network unreachable during completion check"
+                    continue
+                }
+                val lifecycle = read.value?.lifeCycleStatus
+                when (com.jubersaleem.mobilegamingstreamer.direct.DirectCompletionPolicy.action(lifecycle)) {
+                    com.jubersaleem.mobilegamingstreamer.direct.DirectCompletionPolicy.Action.ALREADY_ENDED -> {
+                        ok = true
+                        last = "already ended on YouTube ($lifecycle)"
+                        break
+                    }
+                    com.jubersaleem.mobilegamingstreamer.direct.DirectCompletionPolicy.Action.NOT_ON_AIR -> {
+                        ok = true
+                        last = "local stream stopped; YouTube broadcast is $lifecycle, not on air; no COMPLETE request sent"
+                        break
+                    }
+                    com.jubersaleem.mobilegamingstreamer.direct.DirectCompletionPolicy.Action.WAIT -> {
+                        last = "YouTube lifecycle ${lifecycle ?: "unavailable"}; completion not yet safe"
+                        continue
+                    }
+                    com.jubersaleem.mobilegamingstreamer.direct.DirectCompletionPolicy.Action.REQUEST_COMPLETE -> Unit
                 }
                 if (!directSpend(YouTubeDirectApi.COST_TRANSITION)) {
                     last = "Direct quota guardrail"
@@ -3329,15 +3372,19 @@ class RtmpBroadcastService : Service() {
                 com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle.DirectPhase.FAILED
             }
             val detail = if (ok) {
-                "YouTube broadcast completion requested ($last)."
+                "YouTube stop result: $last."
             } else {
                 "YouTube broadcast completion failed: $last"
             }
-            directPhase = phase
-            directPhaseDetail = detail
-            directLiveConfirmed = false
-            recordDiagnostic(DiagnosticEventId.DIRECT_TRANSITION, "complete phase=$phase $detail")
-            handler.post { try { update(currentMessage) } catch (_: Exception) { } }
+            // All UI/prefs mutation on the main looper and scoped to the session.
+            handler.post {
+                if (directCompletionGeneration.get() != generation) return@post
+                directPhase = phase
+                directPhaseDetail = detail
+                directLiveConfirmed = false
+                recordDiagnostic(DiagnosticEventId.DIRECT_TRANSITION, "complete phase=$phase $detail")
+                try { update(currentMessage) } catch (_: Exception) { }
+            }
         }, "MGS-DirectComplete").apply { isDaemon = true; start() }
     }
 
@@ -4172,6 +4219,7 @@ class RtmpBroadcastService : Service() {
     }
 
     companion object {
+        private val directCompletionGeneration = java.util.concurrent.atomic.AtomicLong(0L)
         const val ACTION_START = "com.jubersaleem.mobilegamingstreamer.action.START_RTMP"
         const val ACTION_STOP = "com.jubersaleem.mobilegamingstreamer.action.STOP_RTMP"
         const val ACTION_SET_BITRATE = "com.jubersaleem.mobilegamingstreamer.action.SET_BITRATE"
