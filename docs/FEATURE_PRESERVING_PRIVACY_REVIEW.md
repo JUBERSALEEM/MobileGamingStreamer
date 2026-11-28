@@ -70,3 +70,16 @@ The remaining policy-sensitive question is whether this precise Accessibility-as
 - Added five Kotlin formatter tests and a source guard for the direct-settings/summary routes. No microphone/game/audio service or manifest capability was removed.
 
 External steps remain: real-device consent/revocation tests, comprehensive log/SDK audit, public policy hosting, private support contact from owner, Play/OAuth declarations and review. An ordinary source change cannot guarantee approval of this Accessibility use case. Signing/AAB work remains explicitly out of scope.
+
+## Pushed verification result
+
+- Source commit: `7e2efe393877b152731ebb2cedd61d64e950477c`.
+- APK-only workflow [46186103498](https://github.com/JUBERSALEEM/MobileGamingStreamer/actions/runs/46186103498) completed successfully: unit tests, executed-tests gate, lint, APK assembly/signature/alignment, and emulator installation/launch/10-second process liveness passed.
+- Earlier run 46185621102 failed a timing-sensitive disconnect test whose lifetime-zero assertion included legitimate cold-start authorization. The assertion now compares against the pre-disconnect baseline; no test was disabled. This is not proof that every possible in-flight OAuth/revocation race has been audited.
+- Development APK: **0.5.44 (55)**, **59,033,102 bytes**, [artifact](https://github.com/JUBERSALEEM/MobileGamingStreamer/actions/runs/46186103498/artifacts/15279833924).
+- SHA-256: `65fb726f38e103303dc43f6eec0bb930256f7bf2c280848a81f5229e3d1fed44`.
+- Existing development signing certificate retained as requested; this APK is not represented as a Play upload artifact.
+- [PR #3](https://github.com/JUBERSALEEM/MobileGamingStreamer/pull/3) targets the renamed `Primary` branch. It is open, not merged. Session work remains on the fixed `arena/335c0c6e-mobilegamingstreamer` branch, recreated on GitHub for the push. No branch switch or push to Primary was performed.
+- No auxiliary CI or publication workflow was dispatched. The APK workflow's own verification jobs remained enabled.
+
+These checks establish buildability and basic installation, not real-device microphone-concurrency behavior, consent readability across devices, public-policy hosting, or Google Play approval. External tasks above remain outstanding; this report does not declare publication readiness.
