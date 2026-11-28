@@ -157,6 +157,7 @@ data class StudioUiState(
     val audioMode: String = "BALANCED",
     val showStreamKeyDialog: Boolean = false,
     val showAccessibilityDisclosure: Boolean = false,
+    val broadcastConsentSummary: String? = null,
     val crashReport: String? = null,
     val scenes: List<StreamScene> = emptyList(),
     val activeSceneId: String? = null,
@@ -220,6 +221,8 @@ data class StudioActions(
     val onEnableAccessibility: () -> Unit = {},
     val onDismissAccessibility: () -> Unit = {},
     val onConfirmAccessibility: () -> Unit = {},
+    val onDismissBroadcastConsent: () -> Unit = {},
+    val onConfirmBroadcastConsent: () -> Unit = {},
     val onDismissStreamKey: () -> Unit = {},
     val onConfirmStreamKey: () -> Unit = {},
     val onCopyCrashReport: () -> Unit = {},
@@ -363,11 +366,30 @@ fun StudioShell(
             title = "Microphone compatibility permission",
             onDismiss = actions.onDismissAccessibility,
             confirmLabel = "CONTINUE TO ANDROID SETTINGS",
+            dismissLabel = "NOT NOW",
             onConfirm = actions.onConfirmAccessibility
         ) {
             Text(
-                text = "Mobile Gaming Streamer uses Android's Accessibility Service to help capture your microphone while BGMI is using voice chat. The service listens for window-state changes only. It does not read screen text, retrieve window content, perform gestures or control other apps. Your microphone audio is included in the live stream you start. You can decline or disable this service at any time in Android settings.",
+                text = PermissionDisclosures.MICROPHONE,
+                modifier = Modifier.heightIn(max = 300.dp).verticalScroll(rememberScrollState()),
                 color = palette.muted,
+                fontSize = 12.sp,
+                lineHeight = 18.sp
+            )
+        }
+    }
+    if (state.broadcastConsentSummary != null && !state.showAccessibilityDisclosure) {
+        ClayDialog(
+            title = "Review your broadcast",
+            onDismiss = actions.onDismissBroadcastConsent,
+            dismissLabel = "NOT NOW",
+            confirmLabel = "CONTINUE",
+            onConfirm = actions.onConfirmBroadcastConsent
+        ) {
+            Text(
+                text = state.broadcastConsentSummary,
+                modifier = Modifier.heightIn(max = 300.dp).verticalScroll(rememberScrollState()),
+                color = palette.text,
                 fontSize = 12.sp,
                 lineHeight = 18.sp
             )
@@ -383,7 +405,8 @@ fun StudioShell(
         ) {
             Text(
                 text = "Copy this report and send it to the developer. It names " +
-                    "what failed and where — stream keys, URLs, and tokens are removed.",
+                    "what failed and where. The app attempts to redact keys, URLs and tokens, " +
+                    "but review the report before sharing it. Never post credentials in a public issue.",
                 color = palette.muted,
                 fontSize = 12.sp,
                 lineHeight = 18.sp

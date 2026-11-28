@@ -230,7 +230,7 @@ private fun YouTubeAccountCard(
         name = "YouTube",
         subtitle = "Account link for Direct streaming and live chat",
         explainer = "Connect the Google account used for YouTube. This same on-device grant is used " +
-            "for YouTube Direct broadcast provisioning/control and for live chat. " +
+            "to create/bind broadcasts, request LIVE/COMPLETE, read live statistics, and read/send live chat. " +
             "Account authorization alone does not mean a broadcast is live. " +
             "Access stays on this device — no password is ever stored.",
         status = status,

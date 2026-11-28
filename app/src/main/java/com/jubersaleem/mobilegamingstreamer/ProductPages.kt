@@ -218,7 +218,7 @@ https://github.com/JUBERSALEEM/MobileGamingStreamer/issues
 """
 
 const val PrivacyText = """
-Last updated: 20 November 2026
+Last updated: 25 November 2026
 
 Developer: Juber Saleem
 App: Mobile Gaming Streamer
@@ -231,8 +231,8 @@ This policy describes the current development build. It must be reviewed and kep
 • Internal playback audio: if you choose game or mixed audio, the app requests Android playback capture. Android and the game can restrict which audio is capturable; teammate voice chat is not guaranteed to be included.
 • Stream destination and key: the RTMP/RTMPS server address and stream key you enter are used to establish the stream. If “Remember key securely on this device” is enabled, the key is encrypted with an Android Keystore AES-GCM key and its ciphertext is stored only in app-private local storage. If disabled, the key remains in memory for the current app process and is not saved. The key is sent only to the RTMP/RTMPS destination you configure.
 • Optional overlay: if enabled, the floating control displays stream status and controls over other apps.
-• Accessibility service: the service supports microphone capture while a game uses voice chat. It does not retrieve window content, read text on screen, inspect UI nodes, click controls or automate gameplay. It remains enabled until you turn it off in Android Settings, but has no active accessibility event subscriptions and does not read screen content, inspect UI controls or automate gameplay.
-• Optional YouTube chat: if you link YouTube in Settings → Accounts & Integrations, the app asks Google to authorize the youtube.readonly and youtube scopes so it can read and send live-chat messages on your live broadcasts through the official YouTube Data API. The grant lives in your Google account; access tokens stay in Google Play services' cache and on-device memory only, and nothing token-shaped is stored by the app. Google/YouTube may process information under Google's own terms and privacy policy.
+• Accessibility service: the service supports microphone capture while a game uses voice chat. It does not retrieve window content, read text on screen, inspect UI nodes, click controls or automate gameplay. It subscribes to window-state events, but its event handler ignores them. It remains enabled until you turn it off in Android Settings; it does not itself start a broadcast. Compatibility is subject to Android, device and game audio-sharing restrictions. When you accept its in-app disclosure, the disclosure version and acceptance time are saved locally; this does not grant Android permissions.
+• Optional YouTube integration: if you link YouTube in Settings → Accounts & Integrations, the app requests youtube.readonly and youtube authorization. It uses YouTube APIs to identify your channel, create or reuse and bind broadcasts/ingestion streams, request LIVE and COMPLETE transitions for your streaming session, read viewer/view/like counts and live timing, and read or send live-chat messages when enabled. Broadcast title, visibility, messages you send and selected broadcast settings are submitted to YouTube. A Public broadcast can be watched by other people. Google stores the authorization grant; the app holds access tokens in on-device memory and does not persist them in app preferences or on a developer server. Google/YouTube processes data under its terms and privacy policy.
 • Optional Twitch chat: if you link Twitch, the app uses the Twitch device-code flow with the chat:read and chat:edit scopes to read and send chat and to show viewer counts. Tokens are encrypted with an Android Keystore key and stored only in app-private local storage. Twitch may process information under its own terms and privacy policy.
 
 2. How streaming works
@@ -242,7 +242,7 @@ When you start a broadcast, selected screen video and selected audio are sent ov
 The current development build does not require an account and does not include developer-operated analytics, advertising or a developer cloud account service. Temporary interface state is stored locally on the device. An optional stream key is stored locally only when the user enables secure key remembering; the encrypted value is protected by Android Keystore. The developer does not receive a copy of your stream through a separate Mobile Gaming Streamer server. Your chosen streaming provider receives the stream.
 
 4. Permissions
-• RECORD_AUDIO: microphone audio when the selected audio mode needs it.
+• RECORD_AUDIO: microphone audio and Android playback-capture eligibility for the selected audio mode.
 • MediaProjection consent: screen/app video and eligible internal playback audio for a broadcast you initiate.
 • Accessibility service: microphone concurrency support during gameplay as described above.
 • Display over other apps: optional floating controls.
@@ -251,6 +251,8 @@ The current development build does not require an account and does not include d
 
 5. Sharing and retention
 Audiovisual content is sent to the destination you choose. The destination provider's collection, retention, access and deletion practices are controlled by that provider. The app does not operate a separate stream archive or developer-operated analytics backend in this build. Android may retain system diagnostics according to device settings.
+Local crash reports and diagnostic breadcrumbs may include app/device/build information, errors, timestamps and session-operation details. They are kept in app-private storage; sharing or copying a report is a user action, not automatic upload to the developer. Review any report before sharing it, and never post stream keys or access tokens in a public issue. Local preferences, saved encrypted credentials and diagnostics can be removed by clearing app storage or uninstalling. Removing app data does not delete a broadcast or recording already held by YouTube, Twitch or your chosen destination.
+
 
 6. Security
 Keep your stream key confidential and use a secure RTMPS endpoint where available. Anyone with access to your stream key may be able to broadcast to your channel. Do not share sensitive information on screen or in voice chat.
@@ -260,6 +262,8 @@ This app is not designed specifically for children. Parents and guardians should
 
 8. Your choices
 You can stop capture from the app, floating control or Android notification. You can revoke microphone, notification, overlay or Accessibility permissions in Android settings. You can unlink YouTube or Twitch in Settings → Accounts & Integrations; unlinking clears the authorization on this device and stops the chat connection. You can also revoke access on the provider side (your Google Account security settings or Twitch Settings → Connections). Uninstalling the app removes its local app data, subject to Android behaviour.
+
+Provider information: Google Privacy Policy https://policies.google.com/privacy ; YouTube Terms https://www.youtube.com/t/terms ; Google Account third-party access https://myaccount.google.com/permissions . Provider-side removal and deletion are separate from clearing local app data.
 
 9. Changes to this policy
 This policy will be updated if app functionality, SDKs or data practices change. The Play Store Data safety form must describe the exact release build and every included SDK.

@@ -151,6 +151,8 @@ class MainActivity : ComponentActivity() {
     private var streamAudioMuted by mutableStateOf(false)
     private var audioCaptureActive by mutableStateOf(false)
     private var showAccessibilityDisclosure by mutableStateOf(false)
+    private var resumeAfterMicrophoneDisclosure = false
+    private var broadcastConsentSummary by mutableStateOf<String?>(null)
     // Blank by default. A pre-filled YouTube primary ingest made a Custom RTMP
     // session collide with YouTube's own primary ingest ("More than one
     // ingestion is using the primary URL").
@@ -601,6 +603,8 @@ class MainActivity : ComponentActivity() {
     private fun onStopLive() {
         goLiveTapPending = false
         goLiveTapGeneration += 1L
+        broadcastConsentSummary = null
+        resumeAfterMicrophoneDisclosure = false
         CrashCapture.crumb(this, "stop requested")
         // Clear the pre-service grant wait before broadcasting STOP, so the
         // startup receiver cannot re-enter cancellation on its own echo.
@@ -1217,6 +1221,7 @@ class MainActivity : ComponentActivity() {
                         showStreamKeyDialog = showStreamKeyDialog,
                         crashReport = pendingCrashReport,
                         showAccessibilityDisclosure = showAccessibilityDisclosure,
+                        broadcastConsentSummary = broadcastConsentSummary,
                         scenes = scenes,
                         activeSceneId = activeSceneId,
                         sceneRoute = sceneRoute,
@@ -1299,10 +1304,24 @@ class MainActivity : ComponentActivity() {
                         },
                         onEnableFloatingControls = { enableFloatingControls() },
                         onEnableAccessibility = { showAccessibilityDisclosure = true },
-                        onDismissAccessibility = { showAccessibilityDisclosure = false },
-                        onConfirmAccessibility = {
+                        onDismissAccessibility = {
                             showAccessibilityDisclosure = false
-                            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                            resumeAfterMicrophoneDisclosure = false
+                        },
+                        onDismissBroadcastConsent = { broadcastConsentSummary = null },
+                        onConfirmBroadcastConsent = { acknowledgeGoLiveTap(confirmed = true) },
+                        onConfirmAccessibility = {
+                            // Record only the explicit in-app affirmative action.
+                            // Android Settings and runtime permissions remain separate.
+                            getSharedPreferences("mgs_preferences", MODE_PRIVATE).edit()
+                                .putInt(PermissionDisclosures.MICROPHONE_CONSENT_VERSION_KEY, PermissionDisclosures.MICROPHONE_VERSION)
+                                .putLong(PermissionDisclosures.MICROPHONE_CONSENT_TIME_KEY, System.currentTimeMillis())
+                                .apply()
+                            showAccessibilityDisclosure = false
+                            val resumeStartup = resumeAfterMicrophoneDisclosure
+                            resumeAfterMicrophoneDisclosure = false
+                            if (resumeStartup) acknowledgeGoLiveTap()
+                            else startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
                         },
                         onDismissStreamKey = { showStreamKeyDialog = false },
                         onCopyCrashReport = { copyCrashReport() },
@@ -1677,8 +1696,25 @@ class MainActivity : ComponentActivity() {
     }
 
     /** Render the accepted tap before preflight starts. No API work in this callback. */
-    private fun acknowledgeGoLiveTap() {
+    private fun acknowledgeGoLiveTap(confirmed: Boolean = false) {
         if (goLiveTapPending || broadcastActive || broadcastStarting || provisioning) return
+        if (requestMissingMicrophoneDisclosure()) return
+        val selection = currentLiveSelection()
+        val outputs = planOutputs(selection)
+        val vertical = YouTubeDualVerticalSettings.read(this)
+        val summary = BroadcastConsentText.build(
+            destinationLabels = outputs.map { it.label },
+            audioMode = audioMode,
+            youtubePrivacy = if (selection.youtube) directPrivacy else null,
+            plainRtmp = outputs.any { it.serverUrl.startsWith("rtmp://", ignoreCase = true) } ||
+                (selection.youtube && vertical.enabled && vertical.serverUrl.startsWith("rtmp://", ignoreCase = true))
+        )
+        // Re-confirm if configuration changed while the summary was open.
+        if (!confirmed || broadcastConsentSummary != summary) {
+            broadcastConsentSummary = summary
+            return
+        }
+        broadcastConsentSummary = null
         goLiveTapPending = true
         status = "Preparing stream… Checking destinations, then requesting screen-sharing permission."
         val generation = ++goLiveTapGeneration
@@ -1693,7 +1729,21 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** Covers enabling the service directly in Android Settings, outside our dialog. */
+    private fun requestMissingMicrophoneDisclosure(): Boolean {
+        val accepted = getSharedPreferences("mgs_preferences", MODE_PRIVATE)
+            .getInt(PermissionDisclosures.MICROPHONE_CONSENT_VERSION_KEY, 0)
+        if (audioMode != RtmpBroadcastService.AUDIO_MODE_GAME &&
+            MgsMicAccessibilityService.isEnabled(this) && accepted < PermissionDisclosures.MICROPHONE_VERSION) {
+            resumeAfterMicrophoneDisclosure = true
+            showAccessibilityDisclosure = true
+            return true
+        }
+        return false
+    }
+
     private fun startBroadcastFlow() {
+        if (requestMissingMicrophoneDisclosure()) return
         if (broadcastActive || broadcastStarting) { status = "Broadcast is already running or starting"; return }
         if (provisioning) { status = "Preparing your YouTube broadcast…"; return }
         // P1: every GO LIVE mints a startup generation; STOP cancels
