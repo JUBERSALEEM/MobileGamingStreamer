@@ -212,6 +212,9 @@ class MainActivity : ComponentActivity() {
     private var sessionChatTw by mutableStateOf(0L)
     // N3 provisioning state (per GO LIVE; the RTMP key inside
     // [provisioned] is memory-only and cleared after handoff).
+    // UI acknowledgement precedes preflight/Keystore work and system popups.
+    private var goLiveTapPending by mutableStateOf(false)
+    private var goLiveTapGeneration = 0L
     private var provisioning by mutableStateOf(false)
     private var directTitle by mutableStateOf("Mobile Gaming Streamer")
     private var directPrivacy by mutableStateOf("public")
@@ -596,6 +599,8 @@ class MainActivity : ComponentActivity() {
      * provisioning, while the consent picker is open, and mid-session.
      */
     private fun onStopLive() {
+        goLiveTapPending = false
+        goLiveTapGeneration += 1L
         CrashCapture.crumb(this, "stop requested")
         // Clear the pre-service grant wait before broadcasting STOP, so the
         // startup receiver cannot re-enter cancellation on its own echo.
@@ -1131,7 +1136,7 @@ class MainActivity : ComponentActivity() {
                         captureActive = captureActive,
                         broadcastActive = broadcastActive,
                         videoPaused = videoPaused,
-                        broadcastStarting = broadcastStarting,
+                        broadcastStarting = broadcastStarting || goLiveTapPending,
                         liveBitrate = liveBitrate,
                         notificationsAllowed = notificationsAllowed,
                         accessibilityMicEnabled = accessibilityMicEnabled,
@@ -1267,7 +1272,7 @@ class MainActivity : ComponentActivity() {
                     ),
                     actions = StudioActions(
                         onPageChange = { target -> page = target; persistNav() },
-                        onGoLive = { startBroadcastFlow() },
+                        onGoLive = { acknowledgeGoLiveTap() },
                         onStopLive = { onStopLive() },
                         onReconnectCapture = { reconnectCapture() },
                         onAllowNotifications = {
@@ -1667,6 +1672,23 @@ class MainActivity : ComponentActivity() {
                     ),
                     editorState = editorState
                 )
+            }
+        }
+    }
+
+    /** Render the accepted tap before preflight starts. No API work in this callback. */
+    private fun acknowledgeGoLiveTap() {
+        if (goLiveTapPending || broadcastActive || broadcastStarting || provisioning) return
+        goLiveTapPending = true
+        status = "Preparing stream… Checking destinations, then requesting screen-sharing permission."
+        val generation = ++goLiveTapGeneration
+        // Frame callbacks precede traversal; post the work from that callback
+        // so Compose gets a frame for the busy state before preflight can run.
+        window.decorView.postOnAnimation {
+            window.decorView.post {
+                if (!goLiveTapPending || generation != goLiveTapGeneration || isFinishing || isDestroyed) return@post
+                goLiveTapPending = false
+                startBroadcastFlow()
             }
         }
     }

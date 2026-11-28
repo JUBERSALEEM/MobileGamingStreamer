@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
@@ -13,6 +14,7 @@ import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material3.Text
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -147,6 +149,25 @@ fun StreamControlCentrePage(
                         lineHeight = 15.sp
                     )
                 }
+                if (broadcastStarting && !broadcastActive) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(20.dp),
+                            color = p.primary,
+                            strokeWidth = 2.dp
+                        )
+                        Text(
+                            text = status,
+                            modifier = Modifier.weight(1f),
+                            color = p.text,
+                            fontSize = 12.sp,
+                            lineHeight = 17.sp
+                        )
+                    }
+                }
                 // P0 GO-LIVE: the actual Direct stage (and a preserved
                 // failure reason) instead of a misleading silent IDLE.
                 directPhaseLine(directPhase, directPhaseDetail)?.let { line ->
@@ -166,9 +187,17 @@ fun StreamControlCentrePage(
                     )
                 } else {
                     ClayButton(
-                        label = if (broadcastStarting) "STARTING…" else "GO LIVE",
+                        label = if (broadcastStarting) "PREPARING STREAM…" else "GO LIVE",
                         onClick = onGoLive,
                         enabled = canGoLive && !broadcastStarting,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                if (broadcastStarting && !broadcastActive) {
+                    ClayButton(
+                        label = "CANCEL STARTUP",
+                        onClick = onStopLive,
+                        style = ClayButtonStyle.Raised,
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
