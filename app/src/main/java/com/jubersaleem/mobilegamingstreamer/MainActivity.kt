@@ -1989,6 +1989,12 @@ class MainActivity : ComponentActivity() {
     private fun applyDirectPhase(
         outcome: com.jubersaleem.mobilegamingstreamer.direct.GoLivePhasePolicy.Outcome
     ) {
+        // Activity provisioning is no longer authoritative after the service
+        // has a fresh live snapshot. Do not overwrite its lifecycle in prefs.
+        val serviceState = getSharedPreferences(RtmpBroadcastService.STATE_PREFS, MODE_PRIVATE)
+        val serviceHeartbeat = serviceState.getLong(RtmpBroadcastService.KEY_HEARTBEAT, 0L)
+        if (serviceState.getBoolean(RtmpBroadcastService.KEY_ACTIVE, false) &&
+            System.currentTimeMillis() - serviceHeartbeat in 0L..8_000L) return
         if (outcome.phase == directPhase && outcome.detail == directPhaseDetail) return
         directPhase = outcome.phase
         directPhaseDetail = outcome.detail

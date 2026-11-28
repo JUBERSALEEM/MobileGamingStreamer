@@ -229,7 +229,7 @@ class RtmpBroadcastService : Service() {
     @Volatile private var directPhase: String = com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle.DirectPhase.IDLE
     private var directPhaseDetail: String = ""
     @Volatile private var directLiveConfirmed: Boolean = false
-    private var directLiveVerifyWorker: Thread? = null
+    @Volatile private var directLiveVerifyWorker: Thread? = null
     @Volatile private var directLiveVerifyStop = false
     @Volatile private var directExternalCompletionHandled = false
     // N6 independent mic mute (ProcessedMix leg only — GAME mode has
@@ -379,7 +379,7 @@ class RtmpBroadcastService : Service() {
     private var diagnosticToken = -1L
     private val sessionHeartbeat = object : Runnable {
         override fun run() {
-            if (display != null) {
+            if (display != null || activeDualEngine != null) {
                 getSharedPreferences(STATE_PREFS, MODE_PRIVATE).edit().putLong(KEY_HEARTBEAT, System.currentTimeMillis()).apply()
                 handler.postDelayed(this, 2_000L)
             }
@@ -3088,8 +3088,12 @@ class RtmpBroadcastService : Service() {
         stopDirectLiveVerification()
         directLiveVerifyStop = false
         val worker = Thread({
+            fun ownsVerification(): Boolean = directLiveVerifyWorker === Thread.currentThread() && !directLiveVerifyStop && !stopping
+            fun verifyPhase(phase: String, detail: String, liveConfirmed: Boolean) {
+                if (ownsVerification()) setDirectPhase(phase, detail, liveConfirmed)
+            }
             val deadlineMs = SystemClock.elapsedRealtime() + DIRECT_LIVE_VERIFY_TIMEOUT_MS
-            while (!directLiveVerifyStop && !stopping) {
+            while (ownsVerification()) {
                 val token = when (val auth = ChatManagerHolder.directTokens(this).authorizeSilently()) {
                     is SilentAuth.Granted -> auth.accessToken
                     else -> {
@@ -3099,14 +3103,14 @@ class RtmpBroadcastService : Service() {
                         if (com.jubersaleem.mobilegamingstreamer.direct.DirectLiveConfirmation
                                 .verifyDeadlinePassed(SystemClock.elapsedRealtime(), deadlineMs)
                         ) {
-                            setDirectPhase(
+                            verifyPhase(
                                 com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle.DirectPhase.FAILED,
                                 com.jubersaleem.mobilegamingstreamer.direct.DirectLiveConfirmation.SIGN_IN_UNAVAILABLE_DETAIL,
                                 liveConfirmed = false
                             )
                             return@Thread
                         }
-                        setDirectPhase(
+                        verifyPhase(
                             com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle.DirectPhase.STARTING,
                             "Waiting for YouTube sign-in to verify broadcast…",
                             liveConfirmed = false
@@ -3115,21 +3119,22 @@ class RtmpBroadcastService : Service() {
                         continue
                     }
                 }
-                if (directLiveVerifyStop || stopping) return@Thread
+                if (!ownsVerification()) return@Thread
                 if (!directSpend(YouTubeDirectApi.COST_BROADCAST_GET)) {
-                    setDirectPhase(com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle.DirectPhase.FAILED,
+                    verifyPhase(com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle.DirectPhase.FAILED,
                         "YouTube verification paused: daily control API budget reached.", liveConfirmed = false)
                     return@Thread
                 }
                 val verification = YouTubeDirectApi.getBroadcast(UrlConnectionTransport(), token, broadcastId)
                 settleDirectRefund(verification, YouTubeDirectApi.COST_BROADCAST_GET)
+                if (!ownsVerification()) return@Thread
                 when (val outcome = verification) {
                     is YouTubeChatApi.ApiOutcome.Ok -> {
                         val broadcast = outcome.value
                         val lifecycle = broadcast?.lifeCycleStatus?.ifBlank { null }
                         when {
                             broadcast == null -> {
-                                setDirectPhase(
+                                verifyPhase(
                                     com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle.DirectPhase.FAILED,
                                     "YouTube broadcast not found during LIVE verification.",
                                     liveConfirmed = false
@@ -3137,7 +3142,7 @@ class RtmpBroadcastService : Service() {
                                 return@Thread
                             }
                             lifecycle == "live" -> {
-                                setDirectPhase(
+                                verifyPhase(
                                     com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle.DirectPhase.LIVE,
                                     "YouTube broadcast is LIVE (confirmed by API).",
                                     liveConfirmed = true
@@ -3145,7 +3150,7 @@ class RtmpBroadcastService : Service() {
                                 return@Thread
                             }
                             lifecycle == "complete" || lifecycle == "revoked" -> {
-                                setDirectPhase(
+                                verifyPhase(
                                     com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle.DirectPhase.FAILED,
                                     "YouTube broadcast ended before going live ($lifecycle).",
                                     liveConfirmed = false
@@ -3177,7 +3182,7 @@ class RtmpBroadcastService : Service() {
                                 } else {
                                     com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle.DirectPhase.STARTING
                                 }
-                                setDirectPhase(
+                                verifyPhase(
                                     phase,
                                     "Waiting for YouTube LIVE confirmation: $verificationDetail.",
                                     liveConfirmed = false
@@ -3186,19 +3191,20 @@ class RtmpBroadcastService : Service() {
                         }
                     }
                     is YouTubeChatApi.ApiOutcome.Error -> {
+                        if (outcome.error.isAuth()) ChatManagerHolder.directTokens(this).dropCached(token)
                         val failure = DirectErrors.fromApi(outcome.error)
                         recordDiagnostic(DiagnosticEventId.DIRECT_TRANSITION, "verify failed: ${failure.message}")
-                        setDirectPhase(com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle.DirectPhase.STARTING,
+                        verifyPhase(com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle.DirectPhase.STARTING,
                             "YouTube confirmation read failed for $broadcastId: ${failure.message}", liveConfirmed = false)
                     }
                     YouTubeChatApi.ApiOutcome.TransportFailed -> {
                         recordDiagnostic(DiagnosticEventId.DIRECT_TRANSITION, "verify failed: network unreachable")
-                        setDirectPhase(com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle.DirectPhase.STARTING,
+                        verifyPhase(com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle.DirectPhase.STARTING,
                             "YouTube confirmation read failed for $broadcastId: network unreachable", liveConfirmed = false)
                     }
                 }
                 if (SystemClock.elapsedRealtime() >= deadlineMs) {
-                    setDirectPhase(
+                    verifyPhase(
                         com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle.DirectPhase.FAILED,
                         "YouTube LIVE was not confirmed before timeout.",
                         liveConfirmed = false

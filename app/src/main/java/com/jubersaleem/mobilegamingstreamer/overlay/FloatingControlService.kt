@@ -81,7 +81,8 @@ class FloatingControlService : Service() {
     private val sessionTicker = object : Runnable {
         override fun run() {
             if (panel?.visibility != View.VISIBLE) return
-            renderSession()
+            refreshBroadcastState()
+            renderFooter()
             handler.postDelayed(this, 1000L)
         }
     }
@@ -163,6 +164,19 @@ class FloatingControlService : Service() {
     private val broadcastReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent?.action != RtmpBroadcastService.ACTION_STATUS) return
+            // Activity provisioning messages are patches, NOT complete service
+            // snapshots. Missing extras must never erase live confirmation or stats.
+            if (!intent.hasExtra(RtmpBroadcastService.EXTRA_STATUS_SESSION_WALL_START)) {
+                if (!broadcastActive && !directLiveConfirmed) {
+                    directPhase = intent.getStringExtra(RtmpBroadcastService.EXTRA_STATUS_DIRECT_PHASE) ?: directPhase
+                    directPhaseDetail = intent.getStringExtra(RtmpBroadcastService.EXTRA_STATUS_DIRECT_DETAIL) ?: directPhaseDetail
+                    broadcastMessage = intent.getStringExtra(RtmpBroadcastService.EXTRA_STATUS_MESSAGE) ?: broadcastMessage
+                    broadcastStarting = isStartingBroadcastMessage(broadcastMessage)
+                    renderBroadcastState()
+                    renderDashboard()
+                }
+                return
+            }
             broadcastActive = intent.getBooleanExtra(RtmpBroadcastService.EXTRA_STATUS_ACTIVE, false)
             broadcastMessage = intent.getStringExtra(RtmpBroadcastService.EXTRA_STATUS_MESSAGE) ?: "Broadcast status updated"
             micSource = intent.getIntExtra(RtmpBroadcastService.EXTRA_STATUS_MIC_SOURCE, AudioRouteLabels.SOURCE_NONE)
@@ -1287,14 +1301,33 @@ class FloatingControlService : Service() {
         compact?.visibility = View.VISIBLE
     }
 
+    /** Bounded popup motion; no full-screen scrim or touch-consuming backdrop. */
+    private fun showPopup(view: View) {
+        view.animate().cancel()
+        view.visibility = View.VISIBLE
+        if (!android.animation.ValueAnimator.areAnimatorsEnabled()) {
+            view.alpha = 1f; view.scaleX = 1f; view.scaleY = 1f
+            return
+        }
+        view.pivotX = 0f
+        view.pivotY = 0f
+        view.alpha = 0f
+        view.scaleX = 0.95f
+        view.scaleY = 0.95f
+        view.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(180L)
+            .setInterpolator(android.view.animation.DecelerateInterpolator()).start()
+    }
+
     private fun showPanel() {
         fitPanelToDisplay()
         handler.removeCallbacks(dimRunnable)
         compact?.visibility = View.GONE
         bubble?.visibility = View.GONE
+        refreshBroadcastState()
         renderSpeakerState()
         renderSession()
-        panel?.visibility = View.VISIBLE
+        renderFooter()
+        panel?.let { showPopup(it) }
         handler.removeCallbacks(sessionTicker)
         handler.post(sessionTicker)
     }
@@ -1364,9 +1397,7 @@ class FloatingControlService : Service() {
         } else {
             prefs.getString(RtmpBroadcastService.KEY_MESSAGE, "Broadcast setup ready") ?: "Broadcast setup ready"
         }
-        if (savedActive && !sessionFresh) {
-            prefs.edit().putBoolean(RtmpBroadcastService.KEY_ACTIVE, false).putLong(RtmpBroadcastService.KEY_BITRATE, 0L).apply()
-        }
+        // An observer must not rewrite service-owned state on a delayed heartbeat.
         if (!prefs.getBoolean(RtmpBroadcastService.KEY_ACTIVE, false) &&
             listOf("stopped", "disconnected").any { broadcastMessage.contains(it, ignoreCase = true) }) {
             broadcastMessage = "Broadcast setup ready"
@@ -1526,8 +1557,14 @@ class FloatingControlService : Service() {
         metricResolution?.text = FloatingMetrics.resolution(active, currentResolutionLabel())
         metricFps?.text = FloatingMetrics.fps(active, lastFps)
         metricBitrate?.text = FloatingMetrics.bitrate(active, measuredBitrate)
-        connectionLabel?.text = "Connection  " +
-            FloatingMetrics.connection(outputsLine, reconnectsPrimary, reconnectsSecondary)
+        connectionLabel?.text = "Transport  " +
+            FloatingMetrics.connection(outputsLine, reconnectsPrimary, reconnectsSecondary) +
+            "\nYouTube API  " + if (directPhase == com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle.DirectPhase.IDLE) {
+                "Not a YouTube Direct session"
+            } else {
+                directPhase + " · " + directPhaseDetail +
+                    if (statsAt > 0L) "\nStats read ${(now - statsAt).coerceAtLeast(0L) / 1000L}s ago" else "\nStats: no successful reading yet"
+            }
         destinationLabel?.text = outputsLine.ifBlank { FloatingMetrics.UNAVAILABLE }
     }
 
