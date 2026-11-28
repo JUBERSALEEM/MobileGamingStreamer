@@ -215,7 +215,9 @@ internal class DualOutputEngine(
             } else {
                 val before = state.byId(id)?.state
                 state = state.onMediaSent(id)
-                before == PipelineState.CONNECTED && state.byId(id)?.state == PipelineState.LIVE
+                val becameLive = before == PipelineState.CONNECTED && state.byId(id)?.state == PipelineState.LIVE
+                if (becameLive) cancelTimerLocked(id)
+                becameLive
             }
         }
         if (promoted) callbacks.onPipelineLive(id)
@@ -246,7 +248,7 @@ internal class DualOutputEngine(
             if (released.get()) return
             // Same buffer to every live transport; each client clones it
             // into its own queue (RootEncoder 2.8.1 BaseSender).
-            for (pipeline in pipelines) {
+            for (pipeline in snapshot()) {
                 val lifecycle = state.byId(pipeline.id)
                 // Only a connected transport takes audio. A recovering output has
                 // no socket, and queueing into it would grow memory during an outage.
@@ -286,6 +288,7 @@ internal class DualOutputEngine(
      *   own capture endpoint.
      */
     fun start(sourceWidth: Int, sourceHeight: Int): Boolean {
+        if (released.get()) return false
         if (running.get()) return true
         this.sourceWidth = sourceWidth
         this.sourceHeight = sourceHeight
@@ -294,6 +297,7 @@ internal class DualOutputEngine(
         // context, so they are safe on the caller's thread.
         if (!initEgl()) {
             Log.e(TAG, "EGL init failed")
+            releaseAsync()
             return false
         }
 
@@ -307,10 +311,21 @@ internal class DualOutputEngine(
 
         running.set(true)
         renderThread = Thread({
-            glOk.set(eglMakeCurrentOnRenderThread() && setupGlOnRenderThread())
-            ready.countDown()
-            if (glOk.get()) renderLoop()
-            running.set(false)
+            try {
+                glOk.set(eglMakeCurrentOnRenderThread() && setupGlOnRenderThread())
+                ready.countDown()
+                if (glOk.get()) renderLoop()
+            } catch (error: RuntimeException) {
+                Log.e(TAG, "render worker failed: ${error.javaClass.simpleName}")
+                for (input in inputs) failOutput(input.id, FailureReason.INTERNAL)
+            } finally {
+                ready.countDown() // setup exceptions must not strand the startup waiter
+                running.set(false)
+                // A context remains current after thread exit unless explicitly detached.
+                // Teardown may take ownership only after this worker has relinquished it.
+                EGL14.eglMakeCurrent(eglDisplay, EGL14.EGL_NO_SURFACE,
+                    EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT)
+            }
         }, "MGS-dual-render").apply {
             isDaemon = true
             start()
@@ -323,11 +338,9 @@ internal class DualOutputEngine(
         }
         if (!glOk.get()) {
             Log.e(TAG, "GL setup failed on render thread")
-            // The render thread has already exited, so there is nothing to
-            // join: tear down inline. Queuing via releaseAsync here would
-            // also be wrong, because the caller fails the session immediately
-            // and must not overlap with GL teardown.
-            releaseInternal(blocking = false)
+            // Timeout is NOT proof the setup worker exited. Join it on the
+            // background release path before touching its EGL context.
+            releaseAsync()
             return false
         }
         Log.i(TAG, "engine started: ${pipelines.size} pipeline(s), source ${sourceWidth}x$sourceHeight")
@@ -421,6 +434,7 @@ internal class DualOutputEngine(
 
         // Bring up each pipeline on its own, on this thread.
         for (input in inputs) {
+            if (released.get() || !running.get()) return false
             val lifecycle = state.byId(input.id) ?: continue
             if (lifecycle.state.isTerminal) continue
             mutate { it.start(input.id) }
@@ -447,6 +461,7 @@ internal class DualOutputEngine(
         // Audio is part of the session: if the shared source could not be
         // started, the caller must be told so it can fall back to the
         // proven path rather than silently delivering a video-only stream.
+        if (released.get() || !running.get()) return false
         if (audioSource != null && !startAudio()) {
             Log.e(TAG, "shared audio could not start; refusing the dual session")
             refusal = AudioStartFailure.refusalText(audioFailureLeg)
@@ -490,7 +505,8 @@ internal class DualOutputEngine(
             onFatal = { message -> outputFaulted(input.id, message) },
             onMediaSent = { generation -> promoteToLive(input.id, generation) },
             onMeasuredBitrate = { bps -> callbacks.onPipelineBitrate(input.id, bps) },
-            requestedIframeSeconds = input.iframeSeconds
+            requestedIframeSeconds = input.iframeSeconds,
+            audioSampleRate = audioSampleRate
         )
 
         val encoderSurface = output.startEncoder()
@@ -498,6 +514,7 @@ internal class DualOutputEngine(
             // Honest, explicit failure for THIS pipeline only. No silent
             // downgrade to a smaller size, and the sibling is untouched.
             Log.e(TAG, "[${input.id}] encoder unavailable at ${outW}x$outH")
+            output.release()
             failOutput(input.id, FailureReason.ENCODER_UNAVAILABLE)
             return
         }
@@ -512,22 +529,24 @@ internal class DualOutputEngine(
             return
         }
 
-        outputs[input.id] = output
-        // Frame snapshots read this list under frameLock, so the add must hold it too.
-        synchronized(frameLock) {
-            pipelines.add(
-                Pipeline(
-                    id = input.id,
-                    label = input.label,
-                    profile = input.profile,
-                    url = input.url,
-                    output = output,
-                    eglSurface = windowSurface,
-                    placement = placement,
-                    sourceWidth = sourceWidth,
-                    sourceHeight = sourceHeight
-                )
-            )
+        val pipeline = Pipeline(
+            id = input.id, label = input.label, profile = input.profile,
+            url = input.url, output = output, eglSurface = windowSurface,
+            placement = placement, sourceWidth = sourceWidth, sourceHeight = sourceHeight
+        )
+        val registered = synchronized(stateLock) {
+            if (released.get() || !running.get()) {
+                false
+            } else {
+                outputs[input.id] = output
+                synchronized(frameLock) { pipelines.add(pipeline) }
+                true
+            }
+        }
+        if (!registered) {
+            EGL14.eglDestroySurface(eglDisplay, windowSurface)
+            output.release()
+            return
         }
         output.connect(input.url)
     }
@@ -570,6 +589,11 @@ internal class DualOutputEngine(
             if (current && connectable) {
                 cancelTimerLocked(id)
                 state = state.onConnected(id)
+                // A successful publish handshake is not proof of media delivery.
+                // Bound CONNECTED too, including after a reconnect.
+                scheduleLocked(id, OutputReconnectPolicy.ATTEMPT_TIMEOUT_MS) {
+                    attemptTimedOut(id, generation)
+                }
                 true
             } else {
                 false
@@ -588,13 +612,18 @@ internal class DualOutputEngine(
      * recoverable loss is retried within a bounded budget, and a permanent one
      * fails the output.
      */
-    private fun transportLost(id: String, generation: Long, reason: FailureReason, detail: String) {
+    private fun transportLost(
+        id: String, generation: Long, reason: FailureReason, detail: String,
+        onlyIfNoMedia: Boolean = false
+    ) {
         if (released.get()) return
         val (outcome, target, superseded) = synchronized(stateLock) {
             val target = outputs[id] ?: return
             // Only the current generation may act. A superseded one is already accounted for.
             if (target.currentGeneration() != generation) return
             val before = state.byId(id)?.state ?: return
+            // Deadline and media callbacks can race. Resolve that under the SAME lock.
+            if (onlyIfNoMedia && before == PipelineState.LIVE) return
             when (before) {
                 PipelineState.STARTING -> {
                     val old = target.supersedeTransport()
@@ -665,8 +694,10 @@ internal class DualOutputEngine(
     /** Watchdog: an attempt that has not connected in time counts as a failed attempt. */
     private fun attemptTimedOut(id: String, generation: Long) {
         val target = outputs[id] ?: return
-        if (target.hasConnected(generation)) return
-        transportLost(id, generation, FailureReason.TRANSPORT_FAILED, "attempt timed out")
+        if (target.currentGeneration() != generation) return
+        if (state.byId(id)?.state == PipelineState.LIVE) return
+        transportLost(id, generation, FailureReason.TRANSPORT_FAILED,
+            "connection/media deadline exceeded", onlyIfNoMedia = true)
     }
 
     /** Caller holds [stateLock]. Replaces any pending timer for [id]. */
@@ -713,7 +744,14 @@ internal class DualOutputEngine(
             state = state.fail(id, reason)
             Pair(target, old)
         }
-        if (target != null && superseded != null) target.closeTransport(superseded)
+        if (target != null && superseded != null) {
+            if (Thread.currentThread() === renderThread) {
+                Thread({ target.closeTransport(superseded) }, "MGS-close-$id")
+                    .apply { isDaemon = true; start() }
+            } else {
+                target.closeTransport(superseded)
+            }
+        }
         callbacks.onPipelineFailed(id, reason)
     }
 
@@ -726,6 +764,8 @@ internal class DualOutputEngine(
         val lastPresentNs = HashMap<String, Long>()
         var windowStart = android.os.SystemClock.elapsedRealtime()
         while (running.get()) {
+            retireTerminalPipelinesOnRenderThread()
+            if (!running.get()) break
             val texture = surfaceTexture ?: break
 
             // 1. Wait for the producer (VirtualDisplay) to signal a frame.
@@ -753,7 +793,11 @@ internal class DualOutputEngine(
                 try {
                     texture.updateTexImage()
                 } catch (_: Exception) {
-                    // Surface abandoned during teardown.
+                    // A capture failure while running cannot silently leave outputs LIVE.
+                    if (!released.get()) {
+                        for (input in inputs) failOutput(input.id, FailureReason.CAPTURE_LOST)
+                        releaseAsync()
+                    }
                     break
                 }
                 hasLatchedFrame = true
@@ -787,9 +831,12 @@ internal class DualOutputEngine(
                     EGLExt.eglPresentationTimeANDROID(eglDisplay, pipeline.eglSurface, ptsNs)
                     if (!EGL14.eglSwapBuffers(eglDisplay, pipeline.eglSurface)) {
                         Log.w(TAG, "[${pipeline.id}] swapBuffers failed")
+                        failOutput(pipeline.id, FailureReason.INTERNAL)
                     }
                     lastPresentNs[pipeline.id] = nowNs
                     drewAny = true
+                } else {
+                    failOutput(pipeline.id, FailureReason.INTERNAL)
                 }
             }
             if (drewAny) frames++
@@ -860,8 +907,8 @@ internal class DualOutputEngine(
     /**
      * Start the single shared audio encode.
      *
-     * Failure here is reported but does not kill the video pipelines: a
-     * silent-but-live stream is better than no stream, and the caller
+     * Failure here is reported to the startup caller; it must refuse the
+     * requested session rather than silently keep a video-only broadcast. The caller
      * decides how to surface it.
      */
     private fun startAudio(): Boolean {
@@ -1010,10 +1057,11 @@ internal class DualOutputEngine(
      * Create the session's single VirtualDisplay onto the shared surface.
      *
      * Returns false (rather than throwing) when the projection is gone or
-     * Android refuses, so the caller can fall back to the proven shared
-     * path instead of dying mid-start.
+     * Android refuses. The caller reports a startup refusal; it must not try
+     * a second VirtualDisplay on this projection as a silent fallback.
      */
     private fun createVirtualDisplay(): Boolean {
+        if (released.get() || !running.get()) return false
         val projection = mediaProjection ?: run {
             Log.w(TAG, "no MediaProjection supplied; engine cannot own capture")
             return false
@@ -1056,49 +1104,33 @@ internal class DualOutputEngine(
      * per draw and tolerates the removed surface being gone.
      */
     fun stopPipeline(id: String) {
-        // A stop during a recovery cancels its pending attempt or watchdog.
-        synchronized(stateLock) { cancelTimerLocked(id) }
-        mutate { it.stop(id) }
-        outputs.remove(id)
-        // Removing from `pipelines` under the lock makes the very next
-        // render pass skip it. If that was the last output, the session
-        // is over and the loop exits.
-        val removed = synchronized(frameLock) {
-            val target = pipelines.firstOrNull { it.id == id }
-            pipelines.removeAll { it.id == id }
-            target
+        synchronized(stateLock) {
+            cancelTimerLocked(id)
+            state = state.stop(id)
+            outputs[id]?.supersedeTransport()
         }
-        if (removed != null && eglDisplay != EGL14.EGL_NO_DISPLAY) {
-            try {
-                EGL14.eglMakeCurrent(
-                    eglDisplay, scratchSurface, scratchSurface, eglContext
-                )
-                releasePipelineResources(removed)
-            } catch (error: Exception) {
-                Log.w(TAG, "[$id] stop: " + sanitizeDiagnosticText(error.message ?: "error"))
-            }
-        } else if (removed != null) {
-            removed.output.release()
-        }
-        if (pipelines.isEmpty()) {
-            running.set(false)
-            synchronized(frameAvailableLock) { frameAvailableLock.notifyAll() }
-        }
+        // Never migrate/destroy the live EGL context from a service/callback thread.
+        synchronized(frameAvailableLock) { frameAvailableLock.notifyAll() }
     }
 
-    /**
-     * Destroy one pipeline's EGL surface and encoder.
-     *
-     * MUST be called with the shared context current, i.e. from the
-     * render thread. Releasing a window surface from an arbitrary thread
-     * is undefined behaviour in EGL.
-     */
-    private fun releasePipelineResources(pipeline: Pipeline) {
-        try {
-            EGL14.eglDestroySurface(eglDisplay, pipeline.eglSurface)
-        } catch (_: Exception) {
+    /** Only the render owner retires window surfaces, between frame passes. */
+    private fun retireTerminalPipelinesOnRenderThread() {
+        val retired = synchronized(frameLock) {
+            val terminal = pipelines.filter { state.byId(it.id)?.state?.isTerminal == true }
+            pipelines.removeAll(terminal.toSet())
+            terminal
         }
-        pipeline.output.release()
+        for (pipeline in retired) {
+            outputs.remove(pipeline.id, pipeline.output)
+            EGL14.eglMakeCurrent(eglDisplay, scratchSurface, scratchSurface, eglContext)
+            EGL14.eglDestroySurface(eglDisplay, pipeline.eglSurface)
+            // Codec/socket shutdown can block; do not freeze a healthy sibling's renderer.
+            Thread({ pipeline.output.release() }, "MGS-retire-${pipeline.id}")
+                .apply { isDaemon = true; start() }
+        }
+        if (retired.isNotEmpty() && synchronized(frameLock) { pipelines.isEmpty() }) {
+            releaseAsync()
+        }
     }
 
     /**
@@ -1150,6 +1182,26 @@ internal class DualOutputEngine(
         } catch (_: Exception) {
         }
         virtualDisplay = null
+        // Wake the renderer out of its bounded frame wait so teardown is
+        // prompt instead of up to FRAME_WAIT_MS late.
+        synchronized(frameAvailableLock) {
+            frameAvailableLock.notifyAll()
+        }
+        if (blocking) {
+            val worker = renderThread
+            var interrupted = false
+            // This is the background release thread. A timed join followed by
+            // EGL destruction raced a still-drawing renderer on slow devices.
+            while (worker != null && worker !== Thread.currentThread() && worker.isAlive) {
+                try { worker.join() } catch (_: InterruptedException) { interrupted = true }
+            }
+            if (interrupted) Thread.currentThread().interrupt()
+        }
+        renderThread = null
+        // Setup can finish late after a startup timeout. Joining above ensures
+        // it cannot start audio or publish another output behind this cleanup.
+        try { virtualDisplay?.release() } catch (_: Exception) { }
+        virtualDisplay = null
         // Stop the shared audio encoder BEFORE the transports it feeds are
         // released. Otherwise a buffer can reach a released RtmpClient, which
         // fails an output during a deliberate stop. `released` is already set,
@@ -1157,19 +1209,7 @@ internal class DualOutputEngine(
         stopAudio()
         // Only now close the superseded sockets: the producer is gone first.
         for ((output, old) in superseded) output.closeTransport(old)
-        // Wake the renderer out of its bounded frame wait so teardown is
-        // prompt instead of up to FRAME_WAIT_MS late.
-        synchronized(frameAvailableLock) {
-            frameAvailableLock.notifyAll()
-        }
-        if (blocking) {
-            try {
-                renderThread?.join(1_500)
-            } catch (_: InterruptedException) {
-                Thread.currentThread().interrupt()
-            }
-        }
-        renderThread = null
+
 
         // GL objects belong to the render thread's context. Make it
         // current here (the thread has exited, but the context object is

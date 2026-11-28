@@ -28,6 +28,23 @@ class OutputReconnectTest {
         .onConnected(horizontal).onMediaSent(horizontal)
         .onConnected(vertical).onMediaSent(vertical)
 
+    @Test
+    fun repeatedReconnectHandshakesWithoutMediaDoNotResetRetryBudgetOrSibling() {
+        var set = bothLive().beginReconnect(vertical, FailureReason.TRANSPORT_FAILED)
+        repeat(OutputReconnectPolicy.MAX_ATTEMPTS) { index ->
+            set = set.reconnectAttemptStarted(vertical).onConnected(vertical)
+            assertEquals(PipelineState.CONNECTED, set.byId(vertical)!!.state)
+            assertEquals(index + 1, set.byId(vertical)!!.reconnectAttempts)
+            assertEquals(PipelineState.LIVE, set.byId(horizontal)!!.state)
+            // The media deadline expired: handshake alone is not a successful recovery.
+            set = set.beginReconnect(vertical, FailureReason.TRANSPORT_FAILED)
+        }
+        assertTrue(OutputReconnectPolicy.decide(
+            FailureReason.TRANSPORT_FAILED, set.byId(vertical)!!.reconnectAttempts
+        ) is OutputReconnectPolicy.Decision.GiveUp)
+        assertEquals(PipelineState.LIVE, set.byId(horizontal)!!.state)
+    }
+
     // ---- backoff and budget ------------------------------------------------
 
     @Test

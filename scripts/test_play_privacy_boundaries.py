@@ -11,6 +11,12 @@ def source(path):
     return (SRC / path).read_text()
 
 class PlayPrivacyBoundaries(unittest.TestCase):
+    def test_accessibility_does_not_claim_accessibility_tool_status(self):
+        tree = ET.parse(ROOT / "app/src/main/res/xml/mgs_mic_accessibility_service.xml").getroot()
+        android = "{http://schemas.android.com/apk/res/android}"
+        self.assertEqual("false", tree.get(android + "isAccessibilityTool"))
+        self.assertEqual("false", tree.get(android + "canRetrieveWindowContent"))
+
     def test_legacy_receivers_authenticate_senders(self):
         manifest = ET.parse(ROOT / "app/src/main/AndroidManifest.xml").getroot()
         android = "{http://schemas.android.com/apk/res/android}"

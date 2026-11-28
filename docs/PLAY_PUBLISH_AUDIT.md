@@ -109,3 +109,33 @@ Executed source-only checks: new privacy boundary script **8/8**, permission dis
 ### Batch status at this checkpoint
 
 The planned targeted code batches (IPC/TLS, credential/cache lifecycle, diagnostics/deletion, local-media boundaries and diagnostic foreground/resource handling) have implementations and regression sources. Extended whole-repo manual review and the unresolved dependency/license/actual-artifact evidence remain open; the inventory is deliberately not marked as exhaustive manual review. No approval, signing, AAB, authenticated device result or compatibility result has been fabricated. Build hold remains in effect at this checkpoint; do not dispatch an APK just because the source scripts pass.
+
+## Multistream and code-side release gate follow-up
+
+Request: apply code-enforceable release gates, specify device tests, and professionally cross-check multistream without removing working features. Build hold retained.
+
+### Source findings and fixes
+
+| Finding | Applied containment / regression source |
+|---|---|
+| Independent reconnect watchdog stopped at handshake, not media delivery | CONNECTED now has a media deadline; LIVE cancels it. Timeout vs media race is resolved under stateLock; a repeated handshake cannot reset the retry budget. Added a pure-model JUnit case preserving the live sibling. |
+| First transport could send before connect / without the reconnect keyframe gate | First connection starts suspended and awaiting a keyframe. Send captures the permitted client/generation; stale frames cannot select a replacement client mid-send. |
+| AAC declaration hard-coded to 48 kHz, potentially differing from engine settings | Pass engine sample rate into each pipeline, declare AAC before connect, retain the existing single shared audio encoder. |
+| Audio iterated mutable pipeline list during other-thread mutations | Snapshot iteration plus independent buffer cursor/BufferInfo for each pipeline. RootEncoder 2.8.1 BaseSender deep-copies packet bytes; packet memory sharing is not itself proof of a bug. |
+| stopPipeline moved a context current on the renderer to an arbitrary caller | Caller marks/suspends only; render thread retires terminal EGL surfaces between frame passes. Slow codec/socket release is handed off instead of blocking the healthy renderer. |
+| Timed teardown join assumed the GL owner exited; startup timeout made same assumption | Worker detaches EGL in finally; background teardown joins before migrating/destroying context. Setup exceptions release startup waiter. Late setup/registration/audio are fenced or joined before cleanup. A hung vendor driver remains a device-risk, not something concurrent EGL destruction safely solves. |
+| Failed GL bind/swap/capture latch could silently freeze a supposedly live feed | Output-scoped GL failure becomes explicit failure; lost capture is session-scoped. Encoder-start failure releases partial pipeline resources; release is idempotent and continues cleanup after release exceptions. |
+| Shared outputs #3+ could register after codec/audio metadata was emitted | Cache metadata/codec choices and replay them before registration, under the same monitor as metadata publication. Preserve shared encoder/capture and existing frame fan-out. Accept only actual rtmp:// or rtmps:// schemes at engine entry points. |
+
+### Code-side publication evidence
+
+- Accessibility XML explicitly declares `isAccessibilityTool=false`; content retrieval remains false and functionality preserved. This does NOT constitute a Play declaration submission or approval.
+- APK workflow source-check step now includes the privacy/multistream/native parser regression scripts. No workflow dispatched and no automatic trigger broadened.
+- Future packaging attestation writes `NATIVE_PAGES.json` into the support bundle: exact APK hash/size, source SHA, all packaged native library paths/ABIs/sizes/hashes, ELF64 alignment errors and an explicit unexecuted runtime-test marker. Existing fail-closed ZIP/ELF alignment checks retained. Tested only on synthetic fixtures this turn; no actual APK was examined.
+- GitHub Pages settings lookup returned HTTP403 (integration permission limitation). No hosting status, public reachability or hosting change is asserted. Console/OAuth approvals and a private owner contact cannot be truthfully implemented as local Kotlin flags.
+
+### Evidence / current limits
+
+`docs/PLAY_DEVICE_MULTISTREAM_ACCEPTANCE.md` supplies 14 multistream cases, audio submatrix, 10 privacy/lifecycle cases, exact-artifact/16 KB commands and declaration/demo/hosting instructions. All device cases are NOT RUN for this patch. RootEncoder 2.8.1 source inspected via GitHub: common/base/BaseSender.kt, common/Extensions.kt and rtmp/rtmp/RtmpClient.kt; dependency source inspection is not binary provenance evidence.
+
+Executed source/parser checks: **31 Python cases** (9 multistream, 9 privacy, 5 native parser/inventory, 5 disclosures, 3 go-live), release declarations, duplicate imports (0 across 448 Kotlin main/test files), edited Python syntax and git diff whitespace. New/changed Kotlin source and model test remain uncompiled/unexecuted. No Android build, emulator, physical device test, AAB/signing change, Play/Cloud submission, or policy publication performed. Multistream has concrete source fixes, not a blanket device-working certification.

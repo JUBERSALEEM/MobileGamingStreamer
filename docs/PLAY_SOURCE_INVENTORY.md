@@ -71,7 +71,7 @@ Production Kotlin files: **234**.
 | `capture/CaptureSessionPolicy.kt` | `da76c34fd7a83e98e996d55ebee13f0a5343bd606a293853156b1cafb7b040a4` |
 | `capture/DestinationRouting.kt` | `0e025616bf873b6aec81084b4d7ad2d90f2f3f7defbc893de33014f643374b13` |
 | `capture/DeviceVitals.kt` | `60b98c591f7d65ec081e4390b859a07d95a755ea9a54884550a2060ce19acf71` |
-| `capture/DualOutputEngine.kt` | `55d59531a4296eb3fe5eff249d6f0f712401fa6bacb85ab5001608be91eb16fd` |
+| `capture/DualOutputEngine.kt` | `e4dbc8e04e1b16115ab9c6f0c2c36c5d5ba763d20834d0e58d93c01f59be3480` |
 | `capture/DualOutputPlan.kt` | `0bb6a5610bd383bec28d984a1ad6f313e5dc3044cbe24cc47aa4174707a6d2b8` |
 | `capture/DualRtmpStreamClient.kt` | `c32aa44feae74084120e3d0c5529fa41031d8cce64f72e9cc14a5a5918bea5fb` |
 | `capture/EncoderCapabilityProbe.kt` | `1f6a858044f7a69e2afaad13391e423b477bfd8307622d69c75f918944c7421c` |
@@ -85,11 +85,11 @@ Production Kotlin files: **234**.
 | `capture/MgsMicAccessibilityService.kt` | `f2a795983bf4e3f3bdeccbb4f9c24dceab4a6ebddc6271cd4727dcc4bd1547cd` |
 | `capture/MicrophoneAudioDsp.kt` | `e832a01ac41dd80cf299f280565eb565b8bf02c2802ed0827a039f23258cad04` |
 | `capture/MicrophoneAudioSourcePolicy.kt` | `1576a52221bf21f29b82da857f901ced26baacad45e43f5b4ccd8b22ee7228eb` |
-| `capture/MultiRtmpStream.kt` | `469dcd227e41399d40bbb8fdb6ab4dcf2b49752c026e24473b0c04cdf45d833b` |
+| `capture/MultiRtmpStream.kt` | `95d3f7882d3df7aa1a7c204838090aa942acd8742f38c1dd98bd41cf29bd712a` |
 | `capture/OutputAggregate.kt` | `1d9eb08ecb118cf23376690e7c869d19e0c06fd0484db640445ac5b4d96ef886` |
 | `capture/OutputFramePacing.kt` | `e624962793aeb1dd5ee466679ec26491446108723eb942f8da26cfabd53ffbd2` |
 | `capture/OutputGlProgram.kt` | `0d594602c4a66afd176b485666607f3e822fd79dc9b00bb8c742a23173d4fc2a` |
-| `capture/OutputPipeline.kt` | `41bff7a0b99db867f34068d6399c73fb4b245b44dd007f9e56d607a3586d2366` |
+| `capture/OutputPipeline.kt` | `0d66f5df87194d3a45796f0e1655a0c65d4752b7fd68ce88b1318dc2b34e6835` |
 | `capture/OutputReconnectPolicy.kt` | `6400ab77259c5891fea010cc6a2af048842168007d71953357976cb1519d3e8e` |
 | `capture/OutputTransform.kt` | `2f6a8896751b515a0abbc7516cfeb430f35063e60cf9459395f2a00f0491c391` |
 | `capture/PipelineLifecycle.kt` | `6d0e117c8d0e5aa1018f12474d3d65796d3c5107e4e0f15e84ba528917cad1c4` |

@@ -2,6 +2,8 @@
 
 Updated 25 November 2026. **Not a publication certificate.** Current code audit and implementation ledger: [docs/PLAY_PUBLISH_AUDIT.md](docs/PLAY_PUBLISH_AUDIT.md). No new Android build is authorized until the implementation phases are applied and reviewed. Previous APK verification does not verify the current edits.
 
+Device steps and multistream pass/fail criteria: [docs/PLAY_DEVICE_MULTISTREAM_ACCEPTANCE.md](docs/PLAY_DEVICE_MULTISTREAM_ACCEPTANCE.md).
+
 ## Feature-preserving implementation scope
 
 Keep screen/app streaming, microphone/game audio and concurrency support, optional Accessibility microphone path, floating controls, scenes/media, YouTube Direct/chat, Twitch and custom RTMP destinations. Do not remove core functionality simply to simplify a declaration. Preserve the current UI layout except targeted consent/privacy controls.

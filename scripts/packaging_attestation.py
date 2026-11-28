@@ -24,6 +24,7 @@ Exit 0 on pass (warnings allowed), 1 on any failure.
 """
 
 import hashlib
+import json
 import os
 import re
 import struct
@@ -31,7 +32,7 @@ import subprocess
 import sys
 import zipfile
 import zlib
-from verify_native_pages import inspect_apk
+from verify_native_pages import inspect_apk, native_inventory
 
 # 64K method-ref limit is PER classesN.dex (multidex APKs carry many).
 METHOD_REF_WARN_PER_DEX = 60000
@@ -278,6 +279,15 @@ def main(argv):
     for error in native_errors:
         fail("packaging", error)
         failures += 1
+    native_report = {
+        "artifact_sha256": digest, "artifact_bytes": size,
+        "source_commit": os.environ.get("GITHUB_SHA"),
+        "libraries": native_inventory(apk), "elf64_alignment_errors": native_errors,
+        "device_16kb_test": "NOT_EXECUTED_BY_THIS_CHECK",
+    }
+    with open(apk + ".native-pages.json", "w", encoding="utf-8") as report:
+        json.dump(native_report, report, indent=2)
+        report.write("\n")
 
     if not check_dex(apk, summary):
         failures += 1

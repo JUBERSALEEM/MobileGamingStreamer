@@ -5,6 +5,7 @@ Pair this with `zipalign -c -P 16 4 APK` and a 16 KB Android device test.
 An ELF pass alone is not runtime/Play certification. No native entries is
 reported explicitly, not inferred from a dependency's version number.
 """
+import hashlib
 import struct
 import sys
 import zipfile
@@ -51,6 +52,20 @@ def inspect_apk(path):
             checked.append(info.filename)
             errors.extend(f"{info.filename}: {error}" for error in elf_load_errors(archive.read(info)))
     return checked, errors
+
+
+def native_inventory(path):
+    """Hash every packaged native binary, including ABIs outside the ELF64 gate."""
+    inventory = []
+    with zipfile.ZipFile(path) as archive:
+        for info in archive.infolist():
+            parts = info.filename.split("/")
+            if len(parts) == 3 and parts[0] == "lib" and parts[2].endswith(".so"):
+                data = archive.read(info)
+                inventory.append({"path": info.filename, "abi": parts[1],
+                    "bytes": len(data), "sha256": hashlib.sha256(data).hexdigest(),
+                    "elf64_alignment_checked": parts[1] in ("arm64-v8a", "x86_64")})
+    return sorted(inventory, key=lambda item: item["path"])
 
 
 def main():

@@ -126,8 +126,14 @@ jobs:
           echo "$SIGNING_REPORT" | grep -F "Store: $GITHUB_WORKSPACE/debug-signing/debug.keystore"
           echo "$SIGNING_REPORT" | grep -F "Alias: androiddebugkey"
 
-      - name: Verify release-readiness declarations
-        run: python3 scripts/verify_release_readiness.py
+      - name: Verify release-readiness declarations and hardening contracts
+        run: |
+          python3 scripts/verify_release_readiness.py
+          python3 scripts/test_permission_disclosures.py
+          python3 scripts/test_go_live_feedback.py
+          python3 scripts/test_play_privacy_boundaries.py
+          python3 scripts/test_multistream_hardening.py
+          python3 scripts/test_native_pages.py
 
       - name: Check duplicate imports
         run: python3 scripts/check_duplicate_imports.py
@@ -224,6 +230,7 @@ jobs:
           OUT="app/build/outputs/apk/$VARIANT/bundle"
           mkdir -p "$OUT"
           cp "$APK" "$OUT/"
+          cp "${{ steps.variant.outputs.apk }}.native-pages.json" "$OUT/NATIVE_PAGES.json"
           (cd "$OUT" && sha256sum "${{ steps.apk.outputs.apk_name }}" > SHA256SUM.txt)
           {
             echo "MobileGamingStreamer manual build"
@@ -246,7 +253,7 @@ jobs:
             echo "   with a different certificate: install this lineage only over itself."
             echo "Full guide: docs/MANUAL_BUILD_AND_INSTALL.md"
           } > "$OUT/INSTALL.txt"
-          (cd "$OUT" && zip -j "MobileGamingStreamer-Arena-$VARIANT-bundle.zip" "${{ steps.apk.outputs.apk_name }}" SHA256SUM.txt BUILD_INFO.txt INSTALL.txt)
+          (cd "$OUT" && zip -j "MobileGamingStreamer-Arena-$VARIANT-bundle.zip" "${{ steps.apk.outputs.apk_name }}" SHA256SUM.txt BUILD_INFO.txt INSTALL.txt NATIVE_PAGES.json)
 
       - name: Upload direct APK artifact
         uses: actions/upload-artifact@v4

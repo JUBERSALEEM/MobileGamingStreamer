@@ -79,7 +79,8 @@ class OutputPipeline(
      * here, so a bad request never reaches MediaCodec, and no other pipeline
      * shares this encoder's configuration.
      */
-    requestedIframeSeconds: Int = EncoderConfig.DEFAULT_IFRAME_SECONDS
+    requestedIframeSeconds: Int = EncoderConfig.DEFAULT_IFRAME_SECONDS,
+    private val audioSampleRate: Int = 48_000
 ) {
     /** Receives transport events, each tagged with the generation that produced it. */
     interface TransportListener {
@@ -97,7 +98,7 @@ class OutputPipeline(
     private var mediaReported = false
 
     /** Drain-thread only. A new transport must begin on a keyframe. */
-    private var awaitingKeyframe = false
+    private var awaitingKeyframe = true
 
     /** Drain-thread only. Bounds this output's own transport backlog. */
     private val backlog = VideoBacklogPolicy.forOutput(fps)
@@ -121,7 +122,7 @@ class OutputPipeline(
     @Volatile private var closed = false
 
     /** Media is withheld while true: an outage is in progress or no transport is up. */
-    @Volatile private var suspended = false
+    @Volatile private var suspended = true
 
     @Volatile private var activeClient: RtmpClient = RtmpClient(gatedChecker(INITIAL_GENERATION))
 
@@ -196,9 +197,11 @@ class OutputPipeline(
             lastError = "encoder create failed: " + (error.message ?: "unknown")
             return null
         }
+        var createdSurface: Surface? = null
         return try {
             active.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
             val surface = active.createInputSurface()
+            createdSurface = surface
             active.start()
             codec = active
             inputSurface = surface
@@ -218,7 +221,8 @@ class OutputPipeline(
                 active.stop()
             } catch (_: Exception) {
             }
-            active.release()
+            try { active.release() } catch (_: Exception) { }
+            try { createdSurface?.release() } catch (_: Exception) { }
             null
         }
     }
@@ -232,7 +236,15 @@ class OutputPipeline(
      * `BaseSender.sendMediaFrame`), so sharing it is safe.
      */
     fun sendAudio(buffer: ByteBuffer, info: MediaCodec.BufferInfo) {
-        activeClient.sendAudio(buffer, info)
+        val client = synchronized(transportLock) {
+            if (closed || suspended) return
+            activeClient
+        }
+        // Each destination gets independent cursor/metadata state, not another sender's mutations.
+        val frameInfo = MediaCodec.BufferInfo().apply {
+            set(info.offset, info.size, info.presentationTimeUs, info.flags)
+        }
+        client.sendAudio(buffer.duplicate(), frameInfo)
     }
 
     /**
@@ -245,10 +257,13 @@ class OutputPipeline(
      */
     fun sendAudioInfo() {
         activeClient.setAudioCodec(com.pedro.common.AudioCodec.AAC)
-        activeClient.setAudioInfo(SAMPLE_RATE, true)
+        activeClient.setAudioInfo(audioSampleRate, true)
     }
 
     private fun configure(client: RtmpClient) {
+        // Declare audio before RTMP connect builds its metadata/packetizers.
+        client.setAudioCodec(com.pedro.common.AudioCodec.AAC)
+        client.setAudioInfo(audioSampleRate, true)
         client.setVideoCodec(VideoCodec.H264)
         client.setVideoResolution(width, height)
         client.setFps(fps)
@@ -263,9 +278,17 @@ class OutputPipeline(
 
     /** Connect the first transport. Generation [INITIAL_GENERATION]. */
     fun connect(url: String) {
+        if (!isCurrent(INITIAL_GENERATION)) return
         val current = activeClient
         configure(current)
-        current.connect(url)
+        try {
+            current.connect(url)
+        } catch (_: RuntimeException) {
+            if (isCurrent(INITIAL_GENERATION)) {
+                transport.onTransportLost(INITIAL_GENERATION, FailureReason.TRANSPORT_FAILED, "connect call failed")
+            }
+        }
+        if (!isCurrent(INITIAL_GENERATION)) closeTransport(current)
     }
 
     /**
@@ -463,10 +486,12 @@ class OutputPipeline(
                                 } else if (awaitingKeyframe && !isKeyframe) {
                                     // A new transport starts only on a keyframe.
                                 } else {
-                                    val client = activeClient
+                                    val client = synchronized(transportLock) {
+                                        if (closed || suspended || generation != current) null else activeClient
+                                    }
                                     // Bounded backlog: a stalled transport must not flush
                                     // seconds of stale video in a burst after it recovers.
-                                    when (backlog.onVideoFrame(client.getItemsInCache(), isKeyframe)) {
+                                    if (client != null) when (backlog.onVideoFrame(client.getItemsInCache(), isKeyframe)) {
                                         VideoBacklogPolicy.Action.SEND -> {
                                             awaitingKeyframe = false
                                             buffer.position(info.offset)
@@ -545,6 +570,7 @@ class OutputPipeline(
      */
     fun release() {
         synchronized(transportLock) {
+            if (closed) return
             closed = true
             generation += 1
             suspended = true
@@ -563,9 +589,9 @@ class OutputPipeline(
                 active.stop()
             } catch (_: Exception) {
             }
-            active.release()
+            try { active.release() } catch (_: Exception) { }
         }
-        inputSurface?.release()
+        try { inputSurface?.release() } catch (_: Exception) { }
         inputSurface = null
         disconnect()
         Log.i(TAG, "[$id] pipeline released after $frameCount frames")
@@ -579,7 +605,5 @@ class OutputPipeline(
         const val NO_TRANSPORT = -1L
 
         private const val TAG = "MGS-Pipeline"
-        /** Matches the engine's single shared audio encode. */
-        private const val SAMPLE_RATE = 48_000
     }
 }
