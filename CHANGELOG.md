@@ -1,4 +1,4 @@
-## 0.5.45 — Audio cleanup, multistream reliability and privacy hardening
+## 0.5.45-dev — Audio cleanup, multistream reliability and privacy hardening
 
 - Added local microphone-only adaptive steady-noise reduction, rumble/hiss filtering and speech-qualified automatic gain with lower boost limits to avoid amplifying fan noise.
 - Preserved the gentler Accessibility/speaker-compatible path for acoustic teammate voices; internal game playback is not voice-filtered.
