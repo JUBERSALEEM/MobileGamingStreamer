@@ -258,4 +258,36 @@ class DirectProvisioningTest {
         assertEquals("b-new", provisioned.broadcastId)
         assertEquals(provisioned.broadcastId, provisioned.videoId)
     }
+    @Test fun secureRtmpsIngestCanBeReusedAndPublished() {
+        val t = FakeTransport { method, url ->
+            when {
+                method == "GET" && url.contains("/liveStreams") -> ok("{\"items\":[" + streamJson("secure", address = "rtmps://a.rtmps.youtube.com:443/live2") + "]}")
+                method == "GET" && url.contains("/liveBroadcasts") -> ok("{\"items\":[" + broadcastJson("b", "ready") + "]}")
+                method == "POST" && url.contains("/bind") -> ok(broadcastJson("b", "ready", "secure"))
+                else -> null
+            }
+        }
+        val outcome = DirectProvisioning.provision(t, "tok", "Title", "unlisted", "2026-11-23T12:00:00Z") { true }
+        assertTrue(outcome is DirectProvisioning.Outcome.Ok)
+        assertEquals("rtmps://a.rtmps.youtube.com:443/live2/key-secure", (outcome as DirectProvisioning.Outcome.Ok).provisioned.rtmpUrl)
+    }
+    @Test fun publicRequestDoesNotReuseUnlistedBroadcast() {
+        var inserted = false
+        val t = FakeTransport { method, url ->
+            when {
+                method == "GET" && url.contains("/liveStreams") -> ok("{\"items\":[" + streamJson("s") + "]}")
+                method == "GET" && url.contains("/liveBroadcasts") -> ok("{\"items\":[" + broadcastJson("old", "ready") + "]}")
+                method == "POST" && url.contains("/bind") -> ok(broadcastJson("new", "ready", "s").replace("unlisted", "public"))
+                method == "POST" && url.contains("/liveBroadcasts") -> {
+                    inserted = true
+                    ok(broadcastJson("new", "ready").replace("unlisted", "public"))
+                }
+                else -> null
+            }
+        }
+        val outcome = DirectProvisioning.provision(t, "tok", "Title", "public", "2026-11-23T12:00:00Z") { true }
+        assertTrue(inserted)
+        assertEquals("new", (outcome as DirectProvisioning.Outcome.Ok).provisioned.broadcastId)
+    }
+
 }

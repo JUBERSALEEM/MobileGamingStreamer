@@ -516,7 +516,7 @@ class StreamingLifecycleStructureTest {
         assertTrue(act.contains("EXTRA_STATUS_DELIVERY"))
         assertTrue(act.contains("DELIVERY_APPLIED"))
         assertTrue(act.contains("DELIVERY_FAILED"))
-        val receive = functionBody(act, "override fun onReceive")
+        val receive = functionBody(act.substringAfter("private val broadcastStatusReceiver"), "override fun onReceive")
         assertTrue(receive.contains("pushLiveInFlight = false"))
     }
 

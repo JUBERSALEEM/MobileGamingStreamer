@@ -160,7 +160,7 @@ class MainActivity : ComponentActivity() {
     private var destination by mutableStateOf(StreamDestination.NONE)
     private var visualMode by mutableStateOf(VisualQualityMode.STANDARD)
     private var visualCustom by mutableStateOf(VisualQualitySettings())
-    private var quality by mutableStateOf("1080p")
+    private var quality by mutableStateOf("1440p")
     private var fps by mutableStateOf("30")
     private var orientation by mutableStateOf("LANDSCAPE")
     // M2–M7 Phase M workspace state: manual bitrate (profile default

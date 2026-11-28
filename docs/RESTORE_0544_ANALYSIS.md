@@ -45,3 +45,16 @@ saved private/unlisted selections. No live account mutation is done by CI tests.
 ## Validation
 Pending full Gradle tests/lint, release assembly, signing and emulator launch.
 Target: 0.5.44 versionCode 51, same package/signing identity for upgrades.
+
+Follow-up checks: optional YouTube dual layouts also use 2K/30, so a hidden
+60-FPS override cannot defeat the visible settings. Startup Stop receiver lives
+until Activity destruction (not only while its screen is visible). Added tests
+for both independent retunes, per-profile clamps, sibling codec failure isolation,
+RTMPS provisioning, privacy-compatible reuse and 401 reservation/no-duplicate
+mutation semantics. The first session stats fetch now has no artificial 10-second
+delay; normal 60-second cadence/backoff and quota protection remain unchanged.
+
+Run 46164315817 executed 2,419 tests, one stale default expectation failed;
+run 46164639294 executed 2,422 tests, one source test picked the new startup
+receiver instead of the existing scene-delivery receiver. Expectations now name
+the explicit legacy seed and the specific scene receiver; assertions retained.

@@ -51,7 +51,7 @@ object YouTubeSessionTelemetry {
         StatsMode.MANUAL -> "manual"
     }
 
-    const val FIRST_POLL_DELAY_MS = 10_000L
+    const val FIRST_POLL_DELAY_MS = 0L
     const val NORMAL_INTERVAL_MS = 60_000L
     const val SAVER_INTERVAL_MS = 120_000L
     const val FAILURE_BACKOFF_MS = 90_000L

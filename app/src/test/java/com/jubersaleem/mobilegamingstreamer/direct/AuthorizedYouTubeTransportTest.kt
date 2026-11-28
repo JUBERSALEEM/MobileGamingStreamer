@@ -46,4 +46,11 @@ class AuthorizedYouTubeTransportTest {
         assertEquals(listOf("payload", "payload"), wire.bodies)
         assertEquals(1, tokens.grants)
     }
+    @Test fun refreshRetryRespectsQuotaReservation() {
+        val wire = Wire(mutableListOf(401)); val tokens = Tokens()
+        val transport = AuthorizedYouTubeTransport(wire, "old", tokens, reserveRetry = { false })
+        assertEquals(401, transport.get("https://example.test", emptyMap())?.code)
+        assertEquals(1, wire.headers.size)
+    }
+
 }
