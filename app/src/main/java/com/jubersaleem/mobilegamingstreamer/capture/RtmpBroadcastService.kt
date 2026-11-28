@@ -3175,7 +3175,7 @@ class RtmpBroadcastService : Service() {
                                         verificationDetail += "; " + requestDirectTransition(broadcastId, target, token)
                                     }
                                 } else {
-                                    verificationDetail += if (boundId.isNullOrBlank()) "; no bound stream" else "; ingest check blocked by daily control budget"
+                                    verificationDetail += if (boundId.isNullOrBlank()) "; no bound stream" else "; ingest check deferred: daily control budget reached"
                                 }
                                 val phase = if (recoveryDriver.state.phase == StreamPhase.RECONNECTING) {
                                     com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle.DirectPhase.RECONNECTING
