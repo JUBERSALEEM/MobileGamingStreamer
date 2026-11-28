@@ -1,7 +1,7 @@
 package com.jubersaleem.mobilegamingstreamer.overlay
 
-import com.jubersaleem.mobilegamingstreamer.ArcstreamOverlayColors
-import com.jubersaleem.mobilegamingstreamer.ArcstreamOverlayPalette
+import com.jubersaleem.mobilegamingstreamer.ClayPalette
+import com.jubersaleem.mobilegamingstreamer.MgsPalette
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Handler
@@ -38,7 +38,7 @@ import com.jubersaleem.mobilegamingstreamer.chat.YouTubeAuthActivity
 class OverlayChatController(
     private val service: FloatingControlService,
     private val manager: ChatSessionManager,
-    palette: ArcstreamOverlayPalette = ArcstreamOverlayColors
+    palette: MgsPalette = ClayPalette
 ) {
     private val chatColors = OverlayChatColors(palette)
     private val handler = Handler(Looper.getMainLooper())

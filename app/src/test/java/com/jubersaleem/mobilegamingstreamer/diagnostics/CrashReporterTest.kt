@@ -82,7 +82,7 @@ class CrashReporterTest {
             causes = listOf("Caused by: x"),
             breadcrumbs = listOf("go-live tapped dest=MANUAL_RTMP", "gate passed")
         )
-        assertTrue(report.contains("ARCSTREAM crash report"))
+        assertTrue(report.contains("Mobile Gaming Streamer crash report"))
         assertTrue(report.contains("version: 0.5.26 (1)"))
         assertTrue(report.contains("- go-live tapped dest=MANUAL_RTMP"))
         assertTrue(report.contains("SecurityException"))

@@ -71,7 +71,7 @@ class StreamingLifecycleStructureTest {
         )
         val dir = candidates.firstOrNull { it.isDirectory }
             ?: throw AssertionError("studio structure test cannot find studio/")
-        return source("java/com/jubersaleem/mobilegamingstreamer/ArcstreamActivityBridge.kt") + dir.walkTopDown().filter { it.isFile && it.name.endsWith(".kt") }
+        return dir.walkTopDown().filter { it.isFile && it.name.endsWith(".kt") }
             .sortedBy { it.path }.joinToString("\n") { it.readText() }
     }
 
@@ -450,10 +450,10 @@ class StreamingLifecycleStructureTest {
         assertTrue(act.contains("fun addViewersLayer"))
         assertTrue(act.contains("fun addStatusLayer"))
         val ui = studioUi()
-        assertTrue(ui.contains("actions.onAddClockLayer(scene.id)"))
-        assertTrue(ui.contains("actions.onAddTimerLayer(scene.id)"))
-        assertTrue(ui.contains("actions.onAddViewersLayer(scene.id)"))
-        assertTrue(ui.contains("actions.onAddStatusLayer(scene.id)"))
+        assertTrue(ui.contains("ADD CLOCK"))
+        assertTrue(ui.contains("ADD TIMER"))
+        assertTrue(ui.contains("ADD VIEWERS"))
+        assertTrue(ui.contains("ADD STATUS"))
     }
 
     @Test
@@ -483,9 +483,9 @@ class StreamingLifecycleStructureTest {
         // (rejections surface as scene errors), and merges only on
         // explicit IMPORT confirmation through the persist funnels.
         val ui = studioUi()
-        assertTrue(ui.contains("Export studio"))
-        assertTrue(ui.contains("Import studio"))
-        assertTrue(ui.contains("fun ArcstreamImportPreviewDialog"))
+        assertTrue(ui.contains("\"EXPORT\""))
+        assertTrue(ui.contains("\"IMPORT\""))
+        assertTrue(ui.contains("fun ImportPreviewDialog"))
         val act = activity()
         assertTrue(act.contains("CreateDocument"))
         assertTrue(act.contains("SceneExchange.exportPackage"))
@@ -598,7 +598,7 @@ class StreamingLifecycleStructureTest {
     fun previewTicksHonestly() {
         // H9: the preview recomposes each second only with a dynamic
         // layer, formatting through the shared contract.
-        val preview = functionBody(studioUi(), "fun ArcstreamSceneOverlayPreview")
+        val preview = functionBody(studioUi(), "fun ScenePreviewCanvas")
         assertTrue(preview.contains("hasDynamicWidgets"))
         assertTrue(preview.contains("LaunchedEffect"))
         assertTrue(preview.contains("delay(1_000L)"))
@@ -640,7 +640,7 @@ class StreamingLifecycleStructureTest {
     fun previewThumbnailsNeverReloadPerTick() {
         // H10: thumbnail bitmaps reload only when the measured set
         // changes — the 1s widget tick recomposes glyphs, never bytes.
-        assertTrue(studioUi().contains("val imageById = remember(measured, images)"))
+        assertTrue(studioUi().contains("val imageById = remember(measured)"))
     }
 
     @Test
@@ -666,7 +666,7 @@ class StreamingLifecycleStructureTest {
         val editor = studioUi()
         // R3 renamed the toggle title Canvas -> Orientation (same
         // wiring, now directly above the canvas).
-        assertTrue(editor.contains("Canvas orientation:"))
+        assertTrue(editor.contains("title = \"Orientation\""))
         assertTrue(editor.contains("9f / 16f"))
         assertTrue(editor.contains("SceneCanvasProfile.referenceCanvas"))
         assertTrue(editor.contains("onSceneOrientation"))

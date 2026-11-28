@@ -1,0 +1,109 @@
+package com.jubersaleem.mobilegamingstreamer
+
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * Studio colour themes: every ink and label reaches WCAG 4.5:1 on every backdrop,
+ * the fixed themes ignore the Dark / Light setting, and DEFAULT is unchanged.
+ */
+class StudioPaletteTest {
+
+    private fun ratio(a: Color, b: Color): Double {
+        val la = a.luminance().toDouble()
+        val lb = b.luminance().toDouble()
+        return (maxOf(la, lb) + 0.05) / (minOf(la, lb) + 0.05)
+    }
+
+    /** Every surface a studio ink can sit on, including the soft status fills. */
+    private fun backdrops(p: MgsPalette): List<Pair<String, Color>> = listOf(
+        "background" to p.background,
+        "surface" to p.surface,
+        "surfaceDeep" to p.surfaceDeep,
+        "elevated" to p.elevated,
+        "inset" to p.inset,
+        "primarySoft" to p.primarySoft,
+        "accentSoft" to p.accentSoft,
+        "successSoft" to p.successSoft,
+        "warningSoft" to p.warningSoft,
+        "dangerSoft" to p.dangerSoft
+    )
+
+    private fun inks(p: MgsPalette): List<Pair<String, Color>> = listOf(
+        "text" to p.text,
+        "muted" to p.muted,
+        "disabled" to p.disabled,
+        "primaryInk" to p.primaryInk,
+        "secondaryInk" to p.secondaryInk,
+        "accent" to p.accent,
+        "success" to p.success,
+        "warning" to p.warning,
+        "danger" to p.danger
+    )
+
+    private fun studios(): List<StudioPalette> = StudioPalette.values().filter { it.spec != null }
+
+    @Test
+    fun everyStudioInkReachesAaOnEveryBackdrop() {
+        val failures = mutableListOf<String>()
+        for (choice in studios()) {
+            val p = choice.palette(darkTheme = true)
+            for ((inkName, ink) in inks(p)) {
+                for ((backName, back) in backdrops(p)) {
+                    val r = ratio(ink, back)
+                    if (r < 4.5) failures += "${choice.name} $inkName on $backName = ${"%.2f".format(r)}"
+                }
+            }
+        }
+        assertTrue("Studio ink below 4.5:1: $failures", failures.isEmpty())
+    }
+
+    @Test
+    fun accentButtonLabelReachesAaOnTheAccentFill() {
+        for (choice in studios()) {
+            val p = choice.palette(darkTheme = false)
+            val r = ratio(p.onPrimary, p.primary)
+            assertTrue("${choice.name} label on accent = ${"%.2f".format(r)}", r >= 4.5)
+        }
+    }
+
+    @Test
+    fun fixedStudioThemesIgnoreTheModeSetting() {
+        for (choice in studios()) {
+            assertEquals(choice.name, choice.palette(true).isDark, choice.palette(false).isDark)
+        }
+    }
+
+    @Test
+    fun onlyPastelIsLight() {
+        val light = studios().filter { !it.palette(darkTheme = true).isDark }
+        assertEquals(listOf(StudioPalette.PASTEL), light)
+    }
+
+    @Test
+    fun defaultFollowsTheModeAndKeepsTheShippedPalettes() {
+        assertEquals(ClayPalette, StudioPalette.DEFAULT.palette(darkTheme = false))
+        assertEquals(ClayDarkPalette, StudioPalette.DEFAULT.palette(darkTheme = true))
+    }
+
+    @Test
+    fun studioPalettesAreDistinctFromEachOther() {
+        val texts = studios().map { it.palette(darkTheme = true).primary }
+        assertEquals(texts.size, texts.toSet().size)
+        assertNotEquals(ClayPalette.primary, ClayDarkPalette.primary)
+    }
+
+    @Test
+    fun decodeFallsBackToDefaultAndAcceptsEachName() {
+        assertEquals(StudioPalette.DEFAULT, ThemePrefs.decodePalette(null))
+        assertEquals(StudioPalette.DEFAULT, ThemePrefs.decodePalette("nonsense"))
+        assertEquals(StudioPalette.SLATE, ThemePrefs.decodePalette(" slate "))
+        for (choice in StudioPalette.values()) {
+            assertEquals(choice, ThemePrefs.decodePalette(ThemePrefs.encodePalette(choice)))
+        }
+    }
+}

@@ -3974,7 +3974,7 @@ class RtmpBroadcastService : Service() {
         val expanded = message + "\n" + aggregate.outputsLine + "\nDestinations: $destinations"
         return Notification.Builder(this, CHANNEL_ID)
             .setSmallIcon(com.jubersaleem.mobilegamingstreamer.R.drawable.ic_stat_mgs)
-            .setContentTitle("ARCSTREAM • $destinations")
+            .setContentTitle("Mobile Gaming Streamer • $destinations")
             .setContentText(message)
             .setStyle(Notification.BigTextStyle().bigText(expanded))
             .setContentIntent(open)

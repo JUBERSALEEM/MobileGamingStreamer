@@ -3,7 +3,7 @@ package com.jubersaleem.mobilegamingstreamer.destinations
 import com.jubersaleem.mobilegamingstreamer.StreamUrlValidator
 
 /**
- * Presenter for the ARCSTREAM sky-neumorphic Settings page's
+ * Presenter for the AetherCast sky-neumorphic Settings page's
  * destination cards (pure; TEST TYPE: UNIT on the JVM harness).
  *
  * Maps one destination's REAL state (linked / selected / configured /

@@ -60,9 +60,6 @@ def emit_failures(tree: ET.ElementTree, path: Path, shown: int, cap: int) -> int
             if stack:
                 line += f" <-- {stack[:200]}"
             print("::warning::" + escape(path.name + " " + line))
-            relevant = [line.strip() for line in trace if "com.jubersaleem." in line or "Idle Conditions" in line]
-            for detail in relevant[:8]:
-                print("::warning::" + escape(path.name + " " + detail[:1200]))
             shown += 1
             if shown >= cap:
                 return shown

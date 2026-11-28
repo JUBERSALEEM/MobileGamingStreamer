@@ -13,10 +13,3 @@ captures/
 
 # Local JVM harness scratch (compiled classes + file lists).
 tools/jvm-harness/out/
-
-# Local Python preview tooling
-.venv/
-__pycache__/
-
-# Local visual previews (not app source)
-design-previews/

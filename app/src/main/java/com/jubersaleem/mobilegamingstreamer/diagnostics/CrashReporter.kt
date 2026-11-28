@@ -105,7 +105,7 @@ object CrashReportFormat {
     ): String {
         return try {
             val out = StringBuilder()
-            out.appendLine("ARCSTREAM crash report")
+            out.appendLine("Mobile Gaming Streamer crash report")
             out.appendLine("version: " + redact(orUnknown(appVersion)))
             out.appendLine("time: " + redact(orUnknown(timeIso)))
             out.appendLine("thread: " + redact(orUnknown(threadName)))
@@ -139,7 +139,7 @@ object CrashReportFormat {
             }
             out.toString().trimEnd() + "\n"
         } catch (_: Exception) {
-            "ARCSTREAM crash report\n(unformattable — report builder failed)\n"
+            "Mobile Gaming Streamer crash report\n(unformattable — report builder failed)\n"
         }
     }
 }

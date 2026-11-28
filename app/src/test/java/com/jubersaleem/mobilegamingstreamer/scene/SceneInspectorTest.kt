@@ -334,7 +334,7 @@ class SceneInspectorTest {
         )
         val dir = candidates.firstOrNull { it.isDirectory }
             ?: throw AssertionError("studio structure test cannot find studio/")
-        return source("java/com/jubersaleem/mobilegamingstreamer/ArcstreamActivityBridge.kt") + dir.walkTopDown().filter { it.isFile && it.name.endsWith(".kt") }
+        return dir.walkTopDown().filter { it.isFile && it.name.endsWith(".kt") }
             .sortedBy { it.path }.joinToString("\n") { it.readText() }
     }
 
@@ -354,9 +354,9 @@ class SceneInspectorTest {
         // R8 unified the composable into LayerInspectorSheet (the
         // R1 LayerInspectorPanel plus the resurrected row detail
         // sections); the wiring assertions are unchanged.
-        assertTrue(studioUi().contains("ArcstreamLayerTransformControls("))
-        assertTrue(studioUi().contains("SceneInspector.transformForScale"))
-        assertTrue(studioUi().contains("SceneInspector.transformForRotation"))
+        assertTrue(studioUi().contains("LayerInspectorSheet("))
+        assertTrue(studioUi().contains("SceneInspector.transformForFrame"))
+        assertTrue(studioUi().contains("SceneInspector.hitHandle"))
     }
 
     @Test fun inspectorWritesSameModel() {

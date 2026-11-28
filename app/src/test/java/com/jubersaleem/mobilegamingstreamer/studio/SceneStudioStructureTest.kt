@@ -45,7 +45,7 @@ class SceneStudioStructureTest {
         // No second layout: thumbnails measure with the shared
         // helper and lay out with ScenePreviewBoxes.
         val ui = studioUi()
-        assertTrue(ui.contains("val measured = remember(scene, images, reference)"))
+        assertTrue(ui.contains("rememberMeasuredSceneInputs"))
         assertTrue(ui.contains("ScenePreviewBoxes.layout"))
     }
 

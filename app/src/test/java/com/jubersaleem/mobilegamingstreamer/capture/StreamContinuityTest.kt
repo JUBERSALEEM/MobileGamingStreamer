@@ -371,8 +371,8 @@ class StreamContinuityTest {
         ).first { it.isFile }.readText()
         assertTrue(streamTab.contains("Share One App"))
         assertTrue(streamTab.contains("Share Entire Screen"))
-        assertTrue(pages.contains("ArcstreamCaptureRecovery"))
-        assertTrue(pages.contains("Reconnect capture"))
+        assertTrue(pages.contains("CaptureInterruptionBanner"))
+        assertTrue(pages.contains("RECONNECT CAPTURE"))
         assertTrue(pages.contains("CAPTURE_INTERRUPTED_MESSAGE"))
         assertFalse(pages.contains("createConfigForDefaultDisplay"))
     }

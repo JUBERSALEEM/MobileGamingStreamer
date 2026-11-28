@@ -110,7 +110,7 @@ object DirectProvisioning {
         spend: (cost: Int) -> Boolean
     ): Outcome {
         var spent = 0
-        val sessionTitle = title.ifBlank { "ARCSTREAM" }
+        val sessionTitle = title.ifBlank { "Mobile Gaming Streamer" }
 
         // 1. Stream: reuse an idle one, else mint.
         if (!spend(YouTubeDirectApi.COST_LIST)) {
@@ -200,7 +200,7 @@ object DirectProvisioning {
                 when (
                     val created = YouTubeDirectApi.insertBroadcast(
                         transport, accessToken, sessionTitle,
-                        "Streamed live from ARCSTREAM.",
+                        "Streamed live from Mobile Gaming Streamer.",
                         privacy, scheduledStartIso, enableAutoStart
                     )
                 ) {

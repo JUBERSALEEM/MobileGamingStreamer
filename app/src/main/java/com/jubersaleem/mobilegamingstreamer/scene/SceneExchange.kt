@@ -63,7 +63,7 @@ object SceneExchange {
 
     const val REJECT_EMPTY = "That file is empty."
     const val REJECT_TOO_LARGE = "That file is too large to import."
-    const val REJECT_NOT_EXCHANGE = "That isn't a ARCSTREAM exchange file."
+    const val REJECT_NOT_EXCHANGE = "That isn't a Mobile Gaming Streamer exchange file."
     const val REJECT_DUPLICATE_SECTION = "That file is corrupt (a section repeats)."
     const val REJECT_NO_RECORDS = "That file holds no valid scenes, sources, collections, or themes."
 

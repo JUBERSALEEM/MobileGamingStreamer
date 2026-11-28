@@ -1,27 +1,67 @@
 package com.jubersaleem.mobilegamingstreamer.studio.components
 
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
-import androidx.compose.runtime.*
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.jubersaleem.mobilegamingstreamer.*
+import androidx.compose.ui.unit.sp
+import com.jubersaleem.mobilegamingstreamer.LocalMgsPalette
+import com.jubersaleem.mobilegamingstreamer.scene.InspectorPolicy
+
+/**
+ * R6 survivors of the old layers panels: the shared slider plus
+ * the layer geometry ranges the activity clamps against.
+ *
+ * R8: the ranges are aliases — the single truth lives in
+ * [InspectorPolicy], which also owns the display-side clamps and
+ * pins every bound with JVM tests. These names stay so older
+ * import sites (activity funnel, sheet slider ranges) compile
+ * unchanged; the row detail controls themselves moved into the
+ * R8 inspector sheet, and the transition demo vocabulary moved
+ * next to its only consumer in `studio.live`.
+ */
+internal const val SCENE_IMAGE_DEFAULT_MAX_WIDTH_PX = 640
+internal const val SCENE_LAYER_MAX_MARGIN_UI_PX = InspectorPolicy.MARGIN_MAX_PX
+internal const val SCENE_LAYER_MIN_MAX_WIDTH_UI_PX = InspectorPolicy.MAX_WIDTH_MIN_PX
+internal const val SCENE_LAYER_MAX_MAX_WIDTH_UI_PX = InspectorPolicy.MAX_WIDTH_MAX_PX
 
 @Composable
-fun ArcstreamLayerControls(locked: Boolean, visible: Boolean, onToggleLock: () -> Unit, onToggleVisibility: () -> Unit, onDuplicate: () -> Unit, onDelete: () -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ArcstreamAction(if (locked) "Unlock" else "Lock", onClick = onToggleLock)
-            ArcstreamAction(if (visible) "Hide" else "Show", onClick = onToggleVisibility)
+internal fun LayerSlider(
+    label: String,
+    valueLabel: String,
+    value: Float,
+    range: ClosedFloatingPointRange<Float>,
+    steps: Int,
+    onChange: (Float) -> Unit
+) {
+    val p = LocalMgsPalette.current
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Row {
+            Text(
+                text = label.uppercase(),
+                color = p.muted,
+                fontSize = 9.sp,
+                fontWeight = FontWeight.ExtraBold,
+                letterSpacing = 1.1.sp,
+                modifier = Modifier.weight(1f)
+            )
+            Text(
+                text = valueLabel,
+                color = p.text,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold
+            )
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ArcstreamAction("Duplicate", onClick = onDuplicate)
-            ArcstreamAction("Delete", onClick = onDelete)
-        }
+        Slider(
+            value = value,
+            onValueChange = onChange,
+            valueRange = range,
+            steps = steps
+        )
     }
 }
-
-internal const val SCENE_IMAGE_DEFAULT_MAX_WIDTH_PX = 640
-internal const val SCENE_LAYER_MAX_MARGIN_UI_PX = com.jubersaleem.mobilegamingstreamer.scene.InspectorPolicy.MARGIN_MAX_PX
-internal const val SCENE_LAYER_MIN_MAX_WIDTH_UI_PX = com.jubersaleem.mobilegamingstreamer.scene.InspectorPolicy.MAX_WIDTH_MIN_PX
-internal const val SCENE_LAYER_MAX_MAX_WIDTH_UI_PX = com.jubersaleem.mobilegamingstreamer.scene.InspectorPolicy.MAX_WIDTH_MAX_PX

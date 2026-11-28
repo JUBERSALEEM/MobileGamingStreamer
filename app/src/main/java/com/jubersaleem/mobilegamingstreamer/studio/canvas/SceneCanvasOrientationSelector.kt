@@ -1,19 +1,29 @@
 package com.jubersaleem.mobilegamingstreamer.studio.canvas
 
-import androidx.compose.foundation.layout.*
-import androidx.compose.material3.Text
-import androidx.compose.runtime.*
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
-import com.jubersaleem.mobilegamingstreamer.*
+import androidx.compose.runtime.Composable
+import com.jubersaleem.mobilegamingstreamer.ClayOptionGroup
+import com.jubersaleem.mobilegamingstreamer.scene.SceneDesignOrientation
 
-enum class ArcstreamCanvasOrientation(val ratio: Float) { LANDSCAPE(16f / 9f), PORTRAIT(9f / 16f) }
-
+/**
+ * R3 explicit Portrait/Landscape selector, rendered directly above
+ * the canvas. R1–R3 flips the existing single-layout design flag
+ * (the same flag the old page toggled); R4/K6 makes each
+ * orientation carry its own independent layout.
+ */
 @Composable
-fun ArcstreamOrientationSelector(selected: ArcstreamCanvasOrientation, onSelect: (ArcstreamCanvasOrientation) -> Unit) {
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        ArcstreamCanvasOrientation.entries.forEach { orientation ->
-            ArcstreamAction((if (selected == orientation) "✓ " else "") + orientation.name.lowercase(), onClick = { onSelect(orientation) })
+fun SceneCanvasOrientationSelector(
+    selected: SceneDesignOrientation,
+    onSelect: (SceneDesignOrientation) -> Unit
+) {
+    ClayOptionGroup(
+        title = "Orientation",
+        options = listOf("Portrait", "Landscape"),
+        selected = if (selected == SceneDesignOrientation.PORTRAIT) "Portrait" else "Landscape",
+        onSelect = { label ->
+            onSelect(
+                if (label == "Portrait") SceneDesignOrientation.PORTRAIT
+                else SceneDesignOrientation.LANDSCAPE
+            )
         }
-    }
+    )
 }

@@ -29,6 +29,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import com.jubersaleem.mobilegamingstreamer.R
+import com.jubersaleem.mobilegamingstreamer.ThemePrefs
 import com.jubersaleem.mobilegamingstreamer.AudioRouteLabels
 import com.jubersaleem.mobilegamingstreamer.capture.RtmpBroadcastService
 import com.jubersaleem.mobilegamingstreamer.chat.ChatManagerHolder
@@ -39,7 +40,7 @@ import com.jubersaleem.mobilegamingstreamer.capture.SpeakerMuteState
 import com.jubersaleem.mobilegamingstreamer.capture.VitalFormats
 import kotlin.math.abs
 import androidx.compose.ui.graphics.toArgb
-import com.jubersaleem.mobilegamingstreamer.ArcstreamOverlayPalette
+import com.jubersaleem.mobilegamingstreamer.MgsPalette
 
 /** Compact recorder-style bubble. The expanded controls are shown only on user tap. */
 class FloatingControlService : Service() {
@@ -298,7 +299,7 @@ class FloatingControlService : Service() {
                 setStroke(dp(2), clayPalette.highlight.toArgb())
             }
             alpha = 1f
-            contentDescription = "Open ARCSTREAM controls"
+            contentDescription = "Open Mobile Gaming Streamer controls"
         }
         // Gravity TOP|END measures x from the RIGHT, but every drag and
         // clamp below thinks in left/top from the top-left. That mismatch
@@ -536,7 +537,7 @@ class FloatingControlService : Service() {
         }, LinearLayout.LayoutParams(dp(32), dp(32)).apply { rightMargin = dp(10) })
         val titles = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         titles.addView(TextView(this).apply {
-            text = "ARCSTREAM"
+            text = "Mobile Gaming Streamer"
             setTextColor(clayPalette.text.toArgb())
             textSize = 13f
             typeface = Typeface.DEFAULT_BOLD
@@ -969,7 +970,13 @@ class FloatingControlService : Service() {
         )
 
     /** Light or Dark, from the app's own theme choice (System follows the OS). */
-    private fun dashboardIsDark(): Boolean = false
+    private fun dashboardIsDark(): Boolean {
+        layoutPreviewDark?.let { return it }
+        val mode = ThemePrefs.decode(bubblePrefs.getString(ThemePrefs.KEY_THEME_MODE, null))
+        val systemDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+            Configuration.UI_MODE_NIGHT_YES
+        return ThemePrefs.isDark(mode, systemDark)
+    }
 
     /** Runtime gate: true only for debuggable (debug) builds. */
     private fun isDebuggableBuild(): Boolean =
@@ -1163,7 +1170,7 @@ class FloatingControlService : Service() {
     private fun defaultDestinationLabel(): String = outputsLine
 
     /** Stream title: the Direct title when known, else the app name. */
-    private fun currentStreamTitle(): String = streamTitle.ifBlank { "ARCSTREAM" }
+    private fun currentStreamTitle(): String = streamTitle.ifBlank { "Mobile Gaming Streamer" }
 
     /** Channel identity from the chat notes, never fabricated. */
     private fun currentChannelLabel(): String {
@@ -1539,7 +1546,7 @@ class FloatingControlService : Service() {
      * (the same choice the dashboard bar makes). Replaces the old graphite and
      * violet literals so the panel and the bar share one set of tokens.
      */
-    private val clayPalette: ArcstreamOverlayPalette
+    private val clayPalette: MgsPalette
         get() = OverlayTheme.palette(bubblePrefs, dashboardIsDark())
 
     /**

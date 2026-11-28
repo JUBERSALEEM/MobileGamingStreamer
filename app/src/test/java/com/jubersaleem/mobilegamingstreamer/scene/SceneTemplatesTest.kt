@@ -131,11 +131,11 @@ class SceneTemplatesTest {
         // plain create callback into it (the lookahead excludes
         // the template-pick callback itself).
         val home = homeSource()
-        assertTrue(home.contains("if (pickerOpen) ArcstreamDialog"))
-        assertTrue(home.contains("SceneTemplates.ALL.forEach"))
-        assertTrue(home.contains("actions.onCreateSceneFromTemplate(template.id)"))
-        assertTrue(home.contains("pickerOpen = false; actions.onCreateScene()"))
-
+        assertTrue(home.contains("TemplatePickerSheet("))
+        assertTrue(home.contains("onPickBlank"))
+        assertTrue(home.contains("onCreateSceneFromTemplate"))
+        assertEquals(2, Regex("pickerOpen = true").findAll(home).count())
+        assertEquals(1, Regex("onCreateScene(?!FromTemplate)").findAll(home).count())
     }
 
     private fun rectsDisjoint(a: SceneRectPx, b: SceneRectPx): Boolean =

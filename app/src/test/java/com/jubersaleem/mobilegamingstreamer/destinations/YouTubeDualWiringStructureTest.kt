@@ -83,7 +83,7 @@ class YouTubeDualWiringStructureTest {
     @Test
     fun accountsPageHasDualStreamSection() {
         val page = src("studio/accounts/AccountsPage.kt")
-        assertTrue(page.contains("ArcstreamYouTubeDualSection("))
+        assertTrue(page.contains("YouTubeDualVerticalSection("))
         assertTrue(page.contains("YouTubeDualStreamPolicy\n                .STUDIO_SETUP_STEPS") ||
             page.contains("YouTubeDualStreamPolicy.STUDIO_SETUP_STEPS"))
     }

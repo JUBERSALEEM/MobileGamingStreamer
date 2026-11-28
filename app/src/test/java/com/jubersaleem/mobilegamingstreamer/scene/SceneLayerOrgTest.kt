@@ -290,7 +290,7 @@ class SceneLayerOrgTest {
         )
         val dir = candidates.firstOrNull { it.isDirectory }
             ?: throw AssertionError("studio structure test cannot find studio/")
-        return source("java/com/jubersaleem/mobilegamingstreamer/ArcstreamActivityBridge.kt") + dir.walkTopDown().filter { it.isFile && it.name.endsWith(".kt") }
+        return dir.walkTopDown().filter { it.isFile && it.name.endsWith(".kt") }
             .sortedBy { it.path }.joinToString("\n") { it.readText() }
     }
 

@@ -1,9 +1,3 @@
-## 0.5.43-dev — ARCSTREAM from-scratch UI migration
-
-- Fixed sky-blue design, new screen implementations and preserved functional state/action contracts.
-- Removed selectable app theme preferences; overlay uses fixed ARCSTREAM colors.
-- Integration and release verification in progress; no device acceptance claimed.
-
 ## 0.5.42-dev — Settings fix round: on-device icon/text rendering, direct Google sign-in, accounts in Settings
 
 **CI-compiled release build; not device verified.**

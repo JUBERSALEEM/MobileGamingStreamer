@@ -16,7 +16,7 @@ package com.jubersaleem.mobilegamingstreamer
  * Pure Kotlin, no Android types, no secrets (no keys/tokens/URLs).
  */
 data class BroadcastMetadata(
-    val title: String = "ARCSTREAM",
+    val title: String = "Mobile Gaming Streamer",
     val description: String = "",
     val tags: String = "",
     val category: String = "Gaming",

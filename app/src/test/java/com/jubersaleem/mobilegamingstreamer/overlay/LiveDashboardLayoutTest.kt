@@ -95,13 +95,15 @@ class LiveDashboardLayoutTest {
 
     @Test
     fun textContrastMatchesEachTheme() {
-        // The removed theme switch no longer changes overlay text. Both entry
-        // points resolve fixed ARCSTREAM colors, including the green LIVE dot.
+        // Dark text on the light glass, light text on the dark glass.
         assertTrue((DashboardColors.LIGHT.primaryText ushr 16 and 0xFF) < 0x40)
-        assertEquals(DashboardColors.LIGHT.primaryText, DashboardColors.DARK.primaryText)
-        val live = colors.live
-        assertTrue(((live ushr 8) and 0xFF) > ((live ushr 16) and 0xFF))
-
+        assertTrue((DashboardColors.DARK.primaryText ushr 16 and 0xFF) > 0xE0)
+        // A saturated LIVE red in both themes. The Light ink is deepened for
+        // contrast, so this checks hue (red leads green and blue), not brightness.
+        val lightLive = colors.live
+        val lightRed = (lightLive ushr 16) and 0xFF
+        assertTrue(lightRed - maxOf((lightLive ushr 8) and 0xFF, lightLive and 0xFF) > 0x60)
+        assertTrue((DashboardColors.DARK.live ushr 16 and 0xFF) > 0xC0)
     }
 
     @Test

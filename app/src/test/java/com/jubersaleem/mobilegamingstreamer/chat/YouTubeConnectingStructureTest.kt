@@ -99,7 +99,7 @@ class YouTubeConnectingStructureTest {
 
     @Test
     fun everySignInEntryDisarmsWhenTheUiNeverOpens() {
-        val accounts = src("MainActivity.kt") + src("ArcstreamActivityBridge.kt")
+        val accounts = src("studio/accounts/AccountsPage.kt")
         assertTrue(
             "Settings must disarm when sign-in fails to open",
             accounts.contains("manager.unlink(ChatProviderId.YOUTUBE)") &&
@@ -118,7 +118,7 @@ class YouTubeConnectingStructureTest {
             overlay.contains("manager.unlink(id)") &&
                 overlay.contains("Couldn't open Google sign-in.")
         )
-        val scenes = src("MainActivity.kt")
+        val scenes = src("studio/chat/ChatStatusPanel.kt")
         assertTrue(
             "Scenes must disarm when sign-in fails to open",
             scenes.contains("manager.unlink(ChatProviderId.YOUTUBE)")
@@ -140,7 +140,7 @@ class YouTubeConnectingStructureTest {
 
     @Test
     fun streamPageMatchesSettingsStatusBehavior() {
-        val accounts = src("MainActivity.kt") + src("ArcstreamActivityBridge.kt")
+        val accounts = src("studio/accounts/AccountsPage.kt")
         assertTrue(
             "Accounts must start the shared providers (stale-state healing parity)",
             accounts.contains("manager.startAll()")
@@ -148,7 +148,7 @@ class YouTubeConnectingStructureTest {
         val streamTab = src("StreamControlCentre.kt")
         assertTrue(
             "Stream tab must send YouTube connect to the Accounts hub",
-            src("ArcstreamActivityBridge.kt").contains("signInYouTube = actions.onYouTubeSignIn")
+            streamTab.contains("onConnectYouTube")
         )
     }
 }
