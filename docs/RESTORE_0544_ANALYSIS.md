@@ -94,3 +94,12 @@ APK version 0.5.44/code 51, package unchanged, all four ABIs. SHA256:
 Publication uses the successful source run's artifact without rebuilding. Added
 a publication cross-check of source JUnit totals and zero skipped tests in the
 completed log. Physical-device/network/API-project acceptance remains pending.
+
+## Published verified APK
+Verified publication run 46166674626 succeeded. Its source-log cross-check:
+207 JUnit reports, 2,427 cases/executed, 0 failed, 0 errors, 0 skipped.
+Release: v0.5.44-release.693 (prerelease), target 5795dd0b39bd786c6679d7cbb18936e2bec43177.
+Asset MobileGamingStreamer-0.5.44-release.apk, 59,000,334 bytes, state uploaded.
+GitHub asset digest equals the build attestation SHA256 above. No rebuild was
+performed during publication; older 0.5.42/0.5.43 releases were not overwritten.
+Current branch retains forward history; main was not reset or force-pushed.
