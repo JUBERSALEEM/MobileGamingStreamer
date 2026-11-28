@@ -1,9 +1,6 @@
 name: Android Emulator Smoke Tests
 
 on:
-  push:
-    branches:
-      - 'arena/**'
   workflow_dispatch:
 
 permissions:

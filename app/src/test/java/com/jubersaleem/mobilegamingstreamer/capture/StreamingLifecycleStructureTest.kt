@@ -187,8 +187,12 @@ class StreamingLifecycleStructureTest {
 
     @Test
     fun streamRunsAsForegroundService() {
-        val body = functionBody(service(), "private fun startBroadcast(intent: Intent)")
-        assertTrue(body.contains("startForeground("))
+        val dispatch = functionBody(service(), "override fun onStartCommand")
+        assertTrue(dispatch.indexOf("promoteForStart(it)") < dispatch.indexOf("startBroadcast(it)"))
+        val promote = functionBody(service(), "private fun promoteForStart")
+        assertTrue(promote.contains("startForeground("))
+        assertFalse(promote.contains("ChatManagerHolder"))
+        assertFalse(promote.contains("release("))
     }
 
     @Test

@@ -48,6 +48,10 @@ class FloatingControlService : Service() {
     private val handler = Handler(Looper.getMainLooper())
     private var bubble: ImageView? = null
     private var panel: View? = null
+    private val tabContainers = linkedMapOf<String, LinearLayout>()
+    private val tabButtons = linkedMapOf<String, Button>()
+    private var activeTab = "STREAM"
+    private var mergedPanel = false
     private var compact: View? = null
     private var chatController: OverlayChatController? = null
     private var chatCards: OverlayChatCardsController? = null
@@ -67,7 +71,7 @@ class FloatingControlService : Service() {
     private val configCallbacks = object : ComponentCallbacks {
         override fun onConfigurationChanged(newConfig: Configuration) {
             // Post so the new display metrics are settled before measuring.
-            handler.post { refreshDashboardForDisplay() }
+            handler.post { refreshDashboardForDisplay(); fitPanelToDisplay() }
         }
         override fun onLowMemory() {}
     }
@@ -574,8 +578,42 @@ class FloatingControlService : Service() {
         statusLabel = status
         content.addView(status)
 
+        // Restore the historical separate STREAM / CHAT / SETUP surfaces,
+        // with a persisted merged layout for users who prefer one scroll card.
+        mergedPanel = bubblePrefs.getBoolean("floating_merged_panel", false)
+        tabContainers.clear()
+        tabButtons.clear()
+        val tabs = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        listOf("STREAM", "CHAT", "SETUP").forEach { name ->
+            val button = clayOverlayButton(name, 10f).apply {
+                setOnClickListener { activeTab = name; applyPanelLayout() }
+            }
+            tabButtons[name] = button
+            tabs.addView(button, LinearLayout.LayoutParams(0, dp(40), 1f))
+        }
+        content.addView(tabs)
+        content.addView(clayOverlayButton("", 10f).apply {
+            fun refreshLabel() { text = if (mergedPanel) "LAYOUT: MERGED · tap for separate tabs" else "LAYOUT: SEPARATE · tap to merge" }
+            refreshLabel()
+            setOnClickListener {
+                mergedPanel = !mergedPanel
+                bubblePrefs.edit().putBoolean("floating_merged_panel", mergedPanel).apply()
+                refreshLabel()
+                applyPanelLayout()
+            }
+        })
+        val streamSection = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val setupSection = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val chatContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        tabContainers["STREAM"] = streamSection
+        tabContainers["CHAT"] = chatContainer
+        tabContainers["SETUP"] = setupSection
+        content.addView(streamSection)
+        content.addView(chatContainer)
+        content.addView(setupSection)
+
         // Stream title: the Direct title when one is set, otherwise "—".
-        content.addView(sectionLabel("TITLE"))
+        streamSection.addView(sectionLabel("TITLE"))
         metricTitle = TextView(this).apply {
             text = FloatingMetrics.UNAVAILABLE
             setTextColor(clayPalette.text.toArgb())
@@ -585,27 +623,27 @@ class FloatingControlService : Service() {
             ellipsize = android.text.TextUtils.TruncateAt.END
             setPadding(dp(2), 0, dp(2), 0)
         }
-        content.addView(metricTitle)
+        streamSection.addView(metricTitle)
 
         // Live statistics. Each is "—" until real. WATCHING is concurrent viewers;
         // VIEWS is the total. MESSAGES counts this session's chat only.
-        content.addView(sectionLabel("LIVE"))
+        streamSection.addView(sectionLabel("LIVE"))
         val liveRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         metricWatching = addMetricTile(liveRow, "WATCHING")
         metricViews = addMetricTile(liveRow, "VIEWS")
-        content.addView(liveRow)
+        streamSection.addView(liveRow)
         val liveRow2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         metricMessages = addMetricTile(liveRow2, "MESSAGES")
         metricDuration = addMetricTile(liveRow2, "DURATION")
-        content.addView(liveRow2)
+        streamSection.addView(liveRow2)
 
         // Stream info: resolution, frame rate, bitrate, and the connection line.
-        content.addView(sectionLabel("STREAM"))
+        streamSection.addView(sectionLabel("STREAM"))
         val infoRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         metricResolution = addMetricTile(infoRow, "RESOLUTION")
         metricFps = addMetricTile(infoRow, "FPS")
         metricBitrate = addMetricTile(infoRow, "BITRATE")
-        content.addView(infoRow)
+        streamSection.addView(infoRow)
         connectionLabel = TextView(this).apply {
             text = FloatingMetrics.UNAVAILABLE
             setTextColor(clayPalette.muted.toArgb())
@@ -613,10 +651,10 @@ class FloatingControlService : Service() {
             typeface = Typeface.MONOSPACE
             setPadding(dp(2), dp(4), 0, dp(4))
         }
-        content.addView(connectionLabel)
+        streamSection.addView(connectionLabel)
 
         // Video bitrate requests (real requests to the encoder, not indicators).
-        content.addView(sectionLabel("VIDEO BITRATE REQUEST"))
+        setupSection.addView(sectionLabel("VIDEO BITRATE REQUEST"))
         val bitrateRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         listOf(4000, 6000, 8000, 12000, 16000, 18000).forEach { kbps ->
             val button = clayOverlayButton("${kbps / 1000}M", 10f).apply {
@@ -629,16 +667,16 @@ class FloatingControlService : Service() {
             }
             bitrateRow.addView(button, LinearLayout.LayoutParams(0, dp(48), 1f))
         }
-        content.addView(bitrateRow)
+        setupSection.addView(bitrateRow)
 
         // Controls: three pill switches, each with its real ON/OFF state.
-        content.addView(sectionLabel("CONTROLS"))
+        setupSection.addView(sectionLabel("CONTROLS"))
         val speakerSw = pillSwitch().apply {
             contentDescription = "Local speaker"
             onCheckedChange = { _ -> toggleSpeakerMute() }
         }
         speakerSwitch = speakerSw
-        content.addView(toggleRow("Local speaker", "Mutes this device only. Stream audio is unaffected.", speakerSw))
+        setupSection.addView(toggleRow("Local speaker", "Mutes this device only. Stream audio is unaffected.", speakerSw))
         val streamSw = pillSwitch().apply {
             contentDescription = "Stream audio"
             onCheckedChange = { on ->
@@ -648,7 +686,7 @@ class FloatingControlService : Service() {
             }
         }
         streamAudioSwitch = streamSw
-        content.addView(toggleRow("Stream audio", "Game and microphone in the stream.", streamSw))
+        setupSection.addView(toggleRow("Stream audio", "Game and microphone in the stream.", streamSw))
         // N6 independent mic mute (mic leg only; game keeps flowing).
         val micSw = pillSwitch().apply {
             contentDescription = "Microphone"
@@ -659,7 +697,7 @@ class FloatingControlService : Service() {
             }
         }
         micSwitch = micSw
-        content.addView(toggleRow("Microphone", "Mutes only the mic. Game audio keeps flowing.", micSw))
+        setupSection.addView(toggleRow("Microphone", "Mutes only the mic. Game audio keeps flowing.", micSw))
 
         // Actions: Chat reveals the chat section below; Settings opens the app's
         // Settings page. Both are real navigation, not decoration.
@@ -685,7 +723,7 @@ class FloatingControlService : Service() {
             contentDescription = "Open Settings in the app"
             setOnClickListener { openAppPage(PAGE_SETTINGS) }
         }, LinearLayout.LayoutParams(0, dp(48), 1f).apply { leftMargin = dp(4) })
-        content.addView(actionRow)
+        streamSection.addView(actionRow)
 
         // Stop: two taps while live or starting (see StopConfirmation).
         val stop = clayOverlayButton("", 12f).apply {
@@ -718,7 +756,7 @@ class FloatingControlService : Service() {
             }
         }
         stopButton = stop
-        content.addView(stop, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(48)).apply { topMargin = dp(6) })
+        streamSection.addView(stop, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(48)).apply { topMargin = dp(6) })
 
         // L4b native chat (account linking + live messages + send), below the controls.
         val controller = OverlayChatController(this, ChatManagerHolder.get(this), clayPalette)
@@ -726,7 +764,7 @@ class FloatingControlService : Service() {
         val chatSection = controller.buildSection()
         chatSectionView = chatSection
         // Breathing room between the Stop control and the chat element.
-        content.addView(chatSection, LinearLayout.LayoutParams(
+        chatContainer.addView(chatSection, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
         ).apply { topMargin = dp(12) })
         val footer = TextView(this).apply {
@@ -737,7 +775,8 @@ class FloatingControlService : Service() {
             setPadding(0, dp(8), 0, 0)
         }
         footerLabel = footer
-        content.addView(footer)
+        setupSection.addView(footer)
+        applyPanelLayout()
 
         // The chat section makes the panel taller than one screen on
         // small devices — scroll instead of clipping controls away.
@@ -748,19 +787,19 @@ class FloatingControlService : Service() {
             addView(content)
         }
 
-        val lp = WindowManager.LayoutParams(dp(320), dp(520), type, flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv(), PixelFormat.TRANSLUCENT).apply {
+        val lp = WindowManager.LayoutParams(minOf(dp(320), screenWidthPx() - dp(16)), minOf(dp(520), screenHeightPx() - dp(32)), type, (flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()) or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL, PixelFormat.TRANSLUCENT).apply {
             // TOP|START, matching the bubble: stored x/y are left/top
             // offsets, so the drag clamp means what it says.
             gravity = Gravity.TOP or Gravity.START
             x = dp(12)
-            y = dp(250)
+            y = minOf(dp(100), (screenHeightPx() - height).coerceAtLeast(0))
             softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
         }
         panelParams = lp
         panel = root
         root.visibility = View.GONE
         wm.addView(root, lp)
-        attachWindowDrag(header, root, lp, dp(320), dp(520))
+        attachWindowDrag(header, root, lp, lp.width, lp.height)
     }
 
     /** A small section label inside the card (not a card of its own). */
@@ -818,7 +857,29 @@ class FloatingControlService : Service() {
     }
 
     /** Scrolls the card to the chat section. The chat section is already part of the card. */
+    private fun applyPanelLayout() {
+        tabContainers.forEach { (name, view) ->
+            view.visibility = if (mergedPanel || name == activeTab) View.VISIBLE else View.GONE
+        }
+        tabButtons.forEach { (name, button) ->
+            button.alpha = if (mergedPanel || name == activeTab) 1f else 0.55f
+        }
+    }
+
+    private fun fitPanelToDisplay() {
+        val root = panel ?: return
+        val lp = panelParams ?: return
+        lp.width = minOf(dp(320), (screenWidthPx() - dp(16)).coerceAtLeast(dp(48)))
+        lp.height = minOf(dp(520), (screenHeightPx() - dp(32)).coerceAtLeast(dp(48)))
+        val position = OverlayPosition(lp.x, lp.y).clamp(screenWidthPx(), screenHeightPx(), lp.width, lp.height)
+        lp.x = position.left
+        lp.y = position.top
+        try { wm.updateViewLayout(root, lp) } catch (_: Exception) { }
+    }
+
     private fun revealChatSection() {
+        activeTab = "CHAT"
+        applyPanelLayout()
         val scroll = panel as? ScrollView ?: return
         val section = chatSectionView ?: return
         scroll.smoothScrollTo(0, section.top)
@@ -1227,6 +1288,7 @@ class FloatingControlService : Service() {
     }
 
     private fun showPanel() {
+        fitPanelToDisplay()
         handler.removeCallbacks(dimRunnable)
         compact?.visibility = View.GONE
         bubble?.visibility = View.GONE

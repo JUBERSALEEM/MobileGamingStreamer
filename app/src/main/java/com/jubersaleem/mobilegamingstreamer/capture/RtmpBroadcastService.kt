@@ -525,7 +525,11 @@ class RtmpBroadcastService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
-            ACTION_START -> intent?.let { startBroadcast(it) }
+            ACTION_START -> intent?.let {
+                // Settle the foreground-start deadline BEFORE every veto,
+                // validation, old-session teardown or chat/encoder operation.
+                if (promoteForStart(it)) startBroadcast(it)
+            }
             ACTION_STOP -> stopBroadcast()
             ACTION_SET_BITRATE -> intent?.let { setBitrate(it) }
             ACTION_SET_VISUAL_QUALITY -> intent?.let { setVisualQuality(it) }
@@ -1515,6 +1519,34 @@ class RtmpBroadcastService : Service() {
         update(CaptureSessionPolicy.CAPTURE_REAUTH_DENIED_MESSAGE)
     }
 
+    /** Minimal foreground promotion; deliberately no aggregate/prefs/codec work. */
+    private fun promoteForStart(intent: Intent): Boolean {
+        if (foregroundPromoted) return true
+        return try {
+            ensureChannel()
+            val startup = Notification.Builder(this, CHANNEL_ID)
+                .setSmallIcon(com.jubersaleem.mobilegamingstreamer.R.drawable.ic_stat_mgs)
+                .setContentTitle("Mobile Gaming Streamer")
+                .setContentText("Preparing screen broadcast…")
+                .setOngoing(true)
+                .build()
+            val audioMode = intent.getStringExtra(EXTRA_AUDIO_MODE) ?: AUDIO_MODE_BALANCED
+            startForeground(NOTIFICATION_ID, startup,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION or
+                    (if (audioMode != AUDIO_MODE_GAME) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0))
+            foregroundPromoted = true
+            CrashCapture.crumb(this, "foreground promotion complete")
+            true
+        } catch (error: Exception) {
+            CrashCapture.crumb(this, "foreground promotion failed: ${error.javaClass.simpleName}")
+            publishState(false, "Unable to start foreground capture: ${error.javaClass.simpleName}. Check screen/audio permissions.", 0L)
+            stopSelf()
+            false
+        }
+    }
+
+    private var foregroundPromoted = false
+
     private fun startBroadcast(intent: Intent) {
         // P2: a session-less STOP that raced this START vetoes it — the
         // user already cancelled, so no session may launch. Terminal
@@ -1701,7 +1733,6 @@ class RtmpBroadcastService : Service() {
         micMuted = getSharedPreferences(STATE_PREFS, MODE_PRIVATE).getBoolean(KEY_MIC_MUTED, false)
         val audioMode = intent.getStringExtra(EXTRA_AUDIO_MODE) ?: AUDIO_MODE_BALANCED
         activeAudioMode = audioMode
-        val usesMicrophone = audioMode != AUDIO_MODE_GAME
         // P3: the catch below must know which source was SELECTED
         // (policy decision), not merely which was explicit — the
         // exception fallback stays available to scene sessions now
@@ -1709,16 +1740,7 @@ class RtmpBroadcastService : Service() {
         var sceneSourceSelected = false
         publishState(false, BroadcastStatusMessages.PREPARING_ENCODER, 0L)
         try {
-            startForeground(
-                NOTIFICATION_ID,
-                notification("Preparing video encoder…"),
-                if (Build.VERSION.SDK_INT >= 29) {
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION or
-                        (if (usesMicrophone) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0)
-                } else {
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
-                }
-            )
+            // Already promoted synchronously by onStartCommand, before any early return.
             var activeProfileLabel = "Preparing video profile"
         val checker = object : ConnectChecker {
                 override fun onConnectionStarted(url: String) {
@@ -1839,6 +1861,7 @@ class RtmpBroadcastService : Service() {
                     // the terminal health verdict instead of UNKNOWN.
                     healthMonitor.onStopped()
                     stopForeground(STOP_FOREGROUND_REMOVE)
+                    foregroundPromoted = false
                     stopSelf()
                 }
                 override fun onAuthError() {
@@ -2383,6 +2406,10 @@ class RtmpBroadcastService : Service() {
         handler.postDelayed(dualStartupDeadline, STARTUP_TIMEOUT_MS)
         publishState(false, BroadcastStatusMessages.CONNECTING, 0L)
         update(BroadcastStatusMessages.CONNECTING)
+        // Independent encoders need the SAME stats worker as shared output.
+        startDirectControlPlane()
+        handler.removeCallbacks(sessionHeartbeat)
+        handler.post(sessionHeartbeat)
         recordDiagnostic(DiagnosticEventId.SESSION_STARTED, "dual output starting: " + plan.describeSafe())
         Log.i(TAG, "dual output starting: " + plan.describeSafe())
         return true
@@ -3060,7 +3087,6 @@ class RtmpBroadcastService : Service() {
         stopDirectLiveVerification()
         directLiveVerifyStop = false
         val worker = Thread({
-            var transitionAttempts = 0
             val deadlineMs = SystemClock.elapsedRealtime() + DIRECT_LIVE_VERIFY_TIMEOUT_MS
             while (!directLiveVerifyStop && !stopping) {
                 val token = when (val auth = ChatManagerHolder.directTokens(this).authorizeSilently()) {
@@ -3089,12 +3115,14 @@ class RtmpBroadcastService : Service() {
                     }
                 }
                 if (directLiveVerifyStop || stopping) return@Thread
-                if (!directLiveConfirmed && transitionAttempts < 5) {
-                    transitionAttempts += 1
-                    requestDirectTransition(broadcastId, YouTubeDirectApi.Transition.LIVE, token)
+                if (!directSpend(YouTubeDirectApi.COST_BROADCAST_GET)) {
+                    setDirectPhase(com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle.DirectPhase.FAILED,
+                        "YouTube verification paused: daily control API budget reached.", liveConfirmed = false)
+                    return@Thread
                 }
-                if (directLiveVerifyStop || stopping) return@Thread
-                when (val outcome = YouTubeDirectApi.getBroadcast(UrlConnectionTransport(), token, broadcastId)) {
+                val verification = YouTubeDirectApi.getBroadcast(UrlConnectionTransport(), token, broadcastId)
+                settleDirectRefund(verification, YouTubeDirectApi.COST_BROADCAST_GET)
+                when (val outcome = verification) {
                     is YouTubeChatApi.ApiOutcome.Ok -> {
                         val broadcast = outcome.value
                         val lifecycle = broadcast?.lifeCycleStatus?.ifBlank { null }
@@ -3124,6 +3152,17 @@ class RtmpBroadcastService : Service() {
                                 return@Thread
                             }
                             else -> {
+                                val boundId = broadcast.boundStreamId
+                                if (!boundId.isNullOrBlank() && directSpend(YouTubeDirectApi.COST_LIST)) {
+                                    val ingest = YouTubeDirectApi.getStreamStatus(UrlConnectionTransport(), token, boundId)
+                                    settleDirectRefund(ingest, YouTubeDirectApi.COST_LIST)
+                                    val active = ingest is YouTubeChatApi.ApiOutcome.Ok && ingest.value == "active"
+                                    val target = com.jubersaleem.mobilegamingstreamer.direct.YouTubeLiveTransitionPolicy.next(
+                                        lifecycle, broadcast.monitorStreamEnabled, active)
+                                    if (target != null && !stopping && !directLiveVerifyStop) {
+                                        requestDirectTransition(broadcastId, target, token)
+                                    }
+                                }
                                 val phase = if (recoveryDriver.state.phase == StreamPhase.RECONNECTING) {
                                     com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle.DirectPhase.RECONNECTING
                                 } else {
@@ -3333,6 +3372,11 @@ class RtmpBroadcastService : Service() {
                 return false
             }
         }
+        // Recover authoritative LIVE after the initial deadline (slow ingest).
+        // A video's old actualStartTime is NOT proof of current lifecycle.
+        if (!directLiveConfirmed && directLiveVerifyWorker?.isAlive != true && !stopping) {
+            startDirectLiveVerification(broadcastId)
+        }
         // The guardrail reservation decides whether a request actually
         // goes out: a refused spend never reaches Google, so it must
         // not land in the session ledger either.
@@ -3458,6 +3502,7 @@ class RtmpBroadcastService : Service() {
     private fun directStatsSpend(cost: Int): Boolean =
         directSpendCapped(cost, DirectQuota.STATS_CAP, DirectQuota.KEY_STATS_LEDGER)
 
+    @Synchronized
     private fun directSpendCapped(cost: Int, cap: Int, key: String): Boolean {
         return try {
             val prefs = getSharedPreferences(DirectQuota.PREFS, MODE_PRIVATE)
@@ -3483,6 +3528,7 @@ class RtmpBroadcastService : Service() {
         directRefundCapped(cost, DirectQuota.KEY_STATS_LEDGER)
     }
 
+    @Synchronized
     private fun directRefundCapped(cost: Int, key: String) {
         try {
             val prefs = getSharedPreferences(DirectQuota.PREFS, MODE_PRIVATE)
@@ -3695,6 +3741,7 @@ class RtmpBroadcastService : Service() {
         // terminal health verdict (e.g. STALLED) instead of UNKNOWN.
         healthMonitor.onStopped()
         stopForeground(STOP_FOREGROUND_REMOVE)
+                    foregroundPromoted = false
         stopSelf()
     }
 

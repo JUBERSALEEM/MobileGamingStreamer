@@ -341,6 +341,18 @@ object YouTubeDirectApi {
      * (liberal acceptance for fakes), and an empty `items` reads as
      * null (gone), never as an error.
      */
+    /** Read the EXACT bound stream; never pick another active stream on the channel. */
+    fun getStreamStatus(transport: HttpTransport, accessToken: String, streamId: String): YouTubeChatApi.ApiOutcome<String?> {
+        val result = transport.get(
+            YouTubeChatApi.API_BASE + "/liveStreams?part=status&id=${YouTubeChatApi.urlEncode(streamId)}",
+            authHeaders(accessToken)
+        ) ?: return YouTubeChatApi.ApiOutcome.TransportFailed
+        if (result.code != 200) return YouTubeChatApi.ApiOutcome.Error(
+            YouTubeChatApi.parseApiError(result.body, result.code, "liveStreams.get", YouTubeChatApi.transportMetaOf(result)))
+        val item = JsonLite.parse(result.body)?.arr("items")?.firstOrNull()
+        return YouTubeChatApi.ApiOutcome.Ok(item?.obj("status")?.str("streamStatus"))
+    }
+
     fun getBroadcast(
         transport: HttpTransport,
         accessToken: String,

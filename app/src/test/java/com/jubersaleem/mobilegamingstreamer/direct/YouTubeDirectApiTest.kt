@@ -43,6 +43,23 @@ class YouTubeDirectApiTest {
         }
     }
 
+    @Test fun exactBoundStreamStatusRead() {
+        val transport = FakeTransport { _, url ->
+            assertTrue(url.contains("/liveStreams?part=status&id=bound-1"))
+            HttpTransport.Result(200, """{"items":[{"status":{"streamStatus":"active"}}]}""")
+        }
+        val result = YouTubeDirectApi.getStreamStatus(transport, "token", "bound-1")
+        assertTrue(result is YouTubeChatApi.ApiOutcome.Ok)
+        assertEquals("active", (result as YouTubeChatApi.ApiOutcome.Ok).value)
+    }
+
+    @Test fun missingBoundStreamIsNotActive() {
+        val transport = FakeTransport { _, _ -> HttpTransport.Result(200, """{"items":[]}""") }
+        val result = YouTubeDirectApi.getStreamStatus(transport, "token", "missing")
+        assertTrue(result is YouTubeChatApi.ApiOutcome.Ok)
+        assertEquals(null, (result as YouTubeChatApi.ApiOutcome.Ok).value)
+    }
+
     private fun ok(body: String) = HttpTransport.Result(200, body)
 
     /**
