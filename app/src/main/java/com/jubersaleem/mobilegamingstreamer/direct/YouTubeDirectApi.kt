@@ -444,14 +444,14 @@ object YouTubeDirectApi {
         val cdn = root.obj("cdn")
         val declaredResolution = cdn?.str("resolution")?.ifBlank { null }
         val declaredFrameRate = cdn?.str("frameRate")?.ifBlank { null }
-        val ingestion = cdn?.obj("ingestionInfo")
+        val ingestion = cdn?.obj("ingestionInfo") ?: return null
         // Prefer the endpoint actually supplied by YouTube for TLS/443.
         // Never invent an ingest hostname or rewrite a user's custom RTMP URL.
-        val secure = ingestion?.str("rtmpsIngestionAddress")?.takeIf {
+        val secure = ingestion.str("rtmpsIngestionAddress")?.takeIf {
             it.startsWith("rtmps://", ignoreCase = true) &&
                 com.jubersaleem.mobilegamingstreamer.StreamUrlValidator.isValidRtmpServerUrl(it)
         }
-        val address = secure ?: ingestion?.str("ingestionAddress")?.ifBlank { null } ?: return null
+        val address = secure ?: ingestion.str("ingestionAddress")?.ifBlank { null } ?: return null
         return DirectStream(
             id = id,
             title = snippet?.str("title").orEmpty(),
