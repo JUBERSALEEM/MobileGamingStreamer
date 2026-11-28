@@ -83,3 +83,14 @@ even when Google supplied TLS/443. Prefer the valid API-supplied RTMPS endpoint,
 with the original supplied RTMP fallback. This can avoid carrier/firewall port
 1935 blocks; no user-entered Custom RTMP hostname/key is rewritten. Added a full
 provisioning test proving the TLS address flows to the final publish URL.
+
+## Green release validation
+Source 5795dd0b39bd786c6679d7cbb18936e2bec43177 passed full release workflow
+46165878757: unit tests and executed-test gate, Android lint, release assembly,
+pinned certificate, zipalign, byte-copy equality, packaging and API 34 emulator
+install/launch. Only failure-only diagnostic/upload steps were skipped.
+APK version 0.5.44/code 51, package unchanged, all four ABIs. SHA256:
+14c76863b6e4f77a672c8a041f3ab79812898e8f3c6403d0d595a76856c3b501.
+Publication uses the successful source run's artifact without rebuilding. Added
+a publication cross-check of source JUnit totals and zero skipped tests in the
+completed log. Physical-device/network/API-project acceptance remains pending.

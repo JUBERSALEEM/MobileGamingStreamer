@@ -49,6 +49,20 @@ jobs:
           test "$HEAD_SHA" = "$SHA" || { echo "::error::Source run built $HEAD_SHA, not $SHA"; exit 1; }
           echo "RUN_NUMBER=$RUN_NUMBER" >> "$GITHUB_ENV"
 
+      - name: Cross-check source test execution before publishing
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ inputs.source_run_id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh run view "$RUN_ID" --repo "$REPO" --log > source-run.log
+          COUNTS="$(grep 'test files: .*executed:' source-run.log | sed 's/.*test files:/test files:/' | tail -n 1)"
+          test -n "$COUNTS" || { echo "::error::No executed-test evidence in source run"; exit 1; }
+          echo "$COUNTS" | grep -Eq 'executed: [1-9][0-9]*, failed: 0, errors: 0, skipped: 0$'
+          echo "::notice::$COUNTS"
+
       - name: Check out the built commit
         uses: actions/checkout@v4
         with:
