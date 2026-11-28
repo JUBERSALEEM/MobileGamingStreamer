@@ -100,6 +100,8 @@ class PlayServicesYouTubeTokens(appContext: Context) : YouTubeTokenSupplier {
     /** Last minted access token (memory only) — what revoke acts on. */
     private var lastAccessToken: String? = null
     private val cacheLock = Any()
+    private val authorizeLock = Any()
+    private var tokenRememberedAt = 0L
 
     private val request = AuthorizationRequest.builder()
         .setRequestedScopes(
@@ -110,8 +112,13 @@ class PlayServicesYouTubeTokens(appContext: Context) : YouTubeTokenSupplier {
         )
         .build()
 
-    override fun authorizeSilently(): SilentAuth {
-        return try {
+    override fun authorizeSilently(): SilentAuth = synchronized(authorizeLock) auth@{
+        val cached = synchronized(cacheLock) {
+            val age = android.os.SystemClock.elapsedRealtime() - tokenRememberedAt
+            lastAccessToken?.takeIf { age in 0 until 300_000L }
+        }
+        if (cached != null) return@auth SilentAuth.Granted(cached)
+        try {
             breadcrumbOAuthIdentity()
             val result = Tasks.await(
                 Identity.getAuthorizationClient(app).authorize(request),
@@ -141,7 +148,10 @@ class PlayServicesYouTubeTokens(appContext: Context) : YouTubeTokenSupplier {
     override fun rememberToken(accessToken: String) {
         try {
             synchronized(cacheLock) {
-                if (accessToken.isNotBlank()) lastAccessToken = accessToken
+                if (accessToken.isNotBlank()) {
+                    lastAccessToken = accessToken
+                    tokenRememberedAt = android.os.SystemClock.elapsedRealtime()
+                }
             }
         } catch (_: Exception) {
         }
@@ -385,7 +395,7 @@ object ChatManagerHolder {
                 mapOf(
                     ChatProviderId.YOUTUBE to YouTubeChatProvider(
                         transport = transport,
-                        tokens = PlayServicesYouTubeTokens(app),
+                        tokens = directTokens(app),
                         quotaStore = PrefsChatQuotaStore(app),
                         chatFreshnessMs = YouTubeChatApi.decodeFreshnessMs(
                             try {

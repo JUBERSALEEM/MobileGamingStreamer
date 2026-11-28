@@ -191,7 +191,7 @@ object DirectProvisioning {
                 return Outcome.Failed(DirectErrors.transport(), spent)
             }
         }
-        val broadcast = broadcasts.firstOrNull { isReusableBroadcast(it) }?.also { reused = true }
+        val broadcast = broadcasts.firstOrNull { isReusableBroadcast(it) && it.privacy == privacy }?.also { reused = true }
             ?: run {
                 if (!spend(YouTubeDirectApi.COST_INSERT)) {
                     return Outcome.Failed(DirectErrors.quotaGuardrail(), spent)
@@ -267,7 +267,7 @@ object DirectProvisioning {
 
         val address = stream.ingestionAddress.trimEnd('/')
         val key = stream.streamKey.trim()
-        if (!address.startsWith("rtmp://", ignoreCase = true) || key.isEmpty()) {
+        if (!com.jubersaleem.mobilegamingstreamer.StreamUrlValidator.isValidRtmpServerUrl(address) || key.isEmpty()) {
             return Outcome.Failed(
                 DirectErrors.fromApi(
                     YouTubeChatApi.ApiError(
@@ -327,7 +327,7 @@ object DirectProvisioning {
         profile: CdnProfile? = null
     ): Boolean {
         if (stream.streamKey.isBlank()) return false
-        if (!stream.ingestionAddress.startsWith("rtmp://", ignoreCase = true)) return false
+        if (!com.jubersaleem.mobilegamingstreamer.StreamUrlValidator.isValidRtmpServerUrl(stream.ingestionAddress)) return false
         if (stream.streamStatus == "active" || stream.streamStatus == "error") return false
         // Declared rendition must be compatible with what this session
         // will really send. A stream minted for 1080p30 reused by a

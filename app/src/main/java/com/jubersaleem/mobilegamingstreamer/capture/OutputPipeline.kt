@@ -101,7 +101,7 @@ class OutputPipeline(
     /** Drain-thread only. Bounds this output's own transport backlog. */
     private val backlog = VideoBacklogPolicy.forOutput(fps)
 
-    private var codec: MediaCodec? = null
+    @Volatile private var codec: MediaCodec? = null
     private var inputSurface: Surface? = null
     private var drainThread: Thread? = null
     private val running = AtomicBoolean(false)
@@ -350,6 +350,20 @@ class OutputPipeline(
         try {
             activeClient.disconnect()
         } catch (_: Exception) {
+        }
+    }
+
+    /** Runtime retune: no projection, reconnect or YouTube API dependency. */
+    fun setVideoBitrate(bps: Int): Boolean {
+        val active = codec ?: return false
+        return try {
+            active.setParameters(android.os.Bundle().apply {
+                putInt(MediaCodec.PARAMETER_KEY_VIDEO_BITRATE, bps)
+            })
+            true
+        } catch (error: Exception) {
+            Log.w(TAG, "[$id] bitrate retune refused: ${error.javaClass.simpleName}")
+            false
         }
     }
 

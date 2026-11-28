@@ -571,6 +571,18 @@ class RtmpBroadcastService : Service() {
         // N6: the manual choice is ALSO the governor ceiling (the
         // governor hunts at or below it, never above).
         val raw = intent.getIntExtra(EXTRA_BITRATE, 4_000_000)
+        val dual = activeDualEngine
+        if (dual != null) {
+            val applied = dual.setVideoBitrate(raw)
+            requestedBitrateBps = raw.coerceIn(BitratePolicy.GLOBAL_MIN_BPS, BitratePolicy.GLOBAL_MAX_BPS)
+            // A mixed-output session has no single applied bitrate.
+            appliedBitrateBps = applied.values.distinct().singleOrNull() ?: 0
+            abrLastProof = if (applied.isEmpty()) "Bitrate change refused by active encoders"
+                else "Applied " + applied.entries.joinToString { (id, bps) -> "${dualLabels[id] ?: id}: ${bps / 1000} kbps" }
+            abrLastProofMs = SystemClock.elapsedRealtime()
+            update(abrLastProof)
+            return
+        }
         val requested = BitratePolicy.clampBitrate(activeProfileQuality, activeProfileFps, raw)
         requestedBitrateBps = requested
         val active = display

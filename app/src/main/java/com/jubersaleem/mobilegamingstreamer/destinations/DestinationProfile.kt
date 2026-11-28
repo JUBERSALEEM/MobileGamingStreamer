@@ -99,7 +99,7 @@ object AudioCodecs {
  *   user is told instead of being sent something else.
  */
 object DestinationProfileRules {
-    const val DEFAULT_QUALITY = "1080p"
+    const val DEFAULT_QUALITY = "1440p"
     const val DEFAULT_FPS = 30
     const val DEFAULT_AUDIO_KBPS = 128
     const val DEFAULT_SAMPLE_RATE = 48_000

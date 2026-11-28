@@ -214,7 +214,7 @@ class MainActivity : ComponentActivity() {
     // [provisioned] is memory-only and cleared after handoff).
     private var provisioning by mutableStateOf(false)
     private var directTitle by mutableStateOf("Mobile Gaming Streamer")
-    private var directPrivacy by mutableStateOf("unlisted")
+    private var directPrivacy by mutableStateOf("public")
     private var provisionThread: Thread? = null
     @Volatile private var provisionCancelled = false
     private var provisioned: DirectProvisioning.Provisioned? = null
@@ -328,6 +328,10 @@ class MainActivity : ComponentActivity() {
 
     private val broadcastStatusReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == RtmpBroadcastService.ACTION_STOP) {
+                if (provisioning || pendingLive || awaitingYouTubeGrant || (broadcastStarting && !broadcastActive)) onStopLive()
+                return
+            }
             if (intent?.action != RtmpBroadcastService.ACTION_STATUS) return
             broadcastActive = intent.getBooleanExtra(RtmpBroadcastService.EXTRA_STATUS_ACTIVE, false)
             status = intent.getStringExtra(RtmpBroadcastService.EXTRA_STATUS_MESSAGE) ?: status
@@ -499,7 +503,9 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         restoreBroadcastState()
-        val filter = IntentFilter(RtmpBroadcastService.ACTION_STATUS)
+        val filter = IntentFilter(RtmpBroadcastService.ACTION_STATUS).apply {
+            addAction(RtmpBroadcastService.ACTION_STOP)
+        }
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(broadcastStatusReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
         else registerReceiver(broadcastStatusReceiver, filter)
         // Keep the GO LIVE gate live while the Stream page is open:
@@ -1042,9 +1048,9 @@ class MainActivity : ComponentActivity() {
         abrEnabled = appPreferences.getBoolean("abr_enabled", true)
         directTitle = appPreferences.getString("direct_title", "Mobile Gaming Streamer")
             ?.ifBlank { "Mobile Gaming Streamer" } ?: "Mobile Gaming Streamer"
-        directPrivacy = appPreferences.getString("direct_privacy", "unlisted")
+        directPrivacy = appPreferences.getString("direct_privacy", "public")
             ?.takeIf { YouTubeDirectApi.Privacy.isValid(it) }
-            ?: "unlisted"
+            ?: "public"
         // Appearance + broadcast metadata (persistent, local-only).
         themeMode = ThemePrefs.decode(
             appPreferences.getString(ThemePrefs.KEY_THEME_MODE, null)
@@ -1708,6 +1714,13 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+        // Local controls must be visible before any Google/network work.
+        // Missing permission is handled by the existing explicit settings route.
+        if (Settings.canDrawOverlays(this)) {
+            startService(Intent(this, FloatingControlService::class.java)
+                .setAction(FloatingControlService.ACTION_SHOW))
+        }
+
         // YouTube leg (when selected): provision the bound broadcast +
         // stream first; projection follows on success.
         if (selection.youtube) {
@@ -1912,7 +1925,9 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 val outcome = DirectProvisioning.provision(
-                    UrlConnectionTransport(), token, title, privacy,
+                    com.jubersaleem.mobilegamingstreamer.direct.AuthorizedYouTubeTransport(
+                        UrlConnectionTransport(), token, ChatManagerHolder.directTokens(this)
+                    ), token, title, privacy,
                     provisioningNowIso(), profile = declaredProfile,
                     refund = ::directRefund, spend = ::directSpend,
                     enableAutoStart = !dualPlanned
@@ -2081,7 +2096,6 @@ class MainActivity : ComponentActivity() {
             prefs.getString(DestinationProfileCodec.PREFS_KEY, null)
         )
         val landscape = orientation != "PORTRAIT"
-        val fpsValue = fps.toIntOrNull() ?: 30
         // Seed every destination the user can publish to, from the
         // legacy global settings, the first time it appears. Stored
         // profiles are never overwritten by this.
@@ -2089,8 +2103,15 @@ class MainActivity : ComponentActivity() {
             listOf(CustomDestinationPolicy.YOUTUBE_ID)
         for (id in known) {
             stored = DestinationProfileCodec.migrateLegacySession(
-                stored, id, quality, fpsValue, landscape
+                stored, id, "1440p", 30, landscape
             )
+        }
+        if (!prefs.getBoolean("profiles_0544_2k30", false)) {
+            stored = stored.mapValues { (_, profile) ->
+                profile.copy(quality = "1440p", fps = 30, videoBitrateKbps = 0)
+            }
+            prefs.edit().putString(DestinationProfileCodec.PREFS_KEY, DestinationProfileCodec.encode(stored))
+                .putBoolean("profiles_0544_2k30", true).apply()
         }
         return DestinationProfileCodec.retainOnly(stored, known.toSet())
     }

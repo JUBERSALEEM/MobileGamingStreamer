@@ -1,3 +1,12 @@
+## 0.5.44-dev — Restore pre-rewrite UI and repair local stream controls
+
+- Restored the complete 8256edf working source baseline (not the ARCSTREAM rewrite).
+- YouTube and Custom RTMP output defaults are 1440p (2K) at 30 FPS. One-time upgrade resets existing profiles to this requested setup; subsequent edits persist.
+- New YouTube metadata defaults to Public. Explicitly saved privacy is preserved.
+- Floating controls are shown before YouTube provisioning, not after API/ingest connection.
+- Floating bitrate requests now retune each independent MediaCodec; previously they only reached the single-encoder path.
+- Live YouTube/RTMP receiver and physical-device performance acceptance still require a configured device/account.
+
 ## 0.5.42-dev — Settings fix round: on-device icon/text rendering, direct Google sign-in, accounts in Settings
 
 **CI-compiled release build; not device verified.**
