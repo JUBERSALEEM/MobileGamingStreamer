@@ -37,6 +37,12 @@ class StartupPipelineWiring(unittest.TestCase):
         self.assertIn('StartupPipeline.STAGE', A)
         self.assertIn('StartupPipeline.EXTRA_STAGE', S)
         self.assertIn('state.startupDetail', UI)
+    def test_guide_reopen_keeps_live_truth_and_cancelled_review_is_recoverable(self):
+        opened = A.split('onOpenStartupGuide = {', 1)[1].split('onDismissStartupGuide', 1)[0]
+        self.assertIn('if (broadcastActive)', opened)
+        self.assertIn('showStartupStage("LIVE", status)', opened)
+        self.assertIn('showStartupStage("PARTIAL", status)', opened)
+        self.assertIn('Publication review was cancelled.', A)
     def test_user_consent_not_automated(self):
         self.assertIn('Android permission dialogs require your confirmation', UI)
         self.assertIn('acknowledgeGoLiveTap(confirmed = true)', A)

@@ -1433,7 +1433,11 @@ class MainActivity : ComponentActivity() {
                         onGoLive = { acknowledgeGoLiveTap() },
                         onOpenStartupGuide = {
                             startupGuideVisible = true
-                            if (!broadcastStarting && !broadcastActive && !provisioning && !pendingLive && startupStage !in listOf("ERROR", "STOPPED")) {
+                            if (broadcastActive) {
+                                showStartupStage("LIVE", status)
+                            } else if (status.startsWith(BroadcastStatusMessages.PARTLY_LIVE_PREFIX)) {
+                                showStartupStage("PARTIAL", status)
+                            } else if (!broadcastStarting && !provisioning && !pendingLive && !lastGoLiveStartDispatched && startupStage !in listOf("ERROR", "STOPPED")) {
                                 showStartupStage("DESTINATIONS", "Turn on each platform you intend to publish to. Add or edit destinations on Stream if anything is missing.")
                             }
                         },
@@ -1480,7 +1484,11 @@ class MainActivity : ComponentActivity() {
                             showAccessibilityDisclosure = false
                             resumeAfterMicrophoneDisclosure = false
                         },
-                        onDismissBroadcastConsent = { broadcastConsentSummary = null },
+                        onDismissBroadcastConsent = {
+                            broadcastConsentSummary = null
+                            startupGuideVisible = true
+                            showStartupStage("OUTPUT", "Publication review was cancelled. Check outputs, then continue only when you are ready to publish.")
+                        },
                         onConfirmBroadcastConsent = { acknowledgeGoLiveTap(confirmed = true) },
                         onConfirmAccessibility = {
                             // Record only the explicit in-app affirmative action.
