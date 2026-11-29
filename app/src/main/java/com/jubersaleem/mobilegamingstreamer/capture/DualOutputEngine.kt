@@ -134,6 +134,8 @@ internal class DualOutputEngine(
     private var captureSurface: Surface? = null
 
     private val renderer = OutputGlProgram()
+    /** Render-thread only: refreshed for each latched producer buffer. */
+    private val producerTextureTransform = FloatArray(16)
     private val running = AtomicBoolean(false)
 
     /** One-shot: teardown runs exactly once even if start and the service both release. */
@@ -793,6 +795,7 @@ internal class DualOutputEngine(
             if (gotFrame) {
                 try {
                     texture.updateTexImage()
+                    texture.getTransformMatrix(producerTextureTransform)
                 } catch (_: Exception) {
                     // A capture failure while running cannot silently leave outputs LIVE.
                     if (!released.get()) {
@@ -883,6 +886,7 @@ internal class DualOutputEngine(
         // cleared to black, which is exactly what FIT means on a stream.
         renderer.draw(
             oesTextureId = sharedTextureId,
+            producerTransform = producerTextureTransform,
             cropLeft = u0,
             cropTop = v0,
             cropRight = u1,

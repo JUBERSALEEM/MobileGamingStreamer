@@ -30,6 +30,13 @@ class ReservationWiring(unittest.TestCase):
         self.assertIn('CaptureFrameGate.timedOut(',render)
         self.assertNotIn('clearPipeline(',render)
         self.assertLess(render.index('if (!hasLatchedFrame)'),render.index('drawPipeline(pipeline)'))
+    def test_producer_transform_reaches_per_output_shader(self):
+        engine=(ROOT/'capture/DualOutputEngine.kt').read_text()
+        shader=(ROOT/'capture/OutputGlProgram.kt').read_text()
+        self.assertIn('texture.getTransformMatrix(producerTextureTransform)',engine)
+        self.assertIn('producerTransform = producerTextureTransform',engine)
+        self.assertIn('CaptureTextureTransform.compose(',shader)
+
     def test_dual_status_not_overwritten_with_legacy_status(self):
         service=(ROOT/'capture/RtmpBroadcastService.kt').read_text()
         update=service.split('private fun update(message:',1)[1].split('private fun ',1)[0]

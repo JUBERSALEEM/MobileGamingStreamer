@@ -1,3 +1,13 @@
+## 0.5.51-dev (code 62) — Mixed-orientation capture repair candidate
+
+- Compose each independent output crop with the actual SurfaceTexture producer transform; preserve Android's buffer flips, rotation and crop adjustment instead of sampling as an identity texture.
+- Do not encode synthetic black canvases before the first captured frame. Fail clearly if no first capture frame arrives within 10 seconds; retain static-screen repeats after a real frame.
+- Prevent independent-engine notifications from being overwritten by idle/connecting legacy single-engine state.
+- Distinguish encoded-video transport readiness from YouTube receiver verification; include Direct event ID and API phase in expanded notifications.
+- Retain the 0.5.50 distinct-key allocator and bounded explicit YouTube recheck action.
+- Mixed landscape/portrait is supported through two independent encoder pipelines subject to actual device capabilities. This path currently requires Standard picture processing. Three differently rendered destinations remain unsupported.
+- Automated regression and APK install checks do not certify phone-to-YouTube playback. Publish as a repair candidate pending physical receiver acceptance; do not treat a black Studio preview as solved solely by CI.
+
 ## 0.5.50-dev (code 61) — YouTube multistream key allocation and bounded verification
 
 - Exclude keys assigned to selected vertical/manual YouTube outputs when Direct reuses an idle stream; retain duplicate-key safety checks.

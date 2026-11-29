@@ -95,6 +95,7 @@ internal class OutputGlProgram {
      */
     fun draw(
         oesTextureId: Int,
+        producerTransform: FloatArray,
         cropLeft: Float,
         cropTop: Float,
         cropRight: Float,
@@ -111,8 +112,8 @@ internal class OutputGlProgram {
 
         // The crop is a UV sub-rectangle: scale/offset the unit quad's
         // texture coordinates to sample exactly that region.
-        dstMatrix(
-            stMatrix,
+        CaptureTextureTransform.compose(
+            stMatrix, producerTransform,
             cropLeft, cropTop,
             cropRight - cropLeft,
             cropBottom - cropTop
@@ -159,20 +160,6 @@ internal class OutputGlProgram {
             return 0
         }
         return shader
-    }
-
-    /**
-     * Column-major scale+translate matrix that maps the unit square onto
-     * the requested UV sub-rectangle.
-     */
-    private fun dstMatrix(out: FloatArray, u: Float, v: Float, w: Float, h: Float) {
-        java.util.Arrays.fill(out, 0f)
-        out[0] = w      // x scale
-        out[5] = h      // y scale
-        out[10] = 1f
-        out[12] = u     // x offset
-        out[13] = v     // y offset
-        out[15] = 1f
     }
 
     private fun floatBufferOf(vararg values: Float): FloatBuffer =
