@@ -18,7 +18,7 @@ class AudioNoiseHardening(unittest.TestCase):
         game_callback = MIX.split("private val gameCallback=", 1)[1].split("override fun create", 1)[0]
         self.assertNotIn("VoiceOptimizer", game_callback)
         self.assertNotIn("processor.process", game_callback)
-        self.assertIn("processor.process(frame.buffer,frame.offset,frame.size)", MIX)
+        self.assertIn("processor.process(frame.buffer,frame.offset,frame.size,AudioStudioStore.settings,nsAttached)", MIX)
 
     def test_gain_boost_is_bounded_and_speech_qualified(self):
         self.assertIn("maxGainDb = if (preserveSpeakerPlayback) 3f else 6f", DSP)

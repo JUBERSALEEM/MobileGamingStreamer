@@ -555,7 +555,7 @@ class FloatingControlService : Service() {
         }, LinearLayout.LayoutParams(dp(32), dp(32)).apply { rightMargin = dp(10) })
         val titles = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         titles.addView(TextView(this).apply {
-            text = "Mobile Gaming Streamer"
+            text = "ARCSTREAM"
             setTextColor(clayPalette.text.toArgb())
             textSize = 13f
             typeface = Typeface.DEFAULT_BOLD
@@ -607,7 +607,7 @@ class FloatingControlService : Service() {
         }
         content.addView(tabs)
         content.addView(clayOverlayButton("", 10f).apply {
-            fun refreshLabel() { text = if (mergedPanel) "LAYOUT: MERGED · tap for separate tabs" else "LAYOUT: SEPARATE · tap to merge" }
+            fun refreshLabel() { text = if (mergedPanel) "LAYOUT: MERGED · tap for separate tabs" else "⋯  Layout options · separate tabs" }
             refreshLabel()
             setOnClickListener {
                 mergedPanel = !mergedPanel
@@ -626,46 +626,32 @@ class FloatingControlService : Service() {
         content.addView(chatContainer)
         content.addView(setupSection)
 
-        // Stream title: the Direct title when one is set, otherwise "—".
-        streamSection.addView(sectionLabel("TITLE"))
-        metricTitle = TextView(this).apply {
-            text = FloatingMetrics.UNAVAILABLE
-            setTextColor(clayPalette.text.toArgb())
-            textSize = 13f
-            typeface = Typeface.DEFAULT_BOLD
-            maxLines = 2
-            ellipsize = android.text.TextUtils.TruncateAt.END
-            setPadding(dp(2), 0, dp(2), 0)
-        }
-        streamSection.addView(metricTitle)
-
-        // Live statistics. Each is "—" until real. WATCHING is concurrent viewers;
-        // VIEWS is the total. MESSAGES counts this session's chat only.
-        streamSection.addView(sectionLabel("LIVE"))
-        val liveRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        metricWatching = addMetricTile(liveRow, "WATCHING")
-        metricViews = addMetricTile(liveRow, "VIEWS")
-        streamSection.addView(liveRow)
-        val liveRow2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        metricMessages = addMetricTile(liveRow2, "MESSAGES")
-        metricDuration = addMetricTile(liveRow2, "DURATION")
-        streamSection.addView(liveRow2)
-
-        // Stream info: resolution, frame rate, bitrate, and the connection line.
-        streamSection.addView(sectionLabel("STREAM"))
-        val infoRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        metricResolution = addMetricTile(infoRow, "RESOLUTION")
-        metricFps = addMetricTile(infoRow, "FPS")
-        metricBitrate = addMetricTile(infoRow, "BITRATE")
-        streamSection.addView(infoRow)
-        connectionLabel = TextView(this).apply {
-            text = FloatingMetrics.UNAVAILABLE
-            setTextColor(clayPalette.muted.toArgb())
-            textSize = 10f
-            typeface = Typeface.MONOSPACE
-            setPadding(dp(2), dp(4), 0, dp(4))
-        }
-        streamSection.addView(connectionLabel)
+        val overview = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0,dp(10),0,dp(10)) }
+        val vitals = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val resolutionRow = LinearLayout(this)
+        metricResolution = addMetricTile(resolutionRow, "RESOLUTION")
+        metricFps = addMetricTile(resolutionRow, "FPS")
+        vitals.addView(resolutionRow)
+        val bitrateInfo = LinearLayout(this)
+        metricBitrate = addMetricTile(bitrateInfo, "BITRATE")
+        vitals.addView(bitrateInfo)
+        connectionLabel = TextView(this).apply { text="—";textSize=11f;setTextColor(ArcOverlayStyle.MUTED);setPadding(dp(6),dp(8),dp(4),dp(8)) }
+        vitals.addView(connectionLabel)
+        overview.addView(vitals,LinearLayout.LayoutParams(0,-2,0.4f))
+        val destinations=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL;setPadding(dp(12),dp(8),dp(12),dp(8));background=ArcOverlayStyle.panel(resources.displayMetrics.density) }
+        destinations.addView(sectionLabel("DESTINATIONS / OUTPUTS"))
+        destinationLabel?.let { label -> (label.parent as? android.view.ViewGroup)?.removeView(label);label.maxLines=8;label.textSize=12f;destinations.addView(label) }
+        metricTitle = TextView(this).apply {contentDescription="TITLE";textSize=12f;setTextColor(ArcOverlayStyle.TEXT);maxLines=2}
+        destinations.addView(metricTitle)
+        destinations.addView(clayOverlayButton("＋  Manage destinations",11f).apply {setOnClickListener{openAppPage("STREAM")}})
+        overview.addView(destinations,LinearLayout.LayoutParams(0,-2,0.6f))
+        streamSection.addView(overview)
+        val statsRow=LinearLayout(this)
+        metricWatching = addMetricTile(statsRow,"WATCHING")
+        metricViews = addMetricTile(statsRow,"VIEWS")
+        metricMessages = addMetricTile(statsRow,"MESSAGES")
+        metricDuration = addMetricTile(statsRow,"DURATION")
+        streamSection.addView(statsRow)
 
         // Video bitrate requests (real requests to the encoder, not indicators).
         setupSection.addView(sectionLabel("VIDEO BITRATE REQUEST"))
@@ -684,7 +670,10 @@ class FloatingControlService : Service() {
         setupSection.addView(bitrateRow)
 
         // Controls: three pill switches, each with its real ON/OFF state.
-        setupSection.addView(sectionLabel("CONTROLS"))
+        setupSection.addView(sectionLabel("AUDIO ROUTING"))
+        setupSection.addView(clayOverlayButton("♫  AUDIO STUDIO · SOURCE PROCESSING",12f).apply {
+            setOnClickListener { startActivity(Intent(this@FloatingControlService, com.jubersaleem.mobilegamingstreamer.AudioStudioActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        })
         val speakerSw = pillSwitch().apply {
             contentDescription = "Local speaker"
             onCheckedChange = { _ -> toggleSpeakerMute() }
@@ -737,7 +726,7 @@ class FloatingControlService : Service() {
             contentDescription = "Open Settings in the app"
             setOnClickListener { openAppPage(PAGE_SETTINGS) }
         }, LinearLayout.LayoutParams(0, dp(48), 1f).apply { leftMargin = dp(4) })
-        streamSection.addView(actionRow)
+        setupSection.addView(actionRow)
 
         // Stop: two taps while live or starting (see StopConfirmation).
         val stop = clayOverlayButton("", 12f).apply {
@@ -796,12 +785,12 @@ class FloatingControlService : Service() {
         // small devices — scroll instead of clipping controls away.
         val root = ScrollView(this).apply {
             background = panelSurfaceBackground()
-            elevation = dp(18).toFloat()
+            elevation = 0f
             clipToOutline = true
             addView(content)
         }
 
-        val lp = WindowManager.LayoutParams(minOf(dp(320), screenWidthPx() - dp(16)), minOf(dp(520), screenHeightPx() - dp(32)), type, (flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()) or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL, PixelFormat.TRANSLUCENT).apply {
+        val lp = WindowManager.LayoutParams(minOf(dp(560), screenWidthPx() - dp(16)), minOf(dp(420), screenHeightPx() - dp(32)), type, (flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()) or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL, PixelFormat.TRANSLUCENT).apply {
             // TOP|START, matching the bubble: stored x/y are left/top
             // offsets, so the drag clamp means what it says.
             gravity = Gravity.TOP or Gravity.START
@@ -830,7 +819,7 @@ class FloatingControlService : Service() {
         val cell = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(8), dp(6), dp(8), dp(6))
-            background = overlayButtonBackground(clayPalette.inset.toArgb())
+            background = ArcOverlayStyle.surface(resources.displayMetrics.density)
         }
         cell.addView(TextView(this).apply {
             text = caption
@@ -876,15 +865,17 @@ class FloatingControlService : Service() {
             view.visibility = if (mergedPanel || name == activeTab) View.VISIBLE else View.GONE
         }
         tabButtons.forEach { (name, button) ->
-            button.alpha = if (mergedPanel || name == activeTab) 1f else 0.55f
+            button.alpha = 1f
+            button.background = ArcOverlayStyle.surface(resources.displayMetrics.density,active = name == activeTab)
+            button.setTextColor(if(name == activeTab) ArcOverlayStyle.TEXT else ArcOverlayStyle.MUTED)
         }
     }
 
     private fun fitPanelToDisplay() {
         val root = panel ?: return
         val lp = panelParams ?: return
-        lp.width = minOf(dp(320), (screenWidthPx() - dp(16)).coerceAtLeast(dp(48)))
-        lp.height = minOf(dp(520), (screenHeightPx() - dp(32)).coerceAtLeast(dp(48)))
+        lp.width = minOf(dp(560), (screenWidthPx() - dp(16)).coerceAtLeast(dp(48)))
+        lp.height = minOf(dp(420), (screenHeightPx() - dp(32)).coerceAtLeast(dp(48)))
         val position = OverlayPosition(lp.x, lp.y).clamp(screenWidthPx(), screenHeightPx(), lp.width, lp.height)
         lp.x = position.left
         lp.y = position.top
@@ -1653,28 +1644,18 @@ class FloatingControlService : Service() {
      * the clay tokens from the design-tokens doc; text tints are the
      * lightened variants that hold contrast on the dark surface.
      */
-    private fun panelSurfaceBackground(): GradientDrawable {
-        val colors = intArrayOf(clayPalette.surface.copy(alpha = 0.8f).toArgb(), clayPalette.surfaceDeep.copy(alpha = 0.8f).toArgb())
-        return GradientDrawable(GradientDrawable.Orientation.TL_BR, colors).apply {
-            cornerRadius = dp(26).toFloat()
-            setStroke(dp(1), clayPalette.edge.copy(alpha = 0.53f).toArgb())
-        }
-    }
-
-    private fun overlayButtonBackground(color: Int): GradientDrawable =
-        GradientDrawable().apply {
-            cornerRadius = dp(16).toFloat()
-            setColor(color)
-            setStroke(dp(1), clayPalette.edge.toArgb())
-        }
+    private fun panelSurfaceBackground(): GradientDrawable = ArcOverlayStyle.panel(resources.displayMetrics.density)
+    private fun overlayButtonBackground(color: Int): GradientDrawable = ArcOverlayStyle.surface(
+        resources.displayMetrics.density, destructive = color == ArcOverlayStyle.RED,
+        active = color == ArcOverlayStyle.BLUE)
 
     /** Dark clay platform button used by the overlay controls. */
     /** An iOS-style pill switch in the current theme's clay colours. */
     private fun pillSwitch(): PillSwitchView = PillSwitchView(
         this,
-        onColor = clayPalette.secondary.toArgb(),
+        onColor = ArcOverlayStyle.BLUE,
         offColor = clayPalette.inset.toArgb(),
-        knobOnColor = clayPalette.surface.toArgb(),
+        knobOnColor = ArcOverlayStyle.TEXT,
         knobOffColor = clayPalette.text.toArgb(),
         rimColor = clayPalette.disabled.toArgb(),
         widthPx = dp(52),
@@ -1725,10 +1706,12 @@ class FloatingControlService : Service() {
         Button(this).apply {
             text = label
             this.textSize = textSize
+            stateListAnimator = null
+            typeface = Typeface.DEFAULT_BOLD
             isAllCaps = false
             setTextColor(clayPalette.text.toArgb())
             backgroundTintList = null
-            background = overlayButtonBackground(clayPalette.inset.toArgb())
+            background = ArcOverlayStyle.surface(resources.displayMetrics.density)
             minimumHeight = dp(48)
             setPadding(dp(10), 0, dp(10), 0)
         }

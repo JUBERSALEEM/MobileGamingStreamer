@@ -18,10 +18,8 @@ internal object OverlayTheme {
     fun material(prefs: SharedPreferences): MgsMaterial =
         ThemePrefs.decodeMaterial(prefs.getString(ThemePrefs.KEY_THEME_MATERIAL, null))
 
-    fun palette(prefs: SharedPreferences, darkTheme: Boolean): MgsPalette =
-        ThemePrefs.decodePalette(prefs.getString(ThemePrefs.KEY_THEME_PALETTE, null))
-            .palette(darkTheme)
-            .withMaterial(material(prefs))
+    fun palette(prefs: SharedPreferences, darkTheme: Boolean): MgsPalette = ArcOverlayStyle.palette
+
 }
 
 /**

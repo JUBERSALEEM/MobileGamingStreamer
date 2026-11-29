@@ -507,6 +507,7 @@ class RtmpBroadcastService : Service() {
     @Suppress("UnspecifiedRegisterReceiverFlag")
     override fun onCreate() {
         super.onCreate()
+        AudioStudioStore.load(this)
         val filter = IntentFilter().apply {
             addAction(ACTION_STOP)
             addAction(ACTION_SET_BITRATE)
@@ -1305,7 +1306,9 @@ class RtmpBroadcastService : Service() {
         activeHeadset = preferredInput != null
         val built: AudioSource = when (activeAudioMode) {
             AUDIO_MODE_MIC -> ProcessedMixAudioSource(projection, false, micSource).apply { setPreferredDevice(preferredInput); setMicrophoneGain(1.0f) }
-            AUDIO_MODE_GAME -> InternalAudioSource(projection)
+            AUDIO_MODE_GAME -> InternalAudioSource(projection).also { source ->
+                source.setAudioEffect(GameStreamAudioEffect({ source.sampleRate }, { source.isStereo }))
+            }
             AUDIO_MODE_NORMAL, AUDIO_MODE_BOTH -> ProcessedMixAudioSource(projection, true, micSource).apply { setPreferredDevice(preferredInput); setMicrophoneGain(1.0f); setPlaybackGain(1.0f) }
             else -> ProcessedMixAudioSource(projection, true, micSource).apply { setPreferredDevice(preferredInput); setMicrophoneGain(1.6f); setPlaybackGain(1.0f) }
         }
@@ -4190,6 +4193,9 @@ class RtmpBroadcastService : Service() {
     // The foreground service owns the broadcast until explicit STOP or projection revocation.
 
     override fun onDestroy() {
+        AudioStudioStore.attached=false
+        AudioStudioStore.nativeAec=false;AudioStudioStore.nativeNs=false
+        AudioStudioStore.masterPeak=0f;AudioStudioStore.microphonePeak=0f
         // Terminal invalidation first: the display release below triggers an
         // async library onDisconnect that posts after destruction and must
         // not overwrite the terminal state published here.

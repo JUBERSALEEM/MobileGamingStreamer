@@ -133,7 +133,9 @@ class OverlayChatController(
         }
         sendInput = input
         sendRow.addView(input, LinearLayout.LayoutParams(0, dp(48), 1f))
-        val send = smallButton("SEND").apply {
+        val send = smallButton("➤").apply {
+            contentDescription = "Send message"
+            background = ArcOverlayStyle.surface(service.resources.displayMetrics.density,active=true)
             setOnClickListener { sendTapped() }
         }
         sendRow.addView(send, LinearLayout.LayoutParams(dp(72), dp(48)))

@@ -1,0 +1,35 @@
+"""Source contracts supplement, not replace, executable DSP/device tests."""
+from pathlib import Path
+import unittest
+R=Path(__file__).resolve().parents[1]/'app/src/main/java/com/jubersaleem/mobilegamingstreamer'
+class ArcstreamAudio(unittest.TestCase):
+    def test_dsp_in_both_capture_routes(self):
+        mix=(R/'capture/ProcessedMixAudioSource.kt').read_text()
+        service=(R/'capture/RtmpBroadcastService.kt').read_text()
+        self.assertIn('gameProcessor?.process(raw,AudioStudioStore.settings)',mix)
+        self.assertIn('GameStreamAudioEffect({ source.sampleRate }, { source.isStereo })',service)
+        self.assertIn('finishMix(Pcm16AudioMixer.mix',mix)
+    def test_native_ns_ownership_and_no_double_suppression(self):
+        dsp=(R/'capture/MicrophoneAudioDsp.kt').read_text()
+        self.assertIn('s.noiseReduction && !nativeNs',dsp)
+        self.assertIn('if (!s.microphone) return input.copyOfRange',dsp)
+    def test_pcm_threads_do_not_read_preferences(self):
+        for f in ['capture/AudioStudioEngine.kt','capture/GameStreamAudioEffect.kt','capture/ProcessedMixAudioSource.kt']:
+            self.assertNotIn('getSharedPreferences', (R/f).read_text())
+    def test_status_cleanup_and_existing_independent_mutes(self):
+        mix=(R/'capture/ProcessedMixAudioSource.kt').read_text()
+        self.assertIn('AudioStudioStore.attached=false',mix)
+        self.assertIn('runCatching{aec?.release()}',mix)
+        self.assertIn('if (micMuted) 0f else',mix)
+    def test_no_new_monitor_or_samsung_effect_claim(self):
+        activity=(R/'AudioStudioActivity.kt').read_text()
+        self.assertIn('LOCAL PLAYBACK · UNSUPPORTED HERE',activity)
+        self.assertNotIn('AudioTrack(', (R/'capture/AudioStudioEngine.kt').read_text())
+    def test_overlay_new_surface_and_real_shortcut(self):
+        overlay=(R/'overlay/FloatingControlService.kt').read_text()
+        pill=(R/'overlay/LiveDashboardView.kt').read_text()
+        self.assertIn('ArcOverlayStyle.panel',overlay)
+        self.assertIn('AudioStudioActivity::class.java',overlay)
+        self.assertIn('background = ArcOverlayStyle.panel',pill)
+        self.assertIn('stopConfirm',overlay)
+if __name__=='__main__':unittest.main()

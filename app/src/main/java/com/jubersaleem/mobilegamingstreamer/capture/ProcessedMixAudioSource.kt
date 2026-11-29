@@ -23,6 +23,14 @@ class ProcessedMixAudioSource(
 ) : AudioSource() {
  private val micFrames=ArrayBlockingQueue<Frame>(4);private val gameFrames=ArrayBlockingQueue<Frame>(4)
  @Volatile private var voiceChain:VoiceOptimizer?=null
+ private var gameProcessor:StereoGameProcessor?=null
+ private var masterProcessor:StreamMasterProcessor?=null
+ private fun finishMix(data:ByteArray):ByteArray {
+  val result=masterProcessor?.process(data,AudioStudioStore.settings)?:data
+  AudioStudioStore.masterPeak=masterProcessor?.peak?:0f
+  AudioStudioStore.clipCount=masterProcessor?.clippedSamples?:0L
+  return result
+ }
 
  /**
   * The leg that failed in the most recent create(), or null when it succeeded
@@ -45,15 +53,23 @@ class ProcessedMixAudioSource(
   override fun inputPCMData(frame:Frame){
    if(!running || !validFrame(frame))return
    val processor=voiceChain?:return
-   val data=processor.process(frame.buffer,frame.offset,frame.size)
+   val nativeNoiseWanted=AudioStudioStore.settings.microphone && AudioStudioStore.settings.noiseReduction
+   ns?.let { effect -> runCatching { if(effect.enabled!=nativeNoiseWanted) effect.enabled=nativeNoiseWanted } }
+   AudioStudioStore.nativeNs=nsAttached
+   AudioStudioStore.nativeAec=aecAttached
+   val data=processor.process(frame.buffer,frame.offset,frame.size,AudioStudioStore.settings,nsAttached)
+   var peak=0
+   var index=frame.offset
+   while(index+1<frame.offset+frame.size){val n=((frame.buffer[index].toInt() and 255) or (frame.buffer[index+1].toInt() shl 8)).toShort().toInt();peak=maxOf(peak,kotlin.math.abs(n));index+=2}
+   AudioStudioStore.microphonePeak=peak/32768f
    if(!running)return
    val clean=Frame(data,0,data.size,frame.timeStamp)
    if(includeGamePlayback)offerLatest(micFrames,clean)
-   else output?.inputPCMData(Frame(if(muted)ByteArray(clean.size)else Pcm16AudioMixer.mix(clean.buffer,null,effectiveMicGain(),0f),0,clean.size,clean.timeStamp))
+   else output?.inputPCMData(Frame(if(muted)ByteArray(clean.size)else finishMix(Pcm16AudioMixer.mix(clean.buffer,null,effectiveMicGain(),0f)),0,clean.size,clean.timeStamp))
   }
  }
  private val gameCallback=object:GetMicrophoneData{
-  override fun inputPCMData(frame:Frame){if(!running || !validFrame(frame))return;val data=frame.buffer.copyOfRange(frame.offset,frame.offset+frame.size);offerLatest(gameFrames,Frame(data,0,data.size,frame.timeStamp))}
+  override fun inputPCMData(frame:Frame){if(!running || !validFrame(frame))return;val raw=frame.buffer.copyOfRange(frame.offset,frame.offset+frame.size);val data=gameProcessor?.process(raw,AudioStudioStore.settings)?:raw;offerLatest(gameFrames,Frame(data,0,data.size,frame.timeStamp))}
  }
  private var gameManager=SafeMicrophoneManager(gameCallback)
  override fun create(sampleRate:Int,isStereo:Boolean,echoCanceler:Boolean,noiseSuppressor:Boolean):Boolean{
@@ -64,6 +80,8 @@ class ProcessedMixAudioSource(
   // A fresh manager also resets RootEncoder's private "created" flag after prepare-only release.
   gameManager=SafeMicrophoneManager(gameCallback)
   failedLeg=null
+  gameProcessor=StereoGameProcessor(sampleRate,if(isStereo)2 else 1)
+  masterProcessor=StreamMasterProcessor(if(isStereo)2 else 1)
   val accessibilityService = MgsMicAccessibilityService.instance
   micManager = accessibilityService?.createMicrophoneManager(micCallback) ?: SafeMicrophoneManager(micCallback)
   val mic = micManager ?: run { failedLeg=AudioLeg.MICROPHONE; return false }
@@ -100,6 +118,9 @@ class ProcessedMixAudioSource(
    val cfg=AudioPlaybackCaptureConfiguration.Builder(projection).addMatchingUsage(AudioAttributes.USAGE_MEDIA).addMatchingUsage(AudioAttributes.USAGE_GAME).addMatchingUsage(AudioAttributes.USAGE_UNKNOWN).build()
    if(!gameManager.createInternalMicrophone(cfg,sampleRate,isStereo,false,false)){Log.e(TAG,"Playback AudioRecord init failed");failedLeg=AudioLeg.GAME_AUDIO;releaseResources();return false}
   }
+  AudioStudioStore.attached=false
+  AudioStudioStore.nativeAec=aecAttached;AudioStudioStore.nativeNs=nsAttached
+  AudioStudioStore.detail="Processed split capture prepared · " + sampleRate + " Hz · " + (if(isStereo)"stereo" else "mono")
   Log.i(TAG,"Split inputs ready rate="+sampleRate+" game="+includeGamePlayback+" micSource="+microphoneAudioSource+" accessibility="+(accessibilityService != null)+" preserveSpeaker="+preserveSpeakerPlayback+" AEC="+aecAttached+" NS="+nsAttached+" voiceChain=adaptive-reduction+gate+speech-agc+compressor+presence highpass="+MIC_HIGHPASS_HZ+"Hz playbackDSP=off")
   return true
  }
@@ -118,13 +139,15 @@ class ProcessedMixAudioSource(
   */
  fun setMicMuted(muted: Boolean) { micMuted = muted }
  val isMicMuted: Boolean get() = micMuted
- private fun effectiveMicGain(): Float = if (micMuted) 0f else micGain
+ private fun effectiveMicGain(): Float = if (micMuted) 0f else micGain * AudioStudioStore.settings.micGain
  fun setMicrophoneGain(value:Float){micGain=if(value.isFinite())value.coerceIn(0f,2f)else 1f}
  fun setPlaybackGain(value:Float){gameGain=if(value.isFinite())value.coerceIn(0f,2f)else 1f}
  fun mute(){muted=true}
  fun unMute(){muted=false}
  override fun start(getMicrophoneData:GetMicrophoneData){
   output=getMicrophoneData;if(running)return;if(!created)throw IllegalStateException("Audio source not prepared");running=true
+  AudioStudioStore.attached=true
+  AudioStudioStore.hasMicrophone=true;AudioStudioStore.hasGame=includeGamePlayback
   try{if(includeGamePlayback){
    val worker=Thread({mixLoop()},"MGS-AudioMixer").apply{priority=Thread.NORM_PRIORITY}
    mixerThread=worker;worker.start();gameManager.start()
@@ -153,7 +176,7 @@ class ProcessedMixAudioSource(
   // A microphone interruption must not erase otherwise available game audio.
   val micData=mic?.buffer?:ByteArray(game!!.size)
   val size=maxOf(micData.size,game?.size?:0)
-  val data=if(muted)ByteArray(size)else Pcm16AudioMixer.mix(micData,game?.buffer,effectiveMicGain(),gameGain)
+  val data=if(muted)ByteArray(size)else finishMix(Pcm16AudioMixer.mix(micData,game?.buffer,effectiveMicGain(),gameGain * AudioStudioStore.settings.gameGain))
   val timestamp=maxOf(mic?.timeStamp?:0L,game?.timeStamp?:0L,lastOutputTimestamp+1L)
   lastOutputTimestamp=timestamp
   output?.inputPCMData(Frame(data,0,data.size,timestamp))
@@ -176,6 +199,10 @@ class ProcessedMixAudioSource(
  }
  private fun releaseResources(){
   releaseAudioEffects();voiceChain=null
+  gameProcessor=null;masterProcessor=null
+  AudioStudioStore.attached=false;AudioStudioStore.nativeAec=false;AudioStudioStore.nativeNs=false
+  AudioStudioStore.masterPeak=0f;AudioStudioStore.microphonePeak=0f
+  AudioStudioStore.detail="Disabled · no processed capture session"
   micManager?.safeStop();micManager=null
   if(includeGamePlayback)gameManager.safeStop()
  }

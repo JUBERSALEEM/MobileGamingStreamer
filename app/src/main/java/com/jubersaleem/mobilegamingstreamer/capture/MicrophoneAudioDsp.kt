@@ -346,14 +346,27 @@ internal class VoiceOptimizer(
     private val compressor = VoiceCompressor(sampleRate, channels)
     private val presence = VoicePresenceEq(sampleRate, channels, gainDb = 1f)
 
-    fun process(input: ByteArray, offset: Int = 0, size: Int = input.size - offset): ByteArray {
+    fun process(input: ByteArray, offset: Int = 0, size: Int = input.size - offset,
+        settings: AudioStudioSettings = AudioStudioSettings(), nativeNs: Boolean = false): ByteArray {
+        val s = settings.validated()
+        if (!s.microphone) return input.copyOfRange(offset, offset + size)
         var stage = highPass.process(input, offset, size)
         stage = rumblePass?.process(stage) ?: stage
-        stage = noiseReducer.process(stage)
-        stage = gate.process(stage)
-        stage = autoGain.process(stage, allowBoost = noiseReducer.speechLikely)
+        if (s.noiseReduction && !nativeNs) {
+            val dry = stage
+            stage = noiseReducer.process(stage)
+            stage = gate.process(stage)
+            if (s.noiseMix < 1f) {
+                var i=0
+                while(i+1<stage.size) {
+                    writeS16(stage,i,readS16(dry,i)*(1f-s.noiseMix)+readS16(stage,i)*s.noiseMix)
+                    i+=2
+                }
+            }
+        }
+        if (s.autoGain) stage = autoGain.process(stage, allowBoost = noiseReducer.speechLikely && !nativeNs)
         stage = compressor.process(stage)
-        return presence.process(stage)
+        return if (s.clarity) presence.process(stage) else stage
     }
 }
 

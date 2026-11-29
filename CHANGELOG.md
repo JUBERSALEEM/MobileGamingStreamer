@@ -1,3 +1,10 @@
+## 0.5.49-dev — ARCSTREAM floating HUD and source-aware Audio Studio
+
+- Replace the floating-only surface/tabs/pill with dark navy gaming HUD tokens, inline metrics, compact encoder/destination layout and blue active controls. Preserve existing overlay lifecycle, chat, independent mutes, bitrate requests, position/clamping and stop confirmation.
+- Add real Audio Studio controls and bounded persistence: microphone software bypass, noise blend, speech-qualified AGC, clarity, source gains, independent game tonal/dynamics processing and stream master peak ceiling/meters.
+- Reuse the existing split capture and add DSP to RootEncoder's game-only effect hook; avoid double native/software NS. No local monitoring, proprietary Samsung effects or universal speaker-DSP claim.
+- Add DSP, persistence/source-state and production View render tests. Physical S25 Ultra, exact screenshot fidelity and full receiver audio acceptance are not yet verified. This is an implementation checkpoint, not an audio-quality certification.
+
 ## 0.5.48-dev (code 59) — Identity-based YouTube preflight and embedded setup
 
 - Allow Direct plus manual YouTube RTMP with distinct keys on the same public ingest host; preserve duplicate URL/key rejection across protocols and primary/backup hosts.
