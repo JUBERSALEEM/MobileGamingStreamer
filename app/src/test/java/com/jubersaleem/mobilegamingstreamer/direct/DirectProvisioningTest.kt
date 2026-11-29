@@ -17,6 +17,7 @@ class DirectProvisioningTest {
         var handler: (method: String, url: String) -> HttpTransport.Result? = { _, _ -> null }
     ) : HttpTransport {
         val calls = mutableListOf<String>()
+        val jsonBodies = mutableListOf<String>()
         override fun wallMs(): Long = 1_000L
         override fun get(url: String, headers: Map<String, String>): HttpTransport.Result? {
             calls.add("GET $url")
@@ -34,6 +35,7 @@ class DirectProvisioningTest {
             body: String
         ): HttpTransport.Result? {
             calls.add("POST $url")
+            jsonBodies.add(body)
             return handler("POST", url)
         }
     }
@@ -70,6 +72,38 @@ class DirectProvisioningTest {
             "\"contentDetails\":{" +
             "\"enableAutoStart\":true,\"monitorStream\":{\"enableMonitorStream\":false}" +
             (if (bound == null) "" else ",\"boundStreamId\":\"$bound\"") + "}}"
+    }
+
+    @Test fun reviewedMetadataIsSentAndMismatchedEventIsNotReused() {
+        val t = FakeTransport { method, url ->
+            when {
+                method == "GET" && url.contains("/liveStreams") -> ok("{\"items\":[${streamJson("s-idle")}]}")
+                method == "GET" && url.contains("/liveBroadcasts") -> ok("{\"items\":[${broadcastJson("old", "ready")}]}")
+                method == "POST" && url.contains("/liveBroadcasts/bind") -> ok(broadcastJson("new", "ready", "s-idle"))
+                method == "POST" && url.contains("/liveBroadcasts") -> ok(broadcastJson("new", "ready"))
+                else -> null
+            }
+        }
+        val result = DirectProvisioning.provision(t,"tok","Reviewed title","unlisted",
+            "2026-11-25T12:00:00Z",description="Reviewed description") { true }
+        assertTrue(result is DirectProvisioning.Outcome.Ok)
+        assertTrue(t.jsonBodies.any { it.contains("Reviewed description") && it.contains("Reviewed title") })
+        assertTrue(t.calls.any { it.startsWith("POST") && it.contains("/liveBroadcasts?part=") })
+    }
+
+    @Test fun exactReviewedMetadataCanReuseEligibleEvent() {
+        val t = FakeTransport { method, url ->
+            when {
+                method == "GET" && url.contains("/liveStreams") -> ok("{\"items\":[${streamJson("s-idle")}]}")
+                method == "GET" && url.contains("/liveBroadcasts") -> ok("{\"items\":[${broadcastJson("old", "ready")}]}")
+                method == "POST" && url.contains("/liveBroadcasts/bind") -> ok(broadcastJson("old", "ready", "s-idle"))
+                else -> null
+            }
+        }
+        val result = DirectProvisioning.provision(t,"tok","B old","unlisted",
+            "2026-11-25T12:00:00Z",description="D") { true }
+        assertTrue(result is DirectProvisioning.Outcome.Ok)
+        assertTrue(t.calls.none { it.startsWith("POST") && it.contains("/liveBroadcasts?part=") })
     }
 
     @Test fun fullCreatePathBindsAndBuildsRtmpUrl() {

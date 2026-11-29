@@ -9,8 +9,9 @@ object StartupPipeline {
     const val UPDATED = "startup_checkpoint_elapsed_v1"
     const val EXTRA_ATTEMPT = "startup_attempt_v1"
     const val EXTRA_STAGE = "startup_checkpoint_v1"
+    const val ENCODER_REPORT = "startup_prepared_profiles_v1"
 
-    val stages = listOf("DESTINATIONS", "OUTPUT", "REVIEW", "PREPARING", "AUDIO_PERMISSION",
+    val stages = listOf("DESTINATIONS", "METADATA", "ORIENTATION", "RESOLUTION", "FRAMERATE", "BITRATE", "PICTURE", "OUTPUT", "REVIEW", "PREPARING", "AUDIO_PERMISSION",
         "CAPTURE_PERMISSION", "DISPATCHED", "SERVICE_RECEIVED", "VALIDATING", "CAPTURE", "ENCODER", "CONNECTING", "LIVE")
 
     fun timeoutMessage(stage: String, elapsedMs: Long): String? = when {

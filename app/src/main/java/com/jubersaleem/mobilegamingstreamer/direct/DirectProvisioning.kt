@@ -107,6 +107,8 @@ object DirectProvisioning {
         /** Passed to a newly inserted broadcast only. Reused broadcasts keep their stored setting. */
         enableAutoStart: Boolean = true,
         refund: (cost: Int) -> Unit = {},
+        /** null retains legacy reuse; an explicit description requires matching reviewed metadata. */
+        description: String? = null,
         spend: (cost: Int) -> Boolean
     ): Outcome {
         var spent = 0
@@ -191,7 +193,8 @@ object DirectProvisioning {
                 return Outcome.Failed(DirectErrors.transport(), spent)
             }
         }
-        val broadcast = broadcasts.firstOrNull { isReusableBroadcast(it) && it.privacy == privacy }?.also { reused = true }
+        val broadcast = broadcasts.firstOrNull { isReusableBroadcast(it) && it.privacy == privacy &&
+            (description == null || (it.title == sessionTitle && it.description == description)) }?.also { reused = true }
             ?: run {
                 if (!spend(YouTubeDirectApi.COST_INSERT)) {
                     return Outcome.Failed(DirectErrors.quotaGuardrail(), spent)
@@ -200,7 +203,7 @@ object DirectProvisioning {
                 when (
                     val created = YouTubeDirectApi.insertBroadcast(
                         transport, accessToken, sessionTitle,
-                        "Streamed live from Mobile Gaming Streamer.",
+                        description ?: "Streamed live from Mobile Gaming Streamer.",
                         privacy, scheduledStartIso, enableAutoStart
                     )
                 ) {

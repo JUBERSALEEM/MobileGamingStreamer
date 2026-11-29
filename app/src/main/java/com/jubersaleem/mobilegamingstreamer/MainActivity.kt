@@ -177,6 +177,7 @@ class MainActivity : ComponentActivity() {
     private var liveSelectedProfiles: Map<String, DestinationProfile> = emptyMap()
     /** Platform codec read once per process. Read-only; runs no encoder test. */
     private val encoderEvidence: DeviceEncoderEvidence by lazy { EncoderEvidenceReader.read() }
+    private val startupCapabilityProbe by lazy { liveCapabilityProbe() }
     private var iframeSeconds by mutableStateOf("2")
     private var profileSupport by mutableStateOf(VideoCapabilityGate.allSupported())
     // Honest per-combo states for labels. UNKNOWN until the probe reports.
@@ -250,6 +251,7 @@ class MainActivity : ComponentActivity() {
     private var startupToken = 0L
     private var startupGuideVisible by mutableStateOf(false)
     private var startupStage by mutableStateOf("DESTINATIONS")
+    private var startupEncoderReport by mutableStateOf<String?>(null)
     private var startupDetail by mutableStateOf("Select every destination you want this stream to reach.")
     private var startupAttemptId = ""
     private var startupStageSince = android.os.SystemClock.elapsedRealtime()
@@ -296,6 +298,7 @@ class MainActivity : ComponentActivity() {
                 val detail = prefs.getString(StartupPipeline.DETAIL, null)
                 if (stage != null && detail != null) {
                     showStartupStage(stage, detail)
+                    startupEncoderReport = prefs.getString(StartupPipeline.ENCODER_REPORT, null)
                     if (stage in listOf("ERROR", "STOPPED")) {
                         broadcastStarting = false
                         status = detail
@@ -305,7 +308,7 @@ class MainActivity : ComponentActivity() {
         }
         StartupPipeline.timeoutMessage(startupStage,
             android.os.SystemClock.elapsedRealtime() - startupStageSince)?.let { failStartup(it) }
-        if (startupGuideVisible && startupStage !in listOf("DESTINATIONS", "OUTPUT", "REVIEW", "ERROR", "LIVE", "PARTIAL", "STOPPED") &&
+        if (startupGuideVisible && !StartupGuide.isSetup(startupStage) && startupStage !in listOf("REVIEW", "ERROR", "LIVE", "PARTIAL", "STOPPED") &&
             !broadcastStarting && !pendingLive && !provisioning && !awaitingYouTubeGrant && !broadcastActive && !lastGoLiveStartDispatched) {
             showStartupStage("ERROR", status)
         }
@@ -1381,6 +1384,8 @@ class MainActivity : ComponentActivity() {
                         startupGuideVisible = startupGuideVisible,
                         startupStage = startupStage,
                         startupDetail = startupDetail,
+                        startupReview = if (startupGuideVisible || broadcastConsentSummary != null) startupReviewPlan() else StartupGuideReview(),
+                        startupEncoderReport = startupEncoderReport,
                         scenes = scenes,
                         activeSceneId = activeSceneId,
                         sceneRoute = sceneRoute,
@@ -1449,15 +1454,25 @@ class MainActivity : ComponentActivity() {
                         },
                         onDismissStartupGuide = { startupGuideVisible = false },
                         onContinueStartupGuide = {
-                            when (startupStage) {
-                                "DESTINATIONS" -> showStartupStage("OUTPUT", "Choose identical output everywhere or retain separate per-platform profiles. Review the plan below.")
-                                "OUTPUT" -> acknowledgeGoLiveTap()
-                                "ERROR", "STOPPED" -> {
+                            when {
+                                startupStage == "OUTPUT" -> {
+                                    val reason = computeGoLiveBlockReason() ?: BroadcastMetadata.validate(broadcastMetadata) ?: startupReviewPlan().let { it.blockReason ?: it.pictureBlock(visualMode, visualCustom) }
+                                    if (reason != null) status = reason else acknowledgeGoLiveTap()
+                                }
+                                StartupGuide.next(startupStage) != null -> {
+                                    val next = StartupGuide.next(startupStage)!!
+                                    showStartupStage(next, "Review each named platform. Controls save immediately; verify the selected plan before publishing.")
+                                }
+                                startupStage in listOf("ERROR", "STOPPED") -> {
                                     startupAttemptId = ""
+                                    startupEncoderReport = null
                                     lastGoLiveStartDispatched = false
                                     showStartupStage("DESTINATIONS", "Review destinations before a fresh attempt. No capture consent is reused.")
                                 }
                             }
+                        },
+                        onBackStartupGuide = {
+                            StartupGuide.previous(startupStage)?.let { showStartupStage(it, "Review saved settings for each selected platform.") }
                         },
                         onStopLive = { onStopLive() },
                         onReconnectCapture = { reconnectCapture() },
@@ -1894,13 +1909,17 @@ class MainActivity : ComponentActivity() {
         val selection = currentLiveSelection()
         val outputs = planOutputs(selection)
         val vertical = YouTubeDualVerticalSettings.read(this)
+        val review = startupReviewPlan()
+        val setupProblem = computeGoLiveBlockReason() ?: BroadcastMetadata.validate(broadcastMetadata) ?: review.blockReason ?: review.pictureBlock(visualMode, visualCustom)
+        if (setupProblem != null) { status = setupProblem; return }
         val summary = BroadcastConsentText.build(
             destinationLabels = outputs.map { it.label },
             audioMode = audioMode,
             youtubePrivacy = if (selection.youtube) directPrivacy else null,
             plainRtmp = outputs.any { it.serverUrl.startsWith("rtmp://", ignoreCase = true) } ||
                 (selection.youtube && vertical.enabled && vertical.serverUrl.startsWith("rtmp://", ignoreCase = true))
-        )
+        ) + review.consentDetail(broadcastMetadata,
+            visualMode.name + " · " + VisualQualityPolicy.encode(visualCustom) + " · selection mode " + streamingMode.name)
         // Re-confirm if configuration changed while the summary was open.
         if (!confirmed || broadcastConsentSummary != summary) {
             broadcastConsentSummary = summary
@@ -1952,6 +1971,7 @@ class MainActivity : ComponentActivity() {
         // it so late completions below are ignored, never launched.
         startupToken = startupGate.begin()
         startupAttemptId = java.util.UUID.randomUUID().toString()
+        startupEncoderReport = null
         lastGoLiveStartDispatched = false
         showStartupStage("PREPARING", "Checking selected destinations and preparing any YouTube broadcast.")
         awaitingYouTubeGrant = false
@@ -2122,6 +2142,7 @@ class MainActivity : ComponentActivity() {
         CrashCapture.crumb(this, "provisioning started")
         val title = directTitle.ifBlank { "Mobile Gaming Streamer" }
         val privacy = directPrivacy
+        val description = broadcastMetadata.description
         // The rendition this session will actually encode, declared to
         // YouTube with the stream. Captured HERE (UI thread, before the
         // worker exists) so the same selection drives the encoder intent
@@ -2134,7 +2155,7 @@ class MainActivity : ComponentActivity() {
         // somehow has no stored profile for it.
         val youTubeSelected = planOutputs(currentLiveSelection()).any { it.isYouTube }
         val directProfile = if (youTubeSelected) {
-            destinationProfiles()[CustomDestinationPolicy.YOUTUBE_ID]
+            startupReviewPlan().outputs.firstOrNull { it.id == CustomDestinationPolicy.YOUTUBE_ID }?.selection?.selected
         } else {
             null
         }
@@ -2221,7 +2242,8 @@ class MainActivity : ComponentActivity() {
                     ), token, title, privacy,
                     provisioningNowIso(), profile = declaredProfile,
                     refund = ::directRefund, spend = ::directSpend,
-                    enableAutoStart = !dualPlanned
+                    enableAutoStart = !dualPlanned,
+                    description = description
                 )
                 if (provisionCancelled || !startupGate.isCurrent(generation)) return@Thread
                 when (outcome) {
@@ -2437,7 +2459,7 @@ class MainActivity : ComponentActivity() {
         val dualActive = outputs.any { it.id == YouTubeDualVerticalSettings.OUTPUT_ID }
         val pairs = outputs.map { output ->
             val id = if (output.isYouTube) CustomDestinationPolicy.YOUTUBE_ID else output.id
-            output.label to (dualProfileOverride(output, dualActive) ?: selected[id] ?: profiles[id] ?: DestinationProfile(
+            output.label to (selected[id] ?: dualProfileOverride(output, dualActive) ?: profiles[id] ?: DestinationProfile(
                 orientation = if (orientation == "PORTRAIT") {
                     OutputOrientation.PORTRAIT
                 } else {
@@ -2549,7 +2571,7 @@ class MainActivity : ComponentActivity() {
         }
         val routed = DestinationRouting.route(
             requested.map { it.first },
-            capabilityProbe = liveCapabilityProbe()
+            capabilityProbe = startupCapabilityProbe
         )
         if (!routed.isStartable) return LiveRouting(routed, empty)
         val urlById = requested.associate { (req, url) -> req.destinationId to url }
@@ -2744,6 +2766,36 @@ class MainActivity : ComponentActivity() {
      * A differing profile is reported here *before* the tap, which is
      * the whole point of saving profiles independently.
      */
+    private fun startupReviewPlan(): StartupGuideReview {
+        val outputs = planOutputs(currentLiveSelection())
+        val profiles = destinationProfiles()
+        val dualActive = outputs.any { it.id == YouTubeDualVerticalSettings.OUTPUT_ID }
+        val requests = outputs.map { output ->
+            StreamRequest(output.id, output.label,
+                dualProfileOverride(output, dualActive) ?: profiles[output.id] ?: DestinationProfile())
+        }
+        val report = StreamingProfileSelector.selectAll(requests, streamingMode, encoderEvidence)
+        val requested = report.selections.mapNotNull { selection -> selection.selected?.let {
+            DestinationRouting.Requested(selection.destinationId, selection.label, it, endpointConfigured = true)
+        } }
+        val routed = DestinationRouting.route(requested, capabilityProbe = startupCapabilityProbe)
+        return StartupGuideReview(
+            outputs = report.selections.map { selection ->
+                val route = routed.bound.firstOrNull { it.destinationId == selection.destinationId }?.route
+                StartupGuideOutput(selection.destinationId, selection.label,
+                    profiles[selection.destinationId] ?: selection.requested,
+                    selection.requested, selection,
+                    when (route) {
+                        DestinationRouting.Route.SHARED_ENCODER -> "shared encoder"
+                        DestinationRouting.Route.INDEPENDENT_PIPELINE -> "independent encoder"
+                        else -> "not startable"
+                    }, dualActive && (selection.destinationId == YouTubeDualVerticalSettings.OUTPUT_ID || selection.destinationId == CustomDestinationPolicy.YOUTUBE_ID))
+            },
+            blockReason = report.refusal()?.let { (label, reason) -> "$label: $reason" } ?: routed.refusal?.describe(),
+            concurrencyNote = report.concurrencyReason
+        )
+    }
+
     private fun outputPlanPreview(): String? {
         val outputs = planOutputs(currentLiveSelection())
         if (outputs.isEmpty()) return null

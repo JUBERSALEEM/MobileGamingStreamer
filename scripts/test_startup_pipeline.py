@@ -66,11 +66,22 @@ class StartupPipelineWiring(unittest.TestCase):
     def test_setup_editors_stay_in_the_guide_and_report_configuration_truth(self):
         self.assertIn('RtmpDestinationDialog(', UI)
         self.assertIn('YouTubeDualVerticalSection(', UI)
-        self.assertIn('DestinationProfileEditorCard(', UI)
+        self.assertIn('StartupOutputStep(row,stage,actions)', UI)
+        for step in ('METADATA', 'ORIENTATION', 'RESOLUTION', 'FRAMERATE', 'BITRATE', 'PICTURE'):
+            self.assertIn(step, UI)
         self.assertNotIn('actions.onPageChange(', UI)
         self.assertIn('Skipped · optional vertical feed is off', UI)
         self.assertIn('Studio association unverified', UI)
         self.assertIn('DONE · REVIEW PUBLICATION', UI)
+
+    def test_review_reuses_router_and_selection_and_acknowledges_actual_preparation(self):
+        self.assertIn('val report = StreamingProfileSelector.selectAll(requests, streamingMode, encoderEvidence)', A)
+        self.assertIn('DestinationRouting.route(requested, capabilityProbe = startupCapabilityProbe)', A)
+        self.assertIn('review.consentDetail(broadcastMetadata', A)
+        self.assertIn('startupEncoderReport = prefs.getString(StartupPipeline.ENCODER_REPORT', A)
+        self.assertIn('recordPreparedEncoders(preparedLabels', S)
+        self.assertIn('recordPreparedEncoders("Picture: STANDARD', S)
+        self.assertIn('.remove(StartupPipeline.ENCODER_REPORT)', S)
 
     def test_vertical_default_is_seeded_before_migration_is_persisted(self):
         profiles = A.split('private fun destinationProfiles():', 1)[1].split('private fun resolveOutputPlan', 1)[0]

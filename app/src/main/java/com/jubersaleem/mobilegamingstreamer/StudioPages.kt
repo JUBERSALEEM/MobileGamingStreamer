@@ -1344,7 +1344,7 @@ internal fun DestinationProfileEditorCard(
                 Text(text = it, color = p.danger, fontSize = 11.sp, lineHeight = 15.sp)
             }
             ClayButton(
-                label = if (dirty) "DONE · SAVE THIS DESTINATION" else "APPLIED · SAVED PROFILE",
+                label = if (dirty) "DONE · SAVE THIS DESTINATION" else "SAVED · NOT ENCODER-VERIFIED",
                 enabled = dirty && problem == null,
                 style = ClayButtonStyle.Raised,
                 onClick = { onSave(editingId, draft) },

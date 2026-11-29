@@ -37,7 +37,8 @@ class ArenaIndependentDestinationsStructureTest {
         )
         assertTrue(
             "GO LIVE routes before it plans, with the real capability probe",
-            activity.contains("capabilityProbe = liveCapabilityProbe()")
+            activity.contains("capabilityProbe = startupCapabilityProbe") &&
+                activity.contains("private val startupCapabilityProbe by lazy { liveCapabilityProbe() }")
         )
         // The encoder intent must come from the PLAN, not the old
         // global pickers. Leaving the globals here would silently
@@ -67,7 +68,7 @@ class ArenaIndependentDestinationsStructureTest {
         // The CDN declaration and the encoder must agree, and for a
         // YouTube session the YouTube destination profile is the source.
         assertTrue(
-            activity.contains("destinationProfiles()[CustomDestinationPolicy.YOUTUBE_ID]")
+            activity.contains("startupReviewPlan().outputs.firstOrNull { it.id == CustomDestinationPolicy.YOUTUBE_ID }?.selection?.selected")
         )
         assertTrue(
             activity.contains("CdnProfile.of(it.quality, DestinationProfileRules.snapFps(it.fps))")

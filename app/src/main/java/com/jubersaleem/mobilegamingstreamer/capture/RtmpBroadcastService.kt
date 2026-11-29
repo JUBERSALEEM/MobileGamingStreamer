@@ -530,6 +530,13 @@ class RtmpBroadcastService : Service() {
     private var startupAttempt = ""
     private var startupCheckpoint = "IDLE"
 
+    /** Initial encoder preparation evidence, scoped by the existing startup attempt. No receiver claim. */
+    private fun recordPreparedEncoders(summary: String) {
+        if (startupAttempt.isBlank()) return
+        getSharedPreferences(STATE_PREFS, MODE_PRIVATE).edit()
+            .putString(StartupPipeline.ENCODER_REPORT, summary).apply()
+    }
+
     private fun recordStartupCheckpoint(stage: String, detail: String) {
         startupCheckpoint = stage
         if (startupAttempt.isBlank()) return
@@ -558,6 +565,7 @@ class RtmpBroadcastService : Service() {
                     }
                     return@let
                 }
+                getSharedPreferences(STATE_PREFS, MODE_PRIVATE).edit().remove(StartupPipeline.ENCODER_REPORT).apply()
                 recordStartupCheckpoint("SERVICE_RECEIVED", "Android delivered the start command; promoting foreground capture.")
                 // Settle the foreground-start deadline BEFORE every veto,
                 // validation, old-session teardown or chat/encoder operation.
@@ -2192,6 +2200,10 @@ class RtmpBroadcastService : Service() {
             if (!audioPrepared) {
                 throw IllegalStateException("Audio source preparation failed for mode: $audioMode")
             }
+            val preparedLabels = dualPlan?.entries?.map { it.label }?.takeIf { it.isNotEmpty() } ?: listOf(primaryLabel)
+            recordPreparedEncoders(preparedLabels.joinToString("\n") { label ->
+                "$label: ${if (portrait) "PORTRAIT" else "LANDSCAPE"} · ${activeProfile.quality} (${activeProfile.width} × ${activeProfile.height}) · ${activeProfile.fps} FPS · ${selectedBitrate / 1000} kbps initial target · shared encoder prepared"
+            })
             // Apply the requested output orientation to the encoder renderer.
             // This is a single-source scene for now; custom top/bottom scene layers
             // require the separate scene-compositor milestone.
@@ -2418,6 +2430,11 @@ class RtmpBroadcastService : Service() {
             }
             return refuseDualStart("$reason. Nothing was started.")
         }
+
+        recordPreparedEncoders("Picture: STANDARD · independent encoder path (enhancement unsupported)\n" + inputs.joinToString("\n") { input ->
+            val (w, h) = input.profile.dimensions()
+            "${input.label}: ${input.profile.orientation.name} · ${input.profile.quality} ($w × $h) · ${input.profile.fps} FPS · ${input.profile.effectiveVideoBitrateKbps()} kbps initial target · independent encoder prepared"
+        })
 
         // Screen capture revoked (the user stopped sharing, or the system ended it).
         // The dual session has no reauthorization path, so it ends with a clear
