@@ -193,7 +193,7 @@ object DirectProvisioning {
                 return Outcome.Failed(DirectErrors.transport(), spent)
             }
         }
-        val broadcast = broadcasts.firstOrNull { isReusableBroadcast(it) && it.privacy == privacy &&
+        val broadcast = broadcasts.firstOrNull { isReusableBroadcast(it) && it.privacy == privacy && it.autoStart == enableAutoStart &&
             (description == null || (it.title == sessionTitle && it.description == description)) }?.also { reused = true }
             ?: run {
                 if (!spend(YouTubeDirectApi.COST_INSERT)) {

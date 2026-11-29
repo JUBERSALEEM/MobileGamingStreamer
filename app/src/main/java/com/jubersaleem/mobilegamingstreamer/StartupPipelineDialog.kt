@@ -23,7 +23,7 @@ import com.jubersaleem.mobilegamingstreamer.studio.accounts.YouTubeDualVerticalS
 /** One source-labelled step at a time; saved, selected and encoder-prepared are distinct evidence. */
 @Composable
 internal fun StartupPipelineDialog(state: StudioUiState, actions: StudioActions) {
-    CompositionLocalProvider(LocalMgsPalette provides ArcOverlayStyle.palette) {
+    CompositionLocalProvider(LocalMgsPalette provides ArcOverlayStyle.palette.copy(material = MgsMaterial.GLASS)) {
         StartupGuideContent(state, actions)
     }
 }
@@ -73,7 +73,7 @@ private fun StartupGuideContent(state: StudioUiState, actions: StudioActions) {
                         when(stage) {
                             "DESTINATIONS" -> {
                                 state.outputDestinations.forEach { dest ->
-                                    ClayButton((if(dest.enabled) "SELECTED · " else "OFF · ")+dest.name+" · "+dest.detail,{
+                                    StartupButton((if(dest.enabled) "SELECTED · " else "OFF · ")+dest.name+" · "+dest.detail,{
                                         if(dest.id==CustomDestinationPolicy.YOUTUBE_ID) {
                                             if(!dest.selectable) actions.onYouTubeSignIn() else actions.onToggleYouTubeSelection(!dest.enabled)
                                         } else if(!dest.selectable) editRtmp=state.customDestinations.firstOrNull{it.id==dest.id}
@@ -81,9 +81,9 @@ private fun StartupGuideContent(state: StudioUiState, actions: StudioActions) {
                                     },style=ClayButtonStyle.Raised,modifier=Modifier.fillMaxWidth())
                                 }
                                 state.customDestinations.forEach { record ->
-                                    ClayButton("EDIT RTMP · ${record.displayName()}",{editRtmp=record},style=ClayButtonStyle.Raised)
+                                    StartupButton("EDIT RTMP · ${record.displayName()}",{editRtmp=record},style=ClayButtonStyle.Raised)
                                 }
-                                ClayButton("ADD RTMP · URL AND KEY",{addingRtmp=true},style=ClayButtonStyle.Raised)
+                                StartupButton("ADD RTMP · URL AND KEY",{addingRtmp=true},style=ClayButtonStyle.Raised)
                                 Text(if(state.liveSelection.customIds.isEmpty()) "Skipped · no manual RTMP selected" else "Saved selection · ${state.liveSelection.customIds.size} RTMP destination(s)",color=p.muted,fontSize=12.sp)
                                 YouTubeDualVerticalSection(state.youTubeDualVertical,actions.onToggleYouTubeDualVertical,
                                     actions.onSaveYouTubeDualVertical,actions.onClearYouTubeDualKey)
@@ -94,12 +94,12 @@ private fun StartupGuideContent(state: StudioUiState, actions: StudioActions) {
                                 Text("PICTURE PROCESSING · ${state.startupReview.outputs.joinToString { it.label }}",color=p.text,fontSize=13.sp,fontWeight=FontWeight.Bold)
                                 if(state.startupReview.independent) {
                                     Text("This independent-encoder path supports Standard picture processing only. Enhanced/Custom grading is not attached on that path.",color=p.warning,fontSize=12.sp)
-                                    ClayButton("USE STANDARD PICTURE PROCESSING",{actions.onVisualModeChange(com.jubersaleem.mobilegamingstreamer.capture.VisualQualityMode.STANDARD)},style=ClayButtonStyle.Raised)
+                                    StartupButton("USE STANDARD PICTURE PROCESSING",{actions.onVisualModeChange(com.jubersaleem.mobilegamingstreamer.capture.VisualQualityMode.STANDARD)},style=ClayButtonStyle.Raised)
                                     Text("Saved picture mode: ${state.visualMode.name}",color=p.text,fontSize=12.sp)
                                 } else VisualQualityCard(state.visualMode,state.visualCustom,actions.onVisualModeChange,actions.onVisualCustomChange,actions.onVisualReset)
                                 Text("Audio · ${state.audioMode} · Android permissions are still required",color=p.text,fontSize=12.sp)
                                 listOf("BALANCED","MIC","GAME","BOTH").forEach { mode ->
-                                    ClayButton("AUDIO · $mode",{actions.onAudioModeChange(mode)},style=ClayButtonStyle.Raised)
+                                    StartupButton("AUDIO · $mode",{actions.onAudioModeChange(mode)},style=ClayButtonStyle.Raised)
                                 }
                             }
                             "OUTPUT" -> {
@@ -108,11 +108,11 @@ private fun StartupGuideContent(state: StudioUiState, actions: StudioActions) {
                                 state.startupReview.concurrencyNote?.let { Text(it,color=p.muted,fontSize=12.sp) }
                             }
                             else -> {
-                                ClayOptionGroup("Selection mode (all platforms)",StreamingMode.entries.map{it.label},state.streamingMode.label,
+                                StartupOptions("Selection mode (all platforms)",StreamingMode.entries.map{it.label},state.streamingMode.label,
                                     { label -> StreamingMode.entries.firstOrNull{it.label==label}?.let(actions.onSelectStreamingMode) })
                                 Text("Custom requests your saved profile exactly. Adaptive modes may select a safer resolution/FPS. Both values are shown under each named platform.",color=p.muted,fontSize=12.sp)
                                 if(stage=="ORIENTATION") {
-                                    ClayButton("MATCH SELECTED OUTPUTS",actions.onMatchSelectedOutputs,
+                                    StartupButton("MATCH SELECTED OUTPUTS",actions.onMatchSelectedOutputs,
                                         enabled=state.startupReview.outputs.size>1 && !state.youTubeDualVertical.enabled,style=ClayButtonStyle.Raised)
                                 }
                             }
@@ -140,13 +140,13 @@ private fun StartupGuideContent(state: StudioUiState, actions: StudioActions) {
                     }
                     if(stage=="ERROR") Text("Retry requests fresh Android consent. Report the checkpoint and redacted diagnostics, never keys.",color=p.muted,fontSize=12.sp)
                     if(state.broadcastStarting || state.broadcastActive || !setup && !terminal) {
-                        ClayButton("CANCEL STARTUP / STOP STREAM",actions.onStopLive,style=ClayButtonStyle.Raised)
+                        StartupButton("CANCEL STARTUP / STOP STREAM",actions.onStopLive,style=ClayButtonStyle.Raised)
                     }
                 }
                 Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                    if(StartupGuide.previous(stage)!=null) ClayButton("BACK",actions.onBackStartupGuide,style=ClayButtonStyle.Raised,modifier=Modifier.weight(1f))
-                    ClayButton("HIDE",actions.onDismissStartupGuide,style=ClayButtonStyle.Raised,modifier=Modifier.weight(1f))
-                    ClayButton(when {
+                    if(StartupGuide.previous(stage)!=null) StartupButton("BACK",actions.onBackStartupGuide,style=ClayButtonStyle.Raised,modifier=Modifier.weight(1f))
+                    StartupButton("HIDE",actions.onDismissStartupGuide,style=ClayButtonStyle.Raised,modifier=Modifier.weight(1f))
+                    StartupButton(when {
                         stage=="OUTPUT" -> "DONE · REVIEW PUBLICATION"
                         setup -> "DONE · NEXT"
                         stage in listOf("ERROR","STOPPED") -> "RETRY SETUP"
@@ -173,13 +173,13 @@ private fun StartupOutputStep(row: StartupGuideOutput, stage:String, actions:Stu
             val current=row.requested
             when(stage) {
                 "ORIENTATION" -> if(row.geometryLocked) Text("Required orientation is locked for this dual feed: ${current.orientation.name}",color=p.muted,fontSize=12.sp)
-                    else ClayOptionGroup("${row.label} · orientation",OutputOrientation.entries.map{it.name},current.orientation.name,{save(current.copy(orientation=OutputOrientation.valueOf(it)))})
-                "RESOLUTION" -> ClayOptionGroup("${row.label} · resolution",DestinationProfileRules.QUALITIES.toList(),current.quality,{save(current.copy(quality=it))})
-                "FRAMERATE" -> ClayOptionGroup("${row.label} · frame rate",listOf("30","60"),current.fps.toString(),{save(current.copy(fps=it.toInt()))},suffix=" FPS")
+                    else StartupOptions("${row.label} · orientation",OutputOrientation.entries.map{it.name},current.orientation.name,{save(current.copy(orientation=OutputOrientation.valueOf(it)))})
+                "RESOLUTION" -> StartupOptions("${row.label} · resolution",DestinationProfileRules.QUALITIES.toList(),current.quality,{save(current.copy(quality=it))})
+                "FRAMERATE" -> StartupOptions("${row.label} · frame rate",listOf("30","60"),current.fps.toString(),{save(current.copy(fps=it.toInt()))},suffix=" FPS")
                 "BITRATE" -> {
                     val values=(listOf(0,3500,6000,9000,12000,18000)+current.videoBitrateKbps).distinct().sorted()
                     fun bitrateLabel(value:Int)=if(value==0) "Auto target" else "$value kbps"
-                    ClayOptionGroup("${row.label} · video bitrate",values.map(::bitrateLabel),bitrateLabel(current.videoBitrateKbps),
+                    StartupOptions("${row.label} · video bitrate",values.map(::bitrateLabel),bitrateLabel(current.videoBitrateKbps),
                         { label -> values.firstOrNull{bitrateLabel(it)==label}?.let{save(current.copy(videoBitrateKbps=it))} })
                 }
             }
@@ -196,6 +196,40 @@ private fun StartupMetadataStep(state:StudioUiState,actions:StudioActions) {
     ClayTextField(meta.title,{actions.onMetadataChange(meta.copy(title=BroadcastMetadata.cap(it,BroadcastMetadata.MAX_TITLE)))},"Broadcast title")
     ClayTextField(meta.description,{actions.onMetadataChange(meta.copy(description=BroadcastMetadata.cap(it,BroadcastMetadata.MAX_DESCRIPTION)))},"Description",singleLine=false)
     ClayTextField(meta.tags,{actions.onMetadataChange(meta.copy(tags=BroadcastMetadata.cap(it,BroadcastMetadata.MAX_TAGS)))},"Tags · local only (not uploaded)")
-    if(state.liveSelection.youtube) ClayOptionGroup("YouTube visibility",BroadcastMetadata.PRIVACY_VALUES,meta.privacy,{actions.onMetadataChange(meta.copy(privacy=it))})
+    if(state.liveSelection.youtube) StartupOptions("YouTube visibility",BroadcastMetadata.PRIVACY_VALUES,meta.privacy,{actions.onMetadataChange(meta.copy(privacy=it))})
     Text("Changes save immediately. Tags are not transmitted by the current YouTube API integration or generic RTMP. For multiple destinations, only YouTube Direct receives the supported metadata; other platforms use their own dashboard settings.",color=p.muted,fontSize=12.sp)
+}
+
+/** Wrapping choices avoid squeezing seven bitrate targets into a single phone-width row. */
+@Composable
+private fun StartupOptions(title:String,options:List<String>,selected:String,onSelect:(String)->Unit,suffix:String="") {
+    val p=LocalMgsPalette.current
+    Text(title,color=p.muted,fontSize=12.sp,fontWeight=FontWeight.Bold)
+    options.chunked(2).forEach { pair ->
+        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+            pair.forEach { option ->
+                StartupButton((if(option==selected) "✓ " else "")+option+suffix,{onSelect(option)},
+                    modifier=Modifier.weight(1f),
+                    style=if(option==selected) ClayButtonStyle.Filled else ClayButtonStyle.Raised)
+            }
+            if(pair.size==1) Spacer(Modifier.weight(1f))
+        }
+    }
+}
+
+/** Flat ARC controls: the guide itself never depends on the app's clay/neumorphic material. */
+@Composable
+private fun StartupButton(label:String,onClick:()->Unit,modifier:Modifier=Modifier,
+    enabled:Boolean=true,style:ClayButtonStyle=ClayButtonStyle.Filled) {
+    val p=LocalMgsPalette.current
+    val filled=style==ClayButtonStyle.Filled
+    androidx.compose.material3.OutlinedButton(onClick=onClick,enabled=enabled,
+        modifier=modifier.heightIn(min=48.dp),shape=RoundedCornerShape(12.dp),
+        border=BorderStroke(1.dp,if(filled)p.accent else p.edge),
+        contentPadding=PaddingValues(horizontal=10.dp,vertical=10.dp),
+        colors=androidx.compose.material3.ButtonDefaults.outlinedButtonColors(
+            containerColor=if(filled)p.primary else p.surfaceDeep,
+            contentColor=if(filled)p.onPrimary else p.text)) {
+        Text(label,fontSize=11.sp,fontWeight=FontWeight.Bold)
+    }
 }
