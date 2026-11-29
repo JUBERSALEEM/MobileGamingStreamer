@@ -53,7 +53,7 @@ class ReservationWiring(unittest.TestCase):
         pipeline=(ROOT/'capture/OutputPipeline.kt').read_text()
         self.assertIn('setInteger(MediaFormat.KEY_ROTATION, 0)',pipeline)
         self.assertIn('OutputOrientationContract.mismatch(width, height, actualWidth, actualHeight, rotation)',pipeline)
-        self.assertIn('onVideoFormat?.invoke(width, height)',pipeline)
+        self.assertIn('onVideoFormat?.invoke(actualWidth, actualHeight, geometryError)',pipeline)
         service=(ROOT/'capture/RtmpBroadcastService.kt').read_text()
         self.assertIn('dualPlan.pipelineEntries.size != dualPlan.entries.size',service)
         self.assertIn('codec output format verified',service)

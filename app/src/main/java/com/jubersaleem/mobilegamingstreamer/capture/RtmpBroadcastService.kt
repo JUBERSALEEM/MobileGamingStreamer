@@ -2556,9 +2556,13 @@ class RtmpBroadcastService : Service() {
 
     /** Callbacks from one dual session, marshalled onto the service handler. */
     private inner class DualCallbacks(private val token: Long) : DualOutputEngine.Callbacks {
-        override fun onVideoFormat(id: String, width: Int, height: Int) {
+        override fun onVideoFormat(id: String, width: Int, height: Int, error: String?) {
             handler.post {
                 if (!dualGate.accepts(token) || stopping) return@post
+                if (error != null) {
+                    stopBroadcast("Output orientation mismatch · ${dualLabels[id] ?: id}: $error")
+                    return@post
+                }
                 dualVerifiedCanvases[id] = width to height
                 recordPreparedEncoders(dualLabels.entries.joinToString("\n") { (outputId, label) ->
                     dualVerifiedCanvases[outputId]?.let { (w, h) ->

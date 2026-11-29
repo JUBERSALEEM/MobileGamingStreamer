@@ -103,7 +103,7 @@ internal class DualOutputEngine(
          * A pipeline reached LIVE: its transport connected AND media has been
          * sent. Never fired for a bare connection.
          */
-        fun onVideoFormat(id: String, width: Int, height: Int) {}
+        fun onVideoFormat(id: String, width: Int, height: Int, error: String?) {}
 
         fun onPipelineLive(id: String)
 
@@ -514,7 +514,7 @@ internal class DualOutputEngine(
             onMeasuredBitrate = { bps -> callbacks.onPipelineBitrate(input.id, bps) },
             requestedIframeSeconds = input.iframeSeconds,
             audioSampleRate = audioSampleRate,
-            onVideoFormat = { width, height -> callbacks.onVideoFormat(input.id, width, height) }
+            onVideoFormat = { width, height, error -> callbacks.onVideoFormat(input.id, width, height, error) }
         )
 
         val encoderSurface = output.startEncoder()

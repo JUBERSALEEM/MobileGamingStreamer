@@ -81,7 +81,7 @@ class OutputPipeline(
      */
     requestedIframeSeconds: Int = EncoderConfig.DEFAULT_IFRAME_SECONDS,
     private val audioSampleRate: Int = 48_000,
-    private val onVideoFormat: ((Int, Int) -> Unit)? = null
+    private val onVideoFormat: ((Int, Int, String?) -> Unit)? = null
 ) {
     /** Receives transport events, each tagged with the generation that produced it. */
     interface TransportListener {
@@ -533,11 +533,11 @@ class OutputPipeline(
                         val actualHeight = dimension("crop-bottom", rawHeight - 1) - dimension("crop-top") + 1
                         val rotation = dimension(MediaFormat.KEY_ROTATION)
                         val geometryError = OutputOrientationContract.mismatch(width, height, actualWidth, actualHeight, rotation)
+                        onVideoFormat?.invoke(actualWidth, actualHeight, geometryError)
                         if (geometryError != null) {
                             reportDrainDeath(geometryError)
                             break
                         }
-                        onVideoFormat?.invoke(width, height)
                         val sps = format?.getByteBuffer("csd-0")
                         val pps = format?.getByteBuffer("csd-1")
                         if (sps != null && pps != null) {
