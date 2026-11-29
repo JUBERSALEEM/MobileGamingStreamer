@@ -8,7 +8,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
+import com.jubersaleem.mobilegamingstreamer.destinations.CustomRtmpDestination
+import com.jubersaleem.mobilegamingstreamer.studio.accounts.YouTubeDualVerticalSection
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -18,6 +20,18 @@ import com.jubersaleem.mobilegamingstreamer.destinations.CustomDestinationPolicy
 @Composable
 internal fun StartupPipelineDialog(state: StudioUiState, actions: StudioActions) {
     val p = LocalMgsPalette.current
+    var editRtmp by remember { mutableStateOf<CustomRtmpDestination?>(null) }
+    var addingRtmp by remember { mutableStateOf(false) }
+    if (addingRtmp || editRtmp != null) {
+        RtmpDestinationDialog(
+            existing = editRtmp,
+            hasKey = editRtmp?.id?.let { state.customDestinationKeys[it] } == true,
+            onDismiss = { addingRtmp = false; editRtmp = null },
+            onAdd = actions.onAddCustomDestination,
+            onUpdate = actions.onUpdateCustomDestination,
+            onDelete = actions.onDeleteCustomDestination
+        )
+    }
     val stage = state.startupStage
     val setup = stage == "DESTINATIONS" || stage == "OUTPUT"
     val terminal = stage in listOf("ERROR", "STOPPED", "LIVE", "PARTIAL")
@@ -44,8 +58,8 @@ internal fun StartupPipelineDialog(state: StudioUiState, actions: StudioActions)
         onDismiss = actions.onDismissStartupGuide,
         dismissLabel = "HIDE GUIDE",
         confirmLabel = when (stage) {
-            "DESTINATIONS" -> "NEXT · OUTPUT"
-            "OUTPUT" -> "NEXT · REVIEW PUBLICATION"
+            "DESTINATIONS" -> "DONE · NEXT TO OUTPUT"
+            "OUTPUT" -> "DONE · REVIEW PUBLICATION"
             "ERROR", "STOPPED" -> "START AGAIN · REVIEW PLATFORMS"
             else -> "CLOSE"
         },
@@ -71,26 +85,42 @@ internal fun StartupPipelineDialog(state: StudioUiState, actions: StudioActions)
                             modifier = Modifier.fillMaxWidth(),
                             onClick = {
                                 if (!dest.selectable) {
-                                    actions.onDismissStartupGuide()
-                                    actions.onPageChange(if (dest.id == CustomDestinationPolicy.YOUTUBE_ID) "ACCOUNTS" else "STREAM")
+                                    if (dest.id == CustomDestinationPolicy.YOUTUBE_ID) actions.onYouTubeSignIn()
+                                    else editRtmp = state.customDestinations.firstOrNull { it.id == dest.id }
                                 } else if (dest.id == CustomDestinationPolicy.YOUTUBE_ID) {
                                     actions.onToggleYouTubeSelection(!dest.enabled)
                                 } else actions.onToggleCustomDestination(dest.id, !dest.enabled)
                             }
                         )
                     }
-                    ClayButton("ADD / EDIT PLATFORM URL AND KEY", onClick = {
-                        actions.onDismissStartupGuide(); actions.onPageChange("STREAM")
-                    }, style = ClayButtonStyle.Raised)
+                    Text("RTMP chain · Save a destination, select its toggle, then review the output plan. A saved key is not a connection test.", color = p.muted, fontSize = 12.sp)
+                    state.customDestinations.forEach { record ->
+                        ClayButton("EDIT · ${record.displayName()}", { editRtmp = record }, style = ClayButtonStyle.Raised)
+                    }
+                    ClayButton("ADD RTMP · URL AND KEY", { addingRtmp = true }, style = ClayButtonStyle.Raised)
+                    Text("${if (state.liveSelection.customIds.isEmpty()) "Skipped · no manual RTMP selected" else "Applied · ${state.liveSelection.customIds.size} manual RTMP destination(s) selected"}", color = p.text, fontSize = 12.sp)
+                    YouTubeDualVerticalSection(state.youTubeDualVertical,
+                        actions.onToggleYouTubeDualVertical, actions.onSaveYouTubeDualVertical, actions.onClearYouTubeDualKey)
+                    Text(when {
+                        !state.youTubeDualVertical.enabled -> "Skipped · optional vertical feed is off"
+                        !state.liveSelection.youtube -> "Needs attention · select YouTube Direct for vertical"
+                        !state.youTubeDualVertical.keySaved -> "Needs attention · save the second vertical key"
+                        else -> "Applied · vertical configuration saved (Studio association unverified)"
+                    }, color = p.text, fontSize = 12.sp)
+                    Text(state.status, color = p.text, fontSize = 12.sp)
                 } else {
                     Text("Same output copies the first selected platform's complete profile. Separate profiles remain available in Video Quality; at most two independent outputs can run.",
                         color = p.muted, fontSize = 12.sp)
                     ClayButton("USE SAME OUTPUT FOR SELECTED PLATFORMS", actions.onMatchSelectedOutputs,
                         enabled = state.outputDestinations.count { it.enabled } > 1, style = ClayButtonStyle.Raised)
                     Text(state.status, color = p.text, fontSize = 12.sp)
-                    ClayButton("EDIT VIDEO QUALITY / ORIENTATION", onClick = {
-                        actions.onDismissStartupGuide(); actions.onPageChange(SettingsRoutes.OUTPUT_ENGINEERING)
-                    }, style = ClayButtonStyle.Raised)
+                    DestinationProfileEditorCard(state.destinationProfiles, state.customDestinations,
+                        state.outputPlanLine, actions.onSaveDestinationProfile)
+                    Text("Saved profiles are applied only if the output plan accepts them. Dual mode keeps horizontal landscape and vertical portrait/Fit. Opposite orientations use independent encoders; at most two independent outputs are supported.", color = p.muted, fontSize = 12.sp)
+                    Text("Audio · ${state.audioMode} (saved selection; Android permission is still required)", color = p.text, fontSize = 12.sp)
+                    listOf("BALANCED", "MIC", "GAME", "BOTH").forEach { mode ->
+                        ClayButton("AUDIO · $mode", { actions.onAudioModeChange(mode) }, style = ClayButtonStyle.Raised)
+                    }
                 }
             } else if (!terminal && stage != "REVIEW") {
                 CircularProgressIndicator()

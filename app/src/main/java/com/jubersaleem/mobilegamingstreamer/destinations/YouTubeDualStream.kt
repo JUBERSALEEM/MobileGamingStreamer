@@ -11,11 +11,9 @@ import java.util.Locale
  * horizontal (16:9) feed is the YouTube Direct output. The vertical (9:16)
  * feed is a second, independently encoded output that publishes to the same
  * broadcast with YouTube's SECOND stream key. The second key is entered by the
- * user from Live Control Room; it is never derived from OAuth. The two feeds
- * use different YouTube ingests: the horizontal feed keeps the PRIMARY ingest,
- * and the vertical feed uses the BACKUP ingest. YouTube rejects two
- * ingestions on the primary URL, and its own error names the backup for the
- * second stream.
+ * user from Live Control Room; it is never derived from OAuth. The ingest
+ * hostname alone identifies neither a channel nor a stream. Distinct keys may
+ * use the same public ingest server; primary/backup is not an orientation rule.
  *
  * Nothing in this file prints, logs or returns a URL or key in a message.
  * Every refusal names the destination and what must change.
@@ -24,10 +22,10 @@ object YouTubeIngest {
 
     /** Where a URL points, from its host alone. Keys are never inspected here. */
     enum class Kind {
-        /** `a.` ingest: the primary URL YouTube Direct uses. */
+        /** `a.` ingest: a shared public primary ingest host. */
         PRIMARY,
 
-        /** `b.` ingest: YouTube's backup. The dual-stream vertical target. */
+        /** `b.` ingest: YouTube's redundancy endpoint, not an orientation identity. */
         BACKUP,
 
         /** Any other YouTube RTMP(S) ingest host. */
@@ -134,35 +132,23 @@ object YouTubeDualStreamPolicy {
         scaling = ScalingMode.FIT
     )
 
-    /** Manual Studio steps. The second key cannot be provisioned by the Data API. */
+    /** Studio linking is manual and must apply to the actual broadcast being sent. */
     val STUDIO_SETUP_STEPS: List<String> = listOf(
-        // Prerequisites YouTube Studio shows before the vertical layout can be edited.
-        "To edit the vertical layout in YouTube Studio, schedule the stream on the Manage page first.",
-        "In Studio, turn off Autostart for the stream, then start sending the ingestion before you edit the vertical layout.",
-        // Worded without the uppercase acronym: PhaseMStructureTest bans it in source.
-        "Keep your encoder in standard dynamic range (SDR). This app sends SDR video only.",
-        "Open the live stream in YouTube Studio and go to the Stream settings.",
-        "Set the vertical preview's output to Encoder, and choose the RTMP(S) protocol.",
-        "Copy the BACKUP RTMPS Stream URL (b.rtmps.youtube.com) from Live Control Room. It must start with rtmps://, not rtmp://. The horizontal feed keeps the primary URL.",
-        "Select the second stream key for the vertical feed and copy it.",
-        "Paste the RTMPS Stream URL and the second key into this app. The horizontal feed keeps the primary key.",
-        "Add the vertical feed before the broadcast starts. YouTube does not accept a new vertical stream after it has started."
+        "In the Manage page of YouTube Studio, open the actual scheduled broadcast used by Direct. Do not configure an unrelated event.",
+        "In Studio, before the broadcast starts, choose Encoder in the vertical preview and select RTMP(S). Use the second stream key selected for that vertical feed.",
+        "Copy the Stream URL and second stream key exactly as Studio supplies them. A primary or backup hostname alone does not identify a vertical feed.",
+        "Prefer the encrypted rtmps:// Stream URL when Studio offers it. Do not derive a key from Google login or reuse the horizontal key.",
+        "Keep Autostart off while preparing both encoder feeds. Send both formats to their corresponding keys before the broadcast starts.",
+        "Keep the encoder in standard dynamic range (SDR). This app sends SDR video only.",
+        "The app can validate configuration and compare keys, but cannot verify Studio's vertical-key association. Confirm that association in Studio before going live."
     )
 
-    /**
-     * Preflight. Returns null when the endpoints may start together, otherwise
-     * a single named reason. Rules, in order:
-     *  1. every URL is a usable rtmp or rtmps address;
-     *  2. the vertical feed needs the horizontal YouTube feed selected too;
-     *  3. the vertical feed must be YouTube's backup ingest or another YouTube
-     *     ingest, never the primary ingest the horizontal feed uses;
-     *  4. the vertical feed must carry its own stream key;
-     *  5. no two targets may publish to the same URL or the same stream key;
-     *  6. a generic Custom RTMP destination must not point at a YouTube ingest
-     *     while the YouTube horizontal feed is selected. YouTube refuses a
-     *     second ingestion on the primary URL ("More than one ingestion is
-     *     using the primary URL").
-     */
+    /** Both selected YouTube feeds must connect before requesting LIVE for the event. */
+    fun readyForLiveTransition(liveIds: Set<String>, verticalSelected: Boolean): Boolean =
+        CustomDestinationPolicy.YOUTUBE_ID in liveIds &&
+            (!verticalSelected || "youtube_vertical" in liveIds)
+
+    /** Distinct YouTube keys may share an ingest host. Reject actual key collisions. */
     fun preflight(endpoints: List<PlannedEndpoint>): String? {
         if (endpoints.isEmpty()) return null
 
@@ -182,16 +168,8 @@ object YouTubeDualStreamPolicy {
                 return "${vertical.label} needs the YouTube horizontal feed selected as well. " +
                     "Dual-stream publishes both feeds to one broadcast."
             }
-            when (YouTubeIngest.classify(vertical.url)) {
-                YouTubeIngest.Kind.PRIMARY ->
-                    return "${vertical.label} cannot use YouTube's primary ingest, which the horizontal feed " +
-                        "already uses. YouTube rejects a second ingestion on the primary URL. " +
-                        "Use the backup RTMPS Stream URL for the vertical feed."
-                YouTubeIngest.Kind.BACKUP -> Unit
-                YouTubeIngest.Kind.NOT_YOUTUBE ->
-                    return "${vertical.label} must use the YouTube URL from Live Control Room " +
-                        "with the second stream key."
-                else -> Unit
+            if (!YouTubeIngest.isYouTube(YouTubeIngest.classify(vertical.url))) {
+                return "${vertical.label} must use the YouTube URL and second stream key supplied by Live Control Room."
             }
             if (YouTubeIngest.streamKeyOf(vertical.url).isNullOrBlank()) {
                 return "${vertical.label}: the second stream key is missing."
@@ -218,17 +196,6 @@ object YouTubeDualStreamPolicy {
             }
         }
 
-        if (hasDirect) {
-            endpoints.firstOrNull { endpoint ->
-                endpoint.role == PlannedEndpoint.Role.CUSTOM &&
-                    YouTubeIngest.isYouTube(YouTubeIngest.classify(endpoint.url))
-            }?.let { custom ->
-                return "${custom.label} points at a YouTube ingest that the YouTube destination " +
-                    "already uses. YouTube rejects a second ingestion on the primary URL " +
-                    "(\"More than one ingestion is using the primary URL\"). Remove ${custom.label}, " +
-                    "or set up the YouTube Dual-stream vertical feed instead."
-            }
-        }
         return null
     }
 }

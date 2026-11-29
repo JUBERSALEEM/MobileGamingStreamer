@@ -431,7 +431,7 @@ private fun DestinationRow(
  * vault and is never shown again. A blank key on edit keeps the saved one.
  */
 @Composable
-private fun RtmpDestinationDialog(
+internal fun RtmpDestinationDialog(
     existing: CustomRtmpDestination?,
     hasKey: Boolean,
     onDismiss: () -> Unit,

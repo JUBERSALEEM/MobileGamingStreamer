@@ -39,14 +39,24 @@ class YouTubeDualStreamTest {
         "Custom", PlannedEndpoint.Role.CUSTOM, url
     )
 
-    // Item 1: the reported failure. Direct plus Custom on YouTube's primary ingest.
     @Test
-    fun reportedFailureDirectPlusCustomOnPrimaryIngestIsRefused() {
-        val reason = YouTubeDualStreamPolicy.preflight(listOf(direct(), custom(primaryHost + "/" + customKey)))
-        assertNotNull(reason)
-        assertTrue(reason!!.contains("More than one ingestion is using the primary URL"))
-        assertFalse("reason must not echo a key", reason.contains(customKey))
-        assertFalse("reason must not echo a key", reason.contains(directKey))
+    fun directAndDistinctManualKeyMayShareEveryYouTubeHost() {
+        for (host in listOf(primaryHost, backupHost, rtmpsHost)) {
+            assertNull(YouTubeDualStreamPolicy.preflight(listOf(direct(), custom("$host/$customKey"))))
+            val collision = YouTubeDualStreamPolicy.preflight(listOf(direct(), custom("$host/$directKey")))
+            assertNotNull(collision)
+            assertFalse(collision!!.contains(directKey))
+        }
+    }
+
+    @Test
+    fun dualLiveTransitionWaitsForBothFeedsInEitherOrder() {
+        val horizontal = CustomDestinationPolicy.YOUTUBE_ID
+        assertFalse(YouTubeDualStreamPolicy.readyForLiveTransition(emptySet(), true))
+        assertFalse(YouTubeDualStreamPolicy.readyForLiveTransition(setOf(horizontal), true))
+        assertFalse(YouTubeDualStreamPolicy.readyForLiveTransition(setOf("youtube_vertical"), true))
+        assertTrue(YouTubeDualStreamPolicy.readyForLiveTransition(setOf(horizontal, "youtube_vertical"), true))
+        assertTrue(YouTubeDualStreamPolicy.readyForLiveTransition(setOf(horizontal), false))
     }
 
     // Item 2: the same key on two YouTube targets is a duplicate, whatever the host form.
@@ -86,17 +96,9 @@ class YouTubeDualStreamTest {
         )
     }
 
-    // The primary ingest is the horizontal feed's URL. A second ingestion on it is the
-    // "More than one ingestion is using the primary URL" failure, so the vertical is refused.
     @Test
-    fun primaryIngestIsRejectedAsVertical() {
-        val reason = YouTubeDualStreamPolicy.preflight(
-            listOf(direct(), vertical("$rtmpsHost/$verticalKey"))
-        )
-        assertNotNull(reason)
-        assertTrue(reason!!.contains("primary ingest"))
-        assertTrue(reason.contains("backup"))
-        assertFalse("reason must not echo a key", reason.contains(verticalKey))
+    fun primaryIngestWithDistinctKeyIsAcceptedAsVertical() {
+        assertNull(YouTubeDualStreamPolicy.preflight(listOf(direct(), vertical("$rtmpsHost/$verticalKey"))))
     }
 
     // Item 7: the vertical feed cannot start without the horizontal YouTube feed.

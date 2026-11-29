@@ -594,7 +594,7 @@ private fun capabilityLine(platform: ComingSoonPlatform): String {
  * expose it. The key is written only to encrypted storage and never shown.
  */
 @Composable
-private fun YouTubeDualVerticalSection(
+internal fun YouTubeDualVerticalSection(
     snapshot: com.jubersaleem.mobilegamingstreamer.destinations.YouTubeDualVerticalSettings.Snapshot,
     onToggle: (Boolean) -> Unit,
     onSave: (String, String) -> String?,
@@ -604,6 +604,7 @@ private fun YouTubeDualVerticalSection(
     var serverText by remember(snapshot.serverUrl) { mutableStateOf(snapshot.serverUrl) }
     var keyText by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
+    var saved by remember { mutableStateOf(false) }
     val ready = snapshot.enabled && snapshot.keySaved && snapshot.serverUrl.isNotBlank()
     ClaySurface(shape = RoundedCornerShape(28.dp)) {
         Column(
@@ -616,15 +617,14 @@ private fun YouTubeDualVerticalSection(
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     ClaySectionLabel("YouTube Dual-stream (vertical)")
                     Text(
-                        text = "Adds a 9:16 vertical feed to the same YouTube broadcast. The horizontal " +
-                            "feed keeps the primary key. The vertical feed uses YouTube's second stream key.",
+                        text = "Sends a separate 9:16 feed using Studio's second stream key. It joins the same broadcast only when Studio links that key to the actual Direct event. Direct creates a new event; a previously saved association is not proof.",
                         color = p.muted,
                         fontSize = 12.sp,
                         lineHeight = 18.sp
                     )
                 }
                 ClayStatusPill(
-                    label = if (ready) "READY" else "NEEDS SETUP",
+                    label = if (ready) "CONFIG SAVED" else if (!snapshot.enabled) "SKIPPED" else "NEEDS SETUP",
                     tone = if (ready) ClayTone.Active else ClayTone.Warning
                 )
             }
@@ -658,13 +658,13 @@ private fun YouTubeDualVerticalSection(
 
             ClayTextField(
                 value = serverText,
-                onValueChange = { serverText = it; error = null },
+                onValueChange = { serverText = it; error = null; saved = false },
                 label = "Vertical RTMPS Stream URL (rtmps://)",
                 mono = true
             )
             ClayTextField(
                 value = keyText,
-                onValueChange = { keyText = it; error = null },
+                onValueChange = { keyText = it; error = null; saved = false },
                 label = if (snapshot.keySaved) {
                     "Second stream key (leave blank to keep the saved key)"
                 } else {
@@ -673,16 +673,17 @@ private fun YouTubeDualVerticalSection(
                 password = true,
                 mono = true
             )
+            if (saved) Text("Applied · vertical configuration saved; Studio association is not verified", color = p.muted, fontSize = 12.sp)
             error?.let {
                 Text(text = it, color = p.danger, fontSize = 12.sp, lineHeight = 18.sp)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ClayButton(
-                    label = "SAVE",
+                    label = "DONE · SAVE VERTICAL",
                     onClick = {
                         val result = onSave(serverText, keyText)
                         error = result
-                        if (result == null) keyText = ""
+                        if (result == null) { keyText = ""; saved = true }
                     },
                     style = ClayButtonStyle.Raised,
                     modifier = Modifier.weight(1f)

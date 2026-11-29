@@ -63,6 +63,7 @@ import com.jubersaleem.mobilegamingstreamer.destinations.LiveOutputPlan
 import com.jubersaleem.mobilegamingstreamer.destinations.LiveOutputPlanCodec
 import com.jubersaleem.mobilegamingstreamer.capture.DestinationRouting
 import com.jubersaleem.mobilegamingstreamer.destinations.DestinationPlanCodec
+import com.jubersaleem.mobilegamingstreamer.destinations.ScalingMode
 import com.jubersaleem.mobilegamingstreamer.destinations.OutputOrientation
 import com.jubersaleem.mobilegamingstreamer.diagnostics.CrashCapture
 import com.jubersaleem.mobilegamingstreamer.destinations.CustomDestinationPolicy
@@ -2398,7 +2399,8 @@ class MainActivity : ComponentActivity() {
         // legacy global settings, the first time it appears. Stored
         // profiles are never overwritten by this.
         val known = customDestinations.map { it.id } +
-            listOf(CustomDestinationPolicy.YOUTUBE_ID)
+            listOf(CustomDestinationPolicy.YOUTUBE_ID, YouTubeDualVerticalSettings.OUTPUT_ID)
+        val verticalWasSaved = stored.containsKey(YouTubeDualVerticalSettings.OUTPUT_ID)
         for (id in known) {
             stored = DestinationProfileCodec.migrateLegacySession(
                 stored, id, "1440p", 30, landscape
@@ -2411,6 +2413,7 @@ class MainActivity : ComponentActivity() {
             prefs.edit().putString(DestinationProfileCodec.PREFS_KEY, DestinationProfileCodec.encode(stored))
                 .putBoolean("profiles_0544_2k30", true).apply()
         }
+        if (!verticalWasSaved) stored = stored + (YouTubeDualVerticalSettings.OUTPUT_ID to YouTubeDualStreamPolicy.VERTICAL_PROFILE)
         return DestinationProfileCodec.retainOnly(stored, known.toSet())
     }
 
@@ -2642,6 +2645,12 @@ class MainActivity : ComponentActivity() {
      * saved. The status line reports exactly what happened either way.
      */
     private fun saveDestinationProfile(id: String, profile: DestinationProfile) {
+        val dualOn = YouTubeDualVerticalSettings.isEnabled(this)
+        if ((id == YouTubeDualVerticalSettings.OUTPUT_ID && profile.orientation != OutputOrientation.PORTRAIT) ||
+            (id == CustomDestinationPolicy.YOUTUBE_ID && dualOn && profile.orientation != OutputOrientation.LANDSCAPE)) {
+            status = "Dual feeds require landscape YouTube and portrait vertical. Other quality settings remain editable."
+            return
+        }
         val problem = DestinationProfileRules.validate(profile)
         if (problem != null) {
             status = problem
@@ -2717,6 +2726,9 @@ class MainActivity : ComponentActivity() {
         val out = linkedMapOf<String, DestinationProfile>()
         out[CustomDestinationPolicy.YOUTUBE_ID] =
             profiles[CustomDestinationPolicy.YOUTUBE_ID] ?: DestinationProfile()
+        if (YouTubeDualVerticalSettings.isEnabled(this)) {
+            out[YouTubeDualVerticalSettings.OUTPUT_ID] = profiles[YouTubeDualVerticalSettings.OUTPUT_ID] ?: YouTubeDualStreamPolicy.VERTICAL_PROFILE
+        }
         for (custom in customDestinations) {
             out[custom.id] = profiles[custom.id] ?: DestinationProfile()
         }
@@ -2900,6 +2912,13 @@ class MainActivity : ComponentActivity() {
 
     private fun computeGoLiveBlockReason(): String? {
         val selection = currentLiveSelection()
+        val vertical = YouTubeDualVerticalSettings.read(this)
+        if (vertical.enabled) {
+            if (!selection.youtube) return "Select YouTube Direct or turn off the optional vertical feed."
+            if (!vertical.keySaved) return "YouTube vertical: save the second stream key in the startup guide."
+            if (!com.jubersaleem.mobilegamingstreamer.destinations.YouTubeIngest.isYouTube(com.jubersaleem.mobilegamingstreamer.destinations.YouTubeIngest.classify(vertical.serverUrl)))
+                return "YouTube vertical: save the Stream URL supplied by Studio."
+        }
         return LiveSelectionPolicy.blockReason(
             selection = selection,
             customs = liveCustomRecords(),
@@ -3196,16 +3215,15 @@ class MainActivity : ComponentActivity() {
         )
     }
 
-    /**
-     * Dual-stream profiles. When the vertical feed is active the horizontal
-     * YouTube feed is 2560x1440 at 60 fps and the vertical is 1080x1920 at
-     * 60 fps, composed independently. Null leaves the saved profile in charge.
-     */
+    /** Keep dual feed geometry while respecting saved quality, fps and bitrate. */
     private fun dualProfileOverride(output: OutputRef, dualActive: Boolean): DestinationProfile? =
         when {
             output.id == YouTubeDualVerticalSettings.OUTPUT_ID ->
-                YouTubeDualStreamPolicy.VERTICAL_PROFILE
-            output.isYouTube && dualActive -> YouTubeDualStreamPolicy.HORIZONTAL_PROFILE
+                (destinationProfiles()[output.id] ?: YouTubeDualStreamPolicy.VERTICAL_PROFILE)
+                    .copy(orientation = OutputOrientation.PORTRAIT, scaling = ScalingMode.FIT)
+            output.isYouTube && dualActive ->
+                (destinationProfiles()[output.id] ?: YouTubeDualStreamPolicy.HORIZONTAL_PROFILE)
+                    .copy(orientation = OutputOrientation.LANDSCAPE)
             else -> null
         }
 

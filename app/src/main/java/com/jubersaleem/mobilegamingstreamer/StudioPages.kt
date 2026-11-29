@@ -1200,7 +1200,7 @@ fun AudioMixerPage(
  *    LIVE enforces.
  */
 @Composable
-private fun DestinationProfileEditorCard(
+internal fun DestinationProfileEditorCard(
     profiles: Map<String, DestinationProfile>,
     customNames: List<CustomRtmpDestination>,
     planLine: String?,
@@ -1240,6 +1240,8 @@ private fun DestinationProfileEditorCard(
     fun displayName(id: String): String =
         if (id == CustomDestinationPolicy.YOUTUBE_ID) {
             CustomDestinationPolicy.YOUTUBE_LABEL
+        } else if (id == "youtube_vertical") {
+            "YouTube vertical"
         } else {
             customNames.firstOrNull { it.id == id }?.displayName() ?: id
         }

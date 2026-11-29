@@ -63,6 +63,15 @@ class StartupPipelineWiring(unittest.TestCase):
         screen = (P / 'StreamControlCentre.kt').read_text()
         self.assertIn('startupStage == "ERROR" -> "ERROR"', screen)
         self.assertIn('if (checkpoint == "ERROR" || checkpoint == "STOPPED") broadcastStarting = false', A)
+    def test_setup_editors_stay_in_the_guide_and_report_configuration_truth(self):
+        self.assertIn('RtmpDestinationDialog(', UI)
+        self.assertIn('YouTubeDualVerticalSection(', UI)
+        self.assertIn('DestinationProfileEditorCard(', UI)
+        self.assertNotIn('actions.onPageChange(', UI)
+        self.assertIn('Skipped · optional vertical feed is off', UI)
+        self.assertIn('Studio association unverified', UI)
+        self.assertIn('DONE · REVIEW PUBLICATION', UI)
+
     def test_progress_restore_never_saves_consent_or_endpoint(self):
         save = A.split('override fun onSaveInstanceState(', 1)[1].split('override fun onCreate(', 1)[0]
         for forbidden in ('provisioned', 'EXTRA_RESULT_DATA', 'rtmpUrl', 'streamKey'):

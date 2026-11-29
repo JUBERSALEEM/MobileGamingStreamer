@@ -1,3 +1,12 @@
+## 0.5.48 (code 59) — Identity-based YouTube preflight and embedded setup
+
+- Allow Direct plus manual YouTube RTMP with distinct keys on the same public ingest host; preserve duplicate URL/key rejection across protocols and primary/backup hosts.
+- Accept Studio-supplied primary or backup servers for the distinct vertical key instead of forcing backup routing.
+- Wait for both selected YouTube feeds to connect before requesting LIVE, clearing readiness on reconnect/failure.
+- Embed RTMP add/edit, vertical enable/save, destination quality/FPS/bitrate/orientation and audio selection in the startup guide. Done advances configuration; Skipped/Applied report actual selected/saved state, not receiver success.
+- Preserve saved dual-feed quality while enforcing correct feed geometry. Keep consent, encrypted keys, output capacity checks and real startup errors.
+- Document the unresolved same-event Studio association limitation: Direct creates a new event; the app does not prove a saved second key belongs to it.
+
 ## 0.5.47-dev — Guided startup pipeline and preserved startup errors
 
 ### Repairs

@@ -34,6 +34,8 @@ import com.jubersaleem.mobilegamingstreamer.diagnostics.CrashCapture
 import com.jubersaleem.mobilegamingstreamer.chat.SilentAuth
 import com.jubersaleem.mobilegamingstreamer.chat.UrlConnectionTransport
 import com.jubersaleem.mobilegamingstreamer.chat.YouTubeChatApi
+import com.jubersaleem.mobilegamingstreamer.destinations.YouTubeDualStreamPolicy
+import com.jubersaleem.mobilegamingstreamer.destinations.YouTubeDualVerticalSettings
 import com.jubersaleem.mobilegamingstreamer.destinations.LiveOutputPlanCodec
 import com.jubersaleem.mobilegamingstreamer.direct.DirectErrors
 import com.jubersaleem.mobilegamingstreamer.direct.DirectExternalEndPolicy
@@ -169,6 +171,7 @@ class RtmpBroadcastService : Service() {
     private var directBroadcastId: String? = null
     private var directVideoId: String? = null
     private var liveTransitionFired = false
+    private val connectedYouTubeFeeds = mutableSetOf<String>()
     private var directWorker: Thread? = null
     @Volatile private var directWorkerStop = false
 
@@ -1667,6 +1670,7 @@ class RtmpBroadcastService : Service() {
         abrLastProof = ""
         abrLastProofMs = 0L
         liveTransitionFired = false
+        connectedYouTubeFeeds.clear()
         // Dashboard stats cadence: the user's persisted choice (normal
         // 60s / battery saver 120s / manual), read fresh each session.
         ytStatsMode = YouTubeSessionTelemetry.decodeMode(
@@ -2524,18 +2528,15 @@ class RtmpBroadcastService : Service() {
         override fun onPipelineLive(id: String) {
             handler.post {
                 if (!dualGate.accepts(token)) return@post
-                // The horizontal feed is the YouTube Direct output. Once it is on the
-                // wire, request LIVE for the broadcast (created with Autostart off).
-                // Once per session; the vertical feed never requests it.
+                connectedYouTubeFeeds.add(id)
                 val broadcastId = directBroadcastId
-                if (id == CustomDestinationPolicy.YOUTUBE_ID && !broadcastId.isNullOrBlank() &&
-                    !liveTransitionFired && !stopping
+                val verticalSelected = dualLabels.containsKey(YouTubeDualVerticalSettings.OUTPUT_ID)
+                if (!broadcastId.isNullOrBlank() && !liveTransitionFired && !stopping &&
+                    YouTubeDualStreamPolicy.readyForLiveTransition(connectedYouTubeFeeds, verticalSelected)
                 ) {
                     liveTransitionFired = true
-                    recordDiagnostic(
-                        DiagnosticEventId.DIRECT_TRANSITION,
-                        "horizontal feed live; requesting YouTube LIVE for the dual broadcast"
-                    )
+                    recordDiagnostic(DiagnosticEventId.DIRECT_TRANSITION,
+                        "selected YouTube feeds connected; requesting YouTube LIVE")
                     startDirectLiveVerification(broadcastId)
                 }
                 if (dualRecovering.remove(id)) {
@@ -2551,6 +2552,7 @@ class RtmpBroadcastService : Service() {
         override fun onPipelineReconnecting(id: String, attempt: Int, reason: FailureReason) {
             handler.post {
                 if (!dualGate.accepts(token) || stopping) return@post
+                connectedYouTubeFeeds.remove(id)
                 dualMeasuredBitrates.remove(id)
                 lastBitrate = dualPrimaryBitrate()
                 val label = dualLabels[id] ?: id
@@ -2578,6 +2580,7 @@ class RtmpBroadcastService : Service() {
         override fun onPipelineFailed(id: String, reason: FailureReason) {
             handler.post {
                 if (!dualGate.accepts(token)) return@post
+                connectedYouTubeFeeds.remove(id)
                 dualMeasuredBitrates.remove(id)
                 lastBitrate = dualPrimaryBitrate()
                 val label = dualLabels[id] ?: id

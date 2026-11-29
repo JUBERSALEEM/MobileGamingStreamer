@@ -107,16 +107,15 @@ class YouTubeDualWiringStructureTest {
     }
 
     @Test
-    fun horizontalFeedRequestsLiveForDualBroadcastOnce() {
+    fun bothSelectedFeedsGateLiveTransitionOnce() {
         val service = src("capture/RtmpBroadcastService.kt")
         val callbacks = service.indexOf("override fun onPipelineLive(id: String)")
         assertTrue("dual onPipelineLive missing", callbacks > 0)
         val body = service.substring(callbacks, service.indexOf("override fun onPipelineReconnecting", callbacks))
-        assertTrue(body.contains("id == CustomDestinationPolicy.YOUTUBE_ID"))
+        assertTrue(body.contains("readyForLiveTransition(connectedYouTubeFeeds, verticalSelected)"))
         assertTrue(body.contains("!liveTransitionFired"))
         assertTrue(body.contains("startDirectLiveVerification(broadcastId)"))
-        // The vertical feed must never request the transition.
-        assertFalse(body.contains("YouTubeDualVerticalSettings.OUTPUT_ID"))
+        assertTrue(body.contains("YouTubeDualVerticalSettings.OUTPUT_ID"))
     }
 
     @Test
