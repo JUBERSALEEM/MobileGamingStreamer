@@ -50,7 +50,10 @@ class SceneSource(
     private val textContent: String? = null,
     private val subtextContent: String? = null,
     private val sceneConfig: String? = null,
-    private val sessionStartElapsedMs: Long = 0L
+    private val sessionStartElapsedMs: Long = 0L,
+    private val captureProfile: com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfile =
+        com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfile(
+            scaling = com.jubersaleem.mobilegamingstreamer.destinations.ScalingMode.FILL)
 ) : VideoSource() {
 
     // Mirrors ScreenSource: dpi snapshot from context. Only the application
@@ -156,7 +159,8 @@ class SceneSource(
                 imageProvider,
                 timerEpochMs,
                 videoProbe,
-                videoPlayerFactory
+                videoPlayerFactory,
+                captureProfile
             )
             compositor = gl
             val input = gl.start() // Latch-inits EGL + input endpoint; throws on failure.
@@ -167,7 +171,7 @@ class SceneSource(
                     val current = virtualDisplay ?: return
                     gl.resizeCapture(width, height)
                     current.resize(width, height, densityDpi)
-                    Log.i(TAG, "capture=${width}x$height canvas=${activeLayout.outputWidth}x${activeLayout.outputHeight} scaling=FILL")
+                    Log.i(TAG, "capture=${width}x$height canvas=${activeLayout.outputWidth}x${activeLayout.outputHeight} scaling=${captureProfile.scaling}")
                 }
                 override fun onStop() {
                     // Guard flip only: frames stop immediately; teardown
@@ -204,7 +208,7 @@ class SceneSource(
                 lastSpecs = editorSpecs
             }
             // Sanitized: text length only, never content.
-            Log.i(TAG, "started: capture=${captureWidth}x$captureHeight canvas=${activeLayout.outputWidth}x${activeLayout.outputHeight} scaling=FILL dpi=$densityDpi" +
+            Log.i(TAG, "started: capture=${captureWidth}x$captureHeight canvas=${activeLayout.outputWidth}x${activeLayout.outputHeight} scaling=${captureProfile.scaling} dpi=$densityDpi" +
                 if (textContent.isNullOrBlank()) "" else " text=${textContent.length} chars" +
                 if (subtextContent.isNullOrBlank()) "" else " text2=${subtextContent.length} chars" +
                 if (sceneConfig.isNullOrBlank()) "" else " sceneLayers=${editorSpecs.size}")

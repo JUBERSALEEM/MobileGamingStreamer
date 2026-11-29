@@ -119,6 +119,8 @@ class RtmpBroadcastService : Service() {
      * the two capture owners are structurally exclusive.
      */
     private var activeDualEngine: DualOutputEngine? = null
+    private var sharedCaptureProfile = com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfile(
+        scaling = com.jubersaleem.mobilegamingstreamer.destinations.ScalingMode.FILL)
 
     /**
      * This session's claim on the screen capture (Directive Priority 3). Held
@@ -292,7 +294,7 @@ class RtmpBroadcastService : Service() {
             "scene source produced no frames; falling back to direct capture"
         )
         Log.w(TAG, "SceneSource silent at the startup bound; falling back to ScreenSource")
-        swapVideoSource(stream, ScreenSource(this, projection))
+        swapVideoSource(stream, ScreenSource(this, projection, sharedCaptureProfile))
         handler.removeCallbacks(startupTimeout)
         handler.postDelayed(startupTimeout, STARTUP_TIMEOUT_MS)
         // The swap publishes its own ack line; only explain when it
@@ -1258,7 +1260,8 @@ class RtmpBroadcastService : Service() {
                     SceneSource(
                         this, projection,
                         sceneConfig = newConfig,
-                        sessionStartElapsedMs = sessionStartElapsedMs
+                        sessionStartElapsedMs = sessionStartElapsedMs,
+                        captureProfile = sharedCaptureProfile
                     )
                 )
             }
@@ -1268,7 +1271,7 @@ class RtmpBroadcastService : Service() {
                     update(BroadcastStatusMessages.SCENE_SWITCH_FAILED, delivery = DELIVERY_FAILED)
                     return
                 }
-                swapVideoSource(active, ScreenSource(this, projection))
+                swapVideoSource(active, ScreenSource(this, projection, sharedCaptureProfile))
             }
         }
     }
@@ -1353,17 +1356,19 @@ class RtmpBroadcastService : Service() {
         sceneText: String?,
         sceneText2: String?
     ): VideoSource {
-        if (!useSceneSource) return ScreenSource(this, projection)
+        if (!useSceneSource) return ScreenSource(this, projection, sharedCaptureProfile)
         return if (SceneConfigCodec.streamableSpecs(sceneConfig).isNotEmpty()) {
             SceneSource(
                 this, projection,
                 sceneConfig = sceneConfig,
-                sessionStartElapsedMs = sessionStartElapsedMs
+                sessionStartElapsedMs = sessionStartElapsedMs,
+                        captureProfile = sharedCaptureProfile
             )
         } else {
             SceneSource(
                 this, projection, sceneText, sceneText2,
-                sessionStartElapsedMs = sessionStartElapsedMs
+                sessionStartElapsedMs = sessionStartElapsedMs,
+                        captureProfile = sharedCaptureProfile
             )
         }
     }
@@ -2116,6 +2121,10 @@ class RtmpBroadcastService : Service() {
             if (startDualIfPlanned(dualPlan, mediaProjection, audioSource, dpi, intent)) {
                 return
             }
+
+            sharedCaptureProfile = dualPlan?.sharedProfile() ?:
+                com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfile(
+                    scaling = com.jubersaleem.mobilegamingstreamer.destinations.ScalingMode.FILL)
 
             // H2 scene seam: explicit opt-in only (default false). Production
             // launches carry no extra, so the ScreenSource path below is

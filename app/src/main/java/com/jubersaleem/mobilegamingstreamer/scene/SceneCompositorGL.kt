@@ -123,7 +123,10 @@ internal class SceneCompositorGL(
     private val imageProvider: ((String) -> Bitmap?)? = null,
     private val sessionStartElapsedMs: Long = 0L,
     private val videoProbe: ((String) -> SceneSizePx?)? = null,
-    private val videoPlayerFactory: ((String) -> SceneVideoPlayer)? = null
+    private val videoPlayerFactory: ((String) -> SceneVideoPlayer)? = null,
+    private val captureProfile: com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfile =
+        com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfile(
+            scaling = com.jubersaleem.mobilegamingstreamer.destinations.ScalingMode.FILL)
 ) : SurfaceTexture.OnFrameAvailableListener {
 
     private var workerThread: HandlerThread? = null
@@ -601,8 +604,11 @@ internal class SceneCompositorGL(
         inputSurfaceTexture?.setDefaultBufferSize(width, height)
         val placement = (com.jubersaleem.mobilegamingstreamer.capture.OutputTransform.resolve(
             width, height, layout.outputWidth, layout.outputHeight,
-            com.jubersaleem.mobilegamingstreamer.destinations.ScalingMode.FILL
+            captureProfile.scaling,
+            cropPanPercent = captureProfile.cropPanPercent,
+            cropTiltPercent = captureProfile.cropTiltPercent
         ) as com.jubersaleem.mobilegamingstreamer.capture.OutputTransform.Result.Success).placement
+        captureViewport = placement.destination
         val crop = placement.sourceCrop
         // Crop first, then apply the producer's flip/inset matrix when drawing.
         captureCrop = floatArrayOf(crop.left.toFloat() / width,
@@ -610,6 +616,8 @@ internal class SceneCompositorGL(
             crop.height.toFloat() / height)
     }
 
+    private var captureViewport = com.jubersaleem.mobilegamingstreamer.capture.OutputTransform.Rect(
+        0, 0, layout.outputWidth, layout.outputHeight)
     private var captureCrop = floatArrayOf(0f, 0f, 1f, 1f)
     private val captureMatrix = FloatArray(16)
 
@@ -632,6 +640,9 @@ internal class SceneCompositorGL(
      * which clear + snapshot first, then scissor this.
      */
     private fun drawPassthroughLocked() {
+        GLES20.glViewport(captureViewport.left,
+            layout.outputHeight - captureViewport.bottom,
+            captureViewport.width, captureViewport.height)
         GLES20.glUseProgram(program)
         val positions = vertexBuffer
         val texCoords = texCoordBuffer
@@ -651,6 +662,8 @@ internal class SceneCompositorGL(
         GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
         GLES20.glDisableVertexAttribArray(aPositionHandle)
         GLES20.glDisableVertexAttribArray(aTextureHandle)
+        // Overlay coordinates always refer to the full fixed output canvas.
+        GLES20.glViewport(0, 0, layout.outputWidth, layout.outputHeight)
         checkGl("compositor draw")
     }
 
