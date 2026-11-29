@@ -261,7 +261,7 @@ class StreamingLifecycleStructureTest {
         // P0-C: the default-source build moved into the shared helper;
         // selection still falls through to ScreenSource there.
         val builder = functionBody(service(), "private fun buildVideoSource(")
-        assertTrue(builder.contains("ScreenSource(this, projection)"))
+        assertTrue(builder.contains("ScreenSource(this, projection, sharedCaptureProfile)"))
     }
 
     @Test

@@ -5,6 +5,24 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class CaptureResizeRegressionTest {
+    @Test fun resizeIsWiredToBufferDisplayAndPlacementAndRemovedOnRelease() {
+        val root = java.io.File("src/main/java/com/jubersaleem/mobilegamingstreamer")
+            .takeIf { it.exists() } ?: java.io.File("app/src/main/java/com/jubersaleem/mobilegamingstreamer")
+        val engine = java.io.File(root, "capture/DualOutputEngine.kt").readText()
+        val scene = java.io.File(root, "scene/SceneSource.kt").readText()
+        assertTrue(engine.contains("override fun onCapturedContentResize"))
+        assertTrue(engine.contains("texture.setDefaultBufferSize(size.width, size.height)"))
+        assertTrue(engine.contains("capture.resize(size.width, size.height, densityDpi)"))
+        assertTrue(engine.contains("pipeline.placement = (OutputTransform.resolveFor("))
+        assertTrue(engine.contains("unregisterCallback(captureResizeCallback)"))
+        assertTrue(engine.contains("captureSizes.clear()"))
+        assertTrue(engine.indexOf("worker.join()") < engine.indexOf("captureSurface?.release()"))
+        assertTrue(scene.contains("librarySurfaceTexture.setDefaultBufferSize(activeLayout.outputWidth, activeLayout.outputHeight)"))
+        assertTrue(scene.contains("override fun onCapturedContentResize"))
+        assertTrue(scene.contains("gl.resizeCapture(width, height)"))
+        assertTrue(scene.contains("current.resize(width, height, densityDpi)"))
+    }
+
     @Test fun rotationBurstKeepsNewestSizeAndStopDropsIt() {
         repeat(120) {
             val sizes = CaptureSizeMailbox()
