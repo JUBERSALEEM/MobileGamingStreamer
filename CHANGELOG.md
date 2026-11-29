@@ -1,4 +1,4 @@
-## 0.5.48 (code 59) — Identity-based YouTube preflight and embedded setup
+## 0.5.48-dev (code 59) — Identity-based YouTube preflight and embedded setup
 
 - Allow Direct plus manual YouTube RTMP with distinct keys on the same public ingest host; preserve duplicate URL/key rejection across protocols and primary/backup hosts.
 - Accept Studio-supplied primary or backup servers for the distinct vertical key instead of forcing backup routing.
