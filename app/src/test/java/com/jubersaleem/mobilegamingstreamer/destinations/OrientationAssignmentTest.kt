@@ -336,9 +336,15 @@ class OrientationAssignmentTest {
 
         val clashing = listOf(
             a("youtube", "YouTube", Lane.LANDSCAPE, "1080p", 30),
-            a("default", "Custom RTMP", Lane.PORTRAIT, "1080p", 30)
+            a("default", "Custom RTMP", Lane.LANDSCAPE, "720p", 30)
         )
         assertTrue(OrientationAssignment.toProfiles(clashing).isEmpty())
+
+        val differentCanvases = listOf(
+            a("youtube", "YouTube", Lane.LANDSCAPE, "720p", 30),
+            a("default", "Custom RTMP", Lane.PORTRAIT, "720p", 30)
+        )
+        assertEquals(2, OrientationAssignment.toProfiles(differentCanvases).size)
 
         assertTrue(OrientationAssignment.toProfiles(emptyList()).isEmpty())
     }
