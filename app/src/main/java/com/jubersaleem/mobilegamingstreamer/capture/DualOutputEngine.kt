@@ -156,6 +156,8 @@ internal class DualOutputEngine(
     private var sessionEpochNs = 0L
     // Only the render thread applies sizes. Callbacks publish a coalesced request.
     private val captureSizes = CaptureSizeMailbox()
+    // Render-thread state; teardown resets only after joining that thread.
+    private var hasLatchedFrame = false
     private val captureResizeCallback = object : android.media.projection.MediaProjection.Callback() {
         override fun onCapturedContentResize(width: Int, height: Int) {
             if (released.get() || !running.get()) return
@@ -784,7 +786,7 @@ internal class DualOutputEngine(
     private fun renderLoop() {
         var frames = 0L
         // Render-thread only. See the presentation block below.
-        var hasLatchedFrame = false
+        hasLatchedFrame = false
         val captureWaitStartedMs = android.os.SystemClock.elapsedRealtime()
         var lastPtsNs = 0L
         // Last presentation per output id. Each output is paced to its own frame rate.
