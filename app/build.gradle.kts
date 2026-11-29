@@ -76,6 +76,10 @@ android {
                 // Roborazzi README: hardware pixel-copy for accurate
                 // shadows and elevation in screenshots.
                 it.systemProperty("robolectric.pixelCopyRenderMode", "hardware")
+                // Resolve the same instrumented Android runtimes from Maven
+                // Central's canonical endpoint, not the repo1 alias. No tests
+                // or runtime-artifact checks are disabled on download failure.
+                it.systemProperty("robolectric.dependency.repo.url", "https://repo.maven.apache.org/maven2")
                 // R1-R3: screenshot tests record PNG artifacts for
                 // human review (R10 introduces golden verify).
                 // Compose assertions in the same tests still gate.
