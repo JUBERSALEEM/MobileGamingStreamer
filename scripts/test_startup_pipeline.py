@@ -59,6 +59,10 @@ class StartupPipelineWiring(unittest.TestCase):
         shell = (P / 'AppShell.kt').read_text()
         self.assertIn('remember(selected, state.destinationProfiles)', shell)
         self.assertIn('(state.destinationProfiles[assignment.destinationId] ?: assignment.toProfile()).copy(', shell)
+    def test_terminal_checkpoint_is_not_overruled_by_ready_or_starting_text(self):
+        screen = (P / 'StreamControlCentre.kt').read_text()
+        self.assertIn('startupStage == "ERROR" -> "ERROR"', screen)
+        self.assertIn('if (checkpoint == "ERROR" || checkpoint == "STOPPED") broadcastStarting = false', A)
     def test_progress_restore_never_saves_consent_or_endpoint(self):
         save = A.split('override fun onSaveInstanceState(', 1)[1].split('override fun onCreate(', 1)[0]
         for forbidden in ('provisioned', 'EXTRA_RESULT_DATA', 'rtmpUrl', 'streamKey'):

@@ -471,6 +471,11 @@ class MainActivity : ComponentActivity() {
             // or an idle service snapshot before ACTION_START has been dispatched.
             broadcastStarting = !broadcastActive && (provisioning || pendingLive ||
                 awaitingYouTubeGrant || isStartingBroadcastMessage(status))
+            if (StartupPipeline.acceptsAttempt(startupAttemptId, intent.getStringExtra(StartupPipeline.EXTRA_ATTEMPT))) {
+                val checkpoint = intent.getStringExtra(StartupPipeline.EXTRA_STAGE)
+                if (checkpoint != null) showStartupStage(checkpoint, status)
+                if (checkpoint == "ERROR" || checkpoint == "STOPPED") broadcastStarting = false
+            }
             // K8: a fully stopped session drops the last-pushed
             // encoding (kept while starting — the GO LIVE handoff
             // is already the delivery truth).

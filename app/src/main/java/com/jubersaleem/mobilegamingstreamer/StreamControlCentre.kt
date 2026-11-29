@@ -84,7 +84,7 @@ fun StreamControlCentrePage(
         broadcastActive -> ClayTone.Live
         kind == BroadcastStatusKind.PARTIAL || kind == BroadcastStatusKind.RECONNECTING -> ClayTone.Warning
         broadcastStarting || captureActive -> ClayTone.Active
-        kind == BroadcastStatusKind.ERROR -> ClayTone.Alert
+        kind == BroadcastStatusKind.ERROR || startupStage == "ERROR" -> ClayTone.Alert
         else -> ClayTone.Idle
     }
     val stateLabel = when {
@@ -93,7 +93,7 @@ fun StreamControlCentrePage(
         kind == BroadcastStatusKind.RECONNECTING -> "RECONNECTING"
         broadcastStarting -> "CONNECTING"
         captureActive -> "CAPTURING"
-        kind == BroadcastStatusKind.ERROR -> "ERROR"
+        kind == BroadcastStatusKind.ERROR || startupStage == "ERROR" -> "ERROR"
         else -> "READY"
     }
 
