@@ -837,7 +837,7 @@ private fun statsDashboardLine(concurrent: Long, total: Long, polledAt: Long): S
  * parameters are exposed.
  */
 @Composable
-private fun VisualQualityCard(
+internal fun VisualQualityCard(
     mode: VisualQualityMode,
     custom: VisualQualitySettings,
     onMode: (VisualQualityMode) -> Unit,
@@ -1344,7 +1344,7 @@ internal fun DestinationProfileEditorCard(
                 Text(text = it, color = p.danger, fontSize = 11.sp, lineHeight = 15.sp)
             }
             ClayButton(
-                label = if (dirty) "SAVE THIS DESTINATION" else "SAVED",
+                label = if (dirty) "DONE · SAVE THIS DESTINATION" else "APPLIED · SAVED PROFILE",
                 enabled = dirty && problem == null,
                 style = ClayButtonStyle.Raised,
                 onClick = { onSave(editingId, draft) },

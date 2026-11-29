@@ -114,9 +114,19 @@ internal fun StartupPipelineDialog(state: StudioUiState, actions: StudioActions)
                     ClayButton("USE SAME OUTPUT FOR SELECTED PLATFORMS", actions.onMatchSelectedOutputs,
                         enabled = state.outputDestinations.count { it.enabled } > 1, style = ClayButtonStyle.Raised)
                     Text(state.status, color = p.text, fontSize = 12.sp)
+                    ClayOptionGroup(
+                        title = "Streaming mode · ${state.streamingMode.label}",
+                        options = com.jubersaleem.mobilegamingstreamer.capture.StreamingMode.entries.map { it.label },
+                        selected = state.streamingMode.label,
+                        onSelect = { label -> com.jubersaleem.mobilegamingstreamer.capture.StreamingMode.entries
+                            .firstOrNull { it.label == label }?.let(actions.onSelectStreamingMode) }
+                    )
+                    Text("Use Custom to request saved profiles exactly; adaptive modes may choose a safer supported output. Review the actual plan before publication.", color = p.muted, fontSize = 12.sp)
                     DestinationProfileEditorCard(state.destinationProfiles, state.customDestinations,
                         state.outputPlanLine, actions.onSaveDestinationProfile)
                     Text("Saved profiles are applied only if the output plan accepts them. Dual mode keeps horizontal landscape and vertical portrait/Fit. Opposite orientations use independent encoders; at most two independent outputs are supported.", color = p.muted, fontSize = 12.sp)
+                    VisualQualityCard(state.visualMode, state.visualCustom, actions.onVisualModeChange,
+                        actions.onVisualCustomChange, actions.onVisualReset)
                     Text("Audio · ${state.audioMode} (saved selection; Android permission is still required)", color = p.text, fontSize = 12.sp)
                     listOf("BALANCED", "MIC", "GAME", "BOTH").forEach { mode ->
                         ClayButton("AUDIO · $mode", { actions.onAudioModeChange(mode) }, style = ClayButtonStyle.Raised)
