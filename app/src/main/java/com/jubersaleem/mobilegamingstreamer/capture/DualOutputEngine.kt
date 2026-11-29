@@ -787,7 +787,7 @@ internal class DualOutputEngine(
         var frames = 0L
         // Render-thread only. See the presentation block below.
         hasLatchedFrame = false
-        val captureWaitStartedMs = android.os.SystemClock.elapsedRealtime()
+        var captureWaitStartedMs = android.os.SystemClock.elapsedRealtime()
         var lastPtsNs = 0L
         // Last presentation per output id. Each output is paced to its own frame rate.
         val lastPresentNs = HashMap<String, Long>()
@@ -796,7 +796,10 @@ internal class DualOutputEngine(
             retireTerminalPipelinesOnRenderThread()
             if (!running.get()) break
             val texture = surfaceTexture ?: break
-            if (applyPendingCaptureSize(texture)) continue
+            if (applyPendingCaptureSize(texture)) {
+                captureWaitStartedMs = android.os.SystemClock.elapsedRealtime()
+                continue
+            }
 
             // 1. Wait for the producer (VirtualDisplay) to signal a frame.
             //    Bounded so teardown can always stop this thread.
@@ -907,6 +910,10 @@ internal class DualOutputEngine(
         val capture = virtualDisplay ?: return false
         // Keep the producer buffer and VirtualDisplay identical. Resizing only
         // one lets Android bake bars into the source before our crop even runs.
+        // Invalidate BEFORE resizing, not after: a new frame callback may arrive
+        // during resize and must not be erased (especially on a static screen).
+        hasLatchedFrame = false
+        synchronized(frameAvailableLock) { frameAvailable = false }
         texture.setDefaultBufferSize(size.width, size.height)
         capture.resize(size.width, size.height, densityDpi)
         sourceWidth = size.width
@@ -924,9 +931,6 @@ internal class DualOutputEngine(
                     "viewport=${pipeline.placement.destination}")
             }
         }
-        // A latched old-size image must not be drawn with new-size geometry.
-        hasLatchedFrame = false
-        synchronized(frameAvailableLock) { frameAvailable = false }
         return true
     }
 
