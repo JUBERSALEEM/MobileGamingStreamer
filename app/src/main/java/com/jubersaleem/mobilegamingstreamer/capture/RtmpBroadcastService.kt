@@ -2108,6 +2108,11 @@ class RtmpBroadcastService : Service() {
                 refuseDualStart("the destination plan could not be read")
                 return
             }
+            if (dualPlan != null && dualPlan.entries.map { it.orientation }.distinct().size > 1 &&
+                dualPlan.pipelineEntries.size != dualPlan.entries.size) {
+                refuseDualStart("Landscape and portrait outputs require separate encoder canvases; the handoff incorrectly requested a shared encoder.")
+                return
+            }
             if (startDualIfPlanned(dualPlan, mediaProjection, audioSource, dpi, intent)) {
                 return
             }
@@ -2416,6 +2421,7 @@ class RtmpBroadcastService : Service() {
             densityDpi = densityDpi,
             callbacks = SessionScopedCallbacks(dualGate, sessionToken, DualCallbacks(sessionToken))
         )
+        dualVerifiedCanvases.clear()
         activeDualEngine = engine
 
         val started = try {
@@ -2500,6 +2506,7 @@ class RtmpBroadcastService : Service() {
     /** Dual label per pipeline id, for every status line that names an output. */
     private var dualLabels: Map<String, String> = emptyMap()
     private val dualMeasuredBitrates = mutableMapOf<String, Long>()
+    private val dualVerifiedCanvases = mutableMapOf<String, Pair<Int, Int>>()
 
     /** Headline matches the first planned output; per-output values are in status. */
     private fun dualPrimaryBitrate(): Long = dualMeasuredBitrates[dualLabels.keys.firstOrNull()] ?: 0L
@@ -2549,6 +2556,19 @@ class RtmpBroadcastService : Service() {
 
     /** Callbacks from one dual session, marshalled onto the service handler. */
     private inner class DualCallbacks(private val token: Long) : DualOutputEngine.Callbacks {
+        override fun onVideoFormat(id: String, width: Int, height: Int) {
+            handler.post {
+                if (!dualGate.accepts(token) || stopping) return@post
+                dualVerifiedCanvases[id] = width to height
+                recordPreparedEncoders(dualLabels.entries.joinToString("\n") { (outputId, label) ->
+                    dualVerifiedCanvases[outputId]?.let { (w, h) ->
+                        "$label: ${if (w > h) "LANDSCAPE" else "PORTRAIT"} · ${w}x$h · codec output format verified"
+                    } ?: "$label: waiting for codec output format"
+                })
+                update(currentMessage)
+            }
+        }
+
         override fun onPipelineBitrate(id: String, bps: Long) {
             handler.post {
                 if (!dualGate.accepts(token) || stopping) return@post
@@ -2721,7 +2741,10 @@ class RtmpBroadcastService : Service() {
             OutputAggregate.OutputStatus(
                 label = dualLabels[pipeline.id] ?: pipeline.id,
                 state = state,
-                detail = pipeline.failure?.describe() ?: dualMeasuredBitrates[pipeline.id]?.takeIf { pipeline.state == PipelineState.LIVE && it > 0L }?.let { "${it / 1000} kbps measured" } ?: ""
+                detail = pipeline.failure?.describe() ?: dualVerifiedCanvases[pipeline.id]?.let { (w, h) ->
+                    "${w}x$h codec · ${if (w > h) "landscape" else "portrait"}" +
+                        (dualMeasuredBitrates[pipeline.id]?.takeIf { it > 0L }?.let { " · ${it / 1000} kbps measured" } ?: "")
+                } ?: dualMeasuredBitrates[pipeline.id]?.takeIf { pipeline.state == PipelineState.LIVE && it > 0L }?.let { "${it / 1000} kbps measured" } ?: ""
             )
         }
     }

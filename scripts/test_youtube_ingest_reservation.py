@@ -49,4 +49,16 @@ class ReservationWiring(unittest.TestCase):
         self.assertIn('SessionMediaClock.videoPresentationNs(nowNs, sessionEpochNs, lastPtsNs)',engine)
         self.assertIn('encoder.start(sessionEpochNs / 1_000L)',engine)
         self.assertNotIn('System.nanoTime()',engine)
+    def test_orientation_checked_against_real_encoder_not_only_profile(self):
+        pipeline=(ROOT/'capture/OutputPipeline.kt').read_text()
+        self.assertIn('setInteger(MediaFormat.KEY_ROTATION, 0)',pipeline)
+        self.assertIn('OutputOrientationContract.mismatch(width, height, actualWidth, actualHeight, rotation)',pipeline)
+        self.assertIn('onVideoFormat?.invoke(width, height)',pipeline)
+        service=(ROOT/'capture/RtmpBroadcastService.kt').read_text()
+        self.assertIn('dualPlan.pipelineEntries.size != dualPlan.entries.size',service)
+        self.assertIn('codec output format verified',service)
+        activity=(ROOT/'MainActivity.kt').read_text().split('private fun saveDestinationProfile(',1)[1].split('private fun matchSelectedOutputs(',1)[0]
+        self.assertIn('broadcastActive || broadcastStarting || provisioning || pendingLive || goLiveTapPending',activity)
+        self.assertIn('liveSelectedProfiles = emptyMap()',activity)
+        self.assertIn('authGateTick += 1',activity)
 if __name__=='__main__': unittest.main()

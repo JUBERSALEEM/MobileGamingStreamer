@@ -80,7 +80,8 @@ class OutputPipeline(
      * shares this encoder's configuration.
      */
     requestedIframeSeconds: Int = EncoderConfig.DEFAULT_IFRAME_SECONDS,
-    private val audioSampleRate: Int = 48_000
+    private val audioSampleRate: Int = 48_000,
+    private val onVideoFormat: ((Int, Int) -> Unit)? = null
 ) {
     /** Receives transport events, each tagged with the generation that produced it. */
     interface TransportListener {
@@ -177,6 +178,7 @@ class OutputPipeline(
             )
             setInteger(MediaFormat.KEY_BIT_RATE, bitrateBps)
             setInteger(MediaFormat.KEY_FRAME_RATE, fps)
+            setInteger(MediaFormat.KEY_ROTATION, 0)
             // Requested per pipeline from the workspace setting. Whether the
             // hardware honours it is device-verified only, not assumed here.
             setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, iframeSeconds)
@@ -521,6 +523,21 @@ class OutputPipeline(
                         } catch (_: Exception) {
                             null
                         }
+                        // Read the codec's actual visible canvas, including alignment crop.
+                        // A profile label is not proof that the codec honoured its geometry.
+                        fun dimension(key: String, fallback: Int = 0): Int =
+                            if (format?.containsKey(key) == true) format.getInteger(key) else fallback
+                        val rawWidth = dimension(MediaFormat.KEY_WIDTH)
+                        val rawHeight = dimension(MediaFormat.KEY_HEIGHT)
+                        val actualWidth = dimension("crop-right", rawWidth - 1) - dimension("crop-left") + 1
+                        val actualHeight = dimension("crop-bottom", rawHeight - 1) - dimension("crop-top") + 1
+                        val rotation = dimension(MediaFormat.KEY_ROTATION)
+                        val geometryError = OutputOrientationContract.mismatch(width, height, actualWidth, actualHeight, rotation)
+                        if (geometryError != null) {
+                            reportDrainDeath(geometryError)
+                            break
+                        }
+                        onVideoFormat?.invoke(width, height)
                         val sps = format?.getByteBuffer("csd-0")
                         val pps = format?.getByteBuffer("csd-1")
                         if (sps != null && pps != null) {

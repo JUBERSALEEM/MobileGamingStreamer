@@ -11,6 +11,7 @@ package com.jubersaleem.mobilegamingstreamer.capture
  */
 class DualOutputEngine {
     interface Callbacks {
+        fun onVideoFormat(id: String, width: Int, height: Int) {}
         fun onPipelineLive(id: String)
         fun onPipelineFailed(id: String, reason: FailureReason)
         fun onPipelineReconnecting(id: String, attempt: Int, reason: FailureReason)

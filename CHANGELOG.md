@@ -1,3 +1,13 @@
+## 0.5.53-dev (code 64) — Per-destination orientation enforcement
+
+- Keep 0.5.52 session clocks, capture transforms, audio and transport behaviour unchanged.
+- Reject profile/orientation edits during startup or a live stream rather than save a selection that the running encoder cannot apply. Clear stale selected-profile state and refresh the UI after stopped-profile saves.
+- Refuse a mixed-orientation handoff that incorrectly requests a shared encoder.
+- Set independent AVC rotation metadata to zero and validate each codec's actual visible width/height (including alignment crop) against its own destination. Never accept swapped pixels plus rotation metadata as a substitute for actual landscape/portrait AVC pixels over RTMP.
+- Report per-destination codec-verified canvas dimensions and orientation beside bitrate; remove reliance on the requested-profile label as proof of application.
+- Add saved-profile → mode-selection → routing → wire-plan integration checks for both orientation assignments, plus mismatched/rotated encoder rejection checks.
+- This is an orientation-enforcement repair candidate. The reported two-portrait receiver result has not been reproduced on a physical phone; this build does not claim to establish its sole cause or certify receiver-side recovery.
+
 ## 0.5.52-dev (code 63) — Independent-output audio/video clock repair
 
 - Fix the independent encoder's video timestamps: use session-relative elapsedRealtime timestamps, matching RootEncoder AAC instead of publishing absolute System.nanoTime values alongside session-relative audio.

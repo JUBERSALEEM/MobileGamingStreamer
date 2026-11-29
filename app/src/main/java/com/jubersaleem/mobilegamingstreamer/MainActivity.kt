@@ -2676,6 +2676,10 @@ class MainActivity : ComponentActivity() {
      * saved. The status line reports exactly what happened either way.
      */
     private fun saveDestinationProfile(id: String, profile: DestinationProfile) {
+        if (broadcastActive || broadcastStarting || provisioning || pendingLive || goLiveTapPending) {
+            status = "Stop or cancel the stream before changing output orientation or encoder settings. Running encoders cannot change canvas size live."
+            return
+        }
         val dualOn = YouTubeDualVerticalSettings.isEnabled(this)
         if ((id == YouTubeDualVerticalSettings.OUTPUT_ID && profile.orientation != OutputOrientation.PORTRAIT) ||
             (id == CustomDestinationPolicy.YOUTUBE_ID && dualOn && profile.orientation != OutputOrientation.LANDSCAPE)) {
@@ -2690,6 +2694,8 @@ class MainActivity : ComponentActivity() {
         }
         val next = DestinationProfileCodec.put(destinationProfiles(), id, profile)
         persistDestinationProfiles(next)
+        liveSelectedProfiles = emptyMap()
+        authGateTick += 1
         val (w, h) = profile.dimensions()
         status = "Saved ${profile.label()} (${w}x$h) for " +
             (if (id == CustomDestinationPolicy.YOUTUBE_ID) {
