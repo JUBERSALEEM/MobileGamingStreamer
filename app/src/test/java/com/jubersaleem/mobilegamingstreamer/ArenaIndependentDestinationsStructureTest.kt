@@ -244,4 +244,37 @@ class ArenaIndependentDestinationsStructureTest {
         assertFalse(routing.contains("CapabilityFallback"))
         assertFalse(routing.contains("degradedTo"))
     }
+
+    @Test
+    fun thePreviewLinesRunTheRealRouterBeforeTheTap() {
+        // Audit §4.4: previews that do not run the router claim a session
+        // can start that GO LIVE then refuses (3-output ceiling, capability).
+        val activity = src("MainActivity.kt")
+        val preview = activity.substring(
+            activity.indexOf("private fun outputPlanPreview"),
+            activity.indexOf("private fun persistCustomDestinations")
+        )
+        assertTrue(preview.contains("DestinationRouting.route("))
+        assertTrue(preview.contains("liveCapabilityProbe()"))
+        val shell = src("AppShell.kt")
+        assertTrue(shell.contains("DestinationRouting.route("))
+        assertTrue(
+            "the lanes footer must route before the card renders",
+            shell.indexOf("DestinationRouting.route(") < shell.indexOf("OrientationLanesCard(")
+        )
+    }
+
+    @Test
+    fun theProfileEditorExposesPortraitScaling() {
+        // Audit §4.2: portrait letterbox root — the editor had no scaling
+        // control, and the dual vertical override stomped any saved choice.
+        val pages = src("StudioPages.kt")
+        val editor = pages.substring(pages.indexOf("fun DestinationProfileEditorCard("))
+        assertTrue(editor.contains("\"Scaling\""))
+        val activity = src("MainActivity.kt")
+        assertFalse(
+            "the dual vertical override must not stomp the saved scaling",
+            activity.contains("scaling = ScalingMode.FIT")
+        )
+    }
 }

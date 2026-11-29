@@ -110,9 +110,11 @@ object DestinationRouting {
             val extraLabels: List<String>
         ) : Refusal {
             override fun describe(): String =
-                "$count destinations need their own encoder, but this build runs at most " +
-                    "$max at once (" + extraLabels.joinToString(", ") + " over the limit). " +
-                    "Stream the extra destinations in a separate session."
+                "$count destinations are selected with different output settings, so each " +
+                    "needs its own encoder — but a mixed session runs at most $max at once (" +
+                    extraLabels.joinToString(", ") + " over the limit). Stream the extra " +
+                    "destinations in a separate session, or give every destination the same " +
+                    "output settings so they can share one encoder."
         }
     }
 

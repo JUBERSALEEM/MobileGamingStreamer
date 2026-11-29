@@ -74,9 +74,15 @@ class VideoBacklogPolicyTest {
     @Test
     fun theWatermarksLeaveHeadroomForAudio() {
         assertTrue(low < high)
-        assertTrue(high > fps)
-        // Queue capacity is two seconds of media, larger than the high-water mark.
+        // Half a second of media: video frames plus audio packets arrive at
+        // fps + 47 items per second, so the high-water mark is half of that.
+        // A stall can bank at most ~0.5 s of burst — never the full second
+        // the old watermark allowed, which the destination rejects as
+        // "your encoder is sending data faster than realtime" on recovery.
+        assertEquals(54, high)
+        assertEquals(13, low)
         assertTrue(VideoBacklogPolicy.queueCapacityFor(fps) > high)
+        assertEquals(108, VideoBacklogPolicy.queueCapacityFor(fps))
     }
 
     /**

@@ -236,6 +236,11 @@ class OutputPipeline(
      * `BaseSender.sendMediaFrame`), so sharing it is safe.
      */
     fun sendAudio(buffer: ByteBuffer, info: MediaCodec.BufferInfo) {
+        // This output's video is withheld: queueing its audio now would bank
+        // the very backlog the drain loop just cleared, and flushing that on
+        // recovery is what the destination rejects as "faster than realtime".
+        // The shared encode is untouched — only this output's copy waits.
+        if (backlog.dropping) return
         val client = synchronized(transportLock) {
             if (closed || suspended) return
             activeClient
@@ -504,6 +509,11 @@ class OutputPipeline(
                                         }
                                         VideoBacklogPolicy.Action.DROP -> Unit
                                         VideoBacklogPolicy.Action.DROP_AND_REQUEST_KEYFRAME -> {
+                                            // The queue holds media the socket could not take. Stale frames
+                                            // flushed on recovery arrive faster than real time and the
+                                            // destination rejects the stream — drop them instead. Live viewers
+                                            // lose at most the sub-second that was already delayed.
+                                            runCatching { client.clearCache() }
                                             requestKeyframe()
                                             Log.w(TAG, "[$id] transport backlog: video withheld until a keyframe")
                                         }

@@ -2749,23 +2749,32 @@ class MainActivity : ComponentActivity() {
         if (outputs.isEmpty()) return null
         val profiles = destinationProfiles()
         val dualActive = outputs.any { it.id == YouTubeDualVerticalSettings.OUTPUT_ID }
-        val pairs = outputs.map { output ->
+        val requested = outputs.map { output ->
             val id = if (output.isYouTube) {
                 CustomDestinationPolicy.YOUTUBE_ID
             } else {
                 output.id
             }
-            output.label to (dualProfileOverride(output, dualActive) ?: profiles[id] ?: DestinationProfile())
+            DestinationRouting.Requested(
+                destinationId = id,
+                label = output.label,
+                profile = dualProfileOverride(output, dualActive) ?: profiles[id] ?: DestinationProfile(),
+                // Endpoints are owned by the GO LIVE button gate
+                // (computeGoLiveBlockReason): at preview time the YouTube
+                // ingest URL is not provisioned yet, so this line surfaces
+                // the output-shape rules the gate does NOT check —
+                // TooManyOutputs, UnsupportedOutput, invalid profiles.
+                endpointConfigured = true
+            )
         }
-        val built = LiveOutputPlan.build(pairs)
-        built.getOrNull()?.let { return it.describe() }
-        // Differing outputs run on their own pipelines. Any invalid profile
-        // still yields no preview.
-        if (pairs.any { DestinationProfileRules.validate(it.second) != null }) return null
-        return pairs.joinToString(" + ") { (label, profile) ->
-            val (w, h) = profile.dimensions()
-            "$label ${w}x$h · own encoder"
-        }
+        // The SAME router and the SAME device probe GO LIVE uses, so a
+        // refusal the tap would raise is the line the user reads here,
+        // before the tap. The probe is lazy: shared/single selections
+        // never list codecs.
+        val probe by lazy { liveCapabilityProbe() }
+        val routed = DestinationRouting.route(requested, capabilityProbe = { profile -> probe(profile) })
+        routed.refusal?.let { return it.describe() }
+        return routed.describe()
     }
 
     /** Persist the destination records (key-free; keys live in vault slots). */
@@ -3219,8 +3228,11 @@ class MainActivity : ComponentActivity() {
     private fun dualProfileOverride(output: OutputRef, dualActive: Boolean): DestinationProfile? =
         when {
             output.id == YouTubeDualVerticalSettings.OUTPUT_ID ->
+                // Geometry stays portrait (the feed's contract), but scaling
+                // is NOT stomped: the editor's portrait FILL must reach the
+                // encoder or a saved choice silently letterboxes again.
                 (destinationProfiles()[output.id] ?: YouTubeDualStreamPolicy.VERTICAL_PROFILE)
-                    .copy(orientation = OutputOrientation.PORTRAIT, scaling = ScalingMode.FIT)
+                    .copy(orientation = OutputOrientation.PORTRAIT)
             output.isYouTube && dualActive ->
                 (destinationProfiles()[output.id] ?: YouTubeDualStreamPolicy.HORIZONTAL_PROFILE)
                     .copy(orientation = OutputOrientation.LANDSCAPE)

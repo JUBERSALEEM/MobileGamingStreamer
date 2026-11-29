@@ -43,6 +43,7 @@ import com.jubersaleem.mobilegamingstreamer.chat.ChatBus
 import com.jubersaleem.mobilegamingstreamer.chat.ChatManagerHolder
 import com.jubersaleem.mobilegamingstreamer.chat.ChatConnectionState
 import com.jubersaleem.mobilegamingstreamer.chat.ChatProviderId
+import com.jubersaleem.mobilegamingstreamer.capture.DestinationRouting
 import com.jubersaleem.mobilegamingstreamer.destinations.CustomDestinationPolicy
 import com.jubersaleem.mobilegamingstreamer.destinations.OrientationAssignment
 import com.jubersaleem.mobilegamingstreamer.destinations.OutputOrientation
@@ -624,9 +625,22 @@ fun StudioShell(
                                 mutableStateOf(seeded())
                             }
                             val evaluated = OrientationAssignment.evaluate(assignments)
+                            // The SAME router GO LIVE runs (endpoints owned by
+                            // the button gate, so always configured here): a
+                            // 3-output mixed session must show its real
+                            // TooManyOutputs refusal instead of the optimistic
+                            // "each gets its own encoder" footer.
+                            val routed = DestinationRouting.route(
+                                OrientationAssignment.toRequested(
+                                    assignments,
+                                    endpointsConfigured =
+                                        assignments.map { it.destinationId }.toSet()
+                                )
+                            )
                             OrientationLanesCard(
                                 assignments = assignments,
-                                conflict = evaluated.conflict?.describe(),
+                                conflict = evaluated.conflict?.describe()
+                                    ?: routed.refusal?.describe(),
                                 usesBothOrientations = evaluated.usesBothOrientations,
                                 onMove = { destinationId, lane ->
                                     val moved = OrientationAssignment.moveTo(

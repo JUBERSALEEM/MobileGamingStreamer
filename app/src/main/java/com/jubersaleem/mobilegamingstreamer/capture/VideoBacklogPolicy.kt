@@ -18,7 +18,10 @@ package com.jubersaleem.mobilegamingstreamer.capture
  *   the reference chain, so sending resumes only at a keyframe.
  * - Resumption needs a keyframe AND a queue at or below the low-water mark.
  *   The gap between the two marks prevents flapping.
- * - Audio is never handled here. The shared audio stream is never dropped.
+ * - Audio is not decided here: while [dropping] is true the pipeline
+ *   withholds THIS output's audio copies too (the shared encode is never
+ *   dropped), so a stalled output cannot bank an audio backlog that would
+ *   burst out faster than real time when the socket recovers.
  */
 class VideoBacklogPolicy(
     private val highWater: Int,
@@ -38,7 +41,12 @@ class VideoBacklogPolicy(
         DROP_AND_REQUEST_KEYFRAME
     }
 
-    /** True while video is being withheld from the transport. */
+    /**
+     * True while video is being withheld from the transport. Written on the
+     * drain thread, read by `sendAudio` on the audio callback thread — hence
+     * volatile.
+     */
+    @Volatile
     var dropping: Boolean = false
         private set
 
@@ -73,18 +81,24 @@ class VideoBacklogPolicy(
         const val AUDIO_PACKETS_PER_SECOND = 47
 
         /**
-         * High-water mark for an output at [fps]: about one second of media
-         * (video frames plus audio packets) waiting in the queue.
+         * High-water mark for an output at [fps]: about half a second of
+         * media (video frames plus audio packets arrive at [fps] + 47 items
+         * per second, so half of that per half second, rounded up). Kept to
+         * half a second so a stall can never bank more than a sub-second
+         * burst for the socket to flush faster than real time on recovery —
+         * that burst is what YouTube rejects with "your encoder is sending
+         * data faster than realtime".
          */
-        fun highWaterFor(fps: Int): Int = fps.coerceAtLeast(1) + AUDIO_PACKETS_PER_SECOND
+        fun highWaterFor(fps: Int): Int =
+            (fps.coerceAtLeast(1) + AUDIO_PACKETS_PER_SECOND + 1) / 2
 
         /** Low-water mark: a quarter of the high-water mark. */
         fun lowWaterFor(fps: Int): Int = highWaterFor(fps) / 4
 
         /**
-         * Capacity to give the transport queue: two seconds of media, so the
-         * queue never tail-drops while this policy is still under its
-         * high-water mark.
+         * Capacity to give the transport queue: two high-water marks (about a
+         * second of media), so the queue never tail-drops while this policy
+         * is still under its high-water mark.
          */
         fun queueCapacityFor(fps: Int): Int = 2 * highWaterFor(fps)
 

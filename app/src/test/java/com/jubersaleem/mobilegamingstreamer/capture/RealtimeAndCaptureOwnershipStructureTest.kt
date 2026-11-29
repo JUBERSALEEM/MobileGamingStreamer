@@ -72,6 +72,30 @@ class RealtimeAndCaptureOwnershipStructureTest {
     }
 
     @Test
+    fun audioIsWithheldWhileVideoIsDropped() {
+        // A stalled output that keeps queueing audio banks a burst the
+        // destination rejects as "faster than realtime" on recovery.
+        val pipeline = src("capture/OutputPipeline.kt")
+        val gate = pipeline.indexOf("if (backlog.dropping) return")
+        assertTrue("sendAudio must be gated on the backlog dropping flag", gate >= 0)
+        val sendAudio = pipeline.indexOf("client.sendAudio(")
+        assertTrue("the audio gate must precede client.sendAudio", gate in 0 until sendAudio)
+    }
+
+    @Test
+    fun theStaleQueueIsClearedBeforeTheKeyframeRequest() {
+        // Flushing the stale queue on recovery is the burst itself: drop it,
+        // then ask the encoder to restart the reference chain.
+        val pipeline = src("capture/OutputPipeline.kt")
+        val drop = pipeline.indexOf("VideoBacklogPolicy.Action.DROP_AND_REQUEST_KEYFRAME -> {")
+        assertTrue("the drop branch must exist", drop >= 0)
+        val clear = pipeline.indexOf("client.clearCache()", drop)
+        assertTrue("clearCache must follow the drop branch", clear > drop)
+        val keyframe = pipeline.indexOf("requestKeyframe()", clear)
+        assertTrue("requestKeyframe must follow clearCache", keyframe > clear)
+    }
+
+    @Test
     fun aSecondVideoCaptureTestCannotStartDuringABroadcast() {
         val activity = src("MainActivity.kt")
         val guard = "if (broadcastActive || broadcastStarting) {"

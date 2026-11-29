@@ -114,7 +114,11 @@ object DestinationProfileCodec {
             } else {
                 DestinationProfileRules.DEFAULT_QUALITY
             },
-            fps = DestinationProfileRules.snapFps(fps)
+            fps = DestinationProfileRules.snapFps(fps),
+            // Portrait seeds FILL, matching OrientationAssignment.moveTo: a
+            // landscape game letterboxed onto a portrait canvas is the bug
+            // this default used to ship.
+            scaling = if (landscape) ScalingMode.FIT else ScalingMode.FILL
         )
         return stored + (id to seeded)
     }

@@ -134,6 +134,9 @@ class DestinationProfileEditorTest {
         assertEquals(OutputOrientation.PORTRAIT, profile.orientation)
         assertEquals(1080 to 1920, profile.dimensions())
         assertEquals(30, profile.fps)
+        // Portrait seeds FILL (matches OrientationAssignment.moveTo), so a
+        // migrated landscape game never letterboxes onto a portrait canvas.
+        assertEquals(ScalingMode.FILL, profile.scaling)
     }
 
     @Test

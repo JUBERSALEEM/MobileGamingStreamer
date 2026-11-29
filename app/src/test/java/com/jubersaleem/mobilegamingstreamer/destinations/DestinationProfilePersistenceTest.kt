@@ -171,6 +171,9 @@ class DestinationProfilePersistenceTest {
         )
         assertEquals(OutputOrientation.PORTRAIT, migrated.getValue("default").orientation)
         assertEquals(1080 to 1920, migrated.getValue("default").dimensions())
+        // Portrait migration seeds FILL: the legacy global session carried no
+        // scaling, and FIT would letterbox the portrait lane by default.
+        assertEquals(ScalingMode.FILL, migrated.getValue("default").scaling)
     }
 
     @Test

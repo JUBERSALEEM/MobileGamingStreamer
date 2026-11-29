@@ -52,6 +52,7 @@ import com.jubersaleem.mobilegamingstreamer.destinations.CustomRtmpDestination
 import com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfile
 import com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfileRules
 import com.jubersaleem.mobilegamingstreamer.destinations.OutputOrientation
+import com.jubersaleem.mobilegamingstreamer.destinations.ScalingMode
 import com.jubersaleem.mobilegamingstreamer.chat.ChatBus
 import com.jubersaleem.mobilegamingstreamer.chat.ChatConnectionState
 import com.jubersaleem.mobilegamingstreamer.chat.ChatDeviceAuth
@@ -1226,12 +1227,14 @@ internal fun DestinationProfileEditorCard(
     var quality by remember(editingId, current) { mutableStateOf(current.quality) }
     var fps by remember(editingId, current) { mutableStateOf(current.fps) }
     var bitrateKbps by remember(editingId, current) { mutableStateOf(current.videoBitrateKbps) }
+    var scaling by remember(editingId, current) { mutableStateOf(current.scaling) }
 
     val draft = current.copy(
         orientation = orientation,
         quality = quality,
         fps = fps,
-        videoBitrateKbps = bitrateKbps
+        videoBitrateKbps = bitrateKbps,
+        scaling = scaling
     )
     val (draftW, draftH) = draft.dimensions()
     val problem = DestinationProfileRules.validate(draft)
@@ -1312,6 +1315,12 @@ internal fun DestinationProfileEditorCard(
                 listOf("LANDSCAPE", "PORTRAIT"),
                 orientation.name,
                 { orientation = OutputOrientation.valueOf(it) }
+            )
+            ClayOptionGroup(
+                "Scaling",
+                listOf("FIT", "FILL", "CROP"),
+                scaling.name,
+                { scaling = ScalingMode.valueOf(it) }
             )
             ClayOptionGroup(
                 "Resolution",
