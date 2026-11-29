@@ -1,4 +1,4 @@
-## 0.5.50 (code 61) — YouTube multistream key allocation and bounded verification
+## 0.5.50-dev (code 61) — YouTube multistream key allocation and bounded verification
 
 - Exclude keys assigned to selected vertical/manual YouTube outputs when Direct reuses an idle stream; retain duplicate-key safety checks.
 - Stop viewer-statistics polls from automatically renewing expired LIVE-confirmation windows.

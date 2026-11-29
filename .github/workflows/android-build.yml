@@ -134,6 +134,7 @@ jobs:
           python3 scripts/test_capture_startup_handoff.py
           python3 scripts/test_multistream_setup.py
           python3 scripts/test_startup_pipeline.py
+          python3 scripts/test_youtube_ingest_reservation.py
           python3 scripts/test_play_privacy_boundaries.py
           python3 scripts/test_multistream_hardening.py
           python3 scripts/test_audio_noise_hardening.py
