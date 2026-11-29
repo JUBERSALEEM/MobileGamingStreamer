@@ -108,18 +108,18 @@ class OrientationAssignmentTest {
     }
 
     @Test
-    fun bothLanesAskingForTheSameOutputIsRefusedBecauseItIsOneEncode() {
+    fun equalRungAndFpsAcrossOrientationsAreDifferentCanvases() {
         val plan = OrientationAssignment.evaluate(
             listOf(
                 a("youtube", "YouTube", Lane.LANDSCAPE, "1080p", 30),
                 a("default", "Custom RTMP", Lane.PORTRAIT, "1080p", 30)
             )
         )
-        assertFalse(plan.isStartable)
-        val conflict = plan.conflict
-        assertTrue(conflict is Conflict.SameOutputTwice)
-        assertTrue(conflict!!.describe().contains("1080p@30"))
-        assertTrue(conflict.describe().contains("one group"))
+        assertTrue(plan.isStartable)
+        assertTrue(plan.usesBothOrientations)
+        assertEquals(1920 to 1080, plan.landscape().first().toProfile().dimensions())
+        assertEquals(1080 to 1920, plan.portrait().first().toProfile().dimensions())
+
     }
 
     @Test
@@ -209,7 +209,7 @@ class OrientationAssignmentTest {
     }
 
     @Test
-    fun changingOneLaneToCollideWithTheOtherIsRefused() {
+    fun changingOneLaneToMatchRungKeepsDifferentOrientationsStartable() {
         var assignments = listOf(
             a("youtube", "YouTube", Lane.LANDSCAPE, "1440p", 60),
             a("default", "Custom RTMP", Lane.PORTRAIT, "1080p", 30)
@@ -218,8 +218,8 @@ class OrientationAssignmentTest {
             assignments, Lane.PORTRAIT, quality = "1440p", fps = 60
         )
         val plan = OrientationAssignment.evaluate(assignments)
-        assertFalse("now they would be the same encode", plan.isStartable)
-        assertTrue(plan.conflict is Conflict.SameOutputTwice)
+        assertTrue("different orientations still need different canvases", plan.isStartable)
+        assertTrue(plan.usesBothOrientations)
     }
 
     // ---- conversion to the real pipeline ---------------------------

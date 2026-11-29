@@ -32,6 +32,7 @@ import com.jubersaleem.mobilegamingstreamer.capture.StreamingProfileSelector
 import com.jubersaleem.mobilegamingstreamer.capture.MgsMicAccessibilityService
 import com.jubersaleem.mobilegamingstreamer.capture.RtmpBroadcastService
 import com.jubersaleem.mobilegamingstreamer.capture.ScreenCaptureService
+import com.jubersaleem.mobilegamingstreamer.capture.StartupPipeline
 import com.jubersaleem.mobilegamingstreamer.capture.StartupSessionGate
 import com.jubersaleem.mobilegamingstreamer.capture.VideoSourcePolicy
 import com.jubersaleem.mobilegamingstreamer.capture.VisualQualityMode
@@ -246,6 +247,69 @@ class MainActivity : ComponentActivity() {
     // before dispatching the start action.
     private var lastGoLiveStartDispatched = false
     private var startupToken = 0L
+    private var startupGuideVisible by mutableStateOf(false)
+    private var startupStage by mutableStateOf("DESTINATIONS")
+    private var startupDetail by mutableStateOf("Select every destination you want this stream to reach.")
+    private var startupAttemptId = ""
+    private var startupStageSince = android.os.SystemClock.elapsedRealtime()
+
+    private fun showStartupStage(stage: String, detail: String) {
+        if (startupStage != stage) startupStageSince = android.os.SystemClock.elapsedRealtime()
+        val newFailure = stage == "ERROR" && (startupStage != stage || startupDetail != detail)
+        startupStage = stage
+        startupDetail = detail
+        if (newFailure) startupGuideVisible = true
+    }
+
+    private fun failStartup(message: String) {
+        // Retire permission/worker ownership before showing a recoverable error.
+        startupGate.cancel()
+        provisionCancelled = true
+        provisioning = false
+        pendingLive = false
+        pendingReauth = false
+        captureRequestDeferred = false
+        captureTestRequested = false
+        provisioned = null
+        broadcastStarting = false
+        if (lastGoLiveStartDispatched) {
+            val prefs = getSharedPreferences(RtmpBroadcastService.STATE_PREFS, MODE_PRIVATE)
+            prefs.edit().putString(StartupPipeline.CANCELLED, startupAttemptId).apply()
+            // A missing acknowledgement must not stop a different running attempt.
+            if (StartupPipeline.acceptsAttempt(startupAttemptId, prefs.getString(StartupPipeline.ATTEMPT, null))) {
+                RtmpBroadcastService.requestStop(this)
+            }
+        }
+        status = message
+        showStartupStage("ERROR", message)
+        applyDirectPhase(com.jubersaleem.mobilegamingstreamer.direct.GoLivePhasePolicy.Outcome(
+            "FAILED", message, com.jubersaleem.mobilegamingstreamer.direct.GoLivePhasePolicy.Stage.START_DISPATCH))
+        lastGoLiveStartDispatched = false
+    }
+
+    private fun pollStartupProgress() {
+        if (startupAttemptId.isNotBlank() && lastGoLiveStartDispatched) {
+            val prefs = getSharedPreferences(RtmpBroadcastService.STATE_PREFS, MODE_PRIVATE)
+            if (StartupPipeline.acceptsAttempt(startupAttemptId, prefs.getString(StartupPipeline.ATTEMPT, null))) {
+                val stage = prefs.getString(StartupPipeline.STAGE, null)
+                val detail = prefs.getString(StartupPipeline.DETAIL, null)
+                if (stage != null && detail != null) {
+                    showStartupStage(stage, detail)
+                    if (stage in listOf("ERROR", "STOPPED")) {
+                        broadcastStarting = false
+                        status = detail
+                    }
+                }
+            }
+        }
+        StartupPipeline.timeoutMessage(startupStage,
+            android.os.SystemClock.elapsedRealtime() - startupStageSince)?.let { failStartup(it) }
+        if (startupGuideVisible && startupStage !in listOf("DESTINATIONS", "OUTPUT", "REVIEW", "ERROR", "LIVE", "PARTIAL", "STOPPED") &&
+            !broadcastStarting && !pendingLive && !provisioning && !awaitingYouTubeGrant && !broadcastActive && !lastGoLiveStartDispatched) {
+            showStartupStage("ERROR", status)
+        }
+    }
+
     // Part A/E destination store: custom RTMP records (keys in vault
     // slots) plus the multi-select GO LIVE selection, migrated once
     // from the legacy single server/key setup.
@@ -544,6 +608,7 @@ class MainActivity : ComponentActivity() {
                     runOnUiThread {
                         try {
                             authGateTick += 1
+                            pollStartupProgress()
                         } catch (_: Exception) {
                         }
                     }
@@ -650,6 +715,9 @@ class MainActivity : ComponentActivity() {
             )
         )
         RtmpBroadcastService.requestStop(this)
+        lastGoLiveStartDispatched = false
+        startupAttemptId = ""
+        showStartupStage("STOPPED", "Startup/stream stopped. Tap Start again to review a fresh attempt.")
         status = BroadcastStatusMessages.STOPPED
     }
 
@@ -682,6 +750,7 @@ class MainActivity : ComponentActivity() {
             broadcastStarting = false
             provisioned = null
             status = "Audio permission is required for microphone or eligible game-audio capture"
+            showStartupStage("ERROR", status)
             // P0: the Direct phase must record the failure — the old
             // code left a YouTube GO LIVE showing PROVISIONING forever.
             applyDirectPhase(
@@ -693,6 +762,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private val projectionPermission = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        try {
         capturePermissionInFlight = false
         val data = result.data
         // A late result after CANCEL must not launch the unrelated capture test.
@@ -708,6 +778,7 @@ class MainActivity : ComponentActivity() {
                 RtmpBroadcastService.notifyCaptureReauthDenied(this)
             } else {
                 status = "Screen sharing permission was not granted"
+                showStartupStage("ERROR", status + ". Tap Start again and confirm Android screen sharing.")
                 CrashCapture.crumb(this, "consent denied")
                 startupGate.cancel()
                 pendingLive = false
@@ -748,6 +819,7 @@ class MainActivity : ComponentActivity() {
                 )
                 return@registerForActivityResult
             }
+            showStartupStage("VALIDATING", "Screen sharing approved. Validating destination keys and output plan.")
             CrashCapture.crumb(this, "consent granted")
             // N3/N4/Part E handoff: the YouTube leg (when selected)
             // travels on the provisioned endpoint (memory-only; the
@@ -770,6 +842,7 @@ class MainActivity : ComponentActivity() {
                 provisioned = null
                 startupGate.cancel()
                 status = handoffBlock
+                showStartupStage("ERROR", status)
                 applyDirectPhase(com.jubersaleem.mobilegamingstreamer.direct.GoLivePhasePolicy.Outcome(
                     "FAILED", status, com.jubersaleem.mobilegamingstreamer.direct.GoLivePhasePolicy.Stage.OUTPUT_ROUTING))
                 return@registerForActivityResult
@@ -805,6 +878,7 @@ class MainActivity : ComponentActivity() {
             val routed = liveRouting.routed
             routed.refusal?.let { refusal ->
                 status = refusal.describe()
+                showStartupStage("ERROR", status)
                 CrashCapture.crumb(this, "output routing refused")
                 pendingLive = false
                 provisioned = null
@@ -820,6 +894,7 @@ class MainActivity : ComponentActivity() {
             val independent = routed.usesIndependentPipelines
             val plan: LiveOutputPlan? = if (independent) null else resolveOutputPlan(outputs)
             if (!independent && plan == null) {
+                showStartupStage("ERROR", status)
                 // resolveOutputPlan already set an actionable status line.
                 pendingLive = false
                 provisioned = null
@@ -841,6 +916,7 @@ class MainActivity : ComponentActivity() {
             val v2Plan = liveRouting.decoded
             val liveIntent = Intent(this, RtmpBroadcastService::class.java).apply {
                 action = RtmpBroadcastService.ACTION_START
+                putExtra(StartupPipeline.EXTRA_ATTEMPT, startupAttemptId)
                 putExtra(RtmpBroadcastService.EXTRA_RESULT_CODE, result.resultCode)
                 putExtra(RtmpBroadcastService.EXTRA_RESULT_DATA, data)
                 putExtra(RtmpBroadcastService.EXTRA_STREAM_URL, primaryUrl)
@@ -982,15 +1058,15 @@ class MainActivity : ComponentActivity() {
             provisioned = null
             CrashCapture.crumb(this, "handoff built outputs=" + outputs.size)
             try {
+                showStartupStage("DISPATCHED", "Screen sharing approved. Waiting for Android to acknowledge the stream service.")
                 startForegroundService(liveIntent)
+                lastGoLiveStartDispatched = true
                 // A user-initiated GO LIVE must always restore the floating controls,
                 // including during encoder preparation or RTMP connection failures.
                 // ACTION_SHOW clears any previous drag-to-dismiss preference.
-                if (Settings.canDrawOverlays(this)) {
-                    startService(
-                        Intent(this, FloatingControlService::class.java)
-                            .setAction(FloatingControlService.ACTION_SHOW)
-                    )
+                runCatching {
+                    if (Settings.canDrawOverlays(this)) startService(
+                        Intent(this, FloatingControlService::class.java).setAction(FloatingControlService.ACTION_SHOW))
                 }
                 broadcastActive = false
                 broadcastStarting = true
@@ -1006,7 +1082,8 @@ class MainActivity : ComponentActivity() {
                 )
             } catch (error: Exception) {
                 broadcastStarting = false
-                status = "Could not start streaming service: ${error.message ?: error.javaClass.simpleName}"
+                status = "Could not start streaming service (${error.javaClass.simpleName}). Check capture/audio permissions and retry."
+                showStartupStage("ERROR", status)
                 applyDirectPhase(
                     com.jubersaleem.mobilegamingstreamer.direct.GoLivePhasePolicy.decide(
                         directPhase, com.jubersaleem.mobilegamingstreamer.direct.GoLivePhasePolicy.Event.ServiceStartFailed(status)
@@ -1030,10 +1107,34 @@ class MainActivity : ComponentActivity() {
             captureActive = true
             status = "H.264 capture test running"
         }
+        } catch (error: Exception) {
+            failStartup("Screen sharing returned, but startup failed before handoff completed (${error.javaClass.simpleName}). Review destinations and retry.")
+        }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        // Progress identity is safe to retain; projection consent/endpoints are not.
+        outState.putString("startup_attempt_ui", startupAttemptId)
+        outState.putBoolean("startup_dispatched_ui", lastGoLiveStartDispatched)
+        outState.putBoolean("startup_guide_ui", startupGuideVisible)
+        outState.putString("startup_stage_ui", startupStage)
+        super.onSaveInstanceState(outState)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState != null) {
+            startupAttemptId = savedInstanceState.getString("startup_attempt_ui").orEmpty()
+            lastGoLiveStartDispatched = savedInstanceState.getBoolean("startup_dispatched_ui", false)
+            startupGuideVisible = savedInstanceState.getBoolean("startup_guide_ui", false)
+            val previous = savedInstanceState.getString("startup_stage_ui", "DESTINATIONS")
+            if (lastGoLiveStartDispatched) {
+                showStartupStage("DISPATCHED", "Restoring progress for the dispatched service. Screen-sharing consent is not reused.")
+                pollStartupProgress()
+            } else if (previous !in listOf("DESTINATIONS", "OUTPUT", "STOPPED", "LIVE")) {
+                showStartupStage("ERROR", "Startup was interrupted before service handoff. Start again and approve fresh Android screen sharing.")
+            }
+        }
         val startupCommands = IntentFilter(RtmpBroadcastService.ACTION_STOP)
         androidx.core.content.ContextCompat.registerReceiver(
             this, startupStopReceiver, startupCommands,
@@ -1271,6 +1372,9 @@ class MainActivity : ComponentActivity() {
                         crashReport = pendingCrashReport,
                         showAccessibilityDisclosure = showAccessibilityDisclosure,
                         broadcastConsentSummary = broadcastConsentSummary,
+                        startupGuideVisible = startupGuideVisible,
+                        startupStage = startupStage,
+                        startupDetail = startupDetail,
                         scenes = scenes,
                         activeSceneId = activeSceneId,
                         sceneRoute = sceneRoute,
@@ -1327,6 +1431,24 @@ class MainActivity : ComponentActivity() {
                     actions = StudioActions(
                         onPageChange = { target -> page = target; persistNav() },
                         onGoLive = { acknowledgeGoLiveTap() },
+                        onOpenStartupGuide = {
+                            startupGuideVisible = true
+                            if (!broadcastStarting && !broadcastActive && !provisioning && !pendingLive && startupStage !in listOf("ERROR", "STOPPED")) {
+                                showStartupStage("DESTINATIONS", "Turn on each platform you intend to publish to. Add or edit destinations on Stream if anything is missing.")
+                            }
+                        },
+                        onDismissStartupGuide = { startupGuideVisible = false },
+                        onContinueStartupGuide = {
+                            when (startupStage) {
+                                "DESTINATIONS" -> showStartupStage("OUTPUT", "Choose identical output everywhere or retain separate per-platform profiles. Review the plan below.")
+                                "OUTPUT" -> acknowledgeGoLiveTap()
+                                "ERROR", "STOPPED" -> {
+                                    startupAttemptId = ""
+                                    lastGoLiveStartDispatched = false
+                                    showStartupStage("DESTINATIONS", "Review destinations before a fresh attempt. No capture consent is reused.")
+                                }
+                            }
+                        },
                         onStopLive = { onStopLive() },
                         onReconnectCapture = { reconnectCapture() },
                         onAllowNotifications = {
@@ -1768,10 +1890,13 @@ class MainActivity : ComponentActivity() {
         // Re-confirm if configuration changed while the summary was open.
         if (!confirmed || broadcastConsentSummary != summary) {
             broadcastConsentSummary = summary
+            showStartupStage("REVIEW", "Review destinations, privacy, audio and publication before Android permissions.")
             return
         }
         broadcastConsentSummary = null
         goLiveTapPending = true
+        startupGuideVisible = true
+        showStartupStage("PREPARING", "Checking destinations, then requesting Android screen-sharing permission.")
         status = "Preparing stream… Checking destinations, then requesting screen-sharing permission."
         val generation = ++goLiveTapGeneration
         // Frame callbacks precede traversal; post the work from that callback
@@ -1780,7 +1905,14 @@ class MainActivity : ComponentActivity() {
             window.decorView.post {
                 if (!goLiveTapPending || generation != goLiveTapGeneration || isFinishing || isDestroyed) return@post
                 goLiveTapPending = false
-                startBroadcastFlow()
+                try {
+                    startBroadcastFlow()
+                    if (!broadcastStarting && !provisioning && !pendingLive && !awaitingYouTubeGrant && !broadcastActive) {
+                        showStartupStage("ERROR", status)
+                    }
+                } catch (error: Exception) {
+                    failStartup("Startup preflight failed (${error.javaClass.simpleName}). Review destinations and try again.")
+                }
             }
         }
     }
@@ -1805,6 +1937,9 @@ class MainActivity : ComponentActivity() {
         // P1: every GO LIVE mints a startup generation; STOP cancels
         // it so late completions below are ignored, never launched.
         startupToken = startupGate.begin()
+        startupAttemptId = java.util.UUID.randomUUID().toString()
+        lastGoLiveStartDispatched = false
+        showStartupStage("PREPARING", "Checking selected destinations and preparing any YouTube broadcast.")
         awaitingYouTubeGrant = false
         CrashCapture.crumb(this, "go-live tapped dest=" + destination.name)
         // Destination gate (defense in depth: the GO LIVE button already
@@ -2173,6 +2308,7 @@ class MainActivity : ComponentActivity() {
             if (failure != null || provisioned == null) {
                 broadcastStarting = false
                 status = failure?.message ?: "YouTube provisioning failed."
+                showStartupStage("ERROR", status)
                 applyDirectPhase(
                     com.jubersaleem.mobilegamingstreamer.direct.GoLivePhasePolicy.decide(
                         directPhase, com.jubersaleem.mobilegamingstreamer.direct.GoLivePhasePolicy.Event.ProvisionFailed(status)
@@ -4051,6 +4187,7 @@ class MainActivity : ComponentActivity() {
             // Android requires this for game playback capture too.
             if ((pendingLive || pendingReauth) && checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
                 capturePermissionInFlight = true
+                showStartupStage("AUDIO_PERMISSION", "Allow Android audio permission to continue. Game playback capture also requires it.")
                 status = "Allow audio permission to continue, then choose what to share."
                 microphonePermission.launch(Manifest.permission.RECORD_AUDIO)
                 return
@@ -4069,6 +4206,7 @@ class MainActivity : ComponentActivity() {
                 broadcastStarting = false
                 provisioned = null
                 status = "Could not open Android screen sharing. Return to this app and tap GO LIVE again."
+                showStartupStage("ERROR", status)
                 applyDirectPhase(com.jubersaleem.mobilegamingstreamer.direct.GoLivePhasePolicy.Outcome(
                     com.jubersaleem.mobilegamingstreamer.direct.GoLivePhasePolicy.PHASE_FAILED,
                     status, com.jubersaleem.mobilegamingstreamer.direct.GoLivePhasePolicy.Stage.CONSENT))
@@ -4128,6 +4266,7 @@ class MainActivity : ComponentActivity() {
         // restricts the scope and never reads back which scope was picked.
         status = "Choose Share One App or Share Entire Screen in the Android picker, then confirm"
         capturePermissionInFlight = true
+        if (pendingLive) showStartupStage("CAPTURE_PERMISSION", "In Android: choose One app or Entire screen, then confirm sharing. Returning without confirmation cannot start a stream.")
         projectionPermission.launch(CaptureConsent.consentIntent(manager))
     }
 }

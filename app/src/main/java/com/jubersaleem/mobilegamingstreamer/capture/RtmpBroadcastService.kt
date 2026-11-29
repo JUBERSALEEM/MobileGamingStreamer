@@ -523,9 +523,38 @@ class RtmpBroadcastService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    private var startupAttempt = ""
+    private var startupCheckpoint = "IDLE"
+
+    private fun recordStartupCheckpoint(stage: String, detail: String) {
+        startupCheckpoint = stage
+        if (startupAttempt.isBlank()) return
+        getSharedPreferences(STATE_PREFS, MODE_PRIVATE).edit()
+            .putString(StartupPipeline.ATTEMPT, startupAttempt)
+            .putString(StartupPipeline.STAGE, stage)
+            .putString(StartupPipeline.DETAIL, detail)
+            .putLong(StartupPipeline.UPDATED, SystemClock.elapsedRealtime())
+            .apply()
+        CrashCapture.crumb(this, "startup checkpoint " + stage)
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_START -> intent?.let {
+                // Acknowledge the exact handoff before foreground/capture/codec work.
+                // Duplicate starts must not replace a running attempt's identity.
+                if (CaptureOwnership.gate.holder() == CaptureOwner.BROADCAST) return@let
+                startupAttempt = it.getStringExtra(StartupPipeline.EXTRA_ATTEMPT).orEmpty()
+                val cancelled = getSharedPreferences(STATE_PREFS, MODE_PRIVATE).getString(StartupPipeline.CANCELLED, null)
+                if (StartupPipeline.acceptsAttempt(startupAttempt, cancelled)) {
+                    // Settle startForegroundService's deadline, but never attach stale consent.
+                    if (promoteForStart(it)) {
+                        publishState(false, "Startup cancelled before Android delivered the start command. Review and retry.", 0L)
+                        stopSelf()
+                    }
+                    return@let
+                }
+                recordStartupCheckpoint("SERVICE_RECEIVED", "Android delivered the start command; promoting foreground capture.")
                 // Settle the foreground-start deadline BEFORE every veto,
                 // validation, old-session teardown or chat/encoder operation.
                 if (promoteForStart(it)) startBroadcast(it)
@@ -1666,6 +1695,7 @@ class RtmpBroadcastService : Service() {
         }
         releaseProjection()
         stopping = false
+        recordStartupCheckpoint("VALIDATING", "Validating capture result and destination endpoints.")
         val resultCode = intent.getIntExtra(EXTRA_RESULT_CODE, 0)
         val resultData = parcelableIntent(intent, EXTRA_RESULT_DATA)
         val streamUrl = intent.getStringExtra(EXTRA_STREAM_URL).orEmpty()
@@ -1973,6 +2003,7 @@ class RtmpBroadcastService : Service() {
             // AudioPlaybackCapture, which is why BGMI gunshots/game effects were absent.
             // Independent microphone and playback recorders are mixed after mic-only DSP.
             val projectionManager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+            recordStartupCheckpoint("CAPTURE", "Attaching the approved Android screen-capture session.")
             val mediaProjection = projectionManager.getMediaProjection(resultCode, resultData)
                 ?: throw IllegalStateException("Android did not provide a MediaProjection session")
             activeProjection = mediaProjection
@@ -2013,6 +2044,7 @@ class RtmpBroadcastService : Service() {
             activeProjectionCallback = projectionCallback
             mediaProjection.registerCallback(projectionCallback, handler)
 
+            recordStartupCheckpoint("ENCODER", "Preparing capture inputs, audio and output encoders.")
             val builtAudio = buildAudioSource(mediaProjection)
             val audioSource = builtAudio.source
             val micSource = builtAudio.micSource
@@ -3955,6 +3987,14 @@ class RtmpBroadcastService : Service() {
     }
 
     private fun publishState(active: Boolean, message: String, bitrate: Long, delivery: String? = null) {
+        val stage = when {
+            active -> "LIVE"
+            message.startsWith(BroadcastStatusMessages.PARTLY_LIVE_PREFIX) -> "PARTIAL"
+            message == BroadcastStatusMessages.STOPPED || message == BroadcastStatusMessages.SERVICE_STOPPED -> "STOPPED"
+            isStartingBroadcastMessage(message) -> if (message.contains("connect", true)) "CONNECTING" else startupCheckpoint
+            else -> "ERROR"
+        }
+        recordStartupCheckpoint(stage, message)
         currentActive = active
         currentMessage = message
         val voice = activeAudioSource as? ProcessedMixAudioSource
@@ -4026,6 +4066,8 @@ class RtmpBroadcastService : Service() {
         sendBroadcast(Intent(ACTION_STATUS).setPackage(packageName).apply {
             putExtra(EXTRA_STATUS_ACTIVE, active)
             putExtra(EXTRA_STATUS_MESSAGE, message)
+            putExtra(StartupPipeline.EXTRA_ATTEMPT, startupAttempt)
+            putExtra(StartupPipeline.EXTRA_STAGE, startupCheckpoint)
             putExtra(EXTRA_STATUS_BITRATE, bitrate)
             putExtra(EXTRA_STATUS_HEALTH, healthMonitor.state.name)
             putExtra(EXTRA_STATUS_AEC, aec)
@@ -4186,7 +4228,13 @@ class RtmpBroadcastService : Service() {
         // (or the last live state when the system kills an active session)
         // instead of UNKNOWN. Same message scope as before; only the health
         // extra keeps its terminal value.
-        val destroyMessage = BroadcastStatusMessages.SERVICE_STOPPED
+        // Never erase a failure with generic destruction: the Activity may have
+        // missed the earlier broadcast while returning from Android's picker.
+        val destroyMessage = when (startupCheckpoint) {
+            "ERROR" -> currentMessage
+            "STOPPED" -> BroadcastStatusMessages.STOPPED
+            else -> "Stream service ended before a confirmed stop. Last stage: $startupCheckpoint. Review permissions, output settings and network, then retry."
+        }
         recordDiagnostic(DiagnosticEventId.SERVICE_DESTROYED, destroyMessage)
         logTerminalReport(destroyMessage)
         publishState(false, destroyMessage, 0L)

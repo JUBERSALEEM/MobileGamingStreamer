@@ -74,7 +74,9 @@ fun StreamControlCentrePage(
     onDeleteCustomDestination: (String) -> Unit,
     onOpenBroadcastManager: () -> Unit,
     onOpenAdvanced: () -> Unit,
-    onMatchSelectedOutputs: () -> Unit = {}
+    onMatchSelectedOutputs: () -> Unit = {},
+    onOpenStartupGuide: () -> Unit = {},
+    startupStage: String = "DESTINATIONS"
 ) {
     val p = LocalMgsPalette.current
     val kind = classifyBroadcastStatus(status, broadcastActive, broadcastStarting)
@@ -107,6 +109,17 @@ fun StreamControlCentrePage(
             subtitle = "Choose where to stream, then tap GO LIVE."
         )
 
+        ClaySurface(shape = RoundedCornerShape(24.dp)) {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                ClaySectionLabel("Guided startup pipeline")
+                Text("1 Platforms → 2 Output → 3 Review → 4 Android sharing → 5 Encoders / connection → Live",
+                    color = p.text, fontSize = 12.sp, lineHeight = 18.sp)
+                Text("Current checkpoint: $startupStage. No step is marked live until the service confirms it.",
+                    color = p.muted, fontSize = 11.sp)
+                ClayButton(label = "OPEN STARTUP GUIDE / PROGRESS", onClick = onOpenStartupGuide,
+                    style = ClayButtonStyle.Raised, modifier = Modifier.fillMaxWidth())
+            }
+        }
         // 1. Status and GO LIVE.
         ClaySurface(shape = RoundedCornerShape(30.dp), depth = ClayDepth.Deep) {
             Column(

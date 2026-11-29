@@ -1,3 +1,29 @@
+## 0.5.47-dev — Guided startup pipeline and preserved startup errors
+
+### Repairs
+- Fixed the false orientation warning: landscape 1280×720 and portrait 720×1280 at the same 720p/30 rung are different outputs and are allowed. Removed the contradictory one-group encoder summary on invalid/empty assignments.
+- Orientation controls explicitly say Move to Landscape/Portrait, scroll to expose all platforms, refresh from saved profiles and retain the destination's codec/audio/bitrate settings on orientation changes.
+- Service destruction no longer overwrites a specific startup failure with generic "Broadcast service stopped". Unexpected termination reports its last checkpoint.
+- Added attempt-scoped command acknowledgement and key-free service checkpoints: command receipt → validation → capture attachment → encoder preparation → connection. Progress can be recovered after missed broadcasts when returning from Android permission UI.
+- Added visible in-app guided pipeline cards/popups and recoverable startup errors. Capture-result/preflight exceptions now have a user-visible boundary. Floating-controls restoration cannot misreport an already-dispatched stream as a service-dispatch failure.
+- Added bounded startup monitoring and late-cancelled-command fencing. No automatic timeout while the user reviews Android permission dialogs; no saved/reused MediaProjection consent.
+
+### Step-by-step guide
+1. Confirm the app header says **0.5.47** after installation. Open **Stream → GO LIVE** or **Open startup guide / progress**.
+2. **Step 1: Platforms.** Toggle each intended platform ON in the guide. If configuration is missing, use Add/Edit on Stream. Direct YouTube needs a linked account; RTMP destinations need their own URL and key. Provider-issued URLs remain required where no universal endpoint exists.
+3. **Step 2: Output.** Choose Same output for selected platforms to copy the first selected platform's full profile, or open Video Quality to retain individual settings. Same profiles use shared encoding; different profiles are limited to two independent outputs. Both landscape and portrait may use the same quality/FPS rung. To move a platform, use its explicit Move to button. Turn off YouTube Dual vertical before requesting identical output everywhere.
+4. **Step 3: Review.** Confirm the existing publication summary, including destinations, privacy and audio. The guide does not automatically approve publication.
+5. **Step 4: Android permissions.** Allow audio if requested. In Android's real screen-sharing picker choose One app or Entire screen and confirm sharing. Dismissing that picker cannot start capture. Overlay/Accessibility permission is not a substitute.
+6. **Step 5: Automatic progress.** After sharing, the guide advances when the Activity/service actually reaches each checkpoint. Hide/reopen it without cancelling, or use Cancel startup / Stop stream. If a step fails or reaches its bound, read the popup's reason and use Start again for a fresh reviewed attempt.
+7. **Check every receiver.** LIVE/PARTIAL is service-reported state, not proof of real viewer-side quality. Verify incoming video AND audio separately on every platform. Manual-key services may require a final dashboard Go Live action depending on their auto-start settings.
+8. If it still fails, report the installed build, last checkpoint/detail, whether the foreground capture notification appeared, device/Android version and redacted diagnostics. Never send stream keys or OAuth tokens.
+
+### Limits
+- The screenshot that prompted this repair showed build 0.5.45. Install this APK before reproducing the new guide/checkpoints.
+- Automated tests, APK packaging and emulator launch do not certify authenticated physical-device streaming, microphone quality, thermal behavior or provider account eligibility.
+- Activity-side monitoring cannot recover an unresponsive app looper, vendor codec/native deadlock or OS kill. Such failures still need device/ANR evidence; the guide does not fabricate successful capture or connections.
+- Retains the existing pinned development signing identity. No AAB/Play publication is included.
+
 ## 0.5.46-dev — Multistream setup and capture-consent startup repairs
 
 ### Changes

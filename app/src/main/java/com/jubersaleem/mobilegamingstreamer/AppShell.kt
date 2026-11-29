@@ -158,6 +158,9 @@ data class StudioUiState(
     val showStreamKeyDialog: Boolean = false,
     val showAccessibilityDisclosure: Boolean = false,
     val broadcastConsentSummary: String? = null,
+    val startupGuideVisible: Boolean = false,
+    val startupStage: String = "DESTINATIONS",
+    val startupDetail: String = "",
     val crashReport: String? = null,
     val scenes: List<StreamScene> = emptyList(),
     val activeSceneId: String? = null,
@@ -212,6 +215,9 @@ data class StudioUiState(
 data class StudioActions(
     val onPageChange: (String) -> Unit = {},
     val onGoLive: () -> Unit = {},
+    val onOpenStartupGuide: () -> Unit = {},
+    val onDismissStartupGuide: () -> Unit = {},
+    val onContinueStartupGuide: () -> Unit = {},
     val onStopLive: () -> Unit = {},
     val onReconnectCapture: () -> Unit = {},
     val onAllowNotifications: () -> Unit = {},
@@ -363,6 +369,10 @@ fun StudioShell(
     val style = LocalMgsStyle.current
     val skyWash = remember { NeuSky.pageBrush }
     val skyRoute = state.page == "SETTINGS"
+    if (state.startupGuideVisible && state.broadcastConsentSummary == null &&
+        !state.showAccessibilityDisclosure && state.crashReport == null) {
+        StartupPipelineDialog(state, actions)
+    }
     if (state.showAccessibilityDisclosure) {
         ClayDialog(
             title = "Microphone compatibility permission",
@@ -610,7 +620,7 @@ fun StudioShell(
                                     )
                                 }
 
-                            var assignments by remember(selected) {
+                            var assignments by remember(selected, state.destinationProfiles) {
                                 mutableStateOf(seeded())
                             }
                             val evaluated = OrientationAssignment.evaluate(assignments)
@@ -633,7 +643,10 @@ fun StudioShell(
                                         ?.let { assignment ->
                                             actions.onSaveDestinationProfile(
                                                 assignment.destinationId,
-                                                assignment.toProfile()
+                                                (state.destinationProfiles[assignment.destinationId] ?: assignment.toProfile()).copy(
+                                                    orientation = assignment.lane.orientation,
+                                                    scaling = assignment.scaling
+                                                )
                                             )
                                         }
                                 }
@@ -737,7 +750,7 @@ fun StudioShell(
                         broadcastTitle = state.broadcastMetadata.title,
                         gameName = state.broadcastMetadata.gameName,
                         activeSceneName = state.activeSceneName,
-                        onGoLive = actions.onGoLive,
+                        onGoLive = actions.onOpenStartupGuide,
                         onStopLive = actions.onStopLive,
                         onToggleDestination = { id, on ->
                             if (id == CustomDestinationPolicy.YOUTUBE_ID) {
@@ -752,7 +765,9 @@ fun StudioShell(
                         onDeleteCustomDestination = actions.onDeleteCustomDestination,
                         onOpenBroadcastManager = { actions.onPageChange(SettingsRoutes.BROADCAST_MANAGER) },
                         onOpenAdvanced = { actions.onPageChange(SettingsRoutes.OUTPUT_ENGINEERING) },
-                        onMatchSelectedOutputs = actions.onMatchSelectedOutputs
+                        onMatchSelectedOutputs = actions.onMatchSelectedOutputs,
+                        onOpenStartupGuide = actions.onOpenStartupGuide,
+                        startupStage = state.startupStage
                     )
                     SettingsRoutes.OUTPUT_ENGINEERING -> streamWorkspace(true)
                     "AUDIO" -> AudioMixerPage(

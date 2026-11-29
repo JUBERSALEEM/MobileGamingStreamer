@@ -2,6 +2,8 @@ package com.jubersaleem.mobilegamingstreamer.product
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -62,8 +64,8 @@ fun OrientationLanesCard(
             fontWeight = FontWeight.SemiBold
         )
         Text(
-            text = "Put each platform in the group whose orientation it should " +
-                "receive. Either platform can go in either group.",
+            text = "Each card is an orientation group. Tap a platform’s Move button to change its output orientation. " +
+                "Landscape and portrait can both use 720p/30; they are different pixel canvases.",
             color = p.muted,
             fontSize = 11.sp
         )
@@ -123,6 +125,8 @@ fun OrientationLanesCard(
 
         Text(
             text = when {
+                conflict != null -> "Resolve the settings warning above. No encoder plan is confirmed yet."
+                assignments.isEmpty() -> "Select platforms on Stream first."
                 !usesBothOrientations ->
                     "One group is in use, so one encoder carries the stream."
                 else ->
@@ -168,10 +172,10 @@ private fun LaneBlock(
             }
             Text(text = subtitle, color = p.muted, fontSize = 11.sp)
             if (assignments.isNotEmpty()) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(modifier = Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
                     assignments.forEach { assignment ->
                         PlatformPill(
-                            label = assignment.label,
+                            label = assignment.label + " · Move to " + other.displayName,
                             onClick = { onMove(assignment.destinationId, other) }
                         )
                         Spacer(Modifier.width(6.dp))
