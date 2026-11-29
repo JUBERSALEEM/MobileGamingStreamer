@@ -44,7 +44,11 @@ class PermissionDisclosuresTest(unittest.TestCase):
         self.assertIn('accepted < PermissionDisclosures.MICROPHONE_VERSION', source)
         self.assertIn('broadcastConsentSummary != summary', source)
         self.assertIn('onConfirmBroadcastConsent = { acknowledgeGoLiveTap(confirmed = true) }', source)
-        self.assertIn('onDismissBroadcastConsent = { broadcastConsentSummary = null }', source)
+        dismiss = source.split('onDismissBroadcastConsent = {', 1)[1].split('onConfirmBroadcastConsent', 1)[0]
+        self.assertIn('broadcastConsentSummary = null', dismiss)
+        self.assertIn('showStartupStage("OUTPUT"', dismiss)
+        self.assertNotIn('acknowledgeGoLiveTap(', dismiss)
+        self.assertNotIn('startBroadcastFlow(', dismiss)
         shell = (SRC / 'AppShell.kt').read_text()
         self.assertIn('title = "Review your broadcast"', shell)
         self.assertIn('text = state.broadcastConsentSummary', shell)
