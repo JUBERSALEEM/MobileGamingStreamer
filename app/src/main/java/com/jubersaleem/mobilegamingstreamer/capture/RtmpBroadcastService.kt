@@ -497,6 +497,7 @@ class RtmpBroadcastService : Service() {
                 )
                 ACTION_CAPTURE_REAUTH_DENIED -> denyCaptureReauth()
                 ACTION_MANUAL_STATS_POLL -> requestManualStatsPoll()
+                ACTION_RECHECK_YOUTUBE -> requestYouTubeRecheck()
                 ACTION_SET_STATS_MODE -> intent?.let {
                     setStatsMode(it.getStringExtra(EXTRA_STATS_MODE) ?: "normal")
                 }
@@ -518,6 +519,7 @@ class RtmpBroadcastService : Service() {
             addAction(ACTION_REAUTHORIZE_CAPTURE)
             addAction(ACTION_CAPTURE_REAUTH_DENIED)
             addAction(ACTION_MANUAL_STATS_POLL)
+            addAction(ACTION_RECHECK_YOUTUBE)
             addAction(ACTION_SET_STATS_MODE)
         }
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(commandReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
@@ -582,6 +584,7 @@ class RtmpBroadcastService : Service() {
                 startId
             )
             ACTION_MANUAL_STATS_POLL -> requestManualStatsPoll()
+                ACTION_RECHECK_YOUTUBE -> requestYouTubeRecheck()
             ACTION_SET_STATS_MODE -> intent?.let {
                 setStatsMode(it.getStringExtra(EXTRA_STATS_MODE) ?: "normal")
             }
@@ -597,6 +600,17 @@ class RtmpBroadcastService : Service() {
     private fun requestManualStatsPoll() {
         ytManualPollPending = true
         try { directWorker?.interrupt() } catch (_: Exception) { }
+    }
+
+    /** Explicit dashboard action, not an automatic renewal from the viewer poll. */
+    private fun requestYouTubeRecheck() {
+        val id = directBroadcastId ?: return
+        if (stopping || directLiveConfirmed || directLiveVerifyWorker?.isAlive == true) return
+        if (display == null && activeDualEngine == null) return
+        // Do not bypass the dual-feed readiness gate when a feed is still reconnecting.
+        if (activeDualEngine != null && !YouTubeDualStreamPolicy.readyForLiveTransition(
+                connectedYouTubeFeeds, dualLabels.containsKey(YouTubeDualVerticalSettings.OUTPUT_ID))) return
+        startDirectLiveVerification(id)
     }
 
     /** Mid-session cadence switch — the worker's next sleep uses it. */
@@ -3480,11 +3494,9 @@ class RtmpBroadcastService : Service() {
                 return false
             }
         }
-        // Recover authoritative LIVE after the initial deadline (slow ingest).
-        // A video's old actualStartTime is NOT proof of current lifecycle.
-        if (!directLiveConfirmed && directLiveVerifyWorker?.isAlive != true && !stopping) {
-            startDirectLiveVerification(broadcastId)
-        }
+        // Stats must not restart a timed-out verification window. Otherwise every stats
+        // tick renews the deadline and the UI can wait forever. A new capture/connection
+        // attempt owns verification; viewer polling only reads viewer telemetry.
         // The guardrail reservation decides whether a request actually
         // goes out: a refused spend never reaches Google, so it must
         // not land in the session ledger either.
@@ -4311,6 +4323,7 @@ class RtmpBroadcastService : Service() {
         const val ACTION_UPDATE_SCENE = "com.jubersaleem.mobilegamingstreamer.action.UPDATE_SCENE"
         const val ACTION_REAUTHORIZE_CAPTURE = "com.jubersaleem.mobilegamingstreamer.action.REAUTHORIZE_CAPTURE"
         const val ACTION_CAPTURE_REAUTH_DENIED = "com.jubersaleem.mobilegamingstreamer.action.CAPTURE_REAUTH_DENIED"
+        const val ACTION_RECHECK_YOUTUBE = "com.jubersaleem.mobilegamingstreamer.action.RECHECK_YOUTUBE"
         const val ACTION_MANUAL_STATS_POLL = "com.jubersaleem.mobilegamingstreamer.action.MANUAL_STATS_POLL"
         const val ACTION_SET_STATS_MODE = "com.jubersaleem.mobilegamingstreamer.action.SET_STATS_MODE"
         const val EXTRA_STATS_MODE = "stats_mode"
@@ -4321,6 +4334,9 @@ class RtmpBroadcastService : Service() {
 
         /** Shared stop entry point used by the app UI, notification and floating controls. */
         /** Manual stats refresh (dashboard REFRESH button). */
+        fun requestYouTubeRecheck(context: Context) {
+            context.sendBroadcast(Intent(ACTION_RECHECK_YOUTUBE).setPackage(context.packageName))
+        }
         fun requestManualStatsPoll(context: Context) {
             context.sendBroadcast(Intent(ACTION_MANUAL_STATS_POLL).setPackage(context.packageName))
         }

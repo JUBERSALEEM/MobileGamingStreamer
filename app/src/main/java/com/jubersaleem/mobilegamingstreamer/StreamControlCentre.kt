@@ -112,7 +112,7 @@ fun StreamControlCentrePage(
         ClaySurface(shape = RoundedCornerShape(24.dp)) {
             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 ClaySectionLabel("Guided startup pipeline")
-                Text("1 Platforms → 2 Output → 3 Review → 4 Android sharing → 5 Encoders / connection → Live",
+                Text("Platforms → Broadcast info → Orientation → Resolution → FPS → Bitrate → Picture & audio → Verify → Android sharing → Encoders / connection → Live",
                     color = p.text, fontSize = 12.sp, lineHeight = 18.sp)
                 Text("Current checkpoint: $startupStage. No step is marked live until the service confirms it.",
                     color = p.muted, fontSize = 11.sp)

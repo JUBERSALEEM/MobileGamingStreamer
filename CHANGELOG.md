@@ -1,3 +1,11 @@
+## 0.5.50 (code 61) — YouTube multistream key allocation and bounded verification
+
+- Exclude keys assigned to selected vertical/manual YouTube outputs when Direct reuses an idle stream; retain duplicate-key safety checks.
+- Stop viewer-statistics polls from automatically renewing expired LIVE-confirmation windows.
+- Add an explicit, bounded RECHECK YOUTUBE LIVE action to the floating multistream controls; preserve dual-feed readiness and stop confirmation.
+- Correct the Stream page's configuration-chain text and add regression tests.
+- Studio same-event vertical association and physical-device/receiver acceptance remain manual checks, not claims made by this build.
+
 ## 0.5.49-dev — ARCSTREAM floating HUD and source-aware Audio Studio
 
 - Replace the floating-only surface/tabs/pill with dark navy gaming HUD tokens, inline metrics, compact encoder/destination layout and blue active controls. Preserve existing overlay lifecycle, chat, independent mutes, bitrate requests, position/clamping and stop confirmation.

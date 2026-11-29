@@ -2167,6 +2167,14 @@ class MainActivity : ComponentActivity() {
         val dualPlanned = planOutputs(currentLiveSelection()).any {
             it.id == YouTubeDualVerticalSettings.OUTPUT_ID
         }
+        // Reserve the other selected YouTube ingestion keys BEFORE Direct chooses an idle stream.
+        // In particular Studio's vertical key may also appear in liveStreams.list.
+        val reservedYouTubeKeys = planOutputs(currentLiveSelection()).filterNot { it.isYouTube }
+            .mapNotNull { customOutputUrl(it) }
+            .filter { com.jubersaleem.mobilegamingstreamer.destinations.YouTubeIngest.isYouTube(
+                com.jubersaleem.mobilegamingstreamer.destinations.YouTubeIngest.classify(it)) }
+            .mapNotNull { com.jubersaleem.mobilegamingstreamer.destinations.YouTubeIngest.streamKeyOf(it) }
+            .toSet()
         CrashCapture.crumb(this, "ingest profile=" + declaredProfile.label)
         var session = DirectLifecycle.reduce(DirectLifecycle.Session(), DirectLifecycle.Event.StartProvision)
         provisionThread = Thread({
@@ -2243,7 +2251,8 @@ class MainActivity : ComponentActivity() {
                     provisioningNowIso(), profile = declaredProfile,
                     refund = ::directRefund, spend = ::directSpend,
                     enableAutoStart = !dualPlanned,
-                    description = description
+                    description = description,
+                    excludedStreamKeys = reservedYouTubeKeys
                 )
                 if (provisionCancelled || !startupGate.isCurrent(generation)) return@Thread
                 when (outcome) {

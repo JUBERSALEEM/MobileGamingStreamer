@@ -1,0 +1,26 @@
+#!/usr/bin/env python3
+"""Regression contracts, not network/device validation."""
+from pathlib import Path
+import unittest
+ROOT=Path(__file__).resolve().parents[1]/'app/src/main/java/com/jubersaleem/mobilegamingstreamer'
+class ReservationWiring(unittest.TestCase):
+    def test_selected_keys_reserved_before_provisioning(self):
+        text=(ROOT/'MainActivity.kt').read_text()
+        self.assertIn('excludedStreamKeys = reservedYouTubeKeys', text)
+        self.assertIn('planOutputs(currentLiveSelection()).filterNot { it.isYouTube }', text)
+        self.assertLess(text.index('val reservedYouTubeKeys ='),text.index('excludedStreamKeys = reservedYouTubeKeys'))
+        provision=(ROOT/'direct/DirectProvisioning.kt').read_text()
+        self.assertIn('it.streamKey !in excludedStreamKeys',provision)
+    def test_stats_never_renews_live_confirmation_deadline(self):
+        text=(ROOT/'capture/RtmpBroadcastService.kt').read_text()
+        body=text.split('private fun pollDirectStatsOnce(',1)[1].split('private fun ',1)[0]
+        self.assertNotIn('startDirectLiveVerification(',body)
+        manual=text.split('private fun requestYouTubeRecheck()',1)[1].split('private fun ',1)[0]
+        self.assertIn('directLiveVerifyWorker?.isAlive == true',manual)
+        self.assertIn('readyForLiveTransition(',manual)
+        self.assertIn('startDirectLiveVerification(id)',manual)
+    def test_floating_control_owns_manual_recheck(self):
+        text=(ROOT/'overlay/FloatingControlService.kt').read_text()
+        self.assertIn('RECHECK YOUTUBE LIVE',text)
+        self.assertIn('RtmpBroadcastService.requestYouTubeRecheck(this@FloatingControlService)',text)
+if __name__=='__main__': unittest.main()

@@ -106,6 +106,25 @@ class DirectProvisioningTest {
         assertTrue(t.calls.none { it.startsWith("POST") && it.contains("/liveBroadcasts?part=") })
     }
 
+    @Test fun horizontalProvisioningSkipsKeyReservedByVertical() {
+        val t = FakeTransport { method, url ->
+            when {
+                method == "GET" && url.contains("/liveStreams") ->
+                    ok("{\"items\":[${streamJson("vertical")},${streamJson("horizontal")}]}")
+                method == "GET" && url.contains("/liveBroadcasts") ->
+                    ok("{\"items\":[${broadcastJson("event", "ready")}]}")
+                method == "POST" && url.contains("/liveBroadcasts/bind") ->
+                    ok(broadcastJson("event", "ready", "horizontal"))
+                else -> null
+            }
+        }
+        val result = DirectProvisioning.provision(t,"tok","B event","unlisted",
+            "2026-11-25T12:00:00Z",excludedStreamKeys=setOf("key-vertical")) { true }
+        val provisioned=(result as DirectProvisioning.Outcome.Ok).provisioned
+        assertEquals("key-horizontal",provisioned.streamKey)
+        assertFalse(t.calls.any { it.startsWith("POST") && it.contains("/liveStreams") })
+    }
+
     @Test fun fullCreatePathBindsAndBuildsRtmpUrl() {
         val t = FakeTransport { method, url ->
             when {

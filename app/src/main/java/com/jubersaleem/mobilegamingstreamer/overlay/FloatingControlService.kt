@@ -645,6 +645,10 @@ class FloatingControlService : Service() {
         outputRows=ArcDestinationListView(this).also { destinations.addView(it);it.render(outputsLine) }
         metricTitle = TextView(this).apply {contentDescription="TITLE";textSize=12f;setTextColor(ArcOverlayStyle.TEXT);maxLines=2}
         destinations.addView(metricTitle)
+        destinations.addView(clayOverlayButton("RECHECK YOUTUBE LIVE",11f).apply {
+            contentDescription = "Retry YouTube LIVE verification once; does not restart encoders"
+            setOnClickListener { RtmpBroadcastService.requestYouTubeRecheck(this@FloatingControlService) }
+        })
         destinations.addView(clayOverlayButton("＋  Manage destinations",11f).apply {setOnClickListener{openAppPage("STREAM")}})
         overview.addView(destinations,LinearLayout.LayoutParams(0,-2,0.6f))
         streamSection.addView(overview)

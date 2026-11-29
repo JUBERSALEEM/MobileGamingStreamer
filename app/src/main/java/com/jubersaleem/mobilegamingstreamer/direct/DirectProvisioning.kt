@@ -109,6 +109,8 @@ object DirectProvisioning {
         refund: (cost: Int) -> Unit = {},
         /** null retains legacy reuse; an explicit description requires matching reviewed metadata. */
         description: String? = null,
+        /** In-memory only: keys already reserved by other selected YouTube outputs. Never log. */
+        excludedStreamKeys: Set<String> = emptySet(),
         spend: (cost: Int) -> Boolean
     ): Outcome {
         var spent = 0
@@ -133,7 +135,7 @@ object DirectProvisioning {
             }
         }
         var reused = false
-        val stream = streams.firstOrNull { isReusableStream(it, profile) }
+        val stream = streams.firstOrNull { isReusableStream(it, profile) && it.streamKey !in excludedStreamKeys }
             ?.also { reused = true }
             ?: run {
                 if (!spend(YouTubeDirectApi.COST_INSERT)) {
