@@ -1,3 +1,10 @@
+## 0.5.52-dev (code 63) — Independent-output audio/video clock repair
+
+- Fix the independent encoder's video timestamps: use session-relative elapsedRealtime timestamps, matching RootEncoder AAC instead of publishing absolute System.nanoTime values alongside session-relative audio.
+- Set one epoch before independent outputs start, use it for shared AAC and all video surfaces, and preserve it across output reconnects.
+- Add regressions for long device uptime, shared audio/video time, reconnect continuity and monotonic presentation.
+- This is a repair candidate for single-output-working / combined-output-stalling reports. Receiver-side phone testing remains required; connection or API LIVE alone is not picture verification.
+
 ## 0.5.51-dev (code 62) — Mixed-orientation capture repair candidate
 
 - Compose each independent output crop with the actual SurfaceTexture producer transform; preserve Android's buffer flips, rotation and crop adjustment instead of sampling as an identity texture.

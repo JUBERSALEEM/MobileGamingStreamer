@@ -150,6 +150,8 @@ internal class DualOutputEngine(
 
     /** Human-readable refusal from the last failed start(), for the status line. */
     fun refusalSummary(): String = refusal
+    /** One elapsedRealtime epoch shared by AAC and every video encoder; retained on reconnect. */
+    private var sessionEpochNs = 0L
     private var sourceWidth = 1920
     private var sourceHeight = 1080
     private var scratchSurface: EGLSurface = EGL14.EGL_NO_SURFACE
@@ -292,6 +294,7 @@ internal class DualOutputEngine(
     fun start(sourceWidth: Int, sourceHeight: Int): Boolean {
         if (released.get()) return false
         if (running.get()) return true
+        sessionEpochNs = com.pedro.common.TimeUtils.getCurrentTimeNano()
         this.sourceWidth = sourceWidth
         this.sourceHeight = sourceHeight
 
@@ -791,7 +794,7 @@ internal class DualOutputEngine(
             //    last latched frame is presented again once the repeat interval
             //    has elapsed, so the encoders keep receiving input on a static
             //    screen. Never manufacture black video before the first capture frame.
-            val nowNs = System.nanoTime()
+            val nowNs = com.pedro.common.TimeUtils.getCurrentTimeNano()
             if (gotFrame) {
                 try {
                     texture.updateTexImage()
@@ -832,7 +835,7 @@ internal class DualOutputEngine(
             if (due.isEmpty()) continue
 
             // Monotonic presentation time on one clock for every frame.
-            val ptsNs = FramePacing.nextPresentationNs(nowNs, lastPtsNs)
+            val ptsNs = SessionMediaClock.videoPresentationNs(nowNs, sessionEpochNs, lastPtsNs)
             lastPtsNs = ptsNs
 
             // 3. Present into every due pipeline with its own transform.
@@ -946,7 +949,7 @@ internal class DualOutputEngine(
             // through still releases whatever was acquired.
             audioOwned = true
             audioEncoder = encoder
-            encoder.start(com.pedro.common.TimeUtils.getCurrentTimeMicro())
+            encoder.start(sessionEpochNs / 1_000L)
             source.start(microphoneCallback)
             Log.i(TAG, "shared audio encode started: $audioSampleRate Hz, ${audioBitrate / 1000} kbps")
             return true

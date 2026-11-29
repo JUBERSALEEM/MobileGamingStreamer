@@ -43,4 +43,10 @@ class ReservationWiring(unittest.TestCase):
         self.assertIn('if (activeDualEngine == null &&',update)
         self.assertIn('YouTube event: $directBroadcastId',service)
         self.assertIn('receiving event/video not verified by this app',service)
+    def test_dual_audio_and_video_share_session_relative_time(self):
+        engine=(ROOT/'capture/DualOutputEngine.kt').read_text()
+        self.assertIn('sessionEpochNs = com.pedro.common.TimeUtils.getCurrentTimeNano()',engine)
+        self.assertIn('SessionMediaClock.videoPresentationNs(nowNs, sessionEpochNs, lastPtsNs)',engine)
+        self.assertIn('encoder.start(sessionEpochNs / 1_000L)',engine)
+        self.assertNotIn('System.nanoTime()',engine)
 if __name__=='__main__': unittest.main()
