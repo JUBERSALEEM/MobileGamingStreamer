@@ -21,3 +21,15 @@ The service clears its initial encoder report on a new handoff. The report is re
 Independent encoding currently supports Standard picture processing only; the guide and publication gate explicitly refuse Enhanced/Custom on that route. Shared grading still uses the existing fail-safe filter path; the encoder report does not claim filter attachment, receiver verification or constant bitrate. Runtime adaptation/manual changes may alter bitrate after preparation.
 
 Local validation: 2,396 pure-JVM harness tests passed, including new metadata matching/transmission, guide navigation, consent detail and profile readback tests. 79 Python checks passed; duplicate imports and diff whitespace checks passed. The harness does not compile Compose/Android service code. Two production-popup Compose interaction tests cover Back/Next and destination-scoped FPS saving; their execution requires Android CI. Full Android CI, visual layout/IME/small-landscape inspection and physical-device/receiver validation are separate acceptance requirements; previous version CI is not evidence for this change.
+
+## Android CI evidence
+
+Validated code commit: `371c4139f3251a516c6edbdc1c6c4bdcfb7dd5b9`.
+
+- [APK workflow 46232141154](https://github.com/JUBERSALEEM/MobileGamingStreamer/actions/runs/46232141154): **success**, both `release-build` and `Install and launch verification (emulator)` jobs.
+- Release job passed Android unit tests (including the two new production-popup interaction tests), lint and the test-execution guard, then built and verified the APK.
+- [Download APK artifact](https://github.com/JUBERSALEEM/MobileGamingStreamer/actions/runs/46232141154/artifacts/15299116432): `MobileGamingStreamer-Arena-release.apk` ZIP, containing `MobileGamingStreamer-0.5.49-release.apk`; emulator annotation reports APK size **59,229,814 bytes**. This is a new CI artifact, not a newly published public release or a version bump.
+- Screenshot artifacts were generated but **not visually inspected**. The older render suite does not establish visual acceptance of every new startup step. The new UI tests establish interactions, not pixel-level design approval.
+- Earlier intermediate run `46231656676` was deliberately cancelled and superseded by the passing latest-code run above.
+
+Full log download was unavailable from the runner's external blob endpoint; job/step status and APK-size annotations were available through GitHub. No physical S25, receiver, thermal or long-session claims follow from this CI result.
