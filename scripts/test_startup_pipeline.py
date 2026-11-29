@@ -57,7 +57,8 @@ class StartupPipelineWiring(unittest.TestCase):
         self.assertIn('conflict != null ->', card)
     def test_orientation_changes_preserve_full_profile(self):
         shell = (P / 'AppShell.kt').read_text()
-        self.assertIn('remember(selected, state.destinationProfiles)', shell)
+        self.assertIn('val assignments = seeded()', shell)
+        self.assertNotIn('assignments = moved', shell)
         self.assertIn('(state.destinationProfiles[assignment.destinationId] ?: assignment.toProfile()).copy(', shell)
     def test_terminal_checkpoint_is_not_overruled_by_ready_or_starting_text(self):
         screen = (P / 'StreamControlCentre.kt').read_text()
