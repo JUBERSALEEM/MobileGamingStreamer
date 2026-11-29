@@ -154,6 +154,16 @@ internal class DualOutputEngine(
     fun refusalSummary(): String = refusal
     /** One elapsedRealtime epoch shared by AAC and every video encoder; retained on reconnect. */
     private var sessionEpochNs = 0L
+    // Only the render thread applies sizes. Callbacks publish a coalesced request.
+    private val captureSizes = CaptureSizeMailbox()
+    private val captureResizeCallback = object : android.media.projection.MediaProjection.Callback() {
+        override fun onCapturedContentResize(width: Int, height: Int) {
+            if (released.get() || !running.get()) return
+            captureSizes.offer(width, height)
+            synchronized(frameAvailableLock) { frameAvailableLock.notifyAll() }
+        }
+    }
+    private var resizeCallbackRegistered = false
     private var sourceWidth = 1920
     private var sourceHeight = 1080
     private var scratchSurface: EGLSurface = EGL14.EGL_NO_SURFACE
@@ -186,9 +196,9 @@ internal class DualOutputEngine(
         val url: String,
         val output: OutputPipeline,
         val eglSurface: EGLSurface,
-        val placement: OutputTransform.Placement,
-        val sourceWidth: Int,
-        val sourceHeight: Int
+        var placement: OutputTransform.Placement,
+        var sourceWidth: Int,
+        var sourceHeight: Int
     )
 
     private val pipelines = mutableListOf<Pipeline>()
@@ -299,6 +309,14 @@ internal class DualOutputEngine(
         sessionEpochNs = com.pedro.common.TimeUtils.getCurrentTimeNano()
         this.sourceWidth = sourceWidth
         this.sourceHeight = sourceHeight
+
+        // Registered before display creation: Android delivers the initial content
+        // size as well as later app/window rotations. Never recreate the projection.
+        if (android.os.Build.VERSION.SDK_INT >= 34) {
+            mediaProjection?.registerCallback(captureResizeCallback,
+                android.os.Handler(android.os.Looper.getMainLooper()))
+            resizeCallbackRegistered = true
+        }
 
         // eglInitialize / eglCreateContext do NOT require a current
         // context, so they are safe on the caller's thread.
@@ -776,6 +794,7 @@ internal class DualOutputEngine(
             retireTerminalPipelinesOnRenderThread()
             if (!running.get()) break
             val texture = surfaceTexture ?: break
+            if (applyPendingCaptureSize(texture)) continue
 
             // 1. Wait for the producer (VirtualDisplay) to signal a frame.
             //    Bounded so teardown can always stop this thread.
@@ -870,6 +889,43 @@ internal class DualOutputEngine(
                 windowStart = now
             }
         }
+    }
+
+    /** Pre-34 full-display configuration changes have no content-size callback. */
+    fun onDisplaySizeChanged(width: Int, height: Int) {
+        if (released.get() || !running.get()) return
+        captureSizes.offer(width, height)
+        synchronized(frameAvailableLock) { frameAvailableLock.notifyAll() }
+    }
+
+    /** Runs exclusively on the EGL owner, before latching/drawing another frame. */
+    private fun applyPendingCaptureSize(texture: SurfaceTexture): Boolean {
+        val size = captureSizes.take() ?: return false
+        if (size.width == sourceWidth && size.height == sourceHeight) return false
+        val capture = virtualDisplay ?: return false
+        // Keep the producer buffer and VirtualDisplay identical. Resizing only
+        // one lets Android bake bars into the source before our crop even runs.
+        texture.setDefaultBufferSize(size.width, size.height)
+        capture.resize(size.width, size.height, densityDpi)
+        sourceWidth = size.width
+        sourceHeight = size.height
+        synchronized(frameLock) {
+            for (pipeline in pipelines) {
+                pipeline.placement = (OutputTransform.resolveFor(
+                    sourceWidth, sourceHeight, pipeline.profile
+                ) as OutputTransform.Result.Success).placement
+                pipeline.sourceWidth = sourceWidth
+                pipeline.sourceHeight = sourceHeight
+                Log.i(TAG, "[${pipeline.id}] capture=${sourceWidth}x$sourceHeight " +
+                    "canvas=${pipeline.placement.outputWidth}x${pipeline.placement.outputHeight} " +
+                    "scaling=${pipeline.profile.scaling} crop=${pipeline.placement.sourceCrop} " +
+                    "viewport=${pipeline.placement.destination}")
+            }
+        }
+        // A latched old-size image must not be drawn with new-size geometry.
+        hasLatchedFrame = false
+        synchronized(frameAvailableLock) { frameAvailable = false }
+        return true
     }
 
     private fun drawPipeline(pipeline: Pipeline) {
@@ -1181,6 +1237,11 @@ internal class DualOutputEngine(
     private fun releaseInternal(blocking: Boolean) {
         if (!released.compareAndSet(false, true)) return
         running.set(false)
+        if (resizeCallbackRegistered) {
+            try { mediaProjection?.unregisterCallback(captureResizeCallback) } catch (_: Exception) { }
+            resizeCallbackRegistered = false
+        }
+        captureSizes.clear()
         // Invalidate every transport and cancel every recovery BEFORE any teardown.
         // From here on, a retry or a late callback is discarded.
         val superseded = synchronized(stateLock) {
@@ -1258,8 +1319,11 @@ internal class DualOutputEngine(
 
         captureSurface?.release()
         captureSurface = null
+        surfaceTexture?.setOnFrameAvailableListener(null)
         surfaceTexture?.release()
         surfaceTexture = null
+        hasLatchedFrame = false
+        frameAvailable = false
 
         if (eglDisplay != EGL14.EGL_NO_DISPLAY) {
             try {

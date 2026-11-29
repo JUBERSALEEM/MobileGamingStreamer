@@ -595,6 +595,24 @@ internal class SceneCompositorGL(
         }
     }
 
+    /** Called only on handlerForCallbacks (the GL owner). Output remains fixed. */
+    fun resizeCapture(width: Int, height: Int) {
+        if (!glReady || width <= 0 || height <= 0) return
+        inputSurfaceTexture?.setDefaultBufferSize(width, height)
+        val placement = (com.jubersaleem.mobilegamingstreamer.capture.OutputTransform.resolve(
+            width, height, layout.outputWidth, layout.outputHeight,
+            com.jubersaleem.mobilegamingstreamer.destinations.ScalingMode.FILL
+        ) as com.jubersaleem.mobilegamingstreamer.capture.OutputTransform.Result.Success).placement
+        val crop = placement.sourceCrop
+        // Crop first, then apply the producer's flip/inset matrix when drawing.
+        captureCrop = floatArrayOf(crop.left.toFloat() / width,
+            1f - crop.bottom.toFloat() / height, crop.width.toFloat() / width,
+            crop.height.toFloat() / height)
+    }
+
+    private var captureCrop = floatArrayOf(0f, 0f, 1f, 1f)
+    private val captureMatrix = FloatArray(16)
+
     private fun drawFrameLocked(surfaceTexture: SurfaceTexture) {
         surfaceTexture.getTransformMatrix(stMatrix)
         clearFrameLocked()
@@ -625,7 +643,9 @@ internal class SceneCompositorGL(
         GLES20.glVertexAttribPointer(aTextureHandle, 2, GLES20.GL_FLOAT, false, 0, texCoords)
         GLES20.glEnableVertexAttribArray(aTextureHandle)
         GLES20.glUniformMatrix4fv(uMvpHandle, 1, false, mvpMatrix, 0)
-        GLES20.glUniformMatrix4fv(uStMatrixHandle, 1, false, stMatrix, 0)
+        com.jubersaleem.mobilegamingstreamer.capture.CaptureTextureTransform.compose(
+            captureMatrix, stMatrix, captureCrop[0], captureCrop[1], captureCrop[2], captureCrop[3])
+        GLES20.glUniformMatrix4fv(uStMatrixHandle, 1, false, captureMatrix, 0)
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
         GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, oesTextureId)
         GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)

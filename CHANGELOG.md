@@ -1,3 +1,9 @@
+## 0.5.54 (65)
+- Correct capture/output size separation and follow captured-content resizing on API 34+.
+- Render shared screen capture through a center-crop GL path instead of baking Android letterboxing into the output.
+- Preserve independent FIT/FILL/CROP and fixed encoder canvases; clear resize/frame state on teardown.
+- Add repeated resize/geometry regressions. Physical 100-cycle/MediaMTX acceptance remains pending.
+
 ## 0.5.53-dev (code 64) — Per-destination orientation enforcement
 
 - Keep 0.5.52 session clocks, capture transforms, audio and transport behaviour unchanged.

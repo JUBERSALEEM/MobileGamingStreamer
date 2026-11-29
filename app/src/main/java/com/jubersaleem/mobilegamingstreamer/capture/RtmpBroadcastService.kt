@@ -62,7 +62,7 @@ import com.jubersaleem.mobilegamingstreamer.scene.SceneTransitions
 import com.jubersaleem.mobilegamingstreamer.scene.SwitchAction
 import com.jubersaleem.mobilegamingstreamer.scene.WidgetMetricsBus
 import com.jubersaleem.mobilegamingstreamer.scene.SwitchCurrent
-import com.pedro.encoder.input.sources.video.ScreenSource
+
 import com.pedro.encoder.input.sources.video.VideoSource
 
 /** RTMP broadcast service with microphone audio and screen video. */
@@ -4239,6 +4239,19 @@ class RtmpBroadcastService : Service() {
     }
 
     @Suppress("DEPRECATION")
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        // API 34+ reports the selected app's bounds, which may differ from the
+        // physical display. Do not overwrite that authoritative callback.
+        if (Build.VERSION.SDK_INT >= 34) return
+        val (w, h, _) = screenMetrics()
+        activeDualEngine?.onDisplaySizeChanged(w, h)
+        when (val source = activeVideoSource) {
+            is ScreenSource -> source.onDisplaySizeChanged(w, h)
+            is SceneSource -> source.onDisplaySizeChanged(w, h)
+        }
+    }
+
     private fun screenMetrics(): Triple<Int, Int, Int> {
         val metrics = DisplayMetrics()
         val wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
