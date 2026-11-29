@@ -73,6 +73,7 @@ class StereoGameProcessor(sampleRate: Int, private val channels: Int) {
 
 /** Post-mix gain/linked peak ceiling. Hard PCM saturation remains even when limiter is bypassed. */
 class StreamMasterProcessor(private val channels: Int) {
+    init { require(channels in 1..2) }
     @Volatile var peak: Float = 0f; private set
     @Volatile var clippedSamples: Long = 0L; private set
     fun process(input: ByteArray, settings: AudioStudioSettings): ByteArray {

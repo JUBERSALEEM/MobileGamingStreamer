@@ -104,6 +104,7 @@ class FloatingControlService : Service() {
     private var stopRequested = false
     // N5/N6 dashboard truth (every status publish carries these).
     private var outputsLine = ""
+    private var outputRows: ArcDestinationListView? = null
     private var requestedBitrate = 0
     private var appliedBitrate = 0
     private var measuredBitrate = 0L
@@ -640,7 +641,8 @@ class FloatingControlService : Service() {
         overview.addView(vitals,LinearLayout.LayoutParams(0,-2,0.4f))
         val destinations=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL;setPadding(dp(12),dp(8),dp(12),dp(8));background=ArcOverlayStyle.panel(resources.displayMetrics.density) }
         destinations.addView(sectionLabel("DESTINATIONS / OUTPUTS"))
-        destinationLabel?.let { label -> (label.parent as? android.view.ViewGroup)?.removeView(label);label.maxLines=8;label.textSize=12f;destinations.addView(label) }
+        destinationLabel?.let { label -> (label.parent as? android.view.ViewGroup)?.removeView(label);label.maxLines=8;label.textSize=12f;label.visibility=View.GONE;destinations.addView(label) }
+        outputRows=ArcDestinationListView(this).also { destinations.addView(it);it.render(outputsLine) }
         metricTitle = TextView(this).apply {contentDescription="TITLE";textSize=12f;setTextColor(ArcOverlayStyle.TEXT);maxLines=2}
         destinations.addView(metricTitle)
         destinations.addView(clayOverlayButton("＋  Manage destinations",11f).apply {setOnClickListener{openAppPage("STREAM")}})
@@ -1557,10 +1559,12 @@ class FloatingControlService : Service() {
                     if (statsAt > 0L) "\nStats read ${(now - statsAt).coerceAtLeast(0L) / 1000L}s ago" else "\nStats: no successful reading yet"
             }
         destinationLabel?.text = outputsLine.ifBlank { FloatingMetrics.UNAVAILABLE }
+        outputRows?.render(outputsLine)
     }
 
     /** Drops the card's metric references when the card is torn down. */
     private fun clearMetricViews() {
+        outputRows=null
         metricTitle = null; metricWatching = null; metricViews = null; metricMessages = null
         metricDuration = null
         metricResolution = null; metricFps = null; metricBitrate = null

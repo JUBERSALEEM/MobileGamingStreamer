@@ -126,9 +126,9 @@ telemetry and calibrated loudness measurements remain future work.
   outer scrolling preserves access on short displays.
 - Stream: compact two-column encoder information and real output diagnostic line,
   title, four statistic cells, manage-destinations navigation and safeguarded stop.
-  No per-output restart/stop button is invented. Existing output diagnostic string
-  is shown as supplied; a structured per-output row/icon model matching the image
-  is **not yet implemented**. Destinations cannot be added live by this shortcut.
+  No per-output restart/stop button is invented. Existing output diagnostic records
+  are presented as individual rows with generic output icons, preserving the exact
+  service-supplied text. No status is inferred from a platform name. Destinations cannot be added live by this shortcut.
 - Chat: real existing account linking, polling, message list, outbox, sending and
   error states retained; dark styling and blue accessible send control applied.
 - Setup: existing independent speaker/stream/mic controls; real supported bitrate
