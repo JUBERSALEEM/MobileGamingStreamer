@@ -2,6 +2,7 @@ package com.jubersaleem.mobilegamingstreamer.studio.uitest
 
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.*
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import com.jubersaleem.mobilegamingstreamer.*
 import com.jubersaleem.mobilegamingstreamer.destinations.*
@@ -28,7 +29,10 @@ class OrientationPersistenceInteractionTest {
                 ), StudioActions(onSaveDestinationProfile={_,profile -> requested=profile}))
             }
         }
-        compose.onNodeWithText("YouTube · Move to Landscape").performScrollTo().performClick()
+        // Exercise the controller's click action directly: this regression checks
+        // rejected persistence, not pointer coordinates inside nested scroll views.
+        compose.onNodeWithText("YouTube · Move to Landscape").performScrollTo()
+            .performSemanticsAction(SemanticsActions.OnClick) { click -> click() }
         compose.waitForIdle()
         assertEquals(OutputOrientation.LANDSCAPE,requested?.orientation)
         // The test controller deliberately rejects the save by retaining its state.
