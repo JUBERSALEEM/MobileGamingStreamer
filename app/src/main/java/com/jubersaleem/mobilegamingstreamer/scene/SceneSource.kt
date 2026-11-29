@@ -83,7 +83,7 @@ class SceneSource(
     /** Full-display fallback for Android versions without content resize callbacks. */
     fun onDisplaySizeChanged(width: Int, height: Int) {
         val gl = compositor ?: return
-        gl.handlerForCallbacks.post {
+        gl.handlerForCallbacks?.post {
             if (compositor !== gl || width <= 0 || height <= 0) return@post
             val current = virtualDisplay ?: return@post
             gl.resizeCapture(width, height)
@@ -190,7 +190,7 @@ class SceneSource(
                 .defaultDisplay.getRealMetrics(metrics)
             val captureWidth = metrics.widthPixels.coerceAtLeast(1)
             val captureHeight = metrics.heightPixels.coerceAtLeast(1)
-            gl.handlerForCallbacks.post { gl.resizeCapture(captureWidth, captureHeight) }
+            gl.handlerForCallbacks?.post { gl.resizeCapture(captureWidth, captureHeight) }
             val display = mediaProjection.createVirtualDisplay(
                 TAG,
                 captureWidth, captureHeight, densityDpi,
@@ -204,7 +204,7 @@ class SceneSource(
                 lastSpecs = editorSpecs
             }
             // Sanitized: text length only, never content.
-            Log.i(TAG, "started: ${activeLayout.displayWidth}x${activeLayout.displayHeight} dpi=$densityDpi" +
+            Log.i(TAG, "started: capture=${captureWidth}x$captureHeight canvas=${activeLayout.outputWidth}x${activeLayout.outputHeight} scaling=FILL dpi=$densityDpi" +
                 if (textContent.isNullOrBlank()) "" else " text=${textContent.length} chars" +
                 if (subtextContent.isNullOrBlank()) "" else " text2=${subtextContent.length} chars" +
                 if (sceneConfig.isNullOrBlank()) "" else " sceneLayers=${editorSpecs.size}")
