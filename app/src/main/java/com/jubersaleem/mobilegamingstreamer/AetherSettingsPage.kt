@@ -594,7 +594,7 @@ fun AetherSettingsPage(
                 onAdd = { name, url, key ->
                     onAddCustomDestination(name, url, key)
                     sheet = AetherSheet.None
-                    showToast("$name added & enabled", NeuSky.emeraldDot)
+                    showToast("Destination submitted — check Stream status and selection", NeuSky.skyEyebrow)
                 }
             )
         }
@@ -855,8 +855,10 @@ private fun SheetLabel(text: String) {
 
 @Composable
 private fun AddRtmpSheetContent(onAdd: (String, String, String) -> Unit) {
-    var name by remember { mutableStateOf("") }
-    var url by remember { mutableStateOf("") }
+    val defaultPreset = NeuSettingsPresenter.PRESETS.first()
+    var name by remember { mutableStateOf(defaultPreset.label) }
+    var url by remember { mutableStateOf(defaultPreset.serverUrl) }
+    var guidance by remember { mutableStateOf(defaultPreset.guidance) }
     var key by remember { mutableStateOf("") }
     var banner by remember { mutableStateOf<Pair<String, Color>?>(null) }
 
@@ -881,7 +883,10 @@ private fun AddRtmpSheetContent(onAdd: (String, String, String) -> Unit) {
             }
         }
 
-        PresetChips(onPick = { preset -> name = preset.label; url = preset.serverUrl })
+        PresetChips(onPick = { preset ->
+            name = preset.label; url = preset.serverUrl; key = ""; guidance = preset.guidance
+        })
+        Text(guidance, color = NeuSky.inkSecondary, fontSize = 12.sp)
 
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             SheetLabel("DESTINATION LABEL")
@@ -889,7 +894,7 @@ private fun AddRtmpSheetContent(onAdd: (String, String, String) -> Unit) {
         }
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             SheetLabel("RTMP SERVER URL")
-            NeuPillInput(value = url, onValueChange = { url = it }, hint = "rtmp://a.rtmp.youtube.com/live2")
+            NeuPillInput(value = url, onValueChange = { url = it }, hint = "Server URL supplied by your platform")
         }
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             SheetLabel("STREAM KEY")
@@ -902,7 +907,7 @@ private fun AddRtmpSheetContent(onAdd: (String, String, String) -> Unit) {
 
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
             NeuRaisedButton(
-                label = "Test Port",
+                label = "Check URL Format",
                 modifier = Modifier.weight(1f),
                 onClick = {
                     val valid = com.jubersaleem.mobilegamingstreamer.StreamUrlValidator

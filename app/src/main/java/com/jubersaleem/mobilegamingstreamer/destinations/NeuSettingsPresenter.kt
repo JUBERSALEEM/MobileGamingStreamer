@@ -108,26 +108,31 @@ object NeuSettingsPresenter {
     /** Rose when something is armed for GO LIVE, muted slate when zero. */
     fun selectedCountIsHot(count: Int): Boolean = count > 0
 
-    /**
-     * Add-Destination quick presets: real, public RTMP ingest URLs the
-     * user still must pair with THEIR OWN stream key. Keys are never
-     * preset (no demo material), and unsupported platforms are honest
-     * "soon" entries that cannot be added.
+    /** Fixed public defaults where appropriate; account-issued hosts stay empty.
+     * available means the generic RTMP form can be used, NOT provider entitlement.
      */
     data class RtmpPreset(
         val id: String,
         val label: String,
         val badge: String,
         val serverUrl: String,
-        val available: Boolean
+        val available: Boolean,
+        val guidance: String = "Paste your own stream key. Verify the server in your platform dashboard."
     )
 
     val PRESETS: List<RtmpPreset> = listOf(
         RtmpPreset("twitch", "Twitch", "TW", "rtmp://live.twitch.tv/app", true),
-        RtmpPreset("tiktok", "TikTok", "TT", "rtmp://push-rtmp-f5-va.tiktokv.com/game", true),
-        RtmpPreset("kick", "Kick", "K", "rtmps://fa723fc1b171.global-contribute.live-video.net/app", true),
+        RtmpPreset("youtube-key", "YouTube (key)", "YT", "rtmps://a.rtmps.youtube.com:443/live2", true,
+            "Manual key mode: start/manage the broadcast in YouTube Studio. Do not also select YouTube Direct with the same key."),
         RtmpPreset("facebook", "Facebook Live", "f", "rtmps://live-api-s.facebook.com:443/rtmp", true),
-        RtmpPreset("instagram", "Instagram Live", "IG", "", false)
+        RtmpPreset("kick", "Kick", "K", "", true,
+            "Paste BOTH the server URL and key from your Kick dashboard; the ingest host can vary."),
+        RtmpPreset("tiktok", "TikTok", "TT", "", true,
+            "Requires account access to RTMP streaming. Paste BOTH the server URL and key issued by TikTok."),
+        RtmpPreset("instagram", "Instagram Live", "IG", "", true,
+            "Requires Live Producer access. Paste the current session server URL and key from Instagram."),
+        RtmpPreset("custom", "Custom RTMP", "RT", "", true,
+            "Paste the server URL and key supplied by your streaming service.")
     )
 
     /**

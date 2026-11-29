@@ -47,9 +47,11 @@ class YouTubeDualWiringStructureTest {
         assertTrue(start > 0)
         val body = activity.substring(start, activity.indexOf("private fun customOutputUrl", start))
         val verticalBranch = body.indexOf("output.id == YouTubeDualVerticalSettings.OUTPUT_ID ->")
-        val fallback = body.indexOf("else -> customOutputUrl(output) ?: manualUrl")
+        val customBranch = body.indexOf("else -> customOutputUrl(output).orEmpty()")
         assertTrue("vertical URL branch missing", verticalBranch > 0)
-        assertTrue("generic fallback missing", fallback > verticalBranch)
+        assertTrue("custom endpoint resolution missing", customBranch > verticalBranch)
+        assertFalse("No custom destination may use another destination's legacy URL",
+            body.contains("customOutputUrl(output) ?: manualUrl"))
     }
 
     @Test

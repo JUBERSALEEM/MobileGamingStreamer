@@ -266,6 +266,10 @@ class MainActivity : ComponentActivity() {
     private var audioMode by mutableStateOf("BALANCED")
     private var pendingLive by mutableStateOf(false)
     private var pendingReauth by mutableStateOf(false)
+    // Provisioning may complete while Android/auth UI has this Activity paused.
+    private var captureTestRequested = false
+    private var captureRequestDeferred = false
+    private var capturePermissionInFlight = false
     private var capturePhase by mutableStateOf(CapturePhase.NOT_STARTED.name)
     private var waitingForOverlayPermission = false
     private var lastAnnouncedKind = BroadcastStatusKind.STANDBY
@@ -399,7 +403,10 @@ class MainActivity : ComponentActivity() {
                 sessionChatTw = counts[ChatProviderId.TWITCH] ?: 0L
             } catch (_: Exception) {
             }
-            broadcastStarting = !broadcastActive && isStartingBroadcastMessage(status)
+            // Activity-owned startup cannot be cleared by our own phase mirror
+            // or an idle service snapshot before ACTION_START has been dispatched.
+            broadcastStarting = !broadcastActive && (provisioning || pendingLive ||
+                awaitingYouTubeGrant || isStartingBroadcastMessage(status))
             // K8: a fully stopped session drops the last-pushed
             // encoding (kept while starting — the GO LIVE handoff
             // is already the delivery truth).
@@ -488,6 +495,11 @@ class MainActivity : ComponentActivity() {
             com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle.DirectPhase.IDLE
         ) ?: com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle.DirectPhase.IDLE
         directPhaseDetail = prefs.getString(RtmpBroadcastService.KEY_DIRECT_DETAIL, "").orEmpty()
+        if (!broadcastActive && directPhase == "PROVISIONING" && !provisioning && !pendingLive) {
+            status = "Startup was interrupted before screen sharing. Tap GO LIVE to start a fresh attempt."
+            applyDirectPhase(com.jubersaleem.mobilegamingstreamer.direct.GoLivePhasePolicy.Outcome(
+                "FAILED", status, com.jubersaleem.mobilegamingstreamer.direct.GoLivePhasePolicy.Stage.CONSENT))
+        }
         secondaryBitrate = if (broadcastActive) prefs.getLong(RtmpBroadcastService.KEY_SECONDARY_BITRATE, 0L) else 0L
         secondaryHealth = prefs.getString(RtmpBroadcastService.KEY_SECONDARY_HEALTH, StreamHealth.UNKNOWN.name)
             ?: StreamHealth.UNKNOWN.name
@@ -512,7 +524,11 @@ class MainActivity : ComponentActivity() {
     @Suppress("UnspecifiedRegisterReceiverFlag")
     override fun onStart() {
         super.onStart()
-        restoreBroadcastState()
+        // Returning from the system picker/auth must not overwrite the live
+        // Activity-owned attempt with the service's previous idle snapshot.
+        if (!provisioning && !pendingLive && !awaitingYouTubeGrant && !goLiveTapPending && !pendingReauth) {
+            restoreBroadcastState()
+        }
         val filter = IntentFilter(RtmpBroadcastService.ACTION_STATUS)
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(broadcastStatusReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
         else registerReceiver(broadcastStatusReceiver, filter, packageName + ".permission.INTERNAL_CONTROL", null)
@@ -619,6 +635,8 @@ class MainActivity : ComponentActivity() {
         provisioned = null
         provisioning = false
         pendingLive = false
+        captureRequestDeferred = false
+        captureTestRequested = false
         broadcastStarting = false
         // P0 (dev gap closed): a STOP while the startup flow is still
         // pre-service must land in the policy too — PROVISIONING/STARTING
@@ -655,7 +673,9 @@ class MainActivity : ComponentActivity() {
     }
 
     private val microphonePermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) launchProjectionConsent()
+        capturePermissionInFlight = false
+        if (!pendingLive && !pendingReauth) return@registerForActivityResult
+        if (granted) requestProjection()
         else {
             startupGate.cancel()
             pendingLive = false
@@ -673,7 +693,11 @@ class MainActivity : ComponentActivity() {
     }
 
     private val projectionPermission = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        capturePermissionInFlight = false
         val data = result.data
+        // A late result after CANCEL must not launch the unrelated capture test.
+        if (!pendingLive && !pendingReauth && !captureTestRequested) return@registerForActivityResult
+        captureTestRequested = false
         if (result.resultCode != RESULT_OK || data == null) {
             if (pendingReauth) {
                 // Denied reauth: the service sticks the need-for-action
@@ -692,6 +716,11 @@ class MainActivity : ComponentActivity() {
                 // it (a fresh GO LIVE provisions fresh — no stale keys
                 // linger in memory).
                 provisioned = null
+                applyDirectPhase(
+                    com.jubersaleem.mobilegamingstreamer.direct.GoLivePhasePolicy.decide(
+                        directPhase, com.jubersaleem.mobilegamingstreamer.direct.GoLivePhasePolicy.Event.ConsentDenied
+                    )
+                )
             }
             return@registerForActivityResult
         }
@@ -727,14 +756,31 @@ class MainActivity : ComponentActivity() {
             // to primary/secondary/extras; single/dual selections
             // reproduce the historical handoff exactly.
             val selection = currentLiveSelection()
+            // Keys/records can change in Settings while Android's picker is open.
+            // Revalidate at handoff: never substitute another destination's URL.
+            val handoffBlock = LiveSelectionPolicy.blockReason(
+                selection, liveCustomRecords(), { hasCustomKey(it) },
+                isYouTubeLinked(), isYouTubeChannelMissing()
+            ) ?: if (selection.youtube && provisioned == null) {
+                "YouTube preparation is no longer available. Tap GO LIVE for a fresh attempt."
+            } else null
+            if (handoffBlock != null) {
+                pendingLive = false
+                broadcastStarting = false
+                provisioned = null
+                startupGate.cancel()
+                status = handoffBlock
+                applyDirectPhase(com.jubersaleem.mobilegamingstreamer.direct.GoLivePhasePolicy.Outcome(
+                    "FAILED", status, com.jubersaleem.mobilegamingstreamer.direct.GoLivePhasePolicy.Stage.OUTPUT_ROUTING))
+                return@registerForActivityResult
+            }
             val outputs = planOutputs(selection)
             val direct = if (selection.youtube) provisioned else null
-            val manualUrl = server.trimEnd('/') + "/" + key.trim()
             val primaryOutput = outputs.firstOrNull()
             val primaryUrl = when {
                 direct != null && primaryOutput?.isYouTube == true -> direct.rtmpUrl
-                primaryOutput != null -> customOutputUrl(primaryOutput) ?: manualUrl
-                else -> manualUrl
+                primaryOutput != null -> customOutputUrl(primaryOutput).orEmpty()
+                else -> ""
             }
             val secondOutput = outputs.getOrNull(1)?.takeIf { !it.isYouTube }
             val secondUrl = secondOutput?.let { customOutputUrl(it) }
@@ -754,13 +800,14 @@ class MainActivity : ComponentActivity() {
             // disagree with them.
             val liveRouting = resolveDestinationPlan(
                 outputs = outputs,
-                directRtmpUrl = direct?.rtmpUrl,
-                manualUrl = manualUrl
+                directRtmpUrl = direct?.rtmpUrl
             )
             val routed = liveRouting.routed
             routed.refusal?.let { refusal ->
                 status = refusal.describe()
                 CrashCapture.crumb(this, "output routing refused")
+                pendingLive = false
+                provisioned = null
                 broadcastStarting = false
                 applyDirectPhase(
                     com.jubersaleem.mobilegamingstreamer.direct.GoLivePhasePolicy.decide(
@@ -774,6 +821,8 @@ class MainActivity : ComponentActivity() {
             val plan: LiveOutputPlan? = if (independent) null else resolveOutputPlan(outputs)
             if (!independent && plan == null) {
                 // resolveOutputPlan already set an actionable status line.
+                pendingLive = false
+                provisioned = null
                 broadcastStarting = false
                 applyDirectPhase(
                     com.jubersaleem.mobilegamingstreamer.direct.GoLivePhasePolicy.decide(
@@ -1291,6 +1340,7 @@ class MainActivity : ComponentActivity() {
                                 status = "Capture test not started: a broadcast is running. Stop it first."
                             } else {
                                 pendingLive = false
+                                captureTestRequested = true
                                 requestProjection()
                             }
                         },
@@ -1416,6 +1466,7 @@ class MainActivity : ComponentActivity() {
                         onToggleYouTubeDualVertical = { on -> setYouTubeDualVerticalEnabled(on) },
                         onSaveYouTubeDualVertical = { server, key -> saveYouTubeDualVertical(server, key) },
                         onClearYouTubeDualKey = { clearYouTubeDualKey() },
+                        onMatchSelectedOutputs = { matchSelectedOutputs() },
                         onSaveDestinationProfile = { id, profile ->
                             saveDestinationProfile(id, profile)
                         },
@@ -2114,7 +2165,8 @@ class MainActivity : ComponentActivity() {
     ) {
         runOnUiThread {
             if (provisionCancelled || !startupGate.isCurrent(generation)) {
-                provisioning = false
+                // This completion belongs to an abandoned attempt; it must not
+                // clear the busy flag of a newer attempt now owning the UI.
                 return@runOnUiThread
             }
             provisioning = false
@@ -2267,8 +2319,7 @@ class MainActivity : ComponentActivity() {
      */
     private fun resolveDestinationPlan(
         outputs: List<OutputRef>,
-        directRtmpUrl: String?,
-        manualUrl: String
+        directRtmpUrl: String?
     ): LiveRouting {
         val empty = DestinationPlanCodec.Decoded(emptyList<DestinationPlanCodec.Entry>())
         if (outputs.isEmpty()) {
@@ -2297,7 +2348,7 @@ class MainActivity : ComponentActivity() {
                 // a missing second key stops the session by name instead.
                 output.id == YouTubeDualVerticalSettings.OUTPUT_ID ->
                     YouTubeDualVerticalSettings.publishUrl(this).orEmpty()
-                else -> customOutputUrl(output) ?: manualUrl
+                else -> customOutputUrl(output).orEmpty()
             }
             DestinationRouting.Requested(
                 destinationId = id,
@@ -2462,6 +2513,37 @@ class MainActivity : ComponentActivity() {
         refreshEncoderSupport()
     }
 
+    private fun matchSelectedOutputs() {
+        if (broadcastActive || broadcastStarting || provisioning || pendingLive) {
+            status = "Stop or cancel the current stream before matching output profiles."
+            return
+        }
+        if (YouTubeDualVerticalSettings.read(this).enabled) {
+            status = "Turn off YouTube Dual vertical in Video Quality first; its separate portrait feed overrides matching profiles."
+            return
+        }
+        val ids = LiveSelectionPolicy.orderedOutputs(currentLiveSelection(), liveCustomRecords()).map { it.id }
+        val matched = try {
+            com.jubersaleem.mobilegamingstreamer.destinations.SameOutputProfiles.matchSelected(ids, destinationProfiles())
+        } catch (error: IllegalArgumentException) {
+            status = error.message ?: "Select at least two destinations first."
+            return
+        }
+        // Profiles and mode form one change: Custom retains the exact matched values.
+        val saved = runCatching {
+            getSharedPreferences(StreamDestinationPolicy.PREFS_NAME, MODE_PRIVATE).edit()
+                .putString(DestinationProfileCodec.PREFS_KEY, DestinationProfileCodec.encode(matched))
+                .putString(StreamingModeCodec.PREFS_KEY, StreamingModeCodec.encode(StreamingMode.CUSTOM))
+                .commit()
+        }.getOrDefault(false)
+        if (!saved) { status = "Could not save matching output profiles. Try again."; return }
+        streamingMode = StreamingMode.CUSTOM
+        liveSelectedProfiles = emptyMap()
+        authGateTick += 1
+        status = "Same output saved for ${ids.size} selected platforms: ${matched.getValue(ids.first()).label()}. Custom mode keeps these exact values; platform acceptance is checked at connection."
+        refreshEncoderSupport()
+    }
+
     /** Persist the whole per-destination profile map (versioned codec). */
     private fun persistDestinationProfiles(profiles: Map<String, DestinationProfile>) {
         try {
@@ -2601,6 +2683,10 @@ class MainActivity : ComponentActivity() {
 
     /** Toggle one custom destination in the GO LIVE multi-select. */
     private fun toggleCustomDestinationSelection(id: String, selected: Boolean) {
+        if (provisioning || pendingLive || (broadcastStarting && !broadcastActive)) {
+            status = "Cancel startup before changing selected platforms."
+            return
+        }
         val ids = liveSelection.customIds.toMutableList()
         if (selected) {
             if (id !in ids) ids.add(id)
@@ -2640,6 +2726,10 @@ class MainActivity : ComponentActivity() {
 
     /** Toggle the YouTube leg in the GO LIVE multi-select. */
     private fun toggleYouTubeSelection(selected: Boolean) {
+        if (provisioning || pendingLive || (broadcastStarting && !broadcastActive)) {
+            status = "Cancel startup before changing selected platforms."
+            return
+        }
         val next = liveSelection.copy(youtube = selected)
         persistLiveSelection(next)
         destination = LiveSelectionPolicy.toLegacy(next)
@@ -2801,6 +2891,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun addCustomDestination(name: String, server: String, streamKey: String) {
+        if (provisioning || pendingLive || (broadcastStarting && !broadcastActive)) {
+            status = "Cancel startup before changing selected platforms."
+            return
+        }
         val trimmedName = name.trim()
         val trimmedServer = server.trim()
         val trimmedKey = streamKey.trim()
@@ -2835,8 +2929,25 @@ class MainActivity : ComponentActivity() {
             status = "Could not securely save the stream key: " + (error.message ?: "Android Keystore unavailable")
             return
         }
-        persistCustomDestinations(CustomDestinationPolicy.upsert(customDestinations, entry))
-        status = "Destination saved"
+        val nextCustoms = CustomDestinationPolicy.upsert(customDestinations, entry)
+        val nextSelection = liveSelection.copy(customIds = (liveSelection.customIds + id).distinct())
+        val legacy = LiveSelectionPolicy.toLegacy(nextSelection)
+        val saved = runCatching {
+            getSharedPreferences(StreamDestinationPolicy.PREFS_NAME, MODE_PRIVATE).edit()
+                .putString(CustomDestinationCodec.PREFS_KEY, CustomDestinationCodec.encode(nextCustoms))
+                .putString(LiveSelectionCodec.PREFS_KEY, LiveSelectionCodec.encode(nextSelection))
+                .putString(StreamDestinationPolicy.KEY_SELECTED, legacy.name)
+                .commit()
+        }.getOrDefault(false)
+        if (!saved) {
+            runCatching { StreamKeyVault.clearSecret(this, customKeySlot(id)) }
+            status = "Could not save destination settings. It was not selected. Try again."
+            return
+        }
+        customDestinations = nextCustoms
+        liveSelection = nextSelection
+        destination = legacy
+        status = "${entry.displayName()} saved and selected for the next GO LIVE. No connection has been tested yet."
     }
 
     private fun updateCustomDestination(id: String, name: String, server: String, streamKey: String?) {
@@ -3929,13 +4040,47 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun requestProjection() {
-        // Android requires RECORD_AUDIO for AudioPlaybackCapture as well as microphone input.
-        // GAME mode does not start the microphone foreground-service type.
-        if ((pendingLive || pendingReauth) && checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            microphonePermission.launch(Manifest.permission.RECORD_AUDIO)
+        if (capturePermissionInFlight) return
+        if (!lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
+            captureRequestDeferred = true
+            status = "Return to the app to choose what to share in Android's screen-capture picker."
             return
         }
-        launchProjectionConsent()
+        captureRequestDeferred = false
+        try {
+            // Android requires this for game playback capture too.
+            if ((pendingLive || pendingReauth) && checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                capturePermissionInFlight = true
+                status = "Allow audio permission to continue, then choose what to share."
+                microphonePermission.launch(Manifest.permission.RECORD_AUDIO)
+                return
+            }
+            launchProjectionConsent()
+        } catch (_: Exception) {
+            capturePermissionInFlight = false
+            captureTestRequested = false
+            if (pendingReauth) {
+                pendingReauth = false
+                status = CaptureSessionPolicy.CAPTURE_REAUTH_DENIED_MESSAGE
+                RtmpBroadcastService.notifyCaptureReauthDenied(this)
+            } else {
+                startupGate.cancel()
+                pendingLive = false
+                broadcastStarting = false
+                provisioned = null
+                status = "Could not open Android screen sharing. Return to this app and tap GO LIVE again."
+                applyDirectPhase(com.jubersaleem.mobilegamingstreamer.direct.GoLivePhasePolicy.Outcome(
+                    com.jubersaleem.mobilegamingstreamer.direct.GoLivePhasePolicy.PHASE_FAILED,
+                    status, com.jubersaleem.mobilegamingstreamer.direct.GoLivePhasePolicy.Stage.CONSENT))
+            }
+        }
+    }
+
+    override fun onPostResume() {
+        super.onPostResume()
+        if (captureRequestDeferred && (pendingLive || pendingReauth || captureTestRequested)) {
+            window.decorView.post { if (!isFinishing && !isDestroyed && captureRequestDeferred) requestProjection() }
+        }
     }
 
     private fun reconnectCapture() {
@@ -3982,6 +4127,7 @@ class MainActivity : ComponentActivity() {
         // owns the choice (see capture/CaptureConsent.kt). The app never
         // restricts the scope and never reads back which scope was picked.
         status = "Choose Share One App or Share Entire Screen in the Android picker, then confirm"
+        capturePermissionInFlight = true
         projectionPermission.launch(CaptureConsent.consentIntent(manager))
     }
 }

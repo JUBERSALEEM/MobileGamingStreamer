@@ -73,7 +73,8 @@ fun StreamControlCentrePage(
     onUpdateCustomDestination: (String, String, String, String?) -> Unit,
     onDeleteCustomDestination: (String) -> Unit,
     onOpenBroadcastManager: () -> Unit,
-    onOpenAdvanced: () -> Unit
+    onOpenAdvanced: () -> Unit,
+    onMatchSelectedOutputs: () -> Unit = {}
 ) {
     val p = LocalMgsPalette.current
     val kind = classifyBroadcastStatus(status, broadcastActive, broadcastStarting)
@@ -148,6 +149,11 @@ fun StreamControlCentrePage(
                         fontSize = 11.sp,
                         lineHeight = 15.sp
                     )
+                }
+                // Always expose the actual blocker/result, including denial and
+                // activity recreation. Previously idle status was hidden entirely.
+                if (!broadcastActive && !broadcastStarting) {
+                    Text(text = status, color = p.text, fontSize = 12.sp, lineHeight = 17.sp)
                 }
                 if (broadcastStarting && !broadcastActive) {
                     Row(
@@ -263,7 +269,26 @@ fun StreamControlCentrePage(
                 modifier = Modifier.fillMaxWidth().padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                ClaySectionLabel("Where to stream")
+                ClaySectionLabel("Multistream · Where to stream")
+                Text(
+                    text = "Turn on every platform for this stream. Matching profiles share one encoded output; different profiles use up to two independent encoders.",
+                    color = p.muted, fontSize = 12.sp, lineHeight = 17.sp
+                )
+                Text(
+                    text = "${destinations.count { it.enabled }} destinations selected",
+                    color = p.text, fontSize = 12.sp
+                )
+                ClayButton(
+                    label = "SAME OUTPUT FOR SELECTED PLATFORMS",
+                    onClick = onMatchSelectedOutputs,
+                    enabled = !broadcastActive && !broadcastStarting && destinations.count { it.enabled } > 1,
+                    style = ClayButtonStyle.Raised,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Text(
+                    text = "Copies the first selected platform’s video/audio profile to the others. Use Video Quality for individual output settings.",
+                    color = p.muted, fontSize = 11.sp
+                )
                 destinations.forEach { dest ->
                     val isYouTube = dest.id == CustomDestinationPolicy.YOUTUBE_ID
                     DestinationRow(
@@ -402,16 +427,19 @@ private fun RtmpDestinationDialog(
     onDelete: (String) -> Unit
 ) {
     val p = LocalMgsPalette.current
-    var name by remember { mutableStateOf(existing?.name.orEmpty()) }
-    var server by remember { mutableStateOf(existing?.serverUrl.orEmpty()) }
+    val defaultPreset = com.jubersaleem.mobilegamingstreamer.destinations.NeuSettingsPresenter.PRESETS.first()
+    var name by remember { mutableStateOf(existing?.name ?: defaultPreset.label) }
+    var server by remember { mutableStateOf(existing?.serverUrl ?: defaultPreset.serverUrl) }
+    var guidance by remember { mutableStateOf(if (existing == null) defaultPreset.guidance else "Saved URL is preserved. Changing platform does not reuse the old key.") }
+    var replaceKey by remember { mutableStateOf(false) }
     var key by remember { mutableStateOf("") }
     val serverOk = StreamUrlValidator.isValidRtmpServerUrl(server.trim())
-    val keyOk = key.isNotBlank() || (existing != null && hasKey)
+    val keyOk = key.isNotBlank() || (existing != null && hasKey && !replaceKey)
     ClayDialog(
         title = if (existing != null) "Edit destination" else "Add RTMP destination",
         onDismiss = onDismiss,
         confirmLabel = if (existing != null) "SAVE" else "ADD",
-        confirmEnabled = serverOk && keyOk,
+        confirmEnabled = serverOk && keyOk && CustomDestinationPolicy.isValidName(name),
         onConfirm = {
             if (existing == null) {
                 onAdd(name, server.trim(), key)
@@ -422,6 +450,14 @@ private fun RtmpDestinationDialog(
         }
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            RtmpPlatformPicker { preset ->
+                name = preset.label
+                server = preset.serverUrl
+                key = ""
+                replaceKey = true
+                guidance = preset.guidance
+            }
+            Text(text = guidance, color = p.muted, fontSize = 11.sp)
             ClayTextField(
                 value = name,
                 onValueChange = { name = it },
@@ -436,7 +472,7 @@ private fun RtmpDestinationDialog(
             ClayTextField(
                 value = key,
                 onValueChange = { key = it },
-                label = if (existing != null) "Stream key (blank keeps the saved key)" else "Stream key",
+                label = if (existing != null && !replaceKey) "Stream key (blank keeps the saved key)" else "Stream key (required)",
                 password = true,
                 mono = true
             )

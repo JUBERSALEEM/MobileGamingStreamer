@@ -1,3 +1,29 @@
+## 0.5.46-dev — Multistream setup and capture-consent startup repairs
+
+### Changes
+- Added platform presets to Stream → Add RTMP Destination, a Multistream heading, selected count and a Same output for selected platforms action.
+- Successful new destination saves now select that destination for the next GO LIVE. Settings no longer announces success unconditionally.
+- Matching copies the first selected platform's full video/audio profile to the other selected platforms and saves Custom mode to retain exact values. Unselected profiles are preserved. YouTube Direct is first when selected.
+- Added editable server defaults for Twitch, YouTube manual-key RTMPS and Facebook Live. Kick, TikTok, Instagram and Custom require the server and key issued by the user's account; removed assumed account/region-specific hosts. Existing saved endpoints are not overwritten.
+- Revalidated destination readiness after Android capture consent and removed legacy URL substitution for unresolved custom endpoints.
+- Fixed stale READY/provisioning state after returning from permission UI, missing capture-denial detail, hidden idle-state errors, foreground permission handoff and late permission results after Cancel.
+- Added source-contract and Kotlin regression tests. Retained existing audio cleanup, floating controls, privacy safeguards and independent-output support.
+
+### Step-by-step multistream setup
+1. Open **Stream → Add RTMP Destination**. Choose a platform (scroll the choices horizontally). For Twitch, YouTube manual key or Facebook, check the prefilled server and paste your own key. For Kick/TikTok/Instagram/Custom, paste BOTH the server URL and key from that platform's publishing dashboard. Platform RTMP/Live Producer access may be required.
+2. Save and repeat for each destination. Successful additions are selected automatically. Confirm every intended destination's toggle is ON and turn unwanted ones OFF.
+3. For YouTube Direct, link your account in Accounts and turn the YouTube row ON; Direct obtains its endpoint during provisioning. Manual YouTube key mode is separate. Do not publish Direct and manual-key outputs to the same ingest/key.
+4. To send identical output everywhere, select at least two platforms and press **Same output for selected platforms**. Turn off **YouTube Dual vertical** in Video Quality first if enabled; that feature intentionally overrides a separate portrait feed. Matching is a one-time copy, not a permanent link between profiles.
+5. Review Video Quality and the output-plan preview. Matching profiles use one shared encoder with separate network connections. Different profiles use independent encoders, currently limited to TWO destinations. Choose resolution/FPS/bitrate accepted by all selected services; for diagnosis, a mutually supported 720p/30 profile is useful. If you edit one profile later, match again when identical output is intended.
+6. Review title, privacy and audio. Tap **GO LIVE**, accept the publication summary, keep the app foregrounded through YouTube preparation, grant audio permission if requested, then choose One app or Entire screen and confirm Android screen sharing. Overlay/Accessibility permission never replaces screen-capture consent.
+7. Verify incoming video AND audio on EACH receiving platform. Selected, configured or provisioned does not mean LIVE. Manual-key services may require a final Go Live action in their dashboard depending on auto-start settings. If capture is denied or startup fails, read the Stream status, cancel the attempt if needed, and retry after fixing the named problem.
+8. Press **STOP** to end the session. A destination added during a running stream is for the next GO LIVE; hot-add is not advertised as verified.
+
+### Verification limits
+- Automated source checks cover wiring/contracts; Android workflow results cover compilation/tests/lint/packaging and emulator install/launch, not authenticated end-to-end multistream on a physical phone.
+- Real receiver acceptance, device audio/listening, thermal/endurance and 16 KB runtime acceptance remain pending. Upload bandwidth is required per destination even with one encoder. No provider eligibility, Play approval or universal device capability is promised.
+- APK retains the existing pinned development signing identity. This release is not a Play-signed AAB.
+
 ## 0.5.45-dev — Audio cleanup, multistream reliability and privacy hardening
 
 - Added local microphone-only adaptive steady-noise reduction, rumble/hiss filtering and speech-qualified automatic gain with lower boost limits to avoid amplifying fan noise.

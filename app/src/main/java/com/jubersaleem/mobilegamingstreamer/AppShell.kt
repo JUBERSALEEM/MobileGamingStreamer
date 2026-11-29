@@ -257,6 +257,7 @@ data class StudioActions(
         String,
         com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfile
     ) -> Unit = { _, _ -> },
+    val onMatchSelectedOutputs: () -> Unit = {},
     /** Step 2: choose Auto, High Quality, Performance or Custom. */
     val onSelectStreamingMode: (com.jubersaleem.mobilegamingstreamer.capture.StreamingMode) -> Unit = {},
     val onVisualModeChange: (VisualQualityMode) -> Unit = {},
@@ -750,7 +751,8 @@ fun StudioShell(
                         onUpdateCustomDestination = actions.onUpdateCustomDestination,
                         onDeleteCustomDestination = actions.onDeleteCustomDestination,
                         onOpenBroadcastManager = { actions.onPageChange(SettingsRoutes.BROADCAST_MANAGER) },
-                        onOpenAdvanced = { actions.onPageChange(SettingsRoutes.OUTPUT_ENGINEERING) }
+                        onOpenAdvanced = { actions.onPageChange(SettingsRoutes.OUTPUT_ENGINEERING) },
+                        onMatchSelectedOutputs = actions.onMatchSelectedOutputs
                     )
                     SettingsRoutes.OUTPUT_ENGINEERING -> streamWorkspace(true)
                     "AUDIO" -> AudioMixerPage(

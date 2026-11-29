@@ -150,7 +150,7 @@ class NeuSettingsPresenterTest {
     @Test
     fun presetsAllUseRtmpShapedServers() {
         assertTrue(NeuSettingsPresenter.PRESETS.isNotEmpty())
-        NeuSettingsPresenter.PRESETS.filter { it.available }.forEach { preset ->
+        NeuSettingsPresenter.PRESETS.filter { it.serverUrl.isNotBlank() }.forEach { preset ->
             assertTrue(
                 "${preset.label} server must pass the real validator",
                 StreamUrlValidator.isValidRtmpServerUrl(preset.serverUrl)
@@ -159,10 +159,14 @@ class NeuSettingsPresenterTest {
     }
 
     @Test
-    fun instagramPresetIsHonestlyUnavailable() {
+    fun accountIssuedHostsAreNeverInvented() {
         val ig = NeuSettingsPresenter.PRESETS.first { it.label.contains("Instagram", ignoreCase = true) }
-        assertFalse(ig.available)
-        // No fabricated endpoint either: an unavailable preset has no server URL.
+        assertTrue(ig.available) // The generic form supports user-issued RTMP credentials.
+        for (id in listOf("instagram", "tiktok", "kick", "custom")) {
+            val preset = NeuSettingsPresenter.PRESETS.first { it.id == id }
+            assertTrue(preset.serverUrl.isBlank())
+            assertTrue(preset.guidance.isNotBlank())
+        }
         assertFalse(StreamUrlValidator.isValidRtmpServerUrl(ig.serverUrl))
     }
 
