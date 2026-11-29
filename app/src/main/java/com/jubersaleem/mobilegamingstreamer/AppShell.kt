@@ -623,9 +623,10 @@ fun StudioShell(
                                     )
                                 }
 
-                            var assignments by remember(selected, state.destinationProfiles) {
-                                mutableStateOf(seeded())
-                            }
+                            // Controlled by saved profiles only. An optimistic local move
+                            // used to survive rejected saves and show a lane the encoder
+                            // would never receive (for example while live or dual-locked).
+                            val assignments = seeded()
                             val evaluated = OrientationAssignment.evaluate(assignments)
                             OrientationLanesCard(
                                 assignments = assignments,
@@ -635,7 +636,6 @@ fun StudioShell(
                                     val moved = OrientationAssignment.moveTo(
                                         assignments, destinationId, lane
                                     )
-                                    assignments = moved
                                     // Persist so the lane actually drives
                                     // the encoder: GO LIVE reads each
                                     // destination's saved profile through

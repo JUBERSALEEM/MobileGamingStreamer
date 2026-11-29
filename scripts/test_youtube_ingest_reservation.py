@@ -61,4 +61,7 @@ class ReservationWiring(unittest.TestCase):
         self.assertIn('broadcastActive || broadcastStarting || provisioning || pendingLive || goLiveTapPending',activity)
         self.assertIn('liveSelectedProfiles = emptyMap()',activity)
         self.assertIn('authGateTick += 1',activity)
+        shell=(ROOT/'AppShell.kt').read_text()
+        self.assertIn('val assignments = seeded()',shell)
+        self.assertNotIn('assignments = moved',shell)
 if __name__=='__main__': unittest.main()

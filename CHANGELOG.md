@@ -735,3 +735,5 @@ Development prerelease builds for device testing.
 ### Validation status
 - GitHub Actions compilation is required for this commit.
 - Actual RTMP delivery, Samsung MediaProjection app-window capture, overlay exclusion, and microphone capture still require physical-device testing. A successful APK build is not a streaming certification.
+
+Orientation UI correction: orientation lanes now derive solely from saved destination profiles. Removed the separate optimistic lane state, which could display a move even when persistence rejected it (for example an active stream or locked YouTube dual-feed geometry). Failed saves no longer leave a false orientation selection on screen.
