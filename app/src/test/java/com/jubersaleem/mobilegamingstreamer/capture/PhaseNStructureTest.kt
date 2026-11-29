@@ -157,16 +157,23 @@ class PhaseNStructureTest {
         assertTrue(activity.contains("DirectProvisioning.provision("))
         assertTrue(activity.contains("provisionCancelled = true"))
         assertTrue(activity.contains("Thread({"))
-        // Key material leaves memory on EVERY startup exit: the
-        // handoff, consent denial, mic denial, STOP, and stale
-        // completions (P1 sinks the last three; all five sites assign
-        // the same field, counted here).
-        val handoffs = "provisioned = null".toRegex().findAll(activity).count()
-        assertTrue(
-            "provisioned must clear after handoff, denials, STOP and stale completions " +
-                "(found $handoffs)",
-            handoffs == 5
+        // Pin the actual required exits, not an exact global assignment count:
+        // additional failure cleanup sites must not make this regression fail.
+        val exits = listOf(
+            activity.substringAfter("private fun onStopLive()").substringBefore("override fun onResume()"),
+            activity.substringAfter("private val microphonePermission =").substringBefore("private val projectionPermission ="),
+            activity.substringAfter("Screen sharing permission was not granted").substringBefore("return@registerForActivityResult"),
+            activity.substringAfter("if (!startupGate.isCurrent(startupToken))").substringBefore("return@registerForActivityResult"),
+            activity.substringAfter("// The provisioned key material leaves memory").substringBefore("startForegroundService(liveIntent)"),
+            activity.substringAfter("if (handoffBlock != null)").substringBefore("return@registerForActivityResult"),
+            activity.substringAfter("routed.refusal?.let").substringBefore("return@registerForActivityResult"),
+            activity.substringAfter("if (!independent && plan == null)").substringBefore("return@registerForActivityResult"),
+            activity.substringAfter("private fun requestProjection()").substringBefore("override fun onPostResume()")
         )
+        exits.forEachIndexed { index, block ->
+            assertTrue("startup exit $index must discard provisioned key material",
+                block.contains("provisioned = null"))
+        }
         assertFalse("never log the provisioned endpoint", activity.contains("provisioned.toString()"))
         // The gate consults linkage now (default preserves old calls).
         assertTrue(activity.contains("isYouTubeLinked()"))
