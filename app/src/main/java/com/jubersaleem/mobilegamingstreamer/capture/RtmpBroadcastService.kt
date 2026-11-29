@@ -2676,7 +2676,7 @@ class RtmpBroadcastService : Service() {
         // by the startup rule) or a running PARTIAL session that keeps going.
         val overall = lifecycle.sessionOverall(startupComplete = dualFullyLive)
         val message = when (overall) {
-            SessionOverall.LIVE -> "LIVE · " + lifecycle.describe()
+            SessionOverall.LIVE -> "Sending encoded video · " + lifecycle.describe()
             SessionOverall.PARTIAL ->
                 BroadcastStatusMessages.partlyLive(live, total) + " · " + lifecycle.describe()
             SessionOverall.ENDED -> "All outputs ended · " + lifecycle.describe()
@@ -3989,7 +3989,9 @@ class RtmpBroadcastService : Service() {
                 (captureInterrupted && primarySettled && secondarySettled)
         }
         var text = message
-        if (!secondaryStreamUrl.isNullOrBlank() || extraSlots.isNotEmpty()) {
+        if (activeDualEngine == null && (!secondaryStreamUrl.isNullOrBlank() || extraSlots.isNotEmpty())) {
+            // Shared-encoder sessions only: dual engine has its own authoritative
+            // aggregate. Never overwrite it with idle legacy primary/secondary flags.
             // Multi-output sessions name every extra output on each
             // line, and a starting line flips to the LIVE aggregate
             // the moment any output confirms (e.g. an extra wins the
@@ -4180,7 +4182,13 @@ class RtmpBroadcastService : Service() {
             if (!secondaryStreamUrl.isNullOrBlank()) append(" + $secondaryLabel")
             for (slot in extraSlots) append(" + ${slot.label}")
         }.toString()
-        val expanded = message + "\n" + aggregate.outputsLine + "\nDestinations: $destinations"
+        val verification = if (directBroadcastId.isNullOrBlank()) {
+            "RTMP delivery only · receiving event/video not verified by this app"
+        } else {
+            "YouTube event: $directBroadcastId · API lifecycle: $directPhase\n$directPhaseDetail"
+        }
+        val expanded = message + "\nRTMP outputs: " + aggregate.outputsLine +
+            "\n" + verification + "\nDestinations: $destinations"
         return Notification.Builder(this, CHANNEL_ID)
             .setSmallIcon(com.jubersaleem.mobilegamingstreamer.R.drawable.ic_stat_mgs)
             .setContentTitle("Mobile Gaming Streamer • $destinations")

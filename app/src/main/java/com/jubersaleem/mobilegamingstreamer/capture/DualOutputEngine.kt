@@ -759,6 +759,7 @@ internal class DualOutputEngine(
         var frames = 0L
         // Render-thread only. See the presentation block below.
         var hasLatchedFrame = false
+        val captureWaitStartedMs = android.os.SystemClock.elapsedRealtime()
         var lastPtsNs = 0L
         // Last presentation per output id. Each output is paced to its own frame rate.
         val lastPresentNs = HashMap<String, Long>()
@@ -787,7 +788,7 @@ internal class DualOutputEngine(
             // 2. A new capture frame is latched and presented. Without one, the
             //    last latched frame is presented again once the repeat interval
             //    has elapsed, so the encoders keep receiving input on a static
-            //    screen. Before any frame has arrived, the surface is cleared.
+            //    screen. Never manufacture black video before the first capture frame.
             val nowNs = System.nanoTime()
             if (gotFrame) {
                 try {
@@ -801,6 +802,17 @@ internal class DualOutputEngine(
                     break
                 }
                 hasLatchedFrame = true
+            }
+            // Synthetic black frames used to reach the encoder before capture produced
+            // anything, and could satisfy transport LIVE proof. Wait for actual capture.
+            if (!hasLatchedFrame) {
+                if (CaptureFrameGate.timedOut(android.os.SystemClock.elapsedRealtime() - captureWaitStartedMs)) {
+                    Log.e(TAG, "No first capture frame within deadline; refusing synthetic black stream")
+                    for (input in inputs) failOutput(input.id, FailureReason.CAPTURE_LOST)
+                    releaseAsync()
+                    break
+                }
+                continue
             }
             // 2b. Each output is presented at its own configured frame rate. A
             //     new capture frame that arrives sooner than an output's period
@@ -827,7 +839,7 @@ internal class DualOutputEngine(
                         eglDisplay, pipeline.eglSurface, pipeline.eglSurface, eglContext
                     )
                 ) {
-                    if (hasLatchedFrame) drawPipeline(pipeline) else clearPipeline(pipeline)
+                    drawPipeline(pipeline)
                     EGLExt.eglPresentationTimeANDROID(eglDisplay, pipeline.eglSurface, ptsNs)
                     if (!EGL14.eglSwapBuffers(eglDisplay, pipeline.eglSurface)) {
                         Log.w(TAG, "[${pipeline.id}] swapBuffers failed")
@@ -849,17 +861,6 @@ internal class DualOutputEngine(
                 windowStart = now
             }
         }
-    }
-
-    /**
-     * Clear this pipeline's canvas to opaque black. Used only before the
-     * first capture frame, so the encoder gets defined pixels instead of
-     * undefined texture contents.
-     */
-    private fun clearPipeline(pipeline: Pipeline) {
-        GLES20.glViewport(0, 0, pipeline.placement.outputWidth, pipeline.placement.outputHeight)
-        GLES20.glClearColor(0f, 0f, 0f, 1f)
-        GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
     }
 
     private fun drawPipeline(pipeline: Pipeline) {

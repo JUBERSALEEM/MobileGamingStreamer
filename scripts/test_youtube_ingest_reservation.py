@@ -23,4 +23,17 @@ class ReservationWiring(unittest.TestCase):
         text=(ROOT/'overlay/FloatingControlService.kt').read_text()
         self.assertIn('RECHECK YOUTUBE LIVE',text)
         self.assertIn('RtmpBroadcastService.requestYouTubeRecheck(this@FloatingControlService)',text)
+    def test_no_synthetic_precapture_video(self):
+        engine=(ROOT/'capture/DualOutputEngine.kt').read_text()
+        render=engine.split('private fun renderLoop()',1)[1].split('private fun drawPipeline',1)[0]
+        self.assertIn('if (!hasLatchedFrame)',render)
+        self.assertIn('CaptureFrameGate.timedOut(',render)
+        self.assertNotIn('clearPipeline(',render)
+        self.assertLess(render.index('if (!hasLatchedFrame)'),render.index('drawPipeline(pipeline)'))
+    def test_dual_status_not_overwritten_with_legacy_status(self):
+        service=(ROOT/'capture/RtmpBroadcastService.kt').read_text()
+        update=service.split('private fun update(message:',1)[1].split('private fun ',1)[0]
+        self.assertIn('if (activeDualEngine == null &&',update)
+        self.assertIn('YouTube event: $directBroadcastId',service)
+        self.assertIn('receiving event/video not verified by this app',service)
 if __name__=='__main__': unittest.main()
