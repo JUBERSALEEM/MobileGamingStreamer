@@ -72,6 +72,11 @@ class StartupPipelineWiring(unittest.TestCase):
         self.assertIn('Studio association unverified', UI)
         self.assertIn('DONE · REVIEW PUBLICATION', UI)
 
+    def test_vertical_default_is_seeded_before_migration_is_persisted(self):
+        profiles = A.split('private fun destinationProfiles():', 1)[1].split('private fun resolveOutputPlan', 1)[0]
+        self.assertLess(profiles.index('if (!verticalWasSaved)'),
+                        profiles.index('prefs.edit().putString(DestinationProfileCodec.PREFS_KEY'))
+
     def test_progress_restore_never_saves_consent_or_endpoint(self):
         save = A.split('override fun onSaveInstanceState(', 1)[1].split('override fun onCreate(', 1)[0]
         for forbidden in ('provisioned', 'EXTRA_RESULT_DATA', 'rtmpUrl', 'streamKey'):

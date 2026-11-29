@@ -2406,6 +2406,7 @@ class MainActivity : ComponentActivity() {
                 stored, id, "1440p", 30, landscape
             )
         }
+        if (!verticalWasSaved) stored = stored + (YouTubeDualVerticalSettings.OUTPUT_ID to YouTubeDualStreamPolicy.VERTICAL_PROFILE)
         if (!prefs.getBoolean("profiles_0544_2k30", false)) {
             stored = stored.mapValues { (_, profile) ->
                 profile.copy(quality = "1440p", fps = 30, videoBitrateKbps = 0)
@@ -2413,7 +2414,6 @@ class MainActivity : ComponentActivity() {
             prefs.edit().putString(DestinationProfileCodec.PREFS_KEY, DestinationProfileCodec.encode(stored))
                 .putBoolean("profiles_0544_2k30", true).apply()
         }
-        if (!verticalWasSaved) stored = stored + (YouTubeDualVerticalSettings.OUTPUT_ID to YouTubeDualStreamPolicy.VERTICAL_PROFILE)
         return DestinationProfileCodec.retainOnly(stored, known.toSet())
     }
 
