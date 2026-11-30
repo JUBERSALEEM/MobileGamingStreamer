@@ -431,6 +431,10 @@ jobs:
           kill $EMU_PID 2>/dev/null || true
           exit $RC
 
+      - name: Annotate compositor evidence separately from install notices
+        if: always()
+        run: python3 scripts/annotate_render_probe.py render-probe-results
+
       - name: Upload emulator screenshots
         if: always()
         uses: actions/upload-artifact@v4
@@ -448,3 +452,19 @@ jobs:
           path: render-probe-results/
           if-no-files-found: warn
           retention-days: 7
+
+  recover-pixel-evidence:
+    name: Recover previous synthetic pixel evidence
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: Relay previous probe artifacts through checks API
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download 46473339445 --name compositor-pixel-evidence --dir /tmp/previous-pixels
+          python3 scripts/annotate_render_probe.py /tmp/previous-pixels

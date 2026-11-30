@@ -53,7 +53,12 @@ fun main() {
     val quadSource = File("app/src/main/java/com/jubersaleem/mobilegamingstreamer/scene/SceneTextLayer.kt").readText()
     check(quadSource.contains("nx(rectPx.left), ny(rectPx.bottom)"))
     check(quadSource.contains("nx(rectPx.left), ny(rectPx.top)"))
-    println("REPRODUCED SOURCE CONTRACT DEFECT: bottom bitmap quad samples v=0 (uploaded TOP row); top samples v=1 (BOTTOM row)")
+    val bitmapBody = Regex("private val BITMAP_TEX_COORDS = floatArrayOf\\((.*?)\\)", RegexOption.DOT_MATCHES_ALL)
+        .find(source)!!.groupValues[1]
+    val bitmapUv = Regex("-?\\d+\\.\\d+f").findAll(bitmapBody).map { it.value.dropLast(1).toFloat() }.toList()
+    check(bitmapUv == listOf(0f,1f,1f,1f,0f,0f,1f,0f))
+    check(source.substringAfter("private fun drawOverlaySlotLocked(").contains("val texCoords = bitmapTexCoordBuffer"))
+    println("PASS bitmap UV separation: uploaded TOP row now sampled by TOP bitmap quad; OES/FBO UVs unchanged")
     // Fault injection: Android wrapper returns Unit after its GL wait expires.
     // Exercise the REAL production ledger, not an independently rewritten ledger.
     val ledger = SceneTeardownLedger()

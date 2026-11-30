@@ -39,6 +39,12 @@ class SceneCompositorPixelTest {
     @Test fun landscapeGradedThroughLibraryRenderer() = probe(640, 360, false, true, true)
     @Test fun portraitGradedThroughLibraryRenderer() = probe(360, 640, false, true, true)
 
+    @Test fun oneHundredCompositorStartStopCycles() {
+        repeat(100) { cycle ->
+            if (cycle % 2 == 0) probe(128, 72, false) else probe(72, 128, false)
+        }
+    }
+
     private fun probe(width: Int, height: Int, overlay: Boolean, libraryHop: Boolean = false,
         grade: Boolean = false) {
         val sourceWidth = if (width > 1000) 3120 else 640

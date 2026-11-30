@@ -600,6 +600,17 @@ internal class SceneCompositorGL(
         }
     }
 
+    /** Establish producer dimensions before VirtualDisplay can allocate its first buffer. */
+    fun prepareCapture(width: Int, height: Int): Boolean {
+        var prepared = false
+        val ran = runOnGlThread(GL_INIT_TIMEOUT_MS) {
+            check(glReady && inputSurfaceTexture != null && width > 0 && height > 0)
+            resizeCapture(width, height)
+            prepared = true
+        }
+        return ran && prepared
+    }
+
     /** Called only on handlerForCallbacks (the GL owner). Output remains fixed. */
     fun resizeCapture(width: Int, height: Int) {
         if (!glReady || width <= 0 || height <= 0) return

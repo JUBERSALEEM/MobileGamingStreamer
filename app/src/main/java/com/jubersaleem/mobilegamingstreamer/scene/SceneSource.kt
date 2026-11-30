@@ -185,10 +185,10 @@ class SceneSource(
             // Initial fallback precedes registration; newer authoritative content
             // callbacks replace it, even while createVirtualDisplay is in flight.
             captureSizes.offer(captureWidth, captureHeight)
-            // Queue buffer/placement initialization before any display can emit
-            // a frame. The callback handler serializes this with future latches.
-            gl.handlerForCallbacks?.post {
-                if (compositor === gl) gl.resizeCapture(captureWidth, captureHeight)
+            // Do not let VirtualDisplay allocate against the initial OUTPUT-sized
+            // producer buffer. Complete capture sizing before attaching the display.
+            check(gl.prepareCapture(captureWidth, captureHeight)) {
+                "Capture buffer preparation did not complete"
             }
             val callback = object : MediaProjection.Callback() {
                 override fun onCapturedContentResize(width: Int, height: Int) {
