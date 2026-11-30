@@ -43,7 +43,7 @@ class ProjectionCapturePixelTest {
         ProjectionProbeActivity.serviceReady = CountDownLatch(1)
         val width = if (landscape) 640 else 360
         val height = if (landscape) 360 else 640
-        val reader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 3)
+        val reader = ImageReader.newInstance(width, height, PixelFormat.RGBX_8888, 3)
         var projection: MediaProjection? = null
         var source: SceneSource? = null
         var library: GlStreamInterface? = null

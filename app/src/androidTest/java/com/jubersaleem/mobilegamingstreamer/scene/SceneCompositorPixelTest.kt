@@ -49,7 +49,10 @@ class SceneCompositorPixelTest {
         grade: Boolean = false) {
         val sourceWidth = if (width > 1000) 3120 else 640
         val sourceHeight = if (width > 1000) 1440 else 360
-        val reader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 3)
+        // RootEncoder chooses an RGBX EGL window config; our compositor chooses
+        // RGBA. The native consumer must match its actual producer format.
+        val reader = ImageReader.newInstance(width, height,
+            if (libraryHop) PixelFormat.RGBX_8888 else PixelFormat.RGBA_8888, 3)
         val library = if (libraryHop) GlStreamInterface(
             InstrumentationRegistry.getInstrumentation().targetContext).apply {
                 setEncoderSize(width, height)
