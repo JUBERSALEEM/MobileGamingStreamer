@@ -45,6 +45,33 @@ class OutputReconnectTest {
         assertEquals(PipelineState.LIVE, set.byId(horizontal)!!.state)
     }
 
+    @Test
+    fun startupTransportFailureRecoversWithoutStoppingLiveSibling() {
+        var set = PipelineSet(listOf(PipelineLifecycle(horizontal), PipelineLifecycle(vertical)))
+            .startAll().onConnected(horizontal).onMediaSent(horizontal)
+        set = set.beginReconnect(vertical, FailureReason.TRANSPORT_FAILED)
+        assertEquals(PipelineState.RECONNECTING, set.byId(vertical)!!.state)
+        assertTrue(set.sessionShouldContinue)
+        set = set.reconnectAttemptStarted(vertical).onConnected(vertical).onMediaSent(vertical)
+        assertTrue(set.allLive)
+        assertEquals(0, set.byId(vertical)!!.reconnectAttempts)
+    }
+
+    @Test
+    fun startupRetryExhaustionPreservesHealthySibling() {
+        var set = PipelineSet(listOf(PipelineLifecycle(horizontal), PipelineLifecycle(vertical)))
+            .startAll().onConnected(horizontal).onMediaSent(horizontal)
+        repeat(OutputReconnectPolicy.MAX_ATTEMPTS) {
+            set = set.beginReconnect(vertical, FailureReason.TRANSPORT_FAILED)
+                .reconnectAttemptStarted(vertical)
+        }
+        assertTrue(OutputReconnectPolicy.decide(FailureReason.TRANSPORT_FAILED,
+            set.byId(vertical)!!.reconnectAttempts) is OutputReconnectPolicy.Decision.GiveUp)
+        set = set.fail(vertical, FailureReason.TRANSPORT_FAILED)
+        assertTrue(set.sessionShouldContinue)
+        assertEquals(PipelineState.LIVE, set.byId(horizontal)!!.state)
+    }
+
     // ---- backoff and budget ------------------------------------------------
 
     @Test

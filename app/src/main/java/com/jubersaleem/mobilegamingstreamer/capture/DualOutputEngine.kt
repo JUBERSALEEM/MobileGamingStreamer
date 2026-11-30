@@ -577,6 +577,15 @@ internal class DualOutputEngine(
             return
         }
         output.connect(input.url)
+        synchronized(stateLock) {
+            // Connection callbacks may already have installed the media deadline.
+            if (!released.get() && state.byId(input.id)?.state == PipelineState.STARTING) {
+                val generation = output.currentGeneration()
+                scheduleLocked(input.id, OutputReconnectPolicy.ATTEMPT_TIMEOUT_MS) {
+                    attemptTimedOut(input.id, generation)
+                }
+            }
+        }
     }
 
     // ---- transport generations and independent recovery -----------------
@@ -635,8 +644,7 @@ internal class DualOutputEngine(
     }
 
     /**
-     * The transport of [generation] was lost or refused. Startup failures are
-     * final (the all-or-nothing startup rule decides them). After startup, a
+     * The transport of [generation] was lost or refused. At startup and afterwards, a
      * recoverable loss is retried within a bounded budget, and a permanent one
      * fails the output.
      */
@@ -653,13 +661,7 @@ internal class DualOutputEngine(
             // Deadline and media callbacks can race. Resolve that under the SAME lock.
             if (onlyIfNoMedia && before == PipelineState.LIVE) return
             when (before) {
-                PipelineState.STARTING -> {
-                    val old = target.supersedeTransport()
-                    cancelTimerLocked(id)
-                    state = state.fail(id, reason)
-                    Triple(LossOutcome.Failed(reason), target, old)
-                }
-                PipelineState.CONNECTED, PipelineState.LIVE, PipelineState.RECONNECTING -> {
+                PipelineState.STARTING, PipelineState.CONNECTED, PipelineState.LIVE, PipelineState.RECONNECTING -> {
                     val old = target.supersedeTransport()
                     cancelTimerLocked(id)
                     val used = state.byId(id)?.reconnectAttempts ?: 0

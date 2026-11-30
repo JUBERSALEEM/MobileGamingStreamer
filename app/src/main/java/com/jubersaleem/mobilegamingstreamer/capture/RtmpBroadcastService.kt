@@ -2520,33 +2520,19 @@ class RtmpBroadcastService : Service() {
     /** Headline matches the first planned output; per-output values are in status. */
     private fun dualPrimaryBitrate(): Long = dualMeasuredBitrates[dualLabels.keys.firstOrNull()] ?: 0L
 
-    /** True once every dual output has connected at least once. */
+    /** True once any dual output has delivered media; partial delivery stays visible. */
     private var dualFullyLive = false
 
-    /**
-     * Dual startup deadline. Every selected output must connect inside the
-     * window. If one is still not live when it closes, the whole session
-     * stops and the message names the outputs that did not connect.
+    /** Initial status checkpoint; each output owns its bounded transport/media deadlines.
+     * Never cancel healthy or recovering siblings at this checkpoint.
      */
     private val dualStartupDeadline = Runnable {
         val engine = activeDualEngine ?: return@Runnable
-        if (stopping || dualFullyLive) return@Runnable
-        val missing = engine.lifecycle().pipelines
-            .filter { it.state != PipelineState.LIVE }
-            .joinToString(", ") { pipeline ->
-                val label = dualLabels[pipeline.id] ?: pipeline.id
-                val detail = if (pipeline.state == PipelineState.CONNECTED) {
-                    "connected but sent no video"
-                } else {
-                    "did not connect"
-                }
-                "$label ($detail)"
-            }
-        stopBroadcast(
-            BroadcastStatusMessages.UNABLE_TO_START_PREFIX +
-                "not live in time: $missing. Check each destination's stream URL and key " +
-                "and the network, then start again."
-        )
+        if (stopping) return@Runnable
+        recomputeDualAggregate()
+        if (!engine.lifecycle().sessionShouldContinue) {
+            stopBroadcast("All outputs ended during startup")
+        }
     }
 
     /**
@@ -2623,17 +2609,6 @@ class RtmpBroadcastService : Service() {
                 dualMeasuredBitrates.remove(id)
                 lastBitrate = dualPrimaryBitrate()
                 val label = dualLabels[id] ?: id
-                // Startup rule: before every destination has been live once, a
-                // lost connection rolls the session back, as any startup failure does.
-                if (!dualFullyLive) {
-                    stopBroadcast(
-                        BroadcastStatusMessages.UNABLE_TO_START_PREFIX +
-                            "$label lost its connection before every destination was live " +
-                            "(${reason.describe()}). ${reason.recovery()} " +
-                            "Every selected destination must go live, so the session was stopped."
-                    )
-                    return@post
-                }
                 dualRecovering.add(id)
                 recordDiagnostic(
                     DiagnosticEventId.RETRY_SCHEDULED,
@@ -2656,19 +2631,7 @@ class RtmpBroadcastService : Service() {
                     "output $label failed: " + reason.describe()
                 )
                 val engine = activeDualEngine
-                // Startup rule: until every selected destination has connected
-                // once, the requested set is incomplete. Roll the whole session
-                // back with a clear reason, rather than keep a partial stream.
-                if (engine != null && !dualFullyLive && !stopping) {
-                    stopBroadcast(
-                        BroadcastStatusMessages.UNABLE_TO_START_PREFIX +
-                            "$label did not start (${reason.describe()}). ${reason.recovery()} " +
-                            "Every selected destination must go live, so the session was stopped."
-                    )
-                    return@post
-                }
-                // After startup, one destination failing must not end the
-                // session while another is still delivering.
+                // A failed destination must not stop healthy or recovering siblings.
                 recomputeDualAggregate()
                 if (engine != null && !engine.lifecycle().sessionShouldContinue) {
                     stopBroadcast("All outputs stopped: " + reason.describe())
@@ -2703,10 +2666,9 @@ class RtmpBroadcastService : Service() {
         val lifecycle = engine.lifecycle()
         val total = lifecycle.pipelines.size
         val live = lifecycle.pipelines.count { it.state == PipelineState.LIVE }
-        if (lifecycle.allLive) dualFullyLive = true
-        // The session is LIVE only when every output is LIVE. Startup completion
-        // decides only whether a partly live set is still connecting (rolled back
-        // by the startup rule) or a running PARTIAL session that keeps going.
+        if (lifecycle.anyLive) dualFullyLive = true
+        // Full LIVE still requires every output. Once media flows, report PARTIAL
+        // honestly while a sibling starts, recovers, or has failed.
         val overall = lifecycle.sessionOverall(startupComplete = dualFullyLive)
         val message = when (overall) {
             SessionOverall.LIVE -> "Sending encoded video · " + lifecycle.describe()
@@ -3074,6 +3036,7 @@ class RtmpBroadcastService : Service() {
         WidgetMetricsBus.markViewerCount(null)
         WidgetMetricsBus.markViewerState(SceneLiveWidgets.ViewerState.LOADING)
         directWorkerStop = false
+        val workerToken = directStatsGate.begin()
         val worker = Thread({
             // Quota-optimization task pacing (YouTubeSessionTelemetry,
             // unit-tested): the user's mode — 60 s normal (default),
@@ -3087,7 +3050,7 @@ class RtmpBroadcastService : Service() {
             // it dies with the session (stopDirectWorker).
             var first = true
             var softFails = 0
-            while (!directWorkerStop) {
+            while (!directWorkerStop && directStatsGate.accepts(workerToken)) {
                 val delay = if (first) {
                     YouTubeSessionTelemetry.FIRST_POLL_DELAY_MS
                 } else {
@@ -3099,13 +3062,13 @@ class RtmpBroadcastService : Service() {
                 // 1 s granularity wait until a manual refresh or stop.
                 if (delay == Long.MAX_VALUE) {
                     var waited = 0L
-                    while (!directWorkerStop && !ytManualPollPending && waited < 600_000L) {
+                    while (!directWorkerStop && directStatsGate.accepts(workerToken) && !ytManualPollPending && waited < 600_000L) {
                         try { Thread.sleep(1_000L) } catch (_: InterruptedException) {
-                            if (directWorkerStop) return@Thread
+                            if (directWorkerStop || !directStatsGate.accepts(workerToken)) return@Thread
                         }
                         waited += 1_000L
                     }
-                    if (directWorkerStop) break
+                    if (directWorkerStop || !directStatsGate.accepts(workerToken)) break
                     if (!ytManualPollPending) continue
                 } else {
                     try {
@@ -3115,19 +3078,19 @@ class RtmpBroadcastService : Service() {
                         // fall through — the flags below decide.
                     }
                 }
-                if (directWorkerStop) break
+                if (directWorkerStop || !directStatsGate.accepts(workerToken)) break
                 first = false
                 val manual = ytManualPollPending
                 ytManualPollPending = false
                 try {
-                    when (pollDirectStatsOnce(broadcastId)) {
+                    when (pollDirectStatsOnce(broadcastId, workerToken)) {
                         true -> softFails = 0
                         false -> softFails += 1
                     }
                 } catch (_: Exception) {
                 }
-                if (manual) handler.post { update(currentMessage) }
-                if (directWorkerStop || stopping) break
+                if (manual) handler.post { if (directStatsGate.accepts(workerToken)) update(currentMessage) }
+                if (directWorkerStop || stopping || !directStatsGate.accepts(workerToken)) break
             }
         }, "MGS-DirectStats")
         worker.isDaemon = true
@@ -3135,7 +3098,10 @@ class RtmpBroadcastService : Service() {
         worker.start()
     }
 
+    private val directStatsGate = DualSessionGate()
+
     private fun stopDirectWorker() {
+        directStatsGate.invalidate()
         directWorkerStop = true
         try {
             directWorker?.interrupt()
@@ -3500,12 +3466,12 @@ class RtmpBroadcastService : Service() {
     }
 
     /** Poll exact broadcast lifecycle; detect external end/revocation (worker thread). */
-    private fun handleDirectExternalCompletion(detail: String) {
-        if (directExternalCompletionHandled || stopping) return
+    private fun handleDirectExternalCompletion(detail: String, workerToken: Long) {
+        if (directExternalCompletionHandled || stopping || !directStatsGate.accepts(workerToken)) return
         directExternalCompletionHandled = true
         recordDiagnostic(DiagnosticEventId.DIRECT_TRANSITION, "external end detected: $detail")
         handler.post {
-            if (stopping) return@post
+            if (stopping || !directStatsGate.accepts(workerToken)) return@post
             stopBroadcast("YouTube broadcast ended on YouTube", skipDirectComplete = true)
         }
     }
@@ -3515,7 +3481,8 @@ class RtmpBroadcastService : Service() {
      * fresh reading landed, false on a soft failure (the caller counts
      * consecutive failures to set the pace).
      */
-    private fun pollDirectStatsOnce(broadcastId: String): Boolean {
+    private fun pollDirectStatsOnce(broadcastId: String, workerToken: Long): Boolean {
+        if (!directStatsGate.accepts(workerToken)) return false
         // Explicit video id wins (provisioning supplies it); the
         // broadcast id is the documented fallback — the Live
         // Streaming API defines the liveBroadcast and its video as
@@ -3524,9 +3491,10 @@ class RtmpBroadcastService : Service() {
         val token = when (val auth = ChatManagerHolder.directTokens(this).authorizeSilently()) {
             is SilentAuth.Granted -> auth.accessToken
             else -> {
+                if (!directStatsGate.accepts(workerToken)) return false
                 recordDiagnostic(DiagnosticEventId.DIRECT_STATS, "poll skipped: sign-in needed")
                 WidgetMetricsBus.markViewerState(SceneLiveWidgets.ViewerState.DISCONNECTED)
-                handler.post { update(currentMessage) }
+                handler.post { if (directStatsGate.accepts(workerToken)) update(currentMessage) }
                 return false
             }
         }
@@ -3545,6 +3513,7 @@ class RtmpBroadcastService : Service() {
                 reserved
             }
         )
+        if (!directStatsGate.accepts(workerToken)) return false
         // Session ledger: count ONLY requests that actually reached
         // Google (Ok or API error cost real units; a transport failure
         // never reached the wire and is refunded by the guardrail).
@@ -3597,7 +3566,7 @@ class RtmpBroadcastService : Service() {
                     )
                     if (decision.action != DirectExternalEndPolicy.Action.NONE) {
                         handleDirectExternalCompletion(
-                            "YouTube ended the broadcast (stats poll)"
+                            "YouTube ended the broadcast (stats poll)", workerToken
                         )
                     }
                 }
@@ -3610,7 +3579,7 @@ class RtmpBroadcastService : Service() {
                     "watching=${outcome.stats.concurrentViewers ?: "counting"} " +
                         "likes=${outcome.stats.likes ?: "—"} " +
                         "total=${outcome.stats.totalViews ?: "—"}")
-                handler.post { update(currentMessage) }
+                handler.post { if (directStatsGate.accepts(workerToken)) update(currentMessage) }
                 return true
             }
             is DirectStats.Outcome.Unavailable -> {
@@ -3637,7 +3606,7 @@ class RtmpBroadcastService : Service() {
                 ) {
                     WidgetMetricsBus.markViewerState(SceneLiveWidgets.ViewerState.DISCONNECTED)
                 }
-                handler.post { update(currentMessage) }
+                handler.post { if (directStatsGate.accepts(workerToken)) update(currentMessage) }
                 return false
             }
         }

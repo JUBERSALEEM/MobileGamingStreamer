@@ -165,7 +165,7 @@ data class PipelineLifecycle(
      * records the latest failure and keeps the recovery episode open.
      */
     fun beginReconnect(reason: FailureReason): PipelineLifecycle = when (state) {
-        PipelineState.LIVE, PipelineState.CONNECTED, PipelineState.RECONNECTING ->
+        PipelineState.STARTING, PipelineState.LIVE, PipelineState.CONNECTED, PipelineState.RECONNECTING ->
             copy(state = PipelineState.RECONNECTING, failure = reason)
         else -> this
     }
