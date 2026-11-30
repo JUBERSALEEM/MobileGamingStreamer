@@ -34,13 +34,22 @@ class SceneCompositorPixelTest {
     @Test fun landscapeThroughLibraryRenderer() = probe(640, 360, false, true)
     @Test fun portraitThroughLibraryRenderer() = probe(360, 640, false, true)
 
-    private fun probe(width: Int, height: Int, overlay: Boolean, libraryHop: Boolean = false) {
+    @Test fun landscape2kThroughLibraryRenderer() = probe(2560, 1440, false, true)
+    @Test fun portrait2kThroughLibraryRenderer() = probe(1440, 2560, false, true)
+    @Test fun landscapeGradedThroughLibraryRenderer() = probe(640, 360, false, true, true)
+    @Test fun portraitGradedThroughLibraryRenderer() = probe(360, 640, false, true, true)
+
+    private fun probe(width: Int, height: Int, overlay: Boolean, libraryHop: Boolean = false,
+        grade: Boolean = false) {
+        val sourceWidth = if (width > 1000) 3120 else 640
+        val sourceHeight = if (width > 1000) 1440 else 360
         val reader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 3)
         val library = if (libraryHop) GlStreamInterface(
             InstrumentationRegistry.getInstrumentation().targetContext).apply {
                 setEncoderSize(width, height)
                 setCameraOrientation(0)
                 setIsPortrait(height > width)
+                if (grade) addFilter(com.jubersaleem.mobilegamingstreamer.capture.EnhancedSdrFilterRender())
                 start()
                 addMediaCodecSurface(reader.surface)
             } else null
@@ -53,7 +62,7 @@ class SceneCompositorPixelTest {
             1, 20, 200, 1f, kind = SceneLayerKind.IMAGE,
             imageUri = "content://render-probe/pattern")!!
         val gl = SceneCompositorGL(controller, output,
-            SceneSourceLayout(640, 360, width, height), null, null,
+            SceneSourceLayout(sourceWidth, sourceHeight, width, height), null, null,
             if (overlay) listOf(spec) else null,
             imageProvider = {
                 Bitmap.createBitmap(200, 100, Bitmap.Config.ARGB_8888).also {
@@ -66,15 +75,21 @@ class SceneCompositorPixelTest {
         try {
             val input = gl.start()
             val ready = CountDownLatch(1)
-            gl.handlerForCallbacks!!.post { gl.resizeCapture(640, 360); ready.countDown() }
+            gl.handlerForCallbacks!!.post { gl.resizeCapture(sourceWidth, sourceHeight); ready.countDown() }
             assertTrue("resize did not complete", ready.await(5, TimeUnit.SECONDS))
             val canvas = input.lockCanvas(null)
             try {
+                assertEquals("capture producer width", sourceWidth, canvas.width)
+                assertEquals("capture producer height", sourceHeight, canvas.height)
+                val halfW = sourceWidth / 2f
+                val halfH = sourceHeight / 2f
+                val right = sourceWidth.toFloat()
+                val bottom = sourceHeight.toFloat()
                 val paint = Paint()
-                paint.color = Color.RED; canvas.drawRect(0f, 0f, 320f, 180f, paint)
-                paint.color = Color.GREEN; canvas.drawRect(320f, 0f, 640f, 180f, paint)
-                paint.color = Color.BLUE; canvas.drawRect(0f, 180f, 320f, 360f, paint)
-                paint.color = Color.CYAN; canvas.drawRect(320f, 180f, 640f, 360f, paint)
+                paint.color = Color.RED; canvas.drawRect(0f, 0f, halfW, halfH, paint)
+                paint.color = Color.GREEN; canvas.drawRect(halfW, 0f, right, halfH, paint)
+                paint.color = Color.BLUE; canvas.drawRect(0f, halfH, halfW, bottom, paint)
+                paint.color = Color.CYAN; canvas.drawRect(halfW, halfH, right, bottom, paint)
             } finally { input.unlockCanvasAndPost(canvas) }
             val deadline = SystemClock.elapsedRealtime() + 5_000
             while (image == null && SystemClock.elapsedRealtime() < deadline) {
@@ -92,7 +107,7 @@ class SceneCompositorPixelTest {
             val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
             for (y in 0 until height) for (x in 0 until width) bitmap.setPixel(x, y, pixel(x,y))
             val dir = File(InstrumentationRegistry.getInstrumentation().targetContext.filesDir, "render-probe").apply { mkdirs() }
-            File(dir, "${width}x${height}-overlay-$overlay-library-$libraryHop.png").outputStream().use {
+            File(dir, "${width}x${height}-overlay-$overlay-library-$libraryHop-grade-$grade.png").outputStream().use {
                 bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)
             }
             bitmap.recycle()

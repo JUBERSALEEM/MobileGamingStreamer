@@ -63,8 +63,9 @@ class SceneSource(
     private val appContext = context.applicationContext
     private val controller = SceneCompositorController()
     private var layout: SceneSourceLayout? = null
-    private var compositor: SceneCompositorGL? = null
-    private var virtualDisplay: VirtualDisplay? = null
+    @Volatile private var compositor: SceneCompositorGL? = null
+    @Volatile private var virtualDisplay: VirtualDisplay? = null
+    private val captureSizes = com.jubersaleem.mobilegamingstreamer.capture.CaptureSizeMailbox()
     private var outputSurface: Surface? = null
     private var projectionCallback: MediaProjection.Callback? = null
     // H8 live-switch state: only config-started sources update in place.
@@ -88,10 +89,21 @@ class SceneSource(
         val gl = compositor ?: return
         gl.handlerForCallbacks?.post {
             if (compositor !== gl || width <= 0 || height <= 0) return@post
-            val current = virtualDisplay ?: return@post
-            gl.resizeCapture(width, height)
-            current.resize(width, height, densityDpi)
+            captureSizes.offer(width, height)
+            applyPendingCaptureSize(gl)
         }
+    }
+
+    /** GL-owner only. Never consume a resize until the display is attached. */
+    private fun applyPendingCaptureSize(gl: SceneCompositorGL) {
+        if (compositor !== gl) return
+        val current = virtualDisplay ?: return
+        val size = captureSizes.take() ?: return
+        val width = size.width
+        val height = size.height
+        gl.resizeCapture(width, height)
+        current.resize(width, height, densityDpi)
+        Log.i(TAG, "capture=${width}x$height canvas=${layout?.outputWidth}x${layout?.outputHeight} scaling=${captureProfile.scaling}")
     }
 
     override fun create(width: Int, height: Int, fps: Int, rotation: Int): Boolean {
@@ -164,14 +176,26 @@ class SceneSource(
             )
             compositor = gl
             val input = gl.start() // Latch-inits EGL + input endpoint; throws on failure.
+            val metrics = android.util.DisplayMetrics()
+            @Suppress("DEPRECATION")
+            (appContext.getSystemService(Context.WINDOW_SERVICE) as android.view.WindowManager)
+                .defaultDisplay.getRealMetrics(metrics)
+            val captureWidth = metrics.widthPixels.coerceAtLeast(1)
+            val captureHeight = metrics.heightPixels.coerceAtLeast(1)
+            // Initial fallback precedes registration; newer authoritative content
+            // callbacks replace it, even while createVirtualDisplay is in flight.
+            captureSizes.offer(captureWidth, captureHeight)
+            // Queue buffer/placement initialization before any display can emit
+            // a frame. The callback handler serializes this with future latches.
+            gl.handlerForCallbacks?.post {
+                if (compositor === gl) gl.resizeCapture(captureWidth, captureHeight)
+            }
             val callback = object : MediaProjection.Callback() {
                 override fun onCapturedContentResize(width: Int, height: Int) {
                     if (width <= 0 || height <= 0 || compositor !== gl) return
                     // Callback is on the GL handler, serialized with draws/teardown.
-                    val current = virtualDisplay ?: return
-                    gl.resizeCapture(width, height)
-                    current.resize(width, height, densityDpi)
-                    Log.i(TAG, "capture=${width}x$height canvas=${activeLayout.outputWidth}x${activeLayout.outputHeight} scaling=${captureProfile.scaling}")
+                    captureSizes.offer(width, height)
+                    applyPendingCaptureSize(gl)
                 }
                 override fun onStop() {
                     // Guard flip only: frames stop immediately; teardown
@@ -188,13 +212,6 @@ class SceneSource(
             }
             projectionCallback = callback
             mediaProjection.registerCallback(callback, gl.handlerForCallbacks)
-            val metrics = android.util.DisplayMetrics()
-            @Suppress("DEPRECATION")
-            (appContext.getSystemService(Context.WINDOW_SERVICE) as android.view.WindowManager)
-                .defaultDisplay.getRealMetrics(metrics)
-            val captureWidth = metrics.widthPixels.coerceAtLeast(1)
-            val captureHeight = metrics.heightPixels.coerceAtLeast(1)
-            gl.handlerForCallbacks?.post { gl.resizeCapture(captureWidth, captureHeight) }
             val display = mediaProjection.createVirtualDisplay(
                 TAG,
                 captureWidth, captureHeight, densityDpi,
@@ -202,6 +219,7 @@ class SceneSource(
                 input, null, gl.handlerForCallbacks
             ) ?: throw IllegalArgumentException("Failed to create scene virtual display")
             virtualDisplay = display
+            gl.handlerForCallbacks?.post { applyPendingCaptureSize(gl) }
             if (sceneConfig != null && editorSpecs.isNotEmpty()) {
                 configStarted = true
                 currentSceneConfig = sceneConfig
@@ -293,6 +311,7 @@ class SceneSource(
                         Log.w(TAG, "VirtualDisplay release failed", e)
                     }
                     virtualDisplay = null
+                    captureSizes.clear()
                 },
                 releaseOutputSurface = {
                     try {

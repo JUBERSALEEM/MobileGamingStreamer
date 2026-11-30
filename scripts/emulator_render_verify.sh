@@ -14,14 +14,15 @@ adb shell am instrument -w -r -e class com.jubersaleem.mobilegamingstreamer.scen
   > render-probe-results/instrumentation.txt 2>&1
 rc=$?
 adb logcat -d > render-probe-results/logcat.txt
-for name in 640x360-overlay-false-library-false 360x640-overlay-false-library-false 640x360-overlay-true-library-false 640x360-overlay-false-library-true 360x640-overlay-false-library-true; do
-  adb exec-out run-as com.jubersaleem.mobilegamingstreamer.debug cat "files/render-probe/$name.png" > "render-probe-results/$name.png"
+# Pull only synthetic images created by this test class.
+for name in $(adb shell run-as com.jubersaleem.mobilegamingstreamer.debug ls files/render-probe | tr -d '\r'); do
+  case "$name" in *-overlay-*.png) adb exec-out run-as com.jubersaleem.mobilegamingstreamer.debug cat "files/render-probe/$name" > "render-probe-results/$name" ;; esac
 done
 set -e
 python3 scripts/annotate_render_probe.py render-probe-results
 cat render-probe-results/instrumentation.txt
-if [ "$rc" != 0 ] || ! grep -Eq 'OK \(5 tests\)' render-probe-results/instrumentation.txt; then
+if [ "$rc" != 0 ] || ! grep -Eq 'OK \(9 tests\)' render-probe-results/instrumentation.txt; then
   echo '::error::Actual compositor pixel tests FAILED; see compositor-pixel-evidence'
   exit 1
 fi
-echo '::notice::Actual Android compositor pixel tests passed (5); not physical MediaProjection or receiver certification'
+echo '::notice::Actual Android compositor pixel tests passed (9); not physical MediaProjection or receiver certification'

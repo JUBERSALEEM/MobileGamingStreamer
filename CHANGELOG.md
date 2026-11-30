@@ -1,3 +1,11 @@
+## 0.5.57-dev
+
+- Reproduce the bitmap overlay inversion in actual Android compositor output; give Android bitmaps their own upright UV mapping without modifying capture/video/FBO transforms.
+- Retain early capture-size callbacks until the VirtualDisplay is attached; initialize capture buffers before the first frame and replay the newest size on the GL owner.
+- Add bounded native EGL geometry diagnostics after initialization/resize.
+- Extend the existing manual APK build/install job with actual compositor pixel assertions, library-renderer/grade coverage and 2K landscape/portrait synthetic evidence. These are not physical MediaProjection/receiver certification.
+- Tiny gameplay incident remains under investigation; no unsupported physical-device or 100-cycle acceptance claim.
+
 ## 0.5.56-dev (code 67) — Sample-duration audio mixing
 
 - Replace arrival-paired microphone/game packets with bounded PCM reservoirs and fixed 10ms output blocks; preserve packet tails instead of independently padding every short packet.

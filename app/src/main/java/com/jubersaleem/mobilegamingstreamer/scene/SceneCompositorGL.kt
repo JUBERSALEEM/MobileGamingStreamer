@@ -182,6 +182,7 @@ internal class SceneCompositorGL(
     private val stMatrix = FloatArray(16)
     private var vertexBuffer: FloatBuffer? = null
     private var texCoordBuffer: FloatBuffer? = null
+    private var bitmapTexCoordBuffer: FloatBuffer? = null
     private val zoneId: ZoneId = ZoneId.systemDefault()
     private val dynamicTickRunnable = Runnable { onDynamicTickLocked() }
     /**
@@ -509,6 +510,7 @@ internal class SceneCompositorGL(
         Matrix.setIdentityM(mvpMatrix, 0)
         vertexBuffer = floatBufferOf(QUAD_COORDS)
         texCoordBuffer = floatBufferOf(QUAD_TEX_COORDS)
+        bitmapTexCoordBuffer = floatBufferOf(BITMAP_TEX_COORDS)
         val textures = IntArray(1)
         GLES20.glGenTextures(1, textures, 0)
         checkGl("glGenTextures")
@@ -712,6 +714,7 @@ internal class SceneCompositorGL(
         oesTextureId = 0
         vertexBuffer = null
         texCoordBuffer = null
+        bitmapTexCoordBuffer = null
         val display = eglDisplay
         if (display != EGL14.EGL_NO_DISPLAY) {
             try {
@@ -2414,7 +2417,7 @@ internal class SceneCompositorGL(
      */
     private fun drawOverlaySlotLocked(slot: OverlaySlot) {
         val quad = slot.quadBuffer
-        val texCoords = texCoordBuffer
+        val texCoords = bitmapTexCoordBuffer
         if (quad == null || texCoords == null || overlayProgram == 0 || slot.textureId == 0) {
             throw RuntimeException("overlay slot state missing")
         }
@@ -2524,6 +2527,15 @@ internal class SceneCompositorGL(
             1.0f, 0.0f,
             0.0f, 1.0f,
             1.0f, 1.0f
+        )
+
+        // Android bitmap upload row zero is TOP, whereas the NDC strip starts
+        // at BOTTOM. Do not change OES/FBO UVs to fix bitmap orientation.
+        private val BITMAP_TEX_COORDS = floatArrayOf(
+            0.0f, 1.0f,
+            1.0f, 1.0f,
+            0.0f, 0.0f,
+            1.0f, 0.0f
         )
 
         // Textbook OES passthrough pair (mirrors the CameraRender approach:
