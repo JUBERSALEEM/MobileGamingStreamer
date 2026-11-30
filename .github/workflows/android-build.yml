@@ -34,6 +34,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      actions: read
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -49,6 +50,14 @@ jobs:
             echo "- commit: ${{ github.sha }}"
             echo "- run id: ${{ github.run_id }}"
           } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Recover baseline synthetic pixel evidence
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download 46470208837 --name compositor-pixel-evidence --dir /tmp/baseline-pixel-evidence
+          python3 scripts/annotate_render_probe.py /tmp/baseline-pixel-evidence
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4

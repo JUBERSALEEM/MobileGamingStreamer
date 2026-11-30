@@ -7,6 +7,8 @@ import android.graphics.PixelFormat
 import android.media.Image
 import android.media.ImageReader
 import android.os.SystemClock
+import android.view.Surface
+import com.pedro.library.view.GlStreamInterface
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfile
@@ -29,14 +31,28 @@ class SceneCompositorPixelTest {
     @Test fun portraitFillCoversCanvas() = probe(360, 640, false)
     @Test fun bitmapOverlayHasUprightRows() = probe(640, 360, true)
 
-    private fun probe(width: Int, height: Int, overlay: Boolean) {
+    @Test fun landscapeThroughLibraryRenderer() = probe(640, 360, false, true)
+    @Test fun portraitThroughLibraryRenderer() = probe(360, 640, false, true)
+
+    private fun probe(width: Int, height: Int, overlay: Boolean, libraryHop: Boolean = false) {
         val reader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 3)
+        val library = if (libraryHop) GlStreamInterface(
+            InstrumentationRegistry.getInstrumentation().targetContext).apply {
+                setEncoderSize(width, height)
+                setCameraOrientation(0)
+                setIsPortrait(height > width)
+                start()
+                addMediaCodecSurface(reader.surface)
+            } else null
+        val output = if (library != null) Surface(library.surfaceTexture.apply {
+            setDefaultBufferSize(width, height)
+        }) else reader.surface
         val controller = SceneCompositorController()
         assertTrue(controller.requestStart())
         val spec = SceneOverlaySpec.of("probe", "", SceneOverlayAnchor.TOP_LEFT,
             1, 20, 200, 1f, kind = SceneLayerKind.IMAGE,
             imageUri = "content://render-probe/pattern")!!
-        val gl = SceneCompositorGL(controller, reader.surface,
+        val gl = SceneCompositorGL(controller, output,
             SceneSourceLayout(640, 360, width, height), null, null,
             if (overlay) listOf(spec) else null,
             imageProvider = {
@@ -76,7 +92,7 @@ class SceneCompositorPixelTest {
             val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
             for (y in 0 until height) for (x in 0 until width) bitmap.setPixel(x, y, pixel(x,y))
             val dir = File(InstrumentationRegistry.getInstrumentation().targetContext.filesDir, "render-probe").apply { mkdirs() }
-            File(dir, "${width}x${height}-overlay-$overlay.png").outputStream().use {
+            File(dir, "${width}x${height}-overlay-$overlay-library-$libraryHop.png").outputStream().use {
                 bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)
             }
             bitmap.recycle()
@@ -94,6 +110,7 @@ class SceneCompositorPixelTest {
             image?.close()
             controller.requestStop()
             gl.releaseInput(); gl.releaseEgl(); gl.quitThread()
+            if (library != null) { output.release(); library.stop() }
             reader.close()
         }
     }
