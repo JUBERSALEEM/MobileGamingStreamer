@@ -68,3 +68,13 @@ signature, old COPY REPORT label). Updated those assertions to the intentional
 new contract, retaining quota-partition checks and adding worker-generation and
 critical-stream UI checks. No test excluded or ignored. New Android storage
 instrumentation has not executed yet. Latest source validation is pending rerun.
+
+## Successful Android validation
+
+Run 46487209691, app/test source 76897a2dbd7eed90eaf95ba94076e79cd793f87a:
+2,524 unit tests passed; lint, release signing/package checks and APK build passed.
+Release APK v0.5.58/code69 (59,262,582 bytes) installed and launched on API34
+emulator and stayed alive at the 10-second launch check. All 15 instrumented
+tests passed: 12 existing rendering/projection tests plus the three critical
+report private-storage/redaction/priority tests. No failed tests excluded.
+Not a broadcast receiver soak; hardware/network/thermal acceptance remains open.
