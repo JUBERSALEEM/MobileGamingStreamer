@@ -148,6 +148,21 @@ jobs:
           gradle :app:testDebugUnitTest --no-daemon 2>&1 | tee unit-test.log
           exit ${PIPESTATUS[0]}
 
+      - name: Build real compositor pixel probes
+        if: github.event_name == 'workflow_dispatch'
+        run: gradle :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon
+
+      - name: Upload compositor probe APKs
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: compositor-probe-apks
+          path: |
+            app/build/outputs/apk/debug/*.apk
+            app/build/outputs/apk/androidTest/debug/*.apk
+          if-no-files-found: error
+          retention-days: 7
+
       - name: Run Android lint
         run: |
           gradle :app:lintDebug --no-daemon 2>&1 | tee lint.log
@@ -341,6 +356,12 @@ jobs:
           name: MobileGamingStreamer-Arena-${{ inputs.variant || 'release' }}.apk
           path: apk
 
+      - name: Download compositor probe APKs
+        uses: actions/download-artifact@v4
+        with:
+          name: compositor-probe-apks
+          path: render-probe-apks
+
       - name: Enable KVM for hardware-accelerated boot
         run: |
           if [ -e /dev/kvm ]; then
@@ -406,6 +427,7 @@ jobs:
           fi
           sh scripts/emulator_install_verify.sh
           RC=$?
+          if [ "$RC" = "0" ]; then bash scripts/emulator_render_verify.sh; RC=$?; fi
           kill $EMU_PID 2>/dev/null || true
           exit $RC
 
@@ -417,3 +439,12 @@ jobs:
           path: emulator-shots/*.png
           if-no-files-found: warn
           retention-days: 30
+
+      - name: Upload real compositor pixel evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: compositor-pixel-evidence
+          path: render-probe-results/
+          if-no-files-found: warn
+          retention-days: 7

@@ -601,6 +601,7 @@ internal class SceneCompositorGL(
     /** Called only on handlerForCallbacks (the GL owner). Output remains fixed. */
     fun resizeCapture(width: Int, height: Int) {
         if (!glReady || width <= 0 || height <= 0) return
+        geometryTracePending = true
         inputSurfaceTexture?.setDefaultBufferSize(width, height)
         val placement = (com.jubersaleem.mobilegamingstreamer.capture.OutputTransform.resolve(
             width, height, layout.outputWidth, layout.outputHeight,
@@ -619,10 +620,21 @@ internal class SceneCompositorGL(
     private var captureViewport = com.jubersaleem.mobilegamingstreamer.capture.OutputTransform.Rect(
         0, 0, layout.outputWidth, layout.outputHeight)
     private var captureCrop = floatArrayOf(0f, 0f, 1f, 1f)
+    private var geometryTracePending = true
     private val captureMatrix = FloatArray(16)
 
     private fun drawFrameLocked(surfaceTexture: SurfaceTexture) {
         surfaceTexture.getTransformMatrix(stMatrix)
+        if (geometryTracePending) {
+            geometryTracePending = false
+            val nativeWidth = IntArray(1)
+            val nativeHeight = IntArray(1)
+            val queried = EGL14.eglQuerySurface(eglDisplay, eglSurface, EGL14.EGL_WIDTH, nativeWidth, 0) &&
+                EGL14.eglQuerySurface(eglDisplay, eglSurface, EGL14.EGL_HEIGHT, nativeHeight, 0)
+            Log.i(TAG, "geometry native=${nativeWidth[0]}x${nativeHeight[0]} queried=$queried " +
+                "canvas=${layout.outputWidth}x${layout.outputHeight} viewport=$captureViewport " +
+                "crop=${captureCrop.contentToString()} producer=${stMatrix.contentToString()}")
+        }
         clearFrameLocked()
         drawPassthroughLocked()
     }
