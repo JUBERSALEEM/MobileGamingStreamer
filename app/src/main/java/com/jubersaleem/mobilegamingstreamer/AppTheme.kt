@@ -170,7 +170,7 @@ fun MgsTheme(
     // A fixed studio palette sets its own light or dark base, so the scheme follows it.
     val base = studio.palette(darkTheme)
     val dark = base.isDark
-    val p = base.withMaterial(material)
+    val p = (if (studio == StudioPalette.DEFAULT) renewedStudioPalette(base) else base).withMaterial(material)
     val scheme = if (dark) {
         darkColorScheme(
             primary = p.primary,
@@ -226,6 +226,7 @@ fun MgsTheme(
     ) {
         MaterialTheme(
             colorScheme = scheme,
+            typography = studioTypography(material),
             shapes = Shapes(
                 extraSmall = RoundedCornerShape(14.dp),
                 small = RoundedCornerShape(18.dp),

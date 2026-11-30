@@ -34,6 +34,9 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.jubersaleem.mobilegamingstreamer.ClayRank
+import com.jubersaleem.mobilegamingstreamer.ClayRelief
+import com.jubersaleem.mobilegamingstreamer.clayMaterial
 import com.jubersaleem.mobilegamingstreamer.LocalMgsPalette
 
 /**
@@ -72,7 +75,7 @@ fun MgsPillToggle(
     val shownChecked = checked && enabled
 
     val trackColor by animateColorAsState(
-        targetValue = if (shownChecked) p.primary else p.inset,
+        targetValue = if (shownChecked) p.success else p.inset,
         animationSpec = tween(durationMillis = 180),
         label = "track"
     )
@@ -93,8 +96,10 @@ fun MgsPillToggle(
             .alpha(if (enabled) 1f else 0.45f)
             .width(trackWidth)
             .height(trackHeight)
+            .clayMaterial(p, RoundedCornerShape(percent = 50), trackColor,
+                relief = if (shownChecked) ClayRelief.Convex else ClayRelief.Concave,
+                rank = ClayRank.Chip, drop = shownChecked)
             .clip(RoundedCornerShape(percent = 50))
-            .background(trackColor)
             .semantics {
                 contentDescription = label
                 stateDescription = stateWord
@@ -114,8 +119,9 @@ fun MgsPillToggle(
             modifier = Modifier
                 .offset(x = knobOffset)
                 .size(knobSize)
+                .clayMaterial(p, CircleShape, if (enabled) Color.White else p.surface,
+                    rank = ClayRank.Chip)
                 .clip(CircleShape)
-                .background(if (enabled) Color.White else p.surface)
         )
     }
 }

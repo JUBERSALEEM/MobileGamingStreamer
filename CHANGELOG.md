@@ -1,3 +1,11 @@
+## 0.5.59-dev
+
+- Rebuild shared material rendering from the supplied theme-studio specification: Clay arched domes, Glass diagonal reflections, and Neu sculpted contours/wells.
+- Add native cached gradient/path skins without per-surface bevel bitmaps; preserve backdrop sampling, focus indicators, saved material selection and real streaming behavior.
+- Bundle OFL Inter, Nunito and JetBrains Mono typography, with no runtime font downloads.
+- Add a violet/indigo default light finish and corresponding dark finish; retain alternate colour palettes.
+- Add six actual production-component native-graphics screenshot probes for three engines in light/dark. Visual/device acceptance pending.
+
 ## 0.5.58-dev
 
 - Isolate startup transport failures and retries per output; remove global startup rollback of healthy siblings.

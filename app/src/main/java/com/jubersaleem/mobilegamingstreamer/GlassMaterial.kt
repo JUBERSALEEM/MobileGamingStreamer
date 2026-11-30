@@ -156,41 +156,8 @@ fun DrawScope.drawMgsRootBackground(
     canvasSize: Size = size,
     style: MgsStyleSettings = MgsStyleSettings()
 ) {
-    when (palette.material) {
-        MgsMaterial.NEUMORPHISM -> drawRect(color = palette.background, size = canvasSize)
-        MgsMaterial.CLAY -> drawRect(
-            brush = Brush.verticalGradient(listOf(palette.background, palette.surfaceDeep)),
-            size = canvasSize
-        )
-        MgsMaterial.GLASS, MgsMaterial.HYBRID -> {
-            drawRect(
-                brush = Brush.verticalGradient(listOf(palette.background, palette.surfaceDeep)),
-                size = canvasSize
-            )
-            val alpha = GlassTokens.spotAlpha(palette.isDark)
-            val wallpaper = style.wallpaper
-            val spots = if (wallpaper.spots) GlassTokens.SPOTS else emptyList()
-            for (spot in spots) {
-                val tint = when (spot.role) {
-                    GlassSpotRole.PRIMARY -> palette.primary
-                    GlassSpotRole.ACCENT -> palette.accent
-                    GlassSpotRole.SECONDARY -> palette.secondary
-                }
-                val center = Offset(canvasSize.width * spot.fx, canvasSize.height * spot.fy)
-                val radius = max(canvasSize.width, canvasSize.height) * spot.radiusFrac * wallpaper.spotRadiusScale
-                // Fade the tint to its own colour at zero alpha, not to black, so no dark fringe.
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(tint.copy(alpha = alpha), tint.copy(alpha = 0f)),
-                        center = center,
-                        radius = radius
-                    ),
-                    radius = radius,
-                    center = center
-                )
-            }
-        }
-    }
+    drawStudioBackdrop(palette, canvasSize, style)
+
     if (style.wallpaper.grid) drawWallpaperGrid(palette, canvasSize)
 }
 

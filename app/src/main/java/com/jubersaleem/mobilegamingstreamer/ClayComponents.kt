@@ -35,6 +35,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -204,7 +205,7 @@ fun ClayTextField(
         ),
         interactionSource = interactionSource,
         singleLine = singleLine,
-        textStyle = TextStyle(fontFamily = if (mono) FontFamily.Monospace else null),
+        textStyle = TextStyle(fontFamily = if (mono) StudioMono else MaterialTheme.typography.bodyLarge.fontFamily),
         label = { Text(label, fontSize = 12.sp) },
         leadingIcon = if (leadingIcon != null) {
             {
@@ -548,7 +549,7 @@ fun ClayStat(
                 color = if (active) p.accentDeep else p.text,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.ExtraBold,
-                fontFamily = FontFamily.Monospace,
+                fontFamily = StudioMono,
                 maxLines = 1
             )
         }
@@ -798,7 +799,7 @@ fun ClayKeyValueRow(
                 color = if (accent) p.accentDeep else p.text,
                 fontSize = 10.sp,
                 fontWeight = FontWeight.Bold,
-                fontFamily = FontFamily.Monospace,
+                fontFamily = StudioMono,
                 letterSpacing = 0.6.sp
             )
         }
