@@ -1,3 +1,10 @@
+## 0.5.56-dev (code 67) — Sample-duration audio mixing
+
+- Replace arrival-paired microphone/game packets with bounded PCM reservoirs and fixed 10ms output blocks; preserve packet tails instead of independently padding every short packet.
+- Timestamp mixed AAC input by emitted sample duration, retaining the elapsed-realtime clock domain. Recover from long worker stalls without bursting stale audio.
+- Preserve independent microphone mute/gains and accessibility speaker voice-chat compatibility. Acoustic speaker feedback is not claimed resolved.
+- Add unequal-packet, missing-leg, stereo overflow/restart and long-run 44.1/48kHz timestamp regressions.
+
 ## 0.5.55-dev (code 66) — Preserve orientation during legacy-profile recovery
 
 - Fix a confirmed silent portrait-to-landscape reset: invalid saved profile fields previously replaced the entire profile with landscape/FIT defaults.

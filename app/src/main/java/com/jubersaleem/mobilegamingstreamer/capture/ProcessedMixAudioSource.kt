@@ -13,7 +13,6 @@ import com.pedro.encoder.input.audio.GetMicrophoneData
 import com.pedro.encoder.input.audio.MicrophoneManager
 import com.pedro.encoder.input.sources.audio.AudioSource
 import java.util.concurrent.ArrayBlockingQueue
-import java.util.concurrent.TimeUnit
 
 /** Independent AudioRecord inputs. Only the microphone session receives AEC/NS. */
 class ProcessedMixAudioSource(
@@ -21,7 +20,7 @@ class ProcessedMixAudioSource(
  private val includeGamePlayback: Boolean,
  private val microphoneAudioSource: Int = MediaRecorder.AudioSource.MIC
 ) : AudioSource() {
- private val micFrames=ArrayBlockingQueue<Frame>(4);private val gameFrames=ArrayBlockingQueue<Frame>(4)
+ private val micFrames=ArrayBlockingQueue<Frame>(8);private val gameFrames=ArrayBlockingQueue<Frame>(8)
  @Volatile private var voiceChain:VoiceOptimizer?=null
  private var gameProcessor:StereoGameProcessor?=null
  private var masterProcessor:StreamMasterProcessor?=null
@@ -154,36 +153,46 @@ class ProcessedMixAudioSource(
   };micManager?.start()}
   catch(e:Exception){stop();throw IllegalStateException("Could not start split audio capture",e)}
  }
- /**
-  * Mixer timing notes. Microphone and playback frames come from independent
-  * AudioRecords on the same monotonic clock, but equal frame sizes do NOT imply
-  * synchronization: the two recorders start at different times and drift
-  * independently. This loop therefore never blocks one path on the other — the
-  * microphone always flows without waiting for game PCM; available playback
-  * can also flow after a bounded microphone wait. Both queues are bounded,
-  * oldest frames are dropped on overflow. Neither stalled leg silences the other. Output frames carry the
-  * newer available timestamp, bounded above the last output timestamp so a
-  * delayed recorder callback cannot move output time backwards. Sample-accurate alignment is deliberately not
-  * attempted: the inputs are uncorrelated captures, not an echo-reference pair.
-  */
+ /** Fixed-duration mixer: consume samples, not one arbitrarily sized packet
+  * from each recorder. Short packets retain their tails for the next tick.
+  * A stalled leg contributes silence while the other leg continues. */
  private fun mixLoop(){
- var lastOutputTimestamp=0L
- while(running&&Thread.currentThread()===mixerThread&&!Thread.currentThread().isInterrupted)try{
-  val mic=micFrames.poll(20,TimeUnit.MILLISECONDS)
-  val game=gameFrames.poll()
-  if(mic==null && game==null)continue
-  if(!running)break
-  // A microphone interruption must not erase otherwise available game audio.
-  val micData=mic?.buffer?:ByteArray(game!!.size)
-  val size=maxOf(micData.size,game?.size?:0)
-  val data=if(muted)ByteArray(size)else finishMix(Pcm16AudioMixer.mix(micData,game?.buffer,effectiveMicGain(),gameGain * AudioStudioStore.settings.gameGain))
-  val timestamp=maxOf(mic?.timeStamp?:0L,game?.timeStamp?:0L,lastOutputTimestamp+1L)
-  lastOutputTimestamp=timestamp
-  output?.inputPCMData(Frame(data,0,data.size,timestamp))
- }catch(_:InterruptedException){Thread.currentThread().interrupt();break}catch(e:Exception){
-  Log.e(TAG,"Mixer failure: "+e.javaClass.simpleName)
- }}
- private fun validFrame(frame:Frame):Boolean=frame.offset>=0 && frame.size>0 && frame.size%2==0 &&
+  val channels=if(isStereo)2 else 1
+  val tickFrames=sampleRate/100 // exactly 10ms at both supported sample rates
+  val tickNs=10_000_000L
+  val micPcm=Pcm16FrameReservoir(channels,sampleRate/10)
+  val gamePcm=Pcm16FrameReservoir(channels,sampleRate/10)
+  val clock=PcmSampleClock(sampleRate,com.pedro.common.TimeUtils.getCurrentTimeMicro())
+  var deadline=System.nanoTime()+30_000_000L // bounded startup jitter buffer
+  Log.i(TAG,"Mixer fixed PCM cadence: rate=$sampleRate channels=$channels frames=$tickFrames tick=10ms buffer=30ms")
+  while(running&&Thread.currentThread()===mixerThread&&!Thread.currentThread().isInterrupted)try{
+   val remaining=deadline-System.nanoTime()
+   if(remaining>0){Thread.sleep(remaining/1_000_000L,(remaining%1_000_000L).toInt());continue}
+   if(!running)break
+   // Do not burst stale packets after a suspended/blocked worker. Advance the
+   // media timeline by the skipped sample duration and recover at real time.
+   val lateTicks=(System.nanoTime()-deadline)/tickNs
+   if(lateTicks>10){
+    clock.skip(lateTicks*tickFrames)
+    deadline+=lateTicks*tickNs
+    micPcm.clear();gamePcm.clear();micFrames.clear();gameFrames.clear()
+    Log.w(TAG,"Mixer skipped $lateTicks late ticks; stale PCM discarded")
+   }
+   while(true){val packet=micFrames.poll()?:break;micPcm.append(packet.buffer)}
+   while(true){val packet=gameFrames.poll()?:break;gamePcm.append(packet.buffer)}
+   val micData=micPcm.take(tickFrames)
+   val gameData=gamePcm.take(tickFrames)
+   val data=if(muted)ByteArray(micData.size)else finishMix(Pcm16AudioMixer.mix(
+    micData,gameData,effectiveMicGain(),gameGain * AudioStudioStore.settings.gameGain))
+   val timestamp=clock.next(tickFrames)
+   if(running&&Thread.currentThread()===mixerThread)output?.inputPCMData(Frame(data,0,data.size,timestamp))
+   deadline+=tickNs
+  }catch(_:InterruptedException){Thread.currentThread().interrupt();break}catch(e:Exception){
+   Log.e(TAG,"Mixer failure: "+e.javaClass.simpleName)
+   deadline=System.nanoTime()+tickNs
+  }
+ }
+ private fun validFrame(frame:Frame):Boolean=frame.offset>=0 && frame.size>0 && frame.size%(if(isStereo)4 else 2)==0 &&
   frame.offset<=frame.buffer.size && frame.size<=frame.buffer.size-frame.offset
  private fun offerLatest(q:ArrayBlockingQueue<Frame>,f:Frame){if(!q.offer(f)){q.poll();q.offer(f)}}
  override fun stop(){running=false;output=null;mixerThread?.interrupt();releaseResources();try{mixerThread?.join(300)}catch(_:InterruptedException){Thread.currentThread().interrupt()};mixerThread=null;micFrames.clear();gameFrames.clear();output=null}
