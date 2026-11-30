@@ -1,3 +1,10 @@
+## 0.5.55-dev (code 66) — Preserve orientation during legacy-profile recovery
+
+- Fix a confirmed silent portrait-to-landscape reset: invalid saved profile fields previously replaced the entire profile with landscape/FIT defaults.
+- Keep explicit orientation, scaling and bounded crop position when repairing a rejected legacy profile.
+- Add both-orientation/all-scaling regression cases for invalid codec, resolution, rate, bitrate and audio fields, plus a second persistence round trip.
+- This bounded repair does not establish the sole cause of the reported tiny receiver picture. No further rotation or rendering changes are included.
+
 ## 0.5.54-dev (code 65) — Capture scaling repair
 - Correct capture/output size separation and follow captured-content resizing on API 34+.
 - Render shared screen capture through a center-crop GL path instead of baking Android letterboxing into the output.

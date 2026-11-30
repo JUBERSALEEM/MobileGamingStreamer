@@ -12,8 +12,8 @@ package com.jubersaleem.mobilegamingstreamer.destinations
  * ```
  *
  * Rules, matching the existing [CustomDestinationCodec] conventions:
- * - tolerant: blank/garbage lines drop, a record that fails validation
- *   is dropped rather than half-applied;
+ * - tolerant: blank/garbage lines drop; an invalid full record uses safe
+ *   defaults without changing its explicitly stored orientation/scaling;
  * - unknown version → empty (caller falls back to defaults, never
  *   throws, never loses the other prefs keys);
  * - no secrets: a profile never holds a key, so this codec cannot leak
@@ -82,10 +82,15 @@ object DestinationProfileCodec {
                     cropPanPercent = parts[12].toIntOrNull() ?: 0,
                     cropTiltPercent = parts[13].toIntOrNull() ?: 0
                 )
-                // A stored profile that no longer validates (an old build
-                // wrote something this one rejects) falls back to the
-                // documented default rather than failing the whole map.
-                out[id] = if (profile.valid) profile else DestinationProfile()
+                // Repair unsupported legacy settings without converting a real
+                // portrait selection to the constructor's LANDSCAPE default.
+                // Orientation/scaling are independent of codec/audio validity.
+                out[id] = if (profile.valid) profile else DestinationProfile(
+                    orientation = profile.orientation,
+                    scaling = profile.scaling,
+                    cropPanPercent = profile.cropPanPercent.coerceIn(-100, 100),
+                    cropTiltPercent = profile.cropTiltPercent.coerceIn(-100, 100)
+                )
             }
             out
         } catch (_: Exception) {
