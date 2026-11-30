@@ -61,3 +61,10 @@ expected deletion chain extended to include the new stream-report key (not
 removed or bypassed); all 87 Python tests now pass. In-app/web privacy wording
 includes critical stream reports. CI 46485953564 failed at this pre-compilation
 source-test gate, not an APK/codec execution.
+
+Android CI 46486240390 compiled and executed 2,524 unit tests: 2,521 passed;
+three old contract assertions failed (startup failures final, old stats method
+signature, old COPY REPORT label). Updated those assertions to the intentional
+new contract, retaining quota-partition checks and adding worker-generation and
+critical-stream UI checks. No test excluded or ignored. New Android storage
+instrumentation has not executed yet. Latest source validation is pending rerun.

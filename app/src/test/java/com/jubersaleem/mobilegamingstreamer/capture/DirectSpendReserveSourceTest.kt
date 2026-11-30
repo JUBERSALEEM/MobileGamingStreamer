@@ -34,7 +34,8 @@ class DirectSpendReserveSourceTest {
 
     @Test
     fun statsPollSpendsFromTheStatsPartition() {
-        val poll = body(service(), "private fun pollDirectStatsOnce(broadcastId: String): Boolean {")
+        val poll = body(service(), "private fun pollDirectStatsOnce(broadcastId: String, workerToken: Long): Boolean {")
+        assertTrue(poll.contains("if (!directStatsGate.accepts(workerToken)) return false"))
         assertTrue(poll.contains("spend = { cost ->"))
         assertTrue(poll.contains("reserved = directStatsSpend(cost)"))
         assertFalse("no control-ledger spend in the stats poll", poll.contains("::directSpend\n"))

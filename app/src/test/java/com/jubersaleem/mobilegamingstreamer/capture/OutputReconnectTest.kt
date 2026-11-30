@@ -178,10 +178,12 @@ class OutputReconnectTest {
     }
 
     @Test
-    fun aRecoveryCannotStartFromStartupBecauseStartupFailuresAreFinal() {
+    fun startupTransportFailureEntersBoundedRecovery() {
         val starting = PipelineSet(listOf(PipelineLifecycle(vertical))).startAll()
         val result = starting.beginReconnect(vertical, FailureReason.TRANSPORT_FAILED)
-        assertEquals(PipelineState.STARTING, result.byId(vertical)!!.state)
+        assertEquals(PipelineState.RECONNECTING, result.byId(vertical)!!.state)
+        assertEquals(0, result.byId(vertical)!!.reconnectAttempts)
+        assertTrue(result.sessionShouldContinue)
     }
 
     @Test
