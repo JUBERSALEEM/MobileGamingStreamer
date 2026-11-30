@@ -46,14 +46,17 @@ The capture activity/service exist under `src/debug` only; they are not shipped 
 ## Candidate tracking
 
 - Version: 0.5.57, code 68.
-- Candidate source: `e95ed49c27aa00e9cec5df7ceef3232afb8c3599`.
-- Workflow: https://github.com/JUBERSALEEM/MobileGamingStreamer/actions/runs/46476889491
-- Attempt 1 was blocked before Android pixel execution by a Robolectric instrumented-runtime Maven download failure. Failed jobs were rerun with the same source and no skipped tests.
-- Draft prerelease prepared; publication awaits validation. Final status will be recorded after the run completes.
+- Validated source: `7dcbfeb0ba8c70746e8352753d430f337e92832d`.
+- Successful workflow: https://github.com/JUBERSALEEM/MobileGamingStreamer/actions/runs/46478753737
+- Both release-build and existing API 34 install/launch/pixel-verification jobs: **success**. All 12 instrumentation tests passed, including the test executing 100 compositor cycles.
+- APK: 59,246,198 bytes; SHA-256 `95e6b94a1bced1866724b36b5105ea7875275a6ca44cc7288791a1ba996625b5`.
+- Installable prerelease: https://github.com/JUBERSALEEM/MobileGamingStreamer/releases/tag/v0.5.57
+- Prior run `46476889491` attempt 1 was blocked by a Robolectric runtime Maven download failure. Attempt 2 exposed the obsolete debug-manifest source assertion described below; it was corrected without removing the security requirement.
+- Baseline, fixture and failed runs are retained as evidence, not relabeled as passing. No test assertion was weakened to accept bad pixels.
 
 ## Incident closure
 
-The bitmap inversion has a reproduced failing boundary and a measured correction. The tiny-gameplay incident remains open until the capture/renderer tests complete and the repaired APK's actual target-device playback is checked. Do not rename this an end-to-end verified stream merely because a packaging or pixel fixture gate succeeds.
+The bitmap inversion has a reproduced failing boundary and a measured correction. The capture/renderer tests now pass. The tiny-gameplay incident remains open until the repaired APK's actual target-device playback is checked; its exact photographed device-specific causal chain has not been reproduced. Do not rename this an end-to-end verified stream merely because a packaging or pixel fixture gate succeeds.
 
 ### Additional gate corrections
 

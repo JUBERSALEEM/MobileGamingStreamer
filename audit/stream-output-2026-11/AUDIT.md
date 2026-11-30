@@ -8,6 +8,8 @@
 
 The tiny-gameplay incident is **not root-cause closed**. This report is an evolving investigation, not a completed diagnosis. Follow-up executed production Kotlin geometry/teardown probes and numerical analysis of the actual supplied screenshot; see [DEEP-DEBUG.md](DEEP-DEBUG.md) and `debug/`. No application/workflow changes or physical stream reproduction have been made. V09 below has been withdrawn after examining Android EGL implementation evidence.
 
+**Repair follow-up:** v0.5.57 now has an implemented bitmap correction, capture buffer/resize-order repair and passing actual Android graphics/MediaProjection tests. The earlier no-Android-execution statements describe the original audit baseline. See [REPAIR-VALIDATION.md](REPAIR-VALIDATION.md) for the tested commit and precise remaining limitations. The physical tiny-gameplay incident is not automatically closed by these results.
+
 ## Executive verdict
 
 **The output engine is not visually accepted.** User playback evidence shows a tiny gameplay patch in a black landscape frame and upside-down “MGS • LIVE”. Passing CI, a running application, connected RTMP, correct encoder dimensions and a compiled shader do not contradict that evidence: none proves rendered content coverage.

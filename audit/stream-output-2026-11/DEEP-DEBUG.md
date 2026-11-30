@@ -2,6 +2,8 @@
 
 Baseline `53d27e991a6e8d77a8904adb33190fe268cf888f`. No application, dependency declaration or workflow changes. This continuation adds executable investigation probes, not a rendering fix. The requested exact device-specific cause of the tiny gameplay patch is **not yet established**; this document must not be described as a completed diagnosis.
 
+**Subsequent implementation and Android execution:** see [REPAIR-VALIDATION.md](REPAIR-VALIDATION.md). The baseline below predates the v0.5.57 repair and the now-passing emulator MediaProjection/pixel gates; it is retained as the investigation history, not the latest execution status.
+
 ## 1. New numerical evidence from the actual screenshot
 
 Ran `debug/pixel_forensics.py` against the original **3120×1440** Chrome screenshot, not an illustration or a guessed recreation. Results are in `debug/pixel-results.json`, including the image hash.
