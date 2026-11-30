@@ -138,6 +138,7 @@ class RtmpBroadcastService : Service() {
     private var secondaryFailed = false
     private var secondaryFailureDetail = ""
     private var secondaryBitrate = 0L
+    private var secondaryLastPositiveBitrateAt = 0L
     private var secondaryDetail = ""
     private var secondaryStartupDeadlineMs = 0L
     private var secondarySessionToken = -1L
@@ -410,7 +411,7 @@ class RtmpBroadcastService : Service() {
                 // identical); in dual mode the stall branches below
                 // fail over instead of stopping.
                 val action = recoveryDriver.onWatchdogTick(
-                    primaryConfirmed, lastPositiveBitrateAt, tickNow,
+                    primaryConfirmed, maxOf(lastPositiveBitrateAt, healthMonitor.lastTransmissionProgressMs), tickNow,
                     CaptureSessionPolicy.isVideoFlowing(captureState.phase)
                 )
                 // Health-aware diagnosis of the pair just produced. Observes
@@ -849,6 +850,7 @@ class RtmpBroadcastService : Service() {
                     BitrateRouting.None -> { }
                     BitrateRouting.Zero -> {
                         secondaryBitrate = 0L
+                        secondaryLastPositiveBitrateAt = 0L
                         if (!secondaryConfirmed) {
                             secondaryDetail = "connected • waiting for frames"
                             update(currentMessage)
@@ -856,6 +858,7 @@ class RtmpBroadcastService : Service() {
                     }
                     is BitrateRouting.Positive -> {
                         secondaryBitrate = routing.bitrate
+                        secondaryLastPositiveBitrateAt = SystemClock.elapsedRealtime()
                         confirmSecondaryOutput("bitrate tick")
                     }
                 }
@@ -868,6 +871,7 @@ class RtmpBroadcastService : Service() {
         when (effect) {
             is RecoveryEffect.Publish -> {
                 secondaryBitrate = 0L
+                secondaryLastPositiveBitrateAt = 0L
                 val attempt = secondaryRecoveryDriver.state.attemptsUsed + 1
                 secondaryDetail = "retry $attempt of ${StreamConnectionPolicy.MAX_ATTEMPTS}"
                 recordDiagnostic(DiagnosticEventId.RETRY_SCHEDULED,
@@ -1016,6 +1020,7 @@ class RtmpBroadcastService : Service() {
         secondaryFailureDetail = shortReason(message)
         secondaryConfirmed = false
         secondaryBitrate = 0L
+        secondaryLastPositiveBitrateAt = 0L
         secondaryDetail = ""
         recomputeAggregate()
         secondaryRecoveryDriver.onStop()
@@ -1124,7 +1129,7 @@ class RtmpBroadcastService : Service() {
                 } catch (_: Exception) {
                     false
                 },
-                lastPositiveBitrateMs = if (secondaryBitrate > 0L) SystemClock.elapsedRealtime() else 0L,
+                lastPositiveBitrateMs = secondaryLastPositiveBitrateAt,
                 lastEncoderFpsMs = lastPositiveFpsAt,
                 recovering = secondaryRecoveryDriver.state.phase == StreamPhase.RECONNECTING
             )
@@ -1688,6 +1693,7 @@ class RtmpBroadcastService : Service() {
         primaryFailureDetail = ""
         secondaryFailureDetail = ""
         secondaryBitrate = 0L
+        secondaryLastPositiveBitrateAt = 0L
         secondaryDetail = ""
         secondaryStartupDeadlineMs = 0L
         lastBitrate = 0L
@@ -2756,6 +2762,7 @@ class RtmpBroadcastService : Service() {
         secondaryFailed = false
         secondaryFailureDetail = ""
         secondaryBitrate = 0L
+        secondaryLastPositiveBitrateAt = 0L
         secondaryDetail = "connecting…"
         secondaryStartupDeadlineMs = SystemClock.elapsedRealtime() + STARTUP_TIMEOUT_MS
         recordDiagnostic(DiagnosticEventId.SECONDARY_OUTPUT, "$secondaryLabel attaching to live encoder")
@@ -3847,6 +3854,7 @@ class RtmpBroadcastService : Service() {
         primaryConfirmed = false
         secondaryConfirmed = false
         secondaryBitrate = 0L
+        secondaryLastPositiveBitrateAt = 0L
         lastBitrate = 0L
         val active = display
         display = null
@@ -4318,10 +4326,10 @@ class RtmpBroadcastService : Service() {
         guardDiagnosticAction {
             diagnostics.record(diagnosticToken, id, detail, SystemClock.elapsedRealtime())
             // Persist major failures, not every bitrate tick or retry (bounded I/O).
-            if (id in setOf(DiagnosticEventId.PRIMARY_FAILED, DiagnosticEventId.SECONDARY_FAILED,
-                    DiagnosticEventId.AUTH_FAILED, DiagnosticEventId.RECOVERY_EXPIRED,
-                    DiagnosticEventId.CAPTURE_REAUTH_FAILED)) {
-                persistStreamIncident("$id: $detail")
+            when (id) {
+                DiagnosticEventId.PRIMARY_FAILED, DiagnosticEventId.SECONDARY_FAILED,
+                DiagnosticEventId.AUTH_FAILED, DiagnosticEventId.RECOVERY_EXPIRED,
+                DiagnosticEventId.CAPTURE_REAUTH_FAILED -> persistStreamIncident("$id: $detail")
             }
         }
     }

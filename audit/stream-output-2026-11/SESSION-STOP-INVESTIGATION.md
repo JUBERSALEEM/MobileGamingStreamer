@@ -49,3 +49,15 @@ structure tests passed. Readiness source audit, duplicate imports and diff
 whitespace passed. These are NOT a physical-device/RTMP receiver soak. Added
 three actual Android report-storage instrumentation tests to the existing APK
 install verification job, alongside the 12 rendering tests.
+
+Follow-up review found two telemetry authority defects in the shared-encoder
+path: the primary stop watchdog ignored advancing socket bytes if bitrate
+callbacks fell silent, and secondary/extra samples manufactured a fresh bitrate
+timestamp from a cached positive value. The primary now uses accepted actual
+byte-progress time; secondary/extra timestamps advance only in actual callbacks.
+Added a monitor regression for bytes continuing without callbacks, silence, and
+session reset. The existing strict privacy-deletion structure test needed its
+expected deletion chain extended to include the new stream-report key (not
+removed or bypassed); all 87 Python tests now pass. In-app/web privacy wording
+includes critical stream reports. CI 46485953564 failed at this pre-compilation
+source-test gate, not an APK/codec execution.

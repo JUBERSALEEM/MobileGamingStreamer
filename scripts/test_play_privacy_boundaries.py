@@ -46,7 +46,7 @@ class PlayPrivacyBoundaries(unittest.TestCase):
     def test_deletion_is_scoped_and_disclosed(self):
         text = source("diagnostics/CrashCapture.kt")
         body = text.split("fun clearLocalHistory", 1)[1].split("private fun persistReport", 1)[0]
-        self.assertIn("remove(KEY_REPORT).remove(KEY_CRUMBS).commit()", body)
+        self.assertIn("remove(KEY_REPORT).remove(KEY_STREAM).remove(KEY_CRUMBS).commit()", body)
         self.assertNotIn("StreamKeyVault", body)
         ui = source("ProductPages.kt")
         self.assertIn('Text("Clear local crash history?")', ui)
