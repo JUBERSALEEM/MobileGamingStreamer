@@ -415,6 +415,7 @@ class MainActivity : ComponentActivity() {
     private val broadcastStatusReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent?.action != RtmpBroadcastService.ACTION_STATUS) return
+            pendingCrashReport = CrashCapture.pendingReport(this@MainActivity)
             broadcastActive = intent.getBooleanExtra(RtmpBroadcastService.EXTRA_STATUS_ACTIVE, false)
             status = intent.getStringExtra(RtmpBroadcastService.EXTRA_STATUS_MESSAGE) ?: status
             liveBitrate = intent.getLongExtra(RtmpBroadcastService.EXTRA_STATUS_BITRATE, 0L)
@@ -676,11 +677,11 @@ class MainActivity : ComponentActivity() {
         try {
             val clipboard = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
             clipboard.setPrimaryClip(
-                android.content.ClipData.newPlainText("MGS crash report", report)
+                android.content.ClipData.newPlainText("MGS diagnostic report", report)
             )
-            status = "Crash report copied — paste it to the developer"
+            status = "Diagnostic logs copied — review before sharing"
         } catch (_: Exception) {
-            status = "Couldn't copy the crash report"
+            status = "Couldn't copy diagnostic logs"
         }
     }
 
@@ -732,6 +733,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        pendingCrashReport = CrashCapture.pendingReport(this)
         accessibilityMicEnabled = MgsMicAccessibilityService.isEnabled(this)
         resumeProvisioningIfGrantArrived()
         if (waitingForOverlayPermission) {

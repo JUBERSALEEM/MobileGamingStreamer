@@ -498,6 +498,7 @@ internal class DualOutputEngine(
             releaseAsync()
             return false
         }
+        armProgressWatchdog()
         return true
     }
 
@@ -687,6 +688,31 @@ internal class DualOutputEngine(
         when (outcome) {
             is LossOutcome.Retrying -> callbacks.onPipelineReconnecting(id, outcome.attempt, outcome.reason)
             is LossOutcome.Failed -> callbacks.onPipelineFailed(id, outcome.reason)
+        }
+    }
+
+    // Reuse the existing recovery scheduler; no second executor or codec poller.
+    private val progressWatchdogs = HashMap<String, OutputProgressWatchdog>()
+
+    private fun armProgressWatchdog() {
+        synchronized(stateLock) {
+            if (released.get() || !running.get()) return
+            scheduleLocked("__socket_progress__", 5_000L) {
+                try {
+                    val liveOutputs = synchronized(stateLock) {
+                        outputs.filterKeys { state.byId(it)?.state == PipelineState.LIVE }.toList()
+                    }
+                    for ((id, output) in liveOutputs) {
+                        val progress = output.transportProgress() ?: continue
+                        val stalled = progressWatchdogs.getOrPut(id) { OutputProgressWatchdog() }
+                            .stalled(progress.first, progress.second, android.os.SystemClock.elapsedRealtime())
+                        if (stalled) transportLost(id, progress.first, FailureReason.TRANSPORT_FAILED,
+                            "no socket byte progress for 30 seconds")
+                    }
+                } finally {
+                    armProgressWatchdog()
+                }
+            }
         }
     }
 

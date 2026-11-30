@@ -21,6 +21,7 @@ import java.util.TimeZone
 object CrashCapture {
     const val PREFS = "mgs_crash_prefs"
     private const val KEY_REPORT = "pending_crash_report_v1"
+    private const val KEY_STREAM = "pending_stream_report_v1"
     private const val KEY_CRUMBS = "crash_breadcrumbs_v1"
 
     @Volatile
@@ -100,14 +101,30 @@ object CrashCapture {
     fun pendingReport(context: Context): String? {
         return try {
             val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            val stored = prefs.getString(KEY_REPORT, null) ?: return null
+            val stored = prefs.getString(KEY_REPORT, null) ?: prefs.getString(KEY_STREAM, null) ?: return null
             // Migrate reports written by an older, narrower redactor on first read.
             val clean = stored.lines().joinToString("\n") { CrashReportFormat.redact(it) }
-            if (clean != stored) prefs.edit().putString(KEY_REPORT, clean).apply()
+            // Redact again when reading older stored reports.
             clean.ifBlank { null }
         } catch (_: Exception) {
             null
         }
+    }
+
+    /** Persist one bounded incident, reusing the existing next-launch/copy UI.
+     * No external storage or automatic upload; crashes always take priority.
+     * apply() avoids synchronous disk I/O on the live service's main thread.
+     */
+    @Synchronized
+    fun streamIncident(context: Context, report: String) {
+        try {
+            val clean = report.lineSequence().take(180)
+                .joinToString("\n") { CrashReportFormat.redact(it) }.take(48_000)
+            context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .edit().putString(KEY_STREAM,
+                    "Mobile Gaming Streamer critical stream report\nversion: ${appVersion(context)}\n" +
+                        "time: ${utcNowIso()}\n$clean").apply()
+        } catch (_: Exception) { /* Logging must never stop a stream. */ }
     }
 
     /** Clear the pending report (after the user dismisses it). Never throws. */
@@ -115,7 +132,7 @@ object CrashCapture {
     fun clearReport(context: Context) {
         try {
             context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-                .edit().remove(KEY_REPORT).apply()
+                .edit().remove(KEY_REPORT).remove(KEY_STREAM).apply()
         } catch (_: Exception) {
         }
     }
@@ -124,7 +141,7 @@ object CrashCapture {
     @Synchronized
     fun clearLocalHistory(context: Context): Boolean = try {
         context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit().remove(KEY_REPORT).remove(KEY_CRUMBS).commit()
+            .edit().remove(KEY_REPORT).remove(KEY_STREAM).remove(KEY_CRUMBS).commit()
     } catch (_: Exception) {
         false
     }

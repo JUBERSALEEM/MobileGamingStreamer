@@ -1920,6 +1920,7 @@ class RtmpBroadcastService : Service() {
                     releaseCaptureOwnership()
                     val terminalMessage = BroadcastStatusMessages.DISCONNECTED
                     recordDiagnostic(DiagnosticEventId.STREAM_STOPPED, terminalMessage)
+                    persistStreamIncident(terminalMessage)
                     logTerminalReport(terminalMessage)
                     publishState(false, terminalMessage, 0L)
                     // Halt only after the final status event so it preserves
@@ -3774,6 +3775,7 @@ class RtmpBroadcastService : Service() {
         if (armStopLatch && display == null && activeDualEngine == null) {
             stopLatch.markStopped(SystemClock.elapsedRealtime())
         }
+        if (message != BroadcastStatusMessages.STOPPED) persistStreamIncident(message)
         stopping = true
         CrashCapture.crumb(this, "service stop")
         handler.removeCallbacks(startupTimeout)
@@ -4299,6 +4301,7 @@ class RtmpBroadcastService : Service() {
             "STOPPED" -> BroadcastStatusMessages.STOPPED
             else -> "Stream service ended before a confirmed stop. Last stage: $startupCheckpoint. Review permissions, output settings and network, then retry."
         }
+        if (startupCheckpoint != "STOPPED" && startupCheckpoint != "ERROR") persistStreamIncident(destroyMessage)
         recordDiagnostic(DiagnosticEventId.SERVICE_DESTROYED, destroyMessage)
         logTerminalReport(destroyMessage)
         publishState(false, destroyMessage, 0L)
@@ -4314,6 +4317,12 @@ class RtmpBroadcastService : Service() {
     private fun recordDiagnostic(id: String, detail: String) {
         guardDiagnosticAction {
             diagnostics.record(diagnosticToken, id, detail, SystemClock.elapsedRealtime())
+            // Persist major failures, not every bitrate tick or retry (bounded I/O).
+            if (id in setOf(DiagnosticEventId.PRIMARY_FAILED, DiagnosticEventId.SECONDARY_FAILED,
+                    DiagnosticEventId.AUTH_FAILED, DiagnosticEventId.RECOVERY_EXPIRED,
+                    DiagnosticEventId.CAPTURE_REAUTH_FAILED)) {
+                persistStreamIncident("$id: $detail")
+            }
         }
     }
 
@@ -4322,6 +4331,16 @@ class RtmpBroadcastService : Service() {
      * after the teardown above, and a reporting failure can never affect
      * the terminal state already being published.
      */
+    private fun persistStreamIncident(reason: String) {
+        if (!diagnostics.hasSession) return
+        guardDiagnosticAction {
+            val outputs = activeDualEngine?.lifecycle()?.describe() ?: "shared/single output"
+            CrashCapture.streamIncident(this, "Outputs: $outputs\n" + diagnostics.terminalReport(
+                reason, SystemClock.elapsedRealtime(), recoveryDriver.state.phase,
+                healthMonitor.state, recoveryDriver.state.attemptsUsed, callbackRouter.staleDropped))
+        }
+    }
+
     private fun logTerminalReport(reason: String) {
         if (!diagnostics.hasSession) return
         guardDiagnosticAction {

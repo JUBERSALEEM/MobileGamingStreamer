@@ -1,3 +1,12 @@
+## 0.5.58-dev
+
+- Isolate startup transport failures and retries per output; remove global startup rollback of healthy siblings.
+- Bound initial connection attempts and recover live outputs with no socket-byte progress, using the existing recovery scheduler.
+- Require socket bytes as well as sent-video counters for initial media proof.
+- Scope YouTube stats callbacks and external-completion stops to their worker generation.
+- Persist bounded, redacted critical stream reports using existing crash diagnostics; show COPY LOGS in-app and on next launch.
+- Add startup recovery, retry exhaustion, long-run progress and redaction regression coverage. Physical-device long-session acceptance remains pending.
+
 ## 0.5.57-dev
 
 - Reproduce the bitmap overlay inversion in actual Android compositor output; give Android bitmaps their own upright UV mapping without modifying capture/video/FBO transforms.

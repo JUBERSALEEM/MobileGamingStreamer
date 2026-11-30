@@ -412,9 +412,10 @@ fun StudioShell(
     }
     if (state.crashReport != null) {
         ClayDialog(
-            title = "The app closed unexpectedly",
+            title = if (state.crashReport.startsWith("Mobile Gaming Streamer critical stream report"))
+                "A stream issue was detected" else "The app closed unexpectedly",
             onDismiss = actions.onDismissCrashReport,
-            confirmLabel = "COPY REPORT",
+            confirmLabel = "COPY LOGS",
             onConfirm = actions.onCopyCrashReport,
             dismissLabel = "CLOSE"
         ) {

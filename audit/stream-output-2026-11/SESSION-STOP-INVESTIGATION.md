@@ -23,3 +23,29 @@ resource prerequisite. No rendering, audio routing, permission, or key changes.
 Open validation: Android CI compilation/unit/instrumentation, receiver-side
 fault injection, device stop trace, thermal/long-duration runs. Policy tests do
 not prove socket reconnection or hours of physical-device streaming.
+
+## Follow-up: critical logs and silent-stall recovery
+
+- Existing uncaught-exception capture remains the crash authority; stream
+  incidents reuse its private preferences and copy/dismiss dialog. Crash reports
+  take precedence. Reports redact before storage/read, bound lines/size, and do
+  not upload automatically. Reports surface in foreground status handling or on
+  next resume/launch, never by launching an activity over a game. Native crashes,
+  ANRs, abrupt OS kills and power loss are not guaranteed to yield a Java report.
+- Major output/auth/recovery failures and abnormal stops persist the session
+  timeline and output states. No per-frame log writes. Ordinary user STOP does
+  not raise an incident. Copying is explicit; user must review before sharing.
+- Independent live outputs now sample actual socket-byte progress on the same
+  recovery scheduler every five seconds; 30 seconds without progress initiates
+  the existing generation-scoped bounded retry. New transports reset baseline.
+  Initial LIVE proof also requires positive bytes, not just queue-consumed frames.
+- CI 46484800785 stopped before compile because the version changelog section
+  was missing. Added required changelog and synchronized in-app version label.
+
+Executed host validation: production Kotlin policy/lifecycle/watchdog/redactor
+compiled with Kotlin JVM; 23,282 assertions passed (1,000 startup failure/budget
+cycles and 12 simulated hours of socket-byte samples). 18 multistream Python
+structure tests passed. Readiness source audit, duplicate imports and diff
+whitespace passed. These are NOT a physical-device/RTMP receiver soak. Added
+three actual Android report-storage instrumentation tests to the existing APK
+install verification job, alongside the 12 rendering tests.

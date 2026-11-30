@@ -9,7 +9,7 @@ adb install -r "$app"
 adb install -r "$test"
 adb logcat -c
 set +e
-adb shell am instrument -w -r -e class com.jubersaleem.mobilegamingstreamer.scene.SceneCompositorPixelTest,com.jubersaleem.mobilegamingstreamer.scene.ProjectionCapturePixelTest \
+adb shell am instrument -w -r -e class com.jubersaleem.mobilegamingstreamer.scene.SceneCompositorPixelTest,com.jubersaleem.mobilegamingstreamer.scene.ProjectionCapturePixelTest,com.jubersaleem.mobilegamingstreamer.diagnostics.StreamIncidentTest \
   com.jubersaleem.mobilegamingstreamer.debug.test/androidx.test.runner.AndroidJUnitRunner \
   > render-probe-results/instrumentation.txt 2>&1
 rc=$?
@@ -20,8 +20,8 @@ for name in $(adb shell run-as com.jubersaleem.mobilegamingstreamer.debug ls fil
 done
 set -e
 cat render-probe-results/instrumentation.txt
-if [ "$rc" != 0 ] || ! grep -Eq 'OK \(12 tests\)' render-probe-results/instrumentation.txt; then
+if [ "$rc" != 0 ] || ! grep -Eq 'OK \(15 tests\)' render-probe-results/instrumentation.txt; then
   echo '::error::Actual compositor pixel tests FAILED; see compositor-pixel-evidence'
   exit 1
 fi
-echo '::notice::Actual Android compositor pixel tests passed (12); includes emulator MediaProjection, not physical-device or receiver certification'
+echo '::notice::Actual Android compositor pixel and incident storage tests passed (15); includes emulator MediaProjection, not physical-device or receiver certification'

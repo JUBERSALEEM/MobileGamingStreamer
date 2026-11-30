@@ -349,6 +349,11 @@ class OutputPipeline(
         activeClient
     }
 
+    /** Snapshot belongs to one transport generation; never blocks on network I/O. */
+    fun transportProgress(): Pair<Long, Long>? = synchronized(transportLock) {
+        if (closed || suspended) null else generation to activeClient.bytesSend
+    }
+
     /** Close a client returned by [supersedeTransport]. Safe to call with any client. */
     fun closeTransport(superseded: RtmpClient) {
         try {
@@ -499,7 +504,7 @@ class OutputPipeline(
                                             buffer.position(info.offset)
                                             buffer.limit(info.offset + info.size)
                                             client.sendVideo(buffer, info)
-                                            if (!mediaReported && client.sentVideoFrames > 0L) {
+                                            if (!mediaReported && client.sentVideoFrames > 0L && client.bytesSend > 0L) {
                                                 mediaReported = true
                                                 onMediaSent?.invoke(current)
                                             }
