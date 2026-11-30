@@ -1,3 +1,8 @@
+> **Renewal candidate:** the active native draw path has been rebuilt from the
+> supplied three-engine HTML specification. See [UI-STUDIO-RENEWAL.md](UI-STUDIO-RENEWAL.md)
+> for current implementation and limits. The historical token/renderer description
+> below documents the previous engine and is not proof of the new visuals.
+
 # Theme engine: Clay, Glass and Neumorphism
 
 Status: source change on `arena/42b54d32-mobilegamingstreamer`. Compiled and
