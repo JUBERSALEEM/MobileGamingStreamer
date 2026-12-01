@@ -1,3 +1,9 @@
+## 0.5.60-dev
+
+- Apply dynamic material, palette and light/dark styling to floating controls, guided startup and shared Settings widgets.
+- Refresh overlay theme roles without changing mute state or creating additional chat pollers.
+- Add native HUD gradient optics and six production Settings screenshot probes.
+
 ## 0.5.59-dev
 
 - Extend active material/palette/light-dark styling to guided startup, Settings widgets, floating HUD backgrounds, destination rows, switches and chat refresh hooks.
