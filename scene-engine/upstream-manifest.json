@@ -342,7 +342,7 @@
     },
     {
       "local": "scene-engine/src/main/java/com/arcstream/studio/ui/components/SceneEditorScreen.kt",
-      "sha256": "333871e284360525b6d389f0ba3674b6b168810fc2bed44c4314247932c41c12",
+      "sha256": "35d4afe0be329c0391df88ad9f2402af11a5d0a8431306b2230100092668c070",
       "reason": "Persistent editor action shelf outside inspector scroll, short-window canvas sizing, and inclusion of real scene background in the editor preview model to match programme composition."
     }
   ]

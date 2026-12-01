@@ -125,8 +125,8 @@ class SceneStudioInteractionTest {
     @Test @Config(qualifiers = "w800dp-h360dp", sdk = [34])
     fun editorActionsStayVisibleInShortLandscapeWindow() {
         show(editor = "s1")
-        compose.onNodeWithText("ADD SOURCE").assertIsDisplayed().performClick()
-        compose.onNodeWithText("Add a source").assertExists()
+        compose.onNode(hasText("ADD SOURCE") and hasAnyAncestor(hasTestTag("scene_editor_actions"))).assertIsDisplayed().performClick()
+        compose.onNodeWithText("Text").assertExists()
     }
 
     @Test @Config(qualifiers = "w360dp-h640dp", sdk = [34])
@@ -135,7 +135,7 @@ class SceneStudioInteractionTest {
         compose.onNodeWithTag("reference_scene_list").performScrollToNode(hasTestTag("reference_scene_card_s6"))
         action("s6", "Edit").performClick()
         compose.onNodeWithTag("reference_scene_editor").assertExists()
-        compose.onNodeWithText("ADD SOURCE").assertIsDisplayed()
+        compose.onNode(hasText("ADD SOURCE") and hasAnyAncestor(hasTestTag("scene_editor_actions"))).assertIsDisplayed()
     }
 
     @Test fun hostNavigationIsPresentAtHomeButNotOverEditorGestures() {
@@ -147,7 +147,7 @@ class SceneStudioInteractionTest {
         compose.onNodeWithText("Host navigation").assertIsDisplayed()
         action("s1", "Edit").performScrollTo().performClick()
         compose.onNodeWithText("Host navigation").assertDoesNotExist()
-        compose.onNodeWithText("ADD SOURCE").assertIsDisplayed()
+        compose.onNode(hasText("ADD SOURCE") and hasAnyAncestor(hasTestTag("scene_editor_actions"))).assertIsDisplayed()
     }
 
 }

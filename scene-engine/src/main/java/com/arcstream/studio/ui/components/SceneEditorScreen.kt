@@ -17,6 +17,7 @@ import com.arcstream.studio.capture.ScreenCapture
 import com.arcstream.studio.engine.VideoFrameProvider
 import com.arcstream.studio.capture.CameraCaptureProvider
 import com.arcstream.studio.ui.model.CameraFacing
+import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -777,7 +778,7 @@ internal fun SceneEditorScreen(
         }
         }
             Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp),
+                modifier = Modifier.fillMaxWidth().testTag("scene_editor_actions").padding(horizontal = 14.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 EditorChip(
