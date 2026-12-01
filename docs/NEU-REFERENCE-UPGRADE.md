@@ -46,3 +46,27 @@ Additional renders cover dark mode (`11`), landscape (`12`) and the compact ~411
 The first 12 native renders from source `e764af6`, run `46696542654`, were individually inspected. This found and prompted repairs to the near-invisible light logo, over-tracked text, overly tall telemetry rows, truncated long action text and grey unmuted source indicators. That run compiled production code and passed native screenshot rendering, but instrumentation compilation failed on an invalid test-only `assertDoesNotExist` import; the import was removed for the follow-up run.
 
 The reference's Aethercast branding, five-tab navigation, named Smooth/Ultra presets, dashboard polling dropdown and HDR labels are not copied as fictional controls. Existing MGS destinations, engine-supported modes and truthful state remain. Consequently exact whole-screen pixel identity is **not** asserted: content, navigation and some section grouping intentionally differ. Physical-device shadows/font rasterization, large-font accessibility and live session interaction still need device acceptance. Native screenshots are real UI evidence, not physical-device playback/thermal or receiver certification.
+
+
+## Final verification and visual acceptance record
+
+Final tested source: `721dcfb468e53118909251064d27f316b003c3c8`.
+[Verify-only run 46701303901](https://github.com/JUBERSALEEM/MobileGamingStreamer/actions/runs/46701303901) **passed**:
+
+* Application/reference production Kotlin compilation and both instrumentation-source compilations.
+* Full app and reference unit suites (annotation census: 247 app JUnit XML suite files and 24 scene-engine suite files; these are suite-file counts, not a claim of 271 test cases).
+* Production native screenshot suites, including all14 Neu reference captures, phone/compact/wide and dark variants.
+* Native text-layout regression asserting `Ready to stream` occupies exactly one line.
+* Both-module Android lint.
+
+The final14 screenshots were visually inspected; five diagnostics captures changed after the last width repair and were inspected again. The other nine images were pixel-identical to the preceding reviewed evidence. `09` and `10` intentionally show the same fully-scrolled page (network and audio cards are both visible). Final PNGs were preserved in commit `297345f`; `SOURCE.txt` identifies the exact tested source and run. Separate local checks:99Python tests,611Kotlin files with no duplicate imports,39editor callbacks bound, provenance/release-readiness checks pass.
+
+No APK was packaged or released, and instrumentation was compiled rather than executed on a physical device. The engine is substantially aligned with the supplied Neu material/reading pattern; whole-screen pixel identity is still not asserted for the content/navigation differences described above.
+
+### Actual final native screens
+
+![Neu live composition and routing](../audit/ui-render-review/reference_neu_ice_01_live_metadata.png)
+
+![Neu quality and broadcast action](../audit/ui-render-review/reference_neu_ice_02_live_actions.png)
+
+![Neu diagnostics after intrinsic-width repair](../audit/ui-render-review/reference_neu_ice_08_session.png)

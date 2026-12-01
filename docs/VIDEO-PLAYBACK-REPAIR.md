@@ -28,3 +28,8 @@ The carried reference provider sought with MediaMetadataRetriever for each bitma
 ## Required device follow-up
 
 Build the integrated branch, play 24/30/60fps AVC and HEVC landscape/portrait/rotated clips through short and long loop boundaries; inspect colour, timestamp cadence, decoder errors, GC and CPU/thermal behavior. Repeat with screen static, dual landscape+portrait outputs, editor toggles, source removal/re-addition and background/foreground. Confirm receiver playback separately from the local monitor. Compare scene-home screenshots against an accessible reference commit before asserting exact UI parity.
+
+
+## Integrated verification follow-up
+
+[Run46701303901](https://github.com/JUBERSALEEM/MobileGamingStreamer/actions/runs/46701303901) passed integrated production/instrumentation compilation, full app/reference unit suites, native UI renders and Android lint. This supersedes the initial source-only compilation limitation above, but does not establish physical video loop-boundary smoothness, receiver playback or60fps throughput. No APK release occurred.
