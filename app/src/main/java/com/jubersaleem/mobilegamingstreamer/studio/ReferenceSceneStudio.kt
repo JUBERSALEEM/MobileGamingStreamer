@@ -51,7 +51,6 @@ fun ReferenceSceneStudio(broadcastActive: Boolean, onClose: () -> Unit, onOrient
     var error by remember { mutableStateOf<String?>(null) }
     var pendingScreenLayer by remember { mutableStateOf<String?>(null) }
     var renameId by remember { mutableStateOf<String?>(null) }
-    var renameText by remember { mutableStateOf("") }
     var templatesOpen by remember { mutableStateOf(false) }
     var deleteSceneId by remember { mutableStateOf<String?>(null) }
     val share = rememberScreenShare()
@@ -149,7 +148,7 @@ fun ReferenceSceneStudio(broadcastActive: Boolean, onClose: () -> Unit, onOrient
                                         save()
                                     }) { Text("Select") }
                                     if (broadcastActive) TextButton(onClick = { if (!ReferenceScenes.take(entry)) error = "This take changes the broadcast canvas orientation or enables a new camera capture. Stop and restart with this scene selected to apply it safely." }) { Text("Take") }
-                                    TextButton(onClick = { renameId = entry.id; renameText = entry.name }) { Text("Rename") }
+                                    TextButton(onClick = { renameId = entry.id }) { Text("Rename") }
                                     TextButton(onClick = { library.duplicate(entry.id) }) { Text("Copy") }
                                     TextButton(enabled = library.scenes.size > 1, onClick = { deleteSceneId = entry.id }) { Text("Delete") }
                                 }
@@ -172,11 +171,14 @@ fun ReferenceSceneStudio(broadcastActive: Boolean, onClose: () -> Unit, onOrient
             title = { Text("Delete this scene?") }, text = { Text("This cannot be undone. The current on-air snapshot is not changed.") },
             confirmButton = { TextButton(onClick = { library.delete(id); deleteSceneId = null }) { Text("Delete") } },
             dismissButton = { TextButton(onClick = { deleteSceneId = null }) { Text("Cancel") } }) }
-        renameId?.let { id -> AlertDialog(onDismissRequest = { renameId = null },
-            title = { Text("Rename scene") },
-            text = { OutlinedTextField(value = renameText, onValueChange = { renameText = it.take(80) }, singleLine = true) },
-            confirmButton = { TextButton(enabled = renameText.isNotBlank(), onClick = { library.rename(id, renameText.trim()); renameId = null }) { Text("Save") } },
-            dismissButton = { TextButton(onClick = { renameId = null }) { Text("Cancel") } }) }
+        renameId?.let { id ->
+            library.scenes.firstOrNull { it.id == id }?.let { target ->
+                com.jubersaleem.mobilegamingstreamer.studio.components.RenameDialog(
+                    title = "Rename scene", currentName = target.name,
+                    onDismiss = { renameId = null },
+                    onConfirm = { name -> library.rename(id, name); renameId = null })
+            }
+        }
         error?.let { message -> AlertDialog(onDismissRequest = { error = null },
             title = { Text("Scene studio") }, text = { Text(message) },
             confirmButton = { TextButton(onClick = { error = null }) { Text("OK") } }) }

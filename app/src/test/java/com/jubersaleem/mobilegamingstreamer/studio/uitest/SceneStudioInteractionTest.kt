@@ -76,7 +76,7 @@ class SceneStudioInteractionTest {
         compose.onNode(hasSetTextAction()).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.SetText) {
             it(androidx.compose.ui.text.AnnotatedString("  Gameplay  "))
         }
-        compose.onNodeWithText("Save").performClick()
+        compose.onNodeWithText("RENAME").performClick()
         assertEquals("Gameplay", state.scenes.first { it.id == "s1" }.name)
     }
     @Test fun deleteRequiresExplicitConfirmation() {
@@ -118,7 +118,7 @@ class SceneStudioInteractionTest {
         compose.onNode(hasSetTextAction()).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.SetText) {
             it(androidx.compose.ui.text.AnnotatedString(""))
         }
-        compose.onNodeWithText("Save").assertIsNotEnabled()
+        compose.onNodeWithText("RENAME").assertIsNotEnabled()
         assertEquals("Fixture 1", state.scenes.first { it.id == "s1" }.name)
     }
 
