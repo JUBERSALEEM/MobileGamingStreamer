@@ -48,6 +48,7 @@ class MultistreamCadenceWiring(unittest.TestCase):
         self.assertIn('onFpsChange = { updateSelectedVideo(', text)
         body = text.split('private fun updateSelectedVideo(', 1)[1].split('private fun matchSelectedOutputs', 1)[0]
         self.assertIn('SelectedVideoSettings.apply(', body)
+        self.assertIn('CustomDestinationPolicy.YOUTUBE_ID in ids &&', body)
         self.assertIn('StreamingMode.CUSTOM', body)
         self.assertIn('if (!saved)', body)
         self.assertNotIn('profile.copy(quality = "1440p", fps = 30, videoBitrateKbps = 0)', text)

@@ -2743,7 +2743,9 @@ class MainActivity : ComponentActivity() {
         }
         val ids = LiveSelectionPolicy.orderedOutputs(currentLiveSelection(), liveCustomRecords())
             .map { it.id }.toMutableSet()
-        if (YouTubeDualVerticalSettings.read(this).enabled) ids.add(YouTubeDualVerticalSettings.OUTPUT_ID)
+        if (CustomDestinationPolicy.YOUTUBE_ID in ids && YouTubeDualVerticalSettings.read(this).enabled) {
+            ids.add(YouTubeDualVerticalSettings.OUTPUT_ID)
+        }
         val profiles = com.jubersaleem.mobilegamingstreamer.destinations.SelectedVideoSettings.apply(
             destinationProfiles(), ids, qualityValue, fpsValue)
         val saved = getSharedPreferences(StreamDestinationPolicy.PREFS_NAME, MODE_PRIVATE).edit()
