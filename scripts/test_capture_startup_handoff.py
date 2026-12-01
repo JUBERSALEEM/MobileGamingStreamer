@@ -30,7 +30,10 @@ class CaptureStartupHandoff(unittest.TestCase):
     def test_mirror_cannot_erase_owned_startup(self):
         self.assertIn("broadcastStarting = !broadcastActive && (provisioning || pendingLive ||", A)
     def test_idle_result_visible(self):
-        self.assertIn("if (!broadcastActive && !broadcastStarting) {\n                    Text(text = status", UI)
+        self.assertIn("// Always render the real status", UI)
+        feedback = UI.split("// Always render the real status", 1)[1].split('if (broadcastActive) ClayButton', 1)[0]
+        self.assertIn("Text(text = status", feedback)
+        self.assertNotIn('if (broadcastActive || broadcastStarting', feedback)
     def test_interrupted_pre_service_phase_is_recoverable(self):
         self.assertIn('!broadcastActive && directPhase == "PROVISIONING"', A)
         self.assertIn("Startup was interrupted before screen sharing", A)

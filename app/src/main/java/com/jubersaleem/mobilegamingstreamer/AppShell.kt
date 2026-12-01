@@ -370,6 +370,7 @@ fun StudioShell(
     actions: StudioActions,
     editorState: SceneEditorState = SceneEditorState()
 ) {
+    val sceneHostContext = androidx.compose.ui.platform.LocalContext.current
     val palette = LocalMgsPalette.current
     val style = LocalMgsStyle.current
     if (state.startupGuideVisible && state.broadcastConsentSummary == null &&
@@ -764,7 +765,7 @@ fun StudioShell(
                         customDestinationKeys = state.customDestinationKeys,
                         broadcastTitle = state.broadcastMetadata.title,
                         gameName = state.broadcastMetadata.gameName,
-                        activeSceneName = state.activeSceneName,
+                        activeSceneName = runCatching { com.jubersaleem.mobilegamingstreamer.scene.ReferenceScenes.library(sceneHostContext).active.name }.getOrNull(),
                         onGoLive = actions.onOpenStartupGuide,
                         onStopLive = actions.onStopLive,
                         onToggleDestination = { id, on ->

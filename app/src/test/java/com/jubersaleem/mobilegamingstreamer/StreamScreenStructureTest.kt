@@ -103,10 +103,16 @@ class StreamScreenStructureTest {
     }
 
     @Test
-    fun newUsersSeeThreeStepsOnTheStreamTab() {
+    fun metadataAndRoutingPrecedeThePrimaryActionWithoutHidingGuidance() {
         val stream = src("StreamControlCentre.kt")
-        assertTrue(stream.contains("\"Start in three steps\""))
-        assertTrue("steps hide once a destination is on", stream.contains("destinations.none { it.enabled }"))
+        val body = stream.substring(stream.indexOf("Column(verticalArrangement"))
+        val metadata = body.indexOf("\"Broadcast metadata\"")
+        val routing = body.indexOf("\"Broadcast routing\"")
+        val action = body.indexOf("else \"GO LIVE\"")
+        assertTrue(metadata >= 0 && routing > metadata && action > routing)
+        assertTrue(body.contains("destinations.none { it.enabled }"))
+        assertTrue(body.contains("onOpenStartupGuide"))
+        assertTrue(body.contains("onConnectYouTube"))
     }
 
     @Test
