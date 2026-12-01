@@ -15,9 +15,11 @@ package com.jubersaleem.mobilegamingstreamer.capture
  * - [PARTIAL]: startup completed once, and now at least one output is LIVE but
  *   not every output is. The session keeps running and says which feeds are down.
  * - [LIVE]: every output is LIVE.
+ * - [RECONNECTING]: startup completed, no output is LIVE right now, and at least
+ *   one output is inside a bounded recovery. The session keeps running.
  * - [ENDED]: no output is still active (all stopped or failed), or the set is empty.
  */
-enum class SessionOverall { CONNECTING, PARTIAL, LIVE, ENDED }
+enum class SessionOverall { CONNECTING, PARTIAL, RECONNECTING, LIVE, ENDED }
 
 /**
  * Derive the session state from the per-output states.
@@ -30,6 +32,7 @@ fun PipelineSet.sessionOverall(startupComplete: Boolean): SessionOverall = when 
     allLive -> SessionOverall.LIVE
     !sessionShouldContinue -> SessionOverall.ENDED
     startupComplete && anyLive -> SessionOverall.PARTIAL
+    startupComplete && anyReconnecting -> SessionOverall.RECONNECTING
     else -> SessionOverall.CONNECTING
 }
 
@@ -73,12 +76,24 @@ internal class SessionScopedCallbacks(
     private val token: Long,
     private val target: DualOutputEngine.Callbacks
 ) : DualOutputEngine.Callbacks {
+    override fun onVideoFormat(id: String, width: Int, height: Int, error: String?) {
+        if (gate.accepts(token)) target.onVideoFormat(id, width, height, error)
+    }
+
     override fun onPipelineLive(id: String) {
         if (gate.accepts(token)) target.onPipelineLive(id)
     }
 
     override fun onPipelineFailed(id: String, reason: FailureReason) {
         if (gate.accepts(token)) target.onPipelineFailed(id, reason)
+    }
+
+    override fun onPipelineReconnecting(id: String, attempt: Int, reason: FailureReason) {
+        if (gate.accepts(token)) target.onPipelineReconnecting(id, attempt, reason)
+    }
+
+    override fun onPipelineBitrate(id: String, bps: Long) {
+        if (gate.accepts(token)) target.onPipelineBitrate(id, bps)
     }
 
     override fun onRenderFps(fps: Double) {

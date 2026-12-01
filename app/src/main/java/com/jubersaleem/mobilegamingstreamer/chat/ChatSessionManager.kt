@@ -96,6 +96,37 @@ class ChatSessionManager(
         }
     }
 
+    // Fence callbacks from a stopped worker even if its network request outlives stop().
+    private val callbackLock = Any()
+    private val callbackGenerations = mutableMapOf<ChatProviderId, Long>()
+
+    private fun invalidateCallbacks(id: ChatProviderId) = synchronized(callbackLock) {
+        callbackGenerations[id] = (callbackGenerations[id] ?: 0L) + 1L
+    }
+
+    private fun hostFor(id: ChatProviderId): ChatSessionHost {
+        val generation = synchronized(callbackLock) { callbackGenerations[id] ?: 0L }
+        return object : ChatSessionHost {
+            private fun deliver(block: () -> Unit) = synchronized(callbackLock) {
+                if ((callbackGenerations[id] ?: 0L) == generation) block()
+            }
+            override fun wallMs() = host.wallMs()
+            override fun elapsedMs() = host.elapsedMs()
+            override fun postMessage(message: ChatMessage) = deliver {
+                if (message.provider == id) host.postMessage(message)
+            }
+            override fun postState(provider: ChatProviderId, state: ChatConnectionState, reason: String?) = deliver {
+                if (provider == id) host.postState(provider, state, reason)
+            }
+            override fun postSend(send: ChatSend) = deliver {
+                if (send.provider == id) host.postSend(send)
+            }
+            override fun postNote(provider: ChatProviderId, key: String, value: String) = deliver {
+                if (provider == id) host.postNote(provider, key, value)
+            }
+        }
+    }
+
     /** Exposed for tests (a fake provider drives callbacks through it). */
     fun testHost(): ChatSessionHost = host
 
@@ -104,7 +135,7 @@ class ChatSessionManager(
         submit {
             for ((id, provider) in providers) {
                 if (!prefs.isEnabled(id)) continue
-                provider.start(host)
+                provider.start(hostFor(id))
             }
         }
     }
@@ -112,8 +143,10 @@ class ChatSessionManager(
     /** Stop every provider (started or not — safe to call blind). */
     fun stopAll() {
         submit {
-            for ((_, provider) in providers) {
+            for ((id, provider) in providers) {
+                invalidateCallbacks(id)
                 provider.stop()
+                ChatBus.postState(id, ChatConnectionState.DISCONNECTED)
             }
         }
     }
@@ -123,7 +156,11 @@ class ChatSessionManager(
         submit {
             prefs.setEnabled(id, enabled)
             val provider = providers[id] ?: return@submit
-            if (enabled) provider.start(host) else provider.stop()
+            if (enabled) provider.start(hostFor(id)) else {
+                invalidateCallbacks(id)
+                provider.stop()
+                ChatBus.postState(id, ChatConnectionState.DISCONNECTED)
+            }
         }
     }
 
@@ -195,13 +232,10 @@ class ChatSessionManager(
      * Authorized grant with no worker (that pair renders as a stuck
      * CONNECTING on every surface).
      */
-    fun interactiveGrant(id: ChatProviderId, accessToken: String) {
+    fun interactiveGrant(id: ChatProviderId, accessToken: String, expectedGeneration: Long? = null) {
         submit {
             try {
-                // Let the shared supplier track the newest token so a
-                // later disconnect can revoke exactly this grant.
-                (providers[id] as? YouTubeChatProvider)?.rememberToken(accessToken)
-                (providers[id] as? YouTubeChatProvider)?.onInteractiveGrant(accessToken)
+                (providers[id] as? YouTubeChatProvider)?.onInteractiveGrant(accessToken, expectedGeneration)
                 reviveIfEnabled(id)
             } catch (_: Exception) {
             }
@@ -209,10 +243,10 @@ class ChatSessionManager(
     }
 
     /** Complete an interactive YouTube denial (revives when enabled, same as [interactiveGrant]). */
-    fun interactiveDenied(id: ChatProviderId, reason: String) {
+    fun interactiveDenied(id: ChatProviderId, reason: String, expectedGeneration: Long? = null) {
         submit {
             try {
-                (providers[id] as? YouTubeChatProvider)?.onInteractiveDenied(reason)
+                (providers[id] as? YouTubeChatProvider)?.onInteractiveDenied(reason, expectedGeneration)
                 reviveIfEnabled(id)
             } catch (_: Exception) {
             }
@@ -220,10 +254,10 @@ class ChatSessionManager(
     }
 
     /** Complete an interactive YouTube failure (revives when enabled, same as [interactiveGrant]). */
-    fun interactiveFailed(id: ChatProviderId, reason: String) {
+    fun interactiveFailed(id: ChatProviderId, reason: String, expectedGeneration: Long? = null) {
         submit {
             try {
-                (providers[id] as? YouTubeChatProvider)?.onInteractiveFailed(reason)
+                (providers[id] as? YouTubeChatProvider)?.onInteractiveFailed(reason, expectedGeneration)
                 reviveIfEnabled(id)
             } catch (_: Exception) {
             }
@@ -238,7 +272,7 @@ class ChatSessionManager(
     private fun reviveIfEnabled(id: ChatProviderId) {
         try {
             if (!prefs.isEnabled(id)) return
-            providers[id]?.start(host)
+            providers[id]?.start(hostFor(id))
         } catch (_: Exception) {
         }
     }
@@ -247,7 +281,12 @@ class ChatSessionManager(
     fun unlink(id: ChatProviderId) {
         submit {
             try {
+                invalidateCallbacks(id)
+                // Unlink invalidates authorization before waiting for worker shutdown.
                 (providers[id] as? LinkableChatProvider)?.unlink()
+                providers[id]?.stop()
+                sessionCounts.remove(id)
+                ChatBus.clearProvider(id)
                 ChatBus.postState(id, ChatConnectionState.DISCONNECTED)
             } catch (_: Exception) {
             }

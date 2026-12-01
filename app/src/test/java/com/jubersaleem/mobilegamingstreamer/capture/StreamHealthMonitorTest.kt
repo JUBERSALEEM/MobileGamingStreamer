@@ -16,6 +16,20 @@ import org.junit.Test
  * each test overrides the channels it needs to isolate.
  */
 class StreamHealthMonitorTest {
+    @Test fun socketBytesKeepWatchdogEvidenceFreshWithoutBitrateCallbacks() {
+        val h = Harness().apply { start() }
+        repeat(120) {
+            h.tick(bitrate = 0L)
+            assertEquals(h.now, h.monitor.lastTransmissionProgressMs)
+        }
+        val last = h.monitor.lastTransmissionProgressMs
+        repeat(5) { h.outageTick() }
+        assertEquals(last, h.monitor.lastTransmissionProgressMs)
+        assertFalse(h.monitor.transmissionProgressing)
+        h.monitor.startSession(h.now)
+        assertEquals(0L, h.monitor.lastTransmissionProgressMs)
+    }
+
     private class Harness {
         val monitor = StreamHealthMonitor()
         var now = 0L

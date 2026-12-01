@@ -7,7 +7,7 @@ package com.jubersaleem.mobilegamingstreamer.capture
  * they draw from one MediaProjection, so they are one owner. DIAGNOSTIC is the
  * H.264 capture test, which has its own projection and VirtualDisplay.
  */
-enum class CaptureOwner { BROADCAST, DIAGNOSTIC }
+enum class CaptureOwner { BROADCAST, DIAGNOSTIC, DESIGNER }
 
 /**
  * Single-owner gate for screen capture (pure, no Android types).

@@ -11,6 +11,52 @@ enum class ThemeMode { SYSTEM, LIGHT, DARK }
 
 object ThemePrefs {
     const val KEY_THEME_MODE = "theme_mode_v1"
+    const val KEY_THEME_MATERIAL = "theme_material_v1"
+    const val KEY_THEME_PALETTE = "theme_palette_v1"
+    const val KEY_THEME_WALLPAPER = "theme_wallpaper_v1"
+    const val KEY_THEME_FROST = "theme_frost_blur_v1"
+    const val KEY_THEME_EXTRUDE = "theme_neu_extrude_v1"
+
+    /** Wallpaper. Missing or unknown values fall back to AMBIENT, the shipped look. */
+    fun decodeWallpaper(raw: String?): MgsWallpaper {
+        val key = raw?.trim()?.uppercase()
+        return MgsWallpaper.values().firstOrNull { it.name == key } ?: MgsWallpaper.AMBIENT
+    }
+
+    fun encodeWallpaper(wallpaper: MgsWallpaper): String = wallpaper.name
+
+    /** Frost blur in dp. Unreadable values fall back to the shipped radius, then clamp. */
+    fun decodeFrost(raw: String?): Float =
+        (raw?.trim()?.toFloatOrNull() ?: GlassTokens.BLUR_DP)
+            .let { if (it.isFinite()) it else GlassTokens.BLUR_DP }
+            .coerceIn(MgsStyleSettings.FROST_MIN, MgsStyleSettings.FROST_MAX)
+
+    /** Neumorphic extrusion scale. Unreadable values fall back to 1, then clamp. */
+    fun decodeExtrude(raw: String?): Float =
+        (raw?.trim()?.toFloatOrNull() ?: 1f)
+            .let { if (it.isFinite()) it else 1f }
+            .coerceIn(MgsStyleSettings.EXTRUDE_MIN, MgsStyleSettings.EXTRUDE_MAX)
+
+    /** Float.toString is locale-independent, so the stored value always uses a dot. */
+    fun encodeFloat(value: Float): String = value.toString()
+
+    /** Colour theme. Missing or unknown values fall back to DEFAULT (ProGlass). */
+    fun decodePalette(raw: String?): StudioPalette {
+        val key = raw?.trim()?.uppercase()
+        return StudioPalette.values().firstOrNull { it.name == key } ?: StudioPalette.DEFAULT
+    }
+
+    fun encodePalette(palette: StudioPalette): String = palette.name
+
+    /** Surface style. Missing or unknown values fall back to CLAY, the shipped look. */
+    fun decodeMaterial(raw: String?): MgsMaterial = when (raw?.trim()?.uppercase()) {
+        "GLASS" -> MgsMaterial.GLASS
+        "NEUMORPHISM" -> MgsMaterial.NEUMORPHISM
+        "HYBRID" -> MgsMaterial.HYBRID
+        else -> MgsMaterial.CLAY
+    }
+
+    fun encodeMaterial(material: MgsMaterial): String = material.name
 
     fun decode(raw: String?): ThemeMode = when (raw?.trim()?.uppercase()) {
         "LIGHT" -> ThemeMode.LIGHT

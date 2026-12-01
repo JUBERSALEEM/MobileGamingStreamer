@@ -1,0 +1,148 @@
+package com.jubersaleem.mobilegamingstreamer.scene
+
+import android.content.Context
+import android.graphics.Color
+import android.graphics.SurfaceTexture
+import android.media.projection.MediaProjection
+import android.os.Handler
+import android.os.HandlerThread
+import android.os.Looper
+import android.os.SystemClock
+import android.view.Surface
+import com.arcstream.studio.capture.ScreenCaptureRegistry
+import com.arcstream.studio.engine.BroadcastSceneHolder
+import com.arcstream.studio.ui.model.SceneSourceKind
+import com.jubersaleem.mobilegamingstreamer.capture.OutputTransform
+import com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfile
+import com.jubersaleem.mobilegamingstreamer.sceneengine.ProgrammeCapture
+import com.jubersaleem.mobilegamingstreamer.sceneengine.ProgrammeRenderer
+import com.pedro.encoder.input.sources.OrientationConfig
+import com.pedro.encoder.input.sources.OrientationForced
+import com.pedro.encoder.input.sources.video.VideoSource
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+
+/** Reference compositor -> RootEncoder/dual consumer texture. Projection and publication remain service-owned. */
+class ReferenceSceneSource(context: Context, projection: MediaProjection,
+    private val profile: DestinationProfile? = null,
+    private val onCaptureError: () -> Unit = {}) : VideoSource() {
+    private val capture = ProgrammeCapture(context.applicationContext, projection) {
+        val scene = BroadcastSceneHolder.programmeScene()
+        if (scene.background.needsCapture || scene.sources.any { it.visible && it.kind == SceneSourceKind.SCREEN }) onCaptureError()
+    }
+    @Volatile private var running = false
+    @Volatile private var generation = 0L
+    private data class Resources(val thread: HandlerThread, val handler: Handler,
+        val surface: Surface, val renderer: ProgrammeRenderer, val tick: Runnable)
+    private var resources: Resources? = null
+
+    override fun create(width: Int, height: Int, fps: Int, rotation: Int): Boolean =
+        width > 0 && height > 0 && width % 2 == 0 && height % 2 == 0 && fps > 0
+
+    @Synchronized override fun start(librarySurfaceTexture: SurfaceTexture) {
+        if (running) return
+        check(created) { "Scene source must be initialized first" }
+        this.surfaceTexture = librarySurfaceTexture
+        librarySurfaceTexture.setDefaultBufferSize(width, height)
+        val surface = Surface(librarySurfaceTexture)
+        val renderer = ProgrammeRenderer()
+        val thread = HandlerThread("MGS-ReferenceScene").also { it.start() }
+        val handler = Handler(thread.looper)
+        val token = ++generation
+        val outWidth = width
+        val outHeight = height
+        val interval = 1000L / fps.coerceAtLeast(1)
+        val startedAt = SystemClock.elapsedRealtime()
+        var reportedInputFailure = false
+        val task = object : Runnable {
+            override fun run() {
+                if (!running || generation != token) return
+                val tickAt = SystemClock.elapsedRealtime()
+                try {
+                    val scene = BroadcastSceneHolder.programmeScene()
+                    val needsScreen = scene.background.needsCapture || scene.sources.any {
+                        it.visible && it.kind == SceneSourceKind.SCREEN
+                    }
+                    val input = ScreenCaptureRegistry.frame.value
+                    if (needsScreen && (input == null || tickAt - input.capturedAtMillis > ScreenCaptureRegistry.STALE_AFTER_MS)) {
+                        if (!reportedInputFailure && tickAt - startedAt > 5_000L) {
+                            reportedInputFailure = true
+                            onCaptureError()
+                        }
+                        if (generation == token && running) handler.postDelayed(this, 100L)
+                        return
+                    }
+                    draw(surface, renderer, outWidth, outHeight)
+                } catch (_: Exception) {
+                    if (generation == token) {
+                        running = false
+                        android.util.Log.e("ReferenceScene", "Scene output stopped")
+                        onCaptureError()
+                    }
+                    return
+                }
+                if (running && generation == token)
+                    handler.postDelayed(this, (interval - (SystemClock.elapsedRealtime() - tickAt)).coerceAtLeast(1L))
+            }
+        }
+        resources = Resources(thread, handler, surface, renderer, task)
+        try {
+            capture.start()
+            running = true
+            handler.post(task)
+        } catch (error: Exception) { stop(); throw error }
+    }
+
+    private fun draw(surface: Surface, renderer: ProgrammeRenderer, outWidth: Int, outHeight: Int) {
+        val canvas = surface.lockCanvas(null)
+        try {
+            val aspect = BroadcastSceneHolder.programmeScene().aspect
+            val baseWidth = if (profile == null) outWidth else aspect.width
+            val baseHeight = if (profile == null) outHeight else aspect.height
+            canvas.drawColor(Color.BLACK)
+            canvas.save()
+            try {
+                if (profile != null) {
+                    val resolved = OutputTransform.resolve(baseWidth, baseHeight, outWidth, outHeight, profile.scaling,
+                        cropPanPercent = profile.cropPanPercent, cropTiltPercent = profile.cropTiltPercent)
+                    val placement = (resolved as? OutputTransform.Result.Success)?.placement
+                        ?: error("Invalid destination scene placement")
+                    val dst = placement.destination
+                    val crop = placement.sourceCrop
+                    canvas.clipRect(dst.left, dst.top, dst.right, dst.bottom)
+                    canvas.translate(dst.left.toFloat(), dst.top.toFloat())
+                    canvas.scale(dst.width.toFloat() / crop.width, dst.height.toFloat() / crop.height)
+                    canvas.translate(-crop.left.toFloat(), -crop.top.toFloat())
+                }
+                renderer.draw(canvas, baseWidth, baseHeight)
+            } finally { canvas.restore() }
+        } finally { surface.unlockCanvasAndPost(canvas) }
+    }
+
+    fun onDisplaySizeChanged(width: Int, height: Int) { capture.resize(width, height) }
+    @Synchronized override fun stop() {
+        running = false
+        ++generation
+        capture.stop()
+        val old = resources ?: return
+        resources = null
+        old.handler.removeCallbacks(old.tick)
+        val done = CountDownLatch(1)
+        // Cleanup captures ONLY this session's resources. Repeated stop or a rollback restart
+        // cannot release a newer renderer, and a late old tick cannot post into a new handler.
+        val cleanup = Runnable {
+            try {
+                runCatching { old.renderer.release() }
+                runCatching { old.surface.release() }
+            } finally { done.countDown(); old.thread.quitSafely() }
+        }
+        if (!old.handler.post(cleanup)) cleanup.run()
+        if (Looper.myLooper() != old.thread.looper) {
+            try { done.await(2, TimeUnit.SECONDS) }
+            catch (_: InterruptedException) { Thread.currentThread().interrupt() }
+        }
+    }
+    override fun release() { stop() }
+    override fun isRunning() = running
+    override fun getOrientationConfig() = OrientationConfig(0, height >= width, OrientationForced.NONE)
+}

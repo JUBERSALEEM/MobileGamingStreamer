@@ -70,8 +70,56 @@ class ChatRecoveryPolicyTest {
     /** The worker must act on the policy, not on a hand-written permanent branch. */
     @Test
     fun theWorkerRoutesMessageErrorsThroughThePolicy() {
-        val worker = java.io.File("src/main/java/com/jubersaleem/mobilegamingstreamer/chat/YouTubeChatProvider.kt").readText()
+        val worker = mainSource("chat/YouTubeChatProvider.kt")
         assertTrue(worker.contains("ChatRecoveryPolicy.forMessagesError(page.error, notFoundRetries)"))
         assertTrue(worker.contains("ChatRecoveryPolicy.Action.RE_RESOLVE"))
     }
+
+    // ---- intercepted paths (HTML 404 from a VPN/proxy) ---------------------
+
+    /**
+     * Device-reported: an HTML 404 page (a DOCTYPE body) where YouTube's
+     * JSON error should be. The API never sends HTML — a VPN, proxy or
+     * captive portal intercepted the call. It says NOTHING about the chat,
+     * so it must retry with backoff and never halt the session.
+     */
+    @Test
+    fun aGatewayInterceptionRetriesInsteadOfDying() {
+        val gateway = YouTubeChatApi.parseApiError(
+            "<!DOCTYPE html><html lang=\"en\"><meta charset=\"utf-8\">…404 page…", 404
+        )
+        assertTrue("the HTML body must be classified as a gateway interception", gateway.isGateway())
+        assertEquals("reason must name the interception", "non_json_gateway", gateway.reason)
+        assertTrue("the raw HTML must never reach the user", !gateway.message.contains("<"))
+        assertTrue("an intercepted 404 must not read as a chat not-found", !gateway.isNotFound())
+        assertEquals(
+            "the worker must keep retrying (BACKOFF), never terminate",
+            Action.BACKOFF,
+            ChatRecoveryPolicy.forMessagesError(gateway, 0)
+        )
+    }
+
+    @Test
+    fun realJsonErrorsStillParseAsBefore() {
+        val json = YouTubeChatApi.parseApiError(
+            "{\"error\":{\"code\":404,\"message\":\"chat gone\",\"errors\":[{\"reason\":\"liveChatNotFound\"}]}}",
+            404
+        )
+        assertEquals("liveChatNotFound", json.reason)
+        assertTrue(json.isChatNotFound())
+        assertEquals(Action.RE_RESOLVE, ChatRecoveryPolicy.forMessagesError(json, 0))
+    }
+}
+
+/**
+ * Read a main-source file, resolving the path from BOTH module layouts:
+ * Gradle runs tests with cwd at app/, the JVM harness at the repo root.
+ */
+private fun mainSource(path: String): String {
+    val candidates = listOf(
+        java.io.File("app/src/main/java/com/jubersaleem/mobilegamingstreamer/$path"),
+        java.io.File("src/main/java/com/jubersaleem/mobilegamingstreamer/$path")
+    )
+    return candidates.firstOrNull { it.isFile }?.readText()
+        ?: throw AssertionError("missing source: $path")
 }

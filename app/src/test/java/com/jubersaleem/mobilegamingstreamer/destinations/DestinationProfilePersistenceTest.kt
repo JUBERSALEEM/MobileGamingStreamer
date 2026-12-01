@@ -92,6 +92,50 @@ class DestinationProfilePersistenceTest {
     }
 
     @Test
+    fun invalidNonGeometryFieldsCannotConvertPortraitToLandscapeOnReload() {
+        for (orientation in OutputOrientation.values()) {
+            for (scaling in ScalingMode.values()) {
+                val selected = DestinationProfile(orientation = orientation,
+                    scaling = scaling, cropPanPercent = 35, cropTiltPercent = -20)
+                val stale = listOf(
+                    selected.copy(quality = "2160p"),
+                    selected.copy(fps = 0),
+                    selected.copy(videoCodec = "hevc"),
+                    selected.copy(audioCodec = "opus"),
+                    selected.copy(videoBitrateKbps = -1),
+                    selected.copy(audioBitrateKbps = -1),
+                    selected.copy(audioSampleRate = 12345)
+                )
+                for (profile in stale) {
+                    val raw = DestinationProfileCodec.encode(mapOf("rtmp" to profile))
+                    val reloaded = DestinationProfileCodec.decode(raw).getValue("rtmp")
+                    assertTrue(reloaded.valid)
+                    assertEquals(orientation, reloaded.orientation)
+                    assertEquals(scaling, reloaded.scaling)
+                    assertEquals(35, reloaded.cropPanPercent)
+                    assertEquals(-20, reloaded.cropTiltPercent)
+                    // A second restart must not undo the repaired geometry either.
+                    assertEquals(reloaded, DestinationProfileCodec.decode(
+                        DestinationProfileCodec.encode(mapOf("rtmp" to reloaded))).getValue("rtmp"))
+                }
+            }
+        }
+    }
+
+    @Test
+    fun invalidCropDoesNotResetPortraitOrFill() {
+        val stale = DestinationProfile(orientation = OutputOrientation.PORTRAIT,
+            scaling = ScalingMode.FILL, cropPanPercent = 999, cropTiltPercent = -999)
+        val decoded = DestinationProfileCodec.decode(
+            DestinationProfileCodec.encode(mapOf("rtmp" to stale))).getValue("rtmp")
+        assertTrue(decoded.valid)
+        assertEquals(OutputOrientation.PORTRAIT, decoded.orientation)
+        assertEquals(ScalingMode.FILL, decoded.scaling)
+        assertEquals(100, decoded.cropPanPercent)
+        assertEquals(-100, decoded.cropTiltPercent)
+    }
+
+    @Test
     fun idsAreStableAndNotBasedOnPosition() {
         val encoded = DestinationProfileCodec.encode(sample())
         // The id is the record's first field, so re-ordering the map does

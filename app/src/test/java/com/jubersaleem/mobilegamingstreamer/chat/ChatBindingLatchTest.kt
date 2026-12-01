@@ -54,9 +54,22 @@ class ChatBindingLatchTest {
     /** The holder must replay the binding BEFORE publishing the manager. */
     @Test
     fun theHolderReplaysTheBindingBeforePublishingTheManager() {
-        val holder = java.io.File("src/main/java/com/jubersaleem/mobilegamingstreamer/chat/ChatAndroidWiring.kt").readText()
+        val holder = mainSource("chat/ChatAndroidWiring.kt")
         val replay = holder.indexOf("binding.replay { created.bindSessionMode(it) }")
         val publish = holder.indexOf("manager = created")
         assertEquals(true, replay > 0 && publish > replay)
     }
+}
+
+/**
+ * Read a main-source file, resolving the path from BOTH module layouts:
+ * Gradle runs tests with cwd at app/, the JVM harness at the repo root.
+ */
+private fun mainSource(path: String): String {
+    val candidates = listOf(
+        java.io.File("app/src/main/java/com/jubersaleem/mobilegamingstreamer/$path"),
+        java.io.File("src/main/java/com/jubersaleem/mobilegamingstreamer/$path")
+    )
+    return candidates.firstOrNull { it.isFile }?.readText()
+        ?: throw AssertionError("missing source: $path")
 }

@@ -57,7 +57,11 @@ class ServiceWiringStructureTest {
         assertTrue(service.contains("private fun directRefund(cost: Int)"))
         assertTrue(service.contains("DirectQuota.refund("))
         assertTrue(service.contains("settleDirectRefund(outcome, YouTubeDirectApi.COST_TRANSITION)"))
-        assertTrue(service.contains("refund = ::directRefund, spend = ::directSpend"))
+        assertTrue(service.contains("refund = ::directStatsRefund"))
+        // The stats reservation goes through the stats partition, and a
+        // refused reservation never lands in the session ledger.
+        assertTrue(service.contains("reserved = directStatsSpend(cost)"))
+        assertTrue("stats spend from their own partition slot", service.contains("DirectQuota.STATS_CAP, DirectQuota.KEY_STATS_LEDGER"))
     }
 
     @Test fun extraOutputsAttachFailSampleAndStop() {

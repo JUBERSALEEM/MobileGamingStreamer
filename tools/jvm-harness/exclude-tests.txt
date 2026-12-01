@@ -1,0 +1,16 @@
+# Test files excluded from the local JVM harness, one path per line.
+#
+# The harness compiles only main sources that avoid non-stubbed frameworks
+# (see the import census in run.sh). A test that reaches INTO an excluded
+# main class (e.g. LiveDashboardMetrics, which imports androidx.compose)
+# cannot compile here, so it is listed below and runs only under Gradle
+# (`testDebugUnitTest` in CI / Android Studio).
+#
+# Keep this list minimal: every line below is verification the JVM harness
+# does NOT run.
+app/src/test/java/com/jubersaleem/mobilegamingstreamer/overlay/OverlayLegibilityTest.kt
+app/src/test/java/com/jubersaleem/mobilegamingstreamer/overlay/LiveDashboardLayoutTest.kt
+# Depends on the okhttp3-backed MockYouTubeApiServer (excluded by the census).
+app/src/test/java/com/jubersaleem/mobilegamingstreamer/direct/MockYouTubeIntegrationTest.kt
+# Constructs DualOutputEngine.PipelineInput (the Android glue class is census-excluded).
+app/src/test/java/com/jubersaleem/mobilegamingstreamer/capture/IframeIntervalPerOutputTest.kt

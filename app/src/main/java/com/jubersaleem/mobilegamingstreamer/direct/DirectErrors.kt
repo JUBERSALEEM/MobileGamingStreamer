@@ -68,8 +68,10 @@ object DirectErrors {
     /** Local quota guardrail refused the spend (the API is still authoritative). */
     fun quotaGuardrail(): Failure = Failure(
         Kind.QUOTA,
-        "YouTube control-plane quota is spent for today. The stream keys " +
-            "you already have keep working; provisioning resumes after the daily reset.",
+        "The app's safety cap for YouTube control actions is reached for today " +
+            "(it protects your real YouTube quota — this is NOT YouTube's own " +
+            "limit; check the Account page ledger). Streaming with saved keys " +
+            "keeps working; the cap resets at midnight Pacific.",
         false
     )
 

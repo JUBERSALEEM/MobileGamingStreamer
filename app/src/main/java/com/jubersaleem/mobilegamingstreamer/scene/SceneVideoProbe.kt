@@ -110,7 +110,7 @@ internal object SceneVideoProbe {
     }
 
     private fun parseUri(uriString: String): Uri? {
-        if (uriString.isBlank()) return null
+        if (!isValidImageUri(uriString)) return null
         return try {
             Uri.parse(uriString)
         } catch (_: Throwable) {

@@ -41,7 +41,7 @@ internal enum class SwitchAction {
 
 internal object SceneSwitchPlanner {
     fun resolve(current: SwitchCurrent, newConfig: String?): SwitchAction {
-        val hasScene = SceneConfigCodec.streamableSpecs(newConfig).isNotEmpty()
+        val hasScene = SceneConfigCodec.hasRenderableScene(newConfig)
         if (!hasScene) {
             // Any -> none: leave passthrough alone, otherwise swap home.
             return when (current) {

@@ -48,6 +48,33 @@ class DirectStatsTest {
     }
 
     @Test
+    fun likeCountIsReadLiveFromTheSamePoll() {
+        val t = FakeTransport(
+            200,
+            """{"items":[{"liveStreamingDetails":{"concurrentViewers":"7"},
+               "statistics":{"viewCount":"250","likeCount":"42"}}]}"""
+        )
+        val out = DirectStats.fetch(t, "tok", "vid") { true } as DirectStats.Outcome.Ok
+        assertEquals(42L, out.stats.likes)
+        assertEquals(7L, out.stats.concurrentViewers)
+        assertEquals(250L, out.stats.totalViews)
+    }
+
+    @Test
+    fun missingLikeCountIsNullNotZero() {
+        val t = FakeTransport(200, """{"items":[{"statistics":{"viewCount":"250"}}]}""")
+        val out = DirectStats.fetch(t, "tok", "vid") { true } as DirectStats.Outcome.Ok
+        assertNull(out.stats.likes)
+    }
+
+    @Test
+    fun zeroLikesIsARealValue() {
+        val t = FakeTransport(200, """{"items":[{"statistics":{"viewCount":"3","likeCount":"0"}}]}""")
+        val out = DirectStats.fetch(t, "tok", "vid") { true } as DirectStats.Outcome.Ok
+        assertEquals(0L, out.stats.likes)
+    }
+
+    @Test
     fun apiErrorIsUnavailable() {
         val t = FakeTransport(403, """{"error":{"code":403,"message":"forbidden","errors":[{"reason":"forbidden","message":"forbidden"}]}}""")
         val out = DirectStats.fetch(t, "tok", "vid") { true }

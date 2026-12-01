@@ -1,0 +1,26 @@
+{
+  "screenshot": "Screenshot_20261130_203854_Chrome.jpg",
+  "sha256": "47b836820b232a8488027229bd9f3005a095b6a43b60b681bdabd9fc44521821",
+  "image_size": [
+    3120,
+    1440
+  ],
+  "patch_xywh": [
+    1276,
+    725,
+    214,
+    214
+  ],
+  "threshold": 30,
+  "patch_nonblack_component_pixels": 42186,
+  "left_strip_match_correlation": 0.9470146894454956,
+  "source_to_patch_scale": 0.1475,
+  "inferred_source_patch_xywh_approx": [
+    0.0,
+    -6.779661016949153,
+    1450.8474576271187,
+    1450.8474576271187
+  ],
+  "interpretation": "Supports approximately top-left 1440x1440 game region, not the whole 3120x1440 game merely scaled down",
+  "limits": "Screenshot-space, JPEG, manually chosen search ROI/strip; similarity is not frame identity or a measurement of encoded dimensions, EGL size, source matrix or active route"
+}

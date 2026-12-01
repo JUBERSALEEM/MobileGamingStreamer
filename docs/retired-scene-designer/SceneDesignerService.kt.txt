@@ -1,0 +1,221 @@
+package com.jubersaleem.mobilegamingstreamer.capture
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.graphics.Bitmap
+import android.graphics.PixelFormat
+import android.media.ImageReader
+import android.media.projection.MediaProjection
+import android.media.projection.MediaProjectionManager
+import android.os.Build
+import android.os.Handler
+import android.os.HandlerThread
+import android.os.IBinder
+import android.os.SystemClock
+import com.jubersaleem.mobilegamingstreamer.MainActivity
+import com.jubersaleem.mobilegamingstreamer.R
+import com.jubersaleem.mobilegamingstreamer.scene.*
+import com.pedro.library.view.GlStreamInterface
+
+/** Consent-bound local compositor. No microphone, encoder, destination or RTMP client. */
+class SceneDesignerService : Service() {
+    private var projection: MediaProjection? = null
+    private var source: SceneSource? = null
+    private var renderer: GlStreamInterface? = null
+    private var reader: ImageReader? = null
+    private var worker: HandlerThread? = null
+    private var ticket: Long? = null
+    private var sceneId: String? = null
+    private var orientation: SceneDesignOrientation? = null
+    private var lastFrameAt = 0L
+    private var finished = false
+    @Volatile private var generation = 0L
+    private val main = Handler(android.os.Looper.getMainLooper())
+    private lateinit var ownerThread: HandlerThread
+    private lateinit var owner: Handler
+    private val publishPending = java.util.concurrent.atomic.AtomicBoolean(false)
+    override fun onCreate() {
+        super.onCreate()
+        ownerThread = HandlerThread("MGS-DesignerOwner").also { it.start() }
+        owner = Handler(ownerThread.looper)
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == START) {
+            try { startForeground(903, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION) }
+            catch (_: Exception) {
+                SceneDesignerSession.publish(SceneDesignerSession.State("ERROR", message = "Android refused local screen-sharing service"))
+                finished = true
+                stopSelf(); return START_NOT_STICKY
+            }
+        }
+        owner.post {
+            if (finished) return@post
+            when (intent?.action) {
+                STOP -> finishSession()
+                UPDATE -> {
+                    val scene = SceneConfigCodec.decodeScene(intent.getStringExtra(SCENE)) ?: return@post
+                    if (scene.id != sceneId) return@post
+                    if (scene.orientation != orientation) {
+                        finishSession("Canvas changed. Start local preview again for fresh Android consent.")
+                    } else if (source?.updateScene(localEncoding(scene), SceneTransition.DEFAULT) != true) {
+                        finishSession("Could not update the local composition. Restart preview.")
+                    }
+                }
+                START -> startSession(intent)
+            }
+        }
+        return START_NOT_STICKY
+    }
+
+    private fun localEncoding(scene: StreamScene): String = SceneConfigCodec.encodeScene(
+        // Empty-overlay legacy scenes are still a real full-screen capture in the local designer.
+        if (scene.streamableSpecs().isEmpty() && scene.screenLayout.isLegacy)
+            scene.copy(screenLayout = SceneScreenLayout(sizing = SceneScreenSizing.COVER)) else scene)
+
+    private fun startSession(intent: Intent) {
+        // Foreground service was established on main before consuming this consent.
+        if (source != null || ticket != null) return
+        val acquired = CaptureOwnership.gate.acquire(CaptureOwner.DESIGNER)
+        if (acquired == null) { finishSession("Another capture is active. Stop it before local preview."); return }
+        ticket = acquired
+        try {
+            val scene = requireNotNull(SceneConfigCodec.decodeScene(intent.getStringExtra(SCENE)))
+            val encoded = localEncoding(scene)
+            val data = if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(DATA, Intent::class.java)
+                else @Suppress("DEPRECATION") (intent.getParcelableExtra(DATA) as? Intent)
+            val consent = requireNotNull(data)
+            val token = ++generation
+            sceneId = scene.id; orientation = scene.orientation
+            SceneDesignerSession.publish(SceneDesignerSession.State("STARTING", scene.id,
+                message = "Local screen sharing — nothing is being broadcast"))
+            val manager = getSystemService(MediaProjectionManager::class.java)
+            val activeProjection = requireNotNull(manager.getMediaProjection(intent.getIntExtra(CODE, 0), consent))
+            projection = activeProjection
+            activeProjection.registerCallback(object : MediaProjection.Callback() {
+                override fun onStop() {
+                    owner.post { if (projection === activeProjection && generation == token) finishSession() }
+                }
+            }, main)
+            val portrait = scene.orientation == SceneDesignOrientation.PORTRAIT
+            val width = if (portrait) 1080 else 1920
+            val height = if (portrait) 1920 else 1080
+            val monitorWidth = if (portrait) 216 else 384
+            val monitorHeight = if (portrait) 384 else 216
+            val thread = HandlerThread("MGS-LocalSceneFrames").also { it.start() }; worker = thread
+            val sink = ImageReader.newInstance(monitorWidth, monitorHeight, PixelFormat.RGBX_8888, 3)
+            reader = sink
+            sink.setOnImageAvailableListener({ available ->
+                val image = runCatching { available.acquireLatestImage() }.getOrNull() ?: return@setOnImageAvailableListener
+                var posted = false
+                var reserved = false
+                try {
+                    val now = SystemClock.elapsedRealtime()
+                    if (generation != token || now - lastFrameAt < 200L) return@setOnImageAvailableListener
+                    if (!publishPending.compareAndSet(false, true)) return@setOnImageAvailableListener
+                    reserved = true
+                    val plane = image.planes.firstOrNull() ?: return@setOnImageAvailableListener
+                    val bytes = plane.buffer
+                    val pixels = IntArray(image.width * image.height)
+                    for (y in 0 until image.height) for (x in 0 until image.width) {
+                        val offset = y * plane.rowStride + x * plane.pixelStride
+                        val r = bytes.get(offset).toInt() and 255
+                        val g = bytes.get(offset + 1).toInt() and 255
+                        val b = bytes.get(offset + 2).toInt() and 255
+                        pixels[y * image.width + x] = (255 shl 24) or (r shl 16) or (g shl 8) or b
+                    }
+                    val bitmap = Bitmap.createBitmap(pixels, image.width, image.height, Bitmap.Config.ARGB_8888)
+                    posted = main.post {
+                        try {
+                            if (generation == token) SceneDesignerSession.publish(SceneDesignerSession.State(
+                                "READY", scene.id, bitmap, now, "LOCAL ONLY · not broadcasting"))
+                        } finally { publishPending.set(false) }
+                    }
+                    lastFrameAt = now
+                } catch (_: RuntimeException) {
+                    owner.post { if (generation == token) finishSession("Local preview frame failed. Restart preview.") }
+                } catch (_: OutOfMemoryError) {
+                    owner.post { if (generation == token) finishSession("Not enough memory for local preview.") }
+                } finally {
+                    if (reserved && !posted) publishPending.set(false)
+                    image.close()
+                }
+            }, Handler(thread.looper))
+            val gl = GlStreamInterface(applicationContext)
+            renderer = gl
+            gl.setEncoderSize(monitorWidth, monitorHeight)
+            gl.setCameraOrientation(0); gl.setIsPortrait(portrait)
+            gl.start(); gl.addMediaCodecSurface(sink.surface)
+            val capture = SceneSource(applicationContext, activeProjection, sceneConfig = encoded)
+            source = capture
+            check(capture.init(width, height, 30, 0))
+            capture.start(gl.surfaceTexture)
+            owner.postDelayed({
+                if (generation == token && SceneDesignerSession.state.value.phase == "STARTING")
+                    finishSession("No rendered frame arrived. Stop sharing and retry with fresh consent.")
+            }, 8_000L)
+        } catch (_: Exception) {
+            finishSession("Could not start local screen sharing. Grant fresh Android consent and retry.")
+        }
+    }
+
+    private fun finishSession(error: String = "") {
+        if (finished) return
+        finished = true
+        ++generation
+        val oldSource = source; source = null
+        runCatching { oldSource?.stop() }; runCatching { oldSource?.release() }
+        val oldProjection = projection; projection = null
+        runCatching { oldProjection?.stop() }
+        runCatching { renderer?.stop() }; renderer = null
+        val oldReader = reader; reader = null
+        runCatching { oldReader?.setOnImageAvailableListener(null, null) }
+        // Drain/close after any frame currently being copied, never race Image.close().
+        val oldWorker = worker; worker = null
+        if (oldWorker != null) Handler(oldWorker.looper).post { runCatching { oldReader?.close() }; oldWorker.quitSafely() }
+        else runCatching { oldReader?.close() }
+        ticket?.let { CaptureOwnership.gate.release(it) }; ticket = null
+        sceneId = null; orientation = null
+        if (error.isEmpty()) SceneDesignerSession.clear()
+        else SceneDesignerSession.publish(SceneDesignerSession.State("ERROR", message = error))
+        stopForeground(STOP_FOREGROUND_REMOVE); stopSelf()
+    }
+
+    override fun onDestroy() {
+        owner.post { finishSession(); ownerThread.quitSafely() }
+        super.onDestroy()
+    }
+    override fun onTaskRemoved(rootIntent: Intent?) { owner.post { finishSession() }; super.onTaskRemoved(rootIntent) }
+    private fun notification(): Notification {
+        getSystemService(NotificationManager::class.java).createNotificationChannel(
+            NotificationChannel("scene-designer", "Local scene designer", NotificationManager.IMPORTANCE_LOW))
+        val open = PendingIntent.getActivity(this, 904, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        val stop = PendingIntent.getService(this, 905, Intent(this, SceneDesignerService::class.java).setAction(STOP), PendingIntent.FLAG_IMMUTABLE)
+        return Notification.Builder(this, "scene-designer").setSmallIcon(R.drawable.ic_stat_mgs)
+            .setContentTitle("Local scene preview — NOT LIVE")
+            .setContentText("Screen sharing for scene design only. Stop sharing when finished.")
+            .setContentIntent(open).setOngoing(true)
+            .addAction(Notification.Action.Builder(null, "Stop preview", stop).build()).build()
+    }
+
+    companion object {
+        const val START = "mgs.designer.START"
+        const val STOP = "mgs.designer.STOP"
+        const val UPDATE = "mgs.designer.UPDATE"
+        const val SCENE = "scene"
+        const val DATA = "data"
+        const val CODE = "code"
+        fun requestStop(context: Context) {
+            if (CaptureOwnership.gate.holder() == CaptureOwner.DESIGNER ||
+                SceneDesignerSession.state.value.phase in listOf("STARTING", "READY"))
+                context.startService(Intent(context, SceneDesignerService::class.java).setAction(STOP))
+        }
+    }
+}
