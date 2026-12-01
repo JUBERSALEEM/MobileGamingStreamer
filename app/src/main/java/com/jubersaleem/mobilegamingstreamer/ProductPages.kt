@@ -264,6 +264,7 @@ This policy describes the current development build. It must be reviewed and kep
 
 1. Information handled by the app
 • Screen video: Android MediaProjection captures the screen or app window you explicitly select after Android displays its system consent prompt.
+• Optional scene camera and media: camera layers use Android CAMERA permission. Images and videos you select are read through their selected document access. These sources can appear in local scene previews and in composed output sent to your chosen streaming destination. Scene layouts and selected media references are saved locally.
 • Microphone audio: if you choose a microphone or mixed audio mode, the app uses the microphone after Android permission is granted. Audio may include your voice and nearby sounds.
 • Internal playback audio: if you choose game or mixed audio, the app requests Android playback capture. Android and the game can restrict which audio is capturable; teammate voice chat is not guaranteed to be included.
 • Stream destination and key: the RTMP/RTMPS server address and stream key you enter are used to establish the stream. If “Remember key securely on this device” is enabled, the key is encrypted with an Android Keystore AES-GCM key and its ciphertext is stored only in app-private local storage. If disabled, the key remains in memory for the current app process and is not saved. The key is sent only to the RTMP/RTMPS destination you configure.
@@ -273,12 +274,13 @@ This policy describes the current development build. It must be reviewed and kep
 • Optional Twitch chat: if you link Twitch, the app uses the Twitch device-code flow with the chat:read and chat:edit scopes to read and send chat and to show viewer counts. Tokens are encrypted with an Android Keystore key and stored only in app-private local storage. Twitch may process information under its own terms and privacy policy.
 
 2. How streaming works
-When you start a broadcast, selected screen video and selected audio are sent over your network to the RTMP/RTMPS endpoint you entered. That endpoint and the streaming platform may process, relay, record or make the stream public according to their own settings and policies. Use RTMPS where your provider supports it. Plain RTMP does not encrypt the stream in transit.
+When you start a broadcast, the composed scene (including selected screen, camera or media layers) and selected audio are sent over your network to the RTMP/RTMPS endpoint you entered. That endpoint and the streaming platform may process, relay, record or make the stream public according to their own settings and policies. Use RTMPS where your provider supports it. Plain RTMP does not encrypt the stream in transit.
 
 3. Local processing and developer collection
 The current development build does not require an account and does not include developer-operated analytics, advertising or a developer cloud account service. Temporary interface state is stored locally on the device. An optional stream key is stored locally only when the user enables secure key remembering; the encrypted value is protected by Android Keystore. The developer does not receive a copy of your stream through a separate Mobile Gaming Streamer server. Your chosen streaming provider receives the stream.
 
 4. Permissions
+• CAMERA: optional camera layers in the scene preview and broadcast composition.
 • RECORD_AUDIO: microphone audio and Android playback-capture eligibility for the selected audio mode.
 • MediaProjection consent: screen/app video and eligible internal playback audio for a broadcast you initiate.
 • Accessibility service: microphone concurrency support during gameplay as described above.

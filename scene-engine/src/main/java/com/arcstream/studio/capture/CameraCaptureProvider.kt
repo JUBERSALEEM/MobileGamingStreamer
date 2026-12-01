@@ -266,6 +266,12 @@ object CameraCaptureProvider {
             image.use { image -> processImage(session, image) }
         }, handler)
         try {
+            // Recheck at the resource boundary: permission can change after enumeration.
+            if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+                closeCurrent("Permission required")
+                setStatus(request.facing, "Permission required")
+                return
+            }
             manager.openCamera(cameraId, object : CameraDevice.StateCallback() {
                 override fun onOpened(camera: CameraDevice) {
                     if (current !== session || session.closed) {

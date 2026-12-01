@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- Intentionally no exported component, service, or permission. MGS must own
-         capture arbitration before the imported capture service is registered. -->
+    <!-- The host owns consent and capture arbitration. No exported components. -->
+    <uses-permission android:name="android.permission.CAMERA" />
 </manifest>
