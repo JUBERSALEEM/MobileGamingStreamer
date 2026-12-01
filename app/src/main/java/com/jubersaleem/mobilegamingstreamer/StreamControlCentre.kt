@@ -76,7 +76,8 @@ fun StreamControlCentrePage(
     onOpenAdvanced: () -> Unit,
     onMatchSelectedOutputs: () -> Unit = {},
     onOpenStartupGuide: () -> Unit = {},
-    startupStage: String = "DESTINATIONS"
+    startupStage: String = "DESTINATIONS",
+    qualityContent: (@Composable () -> Unit)? = null
 ) {
     val p = LocalMgsPalette.current
     val kind = classifyBroadcastStatus(status, broadcastActive, broadcastStarting)
@@ -150,6 +151,7 @@ fun StreamControlCentrePage(
         if (destinations.none { it.enabled }) Text(
             "Connect YouTube in Accounts, or add an RTMP destination and turn its switch on.",
             color = p.muted, fontSize = 12.sp, lineHeight = 17.sp)
+        qualityContent?.invoke()
         // Always render the real status, including idle denial/cancellation results.
         run {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {

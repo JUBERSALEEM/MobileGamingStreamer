@@ -795,7 +795,12 @@ fun StudioShell(
                         onOpenAdvanced = { actions.onPageChange(SettingsRoutes.OUTPUT_ENGINEERING) },
                         onMatchSelectedOutputs = actions.onMatchSelectedOutputs,
                         onOpenStartupGuide = actions.onOpenStartupGuide,
-                        startupStage = state.startupStage
+                        startupStage = state.startupStage,
+                        qualityContent = if (palette.material == MgsMaterial.NEUMORPHISM) ({
+                            NeuLiveQualityCard(state.streamingMode, actions.onSelectStreamingMode,
+                                state.quality, state.fps,
+                                onCustomize = { actions.onPageChange(SettingsRoutes.OUTPUT_ENGINEERING) })
+                        }) else null
                     )
                     SettingsRoutes.OUTPUT_ENGINEERING -> streamWorkspace(true)
                     "AUDIO" -> AudioMixerPage(
