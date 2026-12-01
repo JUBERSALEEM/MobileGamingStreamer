@@ -26,12 +26,20 @@ Local source checks: 91 Python checks passed; release-readiness audit passed;
 496 Kotlin files checked with zero duplicate imports. Scoped whitespace check passed.
 These checks do not compile Kotlin or certify the rendered UI.
 
-No Android SDK, Gradle executable or wrapper is available in this checkout. No new
-Android compilation, screenshot inspection, install test or physical device result
-is claimed. Existing chat cards can retain their previous colours until their next
-normal refresh. Native HUD optics are not pixel-identical to Compose surfaces.
+Android CI [46563656922](https://github.com/JUBERSALEEM/MobileGamingStreamer/actions/runs/46563656922)
+passed for source `4b221cccbf4170059af7e3b367418df0137db01c`, version 0.5.60/code 71:
+compilation, 2,536 unit tests, lint, native screenshot generation, pinned-signature
+APK packaging, emulator install/launch and the existing compositor instrumentation.
+The APK is 59,973,558 bytes. The earlier extra destination-card surface and misplaced
+legacy receiver lint annotation were fixed before this passing run; the card
+structure regression test was preserved.
 
-The required cumulative recovery/source dependencies are being checkpointed on the
+Screenshot artifact download still fails at the storage-host connection from this
+workspace, so no visual/reference acceptance or physical-device performance result
+is claimed. Existing chat cards can retain previous colours until their next normal
+refresh. Native HUD optics are not pixel-identical to Compose surfaces.
+
+The required cumulative recovery/source dependencies were checkpointed on the
 active branch together with this follow-up for Android CI compilation. This is a
 build candidate, not visual acceptance. Root mockups and audit PNGs remain outside
 Git. Android CI results supersede the local-tooling limitation only when completed.
