@@ -165,7 +165,7 @@ class SceneStudioInteractionTest {
         compose.onNodeWithTag("scene_collection").assertExists()
         compose.onNodeWithText("LOCAL DESIGN", substring = true).assertDoesNotExist()
         compose.onNodeWithText("Previous scene data", substring = true).assertDoesNotExist()
-        val preview = compose.onNodeWithTag("scene_home_preview").fetchSemanticsNode().boundsInRoot
+        val preview = compose.onNodeWithTag("scene_home_preview", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
         val panel = compose.onNodeWithTag("scene_live_canvas").fetchSemanticsNode().boundsInRoot
         assertTrue(preview.width < panel.width * .35f)
         assertTrue(preview.top >= panel.top && preview.bottom <= panel.bottom)

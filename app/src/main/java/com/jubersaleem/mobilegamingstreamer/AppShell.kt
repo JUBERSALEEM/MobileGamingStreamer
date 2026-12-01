@@ -529,7 +529,7 @@ fun StudioShell(
             status = classifyBroadcastStatus(state.status, state.broadcastActive, state.broadcastStarting).name,
             bottomNavigation = {
                 NeuNavDock(items = clayNavItems, selected = state.page, onSelect = actions.onPageChange,
-                    modifier = Modifier)
+                    modifier = Modifier, softSelected = true)
             }
         )
         return

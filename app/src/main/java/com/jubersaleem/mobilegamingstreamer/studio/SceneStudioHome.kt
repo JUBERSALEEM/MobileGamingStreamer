@@ -18,6 +18,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
@@ -50,26 +51,33 @@ internal fun SceneStudioHome(
     val lavender = Color(0xFFC4A6E3)
     val mint = Color(0xFF9BDDC5)
     val sand = Color(0xFFE6D9A3)
-    Column(Modifier.fillMaxSize().safeDrawingPadding().testTag("reference_scenes_home")) {
-        Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
-            StudioTopPanel("SCENES", status, onClose, onToggleMode, onSettings)
+    val pageTop = if (p.material == MgsMaterial.CLAY && !p.isDark) mixColor(p.background, Color.White, .78f) else p.background
+    val chrome = if (p.material == MgsMaterial.CLAY && !p.isDark)
+        p.copy(surface = Color(0xFFCEB8E6), primary = Color(0xFF9E80BD), primaryDeep = Color(0xFF7A6192)) else p
+    CompositionLocalProvider(LocalTextStyle provides MaterialTheme.typography.bodyMedium.copy(
+        fontFamily = StudioInter, letterSpacing = 0.sp, lineHeight = 14.sp)) {
+    Column(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(pageTop, p.background)))
+        .safeDrawingPadding().testTag("reference_scenes_home")) {
+        Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 16.dp)) {
+            CompositionLocalProvider(LocalMgsPalette provides chrome) {
+                StudioTopPanel("SCENES", status, onClose, onToggleMode, onSettings, compact = true)
+            }
         }
         LazyColumn(Modifier.weight(1f).fillMaxWidth().testTag("reference_scene_list"),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 18.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 18.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)) {
             item("page_heading") {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text("STUDIO", color = p.primaryInk, fontSize = 10.sp, lineHeight = 12.sp,
                         fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
-                    Text("Scenes", color = p.text, fontSize = 24.sp, lineHeight = 28.sp, fontWeight = FontWeight.Bold)
+                    Text("Scenes", color = p.text, fontSize = 18.sp, lineHeight = 22.sp, fontWeight = FontWeight.Bold)
                     Text("Every scene keeps its own layout. The active one goes live when you start.",
-                        color = p.muted, fontSize = 12.sp, lineHeight = 17.sp)
-                    Spacer(Modifier.height(4.dp))
+                        color = p.muted, fontSize = 9.sp, lineHeight = 13.sp)
                     // The Audio destination is the existing mixer, not a second audio owner.
                     Row(Modifier.fillMaxWidth().then(clayInsetModifier(RoundedCornerShape(50))).padding(4.dp)) {
-                        SceneAction("Scenes", {}, Modifier.weight(1f), lavender)
-                        TextButton(onClick = onAudio, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
-                            Text("Audio", color = p.muted, fontSize = 12.sp)
+                        SceneAction("Scenes", {}, Modifier.weight(1f), lavender, compact = true)
+                        TextButton(onClick = onAudio, modifier = Modifier.weight(1f).height(28.dp)) {
+                            Text("Audio", color = p.muted, fontSize = 9.sp, lineHeight = 12.sp)
                         }
                     }
                 }
@@ -79,11 +87,18 @@ internal fun SceneStudioHome(
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         SceneEmblem(blue)
                         Column(Modifier.weight(1f)) {
-                            Text("Live canvas", color = p.text, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                            Text("Live canvas", color = p.text, fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Bold)
                             Text("${active.name} · ${active.aspect.label} · ${active.aspect.pixels}",
-                                color = p.muted, fontSize = 11.sp, lineHeight = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                color = p.muted, fontSize = 9.sp, lineHeight = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         }
-                        ClayStatusPill(active.sources.size.toString(), ClayTone.Active)
+                        Row(Modifier.clayMaterial(scenePaintPalette(mint), RoundedCornerShape(50),
+                            if (p.material == MgsMaterial.CLAY && !p.isDark) mint else p.successSoft,
+                            rank = ClayRank.Chip).padding(horizontal = 7.dp, vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Box(Modifier.size(6.dp).background(p.success, CircleShape))
+                            Text(active.sources.size.toString(), color = p.text, fontSize = 8.sp, lineHeight = 10.sp,
+                                fontWeight = FontWeight.Bold)
+                        }
                         Box {
                             StudioMore("Canvas actions", { canvasMenu = true })
                             DropdownMenu(canvasMenu, { canvasMenu = false }) {
@@ -105,12 +120,12 @@ internal fun SceneStudioHome(
                             Box(Modifier.size(64.dp, 112.dp).clip(RoundedCornerShape(12.dp)).testTag("scene_home_preview"),
                                 contentAlignment = Alignment.Center) { monitor() }
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                                Text(active.summary, color = p.text, fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                                Text(active.summary, color = p.text, fontSize = 9.sp, lineHeight = 12.sp, fontWeight = FontWeight.Bold,
                                     maxLines = 3, overflow = TextOverflow.Ellipsis)
                                 Text("${active.aspect.pixels} · you place and size every source", color = p.muted,
-                                    fontSize = 10.sp, lineHeight = 14.sp)
+                                    fontSize = 8.sp, lineHeight = 11.sp)
                                 Text(if (saved) "SAVED ON THIS DEVICE · TAP TO EDIT" else "UNSAVED CHANGES · TAP TO EDIT",
-                                    color = if (saved) p.successDeep else p.warningDeep, fontSize = 9.sp, lineHeight = 12.sp,
+                                    color = if (saved) p.successDeep else p.warningDeep, fontSize = 7.sp, lineHeight = 10.sp,
                                     fontWeight = FontWeight.Bold)
                             }
                         }
@@ -126,8 +141,9 @@ internal fun SceneStudioHome(
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         SceneEmblem(lavender)
                         Column(Modifier.weight(1f)) {
-                            Text("Scenes", color = p.text, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                            Text("${scenes.size} saved · each keeps its own canvas", color = p.muted, fontSize = 11.sp)
+                            Text("Scenes", color = p.text, fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Bold)
+                            Text("${scenes.size} ${if (saved) "saved" else "scenes"} · each keeps its own canvas", color = p.muted,
+                                fontSize = 9.sp, lineHeight = 12.sp)
                         }
                         Box {
                             StudioMore("Scene collection actions", { collectionMenu = true })
@@ -144,21 +160,21 @@ internal fun SceneStudioHome(
                             var menu by remember(entry.id) { mutableStateOf(false) }
                             val selected = entry.id == active.id
                             Row(Modifier.fillMaxWidth().testTag("reference_scene_card_${entry.id}")
-                                .then(Modifier.clayMaterial(p, RoundedCornerShape(28.dp),
+                                .then(Modifier.clayMaterial(scenePaintPalette(lavender), RoundedCornerShape(28.dp),
                                     if (p.material == MgsMaterial.CLAY && !p.isDark) lavender else p.surface,
                                     rank = ClayRank.Control))
                                 .clip(RoundedCornerShape(28.dp)).clickable(role = Role.Button,
-                                    onClickLabel = "Edit ${entry.name}") { onEdit(entry.id) }.padding(10.dp),
+                                    onClickLabel = "Edit ${entry.name}") { onEdit(entry.id) }.padding(8.dp),
                                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 SceneEmblem(if (selected) mint else lavender)
                                 Column(Modifier.weight(1f)) {
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        Text(entry.name, color = p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                                        Text(entry.name, color = p.text, fontSize = 11.sp, lineHeight = 14.sp, fontWeight = FontWeight.Bold,
                                             maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, false))
                                         if (selected) Box(Modifier.size(6.dp).background(p.success, CircleShape))
                                     }
-                                    Text("${entry.aspect.label} · ${entry.summary}", color = p.muted, fontSize = 10.sp,
-                                        lineHeight = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                    Text("${entry.aspect.label} · ${entry.summary}", color = p.muted, fontSize = 9.sp,
+                                        lineHeight = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                 }
                                 Box {
                                     StudioMore("Actions for ${entry.name}", { menu = true }, Modifier.testTag("scene_menu_${entry.id}"))
@@ -184,7 +200,10 @@ internal fun SceneStudioHome(
                 }
             }
         }
-        Box(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp)) { bottomNavigation() }
+        Box(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp)) {
+            CompositionLocalProvider(LocalMgsPalette provides chrome) { bottomNavigation() }
+        }
+    }
     }
 }
 
@@ -195,27 +214,27 @@ private fun StudioPlate(tint: Color, modifier: Modifier = Modifier, inner: Boole
     val fill = if (p.material == MgsMaterial.CLAY && !p.isDark) {
         if (inner) mixColor(tint, Color.White, .38f) else tint
     } else if (inner) p.elevated else p.surface
-    Column(modifier.fillMaxWidth().clayMaterial(p, shape, fill, rank = if (inner) ClayRank.Control else ClayRank.Card)
-        .padding(if (inner) 12.dp else 14.dp), verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
+    Column(modifier.fillMaxWidth().clayMaterial(scenePaintPalette(tint), shape, fill, rank = if (inner) ClayRank.Control else ClayRank.Card)
+        .padding(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
 }
 
 @Composable
-private fun SceneAction(label: String, onClick: () -> Unit, modifier: Modifier, tint: Color, icon: ImageVector? = null) {
+private fun SceneAction(label: String, onClick: () -> Unit, modifier: Modifier, tint: Color, icon: ImageVector? = null, compact: Boolean = false) {
     val p = LocalMgsPalette.current
     val shape = RoundedCornerShape(50)
-    Row(modifier.clayMaterial(p, shape, if (p.material == MgsMaterial.CLAY && !p.isDark) tint else p.surface,
+    Row(modifier.clayMaterial(scenePaintPalette(tint), shape, if (p.material == MgsMaterial.CLAY && !p.isDark) tint else p.surface,
         rank = ClayRank.Control).clip(shape).clickable(role = Role.Button, onClickLabel = label, onClick = onClick)
-        .heightIn(min = 48.dp).padding(horizontal = 8.dp, vertical = 8.dp),
+        .heightIn(min = if (compact) 28.dp else 36.dp).padding(horizontal = 8.dp, vertical = if (compact) 4.dp else 6.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
-        if (icon != null) Icon(icon, null, tint = p.text, modifier = Modifier.size(16.dp))
-        Text(label, color = p.text, fontSize = 10.sp, lineHeight = 13.sp, fontWeight = FontWeight.Bold, maxLines = 2)
+        if (icon != null) Icon(icon, null, tint = p.text, modifier = Modifier.size(14.dp))
+        Text(label, color = p.text, fontSize = 9.sp, lineHeight = 12.sp, fontWeight = FontWeight.Bold, maxLines = 2)
     }
 }
 
 @Composable
 private fun SceneEmblem(tint: Color) {
     val p = LocalMgsPalette.current
-    Box(Modifier.size(36.dp).clayMaterial(p, CircleShape,
+    Box(Modifier.size(36.dp).clayMaterial(scenePaintPalette(tint), CircleShape,
         if (p.material == MgsMaterial.CLAY && !p.isDark) tint else p.elevated, rank = ClayRank.Chip), contentAlignment = Alignment.Center) {
         Icon(Icons.Rounded.Layers, null, tint = p.text, modifier = Modifier.size(22.dp))
     }
@@ -224,7 +243,16 @@ private fun SceneEmblem(tint: Color) {
 @Composable
 private fun StudioMore(label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val p = LocalMgsPalette.current
-    IconButton(onClick, modifier.size(48.dp).clayMaterial(p, CircleShape, p.elevated, rank = ClayRank.Chip)) {
+    IconButton(onClick, modifier.size(36.dp).clayMaterial(p, CircleShape, p.elevated, rank = ClayRank.Chip)) {
         Icon(Icons.Rounded.MoreHoriz, label, tint = p.text)
     }
+}
+
+/** Keep sky/mint/sand plates in their own pigment, rather than shading every plate with purple. */
+@Composable
+private fun scenePaintPalette(tint: Color): MgsPalette {
+    val p = LocalMgsPalette.current
+    if (p.material != MgsMaterial.CLAY || p.isDark) return p
+    val shade = mixColor(tint, p.text, .22f)
+    return p.copy(primary = shade, primaryDeep = shade)
 }

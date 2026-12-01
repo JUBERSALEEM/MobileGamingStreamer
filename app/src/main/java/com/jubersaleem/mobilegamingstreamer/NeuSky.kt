@@ -551,7 +551,8 @@ fun NeuNavDock(
     items: List<ClayNavItem>,
     selected: String,
     onSelect: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    softSelected: Boolean = false
 ) {
     val p = LocalMgsPalette.current
     val dockShape = RoundedCornerShape(34.dp)
@@ -570,7 +571,7 @@ fun NeuNavDock(
                         .weight(1f)
                         .then(if (chosen) Modifier.clayMaterial(p, itemShape,
                             when (p.material) {
-                                MgsMaterial.CLAY -> p.primary
+                                MgsMaterial.CLAY -> if (softSelected) p.elevated else p.primary
                                 MgsMaterial.NEUMORPHISM -> p.primarySoft
                                 else -> p.surface
                             },
@@ -586,12 +587,12 @@ fun NeuNavDock(
                     Icon(
                         item.icon,
                         contentDescription = null,
-                        tint = if (chosen && p.material == MgsMaterial.CLAY) p.onPrimary else if (chosen) p.primaryInk else p.muted,
+                        tint = if (chosen && p.material == MgsMaterial.CLAY && !softSelected) p.onPrimary else if (chosen) p.primaryInk else p.muted,
                         modifier = Modifier.size(21.dp)
                     )
                     Text(
                         text = item.label,
-                        color = if (chosen && p.material == MgsMaterial.CLAY) p.onPrimary else if (chosen) p.primaryInk else p.muted,
+                        color = if (chosen && p.material == MgsMaterial.CLAY && !softSelected) p.onPrimary else if (chosen) p.primaryInk else p.muted,
                         fontSize = 10.5.sp,
                         fontWeight = if (chosen) FontWeight.ExtraBold else FontWeight.Bold,
                         maxLines = 1

@@ -35,8 +35,10 @@ class SceneStudioScreenshotTest {
         compose.setContent { MgsTheme(material = material) {
             ReferenceSceneStudio(false, {}, {}, libraryOverride = library, saveOverride = { true },
                 initialEditorId = if (edit) "s1" else null,
-                bottomNavigation = { NeuNavDock(clayNavItems, "SCENES", {}) })
+                bottomNavigation = { NeuNavDock(clayNavItems, "SCENES", {}, softSelected = true) })
         } }
+        compose.mainClock.advanceTimeBy(500)
+        compose.waitForIdle()
         compose.onNodeWithTag(if (edit) "reference_scene_editor" else "reference_scenes_home").assertExists()
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/reference_scene_$name.png")
     }

@@ -38,7 +38,7 @@ import androidx.compose.ui.unit.sp
 /** Screenshot-guided capsule header. Navigation/actions stay real host callbacks. */
 @Composable
 internal fun StudioTopPanel(page: String, status: String, onBack: () -> Unit,
-    onToggleMode: () -> Unit, onSettings: () -> Unit) {
+    onToggleMode: () -> Unit, onSettings: () -> Unit, compact: Boolean = false) {
     val p = LocalMgsPalette.current
     var actionsOpen by remember { mutableStateOf(false) }
     val title = when (page) {
@@ -51,31 +51,32 @@ internal fun StudioTopPanel(page: String, status: String, onBack: () -> Unit,
     val modeIcon = if (p.isDark) Icons.Rounded.LightMode else Icons.Rounded.DarkMode
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        HeaderAction(Icons.AutoMirrored.Rounded.ArrowBack, "Back", onBack)
+        HeaderAction(Icons.AutoMirrored.Rounded.ArrowBack, "Back", onBack, compact)
         Row(Modifier.weight(1f).then(clayRaisedModifier(RoundedCornerShape(50)))
-            .padding(horizontal = 8.dp, vertical = 8.dp),
+            .padding(horizontal = if (compact) 6.dp else 8.dp, vertical = if (compact) 4.dp else 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Box(Modifier.size(36.dp).background(p.primary, RoundedCornerShape(12.dp)),
+            Box(Modifier.size(if (compact) 28.dp else 36.dp).background(p.primary, RoundedCornerShape(12.dp)),
                 contentAlignment = Alignment.Center) {
                 Image(painterResource(R.drawable.ic_mgs_clay_mark),
                     contentDescription = "Mobile Gaming Streamer",
                     modifier = Modifier.size(46.dp))
             }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(title, color = p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(if (compact) 2.dp else 3.dp),
+                horizontalAlignment = if (compact) Alignment.CenterHorizontally else Alignment.Start) {
+                Text(title, color = p.text, fontSize = if (compact) 11.sp else 13.sp, lineHeight = if (compact) 13.sp else 20.sp, fontWeight = FontWeight.Bold,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Row(verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     Box(Modifier.size(6.dp).background(p.primary, CircleShape))
-                    Text("$status · $MgsVersionName", color = p.muted, fontSize = 9.sp,
+                    Text("$status · $MgsVersionName", color = p.muted, fontSize = if (compact) 7.sp else 9.sp, lineHeight = if (compact) 10.sp else 14.sp,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
-        HeaderAction(modeIcon, modeLabel, onToggleMode)
+        HeaderAction(modeIcon, modeLabel, onToggleMode, compact)
         Box {
-            HeaderAction(Icons.Rounded.MoreHoriz, "More actions", { actionsOpen = true })
+            HeaderAction(Icons.Rounded.MoreHoriz, "More actions", { actionsOpen = true }, compact)
             DropdownMenu(expanded = actionsOpen, onDismissRequest = { actionsOpen = false },
                 shape = RoundedCornerShape(28.dp), containerColor = p.surface,
                 modifier = Modifier.widthIn(min = 240.dp, max = 320.dp)) {
@@ -100,12 +101,12 @@ internal fun StudioTopPanel(page: String, status: String, onBack: () -> Unit,
 /** Circular header controls without changing the shape of icon buttons elsewhere. */
 @Composable
 private fun HeaderAction(icon: androidx.compose.ui.graphics.vector.ImageVector,
-    label: String, onClick: () -> Unit) {
+    label: String, onClick: () -> Unit, compact: Boolean) {
     val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     androidx.compose.material3.IconButton(onClick = onClick,
         interactionSource = interaction,
-        modifier = Modifier.size(48.dp).then(clayRaisedModifier(CircleShape))) {
+        modifier = Modifier.size(if (compact) 36.dp else 48.dp).then(clayRaisedModifier(CircleShape))) {
         Icon(icon, contentDescription = label, tint = LocalMgsPalette.current.text,
-            modifier = Modifier.size(23.dp))
+            modifier = Modifier.size(if (compact) 19.dp else 23.dp))
     }
 }

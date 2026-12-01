@@ -190,7 +190,7 @@ fun ReferenceSceneStudio(broadcastActive: Boolean, onClose: () -> Unit, onOrient
 /** Actual reference compositor output; selection handles are never part of this monitor. */
 @Composable
 private fun LocalProgrammeMonitor(scene: SceneState, broadcastActive: Boolean, enabled: Boolean) {
-    var monitorWidth by remember { mutableIntStateOf(720) }
+    var monitorWidth by remember { mutableIntStateOf(256) }
     var frame by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
     val lifecycle = (LocalContext.current as? androidx.lifecycle.LifecycleOwner)?.lifecycle
     LaunchedEffect(scene, lifecycle, broadcastActive, enabled, monitorWidth) {
