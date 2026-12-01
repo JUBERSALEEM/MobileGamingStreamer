@@ -117,7 +117,8 @@ class ReferenceSceneSource(context: Context, private val projection: MediaProjec
                     canvas.scale(dst.width.toFloat() / crop.width, dst.height.toFloat() / crop.height)
                     canvas.translate(-crop.left.toFloat(), -crop.top.toFloat())
                 }
-                renderer.draw(canvas, baseWidth, baseHeight, ReferenceScenes.programme(profile?.sceneId.orEmpty()))
+                renderer.draw(canvas, baseWidth, baseHeight, ReferenceScenes.programme(profile?.sceneId.orEmpty()),
+                    ReferenceScenes.transition(profile?.sceneId.orEmpty()))
             } finally { canvas.restore() }
         } finally { surface.unlockCanvasAndPost(canvas) }
     }

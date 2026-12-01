@@ -60,6 +60,7 @@ class MaterialReferenceScreenshotTest {
     fun neuAudioLandscape() = show(MgsMaterial.NEUMORPHISM, false, landscape = true)
     @Test fun clayStreamLavender() = show(MgsMaterial.CLAY, false, page = "STREAM")
     @Test fun neuStreamLavender() = show(MgsMaterial.NEUMORPHISM, false, page = "STREAM")
+    @Test fun clayDiagnosticsLavender() = show(MgsMaterial.CLAY, false, page = SettingsRoutes.DIAGNOSTICS)
     @Test fun neuDiagnosticsLavender() = show(MgsMaterial.NEUMORPHISM, false, page = SettingsRoutes.DIAGNOSTICS)
 
 }

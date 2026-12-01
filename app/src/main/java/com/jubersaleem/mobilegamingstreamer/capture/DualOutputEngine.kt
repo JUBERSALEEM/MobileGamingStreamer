@@ -174,7 +174,6 @@ internal class DualOutputEngine(
     private var scratchSurface: EGLSurface = EGL14.EGL_NO_SURFACE
     /** The session's single VirtualDisplay when this engine owns capture. */
     private var virtualDisplay: android.hardware.display.VirtualDisplay? = null
-    @Volatile private var referenceSource: com.jubersaleem.mobilegamingstreamer.scene.ReferenceSceneSource? = null
 
     /**
      * True once THIS engine has started the shared audio source.
@@ -941,7 +940,6 @@ internal class DualOutputEngine(
     private fun applyPendingCaptureSize(texture: SurfaceTexture): Boolean {
         val size = captureSizes.take() ?: return false
         referenceCapture?.let { it.resize(size.width, size.height); return false }
-        referenceSource?.let { it.onDisplaySizeChanged(size.width, size.height); return false }
         if (size.width == sourceWidth && size.height == sourceHeight) return false
         val capture = virtualDisplay ?: return false
         // Keep the producer buffer and VirtualDisplay identical. Resizing only
@@ -975,7 +973,8 @@ internal class DualOutputEngine(
             val input = inputs.first { it.id == pipeline.id }
             val (width, height) = input.profile.dimensions()
             sceneRenderer.draw(pipeline.id, width, height,
-                com.jubersaleem.mobilegamingstreamer.scene.ReferenceScenes.programme(input.profile.sceneId))
+                com.jubersaleem.mobilegamingstreamer.scene.ReferenceScenes.programme(input.profile.sceneId),
+                com.jubersaleem.mobilegamingstreamer.scene.ReferenceScenes.transition(input.profile.sceneId))
             return
         }
         val placement = pipeline.placement
@@ -1225,7 +1224,7 @@ internal class DualOutputEngine(
     }
 
     /** True once this engine really owns the session's capture. */
-    val ownsCapture: Boolean get() = referenceCapture != null || referenceSource?.isRunning() == true || virtualDisplay != null
+    val ownsCapture: Boolean get() = referenceCapture != null || virtualDisplay != null
 
     /**
      * Stop ONE pipeline without disturbing the other.
@@ -1317,7 +1316,6 @@ internal class DualOutputEngine(
         // Sockets stay open until the audio producer has stopped (below).
         // Release capture BEFORE the GL objects it renders into.
         referenceCapture?.stop(); referenceCapture = null
-        referenceSource?.release(); referenceSource = null
         try {
             virtualDisplay?.release()
         } catch (_: Exception) {
@@ -1342,7 +1340,6 @@ internal class DualOutputEngine(
         // Setup can finish late after a startup timeout. Joining above ensures
         // it cannot start audio or publish another output behind this cleanup.
         referenceCapture?.stop(); referenceCapture = null
-        referenceSource?.release(); referenceSource = null
         try { virtualDisplay?.release() } catch (_: Exception) { }
         virtualDisplay = null
         // Stop the shared audio encoder BEFORE the transports it feeds are

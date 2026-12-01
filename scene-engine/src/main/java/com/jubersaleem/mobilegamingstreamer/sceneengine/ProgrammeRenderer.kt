@@ -28,11 +28,11 @@ class ProgrammeRenderer {
         override fun backgroundImage(background: SceneBackground) = if (background.mode == BackgroundMode.BLUR) screen?.bitmap else BroadcastSceneHolder.background(background)
     })
     fun release() { compositor.release() }
-    fun draw(canvas: Canvas, width: Int, height: Int, draft: SceneState? = null) {
+    fun draw(canvas: Canvas, width: Int, height: Int, draft: SceneState? = null, transitionOverride: com.arcstream.studio.ui.model.TransitionFrame? = null) {
         screen = ScreenCaptureRegistry.frame.value?.takeIf {
             android.os.SystemClock.elapsedRealtime() - it.capturedAtMillis <= ScreenCaptureRegistry.STALE_AFTER_MS
         }
-        val transition = if (draft == null) BroadcastSceneHolder.currentTransition() else null
+        val transition = transitionOverride ?: if (draft == null) BroadcastSceneHolder.currentTransition() else null
         fun plan(scene: SceneState) = SceneRenderPlan.of(scene, width, height) { layer ->
             val liveAspect = if (layer.kind == SceneSourceKind.SCREEN) screen?.aspect else BroadcastSceneHolder.sourceAspect(layer)
             liveAspect?.let { layer.contentAspectFor(it) } ?: layer.croppedAspect

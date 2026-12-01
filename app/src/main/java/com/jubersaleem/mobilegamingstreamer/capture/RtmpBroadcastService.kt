@@ -2061,6 +2061,11 @@ class RtmpBroadcastService : Service() {
                 refuseDualStart("Landscape and portrait outputs require separate encoder canvases; the handoff incorrectly requested a shared encoder.")
                 return
             }
+            if (dualPlan != null && dualPlan.entries.map { it.sceneId }.distinct().size > 1 &&
+                dualPlan.pipelineEntries.size != dualPlan.entries.size) {
+                refuseDualStart("Different scenes require independent composition pipelines; reviewed assignments cannot share one canvas.")
+                return
+            }
             val sceneProblem = com.jubersaleem.mobilegamingstreamer.scene.ReferenceScenes.assignmentProblem(this,
                 dualPlan?.entries?.map { it.label to it.toProfile() }.orEmpty())
             if (sceneProblem != null) { refuseDualStart(sceneProblem); return }

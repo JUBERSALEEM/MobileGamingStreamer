@@ -35,8 +35,9 @@ class LocalSceneDesignerTest {
     }
     @Test fun sharedAndIndependentOutputsBothUseReferenceSceneProducer() {
         assertTrue(app("capture/RtmpBroadcastService").contains("ReferenceSceneSource(this, projection, sharedCaptureProfile)"))
-        assertTrue(app("capture/DualOutputEngine").contains("ReferenceSceneSource(context, projection, onCaptureError"))
-        assertTrue(app("capture/DualOutputEngine").contains("referenceSource?.release()"))
+        assertTrue(app("capture/DualOutputEngine").contains("ProgrammeCapture(context, projection,"))
+        assertTrue(app("capture/DualOutputEngine").contains("ReferenceScenes.programme(input.profile.sceneId)"))
+        assertTrue(app("capture/DualOutputEngine").contains("referenceCapture?.stop()"))
         assertTrue(app("scene/ReferenceSceneSource").contains("ProgrammeRenderer()"))
     }
     @Test fun captureServiceIsArbitratedAndUnregisteredOldServiceCannotStart() {

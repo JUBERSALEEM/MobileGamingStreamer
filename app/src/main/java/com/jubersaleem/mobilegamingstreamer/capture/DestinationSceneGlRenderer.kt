@@ -33,13 +33,13 @@ internal class DestinationSceneGlRenderer {
         return true
     }
 
-    fun draw(id: String, width: Int, height: Int, scene: SceneState) {
+    fun draw(id: String, width: Int, height: Int, scene: SceneState, transition: com.arcstream.studio.ui.model.TransitionFrame? = null) {
         val previous = buffers[id]
         val bitmap = if (previous != null && previous.width == width && previous.height == height) previous
         else Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also {
             previous?.recycle(); buffers[id] = it
         }
-        compositor.draw(Canvas(bitmap), width, height, scene)
+        compositor.draw(Canvas(bitmap), width, height, scene, transition)
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, texture)
         GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, bitmap, 0)
         program.draw(texture, bitmapTransform, 0f, 0f, 1f, 1f,

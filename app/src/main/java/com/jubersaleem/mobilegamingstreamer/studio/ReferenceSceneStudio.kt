@@ -219,11 +219,12 @@ private fun LocalProgrammeMonitor(scene: SceneState, broadcastActive: Boolean, e
                 val renderer = ProgrammeRenderer()
                 try {
                     while (isActive) {
-                        val aspect = if (broadcastActive) BroadcastSceneHolder.programmeScene().aspect else scene.aspect
+                        val aspect = if (broadcastActive) ReferenceScenes.programme(scene.id).aspect else scene.aspect
                         val width = monitorWidth.coerceIn(2, 1080)
                         val height = (width / aspect.ratio).toInt().coerceAtLeast(2)
                         val bitmap = android.graphics.Bitmap.createBitmap(width, height, android.graphics.Bitmap.Config.ARGB_8888)
-                        renderer.draw(android.graphics.Canvas(bitmap), width, height, if (broadcastActive) null else scene)
+                        renderer.draw(android.graphics.Canvas(bitmap), width, height, if (broadcastActive) ReferenceScenes.programme(scene.id) else scene,
+                            if (broadcastActive) ReferenceScenes.transition(scene.id) else null)
                         withContext(Dispatchers.Main.immediate) { frame = bitmap }
                         delay(250L)
                     }

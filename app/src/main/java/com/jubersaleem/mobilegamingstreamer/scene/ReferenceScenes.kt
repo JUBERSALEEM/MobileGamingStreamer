@@ -73,7 +73,19 @@ object ReferenceScenes {
         com.arcstream.studio.capture.CameraCaptureProvider.setBroadcastActive(cameraProgrammeAllowed)
         BroadcastSceneHolder.programme = snapshots.values.firstOrNull()
     }
-    fun programme(sceneId: String): SceneState = programmes[sceneId] ?: BroadcastSceneHolder.programmeScene()
+    @Volatile private var transitions: Map<String, com.arcstream.studio.ui.model.TransitionTimeline> = emptyMap()
+    fun programme(sceneId: String): SceneState = programmes[sceneId]
+        ?: programmes.values.firstOrNull { it.id == sceneId } ?: BroadcastSceneHolder.programmeScene()
+    @Synchronized fun transition(sceneId: String): com.arcstream.studio.ui.model.TransitionFrame? {
+        val key = if (programmes.containsKey(sceneId)) sceneId else programmes.entries.firstOrNull { it.value.id == sceneId }?.key ?: return null
+        val timeline = transitions[key] ?: return null
+        val frame = timeline.frameAt(android.os.SystemClock.elapsedRealtime())
+        if (frame == null) {
+            transitions = transitions - key
+            BroadcastSceneHolder.outputScenes = programmes.values.toList() + transitions.values.map { it.outgoing }
+        }
+        return frame
+    }
     fun beginProgramme(context: Context, sceneId: String = "") {
         beginProgrammes(context, listOf(com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfile(sceneId = sceneId)))
     }
@@ -83,13 +95,17 @@ object ReferenceScenes {
         if (targets.isEmpty() || targets.any { it.aspect != scene.aspect }) return false
         if (!cameraProgrammeAllowed && scene.sources.any { it.visible && it.kind == com.arcstream.studio.ui.model.SceneSourceKind.CAMERA }) return false
         // Live Take replaces only outputs already assigned to this scene, never another platform's canvas.
+        val now = android.os.SystemClock.elapsedRealtime()
+        transitions = transitions + programmes.filterValues { it.id == scene.id && it != scene }
+            .mapValues { (_, current) -> com.arcstream.studio.ui.model.TransitionTimeline(current, scene, scene.transition, now) }
         programmes = programmes.mapValues { (_, current) -> if (current.id == scene.id) scene else current }
-        BroadcastSceneHolder.outputScenes = programmes.values.toList()
-        BroadcastSceneHolder.take(scene, scene.transition)
+        BroadcastSceneHolder.outputScenes = programmes.values.toList() + transitions.values.map { it.outgoing }
+        if (BroadcastSceneHolder.programme?.id == scene.id) BroadcastSceneHolder.take(scene, scene.transition)
         return true
     }
     fun endProgramme() {
         programmes = emptyMap()
+        transitions = emptyMap()
         BroadcastSceneHolder.outputScenes = emptyList()
         cameraProgrammeAllowed = false
         com.arcstream.studio.capture.CameraCaptureProvider.setBroadcastActive(false)
