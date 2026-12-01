@@ -42,13 +42,13 @@ internal fun NeuLiveQualityCard(mode: StreamingMode, onMode: (StreamingMode) -> 
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text(option.label, color = if (chosen) p.primaryInk else p.text,
-                            fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                            fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1.25f))
                         Text(when (option) {
                             StreamingMode.AUTO -> "Adapts to network"
                             StreamingMode.HIGH_QUALITY -> "Prioritizes detail"
                             StreamingMode.PERFORMANCE -> "Prioritizes stability"
                             StreamingMode.CUSTOM -> "$quality · $fps FPS"
-                        }, color = p.muted, fontSize = 11.sp, modifier = Modifier.weight(.85f))
+                        }, color = p.muted, fontSize = 11.sp, modifier = Modifier.weight(.75f))
                     }
                 }
             }

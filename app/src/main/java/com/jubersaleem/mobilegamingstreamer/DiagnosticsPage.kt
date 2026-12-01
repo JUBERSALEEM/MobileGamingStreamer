@@ -43,7 +43,8 @@ fun DiagnosticsPage(
     onBack: () -> Unit
 ) {
     val p = LocalMgsPalette.current
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    val neu = p.material == MgsMaterial.NEUMORPHISM
+    Column(verticalArrangement = Arrangement.spacedBy(if (neu) 20.dp else 12.dp)) {
         ClayButton(
             label = "BACK TO SETTINGS",
             onClick = onBack,
@@ -59,7 +60,7 @@ fun DiagnosticsPage(
         ClaySurface(shape = RoundedCornerShape(28.dp)) {
             Column(
                 modifier = Modifier.fillMaxWidth().padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                verticalArrangement = Arrangement.spacedBy(if (neu) 8.dp else 12.dp)
             ) {
                 ClaySectionLabel("Session")
                 ClayKeyValueRow("Capture phase", capturePhase)
@@ -79,7 +80,7 @@ fun DiagnosticsPage(
         ClaySurface(shape = RoundedCornerShape(28.dp)) {
             Column(
                 modifier = Modifier.fillMaxWidth().padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                verticalArrangement = Arrangement.spacedBy(if (neu) 8.dp else 12.dp)
             ) {
                 ClaySectionLabel("Video / network")
                 ClayKeyValueRow(
@@ -103,11 +104,11 @@ fun DiagnosticsPage(
         ClaySurface(shape = RoundedCornerShape(28.dp)) {
             Column(
                 modifier = Modifier.fillMaxWidth().padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                verticalArrangement = Arrangement.spacedBy(if (neu) 8.dp else 12.dp)
             ) {
                 ClaySectionLabel("Audio")
-                ClayKeyValueRow("Microphone", if (micMuted) "MUTED" else "LIVE")
-                ClayKeyValueRow("Game audio", if (streamAudioMuted) "MUTED" else "LIVE")
+                ClayKeyValueRow("Microphone", if (micMuted) "MUTED" else "LIVE", accent = !micMuted)
+                ClayKeyValueRow("Game audio", if (streamAudioMuted) "MUTED" else "LIVE", accent = !streamAudioMuted)
                 ClayKeyValueRow(
                     "Audio capture",
                     if (audioCaptureActive) "ACTIVE" else "INACTIVE"

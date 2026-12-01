@@ -172,8 +172,9 @@ fun ClayButton(
                 color = contentColor,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.ExtraBold,
-                letterSpacing = 0.9.sp,
-                maxLines = 1
+                letterSpacing = if (p.material == MgsMaterial.NEUMORPHISM) 0.35.sp else 0.9.sp,
+                maxLines = if (p.material == MgsMaterial.NEUMORPHISM) 2 else 1,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center
             )
         }
     }
@@ -788,12 +789,13 @@ fun ClayKeyValueRow(
                     androidx.compose.ui.geometry.Offset(0f, size.height),
                     androidx.compose.ui.geometry.Offset(size.width, size.height), 1.dp.toPx())
             } else Modifier)
-            .padding(horizontal = if (p.material == MgsMaterial.NEUMORPHISM) 2.dp else 14.dp, vertical = 12.dp),
+            .padding(horizontal = if (p.material == MgsMaterial.NEUMORPHISM) 2.dp else 14.dp, vertical = if (p.material == MgsMaterial.NEUMORPHISM) 8.dp else 12.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(label, color = if (p.material == MgsMaterial.NEUMORPHISM) p.text else p.muted,
-            fontSize = 12.sp, modifier = Modifier.weight(1f))
+            fontSize = 12.sp, lineHeight = 18.sp,
+            modifier = Modifier.weight(if (p.material == MgsMaterial.NEUMORPHISM) 1.6f else 1f))
         Row(
             modifier = Modifier.weight(1f),
             verticalAlignment = Alignment.CenterVertically,
@@ -810,7 +812,8 @@ fun ClayKeyValueRow(
                 modifier = Modifier.weight(1f, fill = false),
                 textAlign = androidx.compose.ui.text.style.TextAlign.End,
                 color = if (accent) p.accentDeep else p.text,
-                fontSize = 10.sp,
+                fontSize = if (p.material == MgsMaterial.NEUMORPHISM) 11.sp else 10.sp,
+                lineHeight = 18.sp,
                 fontWeight = FontWeight.Bold,
                 fontFamily = StudioMono,
                 letterSpacing = 0.6.sp

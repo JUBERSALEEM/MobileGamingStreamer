@@ -5,6 +5,7 @@ import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.font.FontVariation
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.ExperimentalTextApi
 
 /** Bundled OFL fonts: no runtime font fetch, permissions or first-frame fallback. */
@@ -22,7 +23,14 @@ val StudioMono = studioFont(R.font.jetbrains_mono)
 
 fun studioTypography(material: MgsMaterial): Typography {
     val family = if (material == MgsMaterial.CLAY) StudioNunito else StudioInter
-    val base = Typography()
+    val normal = Typography()
+    // Explicit small font sizes must not inherit 24sp line boxes and .5sp tracking.
+    // That Material default made Neu's compact reference rows unnaturally tall/airy.
+    val base = if (material == MgsMaterial.NEUMORPHISM) normal.copy(
+        bodyLarge = normal.bodyLarge.copy(fontSize = 14.sp, lineHeight = 20.sp, letterSpacing = 0.sp),
+        bodyMedium = normal.bodyMedium.copy(fontSize = 13.sp, lineHeight = 19.sp, letterSpacing = 0.sp),
+        bodySmall = normal.bodySmall.copy(fontSize = 12.sp, lineHeight = 18.sp, letterSpacing = 0.sp)
+    ) else normal
     return base.copy(
         displayLarge = base.displayLarge.copy(fontFamily = family),
         displayMedium = base.displayMedium.copy(fontFamily = family),

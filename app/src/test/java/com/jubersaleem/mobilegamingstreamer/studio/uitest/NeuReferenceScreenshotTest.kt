@@ -56,4 +56,9 @@ class NeuReferenceScreenshotTest {
     @Test fun darkMode() = render(SettingsRoutes.DIAGNOSTICS, "11_dark", dark = true)
     @Test @Config(qualifiers = "w880dp-h411dp", sdk = [34])
     fun landscape() = render(SettingsRoutes.DIAGNOSTICS, "12_landscape")
+    @Test @Config(qualifiers = "w411dp-h712dp", sdk = [34])
+    fun compactReferenceViewport() = render("STREAM", "13_compact_live")
+    @Test @Config(qualifiers = "w411dp-h712dp", sdk = [34])
+    fun compactReferenceDiagnostics() = render(SettingsRoutes.DIAGNOSTICS, "14_compact_diagnostics")
+
 }

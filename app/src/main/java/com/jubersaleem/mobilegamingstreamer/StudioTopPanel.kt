@@ -56,9 +56,12 @@ internal fun StudioTopPanel(page: String, status: String, onBack: () -> Unit,
             .padding(horizontal = 8.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Image(painterResource(R.drawable.ic_mgs_clay_mark),
-                contentDescription = "Mobile Gaming Streamer",
-                modifier = Modifier.size(36.dp))
+            Box(Modifier.size(36.dp).background(p.primary, RoundedCornerShape(12.dp)),
+                contentAlignment = Alignment.Center) {
+                Image(painterResource(R.drawable.ic_mgs_clay_mark),
+                    contentDescription = "Mobile Gaming Streamer",
+                    modifier = Modifier.size(46.dp))
+            }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(title, color = p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
