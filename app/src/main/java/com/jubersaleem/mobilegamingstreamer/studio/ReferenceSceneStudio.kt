@@ -233,6 +233,11 @@ private fun LocalProgrammeMonitor(scene: SceneState, broadcastActive: Boolean, e
     }
     Text(if (broadcastActive) "PROGRAMME COMPOSITION · NOT RECEIVER PLAYBACK" else "LOCAL DRAFT OUTPUT · NOT BROADCASTING", style = MaterialTheme.typography.labelSmall)
     frame?.let { bitmap -> androidx.compose.foundation.Image(bitmap = bitmap.asImageBitmap(),
-        contentDescription = "Local composed scene", modifier = Modifier.fillMaxWidth().heightIn(max = 220.dp).aspectRatio(bitmap.width.toFloat() / bitmap.height)
-            .onSizeChanged { if (it.width > 0) monitorWidth = it.width.coerceAtMost(1080) }) }
+        contentDescription = "Local composed scene",
+        contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+        modifier = Modifier.fillMaxWidth().height(220.dp)
+            .onSizeChanged {
+                val fittedWidth = minOf(it.width, (it.height * scene.aspect.ratio).toInt())
+                if (fittedWidth > 0) monitorWidth = fittedWidth.coerceAtMost(1080)
+            }) }
 }
