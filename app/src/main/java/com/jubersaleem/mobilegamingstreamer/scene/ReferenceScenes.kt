@@ -37,18 +37,25 @@ object ReferenceScenes {
         current.markSaved()
     }.isSuccess
     @Volatile private var programmes: Map<String, SceneState> = emptyMap()
+    @Volatile private var reviewed: Map<String, SceneState> = emptyMap()
+    /** Called only after final publication confirmation; does not start camera/capture. */
+    @Synchronized fun freezeReviewedScenes(context: Context, profiles: List<com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfile>) {
+        reviewed = profiles.associate { it.sceneId to checkNotNull(assigned(context, it.sceneId)) }
+    }
+    fun reviewedScene(context: Context, sceneId: String): SceneState? = reviewed[sceneId] ?: assigned(context, sceneId)
     fun assigned(context: Context, sceneId: String): SceneState? {
         val state = library(context)
         return if (sceneId.isBlank()) state.active else state.scenes.firstOrNull { it.id == sceneId }
     }
-    fun assignmentProblem(context: Context, profiles: List<Pair<String, com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfile>>): String? =
+    fun assignmentProblem(context: Context, profiles: List<Pair<String, com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfile>>, useReviewed: Boolean = false): String? =
         runCatching {
-            val cameraFacings = profiles.flatMap { (_, profile) -> assigned(context, profile.sceneId)?.sources.orEmpty() }
+            fun resolve(id: String) = if (useReviewed) reviewedScene(context, id) else assigned(context, id)
+            val cameraFacings = profiles.flatMap { (_, profile) -> resolve(profile.sceneId)?.sources.orEmpty() }
                 .filter { it.visible && it.kind == com.arcstream.studio.ui.model.SceneSourceKind.CAMERA }
                 .map { it.cameraFacing }.distinct()
             if (cameraFacings.size > 1) return@runCatching "Selected scenes request different cameras. Use the same camera facing on both outputs."
             profiles.firstNotNullOfOrNull { (label, profile) ->
-                val scene = assigned(context, profile.sceneId)
+                val scene = resolve(profile.sceneId)
                 when {
                     scene == null -> "$label: assigned scene is missing. Select a scene again."
                     scene.aspect.portrait != (profile.orientation == com.jubersaleem.mobilegamingstreamer.destinations.OutputOrientation.PORTRAIT) ->
@@ -64,7 +71,7 @@ object ReferenceScenes {
     @Synchronized fun beginProgrammes(context: Context, profiles: List<com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfile>) {
         if (programmes.isNotEmpty()) return
         val snapshots = profiles.associate { profile ->
-            profile.sceneId to checkNotNull(assigned(context, profile.sceneId)) { "Assigned scene is missing" }
+            profile.sceneId to checkNotNull(reviewedScene(context, profile.sceneId)) { "Assigned scene is missing" }
         }
         programmes = snapshots
         BroadcastSceneHolder.outputScenes = snapshots.values.toList()
@@ -105,6 +112,7 @@ object ReferenceScenes {
     }
     fun endProgramme() {
         programmes = emptyMap()
+        reviewed = emptyMap()
         transitions = emptyMap()
         BroadcastSceneHolder.outputScenes = emptyList()
         cameraProgrammeAllowed = false

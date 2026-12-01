@@ -1522,7 +1522,7 @@ class RtmpBroadcastService : Service() {
                 ?: intent.getStringExtra(EXTRA_OUTPUT_PLAN))
             val sceneIds = reviewedPlan?.entries?.map { it.sceneId } ?: listOf("")
             val cameraScene = sceneIds.any { id ->
-                com.jubersaleem.mobilegamingstreamer.scene.ReferenceScenes.assigned(this, id)?.sources?.any {
+                com.jubersaleem.mobilegamingstreamer.scene.ReferenceScenes.reviewedScene(this, id)?.sources?.any {
                     it.visible && it.kind == com.arcstream.studio.ui.model.SceneSourceKind.CAMERA
                 } == true
             }
@@ -2067,7 +2067,7 @@ class RtmpBroadcastService : Service() {
                 return
             }
             val sceneProblem = com.jubersaleem.mobilegamingstreamer.scene.ReferenceScenes.assignmentProblem(this,
-                dualPlan?.entries?.map { it.label to it.toProfile() }.orEmpty())
+                dualPlan?.entries?.map { it.label to it.toProfile() }.orEmpty(), useReviewed = true)
             if (sceneProblem != null) { refuseDualStart(sceneProblem); return }
             if (startDualIfPlanned(dualPlan, mediaProjection, audioSource, dpi, intent)) {
                 return

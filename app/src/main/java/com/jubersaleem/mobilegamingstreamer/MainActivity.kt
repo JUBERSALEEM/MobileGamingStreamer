@@ -1957,6 +1957,8 @@ class MainActivity : ComponentActivity() {
             showStartupStage("REVIEW", "Review destinations, privacy, audio and publication before Android permissions.")
             return
         }
+        com.jubersaleem.mobilegamingstreamer.scene.ReferenceScenes.freezeReviewedScenes(this,
+            review.outputs.mapNotNull { it.selection.selected })
         broadcastConsentSummary = null
         goLiveTapPending = true
         startupGuideVisible = true

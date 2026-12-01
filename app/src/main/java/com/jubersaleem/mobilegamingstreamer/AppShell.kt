@@ -769,7 +769,14 @@ fun StudioShell(
                         customDestinationKeys = state.customDestinationKeys,
                         broadcastTitle = state.broadcastMetadata.title,
                         gameName = state.broadcastMetadata.gameName,
-                        activeSceneName = runCatching { com.jubersaleem.mobilegamingstreamer.scene.ReferenceScenes.library(sceneHostContext).active.name }.getOrNull(),
+                        activeSceneName = runCatching {
+                            state.outputLayoutDestinations.filter { it.enabled }.map { output ->
+                                val scene = if (state.broadcastActive)
+                                    com.jubersaleem.mobilegamingstreamer.scene.ReferenceScenes.programme(output.profile.sceneId)
+                                else com.jubersaleem.mobilegamingstreamer.scene.ReferenceScenes.assigned(sceneHostContext, output.profile.sceneId)
+                                "${output.name}: ${scene?.name ?: "Choose scene"}"
+                            }.joinToString(" · ").ifBlank { "Choose platform scenes in startup" }
+                        }.getOrNull(),
                         onGoLive = actions.onOpenStartupGuide,
                         onStopLive = actions.onStopLive,
                         onToggleDestination = { id, on ->

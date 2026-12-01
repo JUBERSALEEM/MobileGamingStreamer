@@ -61,4 +61,13 @@ class ReferenceProgrammeAssignmentTest {
         ReferenceScenes.endProgramme()
         assertTrue(BroadcastSceneHolder.outputScenes.isEmpty())
     }
+    @Test fun finalConfirmationFreezesSceneBeforeAsyncProvisioningButDoesNotStartProgramme() {
+        val profiles = listOf(DestinationProfile(sceneId = "wide"))
+        ReferenceScenes.freezeReviewedScenes(context, profiles)
+        assertNull(BroadcastSceneHolder.programme)
+        ReferenceScenes.library(context).rename("wide", "Newer unconfirmed draft")
+        ReferenceScenes.beginProgrammes(context, profiles)
+        assertEquals("YouTube layout", ReferenceScenes.programme("wide").name)
+    }
+
 }
