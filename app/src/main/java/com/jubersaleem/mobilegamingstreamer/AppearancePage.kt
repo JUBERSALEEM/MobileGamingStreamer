@@ -88,7 +88,10 @@ fun AppearancePage(
                     ClaySwatch(p.secondary, Modifier.weight(1f))
                     ClaySwatch(p.accent, Modifier.weight(1f))
                 }
-                ClaySectionLabel("Inspector")
+                val glassControls = material == MgsMaterial.GLASS || material == MgsMaterial.HYBRID
+                if (glassControls || material == MgsMaterial.NEUMORPHISM) {
+                    ClaySectionLabel("Material controls")
+                    if (glassControls) {
                 InspectorSlider(
                     label = "Frost blur",
                     valueText = "${style.frostBlurDp.toInt()} dp",
@@ -96,6 +99,8 @@ fun AppearancePage(
                     range = MgsStyleSettings.FROST_MIN..MgsStyleSettings.FROST_MAX,
                     onChange = { onStyleChange(style.copy(frostBlurDp = it)) }
                 )
+                    }
+                    if (material == MgsMaterial.NEUMORPHISM) {
                 InspectorSlider(
                     label = "Neumorphic extrusion",
                     valueText = "${(style.neuExtrude * 100f).toInt()}%",
@@ -103,6 +108,7 @@ fun AppearancePage(
                     range = MgsStyleSettings.EXTRUDE_MIN..MgsStyleSettings.EXTRUDE_MAX,
                     onChange = { onStyleChange(style.copy(neuExtrude = it)) }
                 )
+                    }
                 ClayButton(
                     label = "RESET INSPECTOR",
                     onClick = {
@@ -114,14 +120,7 @@ fun AppearancePage(
                     style = ClayButtonStyle.Raised,
                     modifier = Modifier.fillMaxWidth()
                 )
-                Text(
-                    text = "Frost blur applies to glass and hybrid surfaces (Android 12 and newer). " +
-                        "Extrusion applies to neumorphic surfaces. All materials support wallpaper choices; " +
-                        "Ambient uses soft colour pools; Aurora uses stronger mesh colours; Matte is solid; Grid uses a line pattern.",
-                    color = p.muted,
-                    fontSize = 11.sp,
-                    lineHeight = 16.sp
-                )
+                }
                 ClaySectionLabel("Surface states")
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     MgsStatePreview("REST", MgsSurfaceState.REST, Modifier.weight(1f))

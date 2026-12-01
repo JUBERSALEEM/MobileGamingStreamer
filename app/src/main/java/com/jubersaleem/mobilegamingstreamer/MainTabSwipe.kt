@@ -31,13 +31,14 @@ internal fun Modifier.mainTabSwipe(current: String, enabled: Boolean,
         val threshold = maxOf(64.dp.toPx(), viewConfiguration.touchSlop * 3f)
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false)
+            if (down.isConsumed) return@awaitEachGesture
             var horizontal = 0f
             var vertical = 0f
             while (true) {
-                val event = awaitPointerEvent(PointerEventPass.Main)
+                val event = awaitPointerEvent(PointerEventPass.Final)
                 if (event.changes.size != 1) break
                 val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                // Main pass reaches children first: never steal their consumed drag.
+                // Final observes all child Main-pass decisions: never steal a control's drag.
                 if (change.isConsumed) break
                 val delta = change.positionChange()
                 horizontal += delta.x

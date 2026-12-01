@@ -26,6 +26,10 @@ import com.jubersaleem.mobilegamingstreamer.scene.ReferenceScenes
 import com.jubersaleem.mobilegamingstreamer.sceneengine.ProgrammeRenderer
 import com.jubersaleem.mobilegamingstreamer.sceneengine.SceneEngineEditor
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.isActive
+import androidx.lifecycle.repeatOnLifecycle
 
 /** Replacement scene route. Never translates gestures into the retired legacy scene model. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -130,7 +134,7 @@ fun ReferenceSceneStudio(broadcastActive: Boolean, onClose: () -> Unit, onOrient
                     TextButton(enabled = !broadcastActive, onClick = { if (CaptureOwnership.gate.holder() == null) share.request() else error = "Another capture is active." }) { Text("Share screen") }
                     TextButton(enabled = !broadcastActive, onClick = share.stop) { Text("Stop share") }
                 }
-                LocalProgrammeMonitor(scene, broadcastActive)
+                LocalProgrammeMonitor(scene, broadcastActive, renameId == null && deleteSceneId == null && !templatesOpen)
                 LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     items(library.scenes, key = { it.id }) { entry ->
                         Card(Modifier.fillMaxWidth().testTag("reference_scene_card_${entry.id}")) {
@@ -181,30 +185,31 @@ fun ReferenceSceneStudio(broadcastActive: Boolean, onClose: () -> Unit, onOrient
 
 /** Actual reference compositor output; selection handles are never part of this monitor. */
 @Composable
-private fun LocalProgrammeMonitor(scene: SceneState, broadcastActive: Boolean) {
+private fun LocalProgrammeMonitor(scene: SceneState, broadcastActive: Boolean, enabled: Boolean) {
     var frame by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
     val lifecycle = (LocalContext.current as? androidx.lifecycle.LifecycleOwner)?.lifecycle
-    LaunchedEffect(scene, lifecycle, broadcastActive) {
-        val renderer = ProgrammeRenderer()
-        var lastDrawNanos = Long.MIN_VALUE
-        try {
-            while (true) {
-                if (lastDrawNanos != Long.MIN_VALUE) {
-                    val now = androidx.compose.animation.core.withInfiniteAnimationFrameNanos { it }
-                    if (now - lastDrawNanos < 250_000_000L) continue
-                    lastDrawNanos = now
-                }
-                if (lifecycle?.currentState?.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED) == true) {
-                    val aspect = if (broadcastActive) BroadcastSceneHolder.programmeScene().aspect else scene.aspect
-                    val width = if (aspect.portrait) 180 else 320
-                    val height = if (aspect.portrait) 320 else 180
-                    frame = android.graphics.Bitmap.createBitmap(width, height, android.graphics.Bitmap.Config.ARGB_8888).also {
-                        renderer.draw(android.graphics.Canvas(it), width, height, if (broadcastActive) null else scene)
+    LaunchedEffect(scene, lifecycle, broadcastActive, enabled) {
+        if (!enabled) return@LaunchedEffect
+        frame = null
+        val owner = lifecycle ?: return@LaunchedEffect
+        // A headless compositor belongs off the UI thread. Lifecycle suspension avoids
+        // background polling, and real worker time cannot race a UI test's virtual clock.
+        owner.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+            withContext(Dispatchers.Default) {
+                val renderer = ProgrammeRenderer()
+                try {
+                    while (isActive) {
+                        val aspect = if (broadcastActive) BroadcastSceneHolder.programmeScene().aspect else scene.aspect
+                        val width = if (aspect.portrait) 180 else 320
+                        val height = if (aspect.portrait) 320 else 180
+                        val bitmap = android.graphics.Bitmap.createBitmap(width, height, android.graphics.Bitmap.Config.ARGB_8888)
+                        renderer.draw(android.graphics.Canvas(bitmap), width, height, if (broadcastActive) null else scene)
+                        withContext(Dispatchers.Main.immediate) { frame = bitmap }
+                        delay(250L)
                     }
-                } else frame = null
-                if (lastDrawNanos == Long.MIN_VALUE) lastDrawNanos = 0L
+                } finally { renderer.release() }
             }
-        } finally { renderer.release() }
+        }
     }
     Text(if (broadcastActive) "PROGRAMME COMPOSITION · NOT RECEIVER PLAYBACK" else "LOCAL DRAFT OUTPUT · NOT BROADCASTING", style = MaterialTheme.typography.labelSmall)
     frame?.let { bitmap -> androidx.compose.foundation.Image(bitmap = bitmap.asImageBitmap(),

@@ -31,9 +31,9 @@ class MaterialMixerInteractionTest {
     @Test fun draggingMixerNeverSwipesToAnotherMainTab() {
         val pages = mutableListOf<String>()
         compose.setContent { MgsTheme { StudioShell(StudioUiState(page = "AUDIO"), StudioActions(onPageChange = { pages += it })) } }
-        sliders()[0].performScrollTo().performTouchInput { swipe(centerLeft, centerRight, 400) }
-        assertTrue(pages.isEmpty())
-        assertTrue(AudioStudioStore.settings.micGain > 1f)
+        sliders()[0].performScrollTo().performTouchInput { swipe(center, centerRight, 400) }
+        assertTrue("Slider drag navigated to $pages", pages.isEmpty())
+        assertTrue("Thumb drag did not change the mic gain: ${AudioStudioStore.settings.micGain}", AudioStudioStore.settings.micGain > 1f)
     }
     @Test fun declinedCaptureStatusRemainsReadableWhileIdle() {
         val status = "Android screen sharing was declined"

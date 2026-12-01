@@ -698,18 +698,9 @@ fun ClayIconBadge(
 /** Recessed clay colour chip used by the appearance card. */
 @Composable
 fun ClaySwatch(color: Color, modifier: Modifier = Modifier) {
-    Box(
-        modifier = modifier
-            .size(38.dp)
-            .then(clayRaisedModifier(RoundedCornerShape(13.dp), ClayDepth.Subtle)),
-        contentAlignment = Alignment.Center
-    ) {
-        Box(
-            Modifier
-                .size(18.dp)
-                .clip(CircleShape)
-                .background(color)
-        )
+    // A non-interactive palette sample should not look like a raised action button.
+    Box(modifier.height(24.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(18.dp).clip(CircleShape).background(color))
     }
 }
 
