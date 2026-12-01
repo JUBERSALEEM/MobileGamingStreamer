@@ -74,6 +74,8 @@ class SceneStudioInteractionTest {
         // Control virtual time while the editable cursor is focused. Advancing it
         // automatically fast-forwards the platform's repeating cursor invalidation.
         compose.mainClock.autoAdvance = false
+        // The modal is inserted on the next composition frame after the click.
+        compose.mainClock.advanceTimeBy(300L)
         compose.onNode(hasSetTextAction()).performTextClearance()
         compose.mainClock.advanceTimeByFrame()
         compose.onNode(hasSetTextAction()).performTextInput("  Gameplay  ")
@@ -119,6 +121,8 @@ class SceneStudioInteractionTest {
     @Test fun emptyRenameCannotReplaceTheSavedName() {
         val state = library(); show(state); action("s1", "Rename").performScrollTo().performClick()
         compose.mainClock.autoAdvance = false
+        // The modal is inserted on the next composition frame after the click.
+        compose.mainClock.advanceTimeBy(300L)
         compose.onNode(hasSetTextAction()).performTextClearance()
         compose.mainClock.advanceTimeByFrame()
         compose.onNodeWithText("Save").assertIsNotEnabled()
