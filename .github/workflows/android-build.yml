@@ -10,6 +10,11 @@ on:
       - main
   workflow_dispatch:
     inputs:
+      verify_only:
+        description: 'Compile and test only; never assemble, sign, publish or release APKs'
+        required: false
+        default: false
+        type: boolean
       variant:
         description: 'Android build variant to assemble and verify'
         required: false
@@ -19,8 +24,9 @@ on:
           - release
           - debug
 
-# Read-only: this workflow builds, verifies, and uploads APK artifacts.
-# It never publishes a GitHub Release and never creates tags.
+# This workflow builds, verifies, and uploads APK artifacts. It never
+# creates a GitHub Release or a tag; on a manual dispatch it uploads the
+# APK as an asset to an already-existing release matching the app version.
 permissions:
   contents: read
 
@@ -30,7 +36,10 @@ concurrency:
 
 jobs:
   release-build:
+    if: inputs.verify_only != true
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -123,26 +132,55 @@ jobs:
           echo "$SIGNING_REPORT" | grep -F "Store: $GITHUB_WORKSPACE/debug-signing/debug.keystore"
           echo "$SIGNING_REPORT" | grep -F "Alias: androiddebugkey"
 
-      - name: Verify release-readiness declarations
-        run: python3 scripts/verify_release_readiness.py
+      - name: Verify release-readiness declarations and hardening contracts
+        run: |
+          python3 scripts/verify_release_readiness.py
+          python3 scripts/test_permission_disclosures.py
+          python3 scripts/test_go_live_feedback.py
+          python3 scripts/test_capture_startup_handoff.py
+          python3 scripts/test_multistream_setup.py
+          python3 scripts/test_startup_pipeline.py
+          python3 scripts/test_youtube_ingest_reservation.py
+          python3 scripts/test_play_privacy_boundaries.py
+          python3 scripts/test_multistream_hardening.py
+          python3 scripts/test_audio_noise_hardening.py
+          python3 scripts/test_native_pages.py
 
       - name: Check duplicate imports
-        run: python3 scripts/check_duplicate_imports.py
+        run: |
+          python3 scripts/check_duplicate_imports.py
+          python3 scripts/verify_scene_engine_upstream.py
 
       - name: Run unit tests
         run: |
-          gradle :app:testDebugUnitTest --no-daemon 2>&1 | tee unit-test.log
+          gradle :app:testDebugUnitTest :scene-engine:testDebugUnitTest --no-daemon 2>&1 | tee unit-test.log
           exit ${PIPESTATUS[0]}
+
+      - name: Build real compositor pixel probes
+        if: github.event_name == 'workflow_dispatch'
+        run: gradle :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon
+
+      - name: Upload compositor probe APKs
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: compositor-probe-apks
+          path: |
+            app/build/outputs/apk/debug/*.apk
+            app/build/outputs/apk/androidTest/debug/*.apk
+          if-no-files-found: error
+          retention-days: 7
 
       - name: Run Android lint
         run: |
-          gradle :app:lintDebug --no-daemon 2>&1 | tee lint.log
+          gradle :app:lintDebug :scene-engine:lintDebug --no-daemon 2>&1 | tee lint.log
           exit ${PIPESTATUS[0]}
 
       - name: Verify unit tests executed
         run: |
+          set -euo pipefail
           python3 scripts/check_test_results.py app/build/test-results/testDebugUnitTest 2>&1 | tee verify.log
-          exit ${PIPESTATUS[0]}
+          python3 scripts/check_test_results.py scene-engine/build/test-results/testDebugUnitTest 2>&1 | tee -a verify.log
 
       - name: Upload Scene Studio screenshots
         uses: actions/upload-artifact@v4
@@ -159,7 +197,7 @@ jobs:
         if: failure()
         run: |
           emit() { sed 's/%/%25/g' | head -"$2" | while IFS= read -r line; do echo "::error file=$1::$line"; done; }
-          [ -f unit-test.log ] && (grep -E -A 4 "^e: |FAILED|FAILURE:|Execution failed|error:" unit-test.log || true) | emit unit-test.log 40
+          [ -f unit-test.log ] && (grep -E -A 4 "^e: |FAILED|FAILURE:|Execution failed|error:" unit-test.log || true) | emit unit-test.log 250
           [ -f lint.log ] && (grep -E "Error|FAILED|FAILURE:|Execution failed" lint.log || true) | emit lint.log 12
           [ -f verify.log ] && cat verify.log | emit verify.log 6
           (ls app/build/test-results/ 2>&1 || true) | emit results-dir 4
@@ -176,7 +214,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: unit-test-results
-          path: app/build/test-results/testDebugUnitTest/*.xml
+          path: |
+            app/build/test-results/testDebugUnitTest/*.xml
+            scene-engine/build/test-results/testDebugUnitTest/*.xml
           if-no-files-found: warn
           retention-days: 14
 
@@ -221,6 +261,7 @@ jobs:
           OUT="app/build/outputs/apk/$VARIANT/bundle"
           mkdir -p "$OUT"
           cp "$APK" "$OUT/"
+          cp "${{ steps.variant.outputs.apk }}.native-pages.json" "$OUT/NATIVE_PAGES.json"
           (cd "$OUT" && sha256sum "${{ steps.apk.outputs.apk_name }}" > SHA256SUM.txt)
           {
             echo "MobileGamingStreamer manual build"
@@ -243,7 +284,7 @@ jobs:
             echo "   with a different certificate: install this lineage only over itself."
             echo "Full guide: docs/MANUAL_BUILD_AND_INSTALL.md"
           } > "$OUT/INSTALL.txt"
-          (cd "$OUT" && zip -j "MobileGamingStreamer-Arena-$VARIANT-bundle.zip" "${{ steps.apk.outputs.apk_name }}" SHA256SUM.txt BUILD_INFO.txt INSTALL.txt)
+          (cd "$OUT" && zip -j "MobileGamingStreamer-Arena-$VARIANT-bundle.zip" "${{ steps.apk.outputs.apk_name }}" SHA256SUM.txt BUILD_INFO.txt INSTALL.txt NATIVE_PAGES.json)
 
       - name: Upload direct APK artifact
         uses: actions/upload-artifact@v4
@@ -260,6 +301,21 @@ jobs:
           path: app/build/outputs/apk/${{ steps.variant.outputs.name }}/bundle/MobileGamingStreamer-Arena-${{ steps.variant.outputs.name }}-bundle.zip
           if-no-files-found: error
           retention-days: 30
+
+      - name: Attach APK to the matching release
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          VERSION="${{ steps.meta.outputs.version_name }}"
+          APK="app/build/outputs/apk/${{ steps.variant.outputs.name }}/${{ steps.apk.outputs.apk_name }}"
+          if gh release view "v$VERSION" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "v$VERSION" "$APK" --clobber -R "$GITHUB_REPOSITORY"
+            echo "::notice::APK attached to release v$VERSION"
+          else
+            echo "::notice::No existing release v$VERSION; nothing attached (this workflow never creates releases)."
+          fi
 
       - name: Write build summary
         shell: bash
@@ -297,7 +353,7 @@ jobs:
     needs: release-build
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - name: Check out verification script
         uses: actions/checkout@v4
@@ -311,6 +367,12 @@ jobs:
           name: MobileGamingStreamer-Arena-${{ inputs.variant || 'release' }}.apk
           path: apk
 
+      - name: Download compositor probe APKs
+        uses: actions/download-artifact@v4
+        with:
+          name: compositor-probe-apks
+          path: render-probe-apks
+
       - name: Enable KVM for hardware-accelerated boot
         run: |
           if [ -e /dev/kvm ]; then
@@ -323,15 +385,66 @@ jobs:
           fi
 
       - name: Run install and launch on API 34 emulator
-        uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 34
-          arch: x86_64
-          target: default
-          profile: pixel_6
-          # Single line on purpose: the action executes each `script:` line as an
-          # independent `sh -c`, so all logic lives in the checked-in file.
-          script: sh scripts/emulator_install_verify.sh
+        # Inline replacement for reactivecircus/android-emulator-runner@v2,
+        # which the repository's verified-actions policy no longer allows.
+        # Same contract: API 34 x86_64 default image, pixel_6 profile, the
+        # checked-in verification script, all GitHub-hosted tooling.
+        run: |
+          # avdmanager resolves $ANDROID_SDK_HOME/.android/avd while the
+          # emulator resolves $ANDROID_SDK_HOME/avd — pin the AVD home so
+          # both agree (root cause of "Unknown AVD name" on this runner).
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+          sdkmanager --install "system-images;android-34;default;x86_64"
+          echo "no" | avdmanager create avd -n verify-avd -k "system-images;android-34;default;x86_64" -d pixel_6 --force
+          emulator -avd verify-avd -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -accel on > emulator-log.txt 2>&1 &
+          EMU_PID=$!
+          adb start-server
+          dump_log() { tail -8 emulator-log.txt | while IFS= read -r line; do echo "::error::$line"; done; }
+          SEEN_DEVICE=""
+          for i in $(seq 1 90); do
+            if ! kill -0 $EMU_PID 2>/dev/null; then
+              echo "::error::Emulator process exited during startup; last log lines:"
+              dump_log
+              exit 1
+            fi
+            if adb devices | awk 'NR>1 {print $2}' | grep -qx "device"; then SEEN_DEVICE=yes; break; fi
+            sleep 2
+          done
+          if [ -z "$SEEN_DEVICE" ]; then
+            echo "::error::adb never saw the emulator device; last log lines:"
+            dump_log
+            kill $EMU_PID 2>/dev/null || true
+            exit 1
+          fi
+          BOOTED=""
+          for i in $(seq 1 240); do
+            if ! kill -0 $EMU_PID 2>/dev/null; then
+              echo "::error::Emulator process died while booting; last log lines:"
+              dump_log
+              exit 1
+            fi
+            BOOT_COMPLETED="$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')"
+            if [ "$BOOT_COMPLETED" = "1" ]; then BOOTED=yes; break; fi
+            sleep 3
+          done
+          if [ -z "$BOOTED" ]; then
+            echo "::error::Emulator did not finish booting in time; adb state and last log lines:"
+            adb devices | tail -3 | while IFS= read -r line; do echo "::error::$line"; done
+            dump_log
+            kill $EMU_PID 2>/dev/null || true
+            exit 1
+          fi
+          sh scripts/emulator_install_verify.sh
+          RC=$?
+          if [ "$RC" = "0" ]; then bash scripts/emulator_render_verify.sh; RC=$?; fi
+          kill $EMU_PID 2>/dev/null || true
+          exit $RC
+
+      - name: Annotate compositor evidence separately from install notices
+        if: always()
+        run: python3 scripts/annotate_render_probe.py render-probe-results
 
       - name: Upload emulator screenshots
         if: always()
@@ -341,3 +454,100 @@ jobs:
           path: emulator-shots/*.png
           if-no-files-found: warn
           retention-days: 30
+
+      - name: Upload real compositor pixel evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: compositor-pixel-evidence
+          path: render-probe-results/
+          if-no-files-found: warn
+          retention-days: 7
+
+  scene-verification:
+    if: inputs.verify_only == true
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+      - name: Verify source provenance and imports
+        run: |
+          python3 scripts/verify_scene_engine_upstream.py
+          python3 scripts/check_duplicate_imports.py
+      - name: Compile production and instrumentation sources without APK packaging
+        run: |
+          set -o pipefail
+          gradle :scene-engine:compileDebugKotlin :app:compileDebugKotlin :app:compileDebugAndroidTestKotlin :scene-engine:compileDebugAndroidTestKotlin --no-daemon 2>&1 | tee scene-compile.log
+      - name: Execute application and reference tests
+        run: |
+          set -o pipefail
+          gradle :scene-engine:testDebugUnitTest :app:testDebugUnitTest --no-daemon 2>&1 | tee scene-tests.log
+          python3 scripts/check_test_results.py scene-engine/build/test-results/testDebugUnitTest
+          python3 scripts/check_test_results.py app/build/test-results/testDebugUnitTest
+      - name: Expose verification failures through annotations
+        if: always()
+        run: |
+          python3 scripts/emit_test_failure_annotations.py app/build/test-results/testDebugUnitTest 40
+          python3 scripts/emit_test_failure_annotations.py scene-engine/build/test-results/testDebugUnitTest 10
+          python3 - <<'PYCODE'
+          from pathlib import Path
+          for name in ['scene-compile.log', 'scene-tests.log']:
+              p = Path(name)
+              if p.exists():
+                  lines = [x for x in p.read_text(errors='replace').splitlines() if x.startswith('e: ') or 'What went wrong' in x or 'Execution failed for task' in x]
+                  for line in lines[:35]: print('::error::' + line.replace('%', '%25'))
+          PYCODE
+      - name: Render production Clay and Neu review pages
+        if: always()
+        run: |
+          set -o pipefail
+          gradle :app:testDebugUnitTest --tests '*MaterialReferenceScreenshotTest' --no-daemon 2>&1 | tee ui-render.log
+      - name: Preserve actual rendered evidence on this branch
+        if: always()
+        run: |
+          mkdir -p audit/ui-render-review
+          find app/build/outputs/roborazzi -maxdepth 1 -name 'reference_*.png' -exec cp {} audit/ui-render-review/ \; 2>/dev/null || true
+          if find audit/ui-render-review -name '*.png' | grep -q .; then
+            printf 'Rendered production Compose UI. Source: %s\nRun: %s\n' "$GITHUB_SHA" "$GITHUB_RUN_ID" > audit/ui-render-review/SOURCE.txt
+            git config user.name arena-agent
+            git config user.email '297053741+arena-agent@users.noreply.github.com'
+            git add audit/ui-render-review
+            if ! git diff --cached --quiet; then
+              git commit -m "Record actual Clay and Neu UI render review evidence"
+              git push origin HEAD:"$GITHUB_REF_NAME"
+            fi
+          fi
+      - name: Expose UI render failures
+        if: always()
+        run: |
+          python3 scripts/emit_test_failure_annotations.py app/build/test-results/testDebugUnitTest 40
+          python3 - <<'PYCODE'
+          from pathlib import Path
+          p = Path('ui-render.log')
+          if p.exists():
+              for line in [x for x in p.read_text(errors='replace').splitlines() if x.startswith('e: ') or 'Execution failed for task' in x][:35]: print('::error::' + line.replace('%', '%25'))
+          PYCODE
+      - name: Android lint
+        run: gradle :scene-engine:lintDebug :app:lintDebug --no-daemon
+      - name: Verification evidence (no APKs)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: scene-verification
+          path: |
+            scene-compile.log
+            scene-tests.log
+            app/build/test-results/**/*.xml
+            scene-engine/build/test-results/**/*.xml
+            app/build/reports/lint-results-debug.*
+            scene-engine/build/reports/lint-results-debug.*
+          if-no-files-found: warn
+          retention-days: 7

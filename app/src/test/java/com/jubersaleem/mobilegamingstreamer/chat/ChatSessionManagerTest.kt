@@ -64,6 +64,25 @@ class ChatSessionManagerTest {
     }
 
     @Test
+    fun lateWorkerCallbacksCannotRepopulateUnlinkedCacheEvenAfterRestart() {
+        resetBus()
+        val tw = FakeProvider(ChatProviderId.TWITCH)
+        val (mgr, _) = manager(tw)
+        mgr.setEnabled(ChatProviderId.TWITCH, true)
+        val oldHost = tw.host!!
+        oldHost.postMessage(ChatMessage("before", tw.id, "a", "private", 1L))
+        mgr.unlink(tw.id)
+        assertTrue(ChatBus.current.messages.isEmpty())
+        mgr.setEnabled(tw.id, true)
+        oldHost.postMessage(ChatMessage("late", tw.id, "a", "private", 1L))
+        oldHost.postNote(tw.id, "identity", "old name")
+        assertTrue(ChatBus.current.messages.isEmpty())
+        assertTrue(ChatBus.current.notes.isEmpty())
+        tw.host!!.postMessage(ChatMessage("new", tw.id, "a", "new session", 1L))
+        assertEquals(listOf("new"), ChatBus.current.messages.map { it.id })
+    }
+
+    @Test
     fun startAllStartsOnlyEnabled() {
         resetBus()
         val yt = FakeProvider(ChatProviderId.YOUTUBE)
@@ -73,7 +92,9 @@ class ChatSessionManagerTest {
         mgr.startAll()
         assertEquals(1, yt.starts)
         assertEquals(0, tw.starts)
-        assertEquals(mgr.testHost(), yt.host)
+        assertTrue(yt.host != null)
+        yt.host!!.postNote(ChatProviderId.YOUTUBE, "started", "yes")
+        assertEquals("yes", ChatBus.current.notes["YOUTUBE:started"])
     }
 
     @Test

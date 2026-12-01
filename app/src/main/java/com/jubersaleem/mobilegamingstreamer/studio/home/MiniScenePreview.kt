@@ -47,6 +47,15 @@ fun MiniScenePreview(scene: StreamScene, modifier: Modifier = Modifier) {
             .aspectRatio(if (portrait) 9f / 16f else 16f / 9f)
             .then(clayInsetModifier(RoundedCornerShape(14.dp), rim = false))
     ) {
+        // Schematic region only, never advertised as a live capture.
+        val region = com.jubersaleem.mobilegamingstreamer.scene.SceneScreenLayoutResolver.slotBounds(
+            scene.screenLayout, inputs.refWidthPx, inputs.refHeightPx)
+        drawRect(p.primary.copy(alpha = 0.16f),
+            topLeft = androidx.compose.ui.geometry.Offset(0f, region.top.toFloat() / inputs.refHeightPx * size.height),
+            size = androidx.compose.ui.geometry.Size(size.width, region.height.toFloat() / inputs.refHeightPx * size.height))
+        if (portrait) for (third in 1..2) drawLine(p.muted.copy(alpha = 0.4f),
+            androidx.compose.ui.geometry.Offset(0f, size.height * third / 3f),
+            androidx.compose.ui.geometry.Offset(size.width, size.height * third / 3f))
         if (boxes == null) return@Canvas
         for (box in boxes) {
             val base = when (kindById[box.id]) {

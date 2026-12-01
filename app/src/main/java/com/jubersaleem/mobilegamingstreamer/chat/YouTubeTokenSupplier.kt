@@ -38,6 +38,9 @@ interface YouTubeTokenSupplier {
      * the cache drop in place.
      */
     fun revokeGrant() { }
+
+    /** Revoke the grant captured by unlink, not a later account's cached token. */
+    fun revokeGrant(accessToken: String?) { revokeGrant() }
 }
 
 sealed interface SilentAuth {

@@ -17,7 +17,17 @@ class ChatInteractiveCompletionTest {
     private val direct = Executor { it.run() }
 
     private class FakeTransport : HttpTransport {
-        override fun get(url: String, headers: Map<String, String>): HttpTransport.Result? = null
+        // The worker's FIRST call is delayed so the synchronous CONNECTING
+        // post from start() is observable before the worker posts anything
+        // (a dead transport makes the worker post RECONNECTING; that raced
+        // the assert on slow CI JVMs). Later calls stay immediate.
+        private val firstCall = java.util.concurrent.atomic.AtomicBoolean(true)
+        override fun get(url: String, headers: Map<String, String>): HttpTransport.Result? {
+            if (firstCall.compareAndSet(true, false)) {
+                try { Thread.sleep(500) } catch (_: InterruptedException) { }
+            }
+            return null
+        }
         override fun postForm(url: String, fields: Map<String, String>): HttpTransport.Result? = null
         override fun postJson(
             url: String,

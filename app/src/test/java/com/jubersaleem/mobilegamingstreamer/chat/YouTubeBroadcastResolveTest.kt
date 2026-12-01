@@ -204,7 +204,11 @@ class YouTubeBroadcastResolveTest {
                 url.contains("channels?") -> ok("{\"items\":[{\"snippet\":{\"title\":\"Gamer One\"}}]}")
                 url.contains("liveBroadcasts") ->
                     ok("{\"items\":[{\"snippet\":{\"liveChatId\":\"chat9\"},\"status\":{\"lifeCycleStatus\":\"live\"}}]}")
-                url.contains("liveChatMessages") ->
+                // Exact documented route; a legacy-route URL must never
+                // be answered (it would hide a route regression).
+                url.startsWith("https://www.googleapis.com/youtube/v3/liveChat/messages?") ->
+                    ok("{\"pollingIntervalMillis\":60000,\"items\":[]}")
+                url.contains("/liveChat/messages") ->
                     ok("{\"pollingIntervalMillis\":60000,\"items\":[]}")
                 else -> HttpTransport.Result(404, "{}")
             }
@@ -224,13 +228,50 @@ class YouTubeBroadcastResolveTest {
     }
 
     @Test
-    fun parseApiErrorPreservesHttp404DiagnosticWhenBodyMissing() {
-        val error = YouTubeChatApi.parseApiError("", 404)
-        assertEquals(404, error.code)
-        assertEquals("unknown", error.reason)
-        assertTrue("must include HTTP 404 diagnostic, got: ${error.message}", error.message.contains("404"))
-        assertTrue("must explain empty body, got: ${error.message}", error.message.contains("empty response body"))
-        assertTrue(error.isNotFound())
+    fun aNonJsonBodyIsAGatewayErrorNotAChat404() {
+        // An empty or HTML body is NOT a YouTube API 404: it never came
+        // through the API's JSON error channel. It must classify as a
+        // gateway error — retryable, honest line, no raw HTML/empty-body
+        // diagnostic, never read as chat not-found. With no transport
+        // evidence the origin stays UNCONFIRMED (no VPN assertion).
+        for (body in listOf("", "<!DOCTYPE html><html>404</html>", "Not Found")) {
+            val error = YouTubeChatApi.parseApiError(body, 404)
+            assertEquals(404, error.code)
+            assertEquals("non_json_gateway", error.reason)
+            assertTrue("must include the HTTP code, got: ${error.message}", error.message.contains("404"))
+            assertTrue(
+                "must state the invalid response, got: ${error.message}",
+                error.message.contains("invalid response")
+            )
+            assertTrue("origin must stay unconfirmed, got: ${error.message}", error.message.contains("not confirmed"))
+            assertTrue("must not assert a VPN without evidence, got: ${error.message}", !error.message.contains("is intercepting"))
+            assertTrue("never not-found", !error.isNotFound())
+            assertTrue("always gateway", error.isGateway())
+            assertEquals(
+                ChatRecoveryPolicy.Action.BACKOFF,
+                ChatRecoveryPolicy.forMessagesError(error, 0)
+            )
+        }
+        // Evidence-based branches:
+        // 1. Redirect off Google's API host -> intermediary is named.
+        val redirected = YouTubeChatApi.parseApiError(
+            "<!DOCTYPE html>", 302, "", YouTubeChatApi.TransportMeta(
+                contentType = "text/html", locationHeader = "https://portal.example.net/login?next=x"
+            )
+        )
+        assertTrue("redirect must name the intermediary host, got: ${redirected.message}", redirected.message.contains("portal.example.net"))
+        assertTrue(redirected.message.contains("likely intercepting"))
+        // 2. Google's own edge answered a 404 -> route/resource verdict, no VPN claim.
+        val googleEdge = YouTubeChatApi.parseApiError(
+            "<!DOCTYPE html>", 404, "", YouTubeChatApi.TransportMeta(serverHeader = "gws")
+        )
+        assertTrue("must name the route verdict, got: ${googleEdge.message}", googleEdge.message.contains("route or resource was not served"))
+        assertTrue(!googleEdge.message.contains("likely intercepting"))
+        // 3. Non-Google server header -> possible intermediary (conditional).
+        val foreign = YouTubeChatApi.parseApiError(
+            "<html>blocked</html>", 403, "", YouTubeChatApi.TransportMeta(serverHeader = "Fortigate")
+        )
+        assertTrue(foreign.message.contains("may be intercepting"))
     }
 
     @Test
@@ -240,7 +281,7 @@ class YouTubeBroadcastResolveTest {
                 url.contains("channels?") -> ok("{\"items\":[{\"snippet\":{\"title\":\"Gamer One\"}}]}")
                 url.contains("liveBroadcasts") ->
                     ok("{\"items\":[{\"snippet\":{\"liveChatId\":\"chat9\"},\"status\":{\"lifeCycleStatus\":\"live\"}}]}")
-                url.contains("liveChatMessages") ->
+                url.startsWith("https://www.googleapis.com/youtube/v3/liveChat/messages?") ->
                     HttpTransport.Result(
                         404,
                         "{\"error\":{\"code\":404,\"message\":\"Live chat not found.\",\"errors\":[{\"reason\":\"liveChatNotFound\",\"domain\":\"youtube.liveChat\"}]}}"
@@ -288,13 +329,22 @@ class YouTubeBroadcastResolveTest {
     }
 
     @Test
-    fun pollGenericHttp404IsTerminalAndDiagnostic() {
+    fun pollGateway404KeepsRetryingWithAnHonestLine() {
+        // Reversed on device feedback: a non-JSON 404 ("Not Found" HTML or
+        // text from a proxy) must NOT terminate the chat session — the old
+        // behaviour was the reported bug (ERROR with a raw diagnostic while
+        // the real cause was the network path). It retries with backoff and
+        // posts the honest gateway line instead of killing the session.
         val transport = FakeTransport(handler = { _, url ->
             when {
                 url.contains("channels?") -> ok("{\"items\":[{\"snippet\":{\"title\":\"Gamer One\"}}]}")
                 url.contains("liveBroadcasts") ->
                     ok("{\"items\":[{\"snippet\":{\"liveChatId\":\"chat9\"},\"status\":{\"lifeCycleStatus\":\"live\"}}]}")
-                url.contains("liveChatMessages") -> HttpTransport.Result(404, "Not Found")
+                url.startsWith("https://www.googleapis.com/youtube/v3/liveChat/messages?") ->
+                    HttpTransport.Result(404, "<!DOCTYPE html>Not Found")
+                // The legacy unrouted path must never be called again.
+                url.contains("/youtube/v3/liveChatMessages") ->
+                    HttpTransport.Result(599, "legacy route must not be used")
                 else -> HttpTransport.Result(404, "{}")
             }
         })
@@ -302,19 +352,36 @@ class YouTubeBroadcastResolveTest {
         val host = FakeHost()
         try {
             provider.start(host)
+            var sawReconnecting = false
+            var reconnectLine = ""
             var sawError = false
-            var errorReason = ""
-            val deadline = System.currentTimeMillis() + 5_000L
+            var errorLine = ""
+            // ~6 s of events (poll + first backoff) is plenty to see the
+            // honest RECONNECTING line and the absence of a terminal ERROR.
+            val deadline = System.currentTimeMillis() + 6_000L
             while (System.currentTimeMillis() < deadline) {
                 val event = host.events.poll(200, TimeUnit.MILLISECONDS) ?: continue
-                if (event.first == ChatConnectionState.ERROR) {
-                    sawError = true
-                    errorReason = event.second ?: ""
-                    break
+                when (event.first) {
+                    ChatConnectionState.RECONNECTING ->
+                        if (event.second?.contains("invalid response") == true) {
+                            sawReconnecting = true
+                            reconnectLine = event.second ?: ""
+                        }
+                    ChatConnectionState.ERROR -> {
+                        sawError = true
+                        errorLine = event.second ?: ""
+                    }
+                    else -> Unit
                 }
             }
-            assertTrue("generic HTTP 404 should be terminal ERROR, got: $errorReason", sawError)
-            assertTrue("must include HTTP 404 diagnostic, got: $errorReason", errorReason.contains("404"))
+            assertFalse(
+                "an intercepted 404 must NOT terminate the session, got: $errorLine",
+                sawError
+            )
+            assertTrue(
+                "must post the honest gateway line, got: $reconnectLine",
+                sawReconnecting && reconnectLine.contains("invalid response")
+            )
         } finally {
             provider.stop()
         }

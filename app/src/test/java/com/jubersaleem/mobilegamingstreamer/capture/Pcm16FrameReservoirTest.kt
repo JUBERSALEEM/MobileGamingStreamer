@@ -1,0 +1,59 @@
+package com.jubersaleem.mobilegamingstreamer.capture
+
+import org.junit.Assert.*
+import org.junit.Test
+
+class Pcm16FrameReservoirTest {
+    private fun ramp(frames: Int, channels: Int, start: Int = 0): ByteArray =
+        ByteArray(frames * channels * 2).also { out ->
+            repeat(frames) { f -> repeat(channels) { c ->
+                val value = (start + f) * 2 + c
+                val i = (f * channels + c) * 2
+                out[i] = value.toByte(); out[i+1] = (value shr 8).toByte()
+            } }
+        }
+
+    @Test fun unequalPacketBoundariesDoNotInsertSilenceOrLoseTails() {
+        for (channels in 1..2) {
+            val fifo = Pcm16FrameReservoir(channels, 1000)
+            fifo.append(ramp(173, channels))
+            fifo.append(ramp(307, channels, 173))
+            fifo.append(ramp(480, channels, 480))
+            assertArrayEquals(ramp(441, channels), fifo.take(441))
+            assertArrayEquals(ramp(441, channels, 441), fifo.take(441))
+            assertArrayEquals(ramp(78, channels, 882), fifo.take(78))
+            assertEquals(0L, fifo.droppedFrames)
+        }
+    }
+
+    @Test fun missingMicCannotTruncateOrRepeatGame() {
+        val mic = Pcm16FrameReservoir(2, 960)
+        val game = Pcm16FrameReservoir(2, 960)
+        game.append(ramp(960, 2))
+        assertArrayEquals(ramp(480, 2), Pcm16AudioMixer.mix(mic.take(480), game.take(480)))
+        assertArrayEquals(ramp(480, 2, 480), Pcm16AudioMixer.mix(mic.take(480), game.take(480)))
+        assertTrue(game.take(480).all { it == 0.toByte() })
+    }
+
+    @Test fun overflowDropsOnlyWholeStereoFramesAndRestartIsEmpty() {
+        repeat(120) {
+            val fifo = Pcm16FrameReservoir(2, 4)
+            fifo.append(ramp(3, 2)); fifo.append(ramp(3, 2, 3))
+            assertArrayEquals(ramp(4, 2, 2), fifo.take(4))
+            assertEquals(2L, fifo.droppedFrames)
+            fifo.append(ramp(9, 2))
+            assertArrayEquals(ramp(4, 2, 5), fifo.take(4))
+            fifo.clear()
+            assertTrue(fifo.take(4).all { b -> b == 0.toByte() })
+        }
+    }
+
+    @Test fun timestampsTrackExactSampleDurationForBothRatesOverLongRun() {
+        for (rate in listOf(44100, 48000)) {
+            val clock = PcmSampleClock(rate, 9_000_000_000L)
+            repeat(12000) { tick -> assertEquals(9_000_000_000L + tick * 10000L, clock.next(rate/100)) }
+            clock.skip((rate/100)*15L)
+            assertEquals(9_000_000_000L + 12015*10000L, clock.next(rate/100))
+        }
+    }
+}

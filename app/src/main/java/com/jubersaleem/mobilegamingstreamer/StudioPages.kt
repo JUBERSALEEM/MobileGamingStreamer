@@ -47,6 +47,7 @@ import com.jubersaleem.mobilegamingstreamer.capture.CapabilityState
 import com.jubersaleem.mobilegamingstreamer.capture.CapturePhase
 import com.jubersaleem.mobilegamingstreamer.capture.CaptureSessionPolicy
 import com.jubersaleem.mobilegamingstreamer.destinations.CustomDestinationPolicy
+import com.jubersaleem.mobilegamingstreamer.capture.StreamingMode
 import com.jubersaleem.mobilegamingstreamer.destinations.CustomRtmpDestination
 import com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfile
 import com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfileRules
@@ -87,7 +88,7 @@ private fun audioModeDetail(mode: String): String = when (mode) {
 }
 
 /** True while the service reports a live broadcast with down/unconfirmed video. */
-private fun isCaptureInterruptedPhase(name: String): Boolean =
+internal fun isCaptureInterruptedPhase(name: String): Boolean =
     runCatching { CaptureSessionPolicy.isInterrupted(CapturePhase.valueOf(name)) }
         .getOrDefault(false)
 
@@ -98,7 +99,7 @@ private fun isCaptureInterruptedPhase(name: String): Boolean =
  * disables (an attach is already in flight).
  */
 @Composable
-private fun CaptureInterruptionBanner(
+internal fun CaptureInterruptionBanner(
     capturePhase: String,
     onReconnectCapture: () -> Unit
 ) {
@@ -144,12 +145,15 @@ fun StudioHomePage(
     val active = broadcastActive || broadcastStarting || captureActive
     val tone = when {
         broadcastActive -> ClayTone.Live
+        kind == BroadcastStatusKind.PARTIAL || kind == BroadcastStatusKind.RECONNECTING -> ClayTone.Warning
         broadcastStarting || captureActive -> ClayTone.Active
         kind == BroadcastStatusKind.ERROR -> ClayTone.Alert
         else -> ClayTone.Idle
     }
     val stateLabel = when {
         broadcastActive -> "ON AIR"
+        kind == BroadcastStatusKind.PARTIAL -> "PARTLY LIVE"
+        kind == BroadcastStatusKind.RECONNECTING -> "RECONNECTING"
         broadcastStarting -> "CONNECTING"
         captureActive -> "CAPTURING"
         kind == BroadcastStatusKind.ERROR -> "ERROR"
@@ -196,6 +200,8 @@ fun StudioHomePage(
                 Text(
                     text = when {
                         broadcastActive -> "YOU'RE LIVE"
+                        kind == BroadcastStatusKind.PARTIAL -> "PARTLY LIVE"
+                        kind == BroadcastStatusKind.RECONNECTING -> "RECONNECTING"
                         broadcastStarting -> "GETTING YOU ON AIR"
                         captureActive -> "CAPTURE SESSION ACTIVE"
                         kind == BroadcastStatusKind.ERROR -> "SOMETHING NEEDS ATTENTION"
@@ -385,30 +391,19 @@ data class StreamQualityUiState(
 /** Broadcast workspace: destination, video profile and transport controls. */
 @Composable
 fun StreamWorkspacePage(
-    server: String,
-    onServer: (String) -> Unit,
-    key: String,
-    onKey: (String) -> Unit,
-    rememberStreamKey: Boolean,
-    onRememberStreamKey: (Boolean) -> Unit,
     quality: String,
     onQuality: (String) -> Unit,
     fps: String,
     onFps: (String) -> Unit,
     orientation: String,
     onOrientation: (String) -> Unit,
-    audioMode: String,
     broadcastActive: Boolean,
     broadcastStarting: Boolean,
-    capturePhase: String,
-    onGoLive: () -> Unit,
-    onStopLive: () -> Unit,
-    onReconnectCapture: () -> Unit,
     qualityUi: StreamQualityUiState = StreamQualityUiState(),
     onIframe: (String) -> Unit = {},
-    destination: StreamDestination = StreamDestination.NONE,
-    onDestination: (StreamDestination) -> Unit = {},
-    onSaveDestination: () -> Unit = {},
+    /** Streaming mode (moved here from the removed Output Layout page). */
+    streamingMode: StreamingMode = StreamingMode.AUTO,
+    onSelectStreamingMode: (StreamingMode) -> Unit = {},
     /** Stage 0: the user's custom destinations (names for the editor). */
     customDestinations: List<CustomRtmpDestination> = emptyList(),
     /** Stage 0: destination id → its own saved output profile. */
@@ -420,16 +415,12 @@ fun StreamWorkspacePage(
      * Shown BEFORE the tap so a refused pairing is never a surprise.
      */
     outputPlanLine: String? = null,
-    canGoLive: Boolean = false,
-    goLiveBlockReason: String? = null,
     visualMode: VisualQualityMode = VisualQualityMode.STANDARD,
     visualCustom: VisualQualitySettings = VisualQualitySettings(),
     onVisualMode: (VisualQualityMode) -> Unit = {},
     onVisualCustom: (VisualQualitySettings) -> Unit = {},
     onVisualReset: () -> Unit = {},
     onAbr: (Boolean) -> Unit = {},
-    onDirectTitle: (String) -> Unit = {},
-    onDirectPrivacy: (String) -> Unit = {},
     onMicMuted: (Boolean) -> Unit = {},
     /**
      * Phase 4: the two orientation groups.
@@ -439,243 +430,235 @@ fun StreamWorkspacePage(
      * before. The shell owns the assignment and hands down the already
      * derived conflict text, so the page cannot invent a startable plan.
      */
-    orientationLanes: (@Composable () -> Unit)? = null
+    orientationLanes: (@Composable () -> Unit)? = null,
+    /** The simple page (Stream > Video quality): basics only. */
+    showSimple: Boolean = true,
+    /** The detailed section (Settings > Advanced): everything else. */
+    showAdvanced: Boolean = true,
+    /** Opens Settings > Advanced from the simple page. */
+    onOpenAdvanced: () -> Unit = {},
+    /** Current audio mode, shown read-only in the detailed section. */
+    audioMode: String = "BALANCED"
 ) {
     val p = LocalMgsPalette.current
     val fpsInt = fps.toIntOrNull() ?: 30
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        ClayPageHeader(
-            eyebrow = "Broadcast workspace",
-            title = "Configure your stream",
-            subtitle = "Set the destination, pick a video profile and go live."
-        )
-
-        val manualStatus = StreamDestinationPolicy.manualStatus(server, key.isNotBlank())
-        StreamDestinationSection(
-            destination = destination,
-            onDestination = onDestination,
-            manualStatus = manualStatus,
-            provisioning = qualityUi.provisioning,
-            directTitle = qualityUi.directTitle,
-            onDirectTitle = onDirectTitle,
-            directPrivacy = qualityUi.directPrivacy,
-            onDirectPrivacy = onDirectPrivacy
-        )
-
-        // Stage 0: per-destination output settings. Each destination
-        // owns orientation/resolution/fps/bitrate independently; saving
-        // one never touches another.
-        // Two independent orientation groups. Placed before the
-        // per-destination editor because it is the choice that decides
-        // whether the session needs one encoder or two.
-        orientationLanes?.invoke()
-
-        if (destinationProfiles.isNotEmpty()) {
-            DestinationProfileEditorCard(
-                profiles = destinationProfiles,
-                customNames = customDestinations,
-                planLine = outputPlanLine,
-                onSave = onSaveDestinationProfile
+        if (showSimple) {
+            ClayPageHeader(
+                eyebrow = "Stream quality",
+                title = "Video quality",
+                subtitle = "Pick what suits your connection. Auto works for most phones."
             )
         }
 
-        var keyVisible by remember { mutableStateOf(false) }
-        ClaySurface(shape = RoundedCornerShape(30.dp)) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(3.dp)
-                    ) {
-                        ClaySectionLabel("Manual RTMP setup")
-                        Text(
-                            text = "Your server URL and stream key",
-                            color = p.text,
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.Black
+        if (showSimple) {
+        ClayOptionGroup(
+            title = "Streaming mode",
+            options = StreamingMode.entries.map { it.label },
+            selected = streamingMode.label,
+            onSelect = { label ->
+                StreamingMode.entries.firstOrNull { it.label == label }?.let(onSelectStreamingMode)
+            }
+        )
+        Text(
+            text = modeDescription(streamingMode),
+            color = p.muted,
+            fontSize = 11.sp,
+            lineHeight = 15.sp
+        )
+        }
+
+        if (showAdvanced) {
+            // Stage 0: per-destination output settings. Each destination
+            // owns orientation/resolution/fps/bitrate independently; saving
+            // one never touches another.
+            // Two independent orientation groups. Placed before the
+            // per-destination editor because it is the choice that decides
+            // whether the session needs one encoder or two.
+            orientationLanes?.invoke()
+
+            if (destinationProfiles.isNotEmpty()) {
+                DestinationProfileEditorCard(
+                    profiles = destinationProfiles,
+                    customNames = customDestinations,
+                    planLine = outputPlanLine,
+                    onSave = onSaveDestinationProfile
+                )
+            }
+
+        }
+
+        if (showSimple) {
+            ClaySurface(shape = RoundedCornerShape(30.dp)) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            ClaySectionLabel("Video profile")
+                            Text(
+                                text = "Resolution and frame rate",
+                                color = p.text,
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.Black
+                            )
+                        }
+                        ClayIconBadge(
+                            icon = Icons.Rounded.Speed,
+                            containerColor = p.accentSoft,
+                            contentColor = p.accentDeep
                         )
                     }
-                    ClayStatusPill(
-                        label = if (rememberStreamKey) "KEY SAVED" else "KEY IN MEMORY",
-                        tone = if (rememberStreamKey) ClayTone.Active else ClayTone.Accent
+                    val support = qualityUi.profileSupport
+                    val comboState = VideoCapabilityGate.stateOf(qualityUi.profileStates, quality, fpsInt)
+                    ClayOptionGroup(
+                        "Resolution",
+                        listOf("720p", "1080p", "1440p"),
+                        quality,
+                        onQuality,
+                        enabledOptions = VideoCapabilityGate.enabledResolutions(fpsInt, support)
+                    )
+                    ClayOptionGroup(
+                        "Frame rate",
+                        listOf("30", "60"),
+                        fps,
+                        onFps,
+                        suffix = " FPS",
+                        enabledOptions = VideoCapabilityGate.enabledFps(quality, support)
+                    )
+                    if (comboState != CapabilityState.SUPPORTED) {
+                        Text(
+                            text = if (comboState == CapabilityState.UNSUPPORTED) {
+                                "$quality @ ${fpsInt}fps failed this device's encoder pre-check. " +
+                                    "Pick another option."
+                            } else {
+                                "$quality @ ${fpsInt}fps is not verified on this device. " +
+                                    "Start is allowed, and the encoder falls back automatically."
+                            },
+                            color = p.warning,
+                            fontSize = 11.sp,
+                            lineHeight = 16.sp
+                        )
+                    }
+                    ClayToggleRow(
+                        title = "Adjust quality automatically",
+                        description = if (qualityUi.abrEnabled) {
+                            "Lowers quality when the network is weak and raises it again when it is stable."
+                        } else {
+                            "Off: the stream keeps the bitrate you chose, whatever the network does."
+                        },
+                        checked = qualityUi.abrEnabled,
+                        onCheckedChange = onAbr
+                    )
+                    ClayButton(
+                        label = "ADVANCED SETTINGS",
+                        onClick = onOpenAdvanced,
+                        style = ClayButtonStyle.Inset,
+                        icon = Icons.Rounded.Speed,
+                        modifier = Modifier.fillMaxWidth()
                     )
                 }
-                ClayTextField(
-                    value = server,
-                    onValueChange = onServer,
-                    label = "RTMP server URL",
-                    mono = true,
-                    leadingIcon = Icons.Rounded.Videocam
-                )
-                ClayTextField(
-                    value = key,
-                    onValueChange = onKey,
-                    label = "Private stream key",
-                    password = !keyVisible,
-                    mono = true,
-                    leadingIcon = Icons.Rounded.Lock
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    ClayButton(
-                        label = if (keyVisible) "HIDE KEY" else "SHOW KEY",
-                        onClick = { keyVisible = !keyVisible },
-                        style = ClayButtonStyle.Raised,
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("destination_show_key")
-                    )
-                    ClayButton(
-                        label = "SAVE DESTINATION",
-                        onClick = onSaveDestination,
-                        style = ClayButtonStyle.Raised,
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("destination_save")
-                    )
-                }
-                ManualStatusLine(status = manualStatus)
-                ClayToggleRow(
-                    title = "Remember key securely on this device",
-                    description = if (rememberStreamKey) {
-                        "Encrypted with Android Keystore. Never stored as plain text."
-                    } else {
-                        "Key stays in memory only and is cleared when the app process ends."
-                    },
-                    checked = rememberStreamKey,
-                    onCheckedChange = onRememberStreamKey
-                )
             }
         }
 
-        ClaySurface(shape = RoundedCornerShape(30.dp)) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(3.dp)
-                    ) {
-                        ClaySectionLabel("Video profile")
+        if (showAdvanced) {
+            // Restored from the earlier duplicate removal: read-only here. The
+            // mix itself is changed in the Audio tab.
+            ClaySurface(shape = RoundedCornerShape(30.dp)) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    ClaySectionLabel("Audio source")
+                    Text(
+                        text = audioModeLabel(audioMode),
+                        color = p.text,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = audioModeDetail(audioMode),
+                        color = p.muted,
+                        fontSize = 10.sp,
+                        lineHeight = 14.sp
+                    )
+                    Text(
+                        text = "Change the mix in the Audio tab.",
+                        color = p.muted,
+                        fontSize = 10.sp
+                    )
+                }
+            }
+        }
+
+        if (showAdvanced) {
+            ClaySurface(shape = RoundedCornerShape(30.dp)) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    ClaySectionLabel("Detailed video")
+                    ClayOptionGroup("Orientation", listOf("AUTO", "LANDSCAPE", "PORTRAIT"), orientation, onOrientation)
+                    ClayOptionGroup(
+                        "I-frame interval",
+                        listOf("1", "2", "3", "4"),
+                        qualityUi.iframeSeconds,
+                        onIframe,
+                        suffix = " s"
+                    )
+                    Text(
+                        text = "Automatic quality steps down after about 15 s of pressure and back up after " +
+                            "about 60 s of stability. Every change is shown with its reason.",
+                        color = p.muted,
+                        fontSize = 10.sp,
+                        lineHeight = 14.sp
+                    )
+                    Text(
+                        text = "Bitrate is set per output in the destination profile editor above. " +
+                            BitratePolicy.guidance(quality, fpsInt),
+                        color = p.muted,
+                        fontSize = 10.sp,
+                        lineHeight = 14.sp
+                    )
+                    if (broadcastActive || broadcastStarting) {
                         Text(
-                            text = "Resolution, frame rate and rotation",
-                            color = p.text,
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.Black
+                            text = "Requested ${mbps1(qualityUi.requestedBitrate)} Mbps ceiling • " +
+                                "applied ${mbps1(qualityUi.appliedBitrate)} • " +
+                                "measured ${mbps1(qualityUi.measuredBitrate)} Mbps out" +
+                                (if (qualityUi.abrProof.isNotBlank()) "\nLast change: ${qualityUi.abrProof}" else ""),
+                            color = p.muted,
+                            fontSize = 10.sp,
+                            lineHeight = 14.sp
                         )
                     }
-                    ClayIconBadge(
-                        icon = Icons.Rounded.Speed,
-                        containerColor = p.accentSoft,
-                        contentColor = p.accentDeep
-                    )
-                }
-                val support = qualityUi.profileSupport
-                val comboState = VideoCapabilityGate.stateOf(qualityUi.profileStates, quality, fpsInt)
-                ClayOptionGroup(
-                    "Resolution",
-                    listOf("720p", "1080p", "1440p"),
-                    quality,
-                    onQuality,
-                    enabledOptions = VideoCapabilityGate.enabledResolutions(fpsInt, support)
-                )
-                ClayOptionGroup(
-                    "Frame rate",
-                    listOf("30", "60"),
-                    fps,
-                    onFps,
-                    suffix = " FPS",
-                    enabledOptions = VideoCapabilityGate.enabledFps(quality, support)
-                )
-                ClayOptionGroup("Orientation", listOf("AUTO", "LANDSCAPE", "PORTRAIT"), orientation, onOrientation)
-                if (comboState != CapabilityState.SUPPORTED) {
                     Text(
-                        text = if (comboState == CapabilityState.UNSUPPORTED) {
-                            "$quality @ ${fpsInt}fps failed this device's encoder pre-check — " +
-                                "pick a lit option, or start anyway and the encoder falls back automatically."
-                        } else {
-                            "$quality @ ${fpsInt}fps is not verified on this device (the encoder " +
-                                "pre-check could not read its capabilities). Start is allowed, and the " +
-                                "encoder falls back automatically."
-                        },
-                        color = p.warning,
-                        fontSize = 11.sp,
-                        lineHeight = 16.sp
-                    )
-                }
-                // One bitrate authority: the selected output's profile (Output Layout).
-                // The former global manual field never reached the shared encoder.
-                Text(
-                    text = "Bitrate is set per output in Output Layout. Each output's encoder uses that bitrate.",
-                    color = p.muted,
-                    fontSize = 10.sp,
-                    lineHeight = 14.sp
-                )
-                Text(
-                    text = BitratePolicy.guidance(quality, fpsInt),
-                    color = p.muted,
-                    fontSize = 10.sp,
-                    lineHeight = 14.sp
-                )
-                // N6: the manual bitrate is the governor ceiling; the
-                // toggle locks it (governor off) or lets measured
-                // throughput hunt below it (governor on).
-                ClayToggleRow(
-                    title = "Auto-adjust bitrate to the network",
-                    description = if (qualityUi.abrEnabled) {
-                        "Follows measured throughput below your setting: steps down " +
-                            "after ~15s of pressure, back up after ~60s of stability. " +
-                            "Every change is shown below with its reason."
-                    } else {
-                        "Locked: the encoder keeps your manual bitrate whatever " +
-                            "the network does."
-                    },
-                    checked = qualityUi.abrEnabled,
-                    onCheckedChange = onAbr
-                )
-                if (broadcastActive || broadcastStarting) {
-                    Text(
-                        text = "Requested ${mbps1(qualityUi.requestedBitrate)} Mbps ceiling • " +
-                            "applied ${mbps1(qualityUi.appliedBitrate)} • " +
-                            "measured ${mbps1(qualityUi.measuredBitrate)} Mbps out" +
-                            (if (qualityUi.abrProof.isNotBlank()) "\nLast change: ${qualityUi.abrProof}" else ""),
+                        text = "Higher resolutions and 60 FPS depend on encoder support, game orientation, network and device temperature. " +
+                            "Dimmed options failed the pre-check; lit options can still fall back automatically at start if the encoder rejects them.",
                         color = p.muted,
                         fontSize = 10.sp,
                         lineHeight = 14.sp
                     )
                 }
-                ClayOptionGroup(
-                    "I-frame interval",
-                    listOf("1", "2", "3", "4"),
-                    qualityUi.iframeSeconds,
-                    onIframe,
-                    suffix = " s"
-                )
-                Text(
-                    text = "Higher resolutions and 60 FPS depend on encoder support, game orientation, network and device temperature. " +
-                        "Dimmed options failed the pre-check; lit options can still fall back automatically at start if the encoder rejects them.",
-                    color = p.muted,
-                    fontSize = 10.sp,
-                    lineHeight = 14.sp
-                )
             }
         }
 
-        VisualQualityCard(
-            mode = visualMode,
-            custom = visualCustom,
-            onMode = onVisualMode,
-            onCustom = onVisualCustom,
-            onReset = onVisualReset
-        )
+        if (showAdvanced) {
+            VisualQualityCard(
+                mode = visualMode,
+                custom = visualCustom,
+                onMode = onVisualMode,
+                onCustom = onVisualCustom,
+                onReset = onVisualReset
+            )
+        }
 
         val telemetry = StreamTelemetry(
             health = try {
@@ -690,7 +673,14 @@ fun StreamWorkspacePage(
             droppedAudio = qualityUi.droppedAudio,
             surfaceHint = qualityUi.surfaceHint
         )
-        if (broadcastActive || broadcastStarting) {
+        if (showSimple && (broadcastActive || broadcastStarting)) {
+            Text(
+                text = "Stream health: ${telemetry.healthLabel()}",
+                color = p.muted,
+                fontSize = 11.sp
+            )
+        }
+        if (showAdvanced && (broadcastActive || broadcastStarting)) {
             ClaySurface(shape = RoundedCornerShape(30.dp)) {
                 Column(
                     modifier = Modifier
@@ -811,301 +801,6 @@ fun StreamWorkspacePage(
             }
         }
 
-        ClaySurface(shape = RoundedCornerShape(30.dp)) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                ClaySectionLabel("Audio source")
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .then(clayInsetModifier(RoundedCornerShape(20.dp)))
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    ClayIconBadge(
-                        icon = Icons.Rounded.Mic,
-                        containerColor = p.accentSoft,
-                        contentColor = p.accentDeep
-                    )
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        Text(
-                            text = audioModeLabel(audioMode),
-                            color = p.text,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = audioModeDetail(audioMode),
-                            color = p.muted,
-                            fontSize = 10.sp,
-                            lineHeight = 14.sp
-                        )
-                    }
-                    Icon(
-                        imageVector = Icons.Rounded.ScreenRotation,
-                        contentDescription = null,
-                        modifier = Modifier.size(20.dp),
-                        tint = p.muted
-                    )
-                }
-                Text(
-                    text = "Change the mix in the Audio tab.",
-                    color = p.muted,
-                    fontSize = 10.sp
-                )
-            }
-        }
-
-        ClaySurface(shape = RoundedCornerShape(30.dp)) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                ClaySectionLabel("Transport")
-                Text(
-                    text = if (broadcastActive) {
-                        "The broadcast is running. Stop it before starting a new session."
-                    } else {
-                        "Going live asks Android for capture consent — you pick Share One App or " +
-                        "Share Entire Screen in the system picker. If capture ends mid-stream, the " +
-                        "broadcast stays live until you reconnect capture or stop."
-                    },
-                    color = p.muted,
-                    fontSize = 11.sp,
-                    lineHeight = 16.sp
-                )
-                if (broadcastActive && isCaptureInterruptedPhase(capturePhase)) {
-                    CaptureInterruptionBanner(
-                        capturePhase = capturePhase,
-                        onReconnectCapture = onReconnectCapture
-                    )
-                }
-                DestinationGateLine(
-                    reason = goLiveBlockReason?.takeIf { !canGoLive && !broadcastActive && !broadcastStarting }
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    ClayButton(
-                        label = "GO LIVE",
-                        onClick = onGoLive,
-                        enabled = !broadcastActive && !broadcastStarting && canGoLive,
-                        icon = Icons.Rounded.PlayArrow,
-                        modifier = Modifier.weight(1f)
-                    )
-                    ClayButton(
-                        label = "STOP LIVE",
-                        onClick = onStopLive,
-                        enabled = broadcastActive || broadcastStarting,
-                        style = ClayButtonStyle.Raised,
-                        icon = Icons.Rounded.PowerSettingsNew,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-            }
-        }
-    }
-}
-
-/**
- * Streaming Destination: a YouTube account card (chat + broadcast
- * provisioning share the same auth flow — [ChatManagerHolder] +
- * [YouTubeAuthActivity.open]) plus the Manual RTMP and dual
- * selectors, on the [StreamDestination] model shared with Settings.
- * N3/N4: a linked YouTube account provisions a bound broadcast +
- * stream at GO LIVE (no backend); DUAL multistreams to YouTube
- * (primary) and Manual RTMP (secondary) from one encoder.
- */
-@Composable
-private fun StreamDestinationSection(
-    destination: StreamDestination,
-    onDestination: (StreamDestination) -> Unit,
-    manualStatus: ManualRtmpStatus,
-    provisioning: Boolean = false,
-    directTitle: String = "Mobile Gaming Streamer",
-    onDirectTitle: (String) -> Unit = {},
-    directPrivacy: String = "unlisted",
-    onDirectPrivacy: (String) -> Unit = {}
-) {
-    val p = LocalMgsPalette.current
-    val context = LocalContext.current
-    val manager = remember { ChatManagerHolder.get(context) }
-    var snap by remember { mutableStateOf(ChatBus.current) }
-    var ytAuth by remember { mutableStateOf(manager.authState(ChatProviderId.YOUTUBE)) }
-    var ytEnabled by remember { mutableStateOf(manager.isEnabled(ChatProviderId.YOUTUBE)) }
-    var ytError by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(Unit) {
-        // Parity with Settings/Scenes: starting here (idempotent)
-        // heals a stale bus state (e.g. a grant that raced a stop)
-        // instead of rendering it forever.
-        try {
-            manager.startAll()
-        } catch (_: Exception) {
-        }
-        while (true) {
-            delay(2_000L)
-            try {
-                snap = ChatBus.current
-                ytAuth = manager.authState(ChatProviderId.YOUTUBE)
-                ytEnabled = manager.isEnabled(ChatProviderId.YOUTUBE)
-            } catch (_: Exception) {
-            }
-        }
-    }
-    val youTubeConn = snap.providers[ChatProviderId.YOUTUBE]?.state
-        ?: ChatConnectionState.DISCONNECTED
-    val youTubeStatus = accountLinkStatus(
-        id = ChatProviderId.YOUTUBE,
-        enabled = ytEnabled,
-        clientIdBlank = false,
-        auth = ytAuth,
-        conn = youTubeConn,
-        channelMissing = snap.notes["YOUTUBE:channel_missing"] == "1"
-    )
-    // Precise status text (parity with Settings): the bus reason
-    // under the pill — hidden once connected, like the hub.
-    val youTubeReason = if (youTubeStatus == AccountLinkStatus.NO_CHANNEL) {
-        "Sign-in worked, but this account has no YouTube channel. " +
-            "Create one at youtube.com/create_channel, then retry."
-    } else {
-        snap.providers[ChatProviderId.YOUTUBE]?.reason
-            ?.takeUnless { youTubeStatus == AccountLinkStatus.CONNECTED }
-    }
-    // Identity only on a genuine grant: the bus note is memory-only
-    // and can linger past an unlink, so the auth state — not the
-    // note — decides whether the channel name may be shown.
-    val authed = ytAuth is ChatDeviceAuth.State.Authorized
-    val channelTitle = snap.notes["YOUTUBE:channel_title"]
-        ?.takeUnless { it.isBlank() }
-        ?.takeIf { authed }
-
-    ClaySurface(shape = RoundedCornerShape(30.dp)) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            ClaySectionLabel("Streaming destination")
-            DestinationAccountRow(
-                title = "YouTube",
-                detail = "Link YouTube for live chat and direct broadcasts: GO LIVE " +
-                    "provisions a broadcast on your channel over the YouTube API " +
-                    "(no backend). Manual RTMP below always works without Google.",
-                identity = channelTitle?.let { "Chat identity: $it" },
-                pillLabel = statusLabel(youTubeStatus),
-                pillTone = statusTone(youTubeStatus),
-                reason = youTubeReason,
-                actionLabel = when {
-                    primaryAccountAction(youTubeStatus) == AccountAction.DISCONNECT -> "DISCONNECT"
-                    youTubeStatus == AccountLinkStatus.CONNECTION_ERROR -> "TRY AGAIN"
-                    else -> "CONNECT"
-                },
-                actionTag = if (primaryAccountAction(youTubeStatus) == AccountAction.DISCONNECT) {
-                    "destination_youtube_disconnect"
-                } else {
-                    "destination_youtube_connect"
-                },
-                onAction = {
-                    ytError = null
-                    if (primaryAccountAction(youTubeStatus) == AccountAction.DISCONNECT) {
-                        try {
-                            manager.unlink(ChatProviderId.YOUTUBE)
-                            manager.setEnabled(ChatProviderId.YOUTUBE, false)
-                            ytEnabled = false
-                        } catch (_: Exception) {
-                        }
-                    } else {
-                        try {
-                            manager.setEnabled(ChatProviderId.YOUTUBE, true)
-                            ytEnabled = true
-                            manager.beginLink(ChatProviderId.YOUTUBE)
-                            if (!YouTubeAuthActivity.open(context)) {
-                                // No sign-in UI, no pending attempt:
-                                // disarm (parity with Settings).
-                                manager.unlink(ChatProviderId.YOUTUBE)
-                                ytError = "Couldn't open Google sign-in — try again."
-                            }
-                        } catch (_: Exception) {
-                            ytError = "Couldn't start Google sign-in — try again."
-                        }
-                    }
-                },
-                error = ytError
-            )
-            DestinationSelectRow(
-                title = "YouTube",
-                detail = if (youTubeStatus == AccountLinkStatus.CONNECTED) {
-                    "Stream to your channel (broadcast auto-provisioned)."
-                } else {
-                    "Link the account above, then stream to your channel."
-                },
-                selected = destination == StreamDestination.YOUTUBE,
-                selectLabel = "SELECT YOUTUBE",
-                selectTag = "destination_youtube_select",
-                onSelect = { onDestination(StreamDestination.YOUTUBE) }
-            )
-            DestinationSelectRow(
-                title = "Manual RTMP",
-                detail = when (manualStatus) {
-                    ManualRtmpStatus.CONFIGURED ->
-                        "Your RTMP destination is configured below."
-                    else -> "Add an RTMP server URL and stream key below."
-                },
-                selected = destination == StreamDestination.MANUAL_RTMP,
-                selectLabel = "SELECT MANUAL RTMP",
-                selectTag = "destination_manual_select",
-                onSelect = { onDestination(StreamDestination.MANUAL_RTMP) }
-            )
-            DestinationSelectRow(
-                title = "YouTube + Manual (dual)",
-                detail = "One Start, one encoder, two independent RTMP outputs.",
-                selected = destination == StreamDestination.DUAL,
-                selectLabel = "SELECT DUAL",
-                selectTag = "destination_dual_select",
-                onSelect = { onDestination(StreamDestination.DUAL) }
-            )
-            if (StreamDestinationPolicy.usesYouTube(destination)) {
-                ClayTextField(
-                    value = directTitle,
-                    onValueChange = onDirectTitle,
-                    label = "YouTube broadcast title",
-                    mono = false
-                )
-                ClayOptionGroup(
-                    "Broadcast privacy",
-                    listOf("private", "unlisted", "public"),
-                    directPrivacy,
-                    onDirectPrivacy
-                )
-                if (provisioning) {
-                    Text(
-                        text = "Preparing your YouTube broadcast…",
-                        color = p.accentDeep,
-                        fontSize = 11.sp,
-                        lineHeight = 16.sp
-                    )
-                }
-            }
-            Text(
-                text = StreamDestinationPolicy.describeSelection(
-                    destination,
-                    manualStatus,
-                    youTubeStatus == AccountLinkStatus.CONNECTED
-                ),
-                color = p.muted,
-                fontSize = 11.sp,
-                lineHeight = 16.sp
-            )
-        }
     }
 }
 
@@ -1135,170 +830,6 @@ private fun statsDashboardLine(concurrent: Long, total: Long, polledAt: Long): S
     return "Watching now: Loading"
 }
 
-/** YouTube chat-link card inside [StreamDestinationSection]. */
-@Composable
-private fun DestinationAccountRow(
-    title: String,
-    detail: String,
-    identity: String?,
-    pillLabel: String,
-    pillTone: ClayTone,
-    reason: String?,
-    actionLabel: String,
-    actionTag: String,
-    onAction: () -> Unit,
-    error: String?
-) {
-    val p = LocalMgsPalette.current
-    ClaySurface(shape = RoundedCornerShape(24.dp)) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = title,
-                    color = p.text,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Black,
-                    modifier = Modifier.weight(1f)
-                )
-                ClayStatusPill(label = pillLabel, tone = pillTone)
-            }
-            Text(
-                text = detail,
-                color = p.muted,
-                fontSize = 11.sp,
-                lineHeight = 15.sp
-            )
-            identity?.let {
-                Text(
-                    text = it,
-                    color = p.text,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold
-                )
-            }
-            reason?.let {
-                Text(
-                    text = it,
-                    color = p.muted,
-                    fontSize = 11.sp,
-                    lineHeight = 15.sp
-                )
-            }
-            error?.let {
-                Text(
-                    text = it,
-                    color = p.danger,
-                    fontSize = 12.sp
-                )
-            }
-            ClayButton(
-                label = actionLabel,
-                onClick = onAction,
-                style = ClayButtonStyle.Raised,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag(actionTag)
-            )
-        }
-    }
-}
-
-/** Destination selector card inside [StreamDestinationSection]. */
-@Composable
-private fun DestinationSelectRow(
-    title: String,
-    detail: String,
-    selected: Boolean,
-    selectLabel: String = "SELECT",
-    selectTag: String = "destination_select",
-    onSelect: () -> Unit
-) {
-    val p = LocalMgsPalette.current
-    ClaySurface(shape = RoundedCornerShape(24.dp), depth = if (selected) ClayDepth.Medium else ClayDepth.Subtle) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = title,
-                    color = p.text,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Black,
-                    modifier = Modifier.weight(1f)
-                )
-                ClayStatusPill(
-                    label = if (selected) "SELECTED" else "NOT SELECTED",
-                    tone = if (selected) ClayTone.Active else ClayTone.Idle
-                )
-            }
-            Text(
-                text = detail,
-                color = p.muted,
-                fontSize = 11.sp,
-                lineHeight = 15.sp
-            )
-            if (!selected) {
-                ClayButton(
-                    label = selectLabel,
-                    onClick = onSelect,
-                    style = ClayButtonStyle.Raised,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag(selectTag)
-                )
-            } else {
-                Text(
-                    text = "This destination will be used for GO LIVE.",
-                    color = p.accentDeep,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
-        }
-    }
-}
-
-/** Honest Manual RTMP validation feedback under the URL/key inputs. */
-@Composable
-private fun ManualStatusLine(status: ManualRtmpStatus) {
-    val text = when (status) {
-        ManualRtmpStatus.CONFIGURED -> "Manual RTMP is configured and ready."
-        ManualRtmpStatus.MISSING_SERVER -> "Enter an RTMP server URL before going live."
-        ManualRtmpStatus.INVALID_SERVER ->
-            "That server URL is not a valid RTMP URL. It must start with rtmp:// or rtmps://."
-        ManualRtmpStatus.MISSING_KEY -> "Add your private stream key before going live."
-    }
-    val p = LocalMgsPalette.current
-    Text(
-        text = text,
-        color = if (status == ManualRtmpStatus.CONFIGURED) p.text else p.muted,
-        fontSize = 11.sp,
-        lineHeight = 15.sp
-    )
-}
-
-/** Honest gate line above GO LIVE: why the selection cannot start yet. */
-@Composable
-private fun DestinationGateLine(reason: String?) {
-    if (reason == null) return
-    val p = LocalMgsPalette.current
-    Text(
-        text = reason,
-        color = p.muted,
-        fontSize = 11.sp,
-        lineHeight = 16.sp,
-        fontWeight = FontWeight.Bold
-    )
-}
-
 /**
  * Picture quality: Standard / Enhanced / Custom SDR grade selector.
  * Standard installs no filter (legacy path); Enhanced and Custom
@@ -1306,7 +837,7 @@ private fun DestinationGateLine(reason: String?) {
  * parameters are exposed.
  */
 @Composable
-private fun VisualQualityCard(
+internal fun VisualQualityCard(
     mode: VisualQualityMode,
     custom: VisualQualitySettings,
     onMode: (VisualQualityMode) -> Unit,
@@ -1423,7 +954,7 @@ private fun GradeSliderRow(
                 fontFamily = FontFamily.Monospace
             )
         }
-        Slider(
+        StudioMaterialSlider(
             value = value.coerceIn(range.start, range.endInclusive),
             onValueChange = onChange,
             valueRange = range,
@@ -1456,6 +987,7 @@ fun AudioMixerPage(
     micMuted: Boolean = false,
     onMicMuted: (Boolean) -> Unit = {}
 ) {
+    var audioSection by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("Sources") }
     val p = LocalMgsPalette.current
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         ClayPageHeader(
@@ -1464,6 +996,8 @@ fun AudioMixerPage(
             subtitle = "Balance game playback and your microphone before you go live."
         )
 
+        ClayOptionGroup("Audio section", listOf("Sources", "Voice", "Compatibility"), audioSection, { audioSection = it })
+        if (audioSection == "Sources") {
         ClaySurface(shape = RoundedCornerShape(30.dp)) {
             Column(
                 modifier = Modifier
@@ -1506,6 +1040,8 @@ fun AudioMixerPage(
             }
         }
 
+        }
+        if (audioSection == "Voice") {
         ClaySurface(shape = RoundedCornerShape(30.dp)) {
             Column(
                 modifier = Modifier
@@ -1573,15 +1109,13 @@ fun AudioMixerPage(
                 ClayGroove()
                 ClaySectionLabel("Capture diagnostics")
                 Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .then(clayInsetModifier(RoundedCornerShape(20.dp)))
-                        .padding(horizontal = 14.dp, vertical = 6.dp)
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     ClayKeyValueRow("Microphone source", AudioRouteLabels.micSourceLabel(micSource), audioCaptureActive && micSource != AudioRouteLabels.SOURCE_NONE)
                     ClayKeyValueRow("External input", if (headsetConnected) "DETECTED" else "NONE", headsetConnected)
-                    ClayKeyValueRow("Stream audio", if (streamAudioMuted) "MUTED" else "LIVE", !streamAudioMuted && audioCaptureActive)
-                    ClayKeyValueRow("Microphone", if (micMuted) "MUTED" else "LIVE", !micMuted && audioCaptureActive)
+                    ClayKeyValueRow("Stream audio", if (streamAudioMuted) "MUTED" else if (audioCaptureActive) "LIVE" else "UNMUTED", !streamAudioMuted && audioCaptureActive)
+                    ClayKeyValueRow("Microphone", if (micMuted) "MUTED" else if (audioCaptureActive) "LIVE" else "UNMUTED", !micMuted && audioCaptureActive)
                     ClayKeyValueRow("Audio capture", if (audioCaptureActive) "ACTIVE" else "IDLE", audioCaptureActive)
                 }
                 // N6 independent mic mute: the mic leg only — game
@@ -1602,6 +1136,8 @@ fun AudioMixerPage(
             }
         }
 
+        }
+        if (audioSection == "Compatibility") {
         ClaySurface(shape = RoundedCornerShape(30.dp)) {
             Column(
                 modifier = Modifier
@@ -1648,145 +1184,6 @@ fun AudioMixerPage(
                 )
             }
         }
-    }
-}
-
-/** Tools page: overlay controls, encoder test and system status. */
-@Composable
-fun ToolsPage(
-    captureActive: Boolean,
-    broadcastActive: Boolean,
-    broadcastStarting: Boolean,
-    floatingControlsAvailable: Boolean,
-    onEnableFloatingControls: () -> Unit,
-    onStartCaptureTest: () -> Unit,
-    onStopCaptureTest: () -> Unit
-) {
-    val p = LocalMgsPalette.current
-    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        ClayPageHeader(
-            eyebrow = "Tools",
-            title = "Studio utilities",
-            subtitle = "Overlay controls, encoder testing and live system status."
-        )
-
-        ClaySurface(shape = RoundedCornerShape(30.dp)) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(3.dp)
-                    ) {
-                        ClaySectionLabel("Floating controls")
-                        Text(
-                            text = "Broadcast overlay",
-                            color = p.text,
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.Black
-                        )
-                    }
-                    ClayStatusPill(
-                        label = if (floatingControlsAvailable) "READY" else "PERMISSION NEEDED",
-                        tone = if (floatingControlsAvailable) ClayTone.Active else ClayTone.Warning
-                    )
-                }
-                Text(
-                    text = "Optional: allow Display over other apps. Streaming does not depend on this permission; the small control bubble appears after video is actually being sent.",
-                    color = p.muted,
-                    fontSize = 11.sp,
-                    lineHeight = 16.sp
-                )
-                ClayButton(
-                    label = if (floatingControlsAvailable) {
-                        "SHOW FLOATING CONTROLS"
-                    } else {
-                        "ENABLE FLOATING CONTROLS"
-                    },
-                    onClick = onEnableFloatingControls,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-        }
-
-        ClaySurface(shape = RoundedCornerShape(30.dp)) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(3.dp)
-                    ) {
-                        ClaySectionLabel("Capture test")
-                        Text(
-                            text = "H.264 encoder only",
-                            color = p.text,
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.Black
-                        )
-                    }
-                    ClayIconBadge(
-                        icon = Icons.Rounded.Refresh,
-                        containerColor = p.accentSoft,
-                        contentColor = p.accentDeep
-                    )
-                }
-                Text(
-                    text = "Test the H.264 encoder without connecting to a streaming platform.",
-                    color = p.muted,
-                    fontSize = 11.sp,
-                    lineHeight = 16.sp
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    ClayButton(
-                        label = "START TEST",
-                        onClick = onStartCaptureTest,
-                        enabled = !captureActive && !broadcastActive,
-                        icon = Icons.Rounded.PlayArrow,
-                        modifier = Modifier.weight(1f)
-                    )
-                    ClayButton(
-                        label = "STOP TEST",
-                        onClick = onStopCaptureTest,
-                        enabled = captureActive,
-                        style = ClayButtonStyle.Raised,
-                        icon = Icons.Rounded.PowerSettingsNew,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-            }
-        }
-
-        ClaySurface(shape = RoundedCornerShape(30.dp)) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                ClaySectionLabel("System status")
-                Spacer(Modifier.height(2.dp))
-                ClayKeyValueRow("Screen capture", if (captureActive || broadcastActive) "ACTIVE" else "READY", captureActive || broadcastActive)
-                ClayKeyValueRow("H.264 encoder", if (captureActive || broadcastActive) "SESSION STARTED" else "READY", captureActive || broadcastActive)
-                ClayKeyValueRow(
-                    "RTMP transport",
-                    when {
-                        broadcastActive -> "STREAMING"
-                        broadcastStarting -> "CONNECTING"
-                        else -> "READY TO CONNECT"
-                    },
-                    broadcastActive || broadcastStarting
-                )
-                ClayKeyValueRow("Microphone / game audio", "DEVICE DEPENDENT")
-            }
         }
     }
 }
@@ -1809,7 +1206,7 @@ fun ToolsPage(
  *    LIVE enforces.
  */
 @Composable
-private fun DestinationProfileEditorCard(
+internal fun DestinationProfileEditorCard(
     profiles: Map<String, DestinationProfile>,
     customNames: List<CustomRtmpDestination>,
     planLine: String?,
@@ -1849,6 +1246,8 @@ private fun DestinationProfileEditorCard(
     fun displayName(id: String): String =
         if (id == CustomDestinationPolicy.YOUTUBE_ID) {
             CustomDestinationPolicy.YOUTUBE_LABEL
+        } else if (id == "youtube_vertical") {
+            "YouTube vertical"
         } else {
             customNames.firstOrNull { it.id == id }?.displayName() ?: id
         }
@@ -1951,7 +1350,7 @@ private fun DestinationProfileEditorCard(
                 Text(text = it, color = p.danger, fontSize = 11.sp, lineHeight = 15.sp)
             }
             ClayButton(
-                label = if (dirty) "SAVE THIS DESTINATION" else "SAVED",
+                label = if (dirty) "DONE · SAVE THIS DESTINATION" else "SAVED · NOT ENCODER-VERIFIED",
                 enabled = dirty && problem == null,
                 style = ClayButtonStyle.Raised,
                 onClick = { onSave(editingId, draft) },
