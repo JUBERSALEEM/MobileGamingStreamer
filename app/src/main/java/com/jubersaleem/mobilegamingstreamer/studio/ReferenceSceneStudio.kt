@@ -128,7 +128,7 @@ fun ReferenceSceneStudio(broadcastActive: Boolean, onClose: () -> Unit, onOrient
                 onPersistenceError = { error = "Could not save scene. Original saved library has been retained." },
                 onMediaError = { error = it }
             ) } else Column(Modifier.fillMaxSize().testTag("reference_scenes_home")) {
-                LazyColumn(Modifier.weight(1f).fillMaxWidth().statusBarsPadding(),
+                LazyColumn(Modifier.weight(1f).fillMaxWidth().statusBarsPadding().testTag("reference_scene_list"),
                     contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 item(key = "studio_controls") {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
