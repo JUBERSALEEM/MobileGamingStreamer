@@ -76,6 +76,7 @@ class ExtraOutputSlot(
     var detail: String = ""
         private set
     private var startupDeadlineMs: Long = 0L
+    private var lastPositiveBitrateMs: Long = 0L
 
     /** Retry attempts consumed (dashboard truth). */
     fun reconnects(): Int = driver.state.attemptsUsed
@@ -134,6 +135,7 @@ class ExtraOutputSlot(
         failed = false
         failureDetail = ""
         bitrateBps = 0L
+        lastPositiveBitrateMs = 0L
         detail = "connecting…"
         startupDeadlineMs = clockMs() + STARTUP_TIMEOUT_MS
         try {
@@ -220,7 +222,7 @@ class ExtraOutputSlot(
                 } catch (_: Exception) {
                     false
                 },
-                lastPositiveBitrateMs = if (bitrateBps > 0L) now else 0L,
+                lastPositiveBitrateMs = lastPositiveBitrateMs,
                 lastEncoderFpsMs = lastEncoderFpsMs,
                 recovering = driver.state.phase == StreamPhase.RECONNECTING
             )
@@ -318,6 +320,7 @@ class ExtraOutputSlot(
             BitrateRouting.None -> { }
             BitrateRouting.Zero -> {
                 bitrateBps = 0L
+                lastPositiveBitrateMs = 0L
                 if (!confirmed) {
                     detail = "connected • waiting for frames"
                     listener.onStatusChanged(this)
@@ -325,6 +328,7 @@ class ExtraOutputSlot(
             }
             is BitrateRouting.Positive -> {
                 bitrateBps = routing.bitrate
+                lastPositiveBitrateMs = clockMs()
                 confirmOutput("bitrate tick")
             }
         }
@@ -334,6 +338,7 @@ class ExtraOutputSlot(
         when (effect) {
             is RecoveryEffect.Publish -> {
                 bitrateBps = 0L
+                lastPositiveBitrateMs = 0L
                 val attempt = driver.state.attemptsUsed + 1
                 detail = "retry $attempt of ${StreamConnectionPolicy.MAX_ATTEMPTS}"
                 listener.onDiagnostic(
@@ -365,6 +370,7 @@ class ExtraOutputSlot(
         failureDetail = shortReason(message)
         confirmed = false
         bitrateBps = 0L
+        lastPositiveBitrateMs = 0L
         detail = ""
         startupDeadlineMs = 0L
         driver.onStop()

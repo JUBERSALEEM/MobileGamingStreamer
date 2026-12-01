@@ -1,5 +1,7 @@
 package com.jubersaleem.mobilegamingstreamer.overlay
 
+import com.jubersaleem.mobilegamingstreamer.ClayPalette
+import com.jubersaleem.mobilegamingstreamer.MgsPalette
 import android.content.Context
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -36,8 +38,14 @@ class OverlayChatCardsController(
     private val service: FloatingControlService,
     private val wm: WindowManager,
     private val type: Int,
-    private val flags: Int
+    private val flags: Int,
+    palette: MgsPalette = ClayPalette
 ) {
+    private var chatColors = OverlayChatColors(palette)
+    fun applyTheme(palette: MgsPalette) {
+        chatColors = OverlayChatColors(palette)
+        // The next existing tick paints new arrivals with these roles; no extra poller.
+    }
     private val handler = Handler(Looper.getMainLooper())
     private val tick = object : Runnable {
         override fun run() {
@@ -232,8 +240,8 @@ class OverlayChatCardsController(
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = dp(16).toFloat()
                 // Translucent dark clay (gameplay stays visible behind).
-                setColor(0xCC14141C.toInt())
-                setStroke(dp(1), 0xFF4A4A5E.toInt())
+                setColor(chatColors.cardFill)
+                setStroke(dp(1), chatColors.stroke)
             }
             isClickable = true
             isFocusable = false
@@ -242,7 +250,7 @@ class OverlayChatCardsController(
         val head = TextView(service).apply {
             text = "[${card.tag}] ${card.author}"
             setTextColor(
-                if (card.tag == "YT") 0xFF6FD8E3.toInt() else 0xFFB388FF.toInt()
+                if (card.tag == "YT") chatColors.live else chatColors.accent
             )
             textSize = 10f
             typeface = Typeface.DEFAULT_BOLD
@@ -252,7 +260,7 @@ class OverlayChatCardsController(
         root.addView(head)
         val body = TextView(service).apply {
             text = card.text
-            setTextColor(0xFFE9E7F5.toInt())
+            setTextColor(chatColors.text)
             textSize = 12f
             maxLines = 3
             ellipsize = TextUtils.TruncateAt.END

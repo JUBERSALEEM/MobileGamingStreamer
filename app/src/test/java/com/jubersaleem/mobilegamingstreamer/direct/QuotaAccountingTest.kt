@@ -58,7 +58,7 @@ class QuotaAccountingTest {
 
     @Test fun refundReturnsUnitsSameDayOnly() {
         val wall = 1_700_000_000_000L
-        val afterSpend = DirectQuota.spend(null, wall, 152)!!.second
+        val afterSpend = DirectQuota.spend(null, wall, 152, DirectQuota.CONTROL_CAP)!!.second
         assertEquals(152, DirectQuota.spentToday(afterSpend, wall))
         val afterRefund = DirectQuota.refund(afterSpend, wall, 50)
         assertEquals(102, DirectQuota.spentToday(afterRefund, wall))
@@ -66,7 +66,12 @@ class QuotaAccountingTest {
         val floored = DirectQuota.refund(afterRefund, wall, 500)
         assertEquals(0, DirectQuota.spentToday(floored, wall))
         // A rolled-over ledger is already zero: no-op, never throws.
-        val nextDay = wall + ChatQuotaLedger.DAY_MS + 1
+        // Walk forward to the next PACIFIC day (DST-safe; the quota
+        // resets midnight Pacific, not UTC).
+        var nextDay = wall + 3_600_000L
+        while (ChatQuotaLedger.dayKey(nextDay) == ChatQuotaLedger.dayKey(wall)) {
+            nextDay += 3_600_000L
+        }
         assertEquals(0, DirectQuota.spentToday(DirectQuota.refund(afterSpend, nextDay, 50), nextDay))
         assertEquals(
             0,

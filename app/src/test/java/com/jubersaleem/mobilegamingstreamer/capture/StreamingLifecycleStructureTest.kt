@@ -187,8 +187,12 @@ class StreamingLifecycleStructureTest {
 
     @Test
     fun streamRunsAsForegroundService() {
-        val body = functionBody(service(), "private fun startBroadcast(intent: Intent)")
-        assertTrue(body.contains("startForeground("))
+        val dispatch = functionBody(service(), "override fun onStartCommand")
+        assertTrue(dispatch.indexOf("promoteForStart(it)") < dispatch.indexOf("startBroadcast(it)"))
+        val promote = functionBody(service(), "private fun promoteForStart")
+        assertTrue(promote.contains("startForeground("))
+        assertFalse(promote.contains("ChatManagerHolder"))
+        assertFalse(promote.contains("release("))
     }
 
     @Test
@@ -257,7 +261,7 @@ class StreamingLifecycleStructureTest {
         // P0-C: the default-source build moved into the shared helper;
         // selection still falls through to ScreenSource there.
         val builder = functionBody(service(), "private fun buildVideoSource(")
-        assertTrue(builder.contains("ScreenSource(this, projection)"))
+        assertTrue(builder.contains("ScreenSource(this, projection, sharedCaptureProfile)"))
     }
 
     @Test
@@ -516,7 +520,7 @@ class StreamingLifecycleStructureTest {
         assertTrue(act.contains("EXTRA_STATUS_DELIVERY"))
         assertTrue(act.contains("DELIVERY_APPLIED"))
         assertTrue(act.contains("DELIVERY_FAILED"))
-        val receive = functionBody(act, "override fun onReceive")
+        val receive = functionBody(act.substringAfter("private val broadcastStatusReceiver"), "override fun onReceive")
         assertTrue(receive.contains("pushLiveInFlight = false"))
     }
 

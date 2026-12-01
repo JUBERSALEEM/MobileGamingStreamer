@@ -10,6 +10,11 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
+    <!-- Authenticate legacy dynamic broadcasts on Android 10–12. -->
+    <permission android:name="${applicationId}.permission.INTERNAL_CONTROL"
+        android:protectionLevel="signature" />
+    <uses-permission android:name="${applicationId}.permission.INTERNAL_CONTROL" />
+
     <application
         android:name=".MgsApplication"
         android:allowBackup="false"
@@ -19,6 +24,7 @@
         android:supportsRtl="true"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
 
+        <activity android:name=".AudioStudioActivity" android:exported="false" android:theme="@android:style/Theme.Material.NoActionBar" />
         <activity
             android:name=".MainActivity"
             android:exported="true">

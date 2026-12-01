@@ -61,14 +61,6 @@ import kotlinx.coroutines.delay
 @Composable
 fun AccountsPage(
     onBack: () -> Unit,
-    customDestinations: List<com.jubersaleem.mobilegamingstreamer.destinations.CustomRtmpDestination> = emptyList(),
-    liveSelection: com.jubersaleem.mobilegamingstreamer.destinations.LiveSelection = com.jubersaleem.mobilegamingstreamer.destinations.LiveSelection(),
-    customDestinationKeys: Map<String, Boolean> = emptyMap(),
-    onAddCustomDestination: (String, String, String) -> Unit = { _, _, _ -> },
-    onUpdateCustomDestination: (String, String, String, String?) -> Unit = { _, _, _, _ -> },
-    onDeleteCustomDestination: (String) -> Unit = {},
-    onToggleCustomDestination: (String, Boolean) -> Unit = { _, _ -> },
-    onToggleYouTubeSelection: (Boolean) -> Unit = {},
     youTubeDualVertical: com.jubersaleem.mobilegamingstreamer.destinations.YouTubeDualVerticalSettings.Snapshot =
         com.jubersaleem.mobilegamingstreamer.destinations.YouTubeDualVerticalSettings.Snapshot(
             enabled = false,
@@ -90,11 +82,6 @@ fun AccountsPage(
     var twClient by remember { mutableStateOf(prefs.clientId(ChatProviderId.TWITCH)) }
     var ytError by remember { mutableStateOf<String?>(null) }
     var twHelp by remember { mutableStateOf(false) }
-    var showAddDestination by remember { mutableStateOf(false) }
-    var editDestinationId by remember { mutableStateOf<String?>(null) }
-    var destName by remember { mutableStateOf("") }
-    var destServer by remember { mutableStateOf("") }
-    var destKey by remember { mutableStateOf("") }
     LaunchedEffect(Unit) {
         try {
             manager.startAll()
@@ -196,72 +183,6 @@ fun AccountsPage(
                 }
             }
         )
-        CustomRtmpDestinationsSection(
-            destinations = customDestinations,
-            liveSelection = liveSelection,
-            keyPresence = customDestinationKeys,
-            onAdd = {
-                editDestinationId = null
-                destName = ""
-                destServer = ""
-                destKey = ""
-                showAddDestination = true
-            },
-            onEdit = { destination ->
-                editDestinationId = destination.id
-                destName = destination.name
-                destServer = destination.serverUrl
-                destKey = ""
-                showAddDestination = true
-            },
-            onDelete = onDeleteCustomDestination,
-            onToggle = onToggleCustomDestination
-        )
-
-        if (showAddDestination) {
-            val editing = editDestinationId?.let { id -> customDestinations.firstOrNull { it.id == id } }
-            com.jubersaleem.mobilegamingstreamer.ClayDialog(
-                title = if (editing != null) "Edit destination" else "Add custom RTMP destination",
-                onDismiss = { showAddDestination = false },
-                confirmLabel = if (editing != null) "SAVE" else "ADD",
-                onConfirm = {
-                    val id = editDestinationId
-                    if (id == null) {
-                        onAddCustomDestination(destName, destServer, destKey)
-                    } else {
-                        onUpdateCustomDestination(id, destName, destServer, destKey.ifBlank { null })
-                    }
-                    showAddDestination = false
-                }
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    ClayTextField(
-                        value = destName,
-                        onValueChange = { destName = it },
-                        label = "Platform name"
-                    )
-                    ClayTextField(
-                        value = destServer,
-                        onValueChange = { destServer = it },
-                        label = "Server URL (rtmp:// or rtmps://)",
-                        mono = true
-                    )
-                    ClayTextField(
-                        value = destKey,
-                        onValueChange = { destKey = it },
-                        label = if (editing != null) "Stream key (leave blank to keep current)" else "Stream key",
-                        mono = true
-                    )
-                    Text(
-                        text = "Stream keys are stored encrypted on this device and never shown after saving.",
-                        color = LocalMgsPalette.current.muted,
-                        fontSize = 11.sp,
-                        lineHeight = 16.sp
-                    )
-                }
-            }
-        }
-
         YouTubeDualVerticalSection(
             snapshot = youTubeDualVertical,
             onToggle = onToggleYouTubeDualVertical,
@@ -309,7 +230,7 @@ private fun YouTubeAccountCard(
         name = "YouTube",
         subtitle = "Account link for Direct streaming and live chat",
         explainer = "Connect the Google account used for YouTube. This same on-device grant is used " +
-            "for YouTube Direct broadcast provisioning/control and for live chat. " +
+            "to create/bind broadcasts, request LIVE/COMPLETE, read live statistics, and read/send live chat. " +
             "Account authorization alone does not mean a broadcast is live. " +
             "Access stays on this device — no password is ever stored.",
         status = status,
@@ -667,123 +588,13 @@ private fun capabilityLine(platform: ComingSoonPlatform): String {
         "Viewers: ${mark(platform.viewers)} • Stream tools: ${mark(platform.streamMgmt)}"
 }
 
-@Composable
-private fun CustomRtmpDestinationsSection(
-    destinations: List<com.jubersaleem.mobilegamingstreamer.destinations.CustomRtmpDestination>,
-    liveSelection: com.jubersaleem.mobilegamingstreamer.destinations.LiveSelection,
-    keyPresence: Map<String, Boolean>,
-    onAdd: () -> Unit,
-    onEdit: (com.jubersaleem.mobilegamingstreamer.destinations.CustomRtmpDestination) -> Unit,
-    onDelete: (String) -> Unit,
-    onToggle: (String, Boolean) -> Unit
-) {
-    val p = LocalMgsPalette.current
-    ClaySurface(shape = RoundedCornerShape(28.dp)) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    ClaySectionLabel("Custom RTMP destinations")
-                    Text(
-                        text = "Add multiple platforms or servers. Select which destinations go live.",
-                        color = p.muted,
-                        fontSize = 12.sp,
-                        lineHeight = 18.sp
-                    )
-                }
-                ClayButton(
-                    label = "ADD",
-                    onClick = onAdd,
-                    style = ClayButtonStyle.Raised,
-                    icon = Icons.Rounded.Add
-                )
-            }
-
-            if (destinations.isEmpty()) {
-                Text(
-                    text = "No custom RTMP destinations yet. Add Twitch, Kick, a custom server, or another RTMP endpoint.",
-                    color = p.muted,
-                    fontSize = 12.sp,
-                    lineHeight = 18.sp
-                )
-            }
-
-            destinations.forEach { destination ->
-                val hasKey = keyPresence[destination.id] == true
-                val ready = com.jubersaleem.mobilegamingstreamer.destinations.CustomDestinationPolicy
-                    .isReady(destination, hasKey)
-                val selected = destination.id in liveSelection.customIds
-                ClaySurface(shape = RoundedCornerShape(20.dp)) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = destination.displayName(),
-                                    color = p.text,
-                                    fontSize = 15.sp,
-                                    fontWeight = FontWeight.Black
-                                )
-                                Text(
-                                    text = destination.serverUrl,
-                                    color = p.muted,
-                                    fontSize = 11.sp,
-                                    fontFamily = FontFamily.Monospace
-                                )
-                            }
-                            ClayStatusPill(
-                                label = if (ready) "READY" else "NEEDS SETUP",
-                                tone = if (ready) ClayTone.Active else ClayTone.Warning
-                            )
-                        }
-                        Text(
-                            text = if (hasKey) "Stream key: saved securely on this device" else "Stream key: missing",
-                            color = if (hasKey) p.muted else p.danger,
-                            fontSize = 11.sp
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            ClayButton(
-                                label = if (selected) "SELECTED" else "SELECT",
-                                onClick = { onToggle(destination.id, !selected) },
-                                enabled = ready || selected,
-                                style = if (selected) ClayButtonStyle.Filled else ClayButtonStyle.Raised,
-                                modifier = Modifier.weight(1f)
-                            )
-                            ClayButton(
-                                label = "EDIT",
-                                onClick = { onEdit(destination) },
-                                style = ClayButtonStyle.Raised,
-                                icon = Icons.Rounded.Edit
-                            )
-                            ClayButton(
-                                label = "DELETE",
-                                onClick = { onDelete(destination.id) },
-                                style = ClayButtonStyle.Raised,
-                                icon = Icons.Rounded.Delete
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
 /**
  * YouTube Dual-stream: the 9:16 vertical feed on the same broadcast. The
  * second stream key is entered here by hand because the Data API does not
  * expose it. The key is written only to encrypted storage and never shown.
  */
 @Composable
-private fun YouTubeDualVerticalSection(
+internal fun YouTubeDualVerticalSection(
     snapshot: com.jubersaleem.mobilegamingstreamer.destinations.YouTubeDualVerticalSettings.Snapshot,
     onToggle: (Boolean) -> Unit,
     onSave: (String, String) -> String?,
@@ -793,6 +604,7 @@ private fun YouTubeDualVerticalSection(
     var serverText by remember(snapshot.serverUrl) { mutableStateOf(snapshot.serverUrl) }
     var keyText by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
+    var saved by remember { mutableStateOf(false) }
     val ready = snapshot.enabled && snapshot.keySaved && snapshot.serverUrl.isNotBlank()
     ClaySurface(shape = RoundedCornerShape(28.dp)) {
         Column(
@@ -805,15 +617,14 @@ private fun YouTubeDualVerticalSection(
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     ClaySectionLabel("YouTube Dual-stream (vertical)")
                     Text(
-                        text = "Adds a 9:16 vertical feed to the same YouTube broadcast. The horizontal " +
-                            "feed keeps the primary key. The vertical feed uses YouTube's second stream key.",
+                        text = "Sends a separate 9:16 feed using Studio's second stream key. It joins the same broadcast only when Studio links that key to the actual Direct event. Direct creates a new event; a previously saved association is not proof.",
                         color = p.muted,
                         fontSize = 12.sp,
                         lineHeight = 18.sp
                     )
                 }
                 ClayStatusPill(
-                    label = if (ready) "READY" else "NEEDS SETUP",
+                    label = if (ready) "CONFIG SAVED" else if (!snapshot.enabled) "SKIPPED" else "NEEDS SETUP",
                     tone = if (ready) ClayTone.Active else ClayTone.Warning
                 )
             }
@@ -847,13 +658,13 @@ private fun YouTubeDualVerticalSection(
 
             ClayTextField(
                 value = serverText,
-                onValueChange = { serverText = it; error = null },
+                onValueChange = { serverText = it; error = null; saved = false },
                 label = "Vertical RTMPS Stream URL (rtmps://)",
                 mono = true
             )
             ClayTextField(
                 value = keyText,
-                onValueChange = { keyText = it; error = null },
+                onValueChange = { keyText = it; error = null; saved = false },
                 label = if (snapshot.keySaved) {
                     "Second stream key (leave blank to keep the saved key)"
                 } else {
@@ -862,16 +673,17 @@ private fun YouTubeDualVerticalSection(
                 password = true,
                 mono = true
             )
+            if (saved) Text("Applied · vertical configuration saved; Studio association is not verified", color = p.muted, fontSize = 12.sp)
             error?.let {
                 Text(text = it, color = p.danger, fontSize = 12.sp, lineHeight = 18.sp)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ClayButton(
-                    label = "SAVE",
+                    label = "DONE · SAVE VERTICAL",
                     onClick = {
                         val result = onSave(serverText, keyText)
                         error = result
-                        if (result == null) keyText = ""
+                        if (result == null) { keyText = ""; saved = true }
                     },
                     style = ClayButtonStyle.Raised,
                     modifier = Modifier.weight(1f)

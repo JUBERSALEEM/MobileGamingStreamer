@@ -38,6 +38,7 @@ class YouTubeAuthActivity : ComponentActivity() {
 
     /** True once a completion reached the manager (exactly-once guard for the watchdog). */
     private var completionDelivered = false
+    private var grantGeneration = 0L
 
     /** True once the account picker left this activity (the watchdog must not fire past here). */
     private var resolutionLaunched = false
@@ -83,6 +84,8 @@ class YouTubeAuthActivity : ComponentActivity() {
             finish()
             return
         }
+        grantGeneration = savedInstanceState?.getLong("disconnect_generation")
+            ?: provider.interactiveGeneration()
         if (provider.authState is ChatDeviceAuth.State.Authorized) {
             finish()
             return
@@ -196,7 +199,7 @@ class YouTubeAuthActivity : ComponentActivity() {
         }
         crumb("youtube sign-in granted")
         try {
-            chatManager()?.interactiveGrant(ChatProviderId.YOUTUBE, accessToken)
+            chatManager()?.interactiveGrant(ChatProviderId.YOUTUBE, accessToken, grantGeneration)
         } catch (_: Exception) {
         }
     }
@@ -204,7 +207,7 @@ class YouTubeAuthActivity : ComponentActivity() {
     /**
      * Non-grant completions (denial/failure): exactly once against
      * the watchdog and the result paths via [completionDelivered].
-     * Grants use [deliverGrant], which always wins.
+     * Grants use [deliverGrant]; an explicit disconnect still invalidates the ticket.
      */
     private fun completeDenied(reason: String) {
         if (completionDelivered) return
@@ -214,7 +217,7 @@ class YouTubeAuthActivity : ComponentActivity() {
         } catch (_: Exception) {
         }
         try {
-            chatManager()?.interactiveDenied(ChatProviderId.YOUTUBE, reason)
+            chatManager()?.interactiveDenied(ChatProviderId.YOUTUBE, reason, grantGeneration)
         } catch (_: Exception) {
         }
     }
@@ -227,9 +230,14 @@ class YouTubeAuthActivity : ComponentActivity() {
         } catch (_: Exception) {
         }
         try {
-            chatManager()?.interactiveFailed(ChatProviderId.YOUTUBE, reason)
+            chatManager()?.interactiveFailed(ChatProviderId.YOUTUBE, reason, grantGeneration)
         } catch (_: Exception) {
         }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putLong("disconnect_generation", grantGeneration)
+        super.onSaveInstanceState(outState)
     }
 
     private fun chatManager(): ChatSessionManager? {

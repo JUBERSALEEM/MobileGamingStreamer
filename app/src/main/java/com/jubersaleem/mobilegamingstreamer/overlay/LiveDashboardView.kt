@@ -53,11 +53,13 @@ class LiveDashboardView(
     }
 
     private val watchingValue: TextView = valueText()
+    private val likesValue: TextView = valueText()
     private val viewsValue: TextView = valueText()
     private val msgsValue: TextView = valueText()
     private val timeValue: TextView = valueText()
 
     private val watchingCell: LinearLayout = metricCell("WATCHING", watchingValue)
+    private val likesCell: LinearLayout = metricCell("LIKES", likesValue)
     private val viewsCell: LinearLayout = metricCell("VIEWS", viewsValue)
     private val msgsCell: LinearLayout = metricCell("MSGS", msgsValue)
     private val timeCell: LinearLayout = metricCell("TIME", timeValue)
@@ -76,13 +78,14 @@ class LiveDashboardView(
         setPadding(metrics.padHPx, metrics.padVPx, 0, metrics.padVPx)
         // The glass is the background drawable's own alpha. No elevation:
         // a shadow on a translucent outline reads as a grey box.
-        background = capsule(metrics.surfaceColor)
+        background = ClayCapsuleDrawable(metrics.surfaceColor, metrics.rimLightColor, metrics.rimShadeColor, density, 24f * density)
         elevation = 0f
         isClickable = true
         setOnClickListener { onFold() }
         addView(iconView, LinearLayout.LayoutParams(metrics.iconPx, metrics.iconPx))
         addView(statusView, gapped(ViewGroup.LayoutParams.WRAP_CONTENT, dp(18f)))
         addView(watchingCell, gapped(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        addView(likesCell, gapped(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         addView(viewsCell, gapped(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         addView(msgsCell, gapped(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         addView(timeCell, gapped(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
@@ -95,19 +98,37 @@ class LiveDashboardView(
      * row. If that is wider than [maxPx], the window is capped and
      * [layoutReport] records `clipped=true` so the overflow is never silent.
      */
-    fun pillWidthPx(maxPx: Int): Int = min(measureRow(), maxPx)
+    private var constrainedWidth: Int? = null
+    fun pillWidthPx(maxPx: Int): Int {
+        val measured=measureRow()
+        if(measured>maxPx) {
+            constrainedWidth=maxPx
+            listOf(watchingCell,likesCell,viewsCell,msgsCell,timeCell).forEach {
+                it.layoutParams=LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1f)
+                it.setPadding(0,0,0,0)
+            }
+            listOf(watchingValue,likesValue,viewsValue,msgsValue,timeValue).forEach {
+                it.setAutoSizeTextTypeUniformWithConfiguration(8,metrics.statValueSp.coerceAtLeast(8),1,TypedValue.COMPLEX_UNIT_SP)
+                it.ellipsize=android.text.TextUtils.TruncateAt.END
+                it.layoutParams=LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1f)
+            }
+            statusView.setTextSize(TypedValue.COMPLEX_UNIT_SP,metrics.liveTextSp.toFloat())
+        }
+        return min(constrainedWidth?:measured,maxPx)
+    }
 
     private fun measureRow(): Int {
-        root.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
+        root.measure(constrainedWidth?.let { View.MeasureSpec.makeMeasureSpec(it,View.MeasureSpec.EXACTLY) }
+            ?: View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
         return root.measuredWidth
     }
 
-    /** Debug-preview and log diagnostics: the measured content and the seven values. */
+    /** Debug-preview and log diagnostics: the measured content and the eight values. */
     fun layoutReport(maxPx: Int): String {
         val content = measureRow()
         return "window=${root.width}x${root.height} content=$content maxPx=$maxPx " +
-            "status=${statusView.text} watching=${watchingValue.text} views=${viewsValue.text} " +
-            "msgs=${msgsValue.text} time=${timeValue.text} " +
+            "status=${statusView.text} watching=${watchingValue.text} likes=${likesValue.text} " +
+            "views=${viewsValue.text} msgs=${msgsValue.text} time=${timeValue.text} " +
             "clipped=${content > maxPx}"
     }
 
@@ -116,10 +137,12 @@ class LiveDashboardView(
         for (item in FloatingPillLayout.items(state, nowMs)) {
             when (item.element) {
                 PillElement.STATUS -> {
-                    statusView.text = item.value
+                    statusView.text = (if(metrics.expanded) "ARCSTREAM  " else "") + item.value
+                    statusView.setTextColor(if(state.chipWord()=="LIVE") metrics.liveColor else metrics.primaryTextColor)
                     statusView.background = rounded(dp(9f), chipColor(state))
                 }
                 PillElement.WATCHING -> watchingValue.text = item.value
+                PillElement.LIKES -> likesValue.text = item.value
                 PillElement.VIEWS -> viewsValue.text = item.value
                 PillElement.MSGS -> msgsValue.text = item.value
                 PillElement.TIME -> timeValue.text = item.value
@@ -152,9 +175,11 @@ class LiveDashboardView(
             gravity = Gravity.CENTER_HORIZONTAL
         }
         return LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
+            orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
             setPadding(metrics.statPadHPx, 0, metrics.statPadHPx, 0)
+            captionView.text = when(caption) { "WATCHING" -> "◉ "; "LIKES" -> "♡ "; "VIEWS" -> "▷ "; "MSGS" -> "▤ "; else -> "◷ " }
+            captionView.contentDescription = caption
             addView(captionView, LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
             ))

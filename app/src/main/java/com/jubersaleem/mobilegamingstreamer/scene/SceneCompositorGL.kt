@@ -123,7 +123,10 @@ internal class SceneCompositorGL(
     private val imageProvider: ((String) -> Bitmap?)? = null,
     private val sessionStartElapsedMs: Long = 0L,
     private val videoProbe: ((String) -> SceneSizePx?)? = null,
-    private val videoPlayerFactory: ((String) -> SceneVideoPlayer)? = null
+    private val videoPlayerFactory: ((String) -> SceneVideoPlayer)? = null,
+    private val captureProfile: com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfile =
+        com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfile(
+            scaling = com.jubersaleem.mobilegamingstreamer.destinations.ScalingMode.FILL)
 ) : SurfaceTexture.OnFrameAvailableListener {
 
     private var workerThread: HandlerThread? = null
@@ -179,6 +182,7 @@ internal class SceneCompositorGL(
     private val stMatrix = FloatArray(16)
     private var vertexBuffer: FloatBuffer? = null
     private var texCoordBuffer: FloatBuffer? = null
+    private var bitmapTexCoordBuffer: FloatBuffer? = null
     private val zoneId: ZoneId = ZoneId.systemDefault()
     private val dynamicTickRunnable = Runnable { onDynamicTickLocked() }
     /**
@@ -431,10 +435,10 @@ internal class SceneCompositorGL(
 
     private fun failFrame(message: String, error: RuntimeException) {
         if (controller.isAcceptingFrames) {
-            Log.e(TAG, message, error)
+            Log.e(TAG, "$message (${error.javaClass.simpleName})")
             controller.onRenderFailure()
         } else {
-            Log.w(TAG, "$message (teardown race, expected): ${error.message}")
+            Log.w(TAG, "$message (teardown race, expected): ${error.javaClass.simpleName}")
         }
     }
 
@@ -506,6 +510,7 @@ internal class SceneCompositorGL(
         Matrix.setIdentityM(mvpMatrix, 0)
         vertexBuffer = floatBufferOf(QUAD_COORDS)
         texCoordBuffer = floatBufferOf(QUAD_TEX_COORDS)
+        bitmapTexCoordBuffer = floatBufferOf(BITMAP_TEX_COORDS)
         val textures = IntArray(1)
         GLES20.glGenTextures(1, textures, 0)
         checkGl("glGenTextures")
@@ -595,8 +600,54 @@ internal class SceneCompositorGL(
         }
     }
 
+    /** Establish producer dimensions before VirtualDisplay can allocate its first buffer. */
+    fun prepareCapture(width: Int, height: Int): Boolean {
+        var prepared = false
+        val ran = runOnGlThread(GL_INIT_TIMEOUT_MS) {
+            check(glReady && inputSurfaceTexture != null && width > 0 && height > 0)
+            resizeCapture(width, height)
+            prepared = true
+        }
+        return ran && prepared
+    }
+
+    /** Called only on handlerForCallbacks (the GL owner). Output remains fixed. */
+    fun resizeCapture(width: Int, height: Int) {
+        if (!glReady || width <= 0 || height <= 0) return
+        geometryTracePending = true
+        inputSurfaceTexture?.setDefaultBufferSize(width, height)
+        val placement = (com.jubersaleem.mobilegamingstreamer.capture.OutputTransform.resolve(
+            width, height, layout.outputWidth, layout.outputHeight,
+            captureProfile.scaling,
+            cropPanPercent = captureProfile.cropPanPercent,
+            cropTiltPercent = captureProfile.cropTiltPercent
+        ) as com.jubersaleem.mobilegamingstreamer.capture.OutputTransform.Result.Success).placement
+        captureViewport = placement.destination
+        val crop = placement.sourceCrop
+        // Crop first, then apply the producer's flip/inset matrix when drawing.
+        captureCrop = floatArrayOf(crop.left.toFloat() / width,
+            1f - crop.bottom.toFloat() / height, crop.width.toFloat() / width,
+            crop.height.toFloat() / height)
+    }
+
+    private var captureViewport = com.jubersaleem.mobilegamingstreamer.capture.OutputTransform.Rect(
+        0, 0, layout.outputWidth, layout.outputHeight)
+    private var captureCrop = floatArrayOf(0f, 0f, 1f, 1f)
+    private var geometryTracePending = true
+    private val captureMatrix = FloatArray(16)
+
     private fun drawFrameLocked(surfaceTexture: SurfaceTexture) {
         surfaceTexture.getTransformMatrix(stMatrix)
+        if (geometryTracePending) {
+            geometryTracePending = false
+            val nativeWidth = IntArray(1)
+            val nativeHeight = IntArray(1)
+            val queried = EGL14.eglQuerySurface(eglDisplay, eglSurface, EGL14.EGL_WIDTH, nativeWidth, 0) &&
+                EGL14.eglQuerySurface(eglDisplay, eglSurface, EGL14.EGL_HEIGHT, nativeHeight, 0)
+            Log.i(TAG, "geometry native=${nativeWidth[0]}x${nativeHeight[0]} queried=$queried " +
+                "canvas=${layout.outputWidth}x${layout.outputHeight} viewport=$captureViewport " +
+                "crop=${captureCrop.contentToString()} producer=${stMatrix.contentToString()}")
+        }
         clearFrameLocked()
         drawPassthroughLocked()
     }
@@ -614,6 +665,9 @@ internal class SceneCompositorGL(
      * which clear + snapshot first, then scissor this.
      */
     private fun drawPassthroughLocked() {
+        GLES20.glViewport(captureViewport.left,
+            layout.outputHeight - captureViewport.bottom,
+            captureViewport.width, captureViewport.height)
         GLES20.glUseProgram(program)
         val positions = vertexBuffer
         val texCoords = texCoordBuffer
@@ -625,12 +679,16 @@ internal class SceneCompositorGL(
         GLES20.glVertexAttribPointer(aTextureHandle, 2, GLES20.GL_FLOAT, false, 0, texCoords)
         GLES20.glEnableVertexAttribArray(aTextureHandle)
         GLES20.glUniformMatrix4fv(uMvpHandle, 1, false, mvpMatrix, 0)
-        GLES20.glUniformMatrix4fv(uStMatrixHandle, 1, false, stMatrix, 0)
+        com.jubersaleem.mobilegamingstreamer.capture.CaptureTextureTransform.compose(
+            captureMatrix, stMatrix, captureCrop[0], captureCrop[1], captureCrop[2], captureCrop[3])
+        GLES20.glUniformMatrix4fv(uStMatrixHandle, 1, false, captureMatrix, 0)
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
         GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, oesTextureId)
         GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
         GLES20.glDisableVertexAttribArray(aPositionHandle)
         GLES20.glDisableVertexAttribArray(aTextureHandle)
+        // Overlay coordinates always refer to the full fixed output canvas.
+        GLES20.glViewport(0, 0, layout.outputWidth, layout.outputHeight)
         checkGl("compositor draw")
     }
 
@@ -667,6 +725,7 @@ internal class SceneCompositorGL(
         oesTextureId = 0
         vertexBuffer = null
         texCoordBuffer = null
+        bitmapTexCoordBuffer = null
         val display = eglDisplay
         if (display != EGL14.EGL_NO_DISPLAY) {
             try {
@@ -2369,7 +2428,7 @@ internal class SceneCompositorGL(
      */
     private fun drawOverlaySlotLocked(slot: OverlaySlot) {
         val quad = slot.quadBuffer
-        val texCoords = texCoordBuffer
+        val texCoords = bitmapTexCoordBuffer
         if (quad == null || texCoords == null || overlayProgram == 0 || slot.textureId == 0) {
             throw RuntimeException("overlay slot state missing")
         }
@@ -2479,6 +2538,15 @@ internal class SceneCompositorGL(
             1.0f, 0.0f,
             0.0f, 1.0f,
             1.0f, 1.0f
+        )
+
+        // Android bitmap upload row zero is TOP, whereas the NDC strip starts
+        // at BOTTOM. Do not change OES/FBO UVs to fix bitmap orientation.
+        private val BITMAP_TEX_COORDS = floatArrayOf(
+            0.0f, 1.0f,
+            1.0f, 1.0f,
+            0.0f, 0.0f,
+            1.0f, 0.0f
         )
 
         // Textbook OES passthrough pair (mirrors the CameraRender approach:

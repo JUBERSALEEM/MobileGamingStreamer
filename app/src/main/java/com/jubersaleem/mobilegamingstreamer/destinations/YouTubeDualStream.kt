@@ -11,8 +11,9 @@ import java.util.Locale
  * horizontal (16:9) feed is the YouTube Direct output. The vertical (9:16)
  * feed is a second, independently encoded output that publishes to the same
  * broadcast with YouTube's SECOND stream key. The second key is entered by the
- * user from Live Control Room; it is never derived from OAuth and never taken
- * from YouTube's backup ingest.
+ * user from Live Control Room; it is never derived from OAuth. The ingest
+ * hostname alone identifies neither a channel nor a stream. Distinct keys may
+ * use the same public ingest server; primary/backup is not an orientation rule.
  *
  * Nothing in this file prints, logs or returns a URL or key in a message.
  * Every refusal names the destination and what must change.
@@ -21,10 +22,10 @@ object YouTubeIngest {
 
     /** Where a URL points, from its host alone. Keys are never inspected here. */
     enum class Kind {
-        /** `a.` ingest: the primary URL YouTube Direct uses. */
+        /** `a.` ingest: a shared public primary ingest host. */
         PRIMARY,
 
-        /** `b.` ingest: YouTube's backup. Never a dual-stream vertical target. */
+        /** `b.` ingest: YouTube's redundancy endpoint, not an orientation identity. */
         BACKUP,
 
         /** Any other YouTube RTMP(S) ingest host. */
@@ -116,44 +117,38 @@ class PlannedEndpoint(
 /** Preflight for the YouTube destinations of one session. Pure. */
 object YouTubeDualStreamPolicy {
 
-    /** Profile for the horizontal feed: 2560x1440 at 60 fps. */
+    /** Profile for the horizontal feed: 2560x1440 at 30 fps. */
     val HORIZONTAL_PROFILE = DestinationProfile(
         orientation = OutputOrientation.LANDSCAPE,
         quality = "1440p",
-        fps = 60
+        fps = 30
     )
 
-    /** Profile for the vertical feed: 1080x1920 at 60 fps, composed independently. */
+    /** Profile for the vertical feed: 1440x2560 at 30 fps, composed independently. */
     val VERTICAL_PROFILE = DestinationProfile(
         orientation = OutputOrientation.PORTRAIT,
-        quality = "1080p",
-        fps = 60,
+        quality = "1440p",
+        fps = 30,
         scaling = ScalingMode.FIT
     )
 
-    /** Manual Studio steps. The second key cannot be provisioned by the Data API. */
+    /** Studio linking is manual and must apply to the actual broadcast being sent. */
     val STUDIO_SETUP_STEPS: List<String> = listOf(
-        "Open the live stream in YouTube Studio and go to the Stream settings.",
-        "Set the vertical preview's output to Encoder, and choose the RTMP(S) protocol.",
-        "Copy the RTMPS Stream URL from Live Control Room. It must start with rtmps://, not rtmp://.",
-        "Select the second stream key for the vertical feed and copy it. Do not use the backup URL.",
-        "Paste the RTMPS Stream URL and the second key into this app. The horizontal feed keeps the primary key.",
-        "Add the vertical feed before the broadcast starts. YouTube does not accept a new vertical stream after it has started."
+        "In the Manage page of YouTube Studio, open the actual scheduled broadcast used by Direct. Do not configure an unrelated event.",
+        "In Studio, before the broadcast starts, choose Encoder in the vertical preview and select RTMP(S). Use the second stream key selected for that vertical feed.",
+        "Copy the Stream URL and second stream key exactly as Studio supplies them. A primary or backup hostname alone does not identify a vertical feed.",
+        "Prefer the encrypted rtmps:// Stream URL when Studio offers it. Do not derive a key from Google login or reuse the horizontal key.",
+        "Keep Autostart off while preparing both encoder feeds. Send both formats to their corresponding keys before the broadcast starts.",
+        "Keep the encoder in standard dynamic range (SDR). This app sends SDR video only.",
+        "The app can validate configuration and compare keys, but cannot verify Studio's vertical-key association. Confirm that association in Studio before going live."
     )
 
-    /**
-     * Preflight. Returns null when the endpoints may start together, otherwise
-     * a single named reason. Rules, in order:
-     *  1. every URL is a usable rtmp or rtmps address;
-     *  2. the vertical feed needs the horizontal YouTube feed selected too;
-     *  3. the vertical feed must be a YouTube ingest and never the backup ingest;
-     *  4. the vertical feed must carry its own stream key;
-     *  5. no two targets may publish to the same URL or the same stream key;
-     *  6. a generic Custom RTMP destination must not point at a YouTube ingest
-     *     while the YouTube horizontal feed is selected. YouTube refuses a
-     *     second ingestion on the primary URL ("More than one ingestion is
-     *     using the primary URL").
-     */
+    /** Both selected YouTube feeds must connect before requesting LIVE for the event. */
+    fun readyForLiveTransition(liveIds: Set<String>, verticalSelected: Boolean): Boolean =
+        CustomDestinationPolicy.YOUTUBE_ID in liveIds &&
+            (!verticalSelected || "youtube_vertical" in liveIds)
+
+    /** Distinct YouTube keys may share an ingest host. Reject actual key collisions. */
     fun preflight(endpoints: List<PlannedEndpoint>): String? {
         if (endpoints.isEmpty()) return null
 
@@ -173,14 +168,8 @@ object YouTubeDualStreamPolicy {
                 return "${vertical.label} needs the YouTube horizontal feed selected as well. " +
                     "Dual-stream publishes both feeds to one broadcast."
             }
-            when (YouTubeIngest.classify(vertical.url)) {
-                YouTubeIngest.Kind.BACKUP ->
-                    return "${vertical.label} cannot use YouTube's backup ingest. " +
-                        "Copy the RTMPS Stream URL for the second key from Live Control Room."
-                YouTubeIngest.Kind.NOT_YOUTUBE ->
-                    return "${vertical.label} must use the YouTube URL from Live Control Room " +
-                        "with the second stream key."
-                else -> Unit
+            if (!YouTubeIngest.isYouTube(YouTubeIngest.classify(vertical.url))) {
+                return "${vertical.label} must use the YouTube URL and second stream key supplied by Live Control Room."
             }
             if (YouTubeIngest.streamKeyOf(vertical.url).isNullOrBlank()) {
                 return "${vertical.label}: the second stream key is missing."
@@ -207,17 +196,6 @@ object YouTubeDualStreamPolicy {
             }
         }
 
-        if (hasDirect) {
-            endpoints.firstOrNull { endpoint ->
-                endpoint.role == PlannedEndpoint.Role.CUSTOM &&
-                    YouTubeIngest.isYouTube(YouTubeIngest.classify(endpoint.url))
-            }?.let { custom ->
-                return "${custom.label} points at a YouTube ingest that the YouTube destination " +
-                    "already uses. YouTube rejects a second ingestion on the primary URL " +
-                    "(\"More than one ingestion is using the primary URL\"). Remove ${custom.label}, " +
-                    "or set up the YouTube Dual-stream vertical feed instead."
-            }
-        }
         return null
     }
 }

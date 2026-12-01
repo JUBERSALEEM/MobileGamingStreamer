@@ -8,7 +8,19 @@ package com.jubersaleem.mobilegamingstreamer.chat
  * Null return = transport failure (DNS, TLS, timeout, IO).
  */
 interface HttpTransport {
-    data class Result(val code: Int, val body: String)
+    /**
+     * One HTTP response. [contentType]/[serverHeader]/[locationHeader]
+     * carry safe diagnostic evidence (what answered, not any credential);
+     * they are null when an implementation cannot read headers (fakes).
+     * Null return = transport failure (DNS, TLS, timeout, IO).
+     */
+    data class Result(
+        val code: Int,
+        val body: String,
+        val contentType: String? = null,
+        val serverHeader: String? = null,
+        val locationHeader: String? = null
+    )
 
     fun wallMs(): Long
 
@@ -26,7 +38,9 @@ interface HttpTransport {
  */
 internal class UrlConnectionTransport(
     private val connectTimeoutMs: Int = 15_000,
-    private val readTimeoutMs: Int = 20_000
+    private val readTimeoutMs: Int = 20_000,
+    // Explicit test seam. Production call sites never opt into cleartext.
+    private val allowLoopbackForTests: Boolean = false
 ) : HttpTransport {
     override fun wallMs(): Long = System.currentTimeMillis()
 
@@ -81,7 +95,13 @@ internal class UrlConnectionTransport(
                     connection.errorStream ?: connection.inputStream
                 }
                 val text = stream?.use { readCapped(it) } ?: ""
-                return HttpTransport.Result(code, text)
+                return HttpTransport.Result(
+                    code = code,
+                    body = text,
+                    contentType = connection.getHeaderField("Content-Type"),
+                    serverHeader = connection.getHeaderField("Server"),
+                    locationHeader = connection.getHeaderField("Location")
+                )
             } finally {
                 connection.disconnect()
             }
@@ -92,7 +112,7 @@ internal class UrlConnectionTransport(
 
     private fun isAllowedUrl(url: String): Boolean {
         if (url.startsWith("https://")) return true
-        if (!url.startsWith("http://")) return false
+        if (!allowLoopbackForTests || !url.startsWith("http://")) return false
         // Test/mock only: allow loopback so deterministic local mock
         // servers can be used in JVM/instrumented tests. Never used by
         // production Google endpoints.

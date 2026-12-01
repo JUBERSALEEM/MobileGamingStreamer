@@ -10,6 +10,16 @@ package org.junit
 @Retention(AnnotationRetention.RUNTIME)
 annotation class Test
 
+/** Runs before every @Test method in the class (JUnit4 semantics). */
+@Target(AnnotationTarget.FUNCTION)
+@Retention(AnnotationRetention.RUNTIME)
+annotation class Before
+
+/** Runs after every @Test method in the class (JUnit4 semantics). */
+@Target(AnnotationTarget.FUNCTION)
+@Retention(AnnotationRetention.RUNTIME)
+annotation class After
+
 object Assert {
     @JvmStatic fun assertEquals(expected: Any?, actual: Any?) {
         if (expected != actual) throw AssertionError("expected <$expected> but was <$actual>")
@@ -78,4 +88,12 @@ object Assert {
     }
 
     @JvmStatic fun fail(message: String): Nothing = throw AssertionError(message)
+
+    @JvmStatic fun assertNotEquals(expected: Any?, actual: Any?) {
+        if (expected == actual) throw AssertionError("expected not equal but both were <$actual>")
+    }
+
+    @JvmStatic fun assertNotEquals(message: String, expected: Any?, actual: Any?) {
+        if (expected == actual) throw AssertionError("$message: expected not equal but both were <$actual>")
+    }
 }

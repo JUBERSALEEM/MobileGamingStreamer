@@ -3,10 +3,9 @@ name: Development CI
 # Validation for development-branch pushes. Deliberately contains no
 # release-publication step and requests no write permissions, so a dev run
 # can never publish a GitHub release.
+# Auxiliary checks are manual-only; the owner requested APK workflow only.
 on:
-  push:
-    branches:
-      - 'arena/**'
+  workflow_dispatch:
 
 permissions:
   contents: read

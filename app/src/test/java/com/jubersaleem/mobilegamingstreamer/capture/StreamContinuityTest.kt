@@ -172,8 +172,9 @@ class StreamContinuityTest {
      * paths — and interruption/attach never null or release it: the
      * library releases the old source on the recovery swap. */
     @Test fun videoSourceSurvivesAnythingButTerminalStop() {
-        // Both projection callbacks (initial + reauth) exist.
-        assertEquals(2, "override fun onStop\\(\\)".toRegex().findAll(service()).count())
+        // Three projection callbacks exist: initial, reauth, and the dual-session
+        // capture callback (which ends a dual session when the projection is revoked).
+        assertEquals(3, "override fun onStop\\(\\)".toRegex().findAll(service()).count())
         // The video source is nulled only inside terminal/restart
         // paths: the startBroadcast restart head, teardown on
         // disconnect, stopBroadcast, onDestroy — never by the
@@ -363,8 +364,13 @@ class StreamContinuityTest {
      * reconnect action during interruption — never a fake preview. */
     @Test fun recoveryUiIsHonest() {
         val pages = studioPages()
-        assertTrue(pages.contains("Share One App"))
-        assertTrue(pages.contains("Share Entire Screen"))
+        // The consent wording moved to the Stream tab, where going live happens.
+        val streamTab = listOf(
+            java.io.File("app/src/main/java/com/jubersaleem/mobilegamingstreamer/StreamControlCentre.kt"),
+            java.io.File("src/main/java/com/jubersaleem/mobilegamingstreamer/StreamControlCentre.kt")
+        ).first { it.isFile }.readText()
+        assertTrue(streamTab.contains("Share One App"))
+        assertTrue(streamTab.contains("Share Entire Screen"))
         assertTrue(pages.contains("CaptureInterruptionBanner"))
         assertTrue(pages.contains("RECONNECT CAPTURE"))
         assertTrue(pages.contains("CAPTURE_INTERRUPTED_MESSAGE"))

@@ -43,6 +43,23 @@ class YouTubeDirectApiTest {
         }
     }
 
+    @Test fun exactBoundStreamStatusRead() {
+        val transport = FakeTransport { _, url ->
+            assertTrue(url.contains("/liveStreams?part=status&id=bound-1"))
+            HttpTransport.Result(200, """{"items":[{"status":{"streamStatus":"active"}}]}""")
+        }
+        val result = YouTubeDirectApi.getStreamStatus(transport, "token", "bound-1")
+        assertTrue(result is YouTubeChatApi.ApiOutcome.Ok)
+        assertEquals("active", (result as YouTubeChatApi.ApiOutcome.Ok).value)
+    }
+
+    @Test fun missingBoundStreamIsNotActive() {
+        val transport = FakeTransport { _, _ -> HttpTransport.Result(200, """{"items":[]}""") }
+        val result = YouTubeDirectApi.getStreamStatus(transport, "token", "missing")
+        assertTrue(result is YouTubeChatApi.ApiOutcome.Ok)
+        assertEquals(null, (result as YouTubeChatApi.ApiOutcome.Ok).value)
+    }
+
     private fun ok(body: String) = HttpTransport.Result(200, body)
 
     /**
@@ -228,10 +245,14 @@ class YouTubeDirectApiTest {
 
     @Test fun quotaCostsArePinned() {
         // Documented Data API values: list calls are cheap, every
-        // mutation costs 50. Call sites spend these BEFORE calling.
+        // Official Quota Calculator (2026-11): every Live Streaming
+        // write — liveStreams.insert, liveBroadcasts.insert, .bind,
+        // .transition — costs ONE unit; reads stay at 1; the 50-unit
+        // write pricing is retired (videos.update/thumbnails.set keep
+        // their separate 50). Call sites spend these BEFORE calling.
         assertEquals(1, YouTubeDirectApi.COST_LIST)
-        assertEquals(50, YouTubeDirectApi.COST_INSERT)
-        assertEquals(50, YouTubeDirectApi.COST_BIND)
-        assertEquals(50, YouTubeDirectApi.COST_TRANSITION)
+        assertEquals(1, YouTubeDirectApi.COST_INSERT)
+        assertEquals(1, YouTubeDirectApi.COST_BIND)
+        assertEquals(1, YouTubeDirectApi.COST_TRANSITION)
     }
 }

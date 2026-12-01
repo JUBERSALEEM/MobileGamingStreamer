@@ -13,3 +13,7 @@ captures/
 
 # Local JVM harness scratch (compiled classes + file lists).
 tools/jvm-harness/out/
+
+# Python source-audit bytecode caches
+__pycache__/
+*.pyc

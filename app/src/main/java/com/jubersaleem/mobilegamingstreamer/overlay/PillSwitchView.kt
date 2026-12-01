@@ -19,11 +19,11 @@ import android.view.accessibility.AccessibilityNodeInfo
  */
 class PillSwitchView(
     context: Context,
-    private val onColor: Int,
-    private val offColor: Int,
-    private val knobOnColor: Int,
-    private val knobOffColor: Int,
-    private val rimColor: Int,
+    private var onColor: Int,
+    private var offColor: Int,
+    private var knobOnColor: Int,
+    private var knobOffColor: Int,
+    private var rimColor: Int,
     private val widthPx: Int,
     private val heightPx: Int
 ) : View(context) {
@@ -57,6 +57,16 @@ class PillSwitchView(
             setChecked(next)
             onCheckedChange?.invoke(next)
         }
+    }
+
+    /** Repaint only; never calls onCheckedChange or changes mute state. */
+    fun applyTheme(p: com.jubersaleem.mobilegamingstreamer.MgsPalette) {
+        onColor = argbOf(p.primary)
+        offColor = argbOf(p.inset)
+        knobOnColor = argbOf(p.onPrimary)
+        knobOffColor = argbOf(p.text)
+        rimColor = argbOf(p.edge)
+        invalidate()
     }
 
     fun setChecked(on: Boolean) {

@@ -25,6 +25,7 @@ internal object SceneImageLoader {
      */
     fun decodeBounds(resolver: ContentResolver, uriString: String): SceneSizePx? {
         return try {
+            if (!isValidImageUri(uriString)) return null
             val uri = Uri.parse(uriString)
             val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             resolver.openInputStream(uri)?.use { stream ->
@@ -51,6 +52,7 @@ internal object SceneImageLoader {
     ): Bitmap? {
         return try {
             if (maxDimPx <= 0) return null
+            if (!isValidImageUri(uriString)) return null
             val uri = Uri.parse(uriString)
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             resolver.openInputStream(uri)?.use { stream ->
@@ -60,9 +62,9 @@ internal object SceneImageLoader {
             val rawHeight = bounds.outHeight
             if (rawWidth <= 0 || rawHeight <= 0) return null
             var sampleSize = 1
-            while (rawWidth / (sampleSize * 2) >= maxDimPx &&
-                rawHeight / (sampleSize * 2) >= maxDimPx
-            ) {
+            // Bound the LONGEST edge, including extreme-aspect panoramas.
+            // Long arithmetic prevents malformed dimensions overflowing the divisor.
+            while (maxOf(rawWidth, rawHeight).toLong() / (sampleSize.toLong() * 2) >= maxDimPx) {
                 sampleSize *= 2
             }
             val decode = BitmapFactory.Options().apply {
@@ -113,7 +115,7 @@ internal object SceneImageLoader {
         sizePx: Int
     ): Bitmap? {
         return try {
-            if (sizePx <= 0) return null
+            if (sizePx <= 0 || !isValidImageUri(uriString)) return null
             resolver.loadThumbnail(Uri.parse(uriString), Size(sizePx, sizePx), null)
         } catch (_: Throwable) {
             null
