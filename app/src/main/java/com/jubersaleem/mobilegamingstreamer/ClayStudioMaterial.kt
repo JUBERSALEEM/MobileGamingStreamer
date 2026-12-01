@@ -23,19 +23,21 @@ internal fun Modifier.clayStudioMaterial(
     val light = if (palette.isDark) palette.highlight else Color.White
     val shadow = if (palette.isDark) Color.Black else mixColor(palette.clayShadow, palette.text, .12f)
     val body = if (inset && !action) mixColor(palette.surface, fill, .18f) else fill
-    val upper = mixColor(body, light, recipe.highlight)
-    val lower = mixColor(body, if (action) palette.primaryDeep else palette.primary, recipe.shade)
+    val upper = mixColor(body, light, if (!palette.isDark && !action) .76f else recipe.highlight)
+    val lower = mixColor(body, if (action) palette.primaryDeep else palette.primary,
+        if (!palette.isDark && !action) { if (rank == ClayRank.Card) .40f else .15f } else recipe.shade)
     var result = this
     // Shadows belong outside the outline. No spread means no coloured border around corners.
     if (drop && !inset) result = result.dropShadow(shape, Shadow(
-        radius = recipe.featherDp.dp, spread = 0.dp,
-        color = shadow.copy(alpha = if (palette.isDark) .32f else .18f),
-        offset = DpOffset(0.dp, recipe.dropDp.dp)))
-    result = result.background(Brush.verticalGradient(listOf(
-        if (inset) mixColor(body, shadow, .025f) else upper,
-        body,
-        if (inset) mixColor(body, light, .08f) else lower
-    )), shape)
+        radius = (recipe.featherDp + if (!palette.isDark && rank == ClayRank.Card) 10f else 2f).dp, spread = 0.dp,
+        color = shadow.copy(alpha = if (palette.isDark) .32f else .24f),
+        offset = DpOffset(0.dp, (recipe.dropDp + if (rank == ClayRank.Card) 5f else 2f).dp)))
+    result = result.background(Brush.verticalGradient(
+        0f to if (inset) mixColor(body, shadow, .025f) else upper,
+        .19f to if (inset) body else mixColor(upper, body, .42f),
+        .64f to body,
+        1f to if (inset) mixColor(body, light, .08f) else lower
+    ), shape)
     if (inset) {
         result = result.innerShadow(shape, Shadow(radius = 9.dp, spread = 0.dp,
             color = shadow.copy(alpha = if (palette.isDark) .28f else .16f), offset = DpOffset(2.dp, 3.dp)))
@@ -61,5 +63,5 @@ internal fun claySubtoneFill(palette: MgsPalette, subtone: ClaySubtone): Color {
         ClaySubtone.BLUSH -> ClayEngineSpec.BLUSH_ARGB
     })
     // The chosen palette remains authoritative; subtones should not repaint Rose as lavender.
-    return mixColor(palette.surface, tint, .12f)
+    return mixColor(palette.surface, tint, .48f)
 }

@@ -204,7 +204,7 @@ class StreamingLifecycleStructureTest {
     @Test
     fun referenceScenePathCannotBeDisabledByLegacyExtras() {
         val build = functionBody(service(), "private fun buildVideoSource(")
-        assertTrue(build.contains("ReferenceScenes.beginProgramme(this)"))
+        assertTrue(build.contains("ReferenceScenes.beginProgramme(this, sharedCaptureProfile.sceneId)"))
         assertTrue(build.contains("ReferenceSceneSource(this, projection, sharedCaptureProfile)"))
         assertFalse(build.contains("getBooleanExtra("))
         assertFalse(build.contains("return ScreenSource("))
@@ -229,7 +229,7 @@ class StreamingLifecycleStructureTest {
     @Test
     fun programmeLibraryIsTheOnlySceneDeliveryFormat() {
         val builder = functionBody(service(), "private fun buildVideoSource(")
-        assertTrue(builder.contains("ReferenceScenes.beginProgramme(this)"))
+        assertTrue(builder.contains("ReferenceScenes.beginProgramme(this, sharedCaptureProfile.sceneId)"))
         assertTrue(builder.contains("ReferenceSceneSource("))
         assertFalse(builder.contains("SceneConfigCodec"))
         assertTrue(activity().contains("val sceneConfig: String? = null"))
@@ -340,7 +340,7 @@ class StreamingLifecycleStructureTest {
         val take = functionBody(state, "fun take(")
         val commit = take.indexOf("BroadcastSceneHolder.take(")
         assertTrue(commit > take.indexOf("cameraProgrammeAllowed"))
-        assertTrue(commit > take.indexOf("it != scene.aspect"))
+        assertTrue(commit > take.indexOf("it.aspect != scene.aspect"))
         assertTrue(take.contains("return false"))
         assertFalse(take.contains("ReferenceSceneSource("))
     }
@@ -645,9 +645,9 @@ class StreamingLifecycleStructureTest {
     @Test
     fun serviceLogsReferenceOrientationWithoutPrivateMedia() {
         val state = source("java/com/jubersaleem/mobilegamingstreamer/scene/ReferenceScenes.kt")
-        val begin = functionBody(state, "fun beginProgramme(")
-        assertTrue(begin.contains("state.active.aspect.name"))
-        assertTrue(begin.contains("state.active.sources.size"))
+        val begin = functionBody(state, "fun beginProgrammes(")
+        assertTrue(begin.contains("profile.sceneId"))
+        assertTrue(begin.contains("BroadcastSceneHolder.outputScenes"))
         assertFalse(begin.contains(".mediaUri"))
     }
 

@@ -29,7 +29,10 @@ class GoLiveFeedbackWiringTest(unittest.TestCase):
         self.assertIn('goLiveTapGeneration += 1L', stop)
 
     def test_real_action_is_wired_to_ack_and_startup_is_visible(self):
-        self.assertIn('onGoLive = { acknowledgeGoLiveTap() }', self.activity)
+        action = self.activity.split('onGoLive = {', 1)[1].split('onOpenStartupGuide', 1)[0]
+        self.assertIn('startupGuideVisible = true', action)
+        self.assertIn('showStartupStage("DESTINATIONS"', action)
+        self.assertIn('if (reason != null) status = reason else acknowledgeGoLiveTap()', self.activity)
         self.assertIn('broadcastStarting = broadcastStarting || goLiveTapPending', self.activity)
         self.assertIn('CircularProgressIndicator(', self.screen)
         self.assertIn('text = status', self.screen)

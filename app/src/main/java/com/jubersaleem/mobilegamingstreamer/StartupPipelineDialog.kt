@@ -40,6 +40,7 @@ private fun StartupGuideContent(state: StudioUiState, actions: StudioActions) {
     }
     val problem = when(stage) {
         "DESTINATIONS" -> state.goLiveBlockReason
+        "SCENES" -> state.startupReview.sceneBlockReason
         "METADATA" -> BroadcastMetadata.validate(state.broadcastMetadata)
         "OUTPUT" -> state.goLiveBlockReason ?: BroadcastMetadata.validate(state.broadcastMetadata) ?: state.startupReview.blockReason ?: state.startupReview.pictureBlock(state.visualMode,state.visualCustom)
         else -> null // A later step must remain reachable to repair an incompatible profile.
@@ -60,7 +61,7 @@ private fun StartupGuideContent(state: StudioUiState, actions: StudioActions) {
                 Text(title,color=p.text,fontSize=19.sp,fontWeight=FontWeight.Bold)
                 Column(Modifier.weight(1f,fill=false).verticalScroll(rememberScrollState()),
                     verticalArrangement=Arrangement.spacedBy(12.dp)) {
-                    Text("Platforms → Broadcast info → Orientation → Resolution → Frame rate → Video bitrate → Picture & audio → Verify → Consent → Encoder → Connection",
+                    Text("Platforms → Broadcast info → Orientation → Scene layouts → Resolution → Frame rate → Video bitrate → Picture & audio → Verify → Consent → Encoder → Connection",
                         color=p.muted,fontSize=11.sp,lineHeight=17.sp)
                     if(setup) {
                         Text("Saved values are configuration only. Selected values reflect the current device/mode. Prepared values appear only after the service acknowledges an encoder.",color=p.muted,fontSize=12.sp)
@@ -86,6 +87,7 @@ private fun StartupGuideContent(state: StudioUiState, actions: StudioActions) {
                                 Text(if(!state.youTubeDualVertical.enabled) "Skipped · optional vertical feed is off" else "Vertical key configuration only · Studio association unverified",color=p.muted,fontSize=12.sp)
                             }
                             "METADATA" -> StartupMetadataStep(state,actions)
+                            "SCENES" -> StartupSceneStep(state, actions)
                             "PICTURE" -> {
                                 Text("PICTURE PROCESSING · ${state.startupReview.outputs.joinToString { it.label }}",color=p.text,fontSize=13.sp,fontWeight=FontWeight.Bold)
                                 if(state.startupReview.independent) {
@@ -161,7 +163,7 @@ private fun StartupOutputStep(row: StartupGuideOutput, stage:String, actions:Stu
     ClaySurface(shape=RoundedCornerShape(20.dp)) {
         Column(Modifier.fillMaxWidth().padding(14.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
             Text(row.label,color=p.text,fontSize=15.sp,fontWeight=FontWeight.Bold)
-            Text("Saved: ${StartupGuide.profileLine(row.saved)}",color=p.muted,fontSize=11.sp)
+            Text("Scene: ${row.sceneName} · ${row.requested.orientation.name}\nSaved: ${StartupGuide.profileLine(row.saved)}",color=p.muted,fontSize=11.sp)
             if(row.requested!=row.saved) Text("Required dual geometry: ${StartupGuide.profileLine(row.requested)}",color=p.warning,fontSize=11.sp)
             Text("Selected: ${row.selection.selected?.let(StartupGuide::profileLine) ?: "BLOCKED"}\n${row.route} · ${row.selection.reason}",color=if(row.selection.blocked)p.danger else p.text,fontSize=12.sp)
             fun save(profile:DestinationProfile) { actions.onSaveDestinationProfile(row.id,profile) }
@@ -218,4 +220,49 @@ private fun StartupOptions(title:String,options:List<String>,selected:String,onS
 private fun StartupButton(label:String,onClick:()->Unit,modifier:Modifier=Modifier,
     enabled:Boolean=true,style:ClayButtonStyle=ClayButtonStyle.Filled) {
     ClayButton(label=label,onClick=onClick,modifier=modifier,enabled=enabled,style=style)
+}
+
+/** Per-platform reference scenes, edited in-place without leaving the startup toolchain. */
+@Composable
+private fun StartupSceneStep(state: StudioUiState, actions: StudioActions) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val p = LocalMgsPalette.current
+    val libraryResult = remember(context) { runCatching { com.jubersaleem.mobilegamingstreamer.scene.ReferenceScenes.library(context) } }
+    val library = libraryResult.getOrNull()
+    var editing by remember { mutableStateOf<String?>(null) }
+    if (library == null) {
+        Text("Scene library could not be loaded. Open Scenes to repair it before publishing.", color = p.danger)
+        return
+    }
+    Text("Each platform broadcasts its assigned canvas. A portrait output does not crop another platform's landscape scene. Scene edits remain drafts until the next start or an explicit compatible Take.", color = p.muted)
+    state.startupReview.outputs.forEach { row ->
+        val portrait = row.requested.orientation == OutputOrientation.PORTRAIT
+        ClaySurface {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("${row.label} · ${row.requested.orientation.name}", color = p.text, fontWeight = FontWeight.Bold)
+                val selected = library.scenes.firstOrNull { it.id == row.requested.sceneId }
+                Text("Assigned: ${selected?.name ?: "Choose a scene"}", color = p.primaryInk)
+                library.scenes.filter { it.aspect.portrait == portrait }.forEach { scene ->
+                    StartupButton((if (selected?.id == scene.id) "SELECTED · " else "USE · ") + scene.name, {
+                        actions.onSaveDestinationProfile(row.id, row.requested.copy(sceneId = scene.id))
+                    }, style = ClayButtonStyle.Raised, modifier = Modifier.fillMaxWidth())
+                }
+                if (selected != null) StartupButton("EDIT CANVAS · ${selected.name}", { editing = selected.id }, style = ClayButtonStyle.Raised)
+                StartupButton("CREATE ${row.requested.orientation.name} SCENE", {
+                    val created = library.create()
+                    library.setAspect(created.id, if (portrait) com.arcstream.studio.ui.model.SceneAspect.VERTICAL else com.arcstream.studio.ui.model.SceneAspect.HORIZONTAL)
+                    if (com.jubersaleem.mobilegamingstreamer.scene.ReferenceScenes.save(context)) {
+                        actions.onSaveDestinationProfile(row.id, row.requested.copy(sceneId = created.id))
+                        editing = created.id
+                    }
+                }, style = ClayButtonStyle.Raised)
+            }
+        }
+    }
+    editing?.let { id ->
+        Dialog(onDismissRequest = { editing = null }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+            com.jubersaleem.mobilegamingstreamer.studio.ReferenceSceneStudio(false,
+                onClose = { editing = null }, onOrientation = {}, initialEditorId = id, returnOnEditorClose = true)
+        }
+    }
 }

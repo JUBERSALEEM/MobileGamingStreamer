@@ -57,7 +57,7 @@ class ReferenceSceneSource(context: Context, private val projection: MediaProjec
                 if (!running || generation != token) return
                 val tickAt = SystemClock.elapsedRealtime()
                 try {
-                    val scene = BroadcastSceneHolder.programmeScene()
+                    val scene = ReferenceScenes.programme(profile?.sceneId.orEmpty())
                     val needsScreen = scene.background.needsCapture || scene.sources.any {
                         it.visible && it.kind == SceneSourceKind.SCREEN
                     }
@@ -86,7 +86,7 @@ class ReferenceSceneSource(context: Context, private val projection: MediaProjec
         resources = Resources(thread, handler, surface, renderer, task)
         try {
             val nextCapture = ProgrammeCapture(app, projection, maxLongEdge = maxOf(outWidth, outHeight)) {
-                val scene = BroadcastSceneHolder.programmeScene()
+                val scene = ReferenceScenes.programme(profile?.sceneId.orEmpty())
                 if (scene.background.needsCapture || scene.sources.any { it.visible && it.kind == SceneSourceKind.SCREEN }) onCaptureError()
             }
             capture = nextCapture
@@ -99,7 +99,7 @@ class ReferenceSceneSource(context: Context, private val projection: MediaProjec
     private fun draw(surface: Surface, renderer: ProgrammeRenderer, outWidth: Int, outHeight: Int) {
         val canvas = surface.lockCanvas(null)
         try {
-            val aspect = BroadcastSceneHolder.programmeScene().aspect
+            val aspect = ReferenceScenes.programme(profile?.sceneId.orEmpty()).aspect
             val baseWidth = if (profile == null) outWidth else aspect.width
             val baseHeight = if (profile == null) outHeight else aspect.height
             canvas.drawColor(Color.BLACK)
@@ -117,7 +117,7 @@ class ReferenceSceneSource(context: Context, private val projection: MediaProjec
                     canvas.scale(dst.width.toFloat() / crop.width, dst.height.toFloat() / crop.height)
                     canvas.translate(-crop.left.toFloat(), -crop.top.toFloat())
                 }
-                renderer.draw(canvas, baseWidth, baseHeight)
+                renderer.draw(canvas, baseWidth, baseHeight, ReferenceScenes.programme(profile?.sceneId.orEmpty()))
             } finally { canvas.restore() }
         } finally { surface.unlockCanvasAndPost(canvas) }
     }

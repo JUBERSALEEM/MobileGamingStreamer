@@ -36,7 +36,7 @@ class ServiceWiringStructureTest {
 
     @Test fun referenceLibrarySelectsTheOnlyProgrammeSource() {
         val service = src("capture/RtmpBroadcastService.kt")
-        assertTrue(service.contains("ReferenceScenes.beginProgramme(this)"))
+        assertTrue(service.contains("ReferenceScenes.beginProgramme(this, sharedCaptureProfile.sceneId)"))
         assertTrue(service.contains("ReferenceSceneSource(this, projection, sharedCaptureProfile)"))
         assertFalse(service.contains("VideoSourcePolicy.shouldUseSceneSource("))
     }

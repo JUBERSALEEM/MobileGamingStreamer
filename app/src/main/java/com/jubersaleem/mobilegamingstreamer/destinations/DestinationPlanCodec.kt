@@ -77,7 +77,8 @@ object DestinationPlanCodec {
         val cropPanPercent: Int,
         val cropTiltPercent: Int,
         val route: Route,
-        val url: String
+        val url: String,
+        val sceneId: String = ""
     ) {
         fun isPortrait(): Boolean = orientation == "PORTRAIT"
 
@@ -93,7 +94,8 @@ object DestinationPlanCodec {
             videoBitrateKbps = videoBitrateKbps,
             scaling = scaling,
             cropPanPercent = cropPanPercent,
-            cropTiltPercent = cropTiltPercent
+            cropTiltPercent = cropTiltPercent,
+            sceneId = sceneId
         )
 
         /**
@@ -154,9 +156,11 @@ object DestinationPlanCodec {
                     entry.cropPanPercent.toString(),
                     entry.cropTiltPercent.toString(),
                     entry.route.name,
-                    enc(entry.url),
-                    FIELDS.toString()
-                ).joinToString("\t")
+                    enc(entry.url)
+                ).let { fields ->
+                    if (entry.sceneId.isBlank()) fields + FIELDS.toString()
+                    else fields + enc(entry.sceneId) + (FIELDS + 1).toString()
+                }.joinToString("\t")
             )
         }
         return lines.joinToString("\n")
@@ -174,8 +178,8 @@ object DestinationPlanCodec {
                 // Trailing field count is a corruption guard: a record
                 // truncated by an OS intent limit is dropped rather than
                 // half-read as a different, smaller profile.
-                if (parts.size != FIELDS + 1) continue
-                if (parts[FIELDS].toIntOrNull() != FIELDS) continue
+                val count = parts.lastOrNull()?.toIntOrNull() ?: continue
+                if (count !in FIELDS..FIELDS + 1 || parts.size != count + 1) continue
                 val id = dec(parts[0]).trim()
                 if (id.isEmpty()) continue
                 val label = dec(parts[1]).ifBlank { id }
@@ -206,7 +210,8 @@ object DestinationPlanCodec {
                         cropPanPercent = pan,
                         cropTiltPercent = tilt,
                         route = route,
-                        url = url
+                        url = url,
+                        sceneId = if (count > FIELDS) dec(parts[11]) else ""
                     )
                 )
             }
@@ -246,7 +251,8 @@ object DestinationPlanCodec {
                 cropPanPercent = profile.cropPanPercent,
                 cropTiltPercent = profile.cropTiltPercent,
                 route = if (output.independent) Route.PIPELINE else Route.SHARED,
-                url = url
+                url = url,
+                sceneId = profile.sceneId
             )
         }
         return Decoded(entries)

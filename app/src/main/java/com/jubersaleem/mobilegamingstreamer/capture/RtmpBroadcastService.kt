@@ -1296,7 +1296,7 @@ class RtmpBroadcastService : Service() {
      * No legacy payload or raw-screen fallback can change the selected renderer.
      */
     private fun buildVideoSource(projection: MediaProjection): VideoSource {
-        com.jubersaleem.mobilegamingstreamer.scene.ReferenceScenes.beginProgramme(this)
+        com.jubersaleem.mobilegamingstreamer.scene.ReferenceScenes.beginProgramme(this, sharedCaptureProfile.sceneId)
         lateinit var source: com.jubersaleem.mobilegamingstreamer.scene.ReferenceSceneSource
         source = com.jubersaleem.mobilegamingstreamer.scene.ReferenceSceneSource(this, projection, sharedCaptureProfile) {
             handler.post { if (activeVideoSource === source && !stopping) interruptCapture() }
@@ -1518,8 +1518,13 @@ class RtmpBroadcastService : Service() {
                 .setOngoing(true)
                 .build()
             val audioMode = intent.getStringExtra(EXTRA_AUDIO_MODE) ?: AUDIO_MODE_BALANCED
-            val cameraScene = com.jubersaleem.mobilegamingstreamer.scene.ReferenceScenes.library(this).active.sources.any {
-                it.visible && it.kind == com.arcstream.studio.ui.model.SceneSourceKind.CAMERA
+            val reviewedPlan = DestinationPlanCodec.decode(intent.getStringExtra(EXTRA_OUTPUT_PLAN_V2)
+                ?: intent.getStringExtra(EXTRA_OUTPUT_PLAN))
+            val sceneIds = reviewedPlan?.entries?.map { it.sceneId } ?: listOf("")
+            val cameraScene = sceneIds.any { id ->
+                com.jubersaleem.mobilegamingstreamer.scene.ReferenceScenes.assigned(this, id)?.sources?.any {
+                    it.visible && it.kind == com.arcstream.studio.ui.model.SceneSourceKind.CAMERA
+                } == true
             }
             if (cameraScene && checkSelfPermission(android.Manifest.permission.CAMERA) != android.content.pm.PackageManager.PERMISSION_GRANTED)
                 throw IllegalStateException("Allow camera permission in Scene studio before broadcasting this scene")
@@ -2056,6 +2061,9 @@ class RtmpBroadcastService : Service() {
                 refuseDualStart("Landscape and portrait outputs require separate encoder canvases; the handoff incorrectly requested a shared encoder.")
                 return
             }
+            val sceneProblem = com.jubersaleem.mobilegamingstreamer.scene.ReferenceScenes.assignmentProblem(this,
+                dualPlan?.entries?.map { it.label to it.toProfile() }.orEmpty())
+            if (sceneProblem != null) { refuseDualStart(sceneProblem); return }
             if (startDualIfPlanned(dualPlan, mediaProjection, audioSource, dpi, intent)) {
                 return
             }
@@ -2277,7 +2285,7 @@ class RtmpBroadcastService : Service() {
             return refuseDualStart("${entry.label} needs ${w}x$h at $fps fps, which this device cannot encode")
         }
 
-        com.jubersaleem.mobilegamingstreamer.scene.ReferenceScenes.beginProgramme(this)
+        com.jubersaleem.mobilegamingstreamer.scene.ReferenceScenes.beginProgrammes(this, independent.map { it.toProfile() })
         val composition = com.arcstream.studio.engine.BroadcastSceneHolder.programmeScene()
         val sourceWidth = composition.aspect.width
         val sourceHeight = composition.aspect.height

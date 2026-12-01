@@ -137,6 +137,8 @@ internal class DualOutputEngine(
     private var captureSurface: Surface? = null
 
     private val renderer = OutputGlProgram()
+    private val sceneRenderer = DestinationSceneGlRenderer()
+    @Volatile private var referenceCapture: com.jubersaleem.mobilegamingstreamer.sceneengine.ProgrammeCapture? = null
     /** Render-thread only: refreshed for each latched producer buffer. */
     private val producerTextureTransform = FloatArray(16)
     private val running = AtomicBoolean(false)
@@ -448,7 +450,7 @@ internal class DualOutputEngine(
         surfaceTexture = texture
         captureSurface = Surface(texture)
 
-        if (!renderer.build()) {
+        if (!renderer.build() || (referenceContext != null && !sceneRenderer.build())) {
             Log.e(TAG, "GL program build failed")
             return false
         }
@@ -854,8 +856,10 @@ internal class DualOutputEngine(
             val nowNs = com.pedro.common.TimeUtils.getCurrentTimeNano()
             if (gotFrame) {
                 try {
-                    texture.updateTexImage()
-                    texture.getTransformMatrix(producerTextureTransform)
+                    if (referenceCapture == null) {
+                        texture.updateTexImage()
+                        texture.getTransformMatrix(producerTextureTransform)
+                    }
                 } catch (_: Exception) {
                     // A capture failure while running cannot silently leave outputs LIVE.
                     if (!released.get()) {
@@ -936,6 +940,7 @@ internal class DualOutputEngine(
     /** Runs exclusively on the EGL owner, before latching/drawing another frame. */
     private fun applyPendingCaptureSize(texture: SurfaceTexture): Boolean {
         val size = captureSizes.take() ?: return false
+        referenceCapture?.let { it.resize(size.width, size.height); return false }
         referenceSource?.let { it.onDisplaySizeChanged(size.width, size.height); return false }
         if (size.width == sourceWidth && size.height == sourceHeight) return false
         val capture = virtualDisplay ?: return false
@@ -966,6 +971,13 @@ internal class DualOutputEngine(
     }
 
     private fun drawPipeline(pipeline: Pipeline) {
+        if (referenceContext != null) {
+            val input = inputs.first { it.id == pipeline.id }
+            val (width, height) = input.profile.dimensions()
+            sceneRenderer.draw(pipeline.id, width, height,
+                com.jubersaleem.mobilegamingstreamer.scene.ReferenceScenes.programme(input.profile.sceneId))
+            return
+        }
         val placement = pipeline.placement
         val crop = placement.sourceCrop
         val sw = pipeline.sourceWidth.toFloat().coerceAtLeast(1f)
@@ -1174,23 +1186,19 @@ internal class DualOutputEngine(
             return false
         }
         referenceContext?.let { context ->
-            val texture = surfaceTexture ?: return false
-            val source = com.jubersaleem.mobilegamingstreamer.scene.ReferenceSceneSource(context, projection, onCaptureError = {
-                if (!released.get()) {
-                    for (input in inputs) failOutput(input.id, FailureReason.CAPTURE_LOST)
-                    releaseAsync()
-                }
-            })
-            referenceSource = source
-            return try {
-                check(source.init(sourceWidth, sourceHeight, inputs.maxOfOrNull { it.profile.fps } ?: 30, 0))
-                source.start(texture)
-                true
-            } catch (error: Exception) {
-                source.release(); referenceSource = null
-                Log.e(TAG, "Reference scene producer could not start")
-                false
-            }
+            val capture = com.jubersaleem.mobilegamingstreamer.sceneengine.ProgrammeCapture(context, projection,
+                maxLongEdge = inputs.maxOfOrNull { maxOf(it.profile.dimensions().first, it.profile.dimensions().second) } ?: 1920,
+                onFrameAvailable = {
+                    synchronized(frameAvailableLock) { frameAvailable = true; frameAvailableLock.notifyAll() }
+                }, onError = {
+                    if (!released.get()) {
+                        for (input in inputs) failOutput(input.id, FailureReason.CAPTURE_LOST)
+                        releaseAsync()
+                    }
+                })
+            referenceCapture = capture
+            return try { capture.start(); true }
+            catch (_: Exception) { capture.stop(); referenceCapture = null; false }
         }
         val surface = captureSurface ?: return false
         return try {
@@ -1217,7 +1225,7 @@ internal class DualOutputEngine(
     }
 
     /** True once this engine really owns the session's capture. */
-    val ownsCapture: Boolean get() = referenceSource?.isRunning() == true || virtualDisplay != null
+    val ownsCapture: Boolean get() = referenceCapture != null || referenceSource?.isRunning() == true || virtualDisplay != null
 
     /**
      * Stop ONE pipeline without disturbing the other.
@@ -1308,6 +1316,7 @@ internal class DualOutputEngine(
         }
         // Sockets stay open until the audio producer has stopped (below).
         // Release capture BEFORE the GL objects it renders into.
+        referenceCapture?.stop(); referenceCapture = null
         referenceSource?.release(); referenceSource = null
         try {
             virtualDisplay?.release()
@@ -1332,6 +1341,7 @@ internal class DualOutputEngine(
         renderThread = null
         // Setup can finish late after a startup timeout. Joining above ensures
         // it cannot start audio or publish another output behind this cleanup.
+        referenceCapture?.stop(); referenceCapture = null
         referenceSource?.release(); referenceSource = null
         try { virtualDisplay?.release() } catch (_: Exception) { }
         virtualDisplay = null
@@ -1359,6 +1369,7 @@ internal class DualOutputEngine(
                     }
                     pipelines.clear()
                 }
+                sceneRenderer.release()
                 renderer.release()
                 if (sharedTextureId != 0) {
                     val textures = intArrayOf(sharedTextureId)

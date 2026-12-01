@@ -316,6 +316,10 @@ object BroadcastSceneHolder {
     }
 
     /** Reconciles capture sources after Activity visibility changes. */
+    /** Host-owned frozen per-output programmes; included in source lifetime arbitration. */
+    var outputScenes: List<SceneState> = emptyList()
+        set(value) { field = value; syncVideoSources() }
+
     fun refreshSources() = syncVideoSources()
 
     /** Keep decoders and the active camera feed scoped to sources in preview, programme or a transition. */
@@ -325,6 +329,7 @@ object BroadcastSceneHolder {
             // When a live programme and the editor contain the same Uri with different loop settings,
             // the on-air scene owns the shared playback clock until it is taken off air.
             programme?.let(::add)
+            addAll(outputScenes)
             transition?.let { timeline ->
                 add(timeline.outgoing)
                 add(timeline.upcoming)

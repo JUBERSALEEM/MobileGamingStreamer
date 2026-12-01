@@ -1,3 +1,10 @@
+## 0.5.65-dev (76)
+
+- Add per-platform reference-scene assignment to the startup chain after orientation, with matching layout selection, creation and editing before publication.
+- Preserve scene assignment through profile storage, consent review, routing and service handoff. Independent outputs compose their own frozen scenes from one shared capture; different scenes cannot share an encoded canvas.
+- Rewrite light Clay plate roles and cushion lighting from the supplied lavender references while retaining branding, theme families and real telemetry.
+- Extend reference source-lifetime arbitration to all on-air scenes. Runtime/device acceptance is tracked separately from compilation/tests.
+
 ## 0.5.63-dev
 
 - Add the first ARCSTREAM-inspired normalized scene geometry contract and a compatibility bridge preserving legacy capture FIT/FILL/CROP placement.

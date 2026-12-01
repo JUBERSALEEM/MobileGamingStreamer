@@ -174,6 +174,7 @@ fun MgsTheme(
     val base = studio.palette(darkTheme)
     val dark = base.isDark
     val finish = when {
+        material == MgsMaterial.CLAY -> referenceClayPalette(base, studio)
         studio != StudioPalette.DEFAULT -> base
         material == MgsMaterial.GLASS || material == MgsMaterial.HYBRID -> glassReferencePalette(base)
         else -> renewedStudioPalette(base)

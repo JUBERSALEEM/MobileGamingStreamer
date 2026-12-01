@@ -47,7 +47,7 @@ object DestinationProfileCodec {
                     p.scaling.name,
                     p.cropPanPercent.toString(),
                     p.cropTiltPercent.toString()
-                ).joinToString("\t")
+                ).let { fields -> if (p.sceneId.isBlank()) fields else fields + enc(p.sceneId) }.joinToString("\t")
             )
         }
         return lines.joinToString("\n")
@@ -62,7 +62,7 @@ object DestinationProfileCodec {
             for (line in lines.drop(1)) {
                 if (line.isBlank()) continue
                 val parts = line.split("\t")
-                if (parts.size != FIELDS) continue
+                if (parts.size !in FIELDS..FIELDS + 1) continue
                 val id = dec(parts[0]).trim()
                 if (id.isEmpty()) continue
                 val profile = DestinationProfile(
@@ -80,7 +80,8 @@ object DestinationProfileCodec {
                     audioStereo = parts[10] != "mono",
                     scaling = enumOr(parts[11], ScalingMode.FIT),
                     cropPanPercent = parts[12].toIntOrNull() ?: 0,
-                    cropTiltPercent = parts[13].toIntOrNull() ?: 0
+                    cropTiltPercent = parts[13].toIntOrNull() ?: 0,
+                    sceneId = parts.getOrNull(14)?.let(::dec).orEmpty()
                 )
                 // Repair unsupported legacy settings without converting a real
                 // portrait selection to the constructor's LANDSCAPE default.
@@ -89,7 +90,8 @@ object DestinationProfileCodec {
                     orientation = profile.orientation,
                     scaling = profile.scaling,
                     cropPanPercent = profile.cropPanPercent.coerceIn(-100, 100),
-                    cropTiltPercent = profile.cropTiltPercent.coerceIn(-100, 100)
+                    cropTiltPercent = profile.cropTiltPercent.coerceIn(-100, 100),
+                    sceneId = profile.sceneId
                 )
             }
             out

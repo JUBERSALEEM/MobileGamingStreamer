@@ -344,6 +344,11 @@
       "local": "scene-engine/src/main/java/com/arcstream/studio/ui/components/SceneEditorScreen.kt",
       "sha256": "35d4afe0be329c0391df88ad9f2402af11a5d0a8431306b2230100092668c070",
       "reason": "Persistent editor action shelf outside inspector scroll, short-window canvas sizing, and inclusion of real scene background in the editor preview model to match programme composition."
+    },
+    {
+      "local": "scene-engine/src/main/java/com/arcstream/studio/engine/BroadcastSceneHolder.kt",
+      "sha256": "922e5930b41fa366f29bacee8a43b9f0d4b881021aaf2ad175f67fa783d5064e",
+      "reason": "Include host-frozen per-destination programmes in camera/video/animated-image/timer lifetime arbitration; one capture owner and shared source providers remain intact."
     }
   ]
 }

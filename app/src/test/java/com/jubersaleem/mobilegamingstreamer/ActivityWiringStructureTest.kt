@@ -89,7 +89,7 @@ class ActivityWiringStructureTest {
         val activity = src("MainActivity.kt")
         assertTrue(activity.contains("val sceneConfig: String? = null"))
         val service = src("capture/RtmpBroadcastService.kt")
-        assertTrue(service.contains("ReferenceScenes.beginProgramme(this)"))
+        assertTrue(service.contains("ReferenceScenes.beginProgramme(this, sharedCaptureProfile.sceneId)"))
         assertTrue(service.contains("Reference broadcast startup failed"))
     }
 

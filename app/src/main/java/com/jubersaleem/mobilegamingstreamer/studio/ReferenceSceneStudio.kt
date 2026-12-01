@@ -38,7 +38,7 @@ import androidx.lifecycle.repeatOnLifecycle
 fun ReferenceSceneStudio(broadcastActive: Boolean, onClose: () -> Unit, onOrientation: (String) -> Unit,
     libraryOverride: com.arcstream.studio.ui.model.SceneStudioState? = null,
     saveOverride: (() -> Boolean)? = null, initialEditorId: String? = null,
-    bottomNavigation: @Composable () -> Unit = {}) {
+    bottomNavigation: @Composable () -> Unit = {}, returnOnEditorClose: Boolean = false) {
     val context = LocalContext.current
     val loaded = remember(context, libraryOverride) { runCatching { libraryOverride ?: ReferenceScenes.library(context) } }
     val library = loaded.getOrNull()
@@ -60,7 +60,7 @@ fun ReferenceSceneStudio(broadcastActive: Boolean, onClose: () -> Unit, onOrient
         if (granted) BroadcastSceneHolder.refreshSources() else error = "Camera permission was not granted."
     }
     fun save() = (saveOverride?.invoke() ?: ReferenceScenes.save(context)).also { if (!it) error = "Scene save failed; keep this page open and retry." }
-    BackHandler { if (editor != null) { if (save()) editor = null } else onClose() }
+    BackHandler { if (editor != null) { if (save()) { if (returnOnEditorClose) onClose() else editor = null } } else onClose() }
     val lifecycle = (context as? androidx.lifecycle.LifecycleOwner)?.lifecycle
     DisposableEffect(lifecycle) {
         BroadcastSceneHolder.install(context)
@@ -124,7 +124,7 @@ fun ReferenceSceneStudio(broadcastActive: Boolean, onClose: () -> Unit, onOrient
                 shareNotificationBlocked = share.notificationsBlocked(),
                 onOpenNotificationSettings = share.openNotificationSettings,
                 onSave = ::save,
-                onClose = { editor = null },
+                onClose = { if (returnOnEditorClose) onClose() else editor = null },
                 onPersistenceError = { error = "Could not save scene. Original saved library has been retained." },
                 onMediaError = { error = it }
             ) } else Column(Modifier.fillMaxSize().testTag("reference_scenes_home")) {

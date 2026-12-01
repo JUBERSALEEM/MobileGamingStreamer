@@ -36,23 +36,61 @@ object ReferenceScenes {
         SceneStore.save(context, current.snapshot())
         current.markSaved()
     }.isSuccess
-    fun beginProgramme(context: Context) {
+    @Volatile private var programmes: Map<String, SceneState> = emptyMap()
+    fun assigned(context: Context, sceneId: String): SceneState? {
         val state = library(context)
-        if (BroadcastSceneHolder.programme == null) {
-            cameraProgrammeAllowed = state.active.sources.any { it.visible && it.kind == com.arcstream.studio.ui.model.SceneSourceKind.CAMERA }
-            com.arcstream.studio.capture.CameraCaptureProvider.setBroadcastActive(cameraProgrammeAllowed)
-            android.util.Log.i("ReferenceScene", "programme=${state.active.aspect.name} sources=${state.active.sources.size}")
-            BroadcastSceneHolder.programme = state.active
+        return if (sceneId.isBlank()) state.active else state.scenes.firstOrNull { it.id == sceneId }
+    }
+    fun assignmentProblem(context: Context, profiles: List<Pair<String, com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfile>>): String? =
+        runCatching {
+            val cameraFacings = profiles.flatMap { (_, profile) -> assigned(context, profile.sceneId)?.sources.orEmpty() }
+                .filter { it.visible && it.kind == com.arcstream.studio.ui.model.SceneSourceKind.CAMERA }
+                .map { it.cameraFacing }.distinct()
+            if (cameraFacings.size > 1) return@runCatching "Selected scenes request different cameras. Use the same camera facing on both outputs."
+            profiles.firstNotNullOfOrNull { (label, profile) ->
+                val scene = assigned(context, profile.sceneId)
+                when {
+                    scene == null -> "$label: assigned scene is missing. Select a scene again."
+                    scene.aspect.portrait != (profile.orientation == com.jubersaleem.mobilegamingstreamer.destinations.OutputOrientation.PORTRAIT) ->
+                        "$label: choose a scene matching ${profile.orientation.name.lowercase()} output."
+                    scene.sources.none { it.visible } && !scene.background.needsCapture &&
+                        scene.background.mode != com.arcstream.studio.ui.model.BackgroundMode.IMAGE ->
+                        "$label: the scene has no visible sources. Set up its canvas before going live."
+                    else -> null
+                }
+            }
+        }.getOrElse { "Scene library unavailable; open Scenes to repair it before starting." }
+    /** Freeze the reviewed scenes once. Reconnect reuses these snapshots, never newer drafts. */
+    @Synchronized fun beginProgrammes(context: Context, profiles: List<com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfile>) {
+        if (programmes.isNotEmpty()) return
+        val snapshots = profiles.associate { profile ->
+            profile.sceneId to checkNotNull(assigned(context, profile.sceneId)) { "Assigned scene is missing" }
         }
+        programmes = snapshots
+        BroadcastSceneHolder.outputScenes = snapshots.values.toList()
+        cameraProgrammeAllowed = snapshots.values.any { scene -> scene.sources.any {
+            it.visible && it.kind == com.arcstream.studio.ui.model.SceneSourceKind.CAMERA } }
+        com.arcstream.studio.capture.CameraCaptureProvider.setBroadcastActive(cameraProgrammeAllowed)
+        BroadcastSceneHolder.programme = snapshots.values.firstOrNull()
+    }
+    fun programme(sceneId: String): SceneState = programmes[sceneId] ?: BroadcastSceneHolder.programmeScene()
+    fun beginProgramme(context: Context, sceneId: String = "") {
+        beginProgrammes(context, listOf(com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfile(sceneId = sceneId)))
     }
     fun take(scene: SceneState): Boolean {
         if (BroadcastSceneHolder.programme == null) return false
-        if (BroadcastSceneHolder.programme?.aspect?.let { it != scene.aspect } == true) return false
+        val targets = programmes.values.filter { it.id == scene.id }
+        if (targets.isEmpty() || targets.any { it.aspect != scene.aspect }) return false
         if (!cameraProgrammeAllowed && scene.sources.any { it.visible && it.kind == com.arcstream.studio.ui.model.SceneSourceKind.CAMERA }) return false
+        // Live Take replaces only outputs already assigned to this scene, never another platform's canvas.
+        programmes = programmes.mapValues { (_, current) -> if (current.id == scene.id) scene else current }
+        BroadcastSceneHolder.outputScenes = programmes.values.toList()
         BroadcastSceneHolder.take(scene, scene.transition)
         return true
     }
     fun endProgramme() {
+        programmes = emptyMap()
+        BroadcastSceneHolder.outputScenes = emptyList()
         cameraProgrammeAllowed = false
         com.arcstream.studio.capture.CameraCaptureProvider.setBroadcastActive(false)
         BroadcastSceneHolder.endProgramme()

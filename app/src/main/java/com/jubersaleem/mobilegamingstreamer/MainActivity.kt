@@ -1443,7 +1443,10 @@ class MainActivity : ComponentActivity() {
                     ),
                     actions = StudioActions(
                         onPageChange = { target -> page = target; persistNav() },
-                        onGoLive = { acknowledgeGoLiveTap() },
+                        onGoLive = {
+                            startupGuideVisible = true
+                            showStartupStage("DESTINATIONS", "Review platforms, each output layout and scene before publication.")
+                        },
                         onOpenStartupGuide = {
                             startupGuideVisible = true
                             if (broadcastActive) {
@@ -1460,6 +1463,9 @@ class MainActivity : ComponentActivity() {
                                 startupStage == "OUTPUT" -> {
                                     val reason = computeGoLiveBlockReason() ?: BroadcastMetadata.validate(broadcastMetadata) ?: startupReviewPlan().let { it.blockReason ?: it.pictureBlock(visualMode, visualCustom) }
                                     if (reason != null) status = reason else acknowledgeGoLiveTap()
+                                }
+                                startupStage == "SCENES" && startupReviewPlan().sceneBlockReason != null -> {
+                                    status = startupReviewPlan().sceneBlockReason.orEmpty()
                                 }
                                 StartupGuide.next(startupStage) != null -> {
                                     val next = StartupGuide.next(startupStage)!!
@@ -2829,9 +2835,13 @@ class MainActivity : ComponentActivity() {
                         DestinationRouting.Route.SHARED_ENCODER -> "shared encoder"
                         DestinationRouting.Route.INDEPENDENT_PIPELINE -> "independent encoder"
                         else -> "not startable"
-                    }, dualActive && (selection.destinationId == YouTubeDualVerticalSettings.OUTPUT_ID || selection.destinationId == CustomDestinationPolicy.YOUTUBE_ID))
+                    }, dualActive && (selection.destinationId == YouTubeDualVerticalSettings.OUTPUT_ID || selection.destinationId == CustomDestinationPolicy.YOUTUBE_ID),
+                    sceneName = runCatching { com.jubersaleem.mobilegamingstreamer.scene.ReferenceScenes.assigned(this, selection.requested.sceneId)?.name }.getOrNull() ?: "Missing scene",
+                    sceneFingerprint = runCatching { com.jubersaleem.mobilegamingstreamer.scene.ReferenceScenes.assigned(this, selection.requested.sceneId)?.hashCode()?.toUInt()?.toString(16) }.getOrNull().orEmpty())
             },
-            blockReason = report.refusal()?.let { (label, reason) -> "$label: $reason" } ?: routed.refusal?.describe(),
+            blockReason = report.refusal()?.let { (label, reason) -> "$label: $reason" } ?: routed.refusal?.describe()
+                ?: com.jubersaleem.mobilegamingstreamer.scene.ReferenceScenes.assignmentProblem(this, requests.map { it.label to it.profile }),
+            sceneBlockReason = com.jubersaleem.mobilegamingstreamer.scene.ReferenceScenes.assignmentProblem(this, requests.map { it.label to it.profile }),
             concurrencyNote = report.concurrencyReason
         )
     }

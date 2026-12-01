@@ -20,7 +20,7 @@ import java.nio.FloatBuffer
  * one captured frame can be sampled twice with different crops without
  * copying it — no readback, no second capture, no bitmap.
  */
-internal class OutputGlProgram {
+internal class OutputGlProgram(private val externalTexture: Boolean = true) {
 
     private var program = 0
     private var aPosition = 0
@@ -64,7 +64,10 @@ internal class OutputGlProgram {
 
     fun build(): Boolean {
         val vs = compile(GLES20.GL_VERTEX_SHADER, vertexShader)
-        val fs = compile(GLES20.GL_FRAGMENT_SHADER, fragmentShader)
+        val source = if (externalTexture) fragmentShader else fragmentShader
+            .replace("#extension GL_OES_EGL_image_external : require", "")
+            .replace("samplerExternalOES", "sampler2D")
+        val fs = compile(GLES20.GL_FRAGMENT_SHADER, source)
         if (vs == 0 || fs == 0) return false
         program = GLES20.glCreateProgram()
         GLES20.glAttachShader(program, vs)
@@ -130,7 +133,7 @@ internal class OutputGlProgram {
         GLES20.glViewport(destLeft, destTop, destWidth, destHeight)
 
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
-        GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, oesTextureId)
+        GLES20.glBindTexture(if (externalTexture) GLES11Ext.GL_TEXTURE_EXTERNAL_OES else GLES20.GL_TEXTURE_2D, oesTextureId)
 
         GLES20.glEnableVertexAttribArray(aPosition)
         GLES20.glVertexAttribPointer(aPosition, 2, GLES20.GL_FLOAT, false, 0, quad)
