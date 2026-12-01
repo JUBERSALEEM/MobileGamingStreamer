@@ -8,6 +8,14 @@
 - Archive redundant standalone emulator, UI-screenshot and development workflows; retain signed APK build/internal emulator verification and verified-build publishing.
 - Scene port remains incomplete. This is a regression-test candidate, not a claim that the reported physical-device scene failure is fixed. Follow docs/SCENE-PORT-APK-TEST-CHECKLIST.md.
 
+## 0.5.64-dev
+
+- Replace the active scene editor/compositor path with the pinned reference scene engine, preserving MGS audio, destinations and publication ownership.
+- Replace hard stacked silhouette borders with real diffuse Clay/Neu shadows and restrained inner highlights.
+- Restore continuous Neu canvas tone, raised selection controls, compact round slider thumbs and thin tracks.
+- Reflow long Appearance selectors, restore unclipped outside shadows and add native production-page render review checks.
+- Candidate verification and Android device acceptance remain distinct; no physical-device compatibility or performance claim.
+
 ## 0.5.62-dev
 
 - Refresh shared Glass styling with light/dark reference-inspired palettes, translucent plates, purple/blue actions and circular slider thumbs.

@@ -987,7 +987,7 @@ fun AudioMixerPage(
     micMuted: Boolean = false,
     onMicMuted: (Boolean) -> Unit = {}
 ) {
-    var audioSection by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("Sources") }
+    var audioSection by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
     val p = LocalMgsPalette.current
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         ClayPageHeader(
@@ -996,8 +996,7 @@ fun AudioMixerPage(
             subtitle = "Balance game playback and your microphone before you go live."
         )
 
-        ClayOptionGroup("Audio section", listOf("Sources", "Voice", "Compatibility"), audioSection, { audioSection = it })
-        if (audioSection == "Sources") {
+        // The primary mix stays visible. Processing/compatibility are secondary disclosures.
         ClaySurface(shape = RoundedCornerShape(30.dp)) {
             Column(
                 modifier = Modifier
@@ -1014,8 +1013,7 @@ fun AudioMixerPage(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .then(clayInsetModifier(RoundedCornerShape(20.dp)))
-                        .padding(14.dp),
+                        .padding(top = 2.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Text(
@@ -1039,7 +1037,14 @@ fun AudioMixerPage(
                 )
             }
         }
-
+        SourceMixControls()
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            ClayButton(if (audioSection == "Voice") "HIDE VOICE" else "VOICE PROCESSING",
+                { audioSection = if (audioSection == "Voice") "" else "Voice" },
+                modifier = Modifier.weight(1f), style = ClayButtonStyle.Raised)
+            ClayButton(if (audioSection == "Compatibility") "HIDE OPTIONS" else "COMPATIBILITY",
+                { audioSection = if (audioSection == "Compatibility") "" else "Compatibility" },
+                modifier = Modifier.weight(1f), style = ClayButtonStyle.Raised)
         }
         if (audioSection == "Voice") {
         ClaySurface(shape = RoundedCornerShape(30.dp)) {
@@ -1188,6 +1193,48 @@ fun AudioMixerPage(
     }
 }
 
+
+/** The same source-owned gain snapshots consumed by ProcessedMixAudioSource; no fake alert channel. */
+@Composable
+private fun SourceMixControls() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val p = LocalMgsPalette.current
+    var mix by remember { mutableStateOf(com.jubersaleem.mobilegamingstreamer.capture.AudioStudioStore.settings) }
+    androidx.compose.runtime.LaunchedEffect(context) {
+        com.jubersaleem.mobilegamingstreamer.capture.AudioStudioStore.load(context)
+        mix = com.jubersaleem.mobilegamingstreamer.capture.AudioStudioStore.settings
+    }
+    fun save(value: com.jubersaleem.mobilegamingstreamer.capture.AudioStudioSettings) {
+        com.jubersaleem.mobilegamingstreamer.capture.AudioStudioStore.save(context, value)
+        mix = com.jubersaleem.mobilegamingstreamer.capture.AudioStudioStore.settings
+    }
+    ClaySurface {
+        Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    ClaySectionLabel("Audio mixer")
+                    Text("Sound channels", color = p.text, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
+                }
+                ClayButton("Reset mix", { save(mix.copy(micGain = 1f, gameGain = 1f, masterGain = 1f)) }, style = ClayButtonStyle.Raised)
+            }
+            @Composable fun Gain(label: String, value: Float, maximum: Float, change: (Float) -> Unit) {
+                Column(Modifier.fillMaxWidth().then(clayInsetModifier(RoundedCornerShape(22.dp))).padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(Modifier.fillMaxWidth()) {
+                        Text(label, modifier = Modifier.weight(1f), color = p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        Text("${(value * 100).toInt()}%", color = p.primaryInk, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    }
+                    StudioMaterialSlider(value, change, 0f..maximum, androidx.compose.material3.SliderDefaults.colors(), Modifier.fillMaxWidth())
+                }
+            }
+            Gain("Microphone", mix.micGain, 2f) { save(mix.copy(micGain = it)) }
+            Gain("Game audio", mix.gameGain, 2f) { save(mix.copy(gameGain = it)) }
+            Gain("Stream master", mix.masterGain, 1.5f) { save(mix.copy(masterGain = it)) }
+            Text("Saved source levels apply to the processed stream mix. Capture mode and mute controls remain independent; local speaker volume is unchanged.",
+                color = p.muted, fontSize = 10.sp, lineHeight = 14.sp)
+        }
+    }
+}
 /**
  * Stage 0: per-destination output editor.
  *

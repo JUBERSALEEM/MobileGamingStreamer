@@ -26,7 +26,7 @@ class AudioStudioActivity : Activity() {
     private fun build(){
         body=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(28,32,28,32);setBackgroundColor(0xff0b1020.toInt())}
         setContentView(ScrollView(this).apply{addView(body)})
-        title("ARCSTREAM  /  AUDIO STUDIO",22f)
+        title("Mobile Gaming Streamer  /  Audio Studio",22f)
         status=title("Capture not attached",13f)
         title("MICROPHONE",18f)
         toggle("Voice processing (off = software bypass)",AudioStudioStore.settings.microphone){v->save{it.copy(microphone=v)}}

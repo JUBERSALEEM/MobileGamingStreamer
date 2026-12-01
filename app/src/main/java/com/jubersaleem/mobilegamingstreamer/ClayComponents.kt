@@ -735,7 +735,7 @@ fun ClayPageHeader(
             modifier = Modifier.semantics { heading() },
             color = p.text,
             fontSize = 22.sp,
-            fontWeight = FontWeight.Black,
+            fontWeight = FontWeight.ExtraBold,
             letterSpacing = (-0.2).sp
         )
         Text(

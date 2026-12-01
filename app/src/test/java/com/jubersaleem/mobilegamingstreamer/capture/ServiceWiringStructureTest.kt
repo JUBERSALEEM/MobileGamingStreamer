@@ -33,13 +33,11 @@ class ServiceWiringStructureTest {
         assertTrue(service.contains("stopLatch.markStopped(SystemClock.elapsedRealtime())"))
     }
 
-    @Test fun sceneSourceIsPolicyDecided() {
+    @Test fun referenceLibrarySelectsTheOnlyProgrammeSource() {
         val service = src("capture/RtmpBroadcastService.kt")
-        // P3: no inline `explicit || specs` anymore — the pure policy
-        // decides, fed by the pristine-default extra.
-        assertTrue(service.contains("VideoSourcePolicy.shouldUseSceneSource("))
-        assertTrue(service.contains("EXTRA_SCENE_PRISTINE_DEFAULT"))
-        assertTrue(service.contains("pristineDefaultScene = "))
+        assertTrue(service.contains("ReferenceScenes.beginProgramme(this)"))
+        assertTrue(service.contains("ReferenceSceneSource(this, projection, sharedCaptureProfile)"))
+        assertFalse(service.contains("VideoSourcePolicy.shouldUseSceneSource("))
     }
 
     @Test fun silentCompositorFallsBackInsteadOfWedging() {
@@ -99,13 +97,10 @@ class ServiceWiringStructureTest {
         assertTrue(service.contains("\"service stop\""))
     }
 
-    @Test fun sceneExceptionFallbackKeysOffTheSelectedSource() {
+    @Test fun failedReferenceStartupNeverRetriesConsumedProjection() {
         val service = src("capture/RtmpBroadcastService.kt")
-        // The extra means explicit-only now, so the catch must ask
-        // which source the POLICY selected — otherwise a scene
-        // session that throws would lose its direct fallback.
-        assertTrue(service.contains("var sceneSourceSelected = false"))
-        assertTrue(service.contains("sceneSourceSelected = useSceneSource"))
-        assertTrue(service.contains("requestedSceneSource = sceneSourceSelected,"))
+        assertTrue(service.contains("A consumed MediaProjection grant is never retried"))
+        assertFalse(service.contains("requestedSceneSource = sceneSourceSelected,"))
+        assertTrue(service.contains("Reference broadcast startup failed"))
     }
 }

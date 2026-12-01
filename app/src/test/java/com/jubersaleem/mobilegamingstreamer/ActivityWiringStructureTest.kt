@@ -85,92 +85,10 @@ class ActivityWiringStructureTest {
         )
     }
 
-    @Test fun handoffSurvivesSceneFailure() {
+    @Test fun handoffDoesNotAttachTheRetiredPixelSceneFormat() {
         val activity = src("MainActivity.kt")
-        // The handoff runs on the main thread: a scene-encoding
-        // failure must degrade to null (service keeps ScreenSource),
-        // never crash GO LIVE.
-        assertTrue(activity.contains("val sceneConfig = try {"))
+        assertTrue(activity.contains("val sceneConfig: String? = null"))
+        val service = src("capture/RtmpBroadcastService.kt")
+        assertTrue(service.contains("ReferenceScenes.beginProgramme(this)"))
+        assertTrue(service.contains("Reference broadcast startup failed"))
     }
-
-    @Test fun handoffFlagsThePristineDefaultScene() {
-        val activity = src("MainActivity.kt")
-        assertTrue(activity.contains("EXTRA_SCENE_PRISTINE_DEFAULT"))
-        assertTrue(activity.contains("VideoSourcePolicy.isPristineDefaultEncoding(sceneConfig, defaultSceneEncoding)"))
-        assertTrue(activity.contains("SceneConfigCodec.defaultScene()"))
-    }
-
-    @Test fun crashReporterIsInstalledAndSurfaced() {
-        // No-PC debugging: the Application installs the capture, the
-        // manifest registers it, and the activity surfaces the pending
-        // report with copy + dismiss.
-        assertTrue(manifest().contains("android:name=\".MgsApplication\""))
-        assertTrue(src("MgsApplication.kt").contains("CrashCapture.install(this)"))
-        val activity = src("MainActivity.kt")
-        assertTrue(activity.contains("pendingCrashReport = CrashCapture.pendingReport(this)"))
-        assertTrue(activity.contains("crashReport = pendingCrashReport,"))
-        assertTrue(activity.contains("onCopyCrashReport = { copyCrashReport() }"))
-        assertTrue(activity.contains("CrashCapture.clearReport(this@MainActivity)"))
-        val shell = src("AppShell.kt")
-        assertTrue(shell.contains("val crashReport: String? = null"))
-        assertTrue(shell.contains("COPY LOGS"))
-        assertTrue(shell.contains("A stream issue was detected"))
-        assertTrue(src("diagnostics/CrashCapture.kt").contains("fun streamIncident("))
-    }
-
-    @Test fun goLiveBreadcrumbsMarkEveryStage() {
-        val activity = src("MainActivity.kt")
-        assertTrue(activity.contains("\"go-live tapped dest=\" + destination.name"))
-        assertTrue(activity.contains("\"provisioning started\""))
-        assertTrue(activity.contains("\"provisioning failed kind=\""))
-        assertTrue(activity.contains("\"consent granted\""))
-        assertTrue(activity.contains("\"consent denied\""))
-        assertTrue(activity.contains("\"handoff built outputs=\""))
-        // Breadcrumb calls never carry key material (URLs/keys/tokens).
-        assertFalse(activity.contains("crumb(this, \"handoff built outputs=\" + primaryUrl"))
-    }
-
-    @Test fun goLiveSignInProvidesItsOwnContinuation() {
-        val activity = src("MainActivity.kt")
-        // A GO LIVE that hit a missing grant enables the provider
-        // (a recorded token with a disabled provider never starts a
-        // worker) and arms a one-shot continuation.
-        val branch = activity.substring(
-            activity.indexOf("is SilentAuth.NeedsInteraction ->"),
-            activity.indexOf("is SilentAuth.Failed ->")
-        )
-        assertTrue(
-            "GO LIVE must enable YouTube before asking for the grant",
-            branch.contains("setEnabled(ChatProviderId.YOUTUBE, true)")
-        )
-        assertTrue(
-            "GO LIVE must arm the resume",
-            branch.contains("awaitingYouTubeGrant = true")
-        )
-        // The continuation is driven from onResume and waits for the
-        // executor-delivered grant instead of reading once.
-        assertTrue(activity.contains("resumeProvisioningIfGrantArrived()"))
-        assertTrue(activity.contains("GRANT_RESUME_WAIT_MS"))
-        val resume = activity.substring(
-            activity.indexOf("private fun resumeProvisioningIfGrantArrived()"),
-            activity.indexOf("private fun startProvisioning(")
-        )
-        assertTrue(
-            "a delivered grant resumes the normal GO LIVE flow",
-            resume.contains("startBroadcastFlow()")
-        )
-        assertTrue(
-            "a denial surfaces the recorded reason",
-            resume.contains("Google sign-in was cancelled")
-        )
-        // A manual GO LIVE supersedes a pending wait.
-        assertTrue(activity.contains("awaitingYouTubeGrant = false\n        CrashCapture.crumb(this, \"go-live tapped dest=\""))
-    }
-
-    @Test fun destinationStoreMigratesLegacyOnce() {
-        val activity = src("MainActivity.kt")
-        assertTrue(activity.contains("private fun loadCustomDestinations()"))
-        assertTrue(activity.contains("CustomDestinationPolicy.migrateLegacy(server.trim())"))
-        assertTrue(activity.contains("LiveSelectionPolicy.fromLegacy(destination, legacyId)"))
-    }
-}

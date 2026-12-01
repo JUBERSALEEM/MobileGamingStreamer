@@ -25,7 +25,7 @@ import org.robolectric.annotation.GraphicsMode
 @Config(qualifiers = "w411dp-h880dp", sdk = [34])
 class MaterialReferenceScreenshotTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
-    private fun show(material: MgsMaterial, appearance: Boolean, rose: Boolean = false) {
+    private fun show(material: MgsMaterial, appearance: Boolean, rose: Boolean = false, landscape: Boolean = false) {
         val palette = if (rose) StudioPalette.OBSIDIAN else StudioPalette.DEFAULT
         compose.setContent {
             MgsTheme(darkTheme = false, material = material, studio = palette,
@@ -35,7 +35,7 @@ class MaterialReferenceScreenshotTest {
                 } else StudioShell(StudioUiState(page = "AUDIO"), StudioActions())
             }
         }
-        compose.onRoot().captureRoboImage("build/outputs/roborazzi/reference_${material.name.lowercase()}_${if (appearance) "appearance" else "audio"}_${if (rose) "rose" else "lavender"}.png")
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/reference_${material.name.lowercase()}_${if (appearance) "appearance" else "audio"}_${if (rose) "rose" else "lavender"}_${if (landscape) "wide" else "phone"}.png")
     }
     @Test fun clayAudioRose() = show(MgsMaterial.CLAY, false, true)
     @Test fun clayAppearanceRose() = show(MgsMaterial.CLAY, true, true)
@@ -43,5 +43,5 @@ class MaterialReferenceScreenshotTest {
     @Test fun neuAudioLavender() = show(MgsMaterial.NEUMORPHISM, false)
     @Test fun neuAppearanceLavender() = show(MgsMaterial.NEUMORPHISM, true)
     @Test @Config(qualifiers = "w880dp-h411dp", sdk = [34])
-    fun neuAudioLandscape() = show(MgsMaterial.NEUMORPHISM, false)
+    fun neuAudioLandscape() = show(MgsMaterial.NEUMORPHISM, false, landscape = true)
 }

@@ -227,10 +227,10 @@ fun MgsPalette.withMaterial(material: MgsMaterial): MgsPalette = when (material)
             warningDeep = ink(warningDeep)
         )
     }
-    MgsMaterial.NEUMORPHISM -> copy(
-        material = MgsMaterial.NEUMORPHISM,
-        surface = background,
-        elevated = background,
-        inset = background
-    )
+    MgsMaterial.NEUMORPHISM -> {
+        // Continuous softly pigmented canvas, not white cards on a different page tone.
+        val canvas = if (isDark) background else mixColor(background, surface, .68f)
+        copy(material = MgsMaterial.NEUMORPHISM, background = canvas,
+            backgroundDeep = canvas, surface = canvas, elevated = canvas, inset = canvas)
+    }
 }

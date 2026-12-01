@@ -4,7 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Candidate recipe tests only, not executed under the current build hold. */
+/** Pure rendering budgets; native production-page renders are checked separately. */
 class ClayEngineSpecTest {
     private fun recipe(pressed: Float = 0f, action: Boolean = false, inset: Boolean = false) =
         ClayEngineSpec.resolve(2, false, action, inset, pressed, false)
@@ -19,4 +19,12 @@ class ClayEngineSpecTest {
     @Test fun insetIsFullyCompressed() {
         assertEquals(1f, recipe(inset = true).pressure, .0001f)
     }
+    @Test fun cornerRimBudgetCannotRegressToThickPaintedBorders() {
+        for (level in 0..2) {
+            val r = ClayEngineSpec.resolve(level, false, false, false, 0f, false)
+            assertTrue(r.bevelDp <= 1.5f)
+            assertTrue(r.featherDp > r.dropDp * 2f)
+        }
+    }
+
 }

@@ -92,7 +92,11 @@ fun ReferenceSceneStudio(broadcastActive: Boolean, onClose: () -> Unit, onOrient
         if (broadcastActive || CaptureOwnership.gate.holder() != null) error = "Stop the current capture before requesting a local screen share."
         else { pendingScreenLayer = id; share.request() }
     }
-    ArcStreamTheme {
+    val hostPalette = com.jubersaleem.mobilegamingstreamer.LocalMgsPalette.current
+    ArcStreamTheme(color = hostPalette.surface, accent = hostPalette.primary,
+        engineStyle = if (hostPalette.material == com.jubersaleem.mobilegamingstreamer.MgsMaterial.NEUMORPHISM)
+            com.arcstream.studio.ui.theme.SurfaceEngineStyle.NEUMORPHISM
+        else com.arcstream.studio.ui.theme.SurfaceEngineStyle.CLAYMORPHISM) {
         Surface(Modifier.fillMaxSize()) {
             if (editor != null) SceneEngineEditor(
                 library = library, sceneId = scene.id,

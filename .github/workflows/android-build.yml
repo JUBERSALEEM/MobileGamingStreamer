@@ -514,8 +514,9 @@ jobs:
         if: always()
         run: |
           mkdir -p audit/ui-render-review
-          find app/build/outputs/roborazzi -maxdepth 1 -name 'reference_*.png' -exec cp {} audit/ui-render-review/ \; 2>/dev/null || true
-          if find audit/ui-render-review -name '*.png' | grep -q .; then
+          if find app/build/outputs/roborazzi -maxdepth 1 -name 'reference_*.png' 2>/dev/null | grep -q .; then
+            rm -f audit/ui-render-review/reference_*.png
+            find app/build/outputs/roborazzi -maxdepth 1 -name 'reference_*.png' -exec cp {} audit/ui-render-review/ \;
             printf 'Rendered production Compose UI. Source: %s\nRun: %s\n' "$GITHUB_SHA" "$GITHUB_RUN_ID" > audit/ui-render-review/SOURCE.txt
             git config user.name arena-agent
             git config user.email '297053741+arena-agent@users.noreply.github.com'

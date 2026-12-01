@@ -41,6 +41,7 @@ object ReferenceScenes {
         if (BroadcastSceneHolder.programme == null) {
             cameraProgrammeAllowed = state.active.sources.any { it.visible && it.kind == com.arcstream.studio.ui.model.SceneSourceKind.CAMERA }
             com.arcstream.studio.capture.CameraCaptureProvider.setBroadcastActive(cameraProgrammeAllowed)
+            android.util.Log.i("ReferenceScene", "programme=${state.active.aspect.name} sources=${state.active.sources.size}")
             BroadcastSceneHolder.programme = state.active
         }
     }

@@ -35,9 +35,9 @@ internal fun StudioTopPanel(page: String, status: String, onBack: () -> Unit,
             verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                Image(painterResource(R.drawable.ic_mgs_clay_mark), null, Modifier.size(28.dp))
                 Text("Mobile Gaming Streamer", color = p.text, fontSize = 12.sp,
-                    fontWeight = FontWeight.ExtraBold, modifier = Modifier.weight(1f))
+                    fontWeight = FontWeight.Bold, letterSpacing = (-0.2).sp,
+                    maxLines = 1, modifier = Modifier.weight(1f))
             }
             Text("${page.replace('_', ' ')} · $status · $MgsVersionName", color = p.muted,
                 fontSize = 9.sp)

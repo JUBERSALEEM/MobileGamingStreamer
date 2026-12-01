@@ -140,13 +140,14 @@ private fun DrawScope.outlinePath(shape: Shape): Path =
  * on every supported device — no custom blur is involved.
  */
 fun Modifier.neuRaised(shape: Shape, blur: Dp = 11.dp, distance: Dp = 5.dp): Modifier = composed {
-    this.then(Modifier.clayMaterial(LocalMgsPalette.current, shape, LocalMgsPalette.current.surface))
+    val rank = if (blur.value >= 11f) ClayRank.Card else if (blur.value >= 8f) ClayRank.Control else ClayRank.Chip
+    this.then(Modifier.clayMaterial(LocalMgsPalette.current, shape, LocalMgsPalette.current.surface, rank = rank))
 }
 
 /** Shared pressed/well material for Settings fields, icons and off toggles. */
 fun Modifier.neuInset(shape: Shape, blur: Dp = 9.dp, distance: Dp = 3.dp): Modifier = composed {
     this.then(Modifier.clayMaterial(LocalMgsPalette.current, shape,
-        LocalMgsPalette.current.inset, relief = ClayRelief.Concave))
+        LocalMgsPalette.current.inset, relief = ClayRelief.Concave, rank = ClayRank.Control, drop = false))
 }
 
 /**
@@ -174,8 +175,8 @@ fun NeuRaisedPlate(
 ) {
     Box(
         modifier
-            .clip(shape)
             .neuRaised(shape)
+            .clip(shape)
             .background(SettingsThemeTokens.raisedBrush, shape)
     ) { content() }
 }
@@ -251,8 +252,8 @@ fun NeuPlatformMark(badge: String, tint: Color, modifier: Modifier = Modifier) {
     Box(
         modifier
             .size(46.dp)
-            .clip(shape)
             .neuRaised(shape, blur = 7.dp, distance = 3.dp)
+            .clip(shape)
             .background(SettingsThemeTokens.sheetBrush, shape),
         contentAlignment = Alignment.Center
     ) {
@@ -308,8 +309,8 @@ fun NeuRowCard(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(shape)
             .neuRaised(shape, blur = 10.dp, distance = 4.dp)
+            .clip(shape)
             .background(SettingsThemeTokens.raisedBrush, shape)
             .neuScaleOnPress(interactions, 0.98f)
             .clickable(interactionSource = interactions, indication = null) { onClick() }
@@ -443,8 +444,8 @@ fun NeuRaisedButton(
     val interactions = remember { MutableInteractionSource() }
     Box(
         modifier
-            .clip(shape)
             .neuRaised(shape, blur = 9.dp, distance = 3.dp)
+            .clip(shape)
             .background(SettingsThemeTokens.raisedBrush, shape)
             .neuScaleOnPress(interactions)
             .clickable(interactionSource = interactions, indication = null) { onClick() }
@@ -467,9 +468,8 @@ fun NeuAccentButton(
     val interactions = remember { MutableInteractionSource() }
     Box(
         modifier
+            .then(Modifier.clayMaterial(LocalMgsPalette.current, shape, LocalMgsPalette.current.primary, rank = ClayRank.Control))
             .clip(shape)
-            .background(brush, shape)
-            .then(Modifier.clayMaterial(LocalMgsPalette.current, shape, LocalMgsPalette.current.primary))
             .neuScaleOnPress(interactions)
             .clickable(interactionSource = interactions, indication = null) { onClick() }
             .padding(horizontal = 16.dp, vertical = 13.dp),
