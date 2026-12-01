@@ -50,3 +50,17 @@ Version: **0.5.65 / code 76**. No illustrative PNGs or supplied reference images
 New regression coverage includes profile/service-wire assignment round trips, separate routing for distinct scenes at identical dimensions, shared routing for identical scenes, frozen snapshots/reconnect, targeted Take, missing/wrong-aspect scenes, freeze-before-provisioning, and real startup-guide landscape/portrait selection callbacks.
 
 Final remote verification results will be appended after compilation, the complete tests, native renders and lint finish. These checks do not close the previous portrait MediaProjection runtime failure or certify physical-device multi-encoder throughput/receiver output.
+
+## Final verification result
+
+Run https://github.com/JUBERSALEEM/MobileGamingStreamer/actions/runs/46663541982 **passed** on source `9c2c6f557bdb82cb60bae3949c71900e048c2913`:
+
+- Production and instrumentation source compilation passed.
+- Full app/reference unit-test stage passed; annotations scanned 245 app XML suites and 22 reference XML suites (suite counts, not individual test counts).
+- Production Clay/Neu native-render tests passed. Evidence is under `audit/ui-render-review/`, including the new Clay Diagnostics render. `SOURCE.txt` records the exact source/run.
+- Both-module Android lint passed.
+- Offline release-readiness, provenance and 39-callback binding audits passed; 99 Python tests passed and no duplicate imports were found across 602 Kotlin files.
+
+Manual review compared the actual Clay Stream and Diagnostics renders with the supplied screenshots: opaque lavender ground, milky crowns, violet lower cushion volume, broad soft casts, legible labels and raised action treatment. App navigation, supported controls and data remain MGS-specific; this is not an assertion of exact screenshot pixels.
+
+No APK was assembled, signed or published by this verify-only run. Native device instrumentation was compiled but not executed. The new per-output bitmap-to-GL texture presentation needs runtime pixel/receiver checks, particularly texture orientation, two simultaneous encoder outputs, performance/thermal behavior and stop/reconnect. The prior portrait MediaProjection crash remains an open runtime acceptance item, not a passing result inferred from unit tests.
