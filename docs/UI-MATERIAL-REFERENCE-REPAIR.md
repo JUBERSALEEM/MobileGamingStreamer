@@ -32,3 +32,15 @@ The render checks do not claim a byte-for-byte screenshot match: device density,
 - Final Android test, lint, APK signing/packaging and emulator results must be read from the successful build run. No physical-device or receiver certification is implied.
 
 APK build provenance and final results are recorded separately after the pipeline finishes. Original reference screenshots/design illustrations are not included in the APK.
+
+## APK 0.5.64 verification result
+
+- Built source: `dc525b34527b772e39104b98791e96f0e30d866c`.
+- Run: https://github.com/JUBERSALEEM/MobileGamingStreamer/actions/runs/46649681517
+- Release job succeeded: full unit suite, Android lint, APK packaging, zip alignment, pinned signing certificate and packaging attestation.
+- APK: `MobileGamingStreamer-0.5.64-release.apk`, 61,399,798 bytes. SHA-256: `e005dbb3b99ae8a9cd30a169365b30b813cb2ef1f7eaa6e45a750612b820ac1a`.
+- Direct artifact: https://github.com/JUBERSALEEM/MobileGamingStreamer/actions/runs/46649681517/artifacts/15491060540
+- API34 emulator installed and launched the signed release and confirmed it stayed alive after ten seconds.
+- **Overall workflow NOT green:** subsequent debug instrumentation passed the compositor cases (including synthetic 100 compositor start/stops) and real landscape projection, then its process crashed at `realPortraitProjectionCoversOutput`. Remaining instrumentation cases are not verified. This is not a passing projection gate or physical-device acceptance.
+- Optional Git blob delivery failed on the runner. Sandbox artifact download also failed at the redirected Azure host (EOF); the GitHub artifact remains the delivery source. No APK is committed into this branch.
+- Camera lint was fixed using a resource-boundary permission check, not suppressed. Upstream provenance now verifies 63 exact files plus two documented adaptations.
