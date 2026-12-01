@@ -58,6 +58,9 @@ object ReferenceScenes {
                 val scene = resolve(profile.sceneId)
                 when {
                     scene == null -> "$label: assigned scene is missing. Select a scene again."
+                    scene.sources.any { it.visible && it.kind in listOf(
+                        com.arcstream.studio.ui.model.SceneSourceKind.IMAGE, com.arcstream.studio.ui.model.SceneSourceKind.VIDEO) && it.mediaUri.isNullOrBlank() } ->
+                        "$label: select media for every visible image/video source before going live."
                     scene.aspect.portrait != (profile.orientation == com.jubersaleem.mobilegamingstreamer.destinations.OutputOrientation.PORTRAIT) ->
                         "$label: choose a scene matching ${profile.orientation.name.lowercase()} output."
                     scene.sources.none { it.visible } && !scene.background.needsCapture &&
@@ -96,11 +99,14 @@ object ReferenceScenes {
     fun beginProgramme(context: Context, sceneId: String = "") {
         beginProgrammes(context, listOf(com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfile(sceneId = sceneId)))
     }
-    fun take(scene: SceneState): Boolean {
+    @Synchronized fun take(scene: SceneState): Boolean {
         if (BroadcastSceneHolder.programme == null) return false
         val targets = programmes.values.filter { it.id == scene.id }
         if (targets.isEmpty() || targets.any { it.aspect != scene.aspect }) return false
         if (!cameraProgrammeAllowed && scene.sources.any { it.visible && it.kind == com.arcstream.studio.ui.model.SceneSourceKind.CAMERA }) return false
+        val proposed = programmes.values.map { if (it.id == scene.id) scene else it }
+        if (proposed.flatMap { it.sources }.filter { it.visible && it.kind == com.arcstream.studio.ui.model.SceneSourceKind.CAMERA }
+                .map { it.cameraFacing }.distinct().size > 1) return false
         // Live Take replaces only outputs already assigned to this scene, never another platform's canvas.
         val now = android.os.SystemClock.elapsedRealtime()
         transitions = transitions + programmes.filterValues { it.id == scene.id && it != scene }
@@ -110,7 +116,7 @@ object ReferenceScenes {
         if (BroadcastSceneHolder.programme?.id == scene.id) BroadcastSceneHolder.take(scene, scene.transition)
         return true
     }
-    fun endProgramme() {
+    @Synchronized fun endProgramme() {
         programmes = emptyMap()
         reviewed = emptyMap()
         transitions = emptyMap()
