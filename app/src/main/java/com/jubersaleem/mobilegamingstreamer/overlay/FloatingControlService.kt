@@ -659,7 +659,7 @@ class FloatingControlService : Service() {
         connectionLabel = TextView(this).apply { text="—";textSize=11f;setTextColor(clayPalette.muted.toArgb());setPadding(dp(6),dp(8),dp(4),dp(8)) }
         vitals.addView(connectionLabel)
         overview.addView(vitals,LinearLayout.LayoutParams(0,-2,0.4f))
-        val destinations=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL;setPadding(dp(12),dp(8),dp(12),dp(8));background=panelSurfaceBackground() }
+        val destinations=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL;setPadding(dp(12),dp(8),dp(12),dp(8)) }
         destinations.addView(sectionLabel("DESTINATIONS / OUTPUTS"))
         destinationLabel?.let { label -> (label.parent as? android.view.ViewGroup)?.removeView(label);label.maxLines=8;label.textSize=12f;label.visibility=View.GONE;destinations.addView(label) }
         outputRows=ArcDestinationListView(this).also { destinations.addView(it);it.applyTheme(clayPalette);it.render(outputsLine) }

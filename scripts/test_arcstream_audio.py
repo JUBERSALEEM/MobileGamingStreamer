@@ -28,7 +28,7 @@ class ArcstreamAudio(unittest.TestCase):
     def test_overlay_new_surface_and_real_shortcut(self):
         overlay=(R/'overlay/FloatingControlService.kt').read_text()
         pill=(R/'overlay/LiveDashboardView.kt').read_text()
-        self.assertIn('background=panelSurfaceBackground()',overlay)
+        self.assertIn('background = panelSurfaceBackground()',overlay)
         self.assertIn('AudioStudioActivity::class.java',overlay)
         self.assertIn('background = ClayCapsuleDrawable(metrics.surfaceColor',pill)
         self.assertIn('stopConfirm',overlay)
