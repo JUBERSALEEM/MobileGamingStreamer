@@ -822,7 +822,7 @@ internal class DualOutputEngine(
         var captureWaitStartedMs = android.os.SystemClock.elapsedRealtime()
         var lastPtsNs = 0L
         // Last presentation per output id. Each output is paced to its own frame rate.
-        val lastPresentNs = HashMap<String, Long>()
+        val outputClocks = HashMap<String, OutputFrameClock>()
         var windowStart = android.os.SystemClock.elapsedRealtime()
         while (running.get()) {
             retireTerminalPipelinesOnRenderThread()
@@ -889,12 +889,8 @@ internal class DualOutputEngine(
             //     is skipped for that output only; the latch above keeps the
             //     newest content for its next due presentation.
             val due = snapshot().filter { pipeline ->
-                OutputFramePacing.isPresentDue(
-                    nowNs = nowNs,
-                    lastPresentNs = lastPresentNs[pipeline.id] ?: 0L,
-                    periodNs = OutputFramePacing.periodNsFor(pipeline.output.fps),
-                    hasNewFrame = gotFrame || com.arcstream.studio.engine.VideoFrameProvider.hasActiveVideo
-                )
+                outputClocks.getOrPut(pipeline.id) { OutputFrameClock(pipeline.output.fps) }
+                    .take(nowNs, gotFrame || com.arcstream.studio.engine.VideoFrameProvider.hasActiveVideo)
             }
             if (due.isEmpty()) continue
 
@@ -915,7 +911,6 @@ internal class DualOutputEngine(
                         Log.w(TAG, "[${pipeline.id}] swapBuffers failed")
                         failOutput(pipeline.id, FailureReason.INTERNAL)
                     }
-                    lastPresentNs[pipeline.id] = nowNs
                     drewAny = true
                 } else {
                     failOutput(pipeline.id, FailureReason.INTERNAL)
@@ -1191,6 +1186,7 @@ internal class DualOutputEngine(
         referenceContext?.let { context ->
             val capture = com.jubersaleem.mobilegamingstreamer.sceneengine.ProgrammeCapture(context, projection,
                 maxLongEdge = inputs.maxOfOrNull { maxOf(it.profile.dimensions().first, it.profile.dimensions().second) } ?: 1920,
+                targetFps = inputs.maxOfOrNull { it.profile.fps } ?: 30,
                 onFrameAvailable = {
                     synchronized(frameAvailableLock) { frameAvailable = true; frameAvailableLock.notifyAll() }
                 }, onError = {
@@ -1261,6 +1257,7 @@ internal class DualOutputEngine(
             outputs.remove(pipeline.id, pipeline.output)
             EGL14.eglMakeCurrent(eglDisplay, scratchSurface, scratchSurface, eglContext)
             EGL14.eglDestroySurface(eglDisplay, pipeline.eglSurface)
+            sceneRenderer.releaseOutput(pipeline.id)
             // Codec/socket shutdown can block; do not freeze a healthy sibling's renderer.
             Thread({ pipeline.output.release() }, "MGS-retire-${pipeline.id}")
                 .apply { isDaemon = true; start() }

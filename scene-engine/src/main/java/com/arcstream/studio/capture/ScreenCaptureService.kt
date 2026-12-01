@@ -248,14 +248,15 @@ internal class ScreenFrameProducer(
     private val onSize: (Int, Int) -> Unit,
     private val onFrame: (ScreenFrame) -> Unit,
     private val onError: (String) -> Unit,
-    private val maxLongEdge: Int = MAX_LONG_EDGE
+    private val maxLongEdge: Int = MAX_LONG_EDGE,
+    targetFps: Int = TARGET_FPS
 ) {
     private val thread = HandlerThread("arc-screen-frames").apply { start() }
     private val handler = Handler(thread.looper)
     private val running = AtomicBoolean(false)
     private var reader: ImageReader? = null
     private var virtualDisplay: VirtualDisplay? = null
-    private var lastEmitNanos = 0L
+    private val cadence = com.jubersaleem.mobilegamingstreamer.sceneengine.CaptureCadence(targetFps)
     private var sequence = 0L
     /** Bitmap.setPixels copies synchronously; this staging array is safe to reuse on the producer thread. */
     private var pixelScratch: IntArray? = null
@@ -354,7 +355,7 @@ internal class ScreenFrameProducer(
                 sourceWidth = width
                 sourceHeight = height
                 sourceDensityDpi = densityDpi
-                lastEmitNanos = 0L
+                cadence.reset()
                 previous?.setOnImageAvailableListener(null, null)
                 previous?.close()
                 onSize(newWidth, newHeight)
@@ -395,8 +396,7 @@ internal class ScreenFrameProducer(
         try {
             if (!running.get()) return
             val now = System.nanoTime()
-            if (now - lastEmitNanos < NANOS_PER_FRAME) return
-            lastEmitNanos = now
+            if (!cadence.take(now)) return
             val frame = copy(image) ?: return
             sequence += 1
             onFrame(frame.copy(sequence = sequence))
@@ -466,7 +466,7 @@ internal class ScreenFrameProducer(
          */
         const val FIRST_FRAME_DEADLINE_MS = 4_000L
 
-        /** ~30 fps. Half the panel's rate is smooth for a preview; the panel's rate is heat. */
+        /** Preview default; broadcast capture supplies its requested rate (up to 60). */
         const val TARGET_FPS = 30
         const val NANOS_PER_FRAME = 1_000_000_000L / TARGET_FPS
     }

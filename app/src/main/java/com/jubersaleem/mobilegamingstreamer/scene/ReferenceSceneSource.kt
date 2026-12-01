@@ -85,7 +85,7 @@ class ReferenceSceneSource(context: Context, private val projection: MediaProjec
         }
         resources = Resources(thread, handler, surface, renderer, task)
         try {
-            val nextCapture = ProgrammeCapture(app, projection, maxLongEdge = maxOf(outWidth, outHeight)) {
+            val nextCapture = ProgrammeCapture(app, projection, maxLongEdge = maxOf(outWidth, outHeight), targetFps = fps) {
                 val scene = ReferenceScenes.programme(profile?.sceneId.orEmpty())
                 if (scene.background.needsCapture || scene.sources.any { it.visible && it.kind == SceneSourceKind.SCREEN }) onCaptureError()
             }

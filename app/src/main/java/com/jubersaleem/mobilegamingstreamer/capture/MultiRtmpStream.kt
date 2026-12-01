@@ -57,6 +57,7 @@ class MultiRtmpStream(
             requestKeyframe()
         }
     }
+    private val keyframeCadence = KeyframeCadence()
     private val primaryClient = RtmpClient(primaryChecker)
     private val secondaryClient = RtmpClient(secondaryChecker)
     private val primaryStreamClient = RtmpStreamClient(primaryClient, keyframeListener)
@@ -308,6 +309,13 @@ class MultiRtmpStream(
     }
 
     override fun getVideoDataImp(videoBuffer: ByteBuffer, info: MediaCodec.BufferInfo) {
+        if (info.size > 0 && info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0) {
+            val isKeyframe = info.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME != 0
+            if (keyframeCadence.onFrame(info.presentationTimeUs, isKeyframe)) requestKeyframe()
+            if (isKeyframe && (keyframeCadence.lastGapUs ?: 0L) > KeyframeCadence.WARNING_GAP_US) {
+                android.util.Log.w("MGS-MultiRtmp", "Observed shared-encoder keyframe gap exceeds 4 seconds")
+            }
+        }
         try {
             primaryClient.sendVideo(videoBuffer, info)
         } catch (_: Exception) {

@@ -515,6 +515,11 @@ fun StreamWorkspacePage(
                             contentColor = p.accentDeep
                         )
                     }
+                    Text(
+                        "Applies to selected destinations for the next stream and selects Custom (exact) mode. " +
+                            "Use per-destination profiles for different output settings.",
+                        color = p.muted, fontSize = 11.sp
+                    )
                     val support = qualityUi.profileSupport
                     val comboState = VideoCapabilityGate.stateOf(qualityUi.profileStates, quality, fpsInt)
                     ClayOptionGroup(
@@ -539,7 +544,7 @@ fun StreamWorkspacePage(
                                     "Pick another option."
                             } else {
                                 "$quality @ ${fpsInt}fps is not verified on this device. " +
-                                    "Start is allowed, and the encoder falls back automatically."
+                                    "Start is allowed; an unsupported planned output fails explicitly instead of lowering quality."
                             },
                             color = p.warning,
                             fontSize = 11.sp,

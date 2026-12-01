@@ -103,6 +103,7 @@ class OutputPipeline(
 
     /** Drain-thread only. Bounds this output's own transport backlog. */
     private val backlog = VideoBacklogPolicy.forOutput(fps)
+    private val keyframeCadence = KeyframeCadence()
 
     @Volatile private var codec: MediaCodec? = null
     private var inputSurface: Surface? = null
@@ -190,11 +191,12 @@ class OutputPipeline(
             }
         }
         val active = try {
-            if (encoderName.isNotBlank()) {
-                MediaCodec.createByCodecName(encoderName)
-            } else {
-                MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
-            }
+            // A generic MIME lookup can choose software despite hardware preflight.
+            val hardware = EncoderCapabilityProbe.listSurfaceAvcEncoders().firstOrNull {
+                (encoderName.isBlank() || it.name == encoderName) &&
+                    EncoderCapabilityProbe.isComboSupported(listOf(it), width, height, fps)
+            } ?: throw IllegalStateException("No matching hardware H.264 encoder for ${width}x$height@$fps")
+            MediaCodec.createByCodecName(hardware.name)
         } catch (error: Exception) {
             lastError = "encoder create failed: " + (error.message ?: "unknown")
             return null
@@ -488,6 +490,10 @@ class OutputPipeline(
                             } else {
                                 frameCount++
                                 val isKeyframe = (info.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME) != 0
+                                if (!suspended && keyframeCadence.onFrame(info.presentationTimeUs, isKeyframe)) requestKeyframe()
+                                if (isKeyframe && (keyframeCadence.lastGapUs ?: 0L) > KeyframeCadence.WARNING_GAP_US) {
+                                    Log.w(TAG, "[$id] observed keyframe gap exceeds 4 seconds")
+                                }
                                 if (suspended) {
                                     // Withheld during an outage. Nothing is queued for a dead socket.
                                 } else if (awaitingKeyframe && !isKeyframe) {

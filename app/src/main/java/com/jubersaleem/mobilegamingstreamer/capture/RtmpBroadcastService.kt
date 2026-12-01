@@ -1969,7 +1969,9 @@ class RtmpBroadcastService : Service() {
                 "LANDSCAPE" -> false
                 else -> screenHeight > screenWidth
             }
-            val profileCandidates = VideoProfileSelector.build(quality, fps, portrait)
+            // Preflight already selected the explicit plan: do not downgrade it again.
+            val candidates = VideoProfileSelector.build(quality, fps, portrait)
+            val profileCandidates = if (planEntry != null) candidates.take(1) else candidates
             // M3/M4: manual workspace selections. A non-positive bitrate
             // means "profile default"; the I-frame interval coerces to
             // the supported 1–4s window (2s default).
@@ -2126,7 +2128,7 @@ class RtmpBroadcastService : Service() {
                 Log.w(TAG, "Hardware H.264 encoder cannot prepare ${candidate.label}; trying fallback")
             }
             val activeProfile = selectedProfile
-                ?: throw IllegalStateException("No supported hardware H.264 profile found. Try 720p30 or check device encoder support.")
+                ?: throw IllegalStateException("Hardware H.264 could not prepare $quality at $fps fps. Select a lower profile explicitly and retry; planned outputs were not silently lowered.")
             activeProfileLabel = activeProfile.label
             activeProfileQuality = activeProfile.quality
             activeProfileFps = activeProfile.fps

@@ -1562,14 +1562,8 @@ class MainActivity : ComponentActivity() {
                         },
                         // M3: the bitrate follows the profile default until
                         // the user picks a preset for the new profile.
-                        onQualityChange = {
-                            quality = it
-                            streamBitrateMbps = profileDefaultMbps(it, fps)
-                        },
-                        onFpsChange = {
-                            fps = it
-                            streamBitrateMbps = profileDefaultMbps(quality, it)
-                        },
+                        onQualityChange = { updateSelectedVideo(qualityValue = it) },
+                        onFpsChange = { updateSelectedVideo(fpsValue = it.toIntOrNull()) },
                         onOrientationChange = {
                             orientation = it
                             refreshEncoderSupport()
@@ -2458,6 +2452,7 @@ class MainActivity : ComponentActivity() {
         var stored = DestinationProfileCodec.decode(
             prefs.getString(DestinationProfileCodec.PREFS_KEY, null)
         )
+        val originallyStored = stored
         val landscape = orientation != "PORTRAIT"
         // Seed every destination the user can publish to, from the
         // legacy global settings, the first time it appears. Stored
@@ -2467,18 +2462,17 @@ class MainActivity : ComponentActivity() {
         val verticalWasSaved = stored.containsKey(YouTubeDualVerticalSettings.OUTPUT_ID)
         for (id in known) {
             stored = DestinationProfileCodec.migrateLegacySession(
-                stored, id, "1440p", 30, landscape
+                stored, id, quality, fps.toIntOrNull() ?: 30, landscape
             )
         }
         if (!verticalWasSaved) stored = stored + (YouTubeDualVerticalSettings.OUTPUT_ID to YouTubeDualStreamPolicy.VERTICAL_PROFILE)
-        if (!prefs.getBoolean("profiles_0544_2k30", false)) {
-            stored = stored.mapValues { (_, profile) ->
-                profile.copy(quality = "1440p", fps = 30, videoBitrateKbps = 0)
-            }
-            prefs.edit().putString(DestinationProfileCodec.PREFS_KEY, DestinationProfileCodec.encode(stored))
-                .putBoolean("profiles_0544_2k30", true).apply()
+        // Never rewrite existing profiles to a release default. In particular,
+        // an upgrade must not turn the user's saved 60fps into 30fps.
+        val retained = DestinationProfileCodec.retainOnly(stored, known.toSet())
+        if (retained != originallyStored) {
+            prefs.edit().putString(DestinationProfileCodec.PREFS_KEY, DestinationProfileCodec.encode(retained)).apply()
         }
-        return DestinationProfileCodec.retainOnly(stored, known.toSet())
+        return retained
     }
 
     /**
@@ -2738,6 +2732,31 @@ class MainActivity : ComponentActivity() {
             })
         // The capability banner is per-orientation and per-quality, so a
         // profile edit can change what this device can actually encode.
+        refreshEncoderSupport()
+    }
+
+    /** General Video Quality controls explicitly update selected outputs, not stale defaults. */
+    private fun updateSelectedVideo(qualityValue: String? = null, fpsValue: Int? = null) {
+        if (broadcastActive || broadcastStarting || provisioning || pendingLive) {
+            status = "Stop or cancel the stream before changing output resolution or frame rate."
+            return
+        }
+        val ids = LiveSelectionPolicy.orderedOutputs(currentLiveSelection(), liveCustomRecords())
+            .map { it.id }.toMutableSet()
+        if (YouTubeDualVerticalSettings.read(this).enabled) ids.add(YouTubeDualVerticalSettings.OUTPUT_ID)
+        val profiles = com.jubersaleem.mobilegamingstreamer.destinations.SelectedVideoSettings.apply(
+            destinationProfiles(), ids, qualityValue, fpsValue)
+        val saved = getSharedPreferences(StreamDestinationPolicy.PREFS_NAME, MODE_PRIVATE).edit()
+            .putString(DestinationProfileCodec.PREFS_KEY, DestinationProfileCodec.encode(profiles))
+            .putString(StreamingModeCodec.PREFS_KEY, StreamingModeCodec.encode(StreamingMode.CUSTOM))
+            .commit()
+        if (!saved) { status = "Could not save video settings. Previous settings retained."; return }
+        qualityValue?.let { quality = it }
+        fpsValue?.let { fps = it.toString() }
+        streamBitrateMbps = profileDefaultMbps(quality, fps)
+        streamingMode = StreamingMode.CUSTOM
+        liveSelectedProfiles = emptyMap()
+        status = "Video setting saved for ${ids.size} selected output(s). Custom mode keeps exact resolution/FPS; unsupported hardware is reported, not silently lowered."
         refreshEncoderSupport()
     }
 
