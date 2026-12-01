@@ -71,9 +71,15 @@ class SceneStudioInteractionTest {
     }
     @Test fun renameDialogCommitsTrimmedName() {
         val state = library(); show(state); action("s1", "Rename").performScrollTo().performClick()
+        // Control virtual time while the editable cursor is focused. Advancing it
+        // automatically fast-forwards the platform's repeating cursor invalidation.
+        compose.mainClock.autoAdvance = false
         compose.onNode(hasSetTextAction()).performTextClearance()
+        compose.mainClock.advanceTimeByFrame()
         compose.onNode(hasSetTextAction()).performTextInput("  Gameplay  ")
+        compose.mainClock.advanceTimeByFrame()
         compose.onNodeWithText("Save").performClick()
+        compose.mainClock.advanceTimeByFrame()
         assertEquals("Gameplay", state.scenes.first { it.id == "s1" }.name)
     }
     @Test fun deleteRequiresExplicitConfirmation() {
@@ -110,4 +116,13 @@ class SceneStudioInteractionTest {
         show(library(SceneAspect.HORIZONTAL)); compose.waitForIdle()
         assertTrue(orientations.contains("LANDSCAPE"))
     }
+    @Test fun emptyRenameCannotReplaceTheSavedName() {
+        val state = library(); show(state); action("s1", "Rename").performScrollTo().performClick()
+        compose.mainClock.autoAdvance = false
+        compose.onNode(hasSetTextAction()).performTextClearance()
+        compose.mainClock.advanceTimeByFrame()
+        compose.onNodeWithText("Save").assertIsNotEnabled()
+        assertEquals("Fixture 1", state.scenes.first { it.id == "s1" }.name)
+    }
+
 }

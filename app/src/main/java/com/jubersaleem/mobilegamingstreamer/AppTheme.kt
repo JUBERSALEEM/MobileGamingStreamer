@@ -11,6 +11,9 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -176,6 +179,26 @@ fun MgsTheme(
         else -> renewedStudioPalette(base)
     }
     val p = finish.withMaterial(material)
+    val view = LocalView.current
+    if (!view.isInEditMode) SideEffect {
+        var context = view.context
+        while (context is android.content.ContextWrapper && context !is android.app.Activity) {
+            val baseContext = context.baseContext
+            if (baseContext === context) break
+            context = baseContext
+        }
+        (context as? android.app.Activity)?.window?.let { window ->
+            val bars = androidx.core.view.WindowCompat.getInsetsController(window, view)
+            bars.isAppearanceLightStatusBars = !p.isDark
+            bars.isAppearanceLightNavigationBars = !p.isDark
+            if (android.os.Build.VERSION.SDK_INT < 35) {
+                @Suppress("DEPRECATION")
+                window.statusBarColor = p.background.toArgb()
+                @Suppress("DEPRECATION")
+                window.navigationBarColor = p.background.toArgb()
+            }
+        }
+    }
     val scheme = if (dark) {
         darkColorScheme(
             primary = p.primary,

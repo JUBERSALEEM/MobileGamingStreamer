@@ -132,7 +132,7 @@ fun StreamControlCentrePage(
             ClaySurface(shape = RoundedCornerShape(32.dp), depth = ClayDepth.Subtle) {
                 Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    NeuPlatformMark(if (dest.id == CustomDestinationPolicy.YOUTUBE_ID) "YT" else dest.name.take(2).uppercase(), p.primaryInk)
+                    NeuPlatformMark(dest.initial, p.primaryInk)
                     DestinationRow(dest,
                         onToggle = { on -> onToggleDestination(dest.id, on) },
                         onOpen = {

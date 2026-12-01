@@ -40,4 +40,19 @@ class MaterialMixerInteractionTest {
         compose.setContent { MgsTheme { StudioShell(StudioUiState(page = "STREAM", status = status), StudioActions()) } }
         compose.onNodeWithText(status).performScrollTo().assertIsDisplayed()
     }
+    @Test fun lightThemeUsesDarkReadableSystemBarIcons() {
+        compose.setContent { MgsTheme(darkTheme = false) { StudioShell(StudioUiState(page = "AUDIO"), StudioActions()) } }
+        compose.waitForIdle()
+        val bars = androidx.core.view.WindowCompat.getInsetsController(compose.activity.window, compose.activity.window.decorView)
+        assertTrue(bars.isAppearanceLightStatusBars)
+        assertTrue(bars.isAppearanceLightNavigationBars)
+    }
+    @Test fun darkThemeUsesLightSystemBarIcons() {
+        compose.setContent { MgsTheme(darkTheme = true) { StudioShell(StudioUiState(page = "AUDIO"), StudioActions()) } }
+        compose.waitForIdle()
+        val bars = androidx.core.view.WindowCompat.getInsetsController(compose.activity.window, compose.activity.window.decorView)
+        assertTrue(!bars.isAppearanceLightStatusBars)
+        assertTrue(!bars.isAppearanceLightNavigationBars)
+    }
+
 }
