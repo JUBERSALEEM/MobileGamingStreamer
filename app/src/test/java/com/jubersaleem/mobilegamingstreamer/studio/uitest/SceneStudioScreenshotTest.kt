@@ -6,6 +6,8 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.arcstream.studio.ui.model.*
+import com.jubersaleem.mobilegamingstreamer.NeuNavDock
+import com.jubersaleem.mobilegamingstreamer.clayNavItems
 import com.jubersaleem.mobilegamingstreamer.MgsMaterial
 import com.jubersaleem.mobilegamingstreamer.MgsTheme
 import com.jubersaleem.mobilegamingstreamer.studio.ReferenceSceneStudio
@@ -32,7 +34,8 @@ class SceneStudioScreenshotTest {
         }
         compose.setContent { MgsTheme(material = material) {
             ReferenceSceneStudio(false, {}, {}, libraryOverride = library, saveOverride = { true },
-                initialEditorId = if (edit) "s1" else null)
+                initialEditorId = if (edit) "s1" else null,
+                bottomNavigation = { NeuNavDock(clayNavItems, "SCENES", {}) })
         } }
         compose.onNodeWithTag(if (edit) "reference_scene_editor" else "reference_scenes_home").assertExists()
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/reference_scene_$name.png")
@@ -45,4 +48,11 @@ class SceneStudioScreenshotTest {
     @Test fun sceneEditorNeuPortrait() = show("editor_neu_portrait", SceneAspect.VERTICAL, true, true, material = MgsMaterial.NEUMORPHISM)
     @Test @Config(qualifiers = "w1000dp-h411dp", sdk = [34])
     fun sceneEditorNeuLandscape() = show("editor_neu_wide", SceneAspect.HORIZONTAL, true, true, material = MgsMaterial.NEUMORPHISM)
+    @Test @Config(qualifiers = "w411dp-h880dp", sdk = [34])
+    fun sceneHomeReferenceClay() = show("home_reference_clay", SceneAspect.VERTICAL, false, true)
+    @Test @Config(qualifiers = "w411dp-h880dp", sdk = [34])
+    fun sceneHomeReferenceNeu() = show("home_reference_neu", SceneAspect.VERTICAL, false, false, material = MgsMaterial.NEUMORPHISM)
+    @Test @Config(qualifiers = "w880dp-h411dp", sdk = [34])
+    fun sceneHomeReferenceWide() = show("home_reference_wide", SceneAspect.HORIZONTAL, false, true)
+
 }

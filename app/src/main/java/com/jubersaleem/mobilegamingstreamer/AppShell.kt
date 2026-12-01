@@ -79,7 +79,7 @@ import com.jubersaleem.mobilegamingstreamer.studio.home.ScenesHomeScreen
 import com.jubersaleem.mobilegamingstreamer.studio.navigation.SceneStudioRoute
 
 /** The clay navigation dock entries (Stream, Scenes, Audio, Settings). */
-private val clayNavItems = listOf(
+internal val clayNavItems = listOf(
     ClayNavItem("STREAM", "Stream", Icons.Rounded.PlayArrow),
     ClayNavItem("SCENES", "Scenes", Icons.Rounded.Layers),
     ClayNavItem("AUDIO", "Audio", Icons.Rounded.GraphicEq),
@@ -523,9 +523,13 @@ fun StudioShell(
             broadcastActive = state.broadcastActive || state.broadcastStarting,
             onClose = { actions.onPageChange("STREAM") },
             onOrientation = actions.onOrientationChange,
+            onAudio = { actions.onPageChange("AUDIO") },
+            onSettings = { actions.onPageChange("SETTINGS") },
+            onToggleMode = { actions.onThemeModeChange(if (palette.isDark) ThemeMode.LIGHT else ThemeMode.DARK) },
+            status = classifyBroadcastStatus(state.status, state.broadcastActive, state.broadcastStarting).name,
             bottomNavigation = {
                 NeuNavDock(items = clayNavItems, selected = state.page, onSelect = actions.onPageChange,
-                    modifier = Modifier.navigationBarsPadding())
+                    modifier = Modifier)
             }
         )
         return

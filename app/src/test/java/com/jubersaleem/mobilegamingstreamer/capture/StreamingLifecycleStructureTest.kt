@@ -639,7 +639,12 @@ class StreamingLifecycleStructureTest {
         assertTrue(editor.contains("library.active.aspect.portrait"))
         assertTrue(editor.contains("onOrientation("))
         assertTrue(editor.contains("SceneEngineEditor("))
-        assertTrue(editor.contains("LOCAL DRAFT OUTPUT"))
+        assertTrue(editor.contains("SceneStudioHome("))
+        assertTrue(editor.contains("monitor = { LocalProgrammeMonitor("))
+        val home = source("java/com/jubersaleem/mobilegamingstreamer/studio/SceneStudioHome.kt")
+        assertTrue(home.contains("Local draft · not broadcasting"))
+        assertTrue(home.contains("scene_live_canvas"))
+        assertFalse(editor.contains("LazyVerticalGrid"))
     }
 
     @Test

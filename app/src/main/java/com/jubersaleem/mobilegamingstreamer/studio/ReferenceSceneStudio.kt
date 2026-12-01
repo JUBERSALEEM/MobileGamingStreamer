@@ -7,10 +7,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -40,7 +36,9 @@ import androidx.lifecycle.repeatOnLifecycle
 fun ReferenceSceneStudio(broadcastActive: Boolean, onClose: () -> Unit, onOrientation: (String) -> Unit,
     libraryOverride: com.arcstream.studio.ui.model.SceneStudioState? = null,
     saveOverride: (() -> Boolean)? = null, initialEditorId: String? = null,
-    bottomNavigation: @Composable () -> Unit = {}, returnOnEditorClose: Boolean = false) {
+    bottomNavigation: @Composable () -> Unit = {}, returnOnEditorClose: Boolean = false,
+    onAudio: () -> Unit = {}, onToggleMode: () -> Unit = {}, onSettings: () -> Unit = {},
+    status: String = "LOCAL") {
     val context = LocalContext.current
     val loaded = remember(context, libraryOverride) { runCatching { libraryOverride ?: ReferenceScenes.library(context) } }
     val library = loaded.getOrNull()
@@ -53,6 +51,8 @@ fun ReferenceSceneStudio(broadcastActive: Boolean, onClose: () -> Unit, onOrient
     }
     var editor by remember(library, initialEditorId) { mutableStateOf(initialEditorId?.takeIf { id -> library.scenes.any { it.id == id } }) }
     var error by remember { mutableStateOf<String?>(null) }
+    var savedRevision by remember(library) { mutableStateOf<Int?>(null) }
+    var addSourceOnOpen by remember { mutableStateOf(false) }
     var pendingScreenLayer by remember { mutableStateOf<String?>(null) }
     var renameId by remember { mutableStateOf<String?>(null) }
     var templatesOpen by remember { mutableStateOf(false) }
@@ -61,7 +61,9 @@ fun ReferenceSceneStudio(broadcastActive: Boolean, onClose: () -> Unit, onOrient
     val cameraPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) BroadcastSceneHolder.refreshSources() else error = "Camera permission was not granted."
     }
-    fun save() = (saveOverride?.invoke() ?: ReferenceScenes.save(context)).also { if (!it) error = "Scene save failed; keep this page open and retry." }
+    fun save() = (saveOverride?.invoke() ?: ReferenceScenes.save(context)).also {
+        if (it) savedRevision = library.revision else error = "Scene save failed; keep this page open and retry."
+    }
     BackHandler { if (editor != null) { if (save()) { if (returnOnEditorClose) onClose() else editor = null } } else onClose() }
     val lifecycle = (context as? androidx.lifecycle.LifecycleOwner)?.lifecycle
     DisposableEffect(lifecycle) {
@@ -128,56 +130,33 @@ fun ReferenceSceneStudio(broadcastActive: Boolean, onClose: () -> Unit, onOrient
                 onSave = ::save,
                 onClose = { if (returnOnEditorClose) onClose() else editor = null },
                 onPersistenceError = { error = "Could not save scene. Original saved library has been retained." },
-                onMediaError = { error = it }
-            ) } else Column(Modifier.fillMaxSize().testTag("reference_scenes_home")) {
-                LazyVerticalGrid(columns = GridCells.Adaptive(180.dp),
-                    modifier = Modifier.weight(1f).fillMaxWidth().statusBarsPadding().testTag("reference_scene_list"),
-                    contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                item(key = "studio_controls", span = { GridItemSpan(maxLineSpan) }) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("Scene studio", style = MaterialTheme.typography.headlineSmall)
-                    TextButton(onClick = { if (save()) onClose() }) { Text("Close") }
-                }
-                Text(if (broadcastActive) "ON AIR · select a scene, then Take to programme. Edits remain draft."
-                    else "LOCAL DESIGN · no stream is published from this page.")
-                Text("Previous scene data is retained separately for recovery; this studio uses the reference scene format.",
-                    style = MaterialTheme.typography.bodySmall)
-                Text("Screen input: ${share.session().state}", style = MaterialTheme.typography.bodySmall)
-                Row(Modifier.horizontalScroll(rememberScrollState())) {
-                    Button(onClick = { editor = library.create().id }) { Text("New scene") }
-                    TextButton(onClick = { templatesOpen = true }) { Text("Templates") }
-                    TextButton(enabled = !broadcastActive, onClick = { if (CaptureOwnership.gate.holder() == null) share.request() else error = "Another capture is active." }) { Text("Share screen") }
-                    TextButton(enabled = !broadcastActive, onClick = share.stop) { Text("Stop share") }
-                }
-                LocalProgrammeMonitor(scene, broadcastActive, renameId == null && deleteSceneId == null && !templatesOpen)
-                }
-                }
-                    items(library.scenes, key = { it.id }) { entry ->
-                        com.jubersaleem.mobilegamingstreamer.ClaySurface(Modifier.fillMaxWidth().testTag("reference_scene_card_${entry.id}")) {
-                            Column(Modifier.padding(12.dp)) {
-                                SceneTilePreview(entry)
-                                Text(entry.name + if (entry.id == library.activeSceneId) " · selected" else "", style = MaterialTheme.typography.titleSmall)
-                                Text(entry.aspect.label + " · " + entry.summary, style = MaterialTheme.typography.bodySmall)
-                                FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    TextButton(onClick = { editor = entry.id }) { Text("Edit") }
-                                    TextButton(onClick = {
-                                        library.select(entry.id)
-                                        if (!broadcastActive) onOrientation(entry.aspect.name.let { if (it == "VERTICAL") "PORTRAIT" else "LANDSCAPE" })
-                                        save()
-                                    }) { Text("Select") }
-                                    if (broadcastActive) TextButton(onClick = { if (!ReferenceScenes.take(entry)) error = "This take changes the broadcast canvas orientation or enables a new camera capture. Stop and restart with this scene selected to apply it safely." }) { Text("Take") }
-                                    TextButton(onClick = { renameId = entry.id }) { Text("Rename") }
-                                    TextButton(onClick = { library.duplicate(entry.id) }) { Text("Copy") }
-                                    TextButton(enabled = library.scenes.size > 1, onClick = { deleteSceneId = entry.id }) { Text("Delete") }
-                                }
-                            }
-                        }
-                    }
-                }
-                bottomNavigation()
-            }
+                onMediaError = { error = it },
+                initialAddSource = addSourceOnOpen
+            ) } else SceneStudioHome(
+                scenes = library.scenes, active = library.active,
+                saved = savedRevision == library.revision, broadcastActive = broadcastActive,
+                status = status, onClose = { if (save()) onClose() }, onAudio = onAudio,
+                onToggleMode = onToggleMode, onSettings = onSettings,
+                onCreate = { addSourceOnOpen = false; editor = library.create().id },
+                onTemplates = { templatesOpen = true },
+                onEdit = { addSourceOnOpen = false; editor = it },
+                onAddSource = { addSourceOnOpen = true; editor = library.activeSceneId },
+                onSave = { save() },
+                onSelect = { id ->
+                    library.select(id)
+                    if (!broadcastActive) onOrientation(if (library.active.aspect.portrait) "PORTRAIT" else "LANDSCAPE")
+                    save()
+                },
+                onTake = { id -> library.scenes.firstOrNull { it.id == id }?.let {
+                    if (!ReferenceScenes.take(it)) error = "This take changes orientation or camera capture. Stop and restart with this scene to apply it safely."
+                } },
+                onRename = { renameId = it }, onCopy = { library.duplicate(it) },
+                onDelete = { deleteSceneId = it }, onShare = { requestShare(null) }, onStopShare = share.stop,
+                captureStatus = share.session().state.name,
+                monitor = { LocalProgrammeMonitor(library.active, broadcastActive,
+                    renameId == null && deleteSceneId == null && !templatesOpen) },
+                bottomNavigation = bottomNavigation
+            )
         }
         if (templatesOpen) ModalBottomSheet(onDismissRequest = { templatesOpen = false }) {
             com.arcstream.studio.ui.components.TemplateGallerySheet(onApply = { template ->
@@ -185,6 +164,7 @@ fun ReferenceSceneStudio(broadcastActive: Boolean, onClose: () -> Unit, onOrient
                 created.sources.filter { it.kind == com.arcstream.studio.ui.model.SceneSourceKind.CHAT || it.kind == com.arcstream.studio.ui.model.SceneSourceKind.ALERT }
                     .forEach { library.renameLayer(created.id, it.id, it.label + " · not connected") }
                 templatesOpen = false
+                addSourceOnOpen = false
                 editor = created.id
             }, onClose = { templatesOpen = false })
         }
@@ -245,35 +225,12 @@ private fun LocalProgrammeMonitor(scene: SceneState, broadcastActive: Boolean, e
             }
         }
     }
-    Text(if (broadcastActive) "PROGRAMME COMPOSITION · NOT RECEIVER PLAYBACK" else "LOCAL DRAFT OUTPUT · NOT BROADCASTING", style = MaterialTheme.typography.labelSmall)
     frame?.let { bitmap -> androidx.compose.foundation.Image(bitmap = bitmap.asImageBitmap(),
         contentDescription = "Local composed scene",
         contentScale = androidx.compose.ui.layout.ContentScale.Fit,
-        modifier = Modifier.fillMaxWidth().height(220.dp)
+        modifier = Modifier.fillMaxSize()
             .onSizeChanged {
                 val fittedWidth = minOf(it.width, (it.height * scene.aspect.ratio).toInt())
                 if (fittedWidth > 0) monitorWidth = fittedWidth.coerceAtMost(1080)
             }) }
-}
-
-/** A real composition thumbnail, not a fabricated template image. Only visible lazy-grid cells render. */
-@Composable
-private fun SceneTilePreview(scene: SceneState) {
-    var bitmap by remember(scene.id) { mutableStateOf<android.graphics.Bitmap?>(null) }
-    LaunchedEffect(scene) {
-        bitmap = withContext(Dispatchers.Default) {
-            val renderer = ProgrammeRenderer()
-            try {
-                val width = if (scene.aspect.portrait) 90 else 160
-                val height = if (scene.aspect.portrait) 160 else 90
-                android.graphics.Bitmap.createBitmap(width, height, android.graphics.Bitmap.Config.ARGB_8888).also {
-                    renderer.draw(android.graphics.Canvas(it), width, height, scene)
-                }
-            } finally { renderer.release() }
-        }
-    }
-    bitmap?.let {
-        androidx.compose.foundation.Image(it.asImageBitmap(), contentDescription = "Scene thumbnail: ${scene.name}",
-            modifier = Modifier.fillMaxWidth().height(112.dp), contentScale = androidx.compose.ui.layout.ContentScale.Fit)
-    }
 }

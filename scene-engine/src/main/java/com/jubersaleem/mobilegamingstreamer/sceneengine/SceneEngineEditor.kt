@@ -50,7 +50,8 @@ fun SceneEngineEditor(
     onSave: () -> Boolean,
     onClose: () -> Unit,
     onPersistenceError: () -> Unit,
-    onMediaError: (String) -> Unit
+    onMediaError: (String) -> Unit,
+    initialAddSource: Boolean = false
 ) {
     val context = LocalContext.current
     val scene = library.scenes.firstOrNull { it.id == sceneId }
@@ -59,7 +60,7 @@ fun SceneEngineEditor(
         return
     }
     var selection by remember(sceneId) { mutableStateOf<String?>(null) }
-    var sheet by remember(sceneId) { mutableStateOf<String?>(null) }
+    var sheet by remember(sceneId) { mutableStateOf<String?>(if (initialAddSource) "source" else null) }
     var pendingKind by remember(sceneId) { mutableStateOf<SceneSourceKind?>(null) }
     var pendingMediaId by remember(sceneId) { mutableStateOf<String?>(null) }
     var backgroundMedia by remember(sceneId) { mutableStateOf(false) }

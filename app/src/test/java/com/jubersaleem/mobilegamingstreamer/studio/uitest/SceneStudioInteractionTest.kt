@@ -36,8 +36,10 @@ class SceneStudioInteractionTest {
                 saveOverride = { saves++; true }, initialEditorId = editor)
         } }
     }
-    private fun action(id: String, label: String) = compose.onNode(
-        hasText(label) and hasAnyAncestor(hasTestTag("reference_scene_card_$id")))
+    private fun action(id: String, label: String): SemanticsNodeInteraction {
+        compose.onNodeWithTag("scene_menu_$id").performScrollTo().performClick()
+        return compose.onNodeWithText(label)
+    }
 
     @Test fun homeCardOpensEditor() {
         show(); action("s1", "Edit").performScrollTo().performClick()
@@ -51,14 +53,14 @@ class SceneStudioInteractionTest {
         show(editor = "missing"); compose.onNodeWithTag("reference_scenes_home").assertExists()
     }
     @Test fun createSceneFromHome() {
-        val state = library(); show(state); compose.onNodeWithText("New scene").performClick()
+        val state = library(); show(state); compose.onNodeWithTag("scene_create").performScrollTo().performClick()
         assertEquals(3, state.scenes.size); compose.onNodeWithTag("reference_scene_editor").assertExists()
     }
     @Test fun lastSceneCannotBeDeleted() {
         show(library(count = 1)); action("s1", "Delete").performScrollTo().assertIsNotEnabled()
     }
     @Test fun templatePickerOpens() {
-        show(); compose.onNodeWithText("Templates").performClick()
+        show(); compose.onNodeWithTag("scene_templates").performScrollTo().performClick()
         compose.onNodeWithText("Scene templates").assertExists()
     }
     @Test fun selectChangesTheActualLibrarySelection() {
@@ -106,7 +108,7 @@ class SceneStudioInteractionTest {
         compose.onNodeWithText("Text").assertExists()
     }
     @Test fun closeSavesAndCallsHostExit() {
-        show(); compose.onNodeWithText("Close").performClick()
+        show(); compose.onNodeWithContentDescription("Back").performClick()
         assertEquals(1, closes); assertTrue(saves > 0)
     }
     @Test fun selectedLibraryOrientationReachesHost() {
@@ -132,7 +134,7 @@ class SceneStudioInteractionTest {
     @Test @Config(qualifiers = "w360dp-h640dp", sdk = [34])
     fun libraryCanScrollPastMonitorOnSmallPhone() {
         show(library(count = 6))
-        compose.onNodeWithTag("reference_scene_list").performScrollToNode(hasTestTag("reference_scene_card_s6"))
+        compose.onNodeWithTag("scene_menu_s6").performScrollTo()
         action("s6", "Edit").performClick()
         compose.onNodeWithTag("reference_scene_editor").assertExists()
         compose.onNode(hasText("ADD SOURCE") and hasAnyAncestor(hasTestTag("scene_editor_actions"))).assertIsDisplayed()
@@ -148,6 +150,25 @@ class SceneStudioInteractionTest {
         action("s1", "Edit").performScrollTo().performClick()
         compose.onNodeWithText("Host navigation").assertDoesNotExist()
         compose.onNode(hasText("ADD SOURCE") and hasAnyAncestor(hasTestTag("scene_editor_actions"))).assertIsDisplayed()
+    }
+
+    @Test fun homeAddSourceOpensTheRealSourcePicker() {
+        show()
+        compose.onNodeWithText("ADD SOURCE").performScrollTo().performClick()
+        compose.onNodeWithTag("reference_scene_editor").assertExists()
+        compose.onNodeWithText("Text").assertExists()
+    }
+
+    @Test fun referenceHierarchyReplacesTheDetachedGallery() {
+        show(library(count = 1))
+        compose.onNodeWithText("Live canvas").assertExists()
+        compose.onNodeWithTag("scene_collection").assertExists()
+        compose.onNodeWithText("LOCAL DESIGN", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("Previous scene data", substring = true).assertDoesNotExist()
+        val preview = compose.onNodeWithTag("scene_home_preview").fetchSemanticsNode().boundsInRoot
+        val panel = compose.onNodeWithTag("scene_live_canvas").fetchSemanticsNode().boundsInRoot
+        assertTrue(preview.width < panel.width * .35f)
+        assertTrue(preview.top >= panel.top && preview.bottom <= panel.bottom)
     }
 
 }
