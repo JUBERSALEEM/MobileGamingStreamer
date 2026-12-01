@@ -46,6 +46,14 @@ class StreamSessionDiagnosticsTest {
 
     private class FatalBoom : Error()
 
+    @Test fun oauthAndHttpDetailsAreRedacted() {
+        assertEquals("access_token=<redacted>", sanitizeDiagnosticText("access_token=private-access"))
+        assertEquals("refresh_token=<redacted>", sanitizeDiagnosticText("refresh_token=private-refresh"))
+        assertEquals("client_secret=<redacted>", sanitizeDiagnosticText("client_secret=private-secret"))
+        assertEquals("Bearer <redacted>", sanitizeDiagnosticText("Bearer private-bearer"))
+        assertEquals("<url-redacted>", sanitizeDiagnosticText("https://host/private/path?code=private-code"))
+    }
+
     @Test
     fun recordBeforeSessionDropped() {
         val log = StreamSessionDiagnostics()

@@ -125,7 +125,11 @@ class PhaseNStructureTest {
         assertTrue(source.contains("fun setMicMuted("))
         val legs = "effectiveMicGain\\(\\)".toRegex().findAll(source).count()
         assertTrue("both mix paths must use the mic gate (found $legs)", legs == 3)
-        assertTrue(source.contains("Pcm16AudioMixer.mix(mic.buffer,game?.buffer,effectiveMicGain(),gameGain)"))
+        // Each reservoir yields a full-duration block (silence when absent),
+        // while the independent mic gate is applied only to the microphone.
+        assertTrue(source.contains("val micData=micPcm.take(tickFrames)"))
+        assertTrue(source.contains("val gameData=gamePcm.take(tickFrames)"))
+        assertTrue(source.contains("micData,gameData,effectiveMicGain(),gameGain * AudioStudioStore.settings.gameGain"))
         val service = src("capture/RtmpBroadcastService.kt")
         assertTrue(service.contains("ACTION_SET_MIC_MUTED"))
         assertTrue(service.contains("fun requestMicMuted("))
@@ -154,16 +158,23 @@ class PhaseNStructureTest {
         assertTrue(activity.contains("DirectProvisioning.provision("))
         assertTrue(activity.contains("provisionCancelled = true"))
         assertTrue(activity.contains("Thread({"))
-        // Key material leaves memory on EVERY startup exit: the
-        // handoff, consent denial, mic denial, STOP, and stale
-        // completions (P1 sinks the last three; all five sites assign
-        // the same field, counted here).
-        val handoffs = "provisioned = null".toRegex().findAll(activity).count()
-        assertTrue(
-            "provisioned must clear after handoff, denials, STOP and stale completions " +
-                "(found $handoffs)",
-            handoffs == 5
+        // Pin the actual required exits, not an exact global assignment count:
+        // additional failure cleanup sites must not make this regression fail.
+        val exits = listOf(
+            activity.substringAfter("private fun onStopLive()").substringBefore("override fun onResume()"),
+            activity.substringAfter("private val microphonePermission =").substringBefore("private val projectionPermission ="),
+            activity.substringAfter("Screen sharing permission was not granted").substringBefore("return@registerForActivityResult"),
+            activity.substringAfter("if (!startupGate.isCurrent(startupToken))").substringBefore("return@registerForActivityResult"),
+            activity.substringAfter("// The provisioned key material leaves memory").substringBefore("startForegroundService(liveIntent)"),
+            activity.substringAfter("if (handoffBlock != null)").substringBefore("return@registerForActivityResult"),
+            activity.substringAfter("routed.refusal?.let").substringBefore("return@registerForActivityResult"),
+            activity.substringAfter("if (!independent && plan == null)").substringBefore("return@registerForActivityResult"),
+            activity.substringAfter("private fun requestProjection()").substringBefore("override fun onPostResume()")
         )
+        exits.forEachIndexed { index, block ->
+            assertTrue("startup exit $index must discard provisioned key material",
+                block.contains("provisioned = null"))
+        }
         assertFalse("never log the provisioned endpoint", activity.contains("provisioned.toString()"))
         // The gate consults linkage now (default preserves old calls).
         assertTrue(activity.contains("isYouTubeLinked()"))
@@ -174,20 +185,29 @@ class PhaseNStructureTest {
         val service = src("capture/RtmpBroadcastService.kt")
         assertTrue(service.contains("fun fireDirectTransition("))
         assertTrue(service.contains("fun pollDirectStatsOnce("))
+        // The segment excludes handleDirectExternalCompletion: stopping
+        // on a CONFIRMED external end is legitimate (pinned here) — the
+        // rule is that transitions and stats polling never stop on their
+        // own errors.
         val transitions = service.substringAfter("fun fireDirectTransition(")
-            .substringBefore("fun pollDirectLifecycleOnce(")
+            .substringBefore("private fun handleDirectExternalCompletion(")
         assertFalse("transitions must never stop the session", transitions.contains("stopBroadcast("))
         assertTrue(transitions.contains("DIRECT_TRANSITION"))
-        // External lifecycle polling may stop on confirmed external end;
-        // stats polling itself must remain best-effort.
-        assertTrue(service.contains("fun pollDirectLifecycleOnce("))
+        // External-end detection rides the SAME combined videos.list
+        // response (actualEndTime — quota-optimization task); the
+        // dedicated per-cycle lifecycle poll is retired, and the
+        // end/missing decision still runs through the policy.
         assertTrue(service.contains("DirectExternalEndPolicy.decide("))
+        assertTrue(service.contains("outcome.stats.actualEndMs != null"))
         val stats = service.substringAfter("fun pollDirectStatsOnce(")
             .substringBefore("fun directSpend(")
         assertFalse("stats must never stop the session", stats.contains("stopBroadcast("))
         // Quota guardrail gates every control-plane call.
         assertTrue(service.contains("directSpend(YouTubeDirectApi.COST_TRANSITION)"))
-        assertTrue(stats.contains("::directSpend"))
+        // Stats spend through the stats-partition guard (captured in
+        // the reservation lambda), never the control path.
+        assertTrue(stats.contains("reserved = directStatsSpend(cost)"))
+        assertFalse(stats.contains("::directSpend"))
     }
 
     @Test
@@ -263,7 +283,7 @@ class PhaseNStructureTest {
         // Controls: own window, policy-driven queue, persisted
         // position, panel handoff on tap, service-owned lifecycle.
         val overlay = src("overlay/FloatingControlService.kt")
-        assertTrue(overlay.contains("OverlayChatCardsController(this, wm, type, secureFlags)"))
+        assertTrue(overlay.contains("OverlayChatCardsController(this, wm, type, secureFlags, clayPalette)"))
         assertTrue(overlay.contains("chatCards?.start()"))
         assertTrue(overlay.contains("chatCards?.destroy()"))
         assertTrue(overlay.contains("fun isPanelVisible()"))

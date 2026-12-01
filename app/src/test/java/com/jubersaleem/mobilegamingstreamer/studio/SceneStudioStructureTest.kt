@@ -95,12 +95,16 @@ class SceneStudioStructureTest {
 
     @Test fun orientationWritePathIsTheSwap() {
         // R4/K6: exactly one orientation write path (the activity's
-        // onSceneOrientation), and it swaps — no bare flag flip may
-        // exist anywhere in the activity.
+        // onSceneOrientation), and it swaps — no bare scene flag flip.
+        // DestinationProfile orientation is unrelated to scene design.
         val activity =
             mainFile("java/com/jubersaleem/mobilegamingstreamer/MainActivity.kt")
         assertEquals(1, countOccurrences(activity, "switchDesignOrientation(canvas)"))
-        assertEquals(0, countOccurrences(activity, "copy(orientation ="))
+        val callback = activity.substringAfter("onSceneOrientation = {")
+            .substringBefore("onAddLayer =")
+        assertTrue(callback.contains("updateScene(id) { it.switchDesignOrientation(canvas) }"))
+        assertEquals(0, countOccurrences(callback, "copy(orientation ="))
+        assertEquals(0, countOccurrences(activity, "it.copy(orientation ="))
     }
 
     @Test fun deliveryThreadsOutputOrientationEverywhere() {

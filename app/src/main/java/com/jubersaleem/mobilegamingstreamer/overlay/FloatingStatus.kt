@@ -36,7 +36,9 @@ fun floatingStatusFor(
     message.startsWith(BroadcastStatusMessages.PARTLY_LIVE_PREFIX) && stopRequested ->
         FloatingStatus.STOPPING
     message.startsWith(BroadcastStatusMessages.PARTLY_LIVE_PREFIX) -> FloatingStatus.PARTIAL
-    kind == BroadcastStatusKind.STARTING && stopRequested -> FloatingStatus.STOPPING
+    (kind == BroadcastStatusKind.STARTING || kind == BroadcastStatusKind.RECONNECTING) && stopRequested ->
+        FloatingStatus.STOPPING
+    kind == BroadcastStatusKind.RECONNECTING -> FloatingStatus.RECONNECTING
     kind == BroadcastStatusKind.STARTING && message.contains("reconnect", ignoreCase = true) ->
         FloatingStatus.RECONNECTING
     kind == BroadcastStatusKind.STARTING -> FloatingStatus.STARTING
@@ -63,6 +65,31 @@ fun FloatingStatus.gatedByLifecycle(directPhase: String, directLiveConfirmed: Bo
         phases.FAILED -> FloatingStatus.ERROR
         phases.RECONNECTING -> FloatingStatus.RECONNECTING
         else -> FloatingStatus.STARTING
+    }
+}
+
+/**
+ * P0 GO-LIVE startup promotion: the ACTIVITY-side Direct phases
+ * (before the RTMP service exists) must be visible on the overlay
+ * too. Without this, an armed overlay shows a bare IDLE chip through
+ * the whole prepare/auth/provision/consent window — and, worst, AFTER
+ * a failed GO LIVE (the reported misleading-IDLE defect).
+ *
+ * - FAILED → ERROR (the failure reason travels on the status message).
+ * - PROVISIONING on an otherwise IDLE chip → STARTING (honest work in
+ *   flight; never LIVE).
+ * - Everything else returns the input unchanged (STARTING/LIVE and the
+ *   service-owned states are already correct or more specific).
+ *
+ * Pure — unit-tested alongside [gatedByLifecycle].
+ */
+fun FloatingStatus.withDirectPhase(directPhase: String): FloatingStatus {
+    val phases = DirectLifecycle.DirectPhase
+    return when {
+        directPhase == phases.FAILED -> FloatingStatus.ERROR
+        directPhase == phases.PROVISIONING && this == FloatingStatus.IDLE ->
+            FloatingStatus.STARTING
+        else -> this
     }
 }
 

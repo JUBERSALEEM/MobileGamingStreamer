@@ -177,4 +177,41 @@ class CustomDestinationsTest {
         assertEquals(first, second)
         assertTrue(first.startsWith("d"))
     }
+
+
+    // Manual RTMP without a saved record: GO LIVE must still send the leg.
+    @Test fun unsavedManualServerBuildsTheLegFromTheLiveField() {
+        val live = CustomDestinationPolicy.withLiveManual(emptyList(), "  rtmp://live.example/app  ")
+        assertEquals(1, live.size)
+        assertEquals("default", live[0].id)
+        assertEquals("rtmp://live.example/app", live[0].serverUrl)
+
+        val outputs = LiveSelectionPolicy.orderedOutputs(
+            LiveSelection(customIds = listOf("default")), live
+        )
+        assertEquals(listOf("default"), outputs.map { it.id })
+        assertFalse(outputs.single().isYouTube)
+    }
+
+    @Test fun storedManualRecordIsNeverDuplicatedOrReplaced() {
+        val stored = listOf(CustomRtmpDestination("default", "Manual RTMP", "rtmp://saved.example/app"))
+        val merged = CustomDestinationPolicy.withLiveManual(stored, "rtmp://typed.example/app")
+        assertEquals(stored, merged)
+    }
+
+    @Test fun invalidLiveServerAddsNothing() {
+        assertTrue(CustomDestinationPolicy.withLiveManual(emptyList(), "").isEmpty())
+        assertTrue(CustomDestinationPolicy.withLiveManual(emptyList(), "https://live.example/app").isEmpty())
+        assertTrue(CustomDestinationPolicy.withLiveManual(emptyList(), "rtmp:/bad").isEmpty())
+        assertTrue(CustomDestinationPolicy.withLiveManual(emptyList(), null).isEmpty())
+    }
+
+    @Test fun liveManualLegSitsBesideOtherCustomOutputs() {
+        val stored = listOf(dest(id = "d1", server = "rtmp://twitch.example/app"))
+        val live = CustomDestinationPolicy.withLiveManual(stored, "rtmp://live.example/app")
+        val outputs = LiveSelectionPolicy.orderedOutputs(
+            LiveSelection(customIds = listOf("d1", "default")), live
+        )
+        assertEquals(listOf("d1", "default"), outputs.map { it.id })
+    }
 }

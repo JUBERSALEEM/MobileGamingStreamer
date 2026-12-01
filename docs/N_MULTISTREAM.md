@@ -139,7 +139,7 @@ Implemented in `01f2514` + `06e769f`, not device-verified.
   reset and preserve already-provisioned keys.
 - Control-plane hardening in the service is best-effort:
   live on first confirmed frames, complete on stop, stats poll at
-  1 unit/minute. Control-plane failures land in diagnostics and
+  1 unit every 20 seconds. Control-plane failures land in diagnostics and
   dashboard warnings, never in session teardown.
 - Reuse is automatic and conservative; there is no manual
   broadcast picker. The N-device gate must therefore verify

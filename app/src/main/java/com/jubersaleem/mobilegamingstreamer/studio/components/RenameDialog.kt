@@ -33,13 +33,13 @@ fun RenameDialog(
         onConfirm = { onConfirm(draft.trim()) }
     ) {
         Text(
-            text = "Names are shown on home cards and in collections.",
+            text = "Choose a clear scene name. Renaming does not change the current broadcast.",
             color = p.muted,
             fontSize = 12.sp
         )
         ClayTextField(
             value = draft,
-            onValueChange = { draft = it },
+            onValueChange = { draft = it.take(80) },
             label = "Scene name"
         )
     }

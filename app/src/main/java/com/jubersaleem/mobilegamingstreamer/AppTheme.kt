@@ -11,6 +11,9 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -66,7 +69,9 @@ data class MgsPalette(
     val clayShadow: Color,
     val clayEdge: Color,
     val clayHighlight: Color,
-    val clay: ClayTokens
+    val clay: ClayTokens,
+    /** Surface material used by clayMaterial: Clay (default), Glass or Neumorphism. */
+    val material: MgsMaterial = MgsMaterial.CLAY
 )
 
 /** ProGlass Claymorphism Light. Sources: ThemeClaymorphism.Light.xaml and .Light.Extras.xaml. */
@@ -160,10 +165,43 @@ enum class ClayDepth { Subtle, Medium, Deep }
 @Composable
 fun MgsTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
+    material: MgsMaterial = MgsMaterial.CLAY,
+    studio: StudioPalette = StudioPalette.DEFAULT,
+    style: MgsStyleSettings = MgsStyleSettings(),
     content: @Composable () -> Unit
 ) {
-    val p = if (darkTheme) ClayDarkPalette else ClayPalette
-    val scheme = if (darkTheme) {
+    // Every colour family resolves the requested display mode before material finishing.
+    val base = studio.palette(darkTheme)
+    val dark = base.isDark
+    val finish = when {
+        material == MgsMaterial.CLAY -> referenceClayPalette(base, studio)
+        material == MgsMaterial.NEUMORPHISM -> referenceNeuPalette(base, studio)
+        studio != StudioPalette.DEFAULT -> base
+        material == MgsMaterial.GLASS || material == MgsMaterial.HYBRID -> glassReferencePalette(base)
+        else -> renewedStudioPalette(base)
+    }
+    val p = finish.withMaterial(material)
+    val view = LocalView.current
+    if (!view.isInEditMode) SideEffect {
+        var context = view.context
+        while (context is android.content.ContextWrapper && context !is android.app.Activity) {
+            val baseContext = context.baseContext
+            if (baseContext === context) break
+            context = baseContext
+        }
+        (context as? android.app.Activity)?.window?.let { window ->
+            val bars = androidx.core.view.WindowCompat.getInsetsController(window, view)
+            bars.isAppearanceLightStatusBars = !p.isDark
+            bars.isAppearanceLightNavigationBars = !p.isDark
+            if (android.os.Build.VERSION.SDK_INT < 35) {
+                @Suppress("DEPRECATION")
+                window.statusBarColor = p.background.toArgb()
+                @Suppress("DEPRECATION")
+                window.navigationBarColor = p.background.toArgb()
+            }
+        }
+    }
+    val scheme = if (dark) {
         darkColorScheme(
             primary = p.primary,
             onPrimary = p.onPrimary,
@@ -212,9 +250,13 @@ fun MgsTheme(
             scrim = Color(0x661E1B2E)
         )
     }
-    CompositionLocalProvider(LocalMgsPalette provides p) {
+    CompositionLocalProvider(
+        LocalMgsPalette provides p,
+        LocalMgsStyle provides style.clamped()
+    ) {
         MaterialTheme(
             colorScheme = scheme,
+            typography = studioTypography(material),
             shapes = Shapes(
                 extraSmall = RoundedCornerShape(14.dp),
                 small = RoundedCornerShape(18.dp),
@@ -231,7 +273,8 @@ fun MgsTheme(
 @Composable
 fun clayRaisedModifier(
     shape: RoundedCornerShape = RoundedCornerShape(24.dp),
-    depth: ClayDepth = ClayDepth.Medium
+    depth: ClayDepth = ClayDepth.Medium,
+    state: MgsSurfaceState = MgsSurfaceState.REST
 ): Modifier {
     val p = LocalMgsPalette.current
     val rank = if (depth == ClayDepth.Subtle) ClayRank.Control else ClayRank.Card
@@ -242,7 +285,8 @@ fun clayRaisedModifier(
             fill = p.surface,
             relief = ClayRelief.Convex,
             rank = rank,
-            lift = depth == ClayDepth.Deep
+            lift = depth == ClayDepth.Deep,
+            state = state
         )
         .clip(shape)
 }
@@ -251,7 +295,8 @@ fun clayRaisedModifier(
 @Composable
 fun clayInsetModifier(
     shape: RoundedCornerShape = RoundedCornerShape(16.dp),
-    rim: Boolean = true
+    rim: Boolean = true,
+    state: MgsSurfaceState = MgsSurfaceState.REST
 ): Modifier {
     val p = LocalMgsPalette.current
     return Modifier
@@ -262,7 +307,8 @@ fun clayInsetModifier(
             relief = ClayRelief.Concave,
             rank = ClayRank.Control,
             drop = false,
-            rim = rim
+            rim = rim,
+            state = state
         )
         .clip(shape)
 }
@@ -272,10 +318,14 @@ fun ClaySurface(
     modifier: Modifier = Modifier.fillMaxWidth(),
     shape: RoundedCornerShape = RoundedCornerShape(28.dp),
     depth: ClayDepth = ClayDepth.Medium,
+    subtone: ClaySubtone = ClaySubtone.LAVENDER,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    Column(
-        modifier = modifier.then(clayRaisedModifier(shape, depth)),
-        content = content
-    )
+    val p = LocalMgsPalette.current
+    val surface = if (p.material == MgsMaterial.CLAY) Modifier.clayMaterial(
+        palette = p, shape = shape, fill = claySubtoneFill(p, subtone),
+        rank = if (depth == ClayDepth.Subtle) ClayRank.Control else ClayRank.Card,
+        lift = depth == ClayDepth.Deep
+    ).clip(shape) else clayRaisedModifier(shape, depth)
+    Column(modifier = modifier.then(surface), content = content)
 }

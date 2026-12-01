@@ -73,13 +73,17 @@ class YouTubeDirectChatBindingTest {
                 url.contains("channels?") -> ok("""{"items":[{"snippet":{"title":"Gamer"}}]}""")
                 url.contains("liveBroadcasts?") && url.contains("id=BC_DIRECT") ->
                     ok("""{"items":[{"snippet":{"liveChatId":"CHAT_DIRECT"},"status":{"lifeCycleStatus":"live"}}]}""")
-                url.contains("liveChatMessages?") && url.contains("liveChatId=CHAT_DIRECT") ->
+                url.startsWith("https://www.googleapis.com/youtube/v3/liveChat/messages?") &&
+                    url.contains("liveChatId=CHAT_DIRECT") ->
                     ok(
                         """{"items":[{"id":"m1","snippet":{"type":"textMessageEvent","liveChatId":"CHAT_DIRECT",
                            "textMessageDetails":{"messageText":"hi"},"publishedAt":"2026-01-01T00:00:00Z"},
                            "authorDetails":{"displayName":"A"}}],"pollingIntervalMillis":5000,"nextPageToken":"n1"}"""
                     )
-                url.contains("liveChatMessages?") -> ok("""{"items":[],"pollingIntervalMillis":5000}""")
+                url.contains("/youtube/v3/liveChatMessages") ->
+                    HttpTransport.Result(599, "legacy route must not be used")
+                url.startsWith("https://www.googleapis.com/youtube/v3/liveChat/messages?") ->
+                    ok("""{"items":[],"pollingIntervalMillis":5000}""")
                 else -> HttpTransport.Result(404, "{}")
             }
         })
@@ -139,7 +143,7 @@ class YouTubeDirectChatBindingTest {
             val calls = transport.snapshot()
             assertFalse(
                 "must not fall back to mine=true chat when bound broadcast has no chat yet",
-                calls.any { it.contains("liveChatMessages?") && it.contains("CHAT_OTHER") }
+                calls.any { it.contains("liveChat/messages") && it.contains("CHAT_OTHER") }
             )
             assertFalse(
                 "must not resolve channel-wide when direct broadcast id is bound",

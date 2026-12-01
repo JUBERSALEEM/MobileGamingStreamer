@@ -59,7 +59,9 @@ class PrefsChatQuotaStore(context: Context) : ChatQuotaStore {
 
     companion object {
         const val PREFS = "mgs_chat_prefs"
-        private const val KEY_LEDGER = "youtube_quota_ledger_v1"
+
+        /** Read by the service's daily device-estimate (coordinated ledgers). */
+        const val KEY_LEDGER = "youtube_quota_ledger_v1"
     }
 }
 
@@ -98,6 +100,9 @@ class PlayServicesYouTubeTokens(appContext: Context) : YouTubeTokenSupplier {
     /** Last minted access token (memory only) — what revoke acts on. */
     private var lastAccessToken: String? = null
     private val cacheLock = Any()
+    private val authorizeLock = Any()
+    private var tokenRememberedAt = 0L
+    private var cacheGeneration = 0L
 
     private val request = AuthorizationRequest.builder()
         .setRequestedScopes(
@@ -108,8 +113,14 @@ class PlayServicesYouTubeTokens(appContext: Context) : YouTubeTokenSupplier {
         )
         .build()
 
-    override fun authorizeSilently(): SilentAuth {
-        return try {
+    override fun authorizeSilently(): SilentAuth = synchronized(authorizeLock) auth@{
+        val generation = synchronized(cacheLock) { cacheGeneration }
+        val cached = synchronized(cacheLock) {
+            val age = android.os.SystemClock.elapsedRealtime() - tokenRememberedAt
+            lastAccessToken?.takeIf { age in 0 until 300_000L }
+        }
+        if (cached != null) return@auth SilentAuth.Granted(cached)
+        try {
             breadcrumbOAuthIdentity()
             val result = Tasks.await(
                 Identity.getAuthorizationClient(app).authorize(request),
@@ -122,8 +133,11 @@ class PlayServicesYouTubeTokens(appContext: Context) : YouTubeTokenSupplier {
                 if (token.isNullOrBlank()) {
                     SilentAuth.Failed("Google sign-in returned no token.")
                 } else {
-                    rememberToken(token)
-                    SilentAuth.Granted(token)
+                    synchronized(cacheLock) {
+                        if (generation != cacheGeneration) return@auth SilentAuth.NeedsInteraction
+                        rememberToken(token)
+                        SilentAuth.Granted(token)
+                    }
                 }
             }
         } catch (e: Exception) {
@@ -139,7 +153,10 @@ class PlayServicesYouTubeTokens(appContext: Context) : YouTubeTokenSupplier {
     override fun rememberToken(accessToken: String) {
         try {
             synchronized(cacheLock) {
-                if (accessToken.isNotBlank()) lastAccessToken = accessToken
+                if (accessToken.isNotBlank()) {
+                    lastAccessToken = accessToken
+                    tokenRememberedAt = android.os.SystemClock.elapsedRealtime()
+                }
             }
         } catch (_: Exception) {
         }
@@ -172,59 +189,30 @@ class PlayServicesYouTubeTokens(appContext: Context) : YouTubeTokenSupplier {
      * flow never regresses to worse than before.
      */
     override fun revokeGrant() {
-        val context = app
-        // Capture (and claim) the token SYNCHRONOUSLY. The caller's
-        // disconnect path also drops the cache, and a background
-        // reader raced that drop — leaving revoke with nothing to
-        // act on, so the grant survived and the next silent
-        // authorize() reconnected the account.
-        val token = try {
-            synchronized(cacheLock) {
-                val held = lastAccessToken
+        revokeGrant(synchronized(cacheLock) { lastAccessToken })
+    }
+
+    override fun revokeGrant(accessToken: String?) {
+        if (accessToken.isNullOrBlank()) return
+        // Claim only the token captured by disconnect. Never take a new
+        // account's remembered token from a delayed unlink thread.
+        val token = synchronized(cacheLock) {
+            val held = accessToken
+            if (lastAccessToken == accessToken) {
+                cacheGeneration += 1
                 lastAccessToken = null
-                held
             }
-        } catch (_: Exception) {
-            null
+            held
         }
+        if (token.isNullOrBlank()) return
         try {
             Thread({
-                // 1) Revoke server-side so the grant does not
-                //    silently re-mint on the next authorize().
-                //    RFC 7009 needs no OAuth client ID (the app has
-                //    none — it is backendless).
-                if (!token.isNullOrBlank() && revokeAtGoogle(token)) return@Thread
-                // 2) Legacy GMS fallback (older builds/Play services):
-                //    drop the cache, mint one token, revoke that,
-                //    and finally invalidate. Failures are harmless:
-                //    the user can still remove access under
-                //    myaccount.google.com/permissions.
                 try {
-                    if (!token.isNullOrBlank()) {
-                        @Suppress("DEPRECATION")
-                        GoogleAuthUtil.clearToken(context, token)
-                    }
-                } catch (_: Exception) {
-                }
-                try {
-                    val fresh = Tasks.await(
-                        Identity.getAuthorizationClient(context).authorize(request),
-                        AUTHORIZE_TIMEOUT_MS,
-                        TimeUnit.MILLISECONDS
-                    ).accessToken
-                    if (!fresh.isNullOrBlank()) {
-                        @Suppress("DEPRECATION")
-                        GoogleAuthUtil.clearToken(context, fresh)
-                        if (revokeAtGoogle(fresh)) return@Thread
-                        // Deliberately NOT GoogleAuthUtil.invalidateToken():
-                        // it is guarded by MANAGE_ACCOUNTS, a sensitive
-                        // account permission this app must never ask
-                        // for (lint MissingPermission, and it would add
-                        // an account-manager consent for no benefit).
-                        // clearToken + the RFC 7009 revoke above are the
-                        // permission-free path.
-                    }
-                } catch (_: Exception) {
+                    revokeAtGoogle(token)
+                } finally {
+                    // Best effort only. Never silently mint another token merely
+                    // to revoke it: a rapid re-link may now belong to another account.
+                    try { GoogleAuthUtil.clearToken(app, token) } catch (_: Exception) { }
                 }
             }, "mgs-yt-revoke").apply { isDaemon = true; start() }
         } catch (_: Exception) {
@@ -245,6 +233,8 @@ class PlayServicesYouTubeTokens(appContext: Context) : YouTubeTokenSupplier {
                 connection.connectTimeout = 10_000
                 connection.readTimeout = 10_000
                 connection.requestMethod = "POST"
+                // Never forward a credential-bearing revoke POST to a redirected host.
+                connection.instanceFollowRedirects = false
                 connection.doOutput = true
                 connection.setRequestProperty(
                     "Content-Type", "application/x-www-form-urlencoded"
@@ -383,8 +373,16 @@ object ChatManagerHolder {
                 mapOf(
                     ChatProviderId.YOUTUBE to YouTubeChatProvider(
                         transport = transport,
-                        tokens = PlayServicesYouTubeTokens(app),
-                        quotaStore = PrefsChatQuotaStore(app)
+                        tokens = directTokens(app),
+                        quotaStore = PrefsChatQuotaStore(app),
+                        chatFreshnessMs = YouTubeChatApi.decodeFreshnessMs(
+                            try {
+                                app.getSharedPreferences("mgs_preferences", Context.MODE_PRIVATE)
+                                    .getString("yt_chat_freshness", null)
+                            } catch (_: Exception) {
+                                null
+                            }
+                        )
                     ),
                     ChatProviderId.TWITCH to TwitchChatProvider(
                         transport = transport,

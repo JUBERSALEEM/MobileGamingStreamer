@@ -52,6 +52,9 @@ object ChatRecoveryPolicy {
             error.isAuth() -> Action.AUTH
             error.isChatEnded() -> Action.CHAT_ENDED
             error.isChatDisabled() -> Action.CHAT_DISABLED
+            // An intercepted path (HTML from a VPN/proxy) says nothing about
+            // the chat: bounded retry, never terminal, never a re-resolve.
+            error.isGateway() -> Action.BACKOFF
             // Only the explicit chat-not-found reason proves the ID is unknown.
             error.isChatNotFound() ->
                 if (notFoundRetriesSoFar < MAX_CHAT_NOT_FOUND_RETRIES) Action.RE_RESOLVE

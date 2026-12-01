@@ -47,7 +47,15 @@ class YouTubeChatProvider(
     private val tokens: YouTubeTokenSupplier,
     private val quotaStore: ChatQuotaStore? = null,
     private val dayCap: Int = YouTubeChatApi.DEFAULT_DAY_CAP,
-    private val linkTimeoutMs: Long = LINK_TIMEOUT_MS
+    private val linkTimeoutMs: Long = LINK_TIMEOUT_MS,
+    /**
+     * User-selected chat freshness (message-poll cadence floor): 20 s
+     * default, 30/60 s selectable; the legacy 5 s server floor applies
+     * only when explicitly selected. The effective wait is
+     * max(server pollingIntervalMillis, this) — see [YouTubeChatApi
+     * .effectivePollDelayMs].
+     */
+    private val chatFreshnessMs: Long = YouTubeChatApi.FRESHNESS_DEFAULT_MS
 ) : LinkableChatProvider, SessionAwareChatProvider {
     override val id: ChatProviderId = ChatProviderId.YOUTUBE
     override val maxTextChars: Int = YouTubeChatApi.MAX_TEXT_CHARS
@@ -111,6 +119,12 @@ class YouTubeChatProvider(
      * harmless there).
      */
     private val linkLock = Any()
+    // A response started before unlink/account change must never reinstall a grant.
+    private var authGeneration = 0L
+    private var disconnectGeneration = 0L
+
+    /** OAuth UI completion ticket; disconnect invalidates even a later re-link. */
+    fun interactiveGeneration(): Long = synchronized(linkLock) { disconnectGeneration }
 
     private val sendSeq = AtomicLong(0L)
     private val outbox = ConcurrentHashMap<String, ChatSend>()
@@ -138,6 +152,16 @@ class YouTubeChatProvider(
 
     @Volatile
     private var chatBindingVersion: Long = 0L
+
+    /**
+     * True when the LAST resolve returned "signed in, nothing live"
+     * (Ok with a blank chat id) — the only case the idle resolution
+     * cadence applies to. Recoverable resolve errors keep the fast
+     * reconnect ladder so auth renewal and transport blips recover
+     * promptly (and the provider tests drive those flows without
+     * waiting minutes). Single worker thread — no races.
+     */
+    private var lastResolveWasEmpty = false
 
     /** Worker-thread-only: the park line posts once per episode. */
     private var parkPosted = false
@@ -302,6 +326,7 @@ class YouTubeChatProvider(
             synchronized(linkLock) {
                 if (authState is ChatDeviceAuth.State.Authorized) return
                 if (linkArmed) return
+                authGeneration += 1
                 silentAuthSuppressed = false
                 disconnectedPosted = false
                 authState = ChatDeviceAuth.State.Idle
@@ -329,14 +354,18 @@ class YouTubeChatProvider(
     }
 
     /** Interactive grant completed (account picker + consent UI). */
-    fun onInteractiveGrant(accessToken: String) {
+    fun onInteractiveGrant(accessToken: String, expectedGeneration: Long? = null) {
         try {
             if (accessToken.isBlank()) {
                 onInteractiveFailed("Google sign-in returned no token.")
                 return
             }
-            rememberToken(accessToken)
             synchronized(linkLock) {
+                // An OAuth UI result may arrive after the user disconnected.
+                if (silentAuthSuppressed ||
+                    (expectedGeneration != null && expectedGeneration != disconnectGeneration)) return
+                authGeneration += 1
+                rememberToken(accessToken)
                 silentAuthSuppressed = false
                 disconnectedPosted = false
                 linkArmed = false
@@ -366,9 +395,11 @@ class YouTubeChatProvider(
     }
 
     /** User cancelled or denied in the Google consent UI. */
-    fun onInteractiveDenied(reason: String) {
+    fun onInteractiveDenied(reason: String, expectedGeneration: Long? = null) {
         try {
             synchronized(linkLock) {
+                if (silentAuthSuppressed ||
+                    (expectedGeneration != null && expectedGeneration != disconnectGeneration)) return
                 linkArmed = false
                 linkArmedAtMs = 0L
                 authState = ChatDeviceAuth.State.Denied(
@@ -384,9 +415,11 @@ class YouTubeChatProvider(
     }
 
     /** Interactive grant failed (no Play services, network, …). */
-    fun onInteractiveFailed(reason: String) {
+    fun onInteractiveFailed(reason: String, expectedGeneration: Long? = null) {
         try {
             synchronized(linkLock) {
+                if (silentAuthSuppressed ||
+                    (expectedGeneration != null && expectedGeneration != disconnectGeneration)) return
                 linkArmed = false
                 linkArmedAtMs = 0L
                 authState = ChatDeviceAuth.State.Failed(
@@ -416,7 +449,10 @@ class YouTubeChatProvider(
         try {
             val stale = synchronized(linkLock) {
                 val current = (authState as? ChatDeviceAuth.State.Authorized)?.tokens?.accessToken
+                authGeneration += 1
+                disconnectGeneration += 1
                 silentAuthSuppressed = true
+                outbox.clear()
                 linkArmed = false
                 linkArmedAtMs = 0L
                 identityTitle = null
@@ -432,13 +468,12 @@ class YouTubeChatProvider(
             // the next start, so the account reconnected itself
             // after "disconnect". Revoking keeps the disconnect real.
             //
-            // Order matters: revokeGrant() reads the supplier's
-            // remembered token, and dropCached() CLEARS that same
-            // slot — dropping first left revoke with nothing to act
-            // on (it re-minted a fresh token just to revoke it).
+            // Capture the exact old token above. A delayed revoke must not
+            // claim a token from a subsequent link/account switch.
+            // Revoke precedes cache drop for suppliers using the legacy seam.
             Thread({
                 try {
-                    tokens.revokeGrant()
+                    tokens.revokeGrant(stale)
                 } catch (_: Exception) {
                 }
                 try {
@@ -463,7 +498,7 @@ class YouTubeChatProvider(
         var notFoundRetries = 0
         var seenBindingVersion = chatBindingVersion
         loadLedger()
-        while (running) {
+        while (running && Thread.currentThread() === worker) {
             try {
                 val currentBindingVersion = chatBindingVersion
                 if (currentBindingVersion != seenBindingVersion) {
@@ -484,7 +519,19 @@ class YouTubeChatProvider(
                 if (liveChatId == null) {
                     liveChatId = ensureLiveChatId(host, tokens)
                     if (liveChatId == null) {
-                        if (!sleepBackoff(host, ++failures)) return
+                        // Idle (no bound session): wait on the slow
+                        // idle cadence — every fast-ladder retry is a
+                        // billable liveBroadcasts.list, and with no
+                        // session there is nothing to attach to yet.
+                        // A bindSessionMode(...) call flips the worker
+                        // back to the fast ladder (chatBindingVersion
+                        // bump resets the resolve state immediately).
+                        val waited = if (sessionMode == null && lastResolveWasEmpty) {
+                            sleepInterruptibly(ChatBackoff.IDLE_RESOLVE_DELAY_MS)
+                        } else {
+                            sleepBackoff(host, ++failures)
+                        }
+                        if (!waited) return
                         continue
                     }
                     failures = 0
@@ -511,7 +558,15 @@ class YouTubeChatProvider(
                             host.postState(id, ChatConnectionState.ERROR, "The stream ended.")
                             return
                         }
-                        if (!sleepInterruptibly(page.value.pollDelayMs)) return
+                        // Chat freshness (quota-optimization task): the
+                        // user's requested cadence is a FLOOR — the
+                        // effective wait is max(server interval, user
+                        // freshness), so a slower request never
+                        // undercuts the server and a faster one never
+                        // goes below it either.
+                        if (!sleepInterruptibly(
+                            maxOf(page.value.pollDelayMs, chatFreshnessMs)
+                        )) return
                     }
                     is YouTubeChatApi.ApiOutcome.Error -> {
                         if (page.error.isQuota()) {
@@ -651,14 +706,16 @@ class YouTubeChatProvider(
                     // Cold start with a prior grant: one silent
                     // authorize (the grant survives restarts in the
                     // user's Google account — nothing stored here).
+                    val generation = synchronized(linkLock) { authGeneration }
                     when (val silent = safeSilentAuth()) {
                         is SilentAuth.Granted -> {
                             val fresh = ChatDeviceAuth.Tokens(
                                 silent.accessToken, null,
                                 host.wallMs() + TOKEN_SOFT_TTL_MS
                             )
-                            rememberToken(silent.accessToken)
                             synchronized(linkLock) {
+                                if (silentAuthSuppressed || generation != authGeneration) return null
+                                rememberToken(silent.accessToken)
                                 authState = ChatDeviceAuth.State.Authorized(fresh)
                             }
                             return fresh
@@ -813,9 +870,27 @@ class YouTubeChatProvider(
             haltQuota(host, "YouTube quota spent for today.")
             return null
         }
-        return when (val resolved = YouTubeChatApi.resolveLiveChatId(transport, tokens.accessToken)) {
+        // Idle (no bound session): stage-strict resolve. An archived
+        // or completed broadcast's chat must NOT be attached while
+        // idle — the server floor would poll a dead chat for hours
+        // (pure quota burn, the shape behind unexplained daily usage).
+        // An in-session resolve keeps the fallback so a broadcast that
+        // starts mid-session is never missed.
+        val resolvedResponse = if (sessionMode == null) {
+            YouTubeChatApi.resolveLiveChatIdStrict(transport, tokens.accessToken)
+        } else {
+            YouTubeChatApi.resolveLiveChatId(transport, tokens.accessToken)
+        }
+        lastResolveWasEmpty = false
+        return when (val resolved = resolvedResponse) {
             is YouTubeChatApi.ApiOutcome.Ok -> {
                 if (resolved.value.isNullOrBlank()) {
+                    // Nothing live to attach to: the ONE case where the
+                    // idle cadence applies (the worker has nothing to
+                    // do until a broadcast appears). Recoverable API
+                    // errors below keep the fast reconnect ladder so
+                    // auth renewal / transport blips recover promptly.
+                    lastResolveWasEmpty = true
                     host.postState(
                         id, ChatConnectionState.RECONNECTING,
                         "Waiting for your YouTube broadcast…"
@@ -843,6 +918,12 @@ class YouTubeChatProvider(
                     val reason = (authState as? ChatDeviceAuth.State.Failed)?.reason
                         ?: "YouTube sign-in expired — relink."
                     host.postState(id, ChatConnectionState.ERROR, reason)
+                    null
+                } else if (resolved.error.isGateway()) {
+                    host.postState(
+                        id, ChatConnectionState.RECONNECTING,
+                        resolved.error.message
+                    )
                     null
                 } else if (resolved.error.isChatEnded() || resolved.error.isChatDisabled() ||
                     resolved.error.isChatNotFound() || resolved.error.isNotFound()
@@ -924,6 +1005,12 @@ class YouTubeChatProvider(
                     val reason = (authState as? ChatDeviceAuth.State.Failed)?.reason
                         ?: "YouTube sign-in expired — relink."
                     host.postState(id, ChatConnectionState.ERROR, reason)
+                    null
+                } else if (resolved.error.isGateway()) {
+                    host.postState(
+                        id, ChatConnectionState.RECONNECTING,
+                        resolved.error.message
+                    )
                     null
                 } else if (resolved.error.isChatEnded() || resolved.error.isChatDisabled() ||
                     resolved.error.isChatNotFound() || resolved.error.isNotFound()
@@ -1041,6 +1128,9 @@ class YouTubeChatProvider(
             !error.isAuth() &&
             !error.isQuota() &&
             !error.isRateLimited() &&
+            // A gateway page (non-JSON proxy/CDN body) is transient
+            // infrastructure, never a permanent client error.
+            !error.isGateway() &&
             // Parameter rejections keep their dedicated retry path
             // (named as a request problem, never a re-auth ask).
             !error.isParams() &&
@@ -1104,6 +1194,10 @@ class YouTubeChatProvider(
      * a stream (and never hot-loops: every exit sleeps or halts).
      */
     private fun silentRenew(host: ChatSessionHost): Boolean {
+        val generation = synchronized(linkLock) {
+            if (silentAuthSuppressed) return false
+            authGeneration
+        }
         val current = (authState as? ChatDeviceAuth.State.Authorized)?.tokens
         if (current != null) {
             try {
@@ -1112,10 +1206,12 @@ class YouTubeChatProvider(
             }
         }
         repeat(2) { attempt ->
+            if (synchronized(linkLock) { silentAuthSuppressed || generation != authGeneration }) return false
             when (val silent = safeSilentAuth()) {
                 is SilentAuth.Granted -> {
-                    rememberToken(silent.accessToken)
                     synchronized(linkLock) {
+                        if (silentAuthSuppressed || generation != authGeneration) return false
+                        rememberToken(silent.accessToken)
                         authState = ChatDeviceAuth.State.Authorized(
                             ChatDeviceAuth.Tokens(
                                 silent.accessToken, null,
@@ -1127,6 +1223,7 @@ class YouTubeChatProvider(
                 }
                 is SilentAuth.NeedsInteraction -> {
                     synchronized(linkLock) {
+                        if (silentAuthSuppressed || generation != authGeneration) return false
                         authState = ChatDeviceAuth.State.Failed(
                             "YouTube sign-in needs attention — tap LINK."
                         )
@@ -1142,6 +1239,7 @@ class YouTubeChatProvider(
                         sleepInterruptibly(RETRY_PARK_MS)
                     } else {
                         synchronized(linkLock) {
+                            if (silentAuthSuppressed || generation != authGeneration) return false
                             authState = ChatDeviceAuth.State.Failed(
                                 "Couldn't reach Google Play services — tap LINK to retry."
                             )

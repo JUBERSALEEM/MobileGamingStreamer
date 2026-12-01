@@ -29,6 +29,8 @@ class PartialFailureReportingTest {
                 PipelineState.STARTING -> set.start(id)
                 PipelineState.STOPPED -> set.stop(id)
                 PipelineState.FAILED -> set.start(id).fail(id, FailureReason.TRANSPORT_FAILED)
+                PipelineState.RECONNECTING ->
+                    set.start(id).onConnected(id).onMediaSent(id).beginReconnect(id, FailureReason.TRANSPORT_FAILED)
                 PipelineState.IDLE -> set
             }
         }

@@ -17,6 +17,7 @@ class DirectProvisioningTest {
         var handler: (method: String, url: String) -> HttpTransport.Result? = { _, _ -> null }
     ) : HttpTransport {
         val calls = mutableListOf<String>()
+        val jsonBodies = mutableListOf<String>()
         override fun wallMs(): Long = 1_000L
         override fun get(url: String, headers: Map<String, String>): HttpTransport.Result? {
             calls.add("GET $url")
@@ -34,6 +35,7 @@ class DirectProvisioningTest {
             body: String
         ): HttpTransport.Result? {
             calls.add("POST $url")
+            jsonBodies.add(body)
             return handler("POST", url)
         }
     }
@@ -72,6 +74,57 @@ class DirectProvisioningTest {
             (if (bound == null) "" else ",\"boundStreamId\":\"$bound\"") + "}}"
     }
 
+    @Test fun reviewedMetadataIsSentAndMismatchedEventIsNotReused() {
+        val t = FakeTransport { method, url ->
+            when {
+                method == "GET" && url.contains("/liveStreams") -> ok("{\"items\":[${streamJson("s-idle")}]}")
+                method == "GET" && url.contains("/liveBroadcasts") -> ok("{\"items\":[${broadcastJson("old", "ready")}]}")
+                method == "POST" && url.contains("/liveBroadcasts/bind") -> ok(broadcastJson("new", "ready", "s-idle"))
+                method == "POST" && url.contains("/liveBroadcasts") -> ok(broadcastJson("new", "ready"))
+                else -> null
+            }
+        }
+        val result = DirectProvisioning.provision(t,"tok","Reviewed title","unlisted",
+            "2026-11-25T12:00:00Z",description="Reviewed description") { true }
+        assertTrue(result is DirectProvisioning.Outcome.Ok)
+        assertTrue(t.jsonBodies.any { it.contains("Reviewed description") && it.contains("Reviewed title") })
+        assertTrue(t.calls.any { it.startsWith("POST") && it.contains("/liveBroadcasts?part=") })
+    }
+
+    @Test fun exactReviewedMetadataCanReuseEligibleEvent() {
+        val t = FakeTransport { method, url ->
+            when {
+                method == "GET" && url.contains("/liveStreams") -> ok("{\"items\":[${streamJson("s-idle")}]}")
+                method == "GET" && url.contains("/liveBroadcasts") -> ok("{\"items\":[${broadcastJson("old", "ready")}]}")
+                method == "POST" && url.contains("/liveBroadcasts/bind") -> ok(broadcastJson("old", "ready", "s-idle"))
+                else -> null
+            }
+        }
+        val result = DirectProvisioning.provision(t,"tok","B old","unlisted",
+            "2026-11-25T12:00:00Z",description="D") { true }
+        assertTrue(result is DirectProvisioning.Outcome.Ok)
+        assertTrue(t.calls.none { it.startsWith("POST") && it.contains("/liveBroadcasts?part=") })
+    }
+
+    @Test fun horizontalProvisioningSkipsKeyReservedByVertical() {
+        val t = FakeTransport { method, url ->
+            when {
+                method == "GET" && url.contains("/liveStreams") ->
+                    ok("{\"items\":[${streamJson("vertical")},${streamJson("horizontal")}]}")
+                method == "GET" && url.contains("/liveBroadcasts") ->
+                    ok("{\"items\":[${broadcastJson("event", "ready")}]}")
+                method == "POST" && url.contains("/liveBroadcasts/bind") ->
+                    ok(broadcastJson("event", "ready", "horizontal"))
+                else -> null
+            }
+        }
+        val result = DirectProvisioning.provision(t,"tok","B event","unlisted",
+            "2026-11-25T12:00:00Z",excludedStreamKeys=setOf("key-vertical")) { true }
+        val provisioned=(result as DirectProvisioning.Outcome.Ok).provisioned
+        assertEquals("key-horizontal",provisioned.streamKey)
+        assertFalse(t.calls.any { it.startsWith("POST") && it.contains("/liveStreams") })
+    }
+
     @Test fun fullCreatePathBindsAndBuildsRtmpUrl() {
         val t = FakeTransport { method, url ->
             when {
@@ -93,7 +146,7 @@ class DirectProvisioningTest {
         assertEquals("rtmp://a.rtmp.youtube.com/live2/key-s-new", provisioned.rtmpUrl)
         assertEquals("b-new", provisioned.broadcastId)
         assertFalse(provisioned.reused)
-        assertEquals(1 + 50 + 1 + 50 + 50, provisioned.quotaSpent)
+        assertEquals(1 + 1 + 1 + 1 + 1, provisioned.quotaSpent)
         assertEquals(provisioned.quotaSpent, spent)
         // Key material never appears in diagnostics text.
         assertFalse(provisioned.toString().contains("key-s-new"))
@@ -117,7 +170,7 @@ class DirectProvisioningTest {
         ) { cost -> spent += cost; true }
         val provisioned = (outcome as DirectProvisioning.Outcome.Ok).provisioned
         assertTrue(provisioned.reused)
-        assertEquals(1 + 1 + 50, provisioned.quotaSpent)
+        assertEquals(1 + 1 + 1, provisioned.quotaSpent)
         assertTrue(t.calls.none { it.contains("/liveStreams?part=snippet,cdn,status") && it.startsWith("POST") })
     }
 
@@ -222,7 +275,7 @@ class DirectProvisioningTest {
         ) { cost -> spent += cost; true }
         val failed = outcome as DirectProvisioning.Outcome.Failed
         assertEquals(DirectErrors.Kind.ELIGIBILITY, failed.failure.kind)
-        assertEquals(1 + 50, failed.quotaSpent)
+        assertEquals(1 + 1, failed.quotaSpent)
     }
 
     @Test fun transportFailureFailsRetryable() {
@@ -258,4 +311,51 @@ class DirectProvisioningTest {
         assertEquals("b-new", provisioned.broadcastId)
         assertEquals(provisioned.broadcastId, provisioned.videoId)
     }
+    @Test fun secureRtmpsIngestCanBeReusedAndPublished() {
+        val t = FakeTransport { method, url ->
+            when {
+                method == "GET" && url.contains("/liveStreams") -> ok("{\"items\":[" + streamJson("secure", address = "rtmps://a.rtmps.youtube.com:443/live2") + "]}")
+                method == "GET" && url.contains("/liveBroadcasts") -> ok("{\"items\":[" + broadcastJson("b", "ready") + "]}")
+                method == "POST" && url.contains("/bind") -> ok(broadcastJson("b", "ready", "secure"))
+                else -> null
+            }
+        }
+        val outcome = DirectProvisioning.provision(t, "tok", "Title", "unlisted", "2026-11-23T12:00:00Z") { true }
+        assertTrue(outcome is DirectProvisioning.Outcome.Ok)
+        assertEquals("rtmps://a.rtmps.youtube.com:443/live2/key-secure", (outcome as DirectProvisioning.Outcome.Ok).provisioned.rtmpUrl)
+    }
+    @Test fun publicRequestDoesNotReuseUnlistedBroadcast() {
+        var inserted = false
+        val t = FakeTransport { method, url ->
+            when {
+                method == "GET" && url.contains("/liveStreams") -> ok("{\"items\":[" + streamJson("s") + "]}")
+                method == "GET" && url.contains("/liveBroadcasts") -> ok("{\"items\":[" + broadcastJson("old", "ready") + "]}")
+                method == "POST" && url.contains("/bind") -> ok(broadcastJson("new", "ready", "s").replace("unlisted", "public"))
+                method == "POST" && url.contains("/liveBroadcasts") -> {
+                    inserted = true
+                    ok(broadcastJson("new", "ready").replace("unlisted", "public"))
+                }
+                else -> null
+            }
+        }
+        val outcome = DirectProvisioning.provision(t, "tok", "Title", "public", "2026-11-23T12:00:00Z") { true }
+        assertTrue(inserted)
+        assertEquals("new", (outcome as DirectProvisioning.Outcome.Ok).provisioned.broadcastId)
+    }
+
+    @Test fun usesYouTubeSuppliedTlsIngestInsteadOfPort1935WhenAvailable() {
+        val t = FakeTransport { method, url ->
+            when {
+                method == "GET" && url.contains("/liveStreams") -> ok("{\"items\":[" + streamJson("s").replace(
+                    "\"ingestionAddress\":", "\"rtmpsIngestionAddress\":\"rtmps://a.rtmps.youtube.com:443/live2\",\"ingestionAddress\":"
+                ) + "]}")
+                method == "GET" && url.contains("/liveBroadcasts") -> ok("{\"items\":[" + broadcastJson("b", "ready") + "]}")
+                method == "POST" && url.contains("/bind") -> ok(broadcastJson("b", "ready", "s"))
+                else -> null
+            }
+        }
+        val result = DirectProvisioning.provision(t, "tok", "Title", "unlisted", "2026-11-23T12:00:00Z") { true }
+        assertEquals("rtmps://a.rtmps.youtube.com:443/live2/key-s", (result as DirectProvisioning.Outcome.Ok).provisioned.rtmpUrl)
+    }
+
 }

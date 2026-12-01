@@ -187,8 +187,12 @@ class StreamingLifecycleStructureTest {
 
     @Test
     fun streamRunsAsForegroundService() {
-        val body = functionBody(service(), "private fun startBroadcast(intent: Intent)")
-        assertTrue(body.contains("startForeground("))
+        val dispatch = functionBody(service(), "override fun onStartCommand")
+        assertTrue(dispatch.indexOf("promoteForStart(it)") < dispatch.indexOf("startBroadcast(it)"))
+        val promote = functionBody(service(), "private fun promoteForStart")
+        assertTrue(promote.contains("startForeground("))
+        assertFalse(promote.contains("ChatManagerHolder"))
+        assertFalse(promote.contains("release("))
     }
 
     @Test
@@ -198,66 +202,47 @@ class StreamingLifecycleStructureTest {
     }
 
     @Test
-    fun sceneSeamStaysDefaultOff() {
-        assertTrue(service().contains("getBooleanExtra(EXTRA_SCENE_SOURCE, false)"))
-        assertTrue(activity().contains("EXTRA_SCENE_SOURCE, false"))
+    fun referenceScenePathCannotBeDisabledByLegacyExtras() {
+        val build = functionBody(service(), "private fun buildVideoSource(")
+        assertTrue(build.contains("ReferenceScenes.beginProgramme(this, sharedCaptureProfile.sceneId)"))
+        assertTrue(build.contains("ReferenceSceneSource(this, projection, sharedCaptureProfile)"))
+        assertFalse(build.contains("getBooleanExtra("))
+        assertFalse(build.contains("return ScreenSource("))
     }
 
     @Test
-    fun sceneText2SeamForwardedBothEnds() {
-        // H4 second overlay: null-absent by default, forwarded activity ->
-        // service -> SceneSource like the H3 text seam.
-        assertTrue(service().contains("getStringExtra(EXTRA_SCENE_TEXT2)"))
-        assertTrue(activity().contains("EXTRA_SCENE_TEXT2"))
-        assertTrue(sceneSource().contains("subtextContent"))
+    fun legacyPixelTextCannotOverrideReferenceProgramme() {
+        val build = functionBody(service(), "private fun buildVideoSource(")
+        assertFalse(build.contains("EXTRA_SCENE_TEXT"))
+        assertFalse(build.contains("SceneConfigCodec"))
+        assertTrue(build.contains("ReferenceSceneSource"))
     }
 
     @Test
-    fun fallbackRetryPreservesSceneExtras() {
-        // The one-shot fallback retries with a COPY of the start intent, so
-        // scene_text/scene_text2 (and all other extras) survive; only the
-        // source selection flips. A rebuilt-from-scratch intent would drop
-        // them and silently change the session.
+    fun failedStartupCannotReuseAndroidConsentForAnotherSource() {
         val body = functionBody(service(), "private fun startBroadcast(intent: Intent)")
-        assertTrue(body.contains("startBroadcast(Intent(intent)"))
-        assertTrue(body.contains("EXTRA_SCENE_SOURCE, false"))
-        assertTrue(body.contains("EXTRA_SCENE_FALLBACK_DONE, true"))
+        assertTrue(body.contains("A consumed MediaProjection grant is never retried"))
+        assertFalse(body.contains("startBroadcast(Intent(intent)"))
+        assertTrue(body.contains("Reference broadcast startup failed"))
     }
 
     @Test
-    fun sceneConfigDeliveryToService() {
-        // H5 editor -> service contract: the GO LIVE intent carries the
-        // encoded scene; the service parses it through the pure codec and
-        // H4 validation (never around it) into the SceneSource layer list.
-        // P0-C: construction lives in the shared buildVideoSource helper
-        // (start + recovery attach); the contract pins hold through it.
-        assertTrue(activity().contains("EXTRA_SCENE_CONFIG"))
-        assertTrue(service().contains("getStringExtra(EXTRA_SCENE_CONFIG)"))
-        assertTrue(service().contains("SceneConfigCodec.streamableSpecs"))
+    fun programmeLibraryIsTheOnlySceneDeliveryFormat() {
         val builder = functionBody(service(), "private fun buildVideoSource(")
-        assertTrue(builder.contains("sceneConfig = sceneConfig"))
-        assertTrue(builder.contains("SceneConfigCodec.streamableSpecs(sceneConfig).isNotEmpty()"))
-        assertTrue(sceneSource().contains("SceneConfigCodec.streamableSpecs(sceneConfig)"))
+        assertTrue(builder.contains("ReferenceScenes.beginProgramme(this, sharedCaptureProfile.sceneId)"))
+        assertTrue(builder.contains("ReferenceSceneSource("))
+        assertFalse(builder.contains("SceneConfigCodec"))
+        assertTrue(activity().contains("val sceneConfig: String? = null"))
     }
 
     @Test
-    fun sceneActivationKeepsDefaultWithoutValidScene() {
-        // SceneSource activates on the explicit ADB extra (legacy) or a
-        // non-empty validated spec list — never on a present-but-invalid
-        // config, which falls through to the ScreenSource default.
-        // P3: the inline expression moved into the pure policy (same
-        // truth plus the pristine-default short-circuit, behaviorally
-        // pinned by VideoSourcePolicyTest); the call site feeds it the
-        // same inputs.
-        val body = functionBody(service(), "private fun startBroadcast(intent: Intent)")
-        assertTrue(body.contains("VideoSourcePolicy.shouldUseSceneSource("))
-        assertTrue(body.contains("streamableSpecCount = sceneSpecs.size"))
-        assertTrue(body.contains("scene invalid, defaulting"))
-        assertTrue(body.contains("removeExtra(EXTRA_SCENE_CONFIG)"))
-        // P0-C: the default-source build moved into the shared helper;
-        // selection still falls through to ScreenSource there.
+    fun unreadableReferenceLibraryIsNeverReplacedWithRawCapture() {
         val builder = functionBody(service(), "private fun buildVideoSource(")
-        assertTrue(builder.contains("ScreenSource(this, projection)"))
+        assertFalse(builder.contains("ScreenSource("))
+        val store = source("java/com/jubersaleem/mobilegamingstreamer/scene/ReferenceScenes.kt")
+        assertTrue(store.contains("check(snapshot != null"))
+        assertTrue(store.contains("Its original file has been retained"))
+        assertTrue(store.contains("AtomicFile(file).openRead()"))
     }
 
     @Test
@@ -337,33 +322,27 @@ class StreamingLifecycleStructureTest {
     }
 
     @Test
-    fun liveSwitchRetainsAndDispatchesVideoSource() {
-        // H8: the service retains the running video source beside the
-        // stream (set together, nulled at all four display-null sites),
-        // plans through the pure matrix, and swaps via the library.
+    fun liveTakeKeepsTheExistingSourceAndRejectsLegacySwaps() {
         val svc = service()
         assertTrue(svc.contains("activeVideoSource = videoSource"))
-        assertEquals(4, svc.split("activeVideoSource = null").size - 1)
-        assertTrue(svc.contains("ACTION_UPDATE_SCENE"))
-        assertTrue(svc.contains("SceneSwitchPlanner.resolve"))
-        val swap = functionBody(svc, "fun swapVideoSource")
-        assertTrue(swap.contains("changeVideoSource(replacement)"))
-        assertTrue(swap.contains("activeVideoSource = replacement"))
-        assertTrue(swap.contains("replacement.release()"))
+        val update = functionBody(svc, "private fun updateScene(")
+        assertTrue(update.contains("DELIVERY_FAILED"))
+        assertFalse(update.contains("swapVideoSource("))
+        val state = source("java/com/jubersaleem/mobilegamingstreamer/scene/ReferenceScenes.kt")
+        val take = functionBody(state, "fun take(")
+        assertTrue(take.contains("BroadcastSceneHolder.take(scene, scene.transition)"))
+        assertFalse(take.contains("MediaProjection"))
     }
 
     @Test
-    fun sceneSourceUpdateRebuildsWithRollback() {
-        // H8: only live config-started sources update in place, through
-        // the GL rebuild; failure best-effort restores the last stack.
-        // J4: switches route through the transition entry (CUT default
-        // = the historical plain rebuild); rollback stays plain.
-        val src = sceneSource()
-        assertTrue(src.contains("fun updateScene"))
-        assertTrue(src.contains("controller.state != SceneSourceState.STARTED"))
-        assertTrue(src.contains("transition: SceneTransition = SceneTransition.DEFAULT"))
-        assertTrue(src.contains("gl.transitionToScene(specs, transition)"))
-        assertTrue(src.contains("gl.rebuildOverlays(previous)"))
+    fun referenceTakeValidatesBeforeReplacingProgramme() {
+        val state = source("java/com/jubersaleem/mobilegamingstreamer/scene/ReferenceScenes.kt")
+        val take = functionBody(state, "fun take(")
+        val commit = take.indexOf("BroadcastSceneHolder.take(")
+        assertTrue(commit > take.indexOf("cameraProgrammeAllowed"))
+        assertTrue(commit > take.indexOf("it.aspect != scene.aspect"))
+        assertTrue(take.contains("return false"))
+        assertFalse(take.contains("ReferenceSceneSource("))
     }
 
     @Test
@@ -497,27 +476,13 @@ class StreamingLifecycleStructureTest {
     }
 
     @Test
-    fun sceneDeliveryAckedOnEveryOutcome() {
-        // R9: every updateScene outcome carries the delivery ack, so a
-        // pending push always resolves — NOOP acks applied (the bytes
-        // ARE what's live), failures ack failed (last-good kept).
+    fun obsoletePixelDeliveryIsRejectedWithoutChangingProgramme() {
         val update = functionBody(service(), "fun updateScene")
-        assertTrue(update.contains("SwitchAction.NOOP -> {"))
-        assertTrue(update.contains("delivery = DELIVERY_APPLIED"))
         assertTrue(update.contains("delivery = DELIVERY_FAILED"))
-        val swap = functionBody(service(), "fun swapVideoSource")
-        assertTrue(swap.contains("delivery = DELIVERY_APPLIED"))
-        assertTrue(swap.contains("delivery = DELIVERY_FAILED"))
+        assertFalse(update.contains("DELIVERY_APPLIED"))
+        assertFalse(update.contains("swapVideoSource("))
         val publish = functionBody(service(), "fun publishState")
         assertTrue(publish.contains("if (delivery != null) putExtra(EXTRA_STATUS_DELIVERY, delivery)"))
-        // The activity resolves exactly one flight per ack, and a stop
-        // sinks any flight aimed at the dead session.
-        val act = activity()
-        assertTrue(act.contains("EXTRA_STATUS_DELIVERY"))
-        assertTrue(act.contains("DELIVERY_APPLIED"))
-        assertTrue(act.contains("DELIVERY_FAILED"))
-        val receive = functionBody(act, "override fun onReceive")
-        assertTrue(receive.contains("pushLiveInFlight = false"))
     }
 
     @Test
@@ -638,9 +603,19 @@ class StreamingLifecycleStructureTest {
 
     @Test
     fun previewThumbnailsNeverReloadPerTick() {
-        // H10: thumbnail bitmaps reload only when the measured set
-        // changes — the 1s widget tick recomposes glyphs, never bytes.
-        assertTrue(studioUi().contains("val imageById = remember(measured)"))
+        // Content identity, not measured geometry or widget/animation ticks,
+        // owns thumbnail loads. Decoding must stay off the Compose UI thread.
+        val ui = studioUi()
+        assertTrue(ui.contains("val mediaRequests = measured.filter"))
+        assertTrue(ui.contains("Triple(it.first.id, it.first.kind, it.first.imageUri)"))
+        assertTrue(ui.contains("val imageById by androidx.compose.runtime.produceState"))
+        assertTrue(ui.contains("initialValue = emptyMap(), key1 = mediaRequests, key2 = previewResolver"))
+        assertTrue(ui.contains("kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO)"))
+        assertFalse(ui.contains("val imageById = remember(measured)"))
+        val producer = ui.substringAfter("val imageById by").substringBefore("// R4/K6:")
+        assertFalse(producer.contains("tickWallMs"))
+        assertFalse(producer.contains("tickElapsedMs"))
+        assertFalse(producer.contains("tickAnimElapsedMs"))
     }
 
     @Test
@@ -659,25 +634,21 @@ class StreamingLifecycleStructureTest {
     }
 
     @Test
-    fun sceneOrientationSelectorThreaded() {
-        // Phase I (UI-only; behavior is covered by pure tests): the
-        // canvas selector, 9:16 portrait preview, and profile-driven
-        // reference dims are wired activity -> shell -> editor.
-        val editor = studioUi()
-        // R3 renamed the toggle title Canvas -> Orientation (same
-        // wiring, now directly above the canvas).
-        assertTrue(editor.contains("title = \"Orientation\""))
-        assertTrue(editor.contains("9f / 16f"))
-        assertTrue(editor.contains("SceneCanvasProfile.referenceCanvas"))
-        assertTrue(editor.contains("onSceneOrientation"))
-        assertTrue(activity().contains("onSceneOrientation"))
+    fun referenceOrientationPropagatesWithoutUsingLegacyPlacement() {
+        val editor = source("java/com/jubersaleem/mobilegamingstreamer/studio/ReferenceSceneStudio.kt")
+        assertTrue(editor.contains("library.active.aspect.portrait"))
+        assertTrue(editor.contains("onOrientation("))
+        assertTrue(editor.contains("SceneEngineEditor("))
+        assertTrue(editor.contains("LOCAL DRAFT OUTPUT"))
     }
 
     @Test
-    fun serviceLogsSceneOrientation() {
-        // Phase I: start path logs the design orientation beside the
-        // layer count (sanitized: enum + counts only).
-        assertTrue(service().contains("decodedOrientation"))
+    fun serviceLogsReferenceOrientationWithoutPrivateMedia() {
+        val state = source("java/com/jubersaleem/mobilegamingstreamer/scene/ReferenceScenes.kt")
+        val begin = functionBody(state, "fun beginProgrammes(")
+        assertTrue(begin.contains("profile.sceneId"))
+        assertTrue(begin.contains("BroadcastSceneHolder.outputScenes"))
+        assertFalse(begin.contains(".mediaUri"))
     }
 
     @Test
@@ -699,25 +670,13 @@ class StreamingLifecycleStructureTest {
     }
 
     @Test
-    fun sceneSwitchNeverTouchesStreamingTransport() {
-        // J5 isolation: the live-switch path rebuilds overlays in place
-        // or swaps the video source through the library — it never
-        // prepares/releases the encoder, RTMP, audio, or projection.
-        // (Untestable by instantiation: the service is Android-only.)
-        val body = functionBody(service(), "fun updateScene")
-        assertTrue(body.contains("SceneSwitchPlanner.resolve"))
-        assertTrue(body.contains("swapVideoSource("))
-        assertFalse(body.contains("prepareVideo("))
-        assertFalse(body.contains("startStream("))
-        assertFalse(body.contains("stopStream("))
-        assertFalse(body.contains("prepareAudio("))
-        assertFalse(body.contains("startAudio("))
-        assertFalse(body.contains("stopAudio("))
-        assertFalse(body.contains("releaseProjection("))
-        assertFalse(body.contains("stopBroadcast("))
-        assertFalse(body.contains("startBroadcast("))
-        // Source swaps funnel through the retaining helper, never raw.
-        assertFalse(body.contains("changeVideoSource("))
+    fun referenceTakeNeverTouchesStreamingTransportOrCapture() {
+        val state = source("java/com/jubersaleem/mobilegamingstreamer/scene/ReferenceScenes.kt")
+        val take = functionBody(state, "fun take(")
+        assertTrue(take.contains("BroadcastSceneHolder.take(scene, scene.transition)"))
+        for (forbidden in listOf("prepareVideo(", "startStream(", "stopStream(", "prepareAudio(", "releaseProjection(", "startBroadcast(", "changeVideoSource(")) {
+            assertFalse(forbidden, take.contains(forbidden))
+        }
     }
 
     @Test

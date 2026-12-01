@@ -93,7 +93,7 @@ class YouTubeAuthFlowTest {
     private fun liveHandler(): (String, String) -> HttpTransport.Result? = { _, url ->
         when {
             url.contains("liveBroadcasts") ->
-                ok("{\"items\":[{\"snippet\":{\"liveChatId\":\"chat9\"}}]}")
+                ok("{\"items\":[{\"snippet\":{\"liveChatId\":\"chat9\"},\"status\":{\"lifeCycleStatus\":\"live\"}}]}")
             url.contains("liveChat") ->
                 ok(
                     "{\"pollingIntervalMillis\":60000," +
@@ -123,6 +123,55 @@ class YouTubeAuthFlowTest {
 
     private fun firstTerminal(host: FakeHost): ChatConnectionState {
         return awaitState(host, ChatConnectionState.LIVE, ChatConnectionState.ERROR).first
+    }
+
+    @Test
+    fun oldInteractiveResultCannotOverwriteAnExplicitRelink() {
+        val provider = YouTubeChatProvider(FakeTransport(), FakeSupplier())
+        val ticket = provider.interactiveGeneration()
+        provider.beginLink()
+        provider.unlink()
+        provider.beginLink()
+        provider.onInteractiveGrant("old-account", ticket)
+        assertTrue(provider.authState is ChatDeviceAuth.State.Idle)
+        provider.onInteractiveGrant("new-account", provider.interactiveGeneration())
+        assertEquals("new-account", (provider.authState as ChatDeviceAuth.State.Authorized).tokens.accessToken)
+        provider.stop()
+    }
+
+    @Test
+    fun blockedColdStartGrantCannotRestoreAccountAfterUnlink() {
+        val entered = java.util.concurrent.CountDownLatch(1)
+        val release = java.util.concurrent.CountDownLatch(1)
+        val remembered = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val supplier = object : YouTubeTokenSupplier {
+            override fun authorizeSilently(): SilentAuth {
+                entered.countDown()
+                // Model an API call which does not honor Thread.interrupt().
+                while (true) {
+                    try { release.await(); break } catch (_: InterruptedException) { }
+                }
+                return SilentAuth.Granted("obsolete-token")
+            }
+            override fun dropCached(accessToken: String) = Unit
+            override fun rememberToken(accessToken: String) { remembered += accessToken }
+        }
+        val provider = YouTubeChatProvider(FakeTransport(), supplier)
+        try {
+            provider.start(FakeHost())
+            assertTrue(entered.await(5, TimeUnit.SECONDS))
+            provider.unlink()
+            release.countDown()
+            provider.stop() // joins the worker after it consumes the obsolete response
+            assertTrue(provider.authState is ChatDeviceAuth.State.Idle)
+            assertTrue(remembered.isEmpty())
+            provider.onInteractiveGrant("late-interactive-token")
+            assertTrue(provider.authState is ChatDeviceAuth.State.Idle)
+            assertTrue(remembered.isEmpty())
+        } finally {
+            release.countDown()
+            provider.stop()
+        }
     }
 
     @Test
@@ -191,7 +240,7 @@ class YouTubeAuthFlowTest {
         val transport = FakeTransport { _, url ->
             when {
                 url.contains("liveBroadcasts") ->
-                    ok("{\"items\":[{\"snippet\":{\"liveChatId\":\"chat9\"}}]}")
+                    ok("{\"items\":[{\"snippet\":{\"liveChatId\":\"chat9\"},\"status\":{\"lifeCycleStatus\":\"live\"}}]}")
                 url.contains("liveChat") -> {
                     lists++
                     if (lists == 1) {
@@ -229,7 +278,7 @@ class YouTubeAuthFlowTest {
         val transport = FakeTransport { _, url ->
             when {
                 url.contains("liveBroadcasts") ->
-                    ok("{\"items\":[{\"snippet\":{\"liveChatId\":\"chat9\"}}]}")
+                    ok("{\"items\":[{\"snippet\":{\"liveChatId\":\"chat9\"},\"status\":{\"lifeCycleStatus\":\"live\"}}]}")
                 url.contains("liveChat") -> {
                     lists++
                     if (lists == 1) {
