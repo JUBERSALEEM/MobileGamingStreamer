@@ -55,7 +55,7 @@ class SceneStudioInteractionTest {
         assertEquals(3, state.scenes.size); compose.onNodeWithTag("reference_scene_editor").assertExists()
     }
     @Test fun lastSceneCannotBeDeleted() {
-        show(library(count = 1)); action("s1", "Delete").assertIsNotEnabled()
+        show(library(count = 1)); action("s1", "Delete").performScrollTo().assertIsNotEnabled()
     }
     @Test fun templatePickerOpens() {
         show(); compose.onNodeWithText("Templates").performClick()
@@ -120,6 +120,33 @@ class SceneStudioInteractionTest {
         }
         compose.onNodeWithText("RENAME").assertIsNotEnabled()
         assertEquals("Fixture 1", state.scenes.first { it.id == "s1" }.name)
+    }
+
+    @Test @Config(qualifiers = "w800dp-h360dp", sdk = [34])
+    fun editorActionsStayVisibleInShortLandscapeWindow() {
+        show(editor = "s1")
+        compose.onNodeWithText("Add source").assertIsDisplayed().performClick()
+        compose.onNodeWithText("Add a source").assertExists()
+    }
+
+    @Test @Config(qualifiers = "w360dp-h640dp", sdk = [34])
+    fun libraryCanScrollPastMonitorOnSmallPhone() {
+        show(library(count = 6))
+        action("s6", "Edit").performScrollTo().performClick()
+        compose.onNodeWithTag("reference_scene_editor").assertExists()
+        compose.onNodeWithText("Add source").assertIsDisplayed()
+    }
+
+    @Test fun hostNavigationIsPresentAtHomeButNotOverEditorGestures() {
+        val state = library()
+        compose.setContent { MgsTheme {
+            ReferenceSceneStudio(false, {}, {}, libraryOverride = state, saveOverride = { true },
+                bottomNavigation = { androidx.compose.material3.Text("Host navigation") })
+        } }
+        compose.onNodeWithText("Host navigation").assertIsDisplayed()
+        action("s1", "Edit").performScrollTo().performClick()
+        compose.onNodeWithText("Host navigation").assertDoesNotExist()
+        compose.onNodeWithText("Add source").assertIsDisplayed()
     }
 
 }

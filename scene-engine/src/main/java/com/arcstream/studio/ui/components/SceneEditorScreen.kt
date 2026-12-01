@@ -230,8 +230,8 @@ internal fun SceneEditorScreen(
     // Keyed on what it is built from rather than allocated per recomposition: editing recomposes this
     // page on every drag frame, and a fresh state object each time re-runs every `remember` that reads
     // it — including the media decode keys inside the canvas.
-    val scene = remember(sceneName, aspect, sources) {
-        SceneState(id = "editor", name = sceneName, aspect = aspect, sources = sources)
+    val scene = remember(sceneName, aspect, sources, background) {
+        SceneState(id = "editor", name = sceneName, aspect = aspect, sources = sources, background = background)
     }
     val selected = sources.firstOrNull { it.id == selectedId }
 
@@ -307,7 +307,7 @@ internal fun SceneEditorScreen(
             // like filling in a form, and it was pinned to 420dp regardless of the screen.
             // `coerceIn` throws when its bounds cross, and on a short landscape window
             // `maxHeight - 120.dp` is under 240dp — so the bounds are computed, not assumed.
-            val frameFloor = minOf(240.dp, maxHeight)
+            val frameFloor = minOf(160.dp, maxHeight)
             val frameCeiling = maxOf(maxHeight - 120.dp, frameFloor)
             val frameHeight = (maxHeight * 0.52f).coerceIn(frameFloor, frameCeiling)
 
@@ -338,71 +338,7 @@ internal fun SceneEditorScreen(
                 )
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                EditorChip(
-                    label = aspect.label,
-                    modifier = Modifier.weight(1f),
-                    onClick = {
-                        onAspectChange(
-                            if (aspect == SceneAspect.VERTICAL) SceneAspect.HORIZONTAL
-                            else SceneAspect.VERTICAL
-                        )
-                    }
-                )
-                EditorChip(
-                    label = if (showGuides) "Guides on" else "Guides off",
-                    filled = showGuides,
-                    modifier = Modifier.weight(1f),
-                    onClick = { showGuides = !showGuides }
-                )
-                EditorChip(
-                    label = "Add source",
-                    modifier = Modifier.weight(1f),
-                    onClick = onOpenAddChain
-                )
-                // Clearing the canvas is destructive and sits beside three everyday actions. It asks, and it
-                // asks in the app's own modal rather than a system dialog, so the question is a card with a
-                // Cancel on it instead of an OS interruption.
-                var confirmClear by remember { mutableStateOf(false) }
-                EditorChip(
-                    label = "Clear",
-                    modifier = Modifier.weight(1f),
-                    onClick = { if (sources.isEmpty()) onClearCanvas() else confirmClear = true }
-                )
-                if (confirmClear) {
-                    AlertDialog(
-                        onDismissRequest = { confirmClear = false },
-                        containerColor = plate.clayCanvasTop,
-                        titleContentColor = plate.textPrimary,
-                        textContentColor = plate.textSecondary,
-                        title = { Text("Clear the canvas?", fontWeight = FontWeight.ExtraBold) },
-                        text = {
-                            Text(
-                                "${sources.size} source${if (sources.size == 1) "" else "s"} will be removed from " +
-                                    "this scene. The pictures stay on the device and the scene can be rebuilt.",
-                                fontSize = 12.sp,
-                                lineHeight = 16.sp
-                            )
-                        },
-                        confirmButton = {
-                            TextButton(onClick = {
-                                confirmClear = false
-                                onClearCanvas()
-                            }) {
-                                Text("CLEAR", color = plate.statusAmber, fontWeight = FontWeight.ExtraBold)
-                            }
-                        },
-                        dismissButton = {
-                            TextButton(onClick = { confirmClear = false }) {
-                                Text("KEEP", color = plate.textPrimary, fontWeight = FontWeight.ExtraBold)
-                            }
-                        }
-                    )
-                }
-            }
+
 
             // ------------------------------------------------------------ Selected source
             //
@@ -840,6 +776,71 @@ internal fun SceneEditorScreen(
             Spacer(modifier = Modifier.height(4.dp))
         }
         }
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                EditorChip(
+                    label = aspect.label,
+                    modifier = Modifier.weight(1f),
+                    onClick = {
+                        onAspectChange(
+                            if (aspect == SceneAspect.VERTICAL) SceneAspect.HORIZONTAL
+                            else SceneAspect.VERTICAL
+                        )
+                    }
+                )
+                EditorChip(
+                    label = if (showGuides) "Guides on" else "Guides off",
+                    filled = showGuides,
+                    modifier = Modifier.weight(1f),
+                    onClick = { showGuides = !showGuides }
+                )
+                EditorChip(
+                    label = "Add source",
+                    modifier = Modifier.weight(1f),
+                    onClick = onOpenAddChain
+                )
+                // Clearing the canvas is destructive and sits beside three everyday actions. It asks, and it
+                // asks in the app's own modal rather than a system dialog, so the question is a card with a
+                // Cancel on it instead of an OS interruption.
+                var confirmClear by remember { mutableStateOf(false) }
+                EditorChip(
+                    label = "Clear",
+                    modifier = Modifier.weight(1f),
+                    onClick = { if (sources.isEmpty()) onClearCanvas() else confirmClear = true }
+                )
+                if (confirmClear) {
+                    AlertDialog(
+                        onDismissRequest = { confirmClear = false },
+                        containerColor = plate.clayCanvasTop,
+                        titleContentColor = plate.textPrimary,
+                        textContentColor = plate.textSecondary,
+                        title = { Text("Clear the canvas?", fontWeight = FontWeight.ExtraBold) },
+                        text = {
+                            Text(
+                                "${sources.size} source${if (sources.size == 1) "" else "s"} will be removed from " +
+                                    "this scene. The pictures stay on the device and the scene can be rebuilt.",
+                                fontSize = 12.sp,
+                                lineHeight = 16.sp
+                            )
+                        },
+                        confirmButton = {
+                            TextButton(onClick = {
+                                confirmClear = false
+                                onClearCanvas()
+                            }) {
+                                Text("CLEAR", color = plate.statusAmber, fontWeight = FontWeight.ExtraBold)
+                            }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { confirmClear = false }) {
+                                Text("KEEP", color = plate.textPrimary, fontWeight = FontWeight.ExtraBold)
+                            }
+                        }
+                    )
+                }
+            }
     }
 }
 

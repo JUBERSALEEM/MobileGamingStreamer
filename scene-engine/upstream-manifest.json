@@ -332,13 +332,18 @@
   "adaptations": [
     {
       "local": "scene-engine/src/main/java/com/arcstream/studio/capture/ScreenCaptureService.kt",
-      "sha256": "fdc3c19b18eaffe529888bd17f103acd4dac22a6d3caa301d7a2b37dd5f6602a",
-      "reason": "Host-owned exclusive capture lease with fail-closed startup, idempotent release, stop/destroy scoped to the acquired lease so rejected designer requests cannot clear broadcast input, and explicit Mobile Gaming Streamer local-only notification wording."
+      "sha256": "98e46173206cdb703a95e3895a84f4c31d10fcf1b8c0ef46b85e8d97820892cc",
+      "reason": "Host capture arbitration and notifications; configurable bounded consumer pixel budget instead of universal preview downsampling; producer-thread serialized ImageReader teardown prevents concurrent native-plane release."
     },
     {
       "local": "scene-engine/src/main/java/com/arcstream/studio/capture/CameraCaptureProvider.kt",
       "sha256": "4801b0044b32691f6b763d11b3a71bed010668faa7e180a2075dfcfa7887b867",
       "reason": "Recheck CAMERA permission immediately before CameraManager.openCamera and close allocated session resources on denial; preserves upstream capture while satisfying library lint and permission revocation safety."
+    },
+    {
+      "local": "scene-engine/src/main/java/com/arcstream/studio/ui/components/SceneEditorScreen.kt",
+      "sha256": "333871e284360525b6d389f0ba3674b6b168810fc2bed44c4314247932c41c12",
+      "reason": "Persistent editor action shelf outside inspector scroll, short-window canvas sizing, and inclusion of real scene background in the editor preview model to match programme composition."
     }
   ]
 }

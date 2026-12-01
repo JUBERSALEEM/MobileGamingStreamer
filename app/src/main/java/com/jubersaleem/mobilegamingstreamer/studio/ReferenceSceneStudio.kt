@@ -15,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.testTag
 import com.arcstream.studio.capture.CameraCaptureProvider
 import com.arcstream.studio.capture.rememberScreenShare
@@ -36,7 +37,8 @@ import androidx.lifecycle.repeatOnLifecycle
 @Composable
 fun ReferenceSceneStudio(broadcastActive: Boolean, onClose: () -> Unit, onOrientation: (String) -> Unit,
     libraryOverride: com.arcstream.studio.ui.model.SceneStudioState? = null,
-    saveOverride: (() -> Boolean)? = null, initialEditorId: String? = null) {
+    saveOverride: (() -> Boolean)? = null, initialEditorId: String? = null,
+    bottomNavigation: @Composable () -> Unit = {}) {
     val context = LocalContext.current
     val loaded = remember(context, libraryOverride) { runCatching { libraryOverride ?: ReferenceScenes.library(context) } }
     val library = loaded.getOrNull()
@@ -100,11 +102,19 @@ fun ReferenceSceneStudio(broadcastActive: Boolean, onClose: () -> Unit, onOrient
         else { pendingScreenLayer = id; share.request() }
     }
     val hostPalette = com.jubersaleem.mobilegamingstreamer.LocalMgsPalette.current
+    MaterialTheme(colorScheme = MaterialTheme.colorScheme.copy(
+        background = hostPalette.background, onBackground = hostPalette.text,
+        surface = hostPalette.surface, onSurface = hostPalette.text,
+        surfaceVariant = hostPalette.inset, onSurfaceVariant = hostPalette.muted,
+        primary = hostPalette.primary, onPrimary = hostPalette.onPrimary,
+        secondaryContainer = hostPalette.primarySoft, onSecondaryContainer = hostPalette.primaryInk,
+        surfaceContainerLow = hostPalette.surface, surfaceContainer = hostPalette.surface,
+        surfaceContainerHigh = hostPalette.elevated)) {
     ArcStreamTheme(color = hostPalette.surface, accent = hostPalette.primary,
         engineStyle = if (hostPalette.material == com.jubersaleem.mobilegamingstreamer.MgsMaterial.NEUMORPHISM)
             com.arcstream.studio.ui.theme.SurfaceEngineStyle.NEUMORPHISM
         else com.arcstream.studio.ui.theme.SurfaceEngineStyle.CLAYMORPHISM) {
-        Surface(Modifier.fillMaxSize()) {
+        Surface(Modifier.fillMaxSize(), color = hostPalette.background) {
             if (editor != null) Box(Modifier.fillMaxSize().testTag("reference_scene_editor")) { SceneEngineEditor(
                 library = library, sceneId = scene.id,
                 screenShare = share.session(),
@@ -117,7 +127,11 @@ fun ReferenceSceneStudio(broadcastActive: Boolean, onClose: () -> Unit, onOrient
                 onClose = { editor = null },
                 onPersistenceError = { error = "Could not save scene. Original saved library has been retained." },
                 onMediaError = { error = it }
-            ) } else Column(Modifier.fillMaxSize().testTag("reference_scenes_home").safeDrawingPadding().padding(16.dp)) {
+            ) } else Column(Modifier.fillMaxSize().testTag("reference_scenes_home")) {
+                LazyColumn(Modifier.weight(1f).fillMaxWidth().statusBarsPadding(),
+                    contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                item(key = "studio_controls") {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text("Scene studio", style = MaterialTheme.typography.headlineSmall)
                     TextButton(onClick = { if (save()) onClose() }) { Text("Close") }
@@ -134,9 +148,10 @@ fun ReferenceSceneStudio(broadcastActive: Boolean, onClose: () -> Unit, onOrient
                     TextButton(enabled = !broadcastActive, onClick = share.stop) { Text("Stop share") }
                 }
                 LocalProgrammeMonitor(scene, broadcastActive, renameId == null && deleteSceneId == null && !templatesOpen)
-                LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                }
+                }
                     items(library.scenes, key = { it.id }) { entry ->
-                        Card(Modifier.fillMaxWidth().testTag("reference_scene_card_${entry.id}")) {
+                        com.jubersaleem.mobilegamingstreamer.ClaySurface(Modifier.fillMaxWidth().testTag("reference_scene_card_${entry.id}")) {
                             Column(Modifier.padding(12.dp)) {
                                 Text(entry.name + if (entry.id == library.activeSceneId) " · selected" else "")
                                 Text(entry.aspect.label + " · " + entry.summary, style = MaterialTheme.typography.bodySmall)
@@ -156,6 +171,7 @@ fun ReferenceSceneStudio(broadcastActive: Boolean, onClose: () -> Unit, onOrient
                         }
                     }
                 }
+                bottomNavigation()
             }
         }
         if (templatesOpen) ModalBottomSheet(onDismissRequest = { templatesOpen = false }) {
@@ -183,14 +199,16 @@ fun ReferenceSceneStudio(broadcastActive: Boolean, onClose: () -> Unit, onOrient
             title = { Text("Scene studio") }, text = { Text(message) },
             confirmButton = { TextButton(onClick = { error = null }) { Text("OK") } }) }
     }
+    }
 }
 
 /** Actual reference compositor output; selection handles are never part of this monitor. */
 @Composable
 private fun LocalProgrammeMonitor(scene: SceneState, broadcastActive: Boolean, enabled: Boolean) {
+    var monitorWidth by remember { mutableIntStateOf(720) }
     var frame by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
     val lifecycle = (LocalContext.current as? androidx.lifecycle.LifecycleOwner)?.lifecycle
-    LaunchedEffect(scene, lifecycle, broadcastActive, enabled) {
+    LaunchedEffect(scene, lifecycle, broadcastActive, enabled, monitorWidth) {
         if (!enabled) return@LaunchedEffect
         frame = null
         val owner = lifecycle ?: return@LaunchedEffect
@@ -202,8 +220,8 @@ private fun LocalProgrammeMonitor(scene: SceneState, broadcastActive: Boolean, e
                 try {
                     while (isActive) {
                         val aspect = if (broadcastActive) BroadcastSceneHolder.programmeScene().aspect else scene.aspect
-                        val width = if (aspect.portrait) 180 else 320
-                        val height = if (aspect.portrait) 320 else 180
+                        val width = monitorWidth.coerceIn(2, 1080)
+                        val height = (width / aspect.ratio).toInt().coerceAtLeast(2)
                         val bitmap = android.graphics.Bitmap.createBitmap(width, height, android.graphics.Bitmap.Config.ARGB_8888)
                         renderer.draw(android.graphics.Canvas(bitmap), width, height, if (broadcastActive) null else scene)
                         withContext(Dispatchers.Main.immediate) { frame = bitmap }
@@ -215,5 +233,6 @@ private fun LocalProgrammeMonitor(scene: SceneState, broadcastActive: Boolean, e
     }
     Text(if (broadcastActive) "PROGRAMME COMPOSITION · NOT RECEIVER PLAYBACK" else "LOCAL DRAFT OUTPUT · NOT BROADCASTING", style = MaterialTheme.typography.labelSmall)
     frame?.let { bitmap -> androidx.compose.foundation.Image(bitmap = bitmap.asImageBitmap(),
-        contentDescription = "Local composed scene", modifier = Modifier.heightIn(max = 220.dp).aspectRatio(bitmap.width.toFloat() / bitmap.height)) }
+        contentDescription = "Local composed scene", modifier = Modifier.fillMaxWidth().heightIn(max = 220.dp).aspectRatio(bitmap.width.toFloat() / bitmap.height)
+            .onSizeChanged { if (it.width > 0) monitorWidth = it.width.coerceAtMost(1080) }) }
 }

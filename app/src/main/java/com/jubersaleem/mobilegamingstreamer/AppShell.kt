@@ -524,7 +524,11 @@ fun StudioShell(
         com.jubersaleem.mobilegamingstreamer.studio.ReferenceSceneStudio(
             broadcastActive = state.broadcastActive || state.broadcastStarting,
             onClose = { actions.onPageChange("STREAM") },
-            onOrientation = actions.onOrientationChange
+            onOrientation = actions.onOrientationChange,
+            bottomNavigation = {
+                NeuNavDock(items = clayNavItems, selected = state.page, onSelect = actions.onPageChange,
+                    modifier = Modifier.navigationBarsPadding())
+            }
         )
         return
     }

@@ -23,13 +23,11 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 /** Reference compositor -> RootEncoder/dual consumer texture. Projection and publication remain service-owned. */
-class ReferenceSceneSource(context: Context, projection: MediaProjection,
+class ReferenceSceneSource(context: Context, private val projection: MediaProjection,
     private val profile: DestinationProfile? = null,
     private val onCaptureError: () -> Unit = {}) : VideoSource() {
-    private val capture = ProgrammeCapture(context.applicationContext, projection) {
-        val scene = BroadcastSceneHolder.programmeScene()
-        if (scene.background.needsCapture || scene.sources.any { it.visible && it.kind == SceneSourceKind.SCREEN }) onCaptureError()
-    }
+    private val app = context.applicationContext
+    private var capture: ProgrammeCapture? = null
     @Volatile private var running = false
     @Volatile private var generation = 0L
     private data class Resources(val thread: HandlerThread, val handler: Handler,
@@ -87,7 +85,12 @@ class ReferenceSceneSource(context: Context, projection: MediaProjection,
         }
         resources = Resources(thread, handler, surface, renderer, task)
         try {
-            capture.start()
+            val nextCapture = ProgrammeCapture(app, projection, maxLongEdge = maxOf(outWidth, outHeight)) {
+                val scene = BroadcastSceneHolder.programmeScene()
+                if (scene.background.needsCapture || scene.sources.any { it.visible && it.kind == SceneSourceKind.SCREEN }) onCaptureError()
+            }
+            capture = nextCapture
+            nextCapture.start()
             running = true
             handler.post(task)
         } catch (error: Exception) { stop(); throw error }
@@ -119,11 +122,12 @@ class ReferenceSceneSource(context: Context, projection: MediaProjection,
         } finally { surface.unlockCanvasAndPost(canvas) }
     }
 
-    fun onDisplaySizeChanged(width: Int, height: Int) { capture.resize(width, height) }
+    fun onDisplaySizeChanged(width: Int, height: Int) { capture?.resize(width, height) }
     @Synchronized override fun stop() {
         running = false
         ++generation
-        capture.stop()
+        capture?.stop()
+        capture = null
         val old = resources ?: return
         resources = null
         old.handler.removeCallbacks(old.tick)

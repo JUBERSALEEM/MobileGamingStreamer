@@ -48,7 +48,7 @@ class ProgrammeRenderer {
 }
 
 /** Uses the reference reader with a service-owned consent, never obtains or stops a projection itself. */
-class ProgrammeCapture(context: Context, private val projection: MediaProjection, private val onError: (String) -> Unit) {
+class ProgrammeCapture(context: Context, private val projection: MediaProjection, private val maxLongEdge: Int = 1920, private val onError: (String) -> Unit) {
     private val app = context.applicationContext
     private var producer: ScreenFrameProducer? = null
     @Volatile private var generation = 0L
@@ -76,7 +76,8 @@ class ProgrammeCapture(context: Context, private val projection: MediaProjection
             metrics.width(), metrics.height(),
             onSize = { w, h -> if (generation == token && activeEpoch.get() == epoch) ScreenCaptureRegistry.publishSize(w, h) },
             onFrame = { if (generation == token && activeEpoch.get() == epoch) ScreenCaptureRegistry.publish(it) },
-            onError = { if (generation == token && activeEpoch.get() == epoch) { ScreenCaptureRegistry.ended(it); onError(it) } })
+            onError = { if (generation == token && activeEpoch.get() == epoch) { ScreenCaptureRegistry.ended(it); onError(it) } },
+            maxLongEdge = maxLongEdge)
         producer = reader
         try {
             check(reader.start()) { "Reference capture could not start" }

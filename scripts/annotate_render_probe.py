@@ -34,6 +34,14 @@ if log.exists():
     lines = [line for line in log.read_text(errors='replace').splitlines()
              if 'MGS-SceneGL' in line and any(x in line for x in ('geometry ', 'compositor ready', 'failed'))]
     annotation('Compositor native geometry tail', '\n'.join(lines)[-3800:])
+    # Synthetic emulator process only. Bound crash diagnostics so native projection failures
+    # remain inspectable when external artifact hosts cannot be reached.
+    crash = [line for line in log.read_text(errors='replace').splitlines()
+             if any(marker in line for marker in ('FATAL EXCEPTION', 'Fatal signal',
+                 'AndroidRuntime', 'crash_dump', 'backtrace:', 'SIGSEGV', 'SIGABRT',
+                 'OutOfMemoryError', 'ReferenceScene'))]
+    if crash:
+        annotation('Synthetic projection crash diagnostics', '\n'.join(crash)[-3800:])
 
 emitted = 0
 for image in sorted(root.glob('*-overlay-*.png')):

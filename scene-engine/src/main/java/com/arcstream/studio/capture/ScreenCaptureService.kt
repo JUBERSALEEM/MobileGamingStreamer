@@ -247,7 +247,8 @@ internal class ScreenFrameProducer(
     displayHeight: Int,
     private val onSize: (Int, Int) -> Unit,
     private val onFrame: (ScreenFrame) -> Unit,
-    private val onError: (String) -> Unit
+    private val onError: (String) -> Unit,
+    private val maxLongEdge: Int = MAX_LONG_EDGE
 ) {
     private val thread = HandlerThread("arc-screen-frames").apply { start() }
     private val handler = Handler(thread.looper)
@@ -286,11 +287,9 @@ internal class ScreenFrameProducer(
         }
     }
 
-    /** Long edge ≤ 1440, and the captured content's own aspect kept. */
+    /** Preserve source aspect and native detail up to the caller's explicit pixel budget. */
     private fun outputSize(width: Int = sourceWidth, height: Int = sourceHeight): Pair<Int, Int> {
-        val longEdge = maxOf(width, height).coerceAtLeast(1)
-        val scale = if (longEdge <= MAX_LONG_EDGE) 1f else MAX_LONG_EDGE.toFloat() / longEdge
-        return (width * scale).toInt().coerceAtLeast(2) to (height * scale).toInt().coerceAtLeast(2)
+        return capturePixelSize(width, height, maxLongEdge)
     }
 
     fun start(): Boolean {
@@ -368,13 +367,20 @@ internal class ScreenFrameProducer(
 
     fun stop() {
         running.set(false)
-        handler.removeCallbacks(firstFrameDeadline)
-        runCatching { virtualDisplay?.release() }
-        runCatching { reader?.close() }
-        virtualDisplay = null
-        reader = null
-        pixelScratch = null
-        runCatching { thread.quitSafely() }
+        handler.removeCallbacksAndMessages(null)
+        // ImageReader.close must not race drain()/copy() on the producer looper.
+        // Post teardown behind any in-flight frame; never free its native plane underneath it.
+        val cleanup = Runnable {
+            runCatching { virtualDisplay?.release() }
+            runCatching { reader?.setOnImageAvailableListener(null, null) }
+            runCatching { reader?.close() }
+            virtualDisplay = null
+            reader = null
+            pixelScratch = null
+            thread.quitSafely()
+        }
+        if (android.os.Looper.myLooper() == thread.looper) cleanup.run()
+        else handler.post(cleanup)
     }
 
     /**
