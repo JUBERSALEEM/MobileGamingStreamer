@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.dp
@@ -30,7 +31,9 @@ class MaterialReferenceScreenshotTest {
         compose.setContent {
             MgsTheme(darkTheme = false, material = material, studio = palette,
                 style = MgsStyleSettings(wallpaper = MgsWallpaper.SOFT_MATTE)) {
-                if (appearance) Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp)) {
+                val p = LocalMgsPalette.current
+                val style = LocalMgsStyle.current
+                if (appearance) Column(Modifier.fillMaxSize().drawBehind { drawMgsRootBackground(p, size, style) }.verticalScroll(rememberScrollState()).padding(18.dp)) {
                     AppearancePage(ThemeMode.LIGHT, {}, material, {}, palette, {}, onBack = {})
                 } else StudioShell(StudioUiState(page = page,
                     broadcastMetadata = BroadcastMetadata(title = "BGMI Conqueror Rank Push", gameName = "BGMI"),

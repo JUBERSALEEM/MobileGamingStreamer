@@ -71,17 +71,12 @@ class SceneStudioInteractionTest {
     }
     @Test fun renameDialogCommitsTrimmedName() {
         val state = library(); show(state); action("s1", "Rename").performScrollTo().performClick()
-        // Control virtual time while the editable cursor is focused. Advancing it
-        // automatically fast-forwards the platform's repeating cursor invalidation.
-        compose.mainClock.autoAdvance = false
-        // The modal is inserted on the next composition frame after the click.
-        compose.mainClock.advanceTimeBy(300L)
-        compose.onNode(hasSetTextAction()).performTextClearance()
-        compose.mainClock.advanceTimeByFrame()
-        compose.onNode(hasSetTextAction()).performTextInput("  Gameplay  ")
-        compose.mainClock.advanceTimeByFrame()
+        // Exercise the real text field's accessibility edit action. This validates
+        // its binding without trying to emulate Android's IME/caret scheduler.
+        compose.onNode(hasSetTextAction()).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.SetText) {
+            it(androidx.compose.ui.text.AnnotatedString("  Gameplay  "))
+        }
         compose.onNodeWithText("Save").performClick()
-        compose.mainClock.advanceTimeByFrame()
         assertEquals("Gameplay", state.scenes.first { it.id == "s1" }.name)
     }
     @Test fun deleteRequiresExplicitConfirmation() {
@@ -120,11 +115,9 @@ class SceneStudioInteractionTest {
     }
     @Test fun emptyRenameCannotReplaceTheSavedName() {
         val state = library(); show(state); action("s1", "Rename").performScrollTo().performClick()
-        compose.mainClock.autoAdvance = false
-        // The modal is inserted on the next composition frame after the click.
-        compose.mainClock.advanceTimeBy(300L)
-        compose.onNode(hasSetTextAction()).performTextClearance()
-        compose.mainClock.advanceTimeByFrame()
+        compose.onNode(hasSetTextAction()).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.SetText) {
+            it(androidx.compose.ui.text.AnnotatedString(""))
+        }
         compose.onNodeWithText("Save").assertIsNotEnabled()
         assertEquals("Fixture 1", state.scenes.first { it.id == "s1" }.name)
     }
