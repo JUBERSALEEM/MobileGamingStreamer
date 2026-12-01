@@ -2128,7 +2128,7 @@ class RtmpBroadcastService : Service() {
                 Log.w(TAG, "Hardware H.264 encoder cannot prepare ${candidate.label}; trying fallback")
             }
             val activeProfile = selectedProfile
-                ?: throw IllegalStateException("Hardware H.264 could not prepare $quality at $fps fps. Select a lower profile explicitly and retry; planned outputs were not silently lowered.")
+                ?: throw IllegalStateException("Hardware H.264 could not prepare $quality at $fps fps. Try 720p30 or select another lower profile explicitly; planned outputs were not silently lowered.")
             activeProfileLabel = activeProfile.label
             activeProfileQuality = activeProfile.quality
             activeProfileFps = activeProfile.fps
