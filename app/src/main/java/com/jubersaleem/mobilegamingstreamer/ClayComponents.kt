@@ -441,6 +441,8 @@ fun ClayDialog(
     ) {
         Column(
             modifier = modifier
+                .studioPopupEntrance()
+                .dismissOnLongDownSwipe(onDismiss)
                 .padding(horizontal = 22.dp)
                 .widthIn(max = 460.dp)
                 .then(clayRaisedModifier(RoundedCornerShape(32.dp), ClayDepth.Deep))
@@ -785,16 +787,17 @@ fun ClayKeyValueRow(
                 else if (p.material == MgsMaterial.CLAY)
                     Modifier.clayMaterial(p, RoundedCornerShape(22.dp), p.elevated,
                         rank = ClayRank.Control)
-                else Modifier)
-            .padding(horizontal = if (p.material == MgsMaterial.GLASS || p.material == MgsMaterial.HYBRID) 2.dp else 14.dp,
-                vertical = if (p.material == MgsMaterial.GLASS || p.material == MgsMaterial.HYBRID) 6.dp else 12.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
+                else Modifier.clayMaterial(p, RoundedCornerShape(22.dp), p.surface,
+                    rank = ClayRank.Control))
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(label, color = p.muted, fontSize = 12.sp, modifier = Modifier.weight(1f))
         Row(
+            modifier = Modifier.weight(1f),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End)
         ) {
             Box(
                 Modifier
@@ -804,6 +807,8 @@ fun ClayKeyValueRow(
             )
             Text(
                 text = value,
+                modifier = Modifier.weight(1f, fill = false),
+                textAlign = androidx.compose.ui.text.style.TextAlign.End,
                 color = if (accent) p.accentDeep else p.text,
                 fontSize = 10.sp,
                 fontWeight = FontWeight.Bold,

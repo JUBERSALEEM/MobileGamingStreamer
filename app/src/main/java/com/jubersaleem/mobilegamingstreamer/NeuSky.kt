@@ -542,6 +542,7 @@ fun NeuBottomSheet(visible: Boolean, onDismiss: () -> Unit, content: @Composable
             Column(
                 Modifier
                     .fillMaxWidth()
+                    .dismissOnLongDownSwipe(onDismiss)
                     .graphicsLayer {
                         translationY = (1f - progress) * size.height
                         alpha = 0.4f + 0.6f * progress
@@ -574,46 +575,14 @@ fun NeuBottomSheet(visible: Boolean, onDismiss: () -> Unit, content: @Composable
     }
 }
 
-/** The AetherCast emblem: hexagon ring + play + signal dot on the brand gradient tile. */
+/** Shared Mobile Gaming Streamer controller/broadcast mark. */
 @Composable
 fun NeuBrandEmblem(modifier: Modifier = Modifier, tile: Dp = 44.dp) {
-    Box(
-        modifier
-            .size(tile)
-            .clip(RoundedCornerShape(16.dp))
-            .background(SettingsThemeTokens.brandBrush)
-            .border(1.5.dp, Color.White.copy(alpha = 0.95f), RoundedCornerShape(16.dp)),
-        contentAlignment = Alignment.Center
-    ) {
-        Canvas(Modifier.size(tile * 0.62f)) {
-            val stroke = 1.9f * (size.minDimension / 28f)
-            val r = size.minDimension / 2f - stroke * 1.2f
-            val cx = size.width / 2f
-            val cy = size.height / 2f
-            val hexPath = Path().apply {
-                for (i in 0 until 6) {
-                    val angle = Math.toRadians((90 + 60 * i).toDouble())
-                    val px = cx + (r * Math.cos(angle)).toFloat()
-                    val py = cy - (r * Math.sin(angle)).toFloat()
-                    if (i == 0) moveTo(px, py) else lineTo(px, py)
-                }
-                close()
-            }
-            drawPath(hexPath, Color.White.copy(alpha = 0.78f), style = Stroke(width = stroke))
-            val play = Path().apply {
-                moveTo(cx - r * 0.32f, cy - r * 0.42f)
-                lineTo(cx + r * 0.42f, cy)
-                lineTo(cx - r * 0.32f, cy + r * 0.42f)
-                close()
-            }
-            drawPath(play, Color.White)
-            drawCircle(
-                Color(0xFF6EE7B7),
-                radius = r * 0.16f,
-                center = Offset(cx + r * 0.92f, cy - r * 0.92f)
-            )
-        }
-    }
+    androidx.compose.foundation.Image(
+        painter = androidx.compose.ui.res.painterResource(R.drawable.ic_mgs_clay_mark),
+        contentDescription = null,
+        modifier = modifier.size(tile)
+    )
 }
 
 /**

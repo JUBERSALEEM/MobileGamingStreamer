@@ -167,10 +167,15 @@ fun MgsTheme(
     style: MgsStyleSettings = MgsStyleSettings(),
     content: @Composable () -> Unit
 ) {
-    // A fixed studio palette sets its own light or dark base, so the scheme follows it.
+    // Every colour family resolves the requested display mode before material finishing.
     val base = studio.palette(darkTheme)
     val dark = base.isDark
-    val p = (if (studio == StudioPalette.DEFAULT) renewedStudioPalette(base) else base).withMaterial(material)
+    val finish = when {
+        studio != StudioPalette.DEFAULT -> base
+        material == MgsMaterial.GLASS || material == MgsMaterial.HYBRID -> glassReferencePalette(base)
+        else -> renewedStudioPalette(base)
+    }
+    val p = finish.withMaterial(material)
     val scheme = if (dark) {
         darkColorScheme(
             primary = p.primary,

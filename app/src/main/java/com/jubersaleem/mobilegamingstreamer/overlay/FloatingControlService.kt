@@ -576,7 +576,7 @@ class FloatingControlService : Service() {
         }, LinearLayout.LayoutParams(dp(32), dp(32)).apply { rightMargin = dp(10) })
         val titles = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         titles.addView(TextView(this).apply {
-            text = "ARCSTREAM"
+            text = "Mobile Gaming Streamer"
             setTextColor(clayPalette.text.toArgb())
             textSize = 13f
             typeface = Typeface.DEFAULT_BOLD
@@ -1323,15 +1323,16 @@ class FloatingControlService : Service() {
         view.animate().cancel()
         view.visibility = View.VISIBLE
         if (!android.animation.ValueAnimator.areAnimatorsEnabled()) {
-            view.alpha = 1f; view.scaleX = 1f; view.scaleY = 1f
+            view.alpha = 1f; view.scaleX = 1f; view.scaleY = 1f; view.translationY = 0f
             return
         }
         view.pivotX = 0f
         view.pivotY = 0f
         view.alpha = 0f
+        view.translationY = 24f * resources.displayMetrics.density
         view.scaleX = 0.95f
         view.scaleY = 0.95f
-        view.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(180L)
+        view.animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f).setDuration(240L)
             .setInterpolator(android.view.animation.DecelerateInterpolator()).start()
     }
 

@@ -59,7 +59,7 @@ fun DiagnosticsPage(
         ClaySurface(shape = RoundedCornerShape(28.dp)) {
             Column(
                 modifier = Modifier.fillMaxWidth().padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 ClaySectionLabel("Session")
                 ClayKeyValueRow("Capture phase", capturePhase)
@@ -79,7 +79,7 @@ fun DiagnosticsPage(
         ClaySurface(shape = RoundedCornerShape(28.dp)) {
             Column(
                 modifier = Modifier.fillMaxWidth().padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 ClaySectionLabel("Video / network")
                 ClayKeyValueRow(
@@ -103,7 +103,7 @@ fun DiagnosticsPage(
         ClaySurface(shape = RoundedCornerShape(28.dp)) {
             Column(
                 modifier = Modifier.fillMaxWidth().padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 ClaySectionLabel("Audio")
                 ClayKeyValueRow("Microphone", if (micMuted) "MUTED" else "LIVE")

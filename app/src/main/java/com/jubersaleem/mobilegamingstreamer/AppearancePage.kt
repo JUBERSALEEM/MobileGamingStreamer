@@ -116,8 +116,8 @@ fun AppearancePage(
                 )
                 Text(
                     text = "Frost blur applies to glass and hybrid surfaces (Android 12 and newer). " +
-                        "Extrusion applies to neumorphic surfaces. Wallpapers show behind glass and hybrid; " +
-                        "Wallpaper and material are independent. Glass uses translucent ambient colour sampling.",
+                        "Extrusion applies to neumorphic surfaces. All materials support wallpaper choices; " +
+                        "Ambient uses soft colour pools; Aurora uses stronger mesh colours; Matte is solid; Grid uses a line pattern.",
                     color = p.muted,
                     fontSize = 11.sp,
                     lineHeight = 16.sp
@@ -174,7 +174,7 @@ private fun InspectorSlider(
             )
             Text(text = valueText, color = p.muted, fontSize = 12.sp)
         }
-        Slider(
+        StudioMaterialSlider(
             value = value.coerceIn(range.start, range.endInclusive),
             onValueChange = onChange,
             valueRange = range,

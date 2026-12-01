@@ -7,41 +7,37 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import kotlin.math.max
 
-/** Root and glass ambient sample share exactly the same coordinate field. */
+/** One deterministic field for the page and Glass sampler. Every wallpaper choice
+ * now changes geometry/colour, rather than just enlarging a barely visible spot.
+ */
 internal fun DrawScope.drawStudioBackdrop(p: MgsPalette, extent: Size, style: MgsStyleSettings) {
-    if (p.material == MgsMaterial.CLAY) {
-        // Clay lives on a pale opaque stage, never the Glass transmission field.
-        drawRect(Brush.linearGradient(listOf(p.background,
-            mixColor(p.background, p.backgroundDeep, .24f)),
-            start = Offset.Zero, end = Offset(extent.width, extent.height)), size = extent)
-        if (style.wallpaper.spots) {
-            val at = Offset(extent.width * .25f, extent.height * .35f)
-            val radius = max(extent.width, extent.height) * .70f
-            drawCircle(Brush.radialGradient(listOf(p.primary.copy(alpha = if (p.isDark) .04f else .07f),
-                p.primary.copy(alpha = 0f)), at, radius), radius, at)
-        }
-        return
+    val neu = p.material == MgsMaterial.NEUMORPHISM
+    val glass = p.material == MgsMaterial.GLASS || p.material == MgsMaterial.HYBRID
+    val base = if (neu) p.surface else p.background
+    if (style.wallpaper == MgsWallpaper.SOFT_MATTE || style.wallpaper == MgsWallpaper.TACTICAL_GRID) {
+        drawRect(base, size = extent)
+        return // Grid is drawn once by drawMgsRootBackground, including inside Glass.
     }
-    if (p.material == MgsMaterial.NEUMORPHISM) {
-        // Identical page/surface family is required for convincing extrusion.
-        drawRect(p.surface, size = extent)
-        return
-    }
-    drawRect(Brush.linearGradient(listOf(p.background, p.backgroundDeep, p.surfaceDeep),
+    drawRect(Brush.linearGradient(listOf(base,
+        mixColor(base, p.backgroundDeep, if (glass) .65f else .18f)),
         start = Offset.Zero, end = Offset(extent.width, extent.height)), size = extent)
-    if (style.wallpaper.spots) {
-        val radius = max(extent.width, extent.height) * 0.68f * style.wallpaper.spotRadiusScale
-        val positions = listOf(Offset(.14f, .12f), Offset(.86f, .20f), Offset(.20f, .84f))
-        positions.forEachIndexed { index, fraction ->
-            val glass = p.material == MgsMaterial.GLASS || p.material == MgsMaterial.HYBRID
-            val tint = if (glass && !p.isDark) when (index) {
-                0 -> Color(GlassEngineSpec.LIGHT_PINK_ARGB)
-                1 -> Color(GlassEngineSpec.LIGHT_CYAN_ARGB)
-                else -> Color(GlassEngineSpec.LIGHT_VIOLET_ARGB)
-            } else if (index == 1) p.accent else p.primary
-            val at = Offset(fraction.x * extent.width, fraction.y * extent.height)
-            drawCircle(Brush.radialGradient(listOf(tint.copy(alpha = if (p.isDark) .10f else if (glass) .42f else .10f),
-                tint.copy(alpha = 0f)), at, radius), radius, at)
-        }
+    val aurora = style.wallpaper == MgsWallpaper.AURORA
+    val positions = if (aurora) listOf(Offset(.02f, .25f), Offset(.96f, .42f), Offset(.25f, .85f), Offset(.75f, .03f))
+        else listOf(Offset(.08f, .16f), Offset(.92f, .26f), Offset(.20f, .88f))
+    val radius = max(extent.width, extent.height) * if (aurora) .42f else .62f
+    val colours = listOf(Color(GlassEngineSpec.LIGHT_PINK_ARGB), Color(GlassEngineSpec.LIGHT_CYAN_ARGB),
+        Color(GlassEngineSpec.LIGHT_VIOLET_ARGB), p.primary)
+    val alpha = when {
+        glass && p.isDark -> if (aurora) .30f else .22f
+        glass -> if (aurora) .60f else .46f
+        neu -> if (aurora) .10f else .045f
+        p.isDark -> if (aurora) .16f else .07f
+        else -> if (aurora) .22f else .09f
+    }
+    positions.forEachIndexed { index, fraction ->
+        val colour = if (glass || aurora) colours[index % colours.size] else p.primary
+        val at = Offset(fraction.x * extent.width, fraction.y * extent.height)
+        drawCircle(Brush.radialGradient(listOf(colour.copy(alpha = alpha), colour.copy(alpha = 0f)), at, radius),
+            radius, at)
     }
 }

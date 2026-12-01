@@ -119,8 +119,10 @@ fun AetherSettingsPage(
     onDiagnostics: () -> Unit,
     onAbout: () -> Unit,
     onTerms: () -> Unit,
-    onPrivacy: () -> Unit
+    onPrivacy: () -> Unit,
+    showBrandHeader: Boolean = true
 ) {
+    var section by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("Routing") }
     val eventPalette = LocalMgsPalette.current
     var sheet by remember { mutableStateOf<AetherSheet>(AetherSheet.None) }
     var toast by remember { mutableStateOf<Pair<String, Color>?>(null) }
@@ -131,7 +133,8 @@ fun AetherSettingsPage(
 
     Box(Modifier.fillMaxWidth()) {
         Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            // ---- Top panel: brand plate + quick action cluster ----
+            // Standalone previews may show identity; the app shell supplies the shared header.
+            if (showBrandHeader) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -152,7 +155,7 @@ fun AetherSettingsPage(
                     Column(Modifier.weight(1f)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
-                                "AETHERCAST",
+                                "Mobile Gaming Streamer",
                                 color = SettingsThemeTokens.ink,
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.ExtraBold
@@ -173,7 +176,7 @@ fun AetherSettingsPage(
                             )
                         }
                         Text(
-                            "Multi-Relay Deck • v$versionLabel",
+                            "Your mobile studio • v$versionLabel",
                             color = SettingsThemeTokens.inkSecondary,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -200,30 +203,33 @@ fun AetherSettingsPage(
                 }
             }
 
+            }
+            ClayOptionGroup("Settings section", listOf("Routing", "Studio", "App"), section, { section = it })
             // ---- Heading block ----
             Column(Modifier.padding(horizontal = 4.dp)) {
                 Text(
-                    "BROADCAST ROUTING",
+                    "SETTINGS",
                     color = SettingsThemeTokens.skyEyebrow,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.ExtraBold,
                     letterSpacing = 1.7.sp
                 )
                 Text(
-                    "Your studio, your rules",
+                    "Studio controls",
                     color = SettingsThemeTokens.ink,
                     fontSize = 26.sp,
                     fontWeight = FontWeight.ExtraBold,
                     lineHeight = 30.sp
                 )
                 Text(
-                    "Configure stream targets, account auth, and encrypted RTMP endpoints.",
+                    "Routing, studio tools and app preferences — without leaving Settings.",
                     color = SettingsThemeTokens.inkSecondary,
                     fontSize = 13.sp,
                     lineHeight = 18.sp
                 )
             }
 
+            if (section == "Routing") {
             // ---- Streaming destinations ----
             Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Row(
@@ -425,7 +431,9 @@ fun AetherSettingsPage(
                 )
             }
 
-            // ---- Appearance / Neumorphism studio card ----
+            }
+            if (section == "Studio") {
+            // ---- Appearance / studio card ----
             val cardShape = RoundedCornerShape(32.dp)
             Column(
                 modifier = Modifier
@@ -535,13 +543,15 @@ fun AetherSettingsPage(
                 )
             }
 
+            }
+            if (section == "App") {
             // ---- LEGAL & PRIVACY ----
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 NeuSectionEyebrow("LEGAL & PRIVACY")
                 NeuRowCard(
                     icon = Icons.Rounded.Info,
                     iconTint = SettingsThemeTokens.skyEyebrow,
-                    title = "About Aethercast",
+                    title = "About Mobile Gaming Streamer",
                     subtitle = "The relay engine, build info and studio architecture.",
                     onClick = onAbout
                 )
@@ -561,6 +571,7 @@ fun AetherSettingsPage(
                 )
             }
 
+            }
             Text(
                 "Preferences are saved on this device. No account is required.",
                 color = SettingsThemeTokens.inkFaint,

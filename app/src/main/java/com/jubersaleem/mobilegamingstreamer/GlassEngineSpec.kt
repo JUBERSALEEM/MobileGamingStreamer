@@ -8,7 +8,8 @@ internal object GlassEngineSpec {
     const val LIGHT_PINK_ARGB: Long = 0xFFE838F5
     const val LIGHT_CYAN_ARGB: Long = 0xFF00CBEA
     const val LIGHT_VIOLET_ARGB: Long = 0xFF7548F0
-    const val RIM_DP = 1.2f
+    const val ACTION_BLUE_ARGB: Long = 0xFF3854D9
+    const val RIM_DP = 1.35f
     const val SELECTED_RIM_DP = 2f
     const val SHEEN_EXTENT = .55f
     const val SPECULAR_X = .20f
@@ -19,10 +20,11 @@ internal object GlassEngineSpec {
         val sheenAlpha: Float,
         val rimAlpha: Float,
         val colourTransmission: Float,
-        val selectionAlpha: Float
+        val selectionAlpha: Float,
+        val plateAlpha: Float
     )
 
-    fun resolve(dark: Boolean, action: Boolean, inset: Boolean, pressed: Float, hybrid: Boolean): OpticalRecipe {
+    fun resolve(dark: Boolean, action: Boolean, inset: Boolean, pressed: Float, hybrid: Boolean, level: Int = 2): OpticalRecipe {
         val pressure = pressed.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f
         return OpticalRecipe(
             fillAlpha = when {
@@ -34,7 +36,14 @@ internal object GlassEngineSpec {
             sheenAlpha = (if (dark) .025f else .30f) * (1f - .5f * pressure),
             rimAlpha = if (dark) .42f else .90f,
             colourTransmission = if (action) 0f else if (dark) .025f else .16f,
-            selectionAlpha = if (dark) .06f else .10f
+            selectionAlpha = if (dark) .06f else .10f,
+            plateAlpha = if (action) 0f else when {
+                dark -> if (inset) .08f else .12f
+                inset -> .18f
+                level <= 0 -> .14f
+                level == 1 -> .22f
+                else -> .30f
+            }
         )
     }
 }

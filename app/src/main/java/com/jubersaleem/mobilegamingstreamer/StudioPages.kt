@@ -954,7 +954,7 @@ private fun GradeSliderRow(
                 fontFamily = FontFamily.Monospace
             )
         }
-        Slider(
+        StudioMaterialSlider(
             value = value.coerceIn(range.start, range.endInclusive),
             onValueChange = onChange,
             valueRange = range,
@@ -987,6 +987,7 @@ fun AudioMixerPage(
     micMuted: Boolean = false,
     onMicMuted: (Boolean) -> Unit = {}
 ) {
+    var audioSection by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("Sources") }
     val p = LocalMgsPalette.current
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         ClayPageHeader(
@@ -995,6 +996,8 @@ fun AudioMixerPage(
             subtitle = "Balance game playback and your microphone before you go live."
         )
 
+        ClayOptionGroup("Audio section", listOf("Sources", "Voice", "Compatibility"), audioSection, { audioSection = it })
+        if (audioSection == "Sources") {
         ClaySurface(shape = RoundedCornerShape(30.dp)) {
             Column(
                 modifier = Modifier
@@ -1037,6 +1040,8 @@ fun AudioMixerPage(
             }
         }
 
+        }
+        if (audioSection == "Voice") {
         ClaySurface(shape = RoundedCornerShape(30.dp)) {
             Column(
                 modifier = Modifier
@@ -1104,15 +1109,13 @@ fun AudioMixerPage(
                 ClayGroove()
                 ClaySectionLabel("Capture diagnostics")
                 Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .then(clayInsetModifier(RoundedCornerShape(20.dp)))
-                        .padding(horizontal = 14.dp, vertical = 6.dp)
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     ClayKeyValueRow("Microphone source", AudioRouteLabels.micSourceLabel(micSource), audioCaptureActive && micSource != AudioRouteLabels.SOURCE_NONE)
                     ClayKeyValueRow("External input", if (headsetConnected) "DETECTED" else "NONE", headsetConnected)
-                    ClayKeyValueRow("Stream audio", if (streamAudioMuted) "MUTED" else "LIVE", !streamAudioMuted && audioCaptureActive)
-                    ClayKeyValueRow("Microphone", if (micMuted) "MUTED" else "LIVE", !micMuted && audioCaptureActive)
+                    ClayKeyValueRow("Stream audio", if (streamAudioMuted) "MUTED" else if (audioCaptureActive) "LIVE" else "UNMUTED", !streamAudioMuted && audioCaptureActive)
+                    ClayKeyValueRow("Microphone", if (micMuted) "MUTED" else if (audioCaptureActive) "LIVE" else "UNMUTED", !micMuted && audioCaptureActive)
                     ClayKeyValueRow("Audio capture", if (audioCaptureActive) "ACTIVE" else "IDLE", audioCaptureActive)
                 }
                 // N6 independent mic mute: the mic leg only — game
@@ -1133,6 +1136,8 @@ fun AudioMixerPage(
             }
         }
 
+        }
+        if (audioSection == "Compatibility") {
         ClaySurface(shape = RoundedCornerShape(30.dp)) {
             Column(
                 modifier = Modifier
@@ -1178,6 +1183,7 @@ fun AudioMixerPage(
                     modifier = Modifier.fillMaxWidth()
                 )
             }
+        }
         }
     }
 }

@@ -36,7 +36,7 @@ enum class MgsWallpaper(
 /**
  * Global surface-style settings chosen on the Appearance page. Defaults are the shipped
  * look, so nothing changes until a control is moved. Glass fill is not a setting: it is
- * fixed at 0% (see [GlassTokens]).
+ * defined by GlassEngineSpec rather than a user-adjustable percentage.
  */
 data class MgsStyleSettings(
     val wallpaper: MgsWallpaper = MgsWallpaper.AMBIENT,

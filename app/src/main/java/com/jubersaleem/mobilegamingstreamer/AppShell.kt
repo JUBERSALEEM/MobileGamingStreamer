@@ -370,7 +370,6 @@ fun StudioShell(
 ) {
     val palette = LocalMgsPalette.current
     val style = LocalMgsStyle.current
-    val skyRoute = state.page == "SETTINGS"
     if (state.startupGuideVisible && state.broadcastConsentSummary == null &&
         !state.showAccessibilityDisclosure && state.crashReport == null) {
         StartupPipelineDialog(state, actions)
@@ -521,6 +520,10 @@ fun StudioShell(
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .mainTabSwipe(state.page,
+                enabled = state.page in listOf("STREAM", "SCENES", "AUDIO", "SETTINGS") &&
+                    state.sceneRoute !is SceneStudioRoute.Editor && !state.startupGuideVisible,
+                onSelect = actions.onPageChange)
             .drawBehind { drawMgsRootBackground(palette, size, style) }
     ) {
         Column(Modifier.fillMaxSize()) {
@@ -533,19 +536,19 @@ fun StudioShell(
                     .padding(horizontal = 18.dp, vertical = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                if (!skyRoute) {
-                    ClayTopBar(
-                        onSettings = { actions.onPageChange("SETTINGS") },
-                        statusPill = when (classifyBroadcastStatus(state.status, state.broadcastActive, state.broadcastStarting)) {
-                            BroadcastStatusKind.LIVE -> "ON AIR" to ClayTone.Live
-                            BroadcastStatusKind.PARTIAL -> "PARTLY LIVE" to ClayTone.Warning
-                            BroadcastStatusKind.RECONNECTING -> "RECONNECTING" to ClayTone.Warning
-                            BroadcastStatusKind.STARTING -> "CONNECTING" to ClayTone.Active
-                            BroadcastStatusKind.ERROR -> "ERROR" to ClayTone.Alert
-                            BroadcastStatusKind.STANDBY -> null
+                StudioTopPanel(
+                    page = state.page,
+                    status = classifyBroadcastStatus(state.status, state.broadcastActive, state.broadcastStarting).name,
+                    onBack = {
+                        when {
+                            state.page == "SCENES" && state.sceneRoute is SceneStudioRoute.Editor -> actions.onEditScene(null)
+                            state.page in listOf("AUDIO", "SCENES", "SETTINGS") -> actions.onPageChange("STREAM")
+                            state.page != "STREAM" -> actions.onPageChange("SETTINGS")
                         }
-                    )
-                }
+                    },
+                    onToggleMode = { actions.onThemeModeChange(if (palette.isDark) ThemeMode.LIGHT else ThemeMode.DARK) },
+                    onSettings = { actions.onPageChange("SETTINGS") }
+                )
                 // One quality page, two sections. Stream > Video quality is the
                 // simple page; Settings > Advanced hosts the detailed section.
                 // Both read the same state, so no control is duplicated.
@@ -969,6 +972,7 @@ private fun ClayBuildBadge(build: String) {
 private fun AetherSettingsSlot(state: StudioUiState, actions: StudioActions) {
     AetherSettingsPage(
         versionLabel = MgsVersionName,
+        showBrandHeader = false,
         destinations = state.outputDestinations,
         customRecords = state.customDestinations,
         customDestinationKeys = state.customDestinationKeys,

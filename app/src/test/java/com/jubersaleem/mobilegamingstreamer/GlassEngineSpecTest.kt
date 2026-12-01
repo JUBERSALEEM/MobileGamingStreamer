@@ -25,4 +25,12 @@ class GlassEngineSpecTest {
         assertEquals(sheen(1f), sheen(5f), .0001f)
         assertTrue(sheen(1f) < sheen(0f))
     }
+    @Test fun plateRolesHaveDistinctOpticsWithoutTintingPrimaryActions() {
+        val card = GlassEngineSpec.resolve(false, false, false, 0f, false, level = 2)
+        val chip = GlassEngineSpec.resolve(false, false, false, 0f, false, level = 0)
+        val action = GlassEngineSpec.resolve(false, true, false, 0f, false)
+        assertTrue(card.plateAlpha > chip.plateAlpha)
+        assertEquals(0f, action.plateAlpha, .0001f)
+    }
+
 }

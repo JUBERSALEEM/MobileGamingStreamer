@@ -1,3 +1,14 @@
+## 0.5.62-dev
+
+- Refresh shared Glass styling with light/dark reference-inspired palettes, translucent plates, purple/blue actions and circular slider thumbs.
+- Make Ambient and Aurora wallpaper compositions distinct across materials; improve Audio and diagnostics spacing and key/value readability.
+- Add horizontal main-tab navigation while excluding scene editing and child-consumed gestures.
+- Add a compact shared Mobile Gaming Streamer header with Back and light/dark controls; refresh launcher and in-app controller/broadcast artwork.
+- Split Settings into Routing/Studio/App and Audio into Sources/Voice/Compatibility sections.
+- Add shared dialog entrance animation, floating-panel entrance motion, and deliberate long downward swipe dismissal for Compose sheets/dialogs. Floating overlay anywhere-dismiss and popup exit animations are not included.
+- Add gesture-policy regression tests and document the ARCSTREAM scene-engine audit and phased port plan. The scene port is NOT implemented; this release does not claim to fix the reported broken scene engine.
+- Physical-device visual, gesture, performance and stream-playback acceptance remains pending; generated design illustrations are excluded.
+
 ## 0.5.61-dev
 
 - Separate Glass, Neumorphism and Clay into dedicated renderers with reusable platform-independent material recipes; remove stacked mixed-engine skins.

@@ -12,6 +12,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.RenderEffect
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asComposeRenderEffect
@@ -66,10 +67,25 @@ internal fun Modifier.glassMaterial(
                 null
             }
             val action = fill == palette.primary || fill == palette.primaryDeep
+            val neutral = fill == palette.surface || fill == palette.elevated ||
+                fill == palette.inset || fill == palette.surfaceDeep
+            val level = when (rank) { ClayRank.Chip -> 0; ClayRank.Control -> 1; ClayRank.Card -> 2 }
             val optics = GlassEngineSpec.resolve(isDark, action, insetWell, pressed,
-                palette.material == MgsMaterial.HYBRID)
+                palette.material == MgsMaterial.HYBRID, level)
             val fillAlpha = optics.fillAlpha
-            val fillColor = fill.copy(alpha = fillAlpha)
+            // Neutral plates are luminous rather than grey slabs. Semantic fills retain colour.
+            val fillColor = (if (neutral && !isDark) Color.White else fill).copy(alpha = fillAlpha)
+            val plateBrush = Brush.horizontalGradient(listOf(
+                Color(GlassEngineSpec.LIGHT_PINK_ARGB).copy(alpha = optics.plateAlpha),
+                palette.primary.copy(alpha = optics.plateAlpha * .65f),
+                Color(GlassEngineSpec.LIGHT_CYAN_ARGB).copy(alpha = optics.plateAlpha)))
+            val actionBrush = Brush.horizontalGradient(listOf(palette.primary.copy(alpha = optics.fillAlpha),
+                if (isDark) mixColor(palette.primary, palette.elevated, .16f)
+                else Color(GlassEngineSpec.ACTION_BLUE_ARGB).copy(alpha = optics.fillAlpha)))
+            val softDrop = (8 downTo 1).map { step ->
+                palette.primaryDeep.copy(alpha = if (isDark) .018f else .014f) to
+                    Stroke(width = (step * 2.4f).dp.toPx())
+            }
             val sheen = optics.sheenAlpha
             val rimWidth = GlassEngineSpec.RIM_DP.dp.toPx()
             val transmittedColour = Brush.linearGradient(listOf(
@@ -102,6 +118,13 @@ internal fun Modifier.glassMaterial(
                 val pos = origin.value
                 val w = size.width
                 val h = size.height
+                if (!insetWell && rank != ClayRank.Chip) {
+                    clipPath(path, clipOp = ClipOp.Difference) {
+                        translate(top = 5.dp.toPx()) {
+                            softDrop.forEach { (colour, stroke) -> drawPath(path, colour, style = stroke) }
+                        }
+                    }
+                }
                 if (blur != null && w >= 1f && h >= 1f) {
                     blurLayer.renderEffect = blur
                     blurLayer.record(this, layoutDirection, IntSize(w.toInt(), h.toInt())) {
@@ -120,7 +143,11 @@ internal fun Modifier.glassMaterial(
                         }
                     }
                 }
-                if (fillAlpha > 0f) drawPath(path, color = fillColor)
+                if (action) drawPath(path, brush = actionBrush)
+                else {
+                    if (fillAlpha > 0f) drawPath(path, color = fillColor)
+                    if (neutral && optics.plateAlpha > 0f) drawPath(path, brush = plateBrush)
+                }
                 if (optics.colourTransmission > 0f) drawPath(path, brush = transmittedColour)
                 if (selected && tint.alpha > 0f) {
                     drawPath(path, color = tint)
