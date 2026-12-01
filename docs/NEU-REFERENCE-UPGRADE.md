@@ -70,3 +70,8 @@ No APK was packaged or released, and instrumentation was compiled rather than ex
 ![Neu quality and broadcast action](../audit/ui-render-review/reference_neu_ice_02_live_actions.png)
 
 ![Neu diagnostics after intrinsic-width repair](../audit/ui-render-review/reference_neu_ice_08_session.png)
+
+
+## 0.5.66 signed APK follow-up
+
+The release candidate additionally replaces the floating-view palette fallback with the shared main/overlay resolver, removes the unused former header and fixed Neu swatches, and uses raised Neu switch rows with green borderless tracks. [Release0.5.66](RELEASE-0.5.66.md) records the exact APK/source/signature/digest. Full build46704114876 passed unit/native-render/lint/signing/packaging gates and API34 emulator install/launch plus20instrumentation/compositor tests. Publisher46707702097 released the same verified bytes as a pre-release, with physical-device/receiver/performance acceptance still pending.
