@@ -1,3 +1,13 @@
+## 0.5.63-dev
+
+- Add the first ARCSTREAM-inspired normalized scene geometry contract and a compatibility bridge preserving legacy capture FIT/FILL/CROP placement.
+- Add read-only legacy text/image quad conversion and shared NDC conversion; no saved-scene migration or full normalized editor/compositor takeover yet.
+- Refresh editor gesture callbacks and cancel stale coordinate/locked/deleted-target gestures; clear snap guides on cancellation.
+- Move image/video-poster preview decoding off the main thread and key it by media identity rather than drag geometry.
+- Add geometry, capture parity, legacy conversion and live-apply safety regression tests.
+- Archive redundant standalone emulator, UI-screenshot and development workflows; retain signed APK build/internal emulator verification and verified-build publishing.
+- Scene port remains incomplete. This is a regression-test candidate, not a claim that the reported physical-device scene failure is fixed. Follow docs/SCENE-PORT-APK-TEST-CHECKLIST.md.
+
 ## 0.5.62-dev
 
 - Refresh shared Glass styling with light/dark reference-inspired palettes, translucent plates, purple/blue actions and circular slider thumbs.

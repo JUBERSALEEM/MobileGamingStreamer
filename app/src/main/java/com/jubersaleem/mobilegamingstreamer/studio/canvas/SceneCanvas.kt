@@ -167,16 +167,24 @@ fun ScenePreviewCanvas(
     // K5: lock lives on the layer (editor-only, never in specs).
     val lockedById = remember(scene) { scene.layers.associate { it.id to it.locked } }
     val specById = remember(measured) { measured.associate { it.first.id to it.first } }
-    val imageById = remember(measured) {
-        measured.filter {
-            it.first.kind == SceneLayerKind.IMAGE || it.first.kind == SceneLayerKind.VIDEO
-        }.associate { triple ->
-            val uri = triple.first.imageUri
-            triple.first.id to if (uri == null) null
-            else if (triple.first.kind == SceneLayerKind.VIDEO) {
-                SceneVideoProbe.posterBitmap(previewContext, uri, 512)?.asImageBitmap()
-            } else {
-                SceneImageLoader.loadThumbnailBitmap(previewResolver, uri, 512)?.asImageBitmap()
+    // Content-only keys: dragging/rotating a layer must not re-decode media.
+    // Decode on IO, never in composition on the main thread. produceState
+    // cancellation prevents an obsolete request publishing into a newer scene.
+    val mediaRequests = measured.filter {
+        it.first.kind == SceneLayerKind.IMAGE || it.first.kind == SceneLayerKind.VIDEO
+    }.map { Triple(it.first.id, it.first.kind, it.first.imageUri) }
+    val imageById by androidx.compose.runtime.produceState<Map<String, androidx.compose.ui.graphics.ImageBitmap?>>(
+        initialValue = emptyMap(), key1 = mediaRequests, key2 = previewResolver
+    ) {
+        value = emptyMap()
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            mediaRequests.associate { (id, kind, uri) ->
+                id to if (uri == null) null
+                else if (kind == SceneLayerKind.VIDEO) {
+                    SceneVideoProbe.posterBitmap(previewContext, uri, 512)?.asImageBitmap()
+                } else {
+                    SceneImageLoader.loadThumbnailBitmap(previewResolver, uri, 512)?.asImageBitmap()
+                }
             }
         }
     }
@@ -194,7 +202,7 @@ fun ScenePreviewCanvas(
         )
     }
     // Gesture loop reads (fresh via updated-state; the loop itself
-    // keys on scene.id only, so 20fps anim recomputes never break a
+    // keys on scene/selection/canvas dimensions, so animation ticks never break a
     // drag mid-stroke).
     val boxesForGestures = rememberUpdatedState(boxes)
     val layersForGestures = rememberUpdatedState(scene.layers)

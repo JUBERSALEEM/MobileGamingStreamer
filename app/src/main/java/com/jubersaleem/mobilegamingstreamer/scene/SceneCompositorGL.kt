@@ -614,20 +614,14 @@ internal class SceneCompositorGL(
     /** Called only on handlerForCallbacks (the GL owner). Output remains fixed. */
     fun resizeCapture(width: Int, height: Int) {
         if (!glReady || width <= 0 || height <= 0) return
+        val capturePlan = SceneCapturePlanBridge.resolve(
+            width, height, layout.outputWidth, layout.outputHeight,
+            captureProfile.scaling, captureProfile.cropPanPercent, captureProfile.cropTiltPercent
+        ) ?: return // Invalid geometry must keep the last-good viewport, never crash a callback.
         geometryTracePending = true
         inputSurfaceTexture?.setDefaultBufferSize(width, height)
-        val placement = (com.jubersaleem.mobilegamingstreamer.capture.OutputTransform.resolve(
-            width, height, layout.outputWidth, layout.outputHeight,
-            captureProfile.scaling,
-            cropPanPercent = captureProfile.cropPanPercent,
-            cropTiltPercent = captureProfile.cropTiltPercent
-        ) as com.jubersaleem.mobilegamingstreamer.capture.OutputTransform.Result.Success).placement
-        captureViewport = placement.destination
-        val crop = placement.sourceCrop
-        // Crop first, then apply the producer's flip/inset matrix when drawing.
-        captureCrop = floatArrayOf(crop.left.toFloat() / width,
-            1f - crop.bottom.toFloat() / height, crop.width.toFloat() / width,
-            crop.height.toFloat() / height)
+        captureViewport = capturePlan.viewport
+        captureCrop = capturePlan.producerCrop()
     }
 
     private var captureViewport = com.jubersaleem.mobilegamingstreamer.capture.OutputTransform.Rect(

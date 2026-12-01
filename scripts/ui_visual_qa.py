@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Capture real screenshots of the installed debug app on a running emulator.
 
-Used by `.github/workflows/android-ui-screenshots.yml`. It never draws or
+Previously used by the archived standalone UI workflow (see docs/workflow-archive/). It never draws or
 composes images: every PNG is an `adb exec-out screencap` of the running
 application. It drives the app through its own UI (taps and back presses),
 and it verifies each screen before capturing it:
