@@ -169,7 +169,7 @@ fun StreamControlCentrePage(
             enabled = canGoLive && !broadcastStarting, modifier = Modifier.fillMaxWidth())
         if (broadcastStarting && !broadcastActive)
             ClayButton(label = "CANCEL STARTUP", onClick = onStopLive, style = ClayButtonStyle.Raised, modifier = Modifier.fillMaxWidth())
-        Text("GO LIVE asks Android for screen-sharing consent before publishing to the selected destinations.",
+        Text("GO LIVE asks Android for screen-sharing consent. Choose Share One App or Share Entire Screen before publishing to the selected destinations.",
             color = p.muted, fontSize = 11.sp, lineHeight = 16.sp)
         if (destinations.count { it.enabled } > 1) {
             ClayButton("SAME OUTPUT FOR SELECTED PLATFORMS", onMatchSelectedOutputs,

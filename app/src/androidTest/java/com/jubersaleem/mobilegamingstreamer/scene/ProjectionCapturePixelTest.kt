@@ -16,8 +16,6 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
-import com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfile
-import com.jubersaleem.mobilegamingstreamer.destinations.ScalingMode
 import com.pedro.library.view.GlStreamInterface
 import java.io.File
 import java.util.concurrent.CountDownLatch
@@ -45,7 +43,7 @@ class ProjectionCapturePixelTest {
         val height = if (landscape) 360 else 640
         val reader = ImageReader.newInstance(width, height, PixelFormat.RGBX_8888, 3)
         var projection: MediaProjection? = null
-        var source: SceneSource? = null
+        var source: ReferenceSceneSource? = null
         var library: GlStreamInterface? = null
         val scenario = ActivityScenario.launch<ProjectionProbeActivity>(
             Intent(context, ProjectionProbeActivity::class.java).putExtra("landscape", landscape))
@@ -63,8 +61,14 @@ class ProjectionCapturePixelTest {
                 start(); addMediaCodecSurface(reader.surface)
             }
             library = renderer
-            val capture = SceneSource(context, requireNotNull(projection),
-                captureProfile = DestinationProfile(scaling = ScalingMode.FILL))
+            com.arcstream.studio.engine.BroadcastSceneHolder.install(context)
+            com.arcstream.studio.engine.BroadcastSceneHolder.programme = com.arcstream.studio.ui.model.SceneState(
+                "projection-probe", "Projection probe",
+                if (landscape) com.arcstream.studio.ui.model.SceneAspect.HORIZONTAL else com.arcstream.studio.ui.model.SceneAspect.VERTICAL,
+                sources = listOf(com.arcstream.studio.ui.model.SceneLayer("screen", "Synthetic capture",
+                    com.arcstream.studio.ui.model.SceneSourceKind.SCREEN, 0f, 0f, 1f, 1f,
+                    fit = com.arcstream.studio.ui.model.LayerFit.FILL)))
+            val capture = ReferenceSceneSource(context, requireNotNull(projection))
             source = capture
             assertTrue(capture.init(width, height, 30, 0))
             capture.start(renderer.surfaceTexture)
@@ -97,6 +101,7 @@ class ProjectionCapturePixelTest {
             assertTrue("Actual projection/scene/library output did not cover expected quadrants: $samples", accepted)
         } finally {
             source?.release()
+            com.arcstream.studio.engine.BroadcastSceneHolder.endProgramme()
             library?.stop()
             projection?.stop()
             reader.close()

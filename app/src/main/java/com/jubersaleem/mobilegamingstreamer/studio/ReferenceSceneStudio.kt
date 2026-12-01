@@ -15,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.testTag
 import com.arcstream.studio.capture.CameraCaptureProvider
 import com.arcstream.studio.capture.rememberScreenShare
 import com.arcstream.studio.engine.BroadcastSceneHolder
@@ -29,9 +30,11 @@ import kotlinx.coroutines.delay
 /** Replacement scene route. Never translates gestures into the retired legacy scene model. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ReferenceSceneStudio(broadcastActive: Boolean, onClose: () -> Unit, onOrientation: (String) -> Unit) {
+fun ReferenceSceneStudio(broadcastActive: Boolean, onClose: () -> Unit, onOrientation: (String) -> Unit,
+    libraryOverride: com.arcstream.studio.ui.model.SceneStudioState? = null,
+    saveOverride: (() -> Boolean)? = null, initialEditorId: String? = null) {
     val context = LocalContext.current
-    val loaded = remember { runCatching { ReferenceScenes.library(context) } }
+    val loaded = remember(context, libraryOverride) { runCatching { libraryOverride ?: ReferenceScenes.library(context) } }
     val library = loaded.getOrNull()
     if (library == null) {
         Column(Modifier.fillMaxSize().safeDrawingPadding().padding(20.dp)) {
@@ -40,7 +43,7 @@ fun ReferenceSceneStudio(broadcastActive: Boolean, onClose: () -> Unit, onOrient
         }
         return
     }
-    var editor by remember { mutableStateOf<String?>(null) }
+    var editor by remember(library, initialEditorId) { mutableStateOf(initialEditorId?.takeIf { id -> library.scenes.any { it.id == id } }) }
     var error by remember { mutableStateOf<String?>(null) }
     var pendingScreenLayer by remember { mutableStateOf<String?>(null) }
     var renameId by remember { mutableStateOf<String?>(null) }
@@ -51,10 +54,11 @@ fun ReferenceSceneStudio(broadcastActive: Boolean, onClose: () -> Unit, onOrient
     val cameraPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) BroadcastSceneHolder.refreshSources() else error = "Camera permission was not granted."
     }
-    fun save() = ReferenceScenes.save(context).also { if (!it) error = "Scene save failed; keep this page open and retry." }
+    fun save() = (saveOverride?.invoke() ?: ReferenceScenes.save(context)).also { if (!it) error = "Scene save failed; keep this page open and retry." }
     BackHandler { if (editor != null) { if (save()) editor = null } else onClose() }
     val lifecycle = (context as? androidx.lifecycle.LifecycleOwner)?.lifecycle
     DisposableEffect(lifecycle) {
+        BroadcastSceneHolder.install(context)
         ReferenceScenes.editorAttached = true
         fun syncCamera() {
             CameraCaptureProvider.setUiVisible(lifecycle?.currentState?.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED) == true)
@@ -65,7 +69,7 @@ fun ReferenceSceneStudio(broadcastActive: Boolean, onClose: () -> Unit, onOrient
         syncCamera()
         onDispose {
             lifecycle?.removeObserver(observer)
-            ReferenceScenes.save(context)
+            saveOverride?.invoke() ?: ReferenceScenes.save(context)
             ReferenceScenes.editorAttached = false
             CameraCaptureProvider.setUiVisible(false)
             if (BroadcastSceneHolder.programme == null) {
@@ -98,7 +102,7 @@ fun ReferenceSceneStudio(broadcastActive: Boolean, onClose: () -> Unit, onOrient
             com.arcstream.studio.ui.theme.SurfaceEngineStyle.NEUMORPHISM
         else com.arcstream.studio.ui.theme.SurfaceEngineStyle.CLAYMORPHISM) {
         Surface(Modifier.fillMaxSize()) {
-            if (editor != null) SceneEngineEditor(
+            if (editor != null) Box(Modifier.fillMaxSize().testTag("reference_scene_editor")) { SceneEngineEditor(
                 library = library, sceneId = scene.id,
                 screenShare = share.session(),
                 onRequestScreenShare = ::requestShare,
@@ -110,7 +114,7 @@ fun ReferenceSceneStudio(broadcastActive: Boolean, onClose: () -> Unit, onOrient
                 onClose = { editor = null },
                 onPersistenceError = { error = "Could not save scene. Original saved library has been retained." },
                 onMediaError = { error = it }
-            ) else Column(Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp)) {
+            ) } else Column(Modifier.fillMaxSize().testTag("reference_scenes_home").safeDrawingPadding().padding(16.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text("Scene studio", style = MaterialTheme.typography.headlineSmall)
                     TextButton(onClick = { if (save()) onClose() }) { Text("Close") }
@@ -129,7 +133,7 @@ fun ReferenceSceneStudio(broadcastActive: Boolean, onClose: () -> Unit, onOrient
                 LocalProgrammeMonitor(scene, broadcastActive)
                 LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     items(library.scenes, key = { it.id }) { entry ->
-                        Card(Modifier.fillMaxWidth()) {
+                        Card(Modifier.fillMaxWidth().testTag("reference_scene_card_${entry.id}")) {
                             Column(Modifier.padding(12.dp)) {
                                 Text(entry.name + if (entry.id == library.activeSceneId) " · selected" else "")
                                 Text(entry.aspect.label + " · " + entry.summary, style = MaterialTheme.typography.bodySmall)
@@ -182,20 +186,25 @@ private fun LocalProgrammeMonitor(scene: SceneState, broadcastActive: Boolean) {
     val lifecycle = (LocalContext.current as? androidx.lifecycle.LifecycleOwner)?.lifecycle
     LaunchedEffect(scene, lifecycle, broadcastActive) {
         val renderer = ProgrammeRenderer()
-        try { while (true) {
-            if (lifecycle?.currentState?.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED) != true) {
-                frame = null
-                delay(250)
-                continue
+        var lastDrawNanos = Long.MIN_VALUE
+        try {
+            while (true) {
+                if (lastDrawNanos != Long.MIN_VALUE) {
+                    val now = androidx.compose.animation.core.withInfiniteAnimationFrameNanos { it }
+                    if (now - lastDrawNanos < 250_000_000L) continue
+                    lastDrawNanos = now
+                }
+                if (lifecycle?.currentState?.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED) == true) {
+                    val aspect = if (broadcastActive) BroadcastSceneHolder.programmeScene().aspect else scene.aspect
+                    val width = if (aspect.portrait) 180 else 320
+                    val height = if (aspect.portrait) 320 else 180
+                    frame = android.graphics.Bitmap.createBitmap(width, height, android.graphics.Bitmap.Config.ARGB_8888).also {
+                        renderer.draw(android.graphics.Canvas(it), width, height, if (broadcastActive) null else scene)
+                    }
+                } else frame = null
+                if (lastDrawNanos == Long.MIN_VALUE) lastDrawNanos = 0L
             }
-            val aspect = if (broadcastActive) BroadcastSceneHolder.programmeScene().aspect else scene.aspect
-            val width = if (aspect.portrait) 180 else 320
-            val height = if (aspect.portrait) 320 else 180
-            frame = android.graphics.Bitmap.createBitmap(width, height, android.graphics.Bitmap.Config.ARGB_8888).also {
-                renderer.draw(android.graphics.Canvas(it), width, height, if (broadcastActive) null else scene)
-            }
-            delay(250)
-        } } finally { renderer.release() }
+        } finally { renderer.release() }
     }
     Text(if (broadcastActive) "PROGRAMME COMPOSITION · NOT RECEIVER PLAYBACK" else "LOCAL DRAFT OUTPUT · NOT BROADCASTING", style = MaterialTheme.typography.labelSmall)
     frame?.let { bitmap -> androidx.compose.foundation.Image(bitmap = bitmap.asImageBitmap(),
