@@ -837,7 +837,7 @@ fun StudioShell(
             }
             NeuNavDock(
                 items = clayNavItems,
-                selected = state.page,
+                selected = if (state.page in clayNavItems.map { it.route }) state.page else "SETTINGS",
                 onSelect = actions.onPageChange,
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
             )
