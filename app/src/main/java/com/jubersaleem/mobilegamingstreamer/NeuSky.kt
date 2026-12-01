@@ -75,56 +75,8 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.delay
 
-/** Legacy reference swatches and easing. Production Settings components below
- * resolve colour/material roles from the active composition instead of these
- * fixed demo swatches. No account or streaming behavior lives in this skin.
- */
+/** Shared reference easing only. All surface/ink roles come from the active palette. */
 object NeuSky {
-    // ---- Ink ----
-    val ink = Color(0xFF0F2942)
-    val inkDeep = Color(0xFF1B3650)
-    val inkSecondary = Color(0xFF486885)
-    val inkMuted = Color(0xFF53718E)
-    val inkFaint = Color(0xFF5B7B98)
-
-    // ---- Accent hues ----
-    val rose = Color(0xFFE11D48)
-    val emerald = Color(0xFF059669)
-    val emeraldDot = Color(0xFF16A34A)
-    val emeraldBadge = Color(0xFF047857)
-    val amber = Color(0xFFD97706)
-    val amberText = Color(0xFFB45309)
-    val sky = Color(0xFF0284C7)
-    val skyEyebrow = Color(0xFF0369A1)
-    val slateDot = Color(0xFF64748B)
-    val soonDot = Color(0xFF94A3B8)
-
-    // ---- Surfaces (145–155° gradients, exactly as specified) ----
-    val raisedBrush = Brush.linearGradient(
-        listOf(Color(0xFFFAFDFF), Color(0xFFD6E8F7)),
-        start = Offset.Zero, end = Offset.Infinite
-    )
-    val insetBrush = Brush.linearGradient(
-        listOf(Color(0xFFC7DDF0), Color(0xFFEFF8FF)),
-        start = Offset.Zero, end = Offset.Infinite
-    )
-    val pageBrush = Brush.linearGradient(
-        listOf(Color(0xFFF1F8FF), Color(0xFFE7F2FC), Color(0xFFDCECF9))
-    )
-    val sheetBrush = Brush.verticalGradient(listOf(Color(0xFFF7FBFF), Color(0xFFDCECF9)))
-    val toggleOnBrush = Brush.linearGradient(listOf(Color(0xFF22C55E), Color(0xFF15803D)))
-    val brandBrush = Brush.linearGradient(listOf(Color(0xFF0EA5E9), Color(0xFF2563EB), Color(0xFF4338CA)))
-    val signInBrush = Brush.linearGradient(listOf(Color(0xFF0EA5E9), Color(0xFF2563EB)))
-    val saveBrush = Brush.linearGradient(listOf(Color(0xFF10B981), Color(0xFF059669)))
-
-    // ---- Shadows (rgba from the spec) ----
-    val shadowDark = Color(0xB08AB1D3)   // rgba(138,177,211,0.68)
-    val shadowLight = Color(0xFAFFFFFF)  // rgba(255,255,255,0.98)
-    val insetDark = Color(0xD1729CC1)    // rgba(114,156,193,0.82)
-    val insetLight = Color(0xFCFFFFFF)
-    val scrim = Color(0x470F2942)        // rgba(15,41,66,0.28)
-
-    /** The mockup's sheet easing: cubic-bezier(0.22, 1, 0.36, 1). */
     val sheetEasing = androidx.compose.animation.core.CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
 }
 

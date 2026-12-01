@@ -13,7 +13,10 @@ class DynamicThemeTest(unittest.TestCase):
     def test_overlay_resolves_saved_palette(self):
         text = (SRC / 'overlay/OverlayTheme.kt').read_text()
         self.assertIn('ThemePrefs.decodePalette', text)
-        self.assertIn('.withMaterial(material(prefs))', text)
+        self.assertIn('resolveStudioPalette(choice, darkTheme, material(prefs))', text)
+        resolver = (SRC / 'StudioThemeResolver.kt').read_text()
+        self.assertIn('referenceNeuPalette(base, studio)', resolver)
+        self.assertIn('finish.withMaterial(material)', resolver)
         self.assertNotIn('= ArcOverlayStyle.palette', text)
     def test_listener_has_lifecycle_cleanup(self):
         text = (SRC / 'overlay/FloatingControlService.kt').read_text()

@@ -1,6 +1,5 @@
 package com.jubersaleem.mobilegamingstreamer
 
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -54,7 +53,6 @@ import com.jubersaleem.mobilegamingstreamer.studio.accounts.accountLinkStatus
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -844,95 +842,6 @@ fun StudioShell(
         }
     }
 }
-
-/**
- * Sculpted clay header: studio identity, a live broadcast pill only while a
- * session is getting started, running or faulted, the build badge and the
- * settings shortcut.
- */
-@Composable
-private fun ClayTopBar(onSettings: () -> Unit, statusPill: Pair<String, ClayTone>?) {
-    val palette = LocalMgsPalette.current
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .then(clayRaisedModifier(RoundedCornerShape(28.dp), ClayDepth.Medium))
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(
-            modifier = Modifier
-                .size(48.dp)
-                .then(clayInsetModifier(RoundedCornerShape(18.dp))),
-            contentAlignment = Alignment.Center
-        ) {
-            Image(
-                painter = painterResource(R.drawable.ic_mgs_clay_mark),
-                contentDescription = "Mobile Gaming Streamer",
-                modifier = Modifier.size(34.dp)
-            )
-        }
-        Spacer(Modifier.width(12.dp))
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
-        ) {
-            Text(
-                text = "MOBILE GAMING STREAMER",
-                color = palette.text,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Black,
-                letterSpacing = 0.2.sp
-            )
-            Text(
-                text = "YOUR MOBILE STUDIO",
-                color = palette.muted,
-                fontSize = 9.sp,
-                letterSpacing = 1.6.sp,
-                fontWeight = FontWeight.ExtraBold
-            )
-        }
-        if (statusPill != null) {
-            ClayStatusPill(label = statusPill.first, tone = statusPill.second)
-            Spacer(Modifier.width(10.dp))
-        }
-        ClayBuildBadge(MgsVersionName)
-        Spacer(Modifier.width(10.dp))
-        ClayIconButton(
-            icon = Icons.Rounded.Settings,
-            contentDescription = "Open settings",
-            onClick = onSettings
-        )
-    }
-}
-
-/** Recessed clay badge that shows the current build. */
-@Composable
-private fun ClayBuildBadge(build: String) {
-    val palette = LocalMgsPalette.current
-    Column(
-        modifier = Modifier
-            .then(clayInsetModifier(RoundedCornerShape(14.dp)))
-            .padding(horizontal = 11.dp, vertical = 7.dp),
-        horizontalAlignment = Alignment.End,
-        verticalArrangement = Arrangement.spacedBy(1.dp)
-    ) {
-        Text(
-            text = "BUILD",
-            color = palette.muted,
-            fontSize = 8.sp,
-            fontWeight = FontWeight.Bold,
-            letterSpacing = 1.sp
-        )
-        Text(
-            text = build,
-            color = palette.primaryInk,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.ExtraBold
-        )
-    }
-}
-
 
 /**
  * Bridge between the shell's real state/actions and the AetherCast

@@ -324,7 +324,9 @@ fun ClayToggleRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .then(clayInsetModifier(RoundedCornerShape(20.dp), state = MgsSurfaceState(selected = checked)))
+            .then(if (p.material == MgsMaterial.NEUMORPHISM)
+                Modifier.clayMaterial(p, RoundedCornerShape(24.dp), p.elevated, rank = ClayRank.Control)
+                else clayInsetModifier(RoundedCornerShape(20.dp), state = MgsSurfaceState(selected = checked)))
             .toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange)
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -342,11 +344,11 @@ fun ClayToggleRow(
             onCheckedChange = null,
             colors = SwitchDefaults.colors(
                 checkedThumbColor = Color.White,
-                checkedTrackColor = p.primary,
-                checkedBorderColor = p.primaryDeep,
+                checkedTrackColor = if (p.material == MgsMaterial.NEUMORPHISM) p.success else p.primary,
+                checkedBorderColor = if (p.material == MgsMaterial.NEUMORPHISM) Color.Transparent else p.primaryDeep,
                 uncheckedThumbColor = p.highlight,
                 uncheckedTrackColor = p.surfaceDeep,
-                uncheckedBorderColor = p.clayEdge
+                uncheckedBorderColor = if (p.material == MgsMaterial.NEUMORPHISM) Color.Transparent else p.clayEdge
             )
         )
     }

@@ -1,3 +1,14 @@
+## 0.5.66-dev (77)
+
+- Rewrite the default Neu surface finish from the supplied pale-blue references: independent page/plate/well pigments, diffuse opposing lighting, white raised selections and blue recessed dock states. Preserve saved alternate palettes, dark mode and material separation.
+- Replace inconsistent main/floating palette resolution with one shared resolver; remove the unused former header and obsolete hard-coded Neu swatches instead of layering a second UI over them.
+- Refine compact typography, intrinsic telemetry widths, flat divided diagnostic rows, semantic source indicators, raised switch rows, green Neu toggles and long-button wrapping.
+- Keep the logo/status header and dock pinned with safe-area-aware scrolling. Move Settings into the header overflow; retain its dock entry and highlight Settings subroutes correctly.
+- Add the compact live quality card using all actual streaming modes and existing customization actions. Preserve permissions, saved scenes, capture/audio, authentication, destination routing and real telemetry.
+- Replace per-frame video thumbnail seeks and the 12fps cap with sequential per-source decoding and PTS-paced publication up to60fps. Retain frames across EOS loop restart; remove the moving-monitor4fps cap and static-screen video pacing bottleneck. Device/receiver60fps performance remains unverified.
+- Expand real native screenshot coverage to14Neu views plus existing Clay/scene renders; add one-line status-layout, palette-role/contrast, playback-clock and YUV colour regressions.
+- Release candidate: pinned signing/install lineage retained. CI/emulator results are not physical-device, receiver, thermal, exact whole-screen pixel-identity or gapless-video certification. No unsupported HDR/2K60 guarantees are introduced.
+
 ## 0.5.65-dev (76)
 
 - Add per-platform reference-scene assignment to the startup chain after orientation, with matching layout selection, creation and editing before publication.
