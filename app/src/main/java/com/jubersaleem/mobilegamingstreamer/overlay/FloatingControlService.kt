@@ -241,7 +241,6 @@ class FloatingControlService : Service() {
         showCompact()
     }
 
-    @Suppress("UnspecifiedRegisterReceiverFlag")
     private val themeRefresh = Runnable {
         // Do not recolour all TextViews: error/live/mute semantics must survive.
         panel?.background = panelSurfaceBackground()
@@ -265,6 +264,7 @@ class FloatingControlService : Service() {
         }
     }
 
+    @Suppress("UnspecifiedRegisterReceiverFlag") // Pre-33 path is protected by the signature permission below.
     override fun onCreate() {
         super.onCreate()
         val filter = IntentFilter(RtmpBroadcastService.ACTION_STATUS)
