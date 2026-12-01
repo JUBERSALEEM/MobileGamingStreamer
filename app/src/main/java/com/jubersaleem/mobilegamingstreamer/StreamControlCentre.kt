@@ -109,7 +109,7 @@ fun StreamControlCentrePage(
             subtitle = "Choose where to stream, then tap GO LIVE."
         )
 
-        ClaySurface(shape = RoundedCornerShape(24.dp)) {
+        ClaySurface(shape = RoundedCornerShape(24.dp), subtone = ClaySubtone.PERIWINKLE) {
             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 ClaySectionLabel("Guided startup pipeline")
                 Text("Platforms → Broadcast info → Orientation → Resolution → FPS → Bitrate → Picture & audio → Verify → Android sharing → Encoders / connection → Live",
@@ -121,7 +121,7 @@ fun StreamControlCentrePage(
             }
         }
         // 1. Status and GO LIVE.
-        ClaySurface(shape = RoundedCornerShape(30.dp), depth = ClayDepth.Deep) {
+        ClaySurface(shape = RoundedCornerShape(30.dp), depth = ClayDepth.Deep, subtone = ClaySubtone.LAVENDER) {
             Column(
                 modifier = Modifier.fillMaxWidth().padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)

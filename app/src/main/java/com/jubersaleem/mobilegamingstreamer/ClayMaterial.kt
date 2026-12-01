@@ -14,9 +14,8 @@ enum class ClayRelief { Convex, Concave }
  */
 enum class ClayRank { Chip, Control, Card }
 
-/** Shared material entry point. New cached optical skins draw in onDrawBehind,
- * below all content. Glass retains its ambient-backdrop blur; every engine uses
- * the supplied CSS's own dome/contour treatment. Focus remains above the skin.
+/** Shared routing only. Each engine paints in onDrawBehind below sharp content.
+ * Glass, Clay and Neu own separate renderers. Focus stays above every material.
  */
 @Composable
 fun Modifier.clayMaterial(
@@ -32,11 +31,9 @@ fun Modifier.clayMaterial(
 ): Modifier {
     val style = LocalMgsStyle.current
     val surface = when (palette.material) {
-        MgsMaterial.CLAY -> studioSurface(palette, shape, fill, relief, rank, state, drop, lift)
+        MgsMaterial.CLAY -> clayStudioMaterial(palette, shape, fill, relief, rank, state, drop, lift)
         MgsMaterial.GLASS -> glassMaterial(palette, shape, fill, relief, rank, rim, state)
-            .studioSurface(palette, shape, fill, relief, rank, state, drop, lift)
         MgsMaterial.HYBRID -> glassMaterial(palette, shape, fill, relief, rank, rim, state)
-            .studioSurface(palette, shape, fill, relief, rank, state, drop, lift)
         MgsMaterial.NEUMORPHISM -> neumorphicMaterial(
             palette, shape, fill, relief, rank, lift, drop, rim, state, style.neuExtrude
         )

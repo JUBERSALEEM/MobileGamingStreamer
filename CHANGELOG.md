@@ -1,3 +1,13 @@
+## 0.5.61-dev
+
+- Separate Glass, Neumorphism and Clay into dedicated renderers with reusable platform-independent material recipes; remove stacked mixed-engine skins.
+- Glass gains explicit translucent fill, pink/cyan colour transmission, pressure-sensitive sheen, bright rims and an unblurred ambient fallback on older Android.
+- Neumorphism uses matching opaque surfaces, paired directional feathered shadows and recessed selected/pressed wells without Clay cushions or Glass reflections.
+- Rewrite Clay with opaque pastel cushions, smooth crown highlights, lower bevels, pressure-compressed drop shadows and explicit lilac/periwinkle/blush card subtones.
+- Remove Settings' fixed blue wallpaper override, centre its icon wells, and make every colour family respect Light/Dark/System while preserving saved palette identifiers.
+- Refresh Appearance palette names, swatches and explanations; distinguish raised Clay and recessed Neu diagnostic rows.
+- Add recipe regression tests. Generated design illustrations are not bundled or evidence of pixel-exact reference matching; physical-device visual/performance acceptance remains pending.
+
 ## 0.5.60-dev
 
 - Apply dynamic material, palette and light/dark styling to floating controls, guided startup and shared Settings widgets.

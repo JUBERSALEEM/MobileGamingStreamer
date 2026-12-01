@@ -117,7 +117,7 @@ fun AppearancePage(
                 Text(
                     text = "Frost blur applies to glass and hybrid surfaces (Android 12 and newer). " +
                         "Extrusion applies to neumorphic surfaces. Wallpapers show behind glass and hybrid; " +
-                        "Tactical Grid also shows on clay. Glass stays fully clear (0% fill).",
+                        "Wallpaper and material are independent. Glass uses translucent ambient colour sampling.",
                     color = p.muted,
                     fontSize = 11.sp,
                     lineHeight = 16.sp
@@ -135,8 +135,8 @@ fun AppearancePage(
                         "frosted by blur on Android 12 and newer. " +
                         "Hybrid: a blurred, mostly opaque surface with the glass edge. " +
                         "Neumorphism: one tone, with soft light and dark shadows. " +
-                        "Colour theme: ProGlass follows Dark or Light. " +
-                        "The studio themes are fixed palettes; Pastel is the light one. " +
+                        "Every colour family follows Dark, Light or System. " +
+                        "Light palettes use rich pastel surfaces and dark readable ink. " +
                         "System follows Android's light or dark setting.",
                     color = p.muted,
                     fontSize = 11.sp,

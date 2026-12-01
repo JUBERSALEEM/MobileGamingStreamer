@@ -288,10 +288,14 @@ fun ClaySurface(
     modifier: Modifier = Modifier.fillMaxWidth(),
     shape: RoundedCornerShape = RoundedCornerShape(28.dp),
     depth: ClayDepth = ClayDepth.Medium,
+    subtone: ClaySubtone = ClaySubtone.LAVENDER,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    Column(
-        modifier = modifier.then(clayRaisedModifier(shape, depth)),
-        content = content
-    )
+    val p = LocalMgsPalette.current
+    val surface = if (p.material == MgsMaterial.CLAY) Modifier.clayMaterial(
+        palette = p, shape = shape, fill = claySubtoneFill(p, subtone),
+        rank = if (depth == ClayDepth.Subtle) ClayRank.Control else ClayRank.Card,
+        lift = depth == ClayDepth.Deep
+    ).clip(shape) else clayRaisedModifier(shape, depth)
+    Column(modifier = modifier.then(surface), content = content)
 }

@@ -4,59 +4,75 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 
-/**
- * Colour theme. DEFAULT is the ProGlass palette and follows the Dark / Light setting.
- *
- * The other four are fixed studio palettes. Each has its own light or dark base and
- * ignores the Dark / Light setting. Pastel is the only light one. Surface style
- * (Clay, Glass, Neumorphism) still applies on top of any colour theme.
- *
- * Only six colours are given per studio theme. Everything else is derived by
- * [buildStudioPalette]. Every ink is blended toward the theme's text colour until it
- * reaches WCAG 4.5:1 on every backdrop, including the soft status fills.
+/** Colour families are independent of the material engine. Every choice follows
+ * Light/Dark/System; persisted enum keys remain compatible with previous builds.
  */
 enum class StudioPalette(val label: String, val spec: StudioSpec?) {
-    DEFAULT("ProGlass", null),
+    DEFAULT("Lavender Bloom", null),
     SLATE(
-        "Tactical Slate",
+        "Arctic Pearl",
         StudioSpec(
             surface = Color(0xFF1E2638), highlight = Color(0xFFFFFFFF), shadow = Color(0xFF070A12),
             accent = Color(0xFF22D3EE), text = Color(0xFFF8FAFC), muted = Color(0xFF94A3B8), isDark = true
         )
     ),
     PASTEL(
-        "Soft Pastel",
+        "Periwinkle",
         StudioSpec(
             surface = Color(0xFFEEF2FF), highlight = Color(0xFFFFFFFF), shadow = Color(0xFF6366F1),
             accent = Color(0xFF4F46E5), text = Color(0xFF1E1B4B), muted = Color(0xFF4338CA), isDark = false
         )
     ),
     EMERALD(
-        "Neon Emerald",
+        "Mint Opal",
         StudioSpec(
             surface = Color(0xFF0E2A26), highlight = Color(0xFFA7F3D0), shadow = Color(0xFF040F0D),
             accent = Color(0xFF10B981), text = Color(0xFFECFDF5), muted = Color(0xFF6EE7B7), isDark = true
         )
     ),
     CORAL(
-        "Sunset Coral",
+        "Peach Glow",
         StudioSpec(
             surface = Color(0xFF381C26), highlight = Color(0xFFFECDD3), shadow = Color(0xFF14080C),
             accent = Color(0xFFFB7185), text = Color(0xFFFFF1F2), muted = Color(0xFFFDA4AF), isDark = true
         )
     ),
     OBSIDIAN(
-        "iOS Midnight",
+        "Rose Quartz",
         StudioSpec(
             surface = Color(0xFF16161A), highlight = Color(0xFFFFFFFF), shadow = Color(0xFF000000),
             accent = Color(0xFFA78BFA), text = Color(0xFFFAFAFA), muted = Color(0xFFA1A1AA), isDark = true
         )
     );
 
-    /** Palette for this choice. Fixed studio palettes ignore [darkTheme]. */
+    /** Resolve both modes explicitly; no colour family silently forces dark UI. */
     fun palette(darkTheme: Boolean): MgsPalette {
-        val fixed = spec ?: return if (darkTheme) ClayDarkPalette else ClayPalette
-        return buildStudioPalette(fixed)
+        val saved = spec ?: return if (darkTheme) ClayDarkPalette else ClayPalette
+        val hue = when (this) {
+            SLATE -> Color(0xFFBCEAF5)
+            PASTEL -> Color(0xFFCDC8FF)
+            EMERALD -> Color(0xFFBEECDD)
+            CORAL -> Color(0xFFFFD3C5)
+            OBSIDIAN -> Color(0xFFF5CAE4)
+            DEFAULT -> Color(0xFFE3D6FF)
+        }
+        val accent = when (this) {
+            SLATE -> Color(0xFF006C88)
+            PASTEL -> Color(0xFF5040BE)
+            EMERALD -> Color(0xFF006C52)
+            CORAL -> Color(0xFFA64131)
+            OBSIDIAN -> Color(0xFF903A76)
+            DEFAULT -> Color(0xFF7030D9)
+        }
+        return buildStudioPalette(saved.copy(
+            surface = if (darkTheme) mixColor(hue, Color(0xFF110D20), .88f) else mixColor(hue, Color.White, .42f),
+            highlight = if (darkTheme) hue else Color.White,
+            shadow = if (darkTheme) Color(0xFF05030C) else mixColor(hue, accent, .30f),
+            accent = if (darkTheme) mixColor(accent, hue, .62f) else accent,
+            text = if (darkTheme) Color(0xFFF8F3FF) else Color(0xFF211832),
+            muted = if (darkTheme) Color(0xFFD5CCE5) else Color(0xFF514461),
+            isDark = darkTheme
+        ))
     }
 
     companion object {

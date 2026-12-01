@@ -110,7 +110,7 @@ fun ClayButton(
         animationSpec = tween(durationMillis = 130),
         label = "clayButtonPress"
     )
-    val shape = RoundedCornerShape(20.dp)
+    val shape = RoundedCornerShape(if (p.material == MgsMaterial.CLAY) 26.dp else 20.dp)
     val contentColor = if (style == ClayButtonStyle.Filled) p.onPrimary else p.text
     // ProGlass button template: Control rank, concave while pressed (press inverts the bevel).
     // Clay inverts the bevel on press. Glass and Neumorphism use [pressFraction] instead.
@@ -779,11 +779,19 @@ fun ClayKeyValueRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 2.dp, vertical = 6.dp),
+            .then(if (p.material == MgsMaterial.NEUMORPHISM)
+                Modifier.clayMaterial(p, RoundedCornerShape(22.dp), p.surface,
+                    relief = ClayRelief.Concave, rank = ClayRank.Control)
+                else if (p.material == MgsMaterial.CLAY)
+                    Modifier.clayMaterial(p, RoundedCornerShape(22.dp), p.elevated,
+                        rank = ClayRank.Control)
+                else Modifier)
+            .padding(horizontal = if (p.material == MgsMaterial.GLASS || p.material == MgsMaterial.HYBRID) 2.dp else 14.dp,
+                vertical = if (p.material == MgsMaterial.GLASS || p.material == MgsMaterial.HYBRID) 6.dp else 12.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(label, color = p.muted, fontSize = 12.sp)
+        Text(label, color = p.muted, fontSize = 12.sp, modifier = Modifier.weight(1f))
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)

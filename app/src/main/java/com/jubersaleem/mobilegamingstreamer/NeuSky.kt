@@ -187,7 +187,9 @@ fun NeuInsetWell(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit
 ) {
-    Box(modifier.neuInset(shape)) { content() }
+    val material = if (LocalMgsPalette.current.material == MgsMaterial.CLAY)
+        modifier.neuRaised(shape) else modifier.neuInset(shape)
+    Box(material, contentAlignment = Alignment.Center) { content() }
 }
 
 /** iOS-style pill switch with the deep dug-out track (56x32, lg 64x36). */
@@ -274,7 +276,7 @@ fun NeuStateLabel(text: String, color: Color) {
         letterSpacing = 0.8.sp,
         modifier = Modifier
             .clip(RoundedCornerShape(50))
-            .background(Color.White.copy(alpha = 0.52f))
+            .background(LocalMgsPalette.current.primarySoft)
             .padding(horizontal = 8.dp, vertical = 2.dp)
     )
 }

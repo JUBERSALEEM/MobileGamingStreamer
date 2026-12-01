@@ -370,7 +370,6 @@ fun StudioShell(
 ) {
     val palette = LocalMgsPalette.current
     val style = LocalMgsStyle.current
-    val skyWash = remember { NeuSky.pageBrush }
     val skyRoute = state.page == "SETTINGS"
     if (state.startupGuideVisible && state.broadcastConsentSummary == null &&
         !state.showAccessibilityDisclosure && state.crashReport == null) {
@@ -523,7 +522,6 @@ fun StudioShell(
         modifier = Modifier
             .fillMaxSize()
             .drawBehind { drawMgsRootBackground(palette, size, style) }
-            .then(if (skyRoute) Modifier.background(skyWash) else Modifier)
     ) {
         Column(Modifier.fillMaxSize()) {
             Column(

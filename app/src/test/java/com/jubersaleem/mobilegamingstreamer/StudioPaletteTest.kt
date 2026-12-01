@@ -9,7 +9,7 @@ import org.junit.Test
 
 /**
  * Studio colour themes: every ink and label reaches WCAG 4.5:1 on every backdrop,
- * the fixed themes ignore the Dark / Light setting, and DEFAULT is unchanged.
+ * every colour family follows the Dark / Light setting, and DEFAULT is unchanged.
  */
 class StudioPaletteTest {
 
@@ -72,16 +72,18 @@ class StudioPaletteTest {
     }
 
     @Test
-    fun fixedStudioThemesIgnoreTheModeSetting() {
+    fun everyColourFamilyFollowsTheModeSetting() {
         for (choice in studios()) {
-            assertEquals(choice.name, choice.palette(true).isDark, choice.palette(false).isDark)
+            assertTrue(choice.name, choice.palette(true).isDark)
+            assertTrue(choice.name, !choice.palette(false).isDark)
         }
     }
 
     @Test
-    fun onlyPastelIsLight() {
-        val light = studios().filter { !it.palette(darkTheme = true).isDark }
-        assertEquals(listOf(StudioPalette.PASTEL), light)
+    fun allColourFamiliesHaveLightSurfaces() {
+        for (choice in studios()) {
+            assertTrue(choice.name, choice.palette(darkTheme = false).surface.luminance() > .45f)
+        }
     }
 
     @Test

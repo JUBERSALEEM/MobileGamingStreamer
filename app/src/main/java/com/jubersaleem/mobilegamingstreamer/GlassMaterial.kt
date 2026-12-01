@@ -28,26 +28,11 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import kotlin.math.max
 
-/**
- * Glass surface: a blurred copy of the ambient backdrop, with light on the edges.
- * The surface is fully clear (GlassTokens.fillAlpha is 0), like iOS Liquid Glass.
- *
- * Layers, back to front:
- *  1. backdrop blur (API 31+): a RenderEffect layer that redraws the root backdrop
- *     at this surface's window position, so the blur samples the same field the
- *     root shows, not the card's own content. Below API 31 this layer is skipped,
- *     and the surface is clear with only the sheen and rim.
- *  2. fill: zero by default. The fill is drawn only if a token sets it above zero.
- *  3. selected: accent tint (light mode only, see GlassTokens).
- *  4. sheen and specular highlight, light mode only, dimmed while pressed.
- *  5. rim: a gradient edge that catches light top-left and fades bottom-right.
- *     Selected surfaces get a solid accent rim instead.
- *
- * Limits, recorded in docs/THEME_ENGINE.md: the blur samples the static ambient
- * field, not content that scrolls behind the card. A surface inside a separate
- * window (dialog, sheet) samples that window's ambient field.
- *
- * Drawn in drawWithCache, behind the content, so text is never inside the effect.
+/** Dedicated Glass renderer. The platform-neutral GlassEngineSpec supplies the
+ * optical recipe. Ambient sampling, translucent colour transmission, sheen and
+ * rim are drawn behind sharp content. No Clay dome or Neu ring shadows are used.
+ * API 31+ blurs only the app's ambient field, never game pixels/scrolling content.
+ * Older Android uses the same unblurred field, tint and highlights as a fallback.
  */
 @Composable
 internal fun Modifier.glassMaterial(
@@ -80,17 +65,21 @@ internal fun Modifier.glassMaterial(
             } else {
                 null
             }
-            val fillAlpha = when {
-                palette.material == MgsMaterial.HYBRID -> GlassTokens.HYBRID_FILL_ALPHA
-                insetWell -> GlassTokens.WELL_ALPHA
-                else -> GlassTokens.fillAlpha(rank, isDark)
-            }
+            val action = fill == palette.primary || fill == palette.primaryDeep
+            val optics = GlassEngineSpec.resolve(isDark, action, insetWell, pressed,
+                palette.material == MgsMaterial.HYBRID)
+            val fillAlpha = optics.fillAlpha
             val fillColor = fill.copy(alpha = fillAlpha)
-            val sheen = recipe.glassSheenAlpha * GlassTokens.pressedSheenScale(pressed)
-            val rimWidth = 1.dp.toPx()
+            val sheen = optics.sheenAlpha
+            val rimWidth = GlassEngineSpec.RIM_DP.dp.toPx()
+            val transmittedColour = Brush.linearGradient(listOf(
+                Color(GlassEngineSpec.LIGHT_PINK_ARGB).copy(alpha = optics.colourTransmission),
+                palette.primary.copy(alpha = optics.colourTransmission * .50f),
+                Color(GlassEngineSpec.LIGHT_CYAN_ARGB).copy(alpha = optics.colourTransmission)),
+                start = Offset.Zero, end = Offset(size.width, size.height))
             val rimBrush = Brush.linearGradient(
                 colors = listOf(
-                    palette.highlight.copy(alpha = minOf(1f, GlassTokens.rimAlpha(isDark) + 0.1f * pressed)),
+                    palette.highlight.copy(alpha = minOf(1f, optics.rimAlpha + 0.1f * pressed)),
                     palette.edge.copy(alpha = 0.12f)
                 ),
                 start = Offset.Zero,
@@ -100,14 +89,14 @@ internal fun Modifier.glassMaterial(
             val sheenBrush = Brush.verticalGradient(
                 colors = listOf(Color.White.copy(alpha = sheen), Color.Transparent),
                 startY = 0f,
-                endY = size.height * 0.55f
+                endY = size.height * GlassEngineSpec.SHEEN_EXTENT
             )
             val specularBrush = Brush.radialGradient(
                 colors = listOf(Color.White.copy(alpha = sheen * 0.8f), Color.Transparent),
-                center = Offset(size.width * 0.2f, 0f),
-                radius = max(size.width, size.height) * 0.6f
+                center = Offset(size.width * GlassEngineSpec.SPECULAR_X, 0f),
+                radius = max(size.width, size.height) * GlassEngineSpec.SPECULAR_RADIUS
             )
-            val tint = recipe.glassSelectedTint
+            val tint = palette.primary.copy(alpha = optics.selectionAlpha)
             val canvasSize = Size(windowSize.width.toFloat(), windowSize.height.toFloat())
             onDrawBehind {
                 val pos = origin.value
@@ -123,7 +112,16 @@ internal fun Modifier.glassMaterial(
                     }
                     clipPath(path) { drawLayer(blurLayer) }
                 }
+                if (blur == null) {
+                    // Preserve the same glass composition when blur is disabled/unavailable.
+                    clipPath(path) {
+                        translate(left = -pos.x, top = -pos.y) {
+                            drawMgsRootBackground(palette, canvasSize, style)
+                        }
+                    }
+                }
                 if (fillAlpha > 0f) drawPath(path, color = fillColor)
+                if (optics.colourTransmission > 0f) drawPath(path, brush = transmittedColour)
                 if (selected && tint.alpha > 0f) {
                     drawPath(path, color = tint)
                 }
@@ -135,7 +133,7 @@ internal fun Modifier.glassMaterial(
                 }
                 if (rim) {
                     if (selected) {
-                        drawPath(path, color = selectedRim, style = Stroke(width = MgsStyleEngine.SELECTED_BORDER_DP.dp.toPx()))
+                        drawPath(path, color = selectedRim, style = Stroke(width = GlassEngineSpec.SELECTED_RIM_DP.dp.toPx()))
                     } else {
                         drawPath(path, brush = rimBrush, style = Stroke(width = rimWidth))
                     }

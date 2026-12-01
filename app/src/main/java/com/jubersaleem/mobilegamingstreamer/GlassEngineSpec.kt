@@ -1,0 +1,40 @@
+package com.jubersaleem.mobilegamingstreamer
+
+/** Platform-independent optical rules. No Android, Compose, blur API or Clay/Neu
+ * types: a different platform can implement the same recipe with its own renderer.
+ * This is a glassmorphic design engine, not Apple's proprietary Liquid Glass.
+ */
+internal object GlassEngineSpec {
+    const val LIGHT_PINK_ARGB: Long = 0xFFE838F5
+    const val LIGHT_CYAN_ARGB: Long = 0xFF00CBEA
+    const val LIGHT_VIOLET_ARGB: Long = 0xFF7548F0
+    const val RIM_DP = 1.2f
+    const val SELECTED_RIM_DP = 2f
+    const val SHEEN_EXTENT = .55f
+    const val SPECULAR_X = .20f
+    const val SPECULAR_RADIUS = .60f
+
+    data class OpticalRecipe(
+        val fillAlpha: Float,
+        val sheenAlpha: Float,
+        val rimAlpha: Float,
+        val colourTransmission: Float,
+        val selectionAlpha: Float
+    )
+
+    fun resolve(dark: Boolean, action: Boolean, inset: Boolean, pressed: Float, hybrid: Boolean): OpticalRecipe {
+        val pressure = pressed.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f
+        return OpticalRecipe(
+            fillAlpha = when {
+                action -> .94f // Saturated primary controls keep their own readable ink pair.
+                hybrid -> if (dark) .62f else .36f
+                inset -> if (dark) .34f else .26f
+                else -> if (dark) .28f else .14f
+            },
+            sheenAlpha = (if (dark) .025f else .30f) * (1f - .5f * pressure),
+            rimAlpha = if (dark) .42f else .90f,
+            colourTransmission = if (action) 0f else if (dark) .025f else .16f,
+            selectionAlpha = if (dark) .06f else .10f
+        )
+    }
+}
