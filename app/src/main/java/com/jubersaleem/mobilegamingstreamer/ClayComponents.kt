@@ -795,9 +795,10 @@ fun ClayKeyValueRow(
     ) {
         Text(label, color = if (p.material == MgsMaterial.NEUMORPHISM) p.text else p.muted,
             fontSize = 12.sp, lineHeight = 18.sp,
-            modifier = Modifier.weight(if (p.material == MgsMaterial.NEUMORPHISM) 1.6f else 1f))
+            modifier = Modifier.weight(1f))
         Row(
-            modifier = Modifier.weight(1f),
+            modifier = if (p.material == MgsMaterial.NEUMORPHISM) Modifier.widthIn(max = 180.dp)
+                else Modifier.weight(1f),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End)
         ) {

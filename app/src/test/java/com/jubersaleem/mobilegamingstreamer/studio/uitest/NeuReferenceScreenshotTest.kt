@@ -2,6 +2,12 @@ package com.jubersaleem.mobilegamingstreamer.studio.uitest
 
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.text.TextLayoutResult
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
@@ -50,7 +56,14 @@ class NeuReferenceScreenshotTest {
     @Test fun outputEngineering() = render(SettingsRoutes.OUTPUT_ENGINEERING, "05_output_engineering")
     @Test fun overlayPermissionNeeded() = render(SettingsRoutes.ADVANCED, "06_overlay_needed", scrolls = 10)
     @Test fun overlayPermissionGranted() = render(SettingsRoutes.ADVANCED, "07_overlay_ready", scrolls = 10, overlayReady = true)
-    @Test fun sessionDiagnostics() = render(SettingsRoutes.DIAGNOSTICS, "08_session")
+    @Test fun sessionDiagnostics() {
+        render(SettingsRoutes.DIAGNOSTICS, "08_session")
+        val layouts = mutableListOf<TextLayoutResult>()
+        compose.onNodeWithText("Ready to stream", useUnmergedTree = true)
+            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        assertTrue("Status text exposes a real layout", layouts.isNotEmpty())
+        assertEquals("Short status must not wrap", 1, layouts.first().lineCount)
+    }
     @Test fun videoNetworkDiagnostics() = render(SettingsRoutes.DIAGNOSTICS, "09_video_network", scrolls = 1)
     @Test fun audioDiagnostics() = render(SettingsRoutes.DIAGNOSTICS, "10_audio", scrolls = 4)
     @Test fun darkMode() = render(SettingsRoutes.DIAGNOSTICS, "11_dark", dark = true)
