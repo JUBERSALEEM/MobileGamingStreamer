@@ -36,3 +36,17 @@ Increasing input detail does not certify hardware 2K throughput. The inherited b
 ## Verification results
 
 Pending remote compilation, full tests, production screenshot review and lint. See the final update below when available.
+
+### Final compile/test/render/lint outcome
+
+Verification run https://github.com/JUBERSALEEM/MobileGamingStreamer/actions/runs/46657229979 **passed** on source `e095d1249cf3c297387cd3379557043cb226e893`:
+
+- Production app/reference module and both instrumentation source sets compiled.
+- Full application and reference unit-test stages passed (243 app XML suites and 22 reference XML suites were scanned; these are suite-file counts, not individual test counts).
+- Production Clay/Neu UI render stage passed; actual evidence is in `audit/ui-render-review/`, with exact source/run in `SOURCE.txt`.
+- Android lint passed for both modules.
+- Offline checks: 99 Python tests passed; 598 Kotlin files checked with no duplicate imports; 62 exact pinned upstream files plus three documented adaptations verified.
+
+Manual image review included scene home, portrait editor and short landscape editor. A first monitor sizing change was rejected after its native render showed image overflow obscuring controls; the final bounded Fit viewport removes that overflow. Regression selectors were scoped to the real persistent shelf rather than the duplicate inspector action. No tests were skipped or ignored to obtain the passing run.
+
+This is source verification, not a new APK. Emulator runtime/projection tests were deliberately not executed by verify-only mode. The ImageReader teardown repair is implemented but the earlier portrait projection crash remains an unclosed runtime acceptance item until those probes run again. Camera/media quality and physical receiver throughput remain separate checks.
