@@ -51,4 +51,31 @@ class StartupGuideInteractionTest {
         assertEquals("output-1",savedId)
         assertEquals(profile.copy(fps=60),savedProfile)
     }
+    @Test fun sceneStepKeepsLandscapeAndPortraitAssignmentsSeparate() {
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val library = com.jubersaleem.mobilegamingstreamer.scene.ReferenceScenes.library(context)
+        val original = library.snapshot()
+        try {
+            library.restore(com.arcstream.studio.ui.model.SceneStore.Snapshot(listOf(
+                com.arcstream.studio.ui.model.SceneState("guide-wide", "Wide gameplay", com.arcstream.studio.ui.model.SceneAspect.HORIZONTAL),
+                com.arcstream.studio.ui.model.SceneState("guide-tall", "Portrait gameplay", com.arcstream.studio.ui.model.SceneAspect.VERTICAL)), "guide-wide", 2, 0))
+            fun row(id: String, portrait: Boolean): StartupGuideOutput {
+                val profile = DestinationProfile(orientation = if (portrait) OutputOrientation.PORTRAIT else OutputOrientation.LANDSCAPE)
+                return StartupGuideOutput(id, id, profile, profile,
+                    StreamingProfileSelector.selectOne(id, id, profile, StreamingMode.CUSTOM, DeviceEncoderEvidence(false, emptyList())), "independent encoder")
+            }
+            val saved = mutableMapOf<String, DestinationProfile>()
+            compose.setContent { MgsTheme {
+                StartupPipelineDialog(StudioUiState(startupStage = "SCENES", startupReview = StartupGuideReview(listOf(row("YouTube", false), row("RTMP", true)))),
+                    StudioActions(onSaveDestinationProfile = { id, profile -> saved[id] = profile }))
+            } }
+            compose.onNodeWithText("USE · Wide gameplay").performScrollTo().performClick()
+            compose.onNodeWithText("USE · Portrait gameplay").performScrollTo().performClick()
+            assertEquals("guide-wide", saved.getValue("YouTube").sceneId)
+            assertEquals("guide-tall", saved.getValue("RTMP").sceneId)
+            assertEquals(OutputOrientation.LANDSCAPE, saved.getValue("YouTube").orientation)
+            assertEquals(OutputOrientation.PORTRAIT, saved.getValue("RTMP").orientation)
+        } finally { library.restore(original) }
+    }
+
 }
