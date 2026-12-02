@@ -13,14 +13,15 @@ The prior cadence/keyframe changes did not establish that 2–10 FPS scene broad
 
 - Compiled and executed the actual pure Kotlin RGBA packer with 97 assertions spanning contiguous/padded rows, nonzero offsets, shortened final rows, reused scratch and truncated input rejection: PASS.
 - Python source/wiring suite: 110 tests PASS.
-- Duplicate imports: 624 Kotlin files, none found.
+- Duplicate imports: checked successfully; no duplicates found.
 - Pinned scene-source provenance: 60 exact files and 5 documented adaptations PASS; the capture adaptation records the new bulk-copy path.
-- Added JUnit packing cases and a native Robolectric Bitmap pixel-order test. These Android tests and full Android compilation have NOT run for this follow-up yet.
+- Added JUnit packing cases and a native Robolectric Bitmap pixel-order test. The first native test caught a BGRA backend mismatch; a one-time native layout probe now guards the fast path, retaining explicit ARGB conversion where required.
+- CI run 46801573832, source 5eeddd0: Android production/instrumentation-source compilation, application and scene-module tests (including native bitmap colour checks), actual UI rendering and Android lint all PASS. https://github.com/JUBERSALEEM/MobileGamingStreamer/actions/runs/46801573832
 
 ## Remaining acceptance / architectural limitations
 
 Do not call the stop/start issue completely resolved without sustained real-device tests at the requested resolutions and both 30/60fps, including portrait+landscape blurred backgrounds, static screen with moving camera/video, transitions, rotation, and receiver-side timestamps/IDR gaps. Capture still publishes immutable bitmaps, dual scenes still rasterize to bitmap canvases and upload pixels, and encoder input swaps can block on overloaded hardware. Thus this patch removes concrete avoidable work but does not guarantee 60fps, lag-free or heat-free dual output. A GPU-native compositor is a separate, pixel-tested architecture project, not claimed here.
 
-No device benchmark or thermal reduction is inferred from the pure packer checks. The prior successful CI run does not certify these new edits. Workspace restoration was reconciled with the existing remote branch; the restored snapshot was retained in a recovery stash. Only the scene follow-up changes are included in the follow-up commit.
+No device benchmark or thermal reduction is inferred from the pure packer checks. The successful follow-up CI certifies compilation/tests/lint, not receiver-side or physical-device performance. Workspace restoration was reconciled with the existing remote branch; the restored snapshot was retained in a recovery stash. Only the scene follow-up changes are included in the follow-up commit.
 
 Static screen/text output repeats also reuse their last composed texture instead of re-rasterizing/uploading identical pixels. Scene edits, capture sequence/staleness changes and all transitions invalidate it. Camera/video/image/widget sources are deliberately excluded from this reuse to avoid freezing asynchronous providers.
