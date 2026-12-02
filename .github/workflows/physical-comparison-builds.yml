@@ -1,6 +1,9 @@
 name: Pinned physical comparison APKs
 on:
   workflow_dispatch:
+  push:
+    branches: [arena/335c0c6e-mobilegamingstreamer]
+    paths: [.github/workflows/physical-comparison-builds.yml]
 permissions:
   contents: read
 jobs:
