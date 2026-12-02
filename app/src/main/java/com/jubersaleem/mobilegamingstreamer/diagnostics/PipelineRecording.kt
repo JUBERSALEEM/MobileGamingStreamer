@@ -72,11 +72,11 @@ object PipelineRecording {
         senderProgress.clear()
         events.clear()
         val info = application.packageManager.getPackageInfo(application.packageName, 0)
-        header = JSONObject().put("schema", 1).put("version", info.versionName)
+        header = JSONObject().put("schema", 2).put("version", info.versionName)
             .put("versionCode", info.longVersionCode).put("package", application.packageName)
             .put("deviceModel", Build.MODEL).put("androidApi", Build.VERSION.SDK_INT)
             .put("sourceIdentity", "unavailable: map installed APK SHA256 to build attestation")
-            .put("windowSeconds", 5).put("maxSeconds", 600)
+            .put("windowSeconds", 5).put("rateWindowsSeconds", JSONArray(listOf(5, 30))).put("maxSeconds", 600)
             .put("limitations", JSONArray(listOf(
                 "Stage event rates are not interchangeable; source posts are not codec consumption.",
                 "Shared RootEncoder internal encoder-input FPS is unavailable.",

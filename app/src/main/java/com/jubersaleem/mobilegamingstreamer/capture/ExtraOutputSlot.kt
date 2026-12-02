@@ -293,6 +293,8 @@ class ExtraOutputSlot(
     fun onConnectionFailed(reason: String, hasStream: Boolean) {
         val effect = router.onConnectionFailed(token, reason, stopping(), hasStream, clockMs())
             ?: return
+        confirmed = false
+        bitrateBps = 0L
         listener.onDiagnostic(this, DiagnosticEventId.SECONDARY_OUTPUT, "$label failed: $reason")
         handleRecoveryEffect(effect)
     }
