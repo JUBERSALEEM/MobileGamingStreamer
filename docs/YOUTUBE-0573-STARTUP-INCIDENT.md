@@ -21,7 +21,7 @@ Local targeted Kotlin compilation and tests: 225 passed, zero failed (27 test cl
 
 Protocol regressions include ready/active/invalidTransition; a transition racing a change to live; committed writes with lost responses; successful writes without live reads; transition-time completion; monitor-enabled testing-to-live; monitor-disabled no-testing; inactive/unbound ingest; bounded writes and budget refusal; auth and permission errors; and stop during read/write. Status tests cover the photographed false LIVE, subsequent bitrate callbacks after failure, API-confirmed promotion, and preservation of manual RTMP/capture/stop lines. Insert tests cover managed-mode request and explicit startup-mode contradiction.
 
-117 Python source tests, Kotlin duplicate-import scan and release-readiness source audit also passed. Full Android/native CI must pass on the exact candidate before any APK is offered.
+117 Python source tests, Kotlin duplicate-import scan and release-readiness source audit also passed. First full Android run 46969256850 compiled production and ran 2,724 tests; 2,723 passed, with one new source-wiring test failing because its path assumed repository-root working directory instead of Gradle's app-module directory. Fixed that test to locate source from either directory; all 225 focused tests then passed from both directories. No test was removed and no APK was produced from the failing run. Full Android/native CI must pass on the exact corrected candidate before any APK is offered.
 
 ## Remaining acceptance gates
 

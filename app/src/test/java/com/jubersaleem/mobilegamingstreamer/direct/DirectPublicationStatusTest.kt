@@ -6,6 +6,10 @@ import org.junit.Assert.assertFalse
 import org.junit.Test
 
 class DirectPublicationStatusTest {
+    private fun source(path: String): String = listOf("app/", "").map {
+        java.io.File(it + "src/main/java/com/jubersaleem/mobilegamingstreamer/" + path)
+    }.first { it.isFile }.readText()
+
     @Test fun outgoingTrafficDoesNotMeanYouTubeLive() {
         val text = DirectPublicationStatus.message("LIVE • 15213 kbps", true, false, DirectLifecycle.DirectPhase.STARTING)
         assertFalse(text.startsWith("LIVE"))
@@ -27,10 +31,10 @@ class DirectPublicationStatusTest {
         }
     }
     @Test fun productionProvisioningUsesOneLifecycleAuthority() {
-        val activity = java.io.File("app/src/main/java/com/jubersaleem/mobilegamingstreamer/MainActivity.kt").readText()
+        val activity = source("MainActivity.kt")
         assertTrue(activity.contains("enableAutoStart = false"))
         assertFalse(activity.contains("enableAutoStart = !dualPlanned"))
-        val service = java.io.File("app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/RtmpBroadcastService.kt").readText()
+        val service = source("capture/RtmpBroadcastService.kt")
         assertTrue(service.contains("val result = startup.poll("))
         assertTrue(service.contains("val live = transportLive && (directBroadcastId.isNullOrBlank() || directLiveConfirmed)"))
         assertFalse(service.contains("fun fireDirectTransition("))
