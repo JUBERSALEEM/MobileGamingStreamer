@@ -13,6 +13,7 @@ import android.os.Looper
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -22,7 +23,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
-import kotlinx.coroutines.delay
 
 /**
  * Screen sharing for a scene source.
@@ -263,41 +263,39 @@ fun rememberScreenShare(
             session = ScreenCapture.Session(state = ScreenCapture.State.DENIED)
             return@rememberLauncherForActivityResult
         }
-        session = ScreenCapture.Session(state = ScreenCapture.State.LIVE)
+        session = ScreenCapture.Session(state = ScreenCapture.State.REQUESTING)
     }
 
-    // The display size arrives after the VirtualDisplay is created and can change later on rotation or when Android
-    // switches the captured app window. Keep following service-published dimensions for the entire session; a
-    // one-shot settle left the source geometry and diagnostics describing the old orientation indefinitely.
-    LaunchedEffect(session.state) {
-        when (session.state) {
-            ScreenCapture.State.LIVE -> {
-                currentOnStateChange(ScreenCapture.State.LIVE)
-                var reportedSize: Pair<Int, Int>? = null
-                while (true) {
-                    delay(250)
-                    val size = ScreenCaptureRegistry.displaySize
-                    if (size != null && size != reportedSize) {
-                        reportedSize = size
-                        session = session.copy(width = size.first, height = size.second)
-                    }
-                    if (ScreenCaptureRegistry.frame.value == null &&
-                        ScreenCaptureRegistry.stopReason.value.isNotEmpty()
-                    ) {
-                        session = ScreenCapture.Session(state = ScreenCapture.State.ENDED)
-                        return@LaunchedEffect
-                    }
-                }
-            }
-            ScreenCapture.State.DENIED, ScreenCapture.State.ENDED ->
-                currentOnStateChange(session.state)
-            else -> Unit
-        }
+    // The service is the shared source authority, not whichever scene was opened last.
+    // Observe lifecycle/size only (not every frame), including a share started by another editor.
+    val sharedSession by remember { derivedStateOf {
+        val state = ScreenCaptureRegistry.diagnostics.value.sessionState
+        val size = ScreenCaptureRegistry.displaySize
+        ScreenCapture.Session(when (state) {
+            "capturing" -> ScreenCapture.State.LIVE
+            "starting" -> ScreenCapture.State.REQUESTING
+            "stopped" -> ScreenCapture.State.ENDED
+            else -> ScreenCapture.State.IDLE
+        }, size?.first ?: 0, size?.second ?: 0)
+    } }
+    LaunchedEffect(sharedSession) {
+        if (sharedSession.state != ScreenCapture.State.IDLE) session = sharedSession
+    }
+    LaunchedEffect(session.state) { currentOnStateChange(session.state) }
+
+    fun reuseSharedCapture(): Boolean {
+        val state = ScreenCaptureRegistry.diagnostics.value.sessionState
+        if (state != "capturing" && state != "starting") return false
+        val size = ScreenCaptureRegistry.displaySize
+        session = ScreenCapture.Session(if (state == "capturing") ScreenCapture.State.LIVE
+            else ScreenCapture.State.REQUESTING, size?.first ?: 0, size?.second ?: 0)
+        return true
     }
 
     // The consent launch, as one action both the tap and the permission callback can call. Assigned
     // rather than remembered: it is a plain function value used inside callbacks, not composable state.
-    consentLauncher = {
+    consentLauncher = consent@{
+        if (reuseSharedCapture()) return@consent
         val intent = ScreenCapture.requestIntent(context)
         if (intent == null) {
             session = ScreenCapture.Session(state = ScreenCapture.State.DENIED)
@@ -313,6 +311,9 @@ fun rememberScreenShare(
         session = { session },
         request = {
             when {
+                reuseSharedCapture() -> Unit
+                session.state == ScreenCapture.State.REQUESTING || pendingRequest -> Unit
+
                 // No projection service on this device: report it rather than launching a dialog whose
                 // answer could never be used.
                 ScreenCapture.requestIntent(context) == null || !ScreenCapture.canStartService(context) ->

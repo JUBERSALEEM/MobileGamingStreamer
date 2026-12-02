@@ -169,6 +169,7 @@ internal fun SceneEditorScreen(
      * what is on it and the consent flow keeps living at the editor's scope (where the activity result is
      * delivered). Defaults describe "not sharing", so a caller that has no capture at all still compiles.
      */
+    nativePreview: (@Composable () -> Unit)? = null,
     screenShare: ScreenCapture.Session = ScreenCapture.Session(),
     onRequestScreenShare: () -> Unit = {},
     onStopScreenShare: () -> Unit = {},
@@ -340,7 +341,8 @@ internal fun SceneEditorScreen(
                     onAddSource = onOpenAddChain,
                     showGuides = showGuides,
                     onRotate = onRotate,
-                    maxHeight = frameHeight
+                    maxHeight = frameHeight,
+                    nativePreview = nativePreview
                 )
             }
 
@@ -608,7 +610,8 @@ internal fun SceneEditorScreen(
                         ScreenShareRow(
                             session = screenShare,
                             onStart = onRequestScreenShare,
-                            onStop = onStopScreenShare,
+                            visible = selected.visible,
+                            onToggleLayer = { onToggleVisible(selected.id) },
                             notificationBlocked = shareNotificationBlocked,
                             onOpenNotificationSettings = onOpenNotificationSettings
                         )
@@ -1646,7 +1649,8 @@ private fun FitRow(
 private fun ScreenShareRow(
     session: ScreenCapture.Session,
     onStart: () -> Unit,
-    onStop: () -> Unit,
+    visible: Boolean,
+    onToggleLayer: () -> Unit,
     notificationBlocked: Boolean,
     onOpenNotificationSettings: () -> Unit
 ) {
@@ -1659,7 +1663,7 @@ private fun ScreenShareRow(
         cornerRadius = 14.dp,
         elevation = 4.dp,
         clayTint = tint,
-        onClick = if (live) onStop else onStart
+        onClick = if (live) onToggleLayer else onStart
     ) {
         Row(
             modifier = Modifier
@@ -1676,7 +1680,9 @@ private fun ScreenShareRow(
             Spacer(modifier = Modifier.width(8.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = if (live) "Stop sharing this screen" else "Share this screen",
+                    text = if (live) {
+                        if (visible) "Hide screen in this scene" else "Show screen in this scene"
+                    } else "Connect shared screen input",
                     fontSize = 11.5.compactSp,
                     fontWeight = FontWeight.ExtraBold,
                     color = tint.contentColor
@@ -1685,7 +1691,8 @@ private fun ScreenShareRow(
                     text = if (notificationBlocked && live) {
                         "${session.statusLine} · notification blocked"
                     } else {
-                        session.statusLine
+                        if (live) "Shared input · crop, size and visibility are independent per layer"
+                        else session.statusLine
                     },
                     fontSize = 9.5.compactSp,
                     lineHeight = 12.compactLineSp,

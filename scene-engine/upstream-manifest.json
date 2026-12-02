@@ -342,8 +342,8 @@
     },
     {
       "local": "scene-engine/src/main/java/com/arcstream/studio/ui/components/SceneEditorScreen.kt",
-      "sha256": "a7f264d3c208295c623f4e248fb0f634e201b6d25036006bb4ab4294c04b0733",
-      "reason": "Persistent editor action shelf outside inspector scroll, short-window canvas sizing, and inclusion of real scene background in the editor preview model to match programme composition. Host-requested compact visual spacing, corners and text; no scene geometry or render-plan changes."
+      "sha256": "7cbcfbd49f8d4e0c9f2292af808921f6f14adf748e5df0b203ff2fc3f726e697",
+      "reason": "Persistent editor action shelf outside inspector scroll, short-window canvas sizing, and inclusion of real scene background in the editor preview model to match programme composition. Host-requested compact visual spacing, corners and text; no scene geometry or render-plan changes. Screen inspector controls the selected layer visibility rather than stopping the shared producer. Optional host-native canvas preview preserves independent scene editing during native broadcast."
     },
     {
       "local": "scene-engine/src/main/java/com/arcstream/studio/engine/BroadcastSceneHolder.kt",
@@ -384,6 +384,16 @@
       "local": "scene-engine/src/main/java/com/arcstream/studio/ui/components/TemplateGallerySheet.kt",
       "sha256": "419dae7e7ea5313b04daf799fe8cfc1b1d9cc3786fd047017f8370e4bf79c4d8",
       "reason": "Host-requested compact visual spacing, corners and text through shared tokens; touch bounds, scene geometry, render plans and behavior preserved."
+    },
+    {
+      "local": "scene-engine/src/main/java/com/arcstream/studio/capture/ScreenCapture.kt",
+      "reason": "Reuse the existing shared screen service or in-flight consent; observe service lifecycle/size instead of treating each scene as a capture session. Do not claim LIVE before the service reports capture.",
+      "sha256": "42743716a2222706caac4be9024dbc1bc2f907b822ef9b361ce809d93099e61c"
+    },
+    {
+      "local": "scene-engine/src/main/java/com/arcstream/studio/ui/components/SceneCanvas.kt",
+      "reason": "Optional host-native preview under unchanged scene gesture/selection handles. Native preview borrows the existing OES owner and replaces CPU source bodies without duplicating projection or changing on-air scenes.",
+      "sha256": "44b73c45c02e992b8a45bdbc04ed6f3761849b189468192a4cce371dc1dfac1e"
     }
   ]
 }

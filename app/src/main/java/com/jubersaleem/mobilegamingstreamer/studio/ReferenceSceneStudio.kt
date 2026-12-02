@@ -55,7 +55,7 @@ fun ReferenceSceneStudio(broadcastActive: Boolean, onClose: () -> Unit, onOrient
     var error by remember { mutableStateOf<String?>(null) }
     var savedRevision by remember(library) { mutableStateOf<Int?>(null) }
     var addSourceOnOpen by remember { mutableStateOf(false) }
-    var pendingScreenLayer by remember { mutableStateOf<String?>(null) }
+    var pendingScreenLayer by remember { mutableStateOf<Pair<String, String>?>(null) }
     var renameId by remember { mutableStateOf<String?>(null) }
     var templatesOpen by remember { mutableStateOf(false) }
     var deleteSceneId by remember { mutableStateOf<String?>(null) }
@@ -95,17 +95,32 @@ fun ReferenceSceneStudio(broadcastActive: Boolean, onClose: () -> Unit, onOrient
     LaunchedEffect(library.active.aspect, broadcastActive) {
         if (!broadcastActive) onOrientation(if (library.active.aspect.portrait) "PORTRAIT" else "LANDSCAPE")
     }
-    LaunchedEffect(share.session().state, share.session().width, pendingScreenLayer) {
-        val session = share.session()
+    val nativeScreenSession = com.jubersaleem.mobilegamingstreamer.capture.NativeScenePreviewRegistry.captureSession.value
+    val captureOwner = CaptureOwnership.gate.holder()
+    val nativeCaptureActive = captureOwner == com.jubersaleem.mobilegamingstreamer.capture.CaptureOwner.BROADCAST
+    val sharedScreenSession = if (nativeCaptureActive) nativeScreenSession else share.session()
+    LaunchedEffect(sharedScreenSession, pendingScreenLayer) {
+        val session = sharedScreenSession
         val target = pendingScreenLayer
         if (session.state == com.arcstream.studio.capture.ScreenCapture.State.LIVE && session.width > 0 && target != null) {
-            library.adoptDisplayShape(scene.id, target, session.aspect)
+            library.adoptDisplayShape(target.first, target.second, session.aspect)
             pendingScreenLayer = null
         }
     }
     fun requestShare(id: String?) {
-        if (broadcastActive || CaptureOwnership.gate.holder() != null) error = "Stop the current capture before requesting a local screen share."
-        else { pendingScreenLayer = id; share.request() }
+        // SCREEN layers are independent transforms of one process-wide capture, not capture owners.
+        pendingScreenLayer = id?.let { scene.id to it }
+        when (CaptureOwnership.gate.holder()) {
+            com.jubersaleem.mobilegamingstreamer.capture.CaptureOwner.BROADCAST -> Unit // borrow native read; never request/revoke its consent
+            com.jubersaleem.mobilegamingstreamer.capture.CaptureOwner.DESIGNER -> share.request() // idempotent attach
+            com.jubersaleem.mobilegamingstreamer.capture.CaptureOwner.DIAGNOSTIC -> error = "Stop the capture diagnostic before sharing a screen."
+            null -> share.request()
+        }
+    }
+    fun stopSharedCapture() {
+        if (CaptureOwnership.gate.holder() == com.jubersaleem.mobilegamingstreamer.capture.CaptureOwner.BROADCAST)
+            error = "This shared input belongs to the broadcast. Hide individual scene layers, or use Stop broadcast to end the session."
+        else share.stop()
     }
     val hostPalette = com.jubersaleem.mobilegamingstreamer.LocalMgsPalette.current
     MaterialTheme(colorScheme = MaterialTheme.colorScheme.copy(
@@ -123,9 +138,10 @@ fun ReferenceSceneStudio(broadcastActive: Boolean, onClose: () -> Unit, onOrient
         Surface(Modifier.fillMaxSize(), color = hostPalette.background) {
             if (editor != null) Box(Modifier.fillMaxSize().testTag("reference_scene_editor")) { SceneEngineEditor(
                 library = library, sceneId = scene.id,
-                screenShare = share.session(),
+                nativePreview = if (nativeCaptureActive) { { key(scene.id) { NativeProgrammeMonitor(scene, draft = true) } } } else null,
+                screenShare = sharedScreenSession,
                 onRequestScreenShare = ::requestShare,
-                onStopScreenShare = { if (broadcastActive) error = "Broadcast owns this screen capture. Use the stream's stop or reconnect controls." else share.stop() },
+                onStopScreenShare = ::stopSharedCapture,
                 onRequestCameraPermission = { cameraPermission.launch(Manifest.permission.CAMERA) },
                 shareNotificationBlocked = share.notificationsBlocked(),
                 onOpenNotificationSettings = share.openNotificationSettings,
@@ -153,9 +169,9 @@ fun ReferenceSceneStudio(broadcastActive: Boolean, onClose: () -> Unit, onOrient
                     if (!ReferenceScenes.take(it)) error = "This take changes orientation or camera capture. Stop and restart with this scene to apply it safely."
                 } },
                 onRename = { renameId = it }, onCopy = { library.duplicate(it) },
-                onDelete = { deleteSceneId = it }, onShare = { requestShare(null) }, onStopShare = share.stop,
-                captureStatus = share.session().state.name,
-                monitor = { LocalProgrammeMonitor(library.active, broadcastActive,
+                onDelete = { deleteSceneId = it }, onShare = { requestShare(null) }, onStopShare = ::stopSharedCapture,
+                captureStatus = sharedScreenSession.state.name,
+                monitor = { LocalProgrammeMonitor(library.active, broadcastActive || nativeCaptureActive,
                     renameId == null && deleteSceneId == null && !templatesOpen) },
                 bottomNavigation = bottomNavigation
             )
@@ -243,8 +259,9 @@ private fun LocalProgrammeMonitor(scene: SceneState, broadcastActive: Boolean, e
 
 /** Broadcast monitor samples the same native capture; never asks for a second projection or CPU readback. */
 @Composable
-private fun NativeProgrammeMonitor(scene: SceneState) {
+private fun NativeProgrammeMonitor(scene: SceneState, draft: Boolean = false) {
     val request = remember { java.util.concurrent.atomic.AtomicReference<com.jubersaleem.mobilegamingstreamer.capture.NativeScenePreviewRegistry.Request?>() }
+    SideEffect { request.get()?.draft?.set(if (draft) scene else null) }
     DisposableEffect(Unit) {
         onDispose { request.getAndSet(null)?.let { com.jubersaleem.mobilegamingstreamer.capture.NativeScenePreviewRegistry.detach(it) } }
     }
@@ -256,6 +273,7 @@ private fun NativeProgrammeMonitor(scene: SceneState) {
                 surfaceTextureListener = object : android.view.TextureView.SurfaceTextureListener {
                     override fun onSurfaceTextureAvailable(texture: android.graphics.SurfaceTexture, width: Int, height: Int) {
                         val next = com.jubersaleem.mobilegamingstreamer.capture.NativeScenePreviewRegistry.Request(texture, scene.id, width, height)
+                        next.draft.set(if (draft) scene else null)
                         request.set(next)
                         com.jubersaleem.mobilegamingstreamer.capture.NativeScenePreviewRegistry.attach(next)
                     }

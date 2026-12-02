@@ -187,7 +187,8 @@ internal fun SceneCanvas(
     onRotate: ((String, Float) -> Unit)? = null,
     modifier: Modifier = Modifier,
     maxHeight: Dp = 430.dp,
-    compact: Boolean = false
+    compact: Boolean = false,
+    nativePreview: (@Composable () -> Unit)? = null
 ) {
     val plate = LocalArcPlate.current
     val density = LocalDensity.current
@@ -301,7 +302,7 @@ internal fun SceneCanvas(
         // compositor layer with a mode: a gradient has a direction, an image has a fit, and a blurred capture is a
         // picture with dimming and a wash. A single colour could be a modifier; the other four modes cannot, and
         // having two mechanisms would let the preview and the encoder disagree about the ground.
-        SceneBackgroundView(
+        if (nativePreview == null) SceneBackgroundView(
             background = scene.background,
             modifier = Modifier.matchParentSize()
         )
@@ -318,7 +319,7 @@ internal fun SceneCanvas(
         // something to align. It is deliberately faint and it is never exported: it is a guide, not
         // content.
         if (showGuides) {
-            Canvas(modifier = Modifier.matchParentSize()) {
+            Canvas(modifier = Modifier.matchParentSize().zIndex(1f)) {
                 val stepX = size.width / 3f
                 val stepY = size.height / 3f
                 for (i in 1..2) {
@@ -433,6 +434,7 @@ internal fun SceneCanvas(
         // Hidden sources are not composited at all. Selecting one from the list still highlights its
         // position in the editor (the node draws its outline), so a hidden layer is never lost — but it
         // contributes no pixels, which is what hiding means.
+        nativePreview?.invoke()
         scene.sources.forEachIndexed { sourceOrder, layer ->
             SceneSourceNode(
                 layer = layer,
@@ -442,6 +444,7 @@ internal fun SceneCanvas(
                 canvasHeightPx = heightPx,
                 canvasAspect = scene.aspect.width.toFloat() / scene.aspect.height.toFloat(),
                 compact = compact,
+                drawBody = nativePreview == null,
                 onSelect = onSelect,
                 onMove = onMove,
                 onResize = onResize,
@@ -734,6 +737,7 @@ private fun BoxScope.SceneSourceNode(
     canvasHeightPx: Float,
     canvasAspect: Float,
     compact: Boolean,
+    drawBody: Boolean,
     onSelect: (String?) -> Unit,
     onMove: (String, Float, Float) -> Unit,
     onResize: (String, Float, Float, Float, Float) -> Unit,
@@ -823,7 +827,7 @@ private fun BoxScope.SceneSourceNode(
                 }
             }
     ) {
-        if (layer.visible) {
+        if (layer.visible && drawBody) {
             SourceBody(
                 layer = layer,
                 selected = selected,

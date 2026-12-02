@@ -51,7 +51,8 @@ fun SceneEngineEditor(
     onClose: () -> Unit,
     onPersistenceError: () -> Unit,
     onMediaError: (String) -> Unit,
-    initialAddSource: Boolean = false
+    initialAddSource: Boolean = false,
+    nativePreview: (@Composable () -> Unit)? = null
 ) {
     val context = LocalContext.current
     val scene = library.scenes.firstOrNull { it.id == sceneId }
@@ -141,6 +142,7 @@ fun SceneEngineEditor(
                 pickMedia(if (kind == SceneSourceKind.VIDEO) MediaRequest.VIDEO else MediaRequest.IMAGE)
             }
         },
+        nativePreview = nativePreview,
         screenShare = screenShare,
         onRequestScreenShare = { onRequestScreenShare(selection) },
         onStopScreenShare = onStopScreenShare,

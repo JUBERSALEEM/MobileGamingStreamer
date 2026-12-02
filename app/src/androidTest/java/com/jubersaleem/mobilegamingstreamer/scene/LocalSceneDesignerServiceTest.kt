@@ -29,7 +29,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** Reference service consent, live input, local compositor and ownership. Not yet executed. */
+/** One consent/producer shared by independently edited landscape and portrait scene readers. */
 @RunWith(AndroidJUnit4::class)
 class LocalSceneDesignerServiceTest {
     @Test fun preBroadcastCaptureRendersReferenceSceneAndReleasesOwnership() {
@@ -61,6 +61,25 @@ class LocalSceneDesignerServiceTest {
             assertEquals(Color.BLACK, updated.getPixel(108, 3))
             assertTrue("Captured source should draw coloured pixels", (260 until 380).any { y ->
                 updated.getPixel(108, y) != Color.BLACK
+            })
+            // The very same capture feeds another canvas, without another permission/service start.
+            val landscape = SceneState("landscape-reader", "Landscape", SceneAspect.HORIZONTAL,
+                sources = listOf(screen.copy(id = "landscape-screen", h = 1f)),
+                background = SceneBackground(color = 0xFF000000))
+            val landscapeBitmap = Bitmap.createBitmap(384, 216, Bitmap.Config.ARGB_8888)
+            renderer.draw(Canvas(landscapeBitmap), 384, 216, landscape)
+            assertTrue("Shared input missing from landscape reader", (10 until 200).any { y ->
+                landscapeBitmap.getPixel(192, y) != Color.BLACK
+            })
+            val hiddenPortrait = Bitmap.createBitmap(216, 384, Bitmap.Config.ARGB_8888)
+            renderer.draw(Canvas(hiddenPortrait), 216, 384,
+                scene.copy(sources = listOf(screen.copy(visible = false))))
+            assertEquals(Color.BLACK, hiddenPortrait.getPixel(108, 20))
+            assertTrue("Hiding one layer stopped the shared capture", ScreenCaptureRegistry.frame.value != null)
+            assertEquals(CaptureOwner.DESIGNER, CaptureOwnership.gate.holder())
+            renderer.draw(Canvas(landscapeBitmap), 384, 216, landscape)
+            assertTrue("Editing portrait affected landscape", (10 until 200).any { y ->
+                landscapeBitmap.getPixel(192, y) != Color.BLACK
             })
             ScreenCaptureService.stop(context)
             await("Local capture did not release ownership") { CaptureOwnership.gate.holder() == null }

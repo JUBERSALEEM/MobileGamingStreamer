@@ -1,3 +1,10 @@
+## 0.5.75-dev
+- Treat screen sharing as one input shared by all scene SCREEN layers: reuse active/starting local capture instead of requesting consent for each attachment, and borrow native broadcast capture without requesting or stopping another projection.
+- Make the screen inspector show/hide only the selected scene layer; explicitly label global stop as stopping the input for all scenes. Keep each layer's crop/size/position independent.
+- Bind delayed permission geometry updates to the original scene/layer, not whichever scene is open when permission completes.
+- Add native editor draft preview on the existing GL owner's capture, underneath the existing selection/gesture controls; no second projection, CPU broadcast readback or automatic on-air draft replacement.
+- Verify capture-reuse UI handle behavior and shared revocation state; extend actual projection coverage to landscape/portrait readers and sibling survival when one layer is hidden. Phone acceptance remains NOT VERIFIED.
+
 ## 0.5.74-dev
 - Use explicit app-managed YouTube startup for both single and dual output instead of racing automatic start against manual transitions. Reject an explicitly contradictory stored startup mode before starting capture.
 - Replace the service's inline transition loop and unused second transition worker with one session-owned, protocol-tested controller: exact-bound ingest read, legal transition, immediate authoritative re-read even after invalidTransition or a lost response, bounded retries, token invalidation and stop ownership checks.

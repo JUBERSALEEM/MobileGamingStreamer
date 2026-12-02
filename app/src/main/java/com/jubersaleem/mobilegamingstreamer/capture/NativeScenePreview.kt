@@ -8,8 +8,27 @@ import java.util.concurrent.atomic.AtomicReference
 
 /** Single local monitor, never owns projection. Reference counts keep UI teardown off the EGL owner. */
 internal object NativeScenePreviewRegistry {
+    // Metadata only: the owning GL thread retains the actual texture and projection.
+    val captureSession = androidx.compose.runtime.mutableStateOf(com.arcstream.studio.capture.ScreenCapture.Session())
+    private var captureEpoch = 0L
+    @Synchronized fun beginCapture(): Long {
+        captureEpoch++
+        captureSession.value = com.arcstream.studio.capture.ScreenCapture.Session(com.arcstream.studio.capture.ScreenCapture.State.REQUESTING)
+        return captureEpoch
+    }
+    @Synchronized fun publishCapture(epoch: Long, width: Int, height: Int) {
+        if (epoch != captureEpoch) return
+        val next = com.arcstream.studio.capture.ScreenCapture.Session(com.arcstream.studio.capture.ScreenCapture.State.LIVE, width, height)
+        if (captureSession.value != next) captureSession.value = next
+    }
+    @Synchronized fun endCapture(epoch: Long) {
+        if (epoch != captureEpoch) return
+        captureEpoch++ // reject late publication and repeated release
+        captureSession.value = com.arcstream.studio.capture.ScreenCapture.Session(com.arcstream.studio.capture.ScreenCapture.State.ENDED)
+    }
     class Request(val texture: SurfaceTexture, val sceneId: String, width: Int, height: Int) {
         val surface = Surface(texture)
+        val draft = AtomicReference<com.arcstream.studio.ui.model.SceneState?>(null)
         val size = AtomicReference(width to height)
         @Volatile var open = true; private set
         private var references = 1
@@ -31,11 +50,13 @@ internal object NativeScenePreviewRegistry {
 
 /** Borrow the capture owner's CURRENT context and texture, not another capture/readback pipeline. */
 internal class NativeScenePreview {
+    private val captureEpoch = NativeScenePreviewRegistry.beginCapture()
     private var request: NativeScenePreviewRegistry.Request? = null
     private var surface: EGLSurface = EGL14.EGL_NO_SURFACE
     private var renderer: DirectSceneGlRenderer? = null
 
     fun draw(texture: Int, matrix: FloatArray, width: Int, height: Int) {
+        NativeScenePreviewRegistry.publishCapture(captureEpoch, width, height)
         val display = EGL14.eglGetCurrentDisplay()
         val context = EGL14.eglGetCurrentContext()
         val previousDraw = EGL14.eglGetCurrentSurface(EGL14.EGL_DRAW)
@@ -61,9 +82,10 @@ internal class NativeScenePreview {
             val compositor = renderer ?: DirectSceneGlRenderer().also { check(it.build()); renderer = it }
             val size = active.size.get()
             if (size.first <= 0 || size.second <= 0) return
+            val draft = active.draft.get()
             compositor.draw("monitor", size.first, size.second,
-                com.jubersaleem.mobilegamingstreamer.scene.ReferenceScenes.programme(active.sceneId),
-                com.jubersaleem.mobilegamingstreamer.scene.ReferenceScenes.transition(active.sceneId),
+                draft ?: com.jubersaleem.mobilegamingstreamer.scene.ReferenceScenes.programme(active.sceneId),
+                if (draft != null) null else com.jubersaleem.mobilegamingstreamer.scene.ReferenceScenes.transition(active.sceneId),
                 texture, matrix, width, height)
             // Presentation is best-effort and separate from encoder LIVE proof.
             EGL14.eglSwapBuffers(display, surface)
@@ -80,5 +102,5 @@ internal class NativeScenePreview {
         surface = EGL14.EGL_NO_SURFACE
         request?.release(); request = null
     }
-    fun release() { renderer?.release(); renderer = null; closeSurface() }
+    fun release() { NativeScenePreviewRegistry.endCapture(captureEpoch); renderer?.release(); renderer = null; closeSurface() }
 }

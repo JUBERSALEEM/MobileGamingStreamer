@@ -108,9 +108,9 @@ internal fun SceneStudioHome(
                             StudioMore("Canvas actions", { canvasMenu = true })
                             DropdownMenu(canvasMenu, { canvasMenu = false }) {
                                 DropdownMenuItem(text = { Text("Edit canvas") }, onClick = { canvasMenu = false; onEdit(active.id) })
-                                DropdownMenuItem(text = { Text("Share screen") }, enabled = !broadcastActive,
+                                DropdownMenuItem(text = { Text(if (captureStatus == "LIVE") "Shared screen connected" else "Connect shared screen") }, enabled = !broadcastActive,
                                     onClick = { canvasMenu = false; onShare() })
-                                DropdownMenuItem(text = { Text("Stop share") }, enabled = !broadcastActive,
+                                DropdownMenuItem(text = { Text("Stop shared input for all scenes") }, enabled = !broadcastActive,
                                     onClick = { canvasMenu = false; onStopShare() })
                                 if (broadcastActive) DropdownMenuItem(text = { Text("Take") }, onClick = { canvasMenu = false; onTake(active.id) })
                                 Text("Screen input: $captureStatus", color = p.muted, fontSize = 11.compactSp, modifier = Modifier.padding(16.compactSpace))
