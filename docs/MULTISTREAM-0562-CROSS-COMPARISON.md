@@ -20,3 +20,9 @@ Known-good as reported by user:0.5.62, source `c778d3b27cf5d6b758753f9f317bb616a
 ## Scope / honest remaining risk
 
 The capture-side ImageReader→Bitmap and HWUI source bitmap uploads remain. This correction removes the much larger per-output software raster/fullcanvas upload roundtrip, but does **not** claim to restore a fullyzero-copy0.5.62capture path. Encoder EGLswaps still share a GLworker as in0.5.62; actual codec-driver blocking must be measured separately if it remains. HardwareCanvas/nativepixels and moving-source dualencoder/receiver tests are required; deterministic logic tests alone cannot certify60fps onS25Ultra. No APK is built before verification-only compile/test/lint gates pass. Full physical acceptance remains pending, not described as fixedcompletely without evidence.
+
+## Verification-first gate
+
+Existing workflow verification-only run46889789370 **SUCCESS** at3936119: production and instrumentation Kotlin compile, application+Scene tests, screenshot/Scene regression tests and Android lint passed; release-build/install jobs SKIPPED, noAPK packaging. Local206focusedJVM/24classes and117Pythonchecks PASS. Cross-check against compiled production source after adding the stricter alternating-jitter regression/test-count update: zero production-source difference.
+
+A side-by-side JVM run executes600arrival+deadline pairs over10s. Alternating arrivalphase0/-1.8ms against60fpsdeadlines: exact0.5.70OutputFrameClock yields300presentations; correctedOutputFrameClock yields600. The0.5.62OutputFramePacing file is byte-identical to the retained legacy policy (gitdiffempty) and accepts the14.87/18.47msinput gaps; no hardware results are inferred. Persist alternating-jitter regression in OutputClockIsolationTest. Native suite now requires21tests (existing20plusDestinationSceneGpuTest); do not accept a run that silently omits the new hardwareboundary test.

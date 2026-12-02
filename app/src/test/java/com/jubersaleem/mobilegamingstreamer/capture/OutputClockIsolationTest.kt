@@ -21,7 +21,7 @@ class OutputClockIsolationTest {
         val origin = 1_000_000_000L
         for (frame in 0 until 600) {
             val deadline = origin + frame * 1_000_000_000L / 60
-            if (clock.take(deadline - if(frame == 0) 0L else 1_800_000L, true)) presented++
+            if (clock.take(deadline - if(frame % 2 == 0) 0L else 1_800_000L, true)) presented++
             if (clock.take(deadline, false)) presented++
         }
         assertEquals(600, presented)

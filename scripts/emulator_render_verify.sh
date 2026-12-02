@@ -20,8 +20,8 @@ for name in $(adb shell run-as com.jubersaleem.mobilegamingstreamer.debug ls fil
 done
 set -e
 cat render-probe-results/instrumentation.txt
-if [ "$rc" != 0 ] || ! grep -Eq 'OK \(20 tests\)' render-probe-results/instrumentation.txt; then
+if [ "$rc" != 0 ] || ! grep -Eq 'OK \(21 tests\)' render-probe-results/instrumentation.txt; then
   echo '::error::Actual compositor pixel tests FAILED; see compositor-pixel-evidence'
   exit 1
 fi
-echo '::notice::Actual Android compositor pixel and incident storage tests passed (20); includes emulator MediaProjection, not physical-device or receiver certification'
+echo '::notice::Actual Android compositor pixel and incident storage tests passed (21); includes emulator MediaProjection, not physical-device or receiver certification'
