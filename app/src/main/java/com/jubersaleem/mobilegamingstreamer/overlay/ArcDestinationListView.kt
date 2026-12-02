@@ -27,12 +27,12 @@ internal class ArcDestinationListView(context:Context):LinearLayout(context) {
         for(record in records) {
             val row=LinearLayout(context).apply{orientation=HORIZONTAL;gravity=Gravity.CENTER_VERTICAL;minimumHeight=dp(48)}
             row.addView(TextView(context).apply {
-                text="↗";textSize=20f;gravity=Gravity.CENTER;setTextColor(accentColor)
+                text="↗";textSize=18f;gravity=Gravity.CENTER;setTextColor(accentColor)
                 contentDescription="Stream destination"
             },LayoutParams(dp(36),dp(48)))
             row.addView(TextView(context).apply {
                 text=record;textSize=12f;setTextColor(textColor);typeface=Typeface.DEFAULT
-                setPadding(dp(6),dp(6),dp(4),dp(6))
+                setPadding(dp(5),dp(5),dp(4),dp(5))
                 // Keep long platform names and actual error details reachable; no state is inferred.
                 maxLines=6
             },LayoutParams(0,LayoutParams.WRAP_CONTENT,1f))

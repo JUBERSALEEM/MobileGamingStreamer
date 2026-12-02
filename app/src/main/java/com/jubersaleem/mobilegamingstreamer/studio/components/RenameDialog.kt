@@ -1,5 +1,7 @@
 package com.jubersaleem.mobilegamingstreamer.studio.components
 
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactSp
+
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -35,7 +37,7 @@ fun RenameDialog(
         Text(
             text = "Choose a clear scene name. Renaming does not change the current broadcast.",
             color = p.muted,
-            fontSize = 12.sp
+            fontSize = 12.compactSp
         )
         ClayTextField(
             value = draft,

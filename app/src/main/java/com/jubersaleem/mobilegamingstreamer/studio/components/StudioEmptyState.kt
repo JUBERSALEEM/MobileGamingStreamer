@@ -1,5 +1,10 @@
 package com.jubersaleem.mobilegamingstreamer.studio.components
 
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactSpace
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactCorner
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactSp
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactLineSp
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -29,26 +34,26 @@ fun StudioEmptyState(
     onAction: () -> Unit
 ) {
     val p = LocalMgsPalette.current
-    ClaySurface(shape = RoundedCornerShape(30.dp)) {
+    ClaySurface(shape = RoundedCornerShape(30.compactCorner)) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(22.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+                .padding(22.compactSpace),
+            verticalArrangement = Arrangement.spacedBy(10.compactSpace),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text(
                 text = title,
                 color = p.text,
-                fontSize = 16.sp,
+                fontSize = 16.compactSp,
                 fontWeight = FontWeight.Black,
                 textAlign = TextAlign.Center
             )
             Text(
                 text = subtitle,
                 color = p.muted,
-                fontSize = 12.sp,
-                lineHeight = 18.sp,
+                fontSize = 12.compactSp,
+                lineHeight = 18.compactLineSp,
                 textAlign = TextAlign.Center
             )
             ClayButton(label = actionLabel, onClick = onAction)

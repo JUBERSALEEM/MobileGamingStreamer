@@ -1,5 +1,10 @@
 package com.jubersaleem.mobilegamingstreamer
 
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactSpace
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactCorner
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactSp
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactLineSp
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -44,7 +49,7 @@ fun DiagnosticsPage(
 ) {
     val p = LocalMgsPalette.current
     val neu = p.material == MgsMaterial.NEUMORPHISM
-    Column(verticalArrangement = Arrangement.spacedBy(if (neu) 20.dp else 12.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(if (neu) 20.compactSpace else 12.compactSpace)) {
         ClayButton(
             label = "BACK TO SETTINGS",
             onClick = onBack,
@@ -57,10 +62,10 @@ fun DiagnosticsPage(
             title = "Stream diagnostics",
             subtitle = "Measured values from the live session. Unavailable metrics show NOT MEASURED."
         )
-        ClaySurface(shape = RoundedCornerShape(28.dp)) {
+        ClaySurface(shape = RoundedCornerShape(28.compactCorner)) {
             Column(
-                modifier = Modifier.fillMaxWidth().padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(if (neu) 8.dp else 12.dp)
+                modifier = Modifier.fillMaxWidth().padding(16.compactSpace),
+                verticalArrangement = Arrangement.spacedBy(if (neu) 8.compactSpace else 12.compactSpace)
             ) {
                 ClaySectionLabel("Session")
                 ClayKeyValueRow("Capture phase", capturePhase)
@@ -77,10 +82,10 @@ fun DiagnosticsPage(
                 ClayKeyValueRow("Outputs", outputsLine.ifBlank { "NOT MEASURED" })
             }
         }
-        ClaySurface(shape = RoundedCornerShape(28.dp)) {
+        ClaySurface(shape = RoundedCornerShape(28.compactCorner)) {
             Column(
-                modifier = Modifier.fillMaxWidth().padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(if (neu) 8.dp else 12.dp)
+                modifier = Modifier.fillMaxWidth().padding(16.compactSpace),
+                verticalArrangement = Arrangement.spacedBy(if (neu) 8.compactSpace else 12.compactSpace)
             ) {
                 ClaySectionLabel("Video / network")
                 ClayKeyValueRow(
@@ -101,10 +106,10 @@ fun DiagnosticsPage(
                 ClayKeyValueRow("Network", if (networkOk) "OK" else "NOT MEASURED")
             }
         }
-        ClaySurface(shape = RoundedCornerShape(28.dp)) {
+        ClaySurface(shape = RoundedCornerShape(28.compactCorner)) {
             Column(
-                modifier = Modifier.fillMaxWidth().padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(if (neu) 8.dp else 12.dp)
+                modifier = Modifier.fillMaxWidth().padding(16.compactSpace),
+                verticalArrangement = Arrangement.spacedBy(if (neu) 8.compactSpace else 12.compactSpace)
             ) {
                 ClaySectionLabel("Audio")
                 ClayKeyValueRow("Microphone", if (micMuted) "MUTED" else "LIVE", accent = !micMuted)
@@ -121,8 +126,8 @@ fun DiagnosticsPage(
                 "YouTube ingest and viewer-side health are not visible to the app NOT MEASURED " +
                 "confirm them in YouTube Studio.",
             color = p.muted,
-            fontSize = 10.sp,
-            lineHeight = 14.sp,
+            fontSize = 10.compactSp,
+            lineHeight = 14.compactLineSp,
             fontFamily = FontFamily.Default
         )
     }

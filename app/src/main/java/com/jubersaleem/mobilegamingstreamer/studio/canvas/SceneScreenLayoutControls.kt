@@ -1,5 +1,8 @@
 package com.jubersaleem.mobilegamingstreamer.studio.canvas
 
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactSpace
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactSp
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.Text
@@ -19,7 +22,7 @@ internal fun SceneScreenLayoutControls(layout: SceneScreenLayout, onChange: (Sce
     val sizes = linkedMapOf("Fit" to SceneScreenSizing.FIT, "Width" to SceneScreenSizing.WIDTH,
         "Height" to SceneScreenSizing.HEIGHT, "Compact" to SceneScreenSizing.COMPACT,
         "Cover" to SceneScreenSizing.COVER, "Output profile" to SceneScreenSizing.INHERIT)
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.compactSpace)) {
         ClayOptionGroup("SCREEN REGION · thirds have equal height", slots.keys.toList(),
             slots.entries.first { it.value == layout.slot }.key, { label ->
                 onChange(layout.copy(slot = slots.getValue(label),
@@ -34,6 +37,6 @@ internal fun SceneScreenLayoutControls(layout: SceneScreenLayout, onChange: (Sce
         Text("Fit shows the whole picture. Width/Height fill that axis; overflow is cropped. " +
             "Compact centres a smaller whole picture. Cover fills the region. Empty regions stay black. " +
             "Output profile restores saved destination framing; its editor background is an approximate Fit view.",
-            color = LocalMgsPalette.current.muted, fontSize = 11.sp)
+            color = LocalMgsPalette.current.muted, fontSize = 11.compactSp)
     }
 }

@@ -1,5 +1,7 @@
 package com.jubersaleem.mobilegamingstreamer.studio
 
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactSpace
+
 import android.Manifest
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -43,7 +45,7 @@ fun ReferenceSceneStudio(broadcastActive: Boolean, onClose: () -> Unit, onOrient
     val loaded = remember(context, libraryOverride) { runCatching { libraryOverride ?: ReferenceScenes.library(context) } }
     val library = loaded.getOrNull()
     if (library == null) {
-        Column(Modifier.fillMaxSize().safeDrawingPadding().padding(20.dp)) {
+        Column(Modifier.fillMaxSize().safeDrawingPadding().padding(20.compactSpace)) {
             Text(loaded.exceptionOrNull()?.message ?: "Scene library unavailable")
             TextButton(onClick = onClose) { Text("Back") }
         }

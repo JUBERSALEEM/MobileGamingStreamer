@@ -1,5 +1,9 @@
 package com.jubersaleem.mobilegamingstreamer.product
 
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactSpace
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactCorner
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactSp
+
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
@@ -150,12 +154,12 @@ fun MgsStatusChip(
         modifier = modifier
             .clip(RoundedCornerShape(percent = 50))
             .background(fill)
-            .padding(horizontal = 10.dp, vertical = 4.dp)
+            .padding(horizontal = 10.compactSpace, vertical = 4.compactSpace)
     ) {
         Text(
             text = text,
             color = ink,
-            fontSize = 11.sp,
+            fontSize = 11.compactSp,
             fontWeight = FontWeight.SemiBold
         )
     }
@@ -186,14 +190,14 @@ fun MgsPlatformRow(
 ) {
     val p = LocalMgsPalette.current
     Row(
-        modifier = Modifier.padding(vertical = 6.dp),
+        modifier = Modifier.padding(vertical = 6.compactSpace),
         verticalAlignment = Alignment.CenterVertically
     ) {
         // Platform mark on the left.
         Box(
             modifier = Modifier
                 .size(38.dp)
-                .clip(RoundedCornerShape(12.dp))
+                .clip(RoundedCornerShape(12.compactCorner))
                 .background(p.inset),
             contentAlignment = Alignment.Center
         ) {
@@ -203,7 +207,7 @@ fun MgsPlatformRow(
                 Text(
                     text = initial,
                     color = p.primaryInk,
-                    fontSize = 15.sp,
+                    fontSize = 15.compactSp,
                     fontWeight = FontWeight.Bold
                 )
             }
@@ -211,13 +215,13 @@ fun MgsPlatformRow(
         Spacer(Modifier.width(12.dp))
         Column(
             modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
+            verticalArrangement = Arrangement.spacedBy(2.compactSpace)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = name,
                     color = if (toggleEnabled) p.text else p.muted,
-                    fontSize = 15.sp,
+                    fontSize = 15.compactSp,
                     fontWeight = FontWeight.SemiBold
                 )
                 if (chipText != null) {
@@ -228,7 +232,7 @@ fun MgsPlatformRow(
             Text(
                 text = detail,
                 color = p.muted,
-                fontSize = 12.sp
+                fontSize = 12.compactSp
             )
         }
         Spacer(Modifier.width(8.dp))

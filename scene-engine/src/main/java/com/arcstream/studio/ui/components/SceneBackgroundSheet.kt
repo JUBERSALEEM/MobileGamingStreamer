@@ -1,5 +1,10 @@
 package com.arcstream.studio.ui.components
 
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactSpace
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactCorner
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactSp
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactLineSp
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -64,11 +69,11 @@ internal fun SceneBackgroundSheet(
 ) {
     val plate = LocalArcPlate.current
 
-    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(14.compactSpace)) {
 
         // ---------------------------------------------------------------- presets
         SectionLabel("PRESETS")
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.compactSpace)) {
             items(SceneBackground.PRESETS) { preset ->
                 val active = background.mode == BackgroundMode.SOLID && background.color == preset.second
                 PresetSwatch(
@@ -84,7 +89,7 @@ internal fun SceneBackgroundSheet(
 
         // ---------------------------------------------------------------- mode
         SectionLabel("MODE")
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(6.compactSpace)) {
             BackgroundMode.entries.forEach { mode ->
                 ModeChip(
                     label = mode.label,
@@ -96,10 +101,10 @@ internal fun SceneBackgroundSheet(
         }
         Text(
             text = background.mode.detail + ".",
-            fontSize = 11.sp,
-            lineHeight = 15.sp,
+            fontSize = 11.compactSp,
+            lineHeight = 15.compactLineSp,
             color = plate.textSecondary,
-            modifier = Modifier.padding(horizontal = 2.dp)
+            modifier = Modifier.padding(horizontal = 2.compactSpace)
         )
 
         when (background.mode) {
@@ -117,7 +122,7 @@ internal fun SceneBackgroundSheet(
                 SectionLabel("SECOND STOP")
                 ColourRow(current = background.color2, onPick = { colour -> onChange { it.copy(color2 = colour) } })
                 SectionLabel("DIRECTION")
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.compactSpace)) {
                     // The three linear directions a broadcast actually uses, plus the diagonal and the radial. The
                     // preview inside each chip is the gradient itself, so the choice is made by looking at it.
                     GradientDirection.entries.take(4).forEach { direction ->
@@ -131,7 +136,7 @@ internal fun SceneBackgroundSheet(
                         )
                     }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.compactSpace)) {
                     GradientDirection.entries.drop(4).forEach { direction ->
                         DirectionChip(
                             direction = direction,
@@ -201,7 +206,7 @@ internal fun SceneBackgroundSheet(
                     onChange = { value -> onChange { it.copy(dim = value) } }
                 )
                 SectionLabel("TINT")
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.compactSpace)) {
                     listOf(
                         "None" to null,
                         "Mint" to 0xFF7BE0C8,
@@ -233,10 +238,10 @@ internal fun SceneBackgroundSheet(
                 Text(
                     text = "H.264 carries no transparency. The encoder resolves the transparent area to this " +
                         "colour before the frame is published; the preview shows the canvas instead.",
-                    fontSize = 11.sp,
-                    lineHeight = 15.sp,
+                    fontSize = 11.compactSp,
+                    lineHeight = 15.compactLineSp,
                     color = plate.textSecondary,
-                    modifier = Modifier.padding(horizontal = 2.dp)
+                    modifier = Modifier.padding(horizontal = 2.compactSpace)
                 )
                 ColourRow(
                     current = background.fallback,
@@ -259,11 +264,11 @@ private fun SectionLabel(text: String) {
     val plate = LocalArcPlate.current
     Text(
         text = text,
-        fontSize = 8.5.sp,
+        fontSize = 8.5.compactSp,
         fontWeight = FontWeight.ExtraBold,
         letterSpacing = 0.6.sp,
         color = plate.textSecondary,
-        modifier = Modifier.padding(horizontal = 2.dp)
+        modifier = Modifier.padding(horizontal = 2.compactSpace)
     )
 }
 
@@ -275,7 +280,7 @@ private fun PresetSwatch(
     onClick: () -> Unit
 ) {
     val plate = LocalArcPlate.current
-    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.compactSpace)) {
         Box(
             modifier = Modifier
                 .size(38.dp)
@@ -290,7 +295,7 @@ private fun PresetSwatch(
         )
         Text(
             text = label,
-            fontSize = 8.5.sp,
+            fontSize = 8.5.compactSp,
             fontWeight = FontWeight.SemiBold,
             color = if (active) plate.tinted(TintHue.MINT).contentColor else plate.textSecondary
         )
@@ -308,7 +313,7 @@ private fun ModeChip(
     val tint = plate.tinted(if (active) TintHue.MINT else TintHue.LAVENDER)
     NeuRaisedSurface(
         modifier = modifier,
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(12.compactCorner),
         cornerRadius = 12.dp,
         elevation = if (active) 5.dp else 2.dp,
         clayTint = if (active) tint else tint.pale(0.55f, plate.isDark),
@@ -318,8 +323,8 @@ private fun ModeChip(
             text = label.uppercase(),
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = 7.dp, horizontal = 2.dp),
-            fontSize = 7.5.sp,
+                .padding(vertical = 7.compactSpace, horizontal = 2.compactSpace),
+            fontSize = 7.5.compactSp,
             fontWeight = FontWeight.ExtraBold,
             letterSpacing = 0.3.sp,
             textAlign = TextAlign.Center,
@@ -338,7 +343,7 @@ private fun ColourRow(current: Long, onPick: (Long) -> Unit) {
         0xFF1B1B3A, 0xFF0E2A2A, 0xFF2A1030, 0xFF2E3440,
         0xFF7BE0C8, 0xFFFF8A7A, 0xFFFFD98A, 0xFF6C7BFF
     )
-    Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+    Row(horizontalArrangement = Arrangement.spacedBy(7.compactSpace)) {
         swatches.forEach { colour ->
             val active = colour == current
             Box(
@@ -370,7 +375,7 @@ private fun DirectionChip(
     Box(
         modifier = modifier
             .height(42.dp)
-            .clip(RoundedCornerShape(11.dp))
+            .clip(RoundedCornerShape(11.compactCorner))
             .background(
                 if (direction == GradientDirection.RADIAL) {
                     Brush.radialGradient(listOf(from, to))
@@ -391,17 +396,17 @@ private fun DirectionChip(
             .border(
                 width = if (active) 2.dp else 1.dp,
                 color = if (active) plate.tinted(TintHue.MINT).contentColor else plate.insetDark,
-                shape = RoundedCornerShape(11.dp)
+                shape = RoundedCornerShape(11.compactCorner)
             )
             .clickable(onClick = onClick),
         contentAlignment = Alignment.BottomCenter
     ) {
         Text(
             text = direction.label,
-            fontSize = 7.sp,
+            fontSize = 7.compactSp,
             fontWeight = FontWeight.Bold,
             color = Color.White.copy(alpha = 0.9f),
-            modifier = Modifier.padding(bottom = 3.dp),
+            modifier = Modifier.padding(bottom = 3.compactSpace),
             textAlign = TextAlign.Center
         )
     }
@@ -410,13 +415,13 @@ private fun DirectionChip(
 @Composable
 private fun FitChips(current: LayerFit, onPick: (LayerFit) -> Unit) {
     val plate = LocalArcPlate.current
-    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    Row(horizontalArrangement = Arrangement.spacedBy(6.compactSpace)) {
         LayerFit.entries.forEach { fit ->
             val active = fit == current
             val tint = plate.tinted(if (active) TintHue.MINT else TintHue.LAVENDER)
             NeuRaisedSurface(
                 modifier = Modifier.weight(1f),
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(12.compactCorner),
                 cornerRadius = 12.dp,
                 elevation = if (active) 5.dp else 2.dp,
                 clayTint = if (active) tint else tint.pale(0.55f, plate.isDark),
@@ -426,8 +431,8 @@ private fun FitChips(current: LayerFit, onPick: (LayerFit) -> Unit) {
                     text = fit.label.uppercase(),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(vertical = 7.dp),
-                    fontSize = 8.5.sp,
+                        .padding(vertical = 7.compactSpace),
+                    fontSize = 8.5.compactSp,
                     fontWeight = FontWeight.ExtraBold,
                     letterSpacing = 0.4.sp,
                     textAlign = TextAlign.Center,
@@ -449,17 +454,17 @@ private fun TintChip(
     val plate = LocalArcPlate.current
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(11.dp))
+            .clip(RoundedCornerShape(11.compactCorner))
             .background(plate.insetMid)
             .border(
                 width = if (active) 2.dp else 1.dp,
                 color = if (active) plate.tinted(TintHue.MINT).contentColor else plate.insetDark,
-                shape = RoundedCornerShape(11.dp)
+                shape = RoundedCornerShape(11.compactCorner)
             )
             .clickable(onClick = onClick)
-            .padding(vertical = 7.dp),
+            .padding(vertical = 7.compactSpace),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(3.dp)
+        verticalArrangement = Arrangement.spacedBy(3.compactSpace)
     ) {
         Box(
             modifier = Modifier
@@ -467,7 +472,7 @@ private fun TintChip(
                 .clip(CircleShape)
                 .background(color ?: plate.insetDark)
         )
-        Text(text = label, fontSize = 7.5.sp, fontWeight = FontWeight.Bold, color = plate.textSecondary)
+        Text(text = label, fontSize = 7.5.compactSp, fontWeight = FontWeight.Bold, color = plate.textSecondary)
     }
 }
 
@@ -505,10 +510,10 @@ private fun SliderRow(value: Float, onChange: (Float) -> Unit, valueLabel: Strin
         )
         Text(
             text = valueLabel,
-            fontSize = 10.sp,
+            fontSize = 10.compactSp,
             fontWeight = FontWeight.Bold,
             color = plate.textSecondary,
-            modifier = Modifier.padding(start = 10.dp)
+            modifier = Modifier.padding(start = 10.compactSpace)
         )
     }
 }
@@ -519,14 +524,14 @@ private fun ActionRow(title: String, subtitle: String, onClick: () -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(14.compactCorner))
             .background(plate.insetMid)
-            .border(1.dp, plate.insetDark, RoundedCornerShape(14.dp))
+            .border(1.dp, plate.insetDark, RoundedCornerShape(14.compactCorner))
             .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(2.dp)
+            .padding(horizontal = 12.compactSpace, vertical = 10.compactSpace),
+        verticalArrangement = Arrangement.spacedBy(2.compactSpace)
     ) {
-        Text(text = title, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = plate.textPrimary)
-        Text(text = subtitle, fontSize = 10.sp, lineHeight = 13.sp, color = plate.textSecondary)
+        Text(text = title, fontSize = 12.compactSp, fontWeight = FontWeight.Bold, color = plate.textPrimary)
+        Text(text = subtitle, fontSize = 10.compactSp, lineHeight = 13.compactLineSp, color = plate.textSecondary)
     }
 }

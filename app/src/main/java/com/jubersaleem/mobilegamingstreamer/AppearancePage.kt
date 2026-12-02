@@ -1,5 +1,10 @@
 package com.jubersaleem.mobilegamingstreamer
 
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactSpace
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactCorner
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactSp
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactLineSp
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -38,7 +43,7 @@ fun AppearancePage(
     onBack: () -> Unit
 ) {
     val p = LocalMgsPalette.current
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.compactSpace)) {
         ClayButton(
             label = "BACK TO SETTINGS",
             onClick = onBack,
@@ -51,10 +56,10 @@ fun AppearancePage(
             title = "Theme engine, your way",
             subtitle = "Pick a light or dark base and a surface style. The choice is saved on this device and applies to every card, section, icon, button and field."
         )
-        ClaySurface(shape = RoundedCornerShape(28.dp)) {
+        ClaySurface(shape = RoundedCornerShape(28.compactCorner)) {
             Column(
-                modifier = Modifier.fillMaxWidth().padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                modifier = Modifier.fillMaxWidth().padding(16.compactSpace),
+                verticalArrangement = Arrangement.spacedBy(10.compactSpace)
             ) {
                 ClaySectionLabel("Theme")
                 ClayOptionGroup(
@@ -81,7 +86,7 @@ fun AppearancePage(
                     style.wallpaper.label,
                     { v -> onStyleChange(style.copy(wallpaper = MgsWallpaper.fromLabel(v))) }
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.compactSpace)) {
                     ClaySwatch(p.background, Modifier.weight(1f))
                     ClaySwatch(p.surface, Modifier.weight(1f))
                     ClaySwatch(p.primary, Modifier.weight(1f))
@@ -122,7 +127,7 @@ fun AppearancePage(
                 )
                 }
                 ClaySectionLabel("Surface states")
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.compactSpace)) {
                     MgsStatePreview("REST", MgsSurfaceState.REST, Modifier.weight(1f))
                     MgsStatePreview("PRESSED", MgsSurfaceState(pressed = 1f), Modifier.weight(1f))
                     MgsStatePreview("SELECTED", MgsSurfaceState(selected = true), Modifier.weight(1f))
@@ -138,13 +143,13 @@ fun AppearancePage(
                         "Light palettes use rich pastel surfaces and dark readable ink. " +
                         "System follows Android's light or dark setting.",
                     color = p.muted,
-                    fontSize = 11.sp,
-                    lineHeight = 16.sp
+                    fontSize = 11.compactSp,
+                    lineHeight = 16.compactLineSp
                 )
                 Text(
                     text = "Current: ${mode.name} · ${material.name}",
                     color = p.text,
-                    fontSize = 12.sp,
+                    fontSize = 12.compactSp,
                     fontWeight = FontWeight.SemiBold
                 )
             }
@@ -162,16 +167,16 @@ private fun InspectorSlider(
     onChange: (Float) -> Unit
 ) {
     val p = LocalMgsPalette.current
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(2.compactSpace)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 text = label,
                 color = p.text,
-                fontSize = 12.sp,
+                fontSize = 12.compactSp,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.weight(1f)
             )
-            Text(text = valueText, color = p.muted, fontSize = 12.sp)
+            Text(text = valueText, color = p.muted, fontSize = 12.compactSp)
         }
         StudioMaterialSlider(
             value = value.coerceIn(range.start, range.endInclusive),
@@ -191,14 +196,14 @@ private fun InspectorSlider(
 @Composable
 private fun MgsStatePreview(label: String, state: MgsSurfaceState, modifier: Modifier) {
     val p = LocalMgsPalette.current
-    val shape = RoundedCornerShape(18.dp)
+    val shape = RoundedCornerShape(18.compactCorner)
     Column(
         modifier = modifier
             .then(clayRaisedModifier(shape, ClayDepth.Subtle, state))
-            .padding(vertical = 14.dp, horizontal = 6.dp),
+            .padding(vertical = 14.compactSpace, horizontal = 6.compactSpace),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+        verticalArrangement = Arrangement.spacedBy(6.compactSpace)
     ) {
-        Text(text = label, color = p.text, fontSize = 9.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
+        Text(text = label, color = p.text, fontSize = 9.compactSp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
     }
 }

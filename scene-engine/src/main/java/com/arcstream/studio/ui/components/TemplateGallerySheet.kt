@@ -1,5 +1,10 @@
 package com.arcstream.studio.ui.components
 
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactSpace
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactCorner
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactSp
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactLineSp
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -74,9 +79,9 @@ fun TemplateGallerySheet(
     NeuRaisedSurface(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp)
-            .padding(bottom = 12.dp + bottomInset),
-        shape = RoundedCornerShape(30.dp),
+            .padding(horizontal = 12.compactSpace)
+            .padding(bottom = 12.compactSpace + bottomInset),
+        shape = RoundedCornerShape(30.compactCorner),
         cornerRadius = 30.dp,
         elevation = 12.dp
     ) {
@@ -87,7 +92,7 @@ fun TemplateGallerySheet(
             modifier = Modifier
                 .sheetHeightCap()
                 .verticalScroll(bodyScroll).arcSheetOffset(bodyScroll)
-                .padding(16.dp)
+                .padding(16.compactSpace)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 PillIconBadge(icon = Icons.Outlined.Dashboard, clayTint = plate.tinted(TintHue.SKY))
@@ -95,15 +100,15 @@ fun TemplateGallerySheet(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "Scene templates",
-                        fontSize = 15.sp,
+                        fontSize = 15.compactSp,
                         fontWeight = FontWeight.ExtraBold,
                         color = plate.textPrimary
                     )
                     Text(
                         text = "A professional starting layout, as a new scene. Nothing you have is " +
                             "overwritten, and every source stays fully editable.",
-                        fontSize = 11.sp,
-                        lineHeight = 15.sp,
+                        fontSize = 11.compactSp,
+                        lineHeight = 15.compactLineSp,
                         color = plate.textSecondary
                     )
                 }
@@ -131,7 +136,7 @@ private fun TemplateCard(template: SceneTemplate, onApply: () -> Unit) {
     val plate = LocalArcPlate.current
     NeuRaisedSurface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(18.compactCorner),
         cornerRadius = 18.dp,
         elevation = 4.dp,
         clayTint = plate.tinted(TintHue.LAVENDER).pale(0.42f, plate.isDark),
@@ -140,34 +145,34 @@ private fun TemplateCard(template: SceneTemplate, onApply: () -> Unit) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(10.dp),
-            horizontalArrangement = Arrangement.spacedBy(11.dp)
+                .padding(10.compactSpace),
+            horizontalArrangement = Arrangement.spacedBy(11.compactSpace)
         ) {
             TemplatePreview(template = template, height = 116.dp)
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = template.title,
-                    fontSize = 13.sp,
+                    fontSize = 13.compactSp,
                     fontWeight = FontWeight.ExtraBold,
                     color = plate.textPrimary
                 )
                 Text(
                     text = template.tagline,
-                    fontSize = 10.sp,
+                    fontSize = 10.compactSp,
                     fontWeight = FontWeight.Bold,
                     color = plate.tinted(TintHue.SKY).contentColor
                 )
                 Spacer(modifier = Modifier.height(3.dp))
                 Text(
                     text = template.detail,
-                    fontSize = 10.sp,
-                    lineHeight = 13.sp,
+                    fontSize = 10.compactSp,
+                    lineHeight = 13.compactLineSp,
                     color = plate.textSecondary
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
                     text = "TAP TO CREATE",
-                    fontSize = 8.sp,
+                    fontSize = 8.compactSp,
                     fontWeight = FontWeight.ExtraBold,
                     letterSpacing = 0.5.sp,
                     color = plate.textSecondary
@@ -186,7 +191,7 @@ private fun TemplateCard(template: SceneTemplate, onApply: () -> Unit) {
 @Composable
 private fun TemplatePreview(template: SceneTemplate, height: androidx.compose.ui.unit.Dp) {
     val plate = LocalArcPlate.current
-    val frameShape = RoundedCornerShape(9.dp)
+    val frameShape = RoundedCornerShape(9.compactCorner)
     val aspect = SceneAspect.VERTICAL
     Box(
         modifier = Modifier

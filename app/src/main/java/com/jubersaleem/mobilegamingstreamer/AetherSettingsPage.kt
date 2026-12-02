@@ -1,5 +1,10 @@
 package com.jubersaleem.mobilegamingstreamer
 
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactSpace
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactCorner
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactSp
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactLineSp
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -132,24 +137,24 @@ fun AetherSettingsPage(
     }
 
     Box(Modifier.fillMaxWidth()) {
-        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(16.compactSpace)) {
             // Standalone previews may show identity; the app shell supplies the shared header.
             if (showBrandHeader) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.compactSpace),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                val plateShape = RoundedCornerShape(26.dp)
+                val plateShape = RoundedCornerShape(26.compactCorner)
                 Row(
                     modifier = Modifier
                         .weight(1f)
                         .clip(plateShape)
                         .settingsMaterial(plateShape)
                         .background(SettingsThemeTokens.raisedBrush, plateShape)
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                        .padding(horizontal = 14.compactSpace, vertical = 10.compactSpace),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    horizontalArrangement = Arrangement.spacedBy(12.compactSpace)
                 ) {
                     NeuBrandEmblem(tile = 44.dp)
                     Column(Modifier.weight(1f)) {
@@ -157,7 +162,7 @@ fun AetherSettingsPage(
                             Text(
                                 "Mobile Gaming Streamer",
                                 color = SettingsThemeTokens.ink,
-                                fontSize = 14.sp,
+                                fontSize = 14.compactSp,
                                 fontWeight = FontWeight.ExtraBold
                             )
                             Spacer(Modifier.width(6.dp))
@@ -178,20 +183,20 @@ fun AetherSettingsPage(
                         Text(
                             "Your mobile studio • v$versionLabel",
                             color = SettingsThemeTokens.inkSecondary,
-                            fontSize = 10.sp,
+                            fontSize = 10.compactSp,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1
                         )
                     }
                 }
-                val clusterShape = RoundedCornerShape(26.dp)
+                val clusterShape = RoundedCornerShape(26.compactCorner)
                 Row(
                     modifier = Modifier
                         .clip(clusterShape)
                         .settingsMaterial(clusterShape)
                         .background(SettingsThemeTokens.raisedBrush, clusterShape)
-                        .padding(8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        .padding(8.compactSpace),
+                    horizontalArrangement = Arrangement.spacedBy(6.compactSpace),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     NeuIconWellButton(icon = Icons.Rounded.Add, tint = SettingsThemeTokens.skyEyebrow) {
@@ -206,34 +211,34 @@ fun AetherSettingsPage(
             }
             ClayOptionGroup("Settings section", listOf("Routing", "Studio", "App"), section, { section = it })
             // ---- Heading block ----
-            Column(Modifier.padding(horizontal = 4.dp)) {
+            Column(Modifier.padding(horizontal = 4.compactSpace)) {
                 Text(
                     "SETTINGS",
                     color = SettingsThemeTokens.skyEyebrow,
-                    fontSize = 11.sp,
+                    fontSize = 11.compactSp,
                     fontWeight = FontWeight.ExtraBold,
                     letterSpacing = 1.7.sp
                 )
                 Text(
                     "Studio controls",
                     color = SettingsThemeTokens.ink,
-                    fontSize = 26.sp,
+                    fontSize = 26.compactSp,
                     fontWeight = FontWeight.ExtraBold,
-                    lineHeight = 30.sp
+                    lineHeight = 30.compactLineSp
                 )
                 Text(
                     "Routing, studio tools and app preferences — without leaving Settings.",
                     color = SettingsThemeTokens.inkSecondary,
-                    fontSize = 13.sp,
-                    lineHeight = 18.sp
+                    fontSize = 13.compactSp,
+                    lineHeight = 18.compactLineSp
                 )
             }
 
             if (section == "Routing") {
             // ---- Streaming destinations ----
-            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(14.compactSpace)) {
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 4.compactSpace),
                     verticalAlignment = Alignment.Top,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
@@ -241,14 +246,14 @@ fun AetherSettingsPage(
                         Text(
                             "Streaming destinations",
                             color = SettingsThemeTokens.ink,
-                            fontSize = 17.5.sp,
+                            fontSize = 17.5.compactSp,
                             fontWeight = FontWeight.ExtraBold
                         )
                         Text(
                             "Tap any pill plate to configure or toggle GO LIVE.",
                             color = SettingsThemeTokens.inkSecondary,
-                            fontSize = 12.sp,
-                            lineHeight = 16.sp
+                            fontSize = 12.compactSp,
+                            lineHeight = 16.compactLineSp
                         )
                     }
                     Spacer(Modifier.width(8.dp))
@@ -259,9 +264,9 @@ fun AetherSettingsPage(
                             .clip(pillShape)
                             .settingsMaterial(pillShape, blur = 7.dp, distance = 2.dp)
                             .background(SettingsThemeTokens.raisedBrush, pillShape)
-                            .padding(horizontal = 14.dp, vertical = 6.dp),
+                            .padding(horizontal = 14.compactSpace, vertical = 6.compactSpace),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.compactSpace)
                     ) {
                         Box(
                             Modifier
@@ -282,14 +287,14 @@ fun AetherSettingsPage(
                             } else {
                                 SettingsThemeTokens.inkMuted
                             },
-                            fontSize = 11.sp,
+                            fontSize = 11.compactSp,
                             fontWeight = FontWeight.ExtraBold,
                             letterSpacing = 1.sp
                         )
                     }
                 }
 
-                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(14.compactSpace)) {
                     destinations.forEach { dest ->
                         val isYouTube = dest.id == CustomDestinationPolicy.YOUTUBE_ID
                         val record = customRecords.firstOrNull { it.id == dest.id }
@@ -341,7 +346,7 @@ fun AetherSettingsPage(
 
                 // Add Destination pill + the encryption truth.
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 4.compactSpace),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
@@ -356,9 +361,9 @@ fun AetherSettingsPage(
                             .clickable(
                                 interactionSource = addInteractions, indication = null
                             ) { sheet = AetherSheet.AddRtmp }
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                            .padding(horizontal = 16.compactSpace, vertical = 12.compactSpace),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.compactSpace)
                     ) {
                         Box(
                             Modifier
@@ -377,15 +382,15 @@ fun AetherSettingsPage(
                         Text(
                             "Add Destination",
                             color = SettingsThemeTokens.ink,
-                            fontSize = 12.5.sp,
+                            fontSize = 12.5.compactSp,
                             fontWeight = FontWeight.Bold
                         )
                     }
                     Text(
                         "Keys stay encrypted locally on this device",
                         color = SettingsThemeTokens.inkFaint,
-                        fontSize = 11.sp,
-                        lineHeight = 14.sp,
+                        fontSize = 11.compactSp,
+                        lineHeight = 14.compactLineSp,
                         modifier = Modifier.width(165.dp)
                     )
                 }
@@ -393,23 +398,23 @@ fun AetherSettingsPage(
                 Text(
                     "Selections apply to your next GO LIVE. Custom RTMP streams start directly without YouTube sign-in or quota limits.",
                     color = SettingsThemeTokens.inkSecondary,
-                    fontSize = 12.sp,
-                    lineHeight = 17.sp,
-                    modifier = Modifier.padding(horizontal = 4.dp)
+                    fontSize = 12.compactSp,
+                    lineHeight = 17.compactLineSp,
+                    modifier = Modifier.padding(horizontal = 4.compactSpace)
                 )
                 Text(
                     "Connecting or enabling a platform here only makes it available. Choose which platforms each stream uses on the stream page.",
                     color = SettingsThemeTokens.inkFaint,
-                    fontSize = 11.5.sp,
-                    lineHeight = 16.sp,
-                    modifier = Modifier.padding(horizontal = 4.dp)
+                    fontSize = 11.5.compactSp,
+                    lineHeight = 16.compactLineSp,
+                    modifier = Modifier.padding(horizontal = 4.compactSpace)
                 )
             }
 
             // ---- Accounts (moved into Settings; real link state) ----
             val youtubeRow = destinations.firstOrNull { it.id == CustomDestinationPolicy.YOUTUBE_ID }
             val youtubeLinked = youtubeRow?.selectable ?: false
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.compactSpace)) {
                 NeuSectionEyebrow("ACCOUNTS")
                 NeuRowCard(
                     icon = Icons.Rounded.Person,
@@ -434,29 +439,29 @@ fun AetherSettingsPage(
             }
             if (section == "Studio") {
             // ---- Appearance / studio card ----
-            val cardShape = RoundedCornerShape(32.dp)
+            val cardShape = RoundedCornerShape(32.compactCorner)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(cardShape)
                     .settingsMaterial(cardShape)
                     .background(SettingsThemeTokens.raisedBrush, cardShape)
-                    .padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                    .padding(20.compactSpace),
+                verticalArrangement = Arrangement.spacedBy(12.compactSpace)
             ) {
                 Row(verticalAlignment = Alignment.Top) {
                     Column(Modifier.weight(1f)) {
                         Text(
                             "APPEARANCE",
                             color = SettingsThemeTokens.skyEyebrow,
-                            fontSize = 10.5.sp,
+                            fontSize = 10.5.compactSp,
                             fontWeight = FontWeight.ExtraBold,
                             letterSpacing = 1.7.sp
                         )
                         Text(
                             "Theme studio",
                             color = SettingsThemeTokens.ink,
-                            fontSize = 19.sp,
+                            fontSize = 19.compactSp,
                             fontWeight = FontWeight.ExtraBold
                         )
                     }
@@ -466,15 +471,15 @@ fun AetherSettingsPage(
                         modifier = Modifier
                             .clip(badgeShape)
                             .neuInset(badgeShape, blur = 6.dp, distance = 2.dp)
-                            .padding(horizontal = 14.dp, vertical = 6.dp),
+                            .padding(horizontal = 14.compactSpace, vertical = 6.compactSpace),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.compactSpace)
                     ) {
                         Box(Modifier.size(8.dp).clip(CircleShape).background(SettingsThemeTokens.emerald))
                         Text(
                             "${studioPalette.label.uppercase()} ACTIVE",
                             color = SettingsThemeTokens.emeraldBadge,
-                            fontSize = 10.5.sp,
+                            fontSize = 10.5.compactSp,
                             fontWeight = FontWeight.ExtraBold,
                             letterSpacing = 1.sp
                         )
@@ -483,12 +488,12 @@ fun AetherSettingsPage(
                 Text(
                     "Every screen, menu and dialog is sculpted from the same surfaces: raised plates lit from top-left, carved inset wells and tactile pill states.",
                     color = SettingsThemeTokens.inkSecondary,
-                    fontSize = 12.5.sp,
-                    lineHeight = 17.sp
+                    fontSize = 12.5.compactSp,
+                    lineHeight = 17.compactLineSp
                 )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.compactSpace)
                 ) {
                     StudioPalette.values().forEach { palette ->
                         Box(Modifier.weight(1f)) {
@@ -505,13 +510,13 @@ fun AetherSettingsPage(
                 Text(
                     "Swatches switch the studio palette for every themed screen. No account, no cloud theme and no extra downloads.",
                     color = SettingsThemeTokens.inkFaint,
-                    fontSize = 11.5.sp,
-                    lineHeight = 15.sp
+                    fontSize = 11.5.compactSp,
+                    lineHeight = 15.compactLineSp
                 )
             }
 
             // ---- APP SETTINGS ----
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.compactSpace)) {
                 NeuSectionEyebrow("APP SETTINGS")
                 NeuRowCard(
                     icon = Icons.Rounded.WbSunny,
@@ -546,7 +551,7 @@ fun AetherSettingsPage(
             }
             if (section == "App") {
             // ---- LEGAL & PRIVACY ----
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.compactSpace)) {
                 NeuSectionEyebrow("LEGAL & PRIVACY")
                 NeuRowCard(
                     icon = Icons.Rounded.Info,
@@ -575,8 +580,8 @@ fun AetherSettingsPage(
             Text(
                 "Preferences are saved on this device. No account is required.",
                 color = SettingsThemeTokens.inkFaint,
-                fontSize = 11.5.sp,
-                modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 8.dp),
+                fontSize = 11.5.compactSp,
+                modifier = Modifier.fillMaxWidth().padding(top = 4.compactSpace, bottom = 8.compactSpace),
                 textAlign = TextAlign.Center
             )
         }
@@ -668,8 +673,8 @@ private fun NeuIconWellButton(
     Box(
         modifier = Modifier
             .size(40.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .neuInset(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(16.compactCorner))
+            .neuInset(RoundedCornerShape(16.compactCorner))
             .neuScaleOnPress(interactions)
             .clickable(interactionSource = interactions, indication = null) { onClick() },
         contentAlignment = Alignment.Center
@@ -712,13 +717,13 @@ private fun AetherDestCard(
             )
             .neuScaleOnPress(interactions, 0.97f)
             .clickable(interactionSource = interactions, indication = null) { onCardClick() }
-            .padding(start = 10.dp, end = 14.dp, top = 10.dp, bottom = 10.dp),
+            .padding(start = 10.compactSpace, end = 14.compactSpace, top = 10.compactSpace, bottom = 10.compactSpace),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Row(
             Modifier.weight(1f),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            horizontalArrangement = Arrangement.spacedBy(12.compactSpace)
         ) {
             NeuPlatformMark(badge, badgeTint)
             Column(Modifier.weight(1f)) {
@@ -726,7 +731,7 @@ private fun AetherDestCard(
                     Text(
                         dest.name,
                         color = SettingsThemeTokens.ink,
-                        fontSize = 14.5.sp,
+                        fontSize = 14.5.compactSp,
                         fontWeight = FontWeight.ExtraBold,
                         maxLines = 1
                     )
@@ -741,7 +746,7 @@ private fun AetherDestCard(
                 Text(
                     meta.subtitle,
                     color = SettingsThemeTokens.inkSecondary,
-                    fontSize = 11.5.sp,
+                    fontSize = 11.5.compactSp,
                     maxLines = 1
                 )
             }
@@ -775,7 +780,7 @@ private fun PresetChips(onPick: (NeuSettingsPresenter.RtmpPreset) -> Unit) {
         Modifier
             .fillMaxWidth()
             .horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+        horizontalArrangement = Arrangement.spacedBy(8.compactSpace)
     ) {
         NeuSettingsPresenter.PRESETS.forEach { preset ->
             val shape = RoundedCornerShape(50)
@@ -795,9 +800,9 @@ private fun PresetChips(onPick: (NeuSettingsPresenter.RtmpPreset) -> Unit) {
                     .clickable(interactionSource = interactions, indication = null) {
                         if (preset.available) onPick(preset)
                     }
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                    .padding(horizontal = 12.compactSpace, vertical = 8.compactSpace),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.compactSpace)
             ) {
                 val (tint, badge) = platformLook(preset.id, preset.label)
                 Box(
@@ -809,7 +814,7 @@ private fun PresetChips(onPick: (NeuSettingsPresenter.RtmpPreset) -> Unit) {
                 Text(
                     preset.label,
                     color = if (preset.available) SettingsThemeTokens.ink else SettingsThemeTokens.inkMuted,
-                    fontSize = 11.5.sp,
+                    fontSize = 11.5.compactSp,
                     fontWeight = FontWeight.Bold
                 )
                 if (!preset.available) {
@@ -860,7 +865,7 @@ private fun SheetLabel(text: String) {
     Text(
         text,
         color = SettingsThemeTokens.inkSecondary,
-        fontSize = 11.sp,
+        fontSize = 11.compactSp,
         fontWeight = FontWeight.ExtraBold,
         letterSpacing = 1.sp
     )
@@ -876,23 +881,23 @@ private fun AddRtmpSheetContent(onAdd: (String, String, String) -> Unit) {
     val incidentPalette = LocalMgsPalette.current
     var banner by remember { mutableStateOf<Pair<String, Color>?>(null) }
 
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.compactSpace)) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            horizontalArrangement = Arrangement.spacedBy(12.compactSpace)
         ) {
             NeuPlatformMark("+", SettingsThemeTokens.skyEyebrow)
             Column {
                 Text(
                     "Add RTMP Destination",
                     color = SettingsThemeTokens.ink,
-                    fontSize = 18.sp,
+                    fontSize = 18.compactSp,
                     fontWeight = FontWeight.ExtraBold
                 )
                 Text(
                     "Connect any custom or platform RTMP endpoint",
                     color = SettingsThemeTokens.inkSecondary,
-                    fontSize = 12.sp
+                    fontSize = 12.compactSp
                 )
             }
         }
@@ -900,26 +905,26 @@ private fun AddRtmpSheetContent(onAdd: (String, String, String) -> Unit) {
         PresetChips(onPick = { preset ->
             name = preset.label; url = preset.serverUrl; key = ""; guidance = preset.guidance
         })
-        Text(guidance, color = SettingsThemeTokens.inkSecondary, fontSize = 12.sp)
+        Text(guidance, color = SettingsThemeTokens.inkSecondary, fontSize = 12.compactSp)
 
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.compactSpace)) {
             SheetLabel("DESTINATION LABEL")
             NeuPillInput(value = name, onValueChange = { name = it }, hint = "e.g., Kick, Trovo, Backup RTMP")
         }
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.compactSpace)) {
             SheetLabel("RTMP SERVER URL")
             NeuPillInput(value = url, onValueChange = { url = it }, hint = "Server URL supplied by your platform")
         }
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.compactSpace)) {
             SheetLabel("STREAM KEY")
             KeyField(value = key, onValueChange = { key = it }, hint = "Enter stream key (required)")
         }
 
         banner?.let { (message, tone) ->
-            Text(message, color = tone, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            Text(message, color = tone, fontSize = 12.compactSp, fontWeight = FontWeight.SemiBold)
         }
 
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+        Row(horizontalArrangement = Arrangement.spacedBy(10.compactSpace), modifier = Modifier.fillMaxWidth()) {
             NeuRaisedButton(
                 label = "Check URL Format",
                 modifier = Modifier.weight(1f),
@@ -958,12 +963,12 @@ private fun EditRtmpSheetContent(
     val incidentPalette = LocalMgsPalette.current
     var banner by remember { mutableStateOf<Pair<String, Color>?>(null) }
 
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.compactSpace)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Row(
                 Modifier.weight(1f),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                horizontalArrangement = Arrangement.spacedBy(12.compactSpace)
             ) {
                 val (tint, badge) = platformLook(record.id, record.displayName())
                 NeuPlatformMark(badge, tint)
@@ -971,11 +976,11 @@ private fun EditRtmpSheetContent(
                     Text(
                         record.displayName(),
                         color = SettingsThemeTokens.ink,
-                        fontSize = 18.sp,
+                        fontSize = 18.compactSp,
                         fontWeight = FontWeight.ExtraBold,
                         maxLines = 1
                     )
-                    Text("RTMP Server & Stream Key", color = SettingsThemeTokens.inkSecondary, fontSize = 12.sp)
+                    Text("RTMP Server & Stream Key", color = SettingsThemeTokens.inkSecondary, fontSize = 12.compactSp)
                 }
             }
             NeuPillToggle(
@@ -989,24 +994,24 @@ private fun EditRtmpSheetContent(
             )
         }
 
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.compactSpace)) {
             SheetLabel("DESTINATION NAME")
             NeuPillInput(value = name, onValueChange = { name = it }, hint = "e.g., Twitch, Kick, Custom RTMP")
         }
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.compactSpace)) {
             SheetLabel("RTMP SERVER URL")
             NeuPillInput(value = url, onValueChange = { url = it }, hint = "rtmp://a.rtmp.youtube.com/live2")
         }
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.compactSpace)) {
             SheetLabel("STREAM KEY")
             KeyField(value = key, onValueChange = { key = it }, hint = if (hasKey) "Saved • leave blank to keep it" else "Paste stream key")
         }
 
         banner?.let { (message, tone) ->
-            Text(message, color = tone, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            Text(message, color = tone, fontSize = 12.compactSp, fontWeight = FontWeight.SemiBold)
         }
 
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+        Row(horizontalArrangement = Arrangement.spacedBy(10.compactSpace), modifier = Modifier.fillMaxWidth()) {
             NeuRaisedButton(
                 label = "Test Connection",
                 modifier = Modifier.weight(1f),
@@ -1043,10 +1048,10 @@ private fun EditRtmpSheetContent(
                 .clickable(interactionSource = removeInteractions, indication = null) {
                     onRemove(record.id, record.displayName())
                 }
-                .padding(vertical = 10.dp),
+                .padding(vertical = 10.compactSpace),
             contentAlignment = Alignment.Center
         ) {
-            Text("Remove Destination", color = SettingsThemeTokens.rose, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Text("Remove Destination", color = SettingsThemeTokens.rose, fontSize = 12.compactSp, fontWeight = FontWeight.Bold)
         }
     }
 }
@@ -1058,25 +1063,25 @@ private fun YouTubeSheetContent(
     onSignIn: () -> Unit
 ) {
     val linked = dest.selectable
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.compactSpace)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Row(
                 Modifier.weight(1f),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                horizontalArrangement = Arrangement.spacedBy(12.compactSpace)
             ) {
                 NeuPlatformMark("YT", YT_RED)
                 Column {
                     Text(
                         "YouTube Live",
                         color = SettingsThemeTokens.ink,
-                        fontSize = 18.sp,
+                        fontSize = 18.compactSp,
                         fontWeight = FontWeight.ExtraBold
                     )
                     Text(
                         if (linked) dest.detail else "Creator account sign-in",
                         color = SettingsThemeTokens.inkSecondary,
-                        fontSize = 12.sp
+                        fontSize = 12.compactSp
                     )
                 }
             }
@@ -1085,22 +1090,22 @@ private fun YouTubeSheetContent(
             }
         }
 
-        val wellShape = RoundedCornerShape(16.dp)
+        val wellShape = RoundedCornerShape(16.compactCorner)
         if (linked) {
             Column(
-                modifier = Modifier.neuInset(wellShape).padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                modifier = Modifier.neuInset(wellShape).padding(16.compactSpace),
+                verticalArrangement = Arrangement.spacedBy(8.compactSpace)
             ) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("Channel", color = SettingsThemeTokens.inkSecondary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                    Text(dest.detail, color = SettingsThemeTokens.ink, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
+                    Text("Channel", color = SettingsThemeTokens.inkSecondary, fontSize = 12.compactSp, fontWeight = FontWeight.Medium)
+                    Text(dest.detail, color = SettingsThemeTokens.ink, fontSize = 12.compactSp, fontWeight = FontWeight.ExtraBold)
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("GO LIVE Routing", color = SettingsThemeTokens.inkSecondary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                    Text("GO LIVE Routing", color = SettingsThemeTokens.inkSecondary, fontSize = 12.compactSp, fontWeight = FontWeight.Medium)
                     Text(
                         if (dest.enabled) "Enabled" else "Paused",
                         color = if (dest.enabled) SettingsThemeTokens.emeraldBadge else SettingsThemeTokens.inkSecondary,
-                        fontSize = 12.sp,
+                        fontSize = 12.compactSp,
                         fontWeight = FontWeight.ExtraBold
                     )
                 }
@@ -1112,20 +1117,20 @@ private fun YouTubeSheetContent(
             )
         } else {
             Column(
-                modifier = Modifier.neuInset(wellShape).padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                modifier = Modifier.neuInset(wellShape).padding(16.compactSpace),
+                verticalArrangement = Arrangement.spacedBy(6.compactSpace)
             ) {
                 Text(
                     "Sign-in is Google OAuth",
                     color = SettingsThemeTokens.ink,
-                    fontSize = 12.5.sp,
+                    fontSize = 12.5.compactSp,
                     fontWeight = FontWeight.ExtraBold
                 )
                 Text(
                     "The app never collects your Google email or password. Continue to the secure Google account chooser to link your YouTube channel.",
                     color = SettingsThemeTokens.inkSecondary,
-                    fontSize = 12.sp,
-                    lineHeight = 16.sp
+                    fontSize = 12.compactSp,
+                    lineHeight = 16.compactLineSp
                 )
             }
             NeuAccentButton(

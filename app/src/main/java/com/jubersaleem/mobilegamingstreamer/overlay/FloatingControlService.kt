@@ -603,7 +603,7 @@ class FloatingControlService : Service() {
         if (panel != null || !windows.allowed()) return
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(12), dp(10), dp(12), dp(12))
+            setPadding(dp(10), dp(8), dp(10), dp(10))
         }
 
         // Header: real launcher icon, app title and destination, collapse, hide.
@@ -646,7 +646,7 @@ class FloatingControlService : Service() {
             setTextColor(clayPalette.muted.toArgb())
             textSize = 11f
             typeface = Typeface.MONOSPACE
-            setPadding(0, dp(4), 0, dp(6))
+            setPadding(0, dp(4), 0, dp(5))
         }
         statusLabel = status
         content.addView(status)
@@ -685,7 +685,7 @@ class FloatingControlService : Service() {
         content.addView(chatContainer)
         content.addView(setupSection)
 
-        val overview = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0,dp(10),0,dp(10)) }
+        val overview = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0,dp(8),0,dp(8)) }
         val vitals = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val resolutionRow = LinearLayout(this)
         metricResolution = addMetricTile(resolutionRow, "RESOLUTION")
@@ -694,10 +694,10 @@ class FloatingControlService : Service() {
         val bitrateInfo = LinearLayout(this)
         metricBitrate = addMetricTile(bitrateInfo, "BITRATE")
         vitals.addView(bitrateInfo)
-        connectionLabel = TextView(this).apply { text="—";textSize=11f;setTextColor(clayPalette.muted.toArgb());setPadding(dp(6),dp(8),dp(4),dp(8)) }
+        connectionLabel = TextView(this).apply { text="—";textSize=11f;setTextColor(clayPalette.muted.toArgb());setPadding(dp(5),dp(6),dp(4),dp(6)) }
         vitals.addView(connectionLabel)
         overview.addView(vitals,LinearLayout.LayoutParams(0,-2,0.4f))
-        val destinations=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL;setPadding(dp(12),dp(8),dp(12),dp(8)) }
+        val destinations=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL;setPadding(dp(10),dp(6),dp(10),dp(6)) }
         destinations.addView(sectionLabel("DESTINATIONS / OUTPUTS"))
         destinationLabel?.let { label -> (label.parent as? android.view.ViewGroup)?.removeView(label);label.maxLines=8;label.textSize=12f;label.visibility=View.GONE;destinations.addView(label) }
         outputRows=ArcDestinationListView(this).also { destinations.addView(it);it.applyTheme(clayPalette);it.render(outputsLine) }
@@ -839,7 +839,7 @@ class FloatingControlService : Service() {
             textSize = 9f
             typeface = Typeface.MONOSPACE
             gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(0, dp(8), 0, 0)
+            setPadding(0, dp(6), 0, 0)
         }
         footerLabel = footer
         setupSection.addView(footer)
@@ -875,14 +875,14 @@ class FloatingControlService : Service() {
         setTextColor(clayPalette.muted.toArgb())
         textSize = 10f
         typeface = Typeface.DEFAULT_BOLD
-        setPadding(dp(2), dp(8), 0, dp(4))
+        setPadding(dp(2), dp(6), 0, dp(4))
     }
 
     /** One metric cell: caption above the value. Returns the value view. */
     private fun addMetricTile(row: LinearLayout, caption: String): TextView {
         val cell = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(8), dp(6), dp(8), dp(6))
+            setPadding(dp(6), dp(5), dp(6), dp(5))
             background = themedOverlaySurface()
         }
         cell.addView(TextView(this).apply {
@@ -1791,7 +1791,7 @@ class FloatingControlService : Service() {
             backgroundTintList = null
             background = themedOverlaySurface()
             minimumHeight = dp(48)
-            setPadding(dp(10), 0, dp(10), 0)
+            setPadding(dp(8), 0, dp(8), 0)
         }
 
     /**

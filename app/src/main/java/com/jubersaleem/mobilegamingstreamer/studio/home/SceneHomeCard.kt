@@ -1,5 +1,9 @@
 package com.jubersaleem.mobilegamingstreamer.studio.home
 
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactSpace
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactCorner
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactSp
+
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -55,29 +59,29 @@ fun SceneHomeCard(
 ) {
     val p = LocalMgsPalette.current
     val visibleCount = scene.layers.count { it.enabled }
-    ClaySurface(shape = RoundedCornerShape(30.dp),
+    ClaySurface(shape = RoundedCornerShape(30.compactCorner),
         subtone = if (isActive) ClaySubtone.PERIWINKLE else ClaySubtone.BLUSH) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .clickable(onClick = onOpen)
                 .testTag("scene_card_" + scene.id)
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+                .padding(16.compactSpace),
+            verticalArrangement = Arrangement.spacedBy(10.compactSpace)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                horizontalArrangement = Arrangement.spacedBy(12.compactSpace)
             ) {
                 MiniScenePreview(scene = scene, modifier = Modifier.width(84.dp))
                 Column(
                     modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                    verticalArrangement = Arrangement.spacedBy(3.compactSpace)
                 ) {
                     Text(
                         text = scene.name,
                         color = p.text,
-                        fontSize = 16.sp,
+                        fontSize = 16.compactSp,
                         fontWeight = FontWeight.Black,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -87,7 +91,7 @@ fun SceneHomeCard(
                             if (scene.orientation == SceneDesignOrientation.PORTRAIT) "9:16 Portrait"
                             else "16:9 Landscape",
                         color = p.muted,
-                        fontSize = 11.sp
+                        fontSize = 11.compactSp
                     )
                 }
                 if (isActive) {

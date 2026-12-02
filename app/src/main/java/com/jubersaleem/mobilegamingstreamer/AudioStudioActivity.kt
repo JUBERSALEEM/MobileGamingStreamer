@@ -1,5 +1,6 @@
 package com.jubersaleem.mobilegamingstreamer
 
+import com.jubersaleem.mobilegamingstreamer.sceneengine.CompactUiMetrics
 import android.app.Activity
 import android.os.Bundle
 import android.os.Handler
@@ -24,7 +25,7 @@ class AudioStudioActivity : Activity() {
     override fun onPause(){handler.removeCallbacks(tick);super.onPause()}
     private fun save(change:(AudioStudioSettings)->AudioStudioSettings){AudioStudioStore.save(this,change(AudioStudioStore.settings))}
     private fun build(){
-        body=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(28,32,28,32);setBackgroundColor(0xff0b1020.toInt())}
+        body=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(16),dp(16),dp(16),dp(20));setBackgroundColor(0xff0b1020.toInt())}
         setContentView(ScrollView(this).apply{addView(body)})
         title("Mobile Gaming Streamer  /  Audio Studio",22f)
         status=title("Capture not attached",13f)
@@ -55,9 +56,10 @@ class AudioStudioActivity : Activity() {
         button("RESET AUDIO DEFAULTS"){AudioStudioStore.save(this,AudioStudioSettings());build()}
         button("BACK TO GAME"){finish()}
     }
-    private fun title(text:String,size:Float):TextView=TextView(this).apply{this.text=text;textSize=size;setTextColor(0xffecf1ff.toInt());setPadding(4,16,4,12);if(size>=18)typeface=Typeface.DEFAULT_BOLD;body.addView(this)}
-    private fun toggle(label:String,value:Boolean,change:(Boolean)->Unit){body.addView(Switch(this).apply{text=label;setTextColor(Color.WHITE);isChecked=value;minHeight=52;setOnCheckedChangeListener{_,v->change(v)}})}
-    private fun slider(label:String,value:Float,lo:Float,hi:Float,change:(Float)->Unit){val caption=title("$label · %.2f".format(value),14f);body.addView(SeekBar(this).apply{max=100;progress=((value-lo)/(hi-lo)*100).toInt();setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener{override fun onProgressChanged(s:SeekBar?,p:Int,user:Boolean){if(user){val v=lo+(hi-lo)*p/100;caption.text="$label · %.2f".format(v);change(v)}};override fun onStartTrackingTouch(s:SeekBar?){};override fun onStopTrackingTouch(s:SeekBar?){} })})}
+    private fun title(text:String,size:Float):TextView=TextView(this).apply{this.text=text;textSize=CompactUiMetrics.text(size);setTextColor(0xffecf1ff.toInt());setPadding(dp(2),dp(10),dp(2),dp(6));if(size>=18)typeface=Typeface.DEFAULT_BOLD;body.addView(this)}
+    private fun toggle(label:String,value:Boolean,change:(Boolean)->Unit){body.addView(Switch(this).apply{text=label;setTextColor(Color.WHITE);isChecked=value;minHeight=dp(48);textSize=13f;setOnCheckedChangeListener{_,v->change(v)}})}
+    private fun slider(label:String,value:Float,lo:Float,hi:Float,change:(Float)->Unit){val caption=title("$label · %.2f".format(value),14f);body.addView(SeekBar(this).apply{minimumHeight=dp(48);max=100;progress=((value-lo)/(hi-lo)*100).toInt();setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener{override fun onProgressChanged(s:SeekBar?,p:Int,user:Boolean){if(user){val v=lo+(hi-lo)*p/100;caption.text="$label · %.2f".format(v);change(v)}};override fun onStartTrackingTouch(s:SeekBar?){};override fun onStopTrackingTouch(s:SeekBar?){} })})}
+    private fun dp(value:Int)=(value*resources.displayMetrics.density+0.5f).toInt()
     private fun presets(names:List<String>,action:(String)->Unit){names.forEach{name->button(name){action(name)}}}
-    private fun button(label:String,action:()->Unit){body.addView(Button(this).apply{text=label;setTextColor(Color.WHITE);background=GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,intArrayOf(0xff173866.toInt(),0xff233353.toInt())).apply{cornerRadius=24f};setOnClickListener{action()}} ,LinearLayout.LayoutParams(-1,(52*resources.displayMetrics.density).toInt()).apply{topMargin=(8*resources.displayMetrics.density).toInt()})}
+    private fun button(label:String,action:()->Unit){body.addView(Button(this).apply{text=label;textSize=13f;minimumHeight=dp(48);setPadding(dp(12),dp(6),dp(12),dp(6));setTextColor(Color.WHITE);background=GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,intArrayOf(0xff173866.toInt(),0xff233353.toInt())).apply{cornerRadius=dp(14).toFloat()};setOnClickListener{action()}} ,LinearLayout.LayoutParams(-1,LinearLayout.LayoutParams.WRAP_CONTENT).apply{topMargin=dp(6)})}
 }

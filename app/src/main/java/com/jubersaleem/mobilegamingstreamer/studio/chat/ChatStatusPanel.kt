@@ -1,5 +1,10 @@
 package com.jubersaleem.mobilegamingstreamer.studio.chat
 
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactSpace
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactCorner
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactSp
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactLineSp
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -71,21 +76,21 @@ fun ChatStatusPanel() {
         }
     }
     ClaySurface(
-        shape = RoundedCornerShape(32.dp),
+        shape = RoundedCornerShape(32.compactCorner),
         modifier = Modifier.testTag("chat_status_panel")
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .padding(18.compactSpace),
+            verticalArrangement = Arrangement.spacedBy(12.compactSpace)
         ) {
             ClaySectionLabel("Live chat")
             Text(
                 text = "Link a channel to read and answer live chat from the floating controls.",
                 color = LocalMgsPalette.current.muted,
-                fontSize = 12.sp,
-                lineHeight = 18.sp
+                fontSize = 12.compactSp,
+                lineHeight = 18.compactLineSp
             )
             ProviderCard(
                 id = ChatProviderId.YOUTUBE,
@@ -136,7 +141,7 @@ fun ChatStatusPanel() {
                         text = "[${if (message.provider == ChatProviderId.YOUTUBE) "YT" else "TW"}] " +
                             "${message.author}: ${message.text}",
                         color = LocalMgsPalette.current.text,
-                        fontSize = 12.sp,
+                        fontSize = 12.compactSp,
                         maxLines = 2
                     )
                 }
@@ -167,7 +172,7 @@ private fun ProviderCard(
         ChatConnectionState.CONNECTING, ChatConnectionState.RECONNECTING -> p.warning
         ChatConnectionState.DISCONNECTED -> p.muted
     }
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.compactSpace)) {
         ClayToggleRow(
             title = "$name live chat",
             description = if (enabled) {
@@ -181,12 +186,12 @@ private fun ProviderCard(
         if (enabled) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.compactSpace)
             ) {
                 Text(
                     text = "● ${state.name}",
                     color = stateColor,
-                    fontSize = 12.sp,
+                    fontSize = 12.compactSp,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.weight(1f)
                 )
@@ -209,7 +214,7 @@ private fun ProviderCard(
                     Text(
                         text = "Enter ${auth.code.userCode} at ${auth.code.verificationUri}",
                         color = p.warning,
-                        fontSize = 12.sp,
+                        fontSize = 12.compactSp,
                         fontFamily = FontFamily.Monospace
                     )
                 }
@@ -223,7 +228,7 @@ private fun ProviderCard(
                             "${auth.reason} Tap LINK for a fresh code."
                         },
                         color = p.danger,
-                        fontSize = 12.sp
+                        fontSize = 12.compactSp
                     )
                 }
                 is ChatDeviceAuth.State.Expired -> {
@@ -234,14 +239,14 @@ private fun ProviderCard(
                             "${auth.reason} Tap LINK for a fresh code."
                         },
                         color = p.danger,
-                        fontSize = 12.sp
+                        fontSize = 12.compactSp
                     )
                 }
                 is ChatDeviceAuth.State.Failed -> {
                     Text(
                         text = "${auth.reason} Tap LINK to retry.",
                         color = p.danger,
-                        fontSize = 12.sp
+                        fontSize = 12.compactSp
                     )
                 }
                 else -> {
@@ -254,7 +259,7 @@ private fun ProviderCard(
                 snap.notes["TWITCH:viewer_count"]?.let { "Viewers: $it" }
             }
             note?.let {
-                Text(text = it, color = p.muted, fontSize = 12.sp)
+                Text(text = it, color = p.muted, fontSize = 12.compactSp)
             }
             if (id == ChatProviderId.YOUTUBE &&
                 (auth == null || auth is ChatDeviceAuth.State.Idle)
@@ -262,8 +267,8 @@ private fun ProviderCard(
                 Text(
                     text = "Uses your device's Google accounts — tap LINK, pick one, grant access.",
                     color = p.muted,
-                    fontSize = 12.sp,
-                    lineHeight = 18.sp
+                    fontSize = 12.compactSp,
+                    lineHeight = 18.compactLineSp
                 )
             }
             if (id == ChatProviderId.YOUTUBE && auth is ChatDeviceAuth.State.Authorized &&
@@ -277,8 +282,8 @@ private fun ProviderCard(
                     text = "This Google account has no YouTube channel. Create one at " +
                         "youtube.com/create_channel, then tap LINK again.",
                     color = p.warning,
-                    fontSize = 12.sp,
-                    lineHeight = 18.sp
+                    fontSize = 12.compactSp,
+                    lineHeight = 18.compactLineSp
                 )
             }
             if (clientId != null && onClientId != null) {

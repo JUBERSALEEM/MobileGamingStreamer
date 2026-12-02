@@ -1,5 +1,9 @@
 package com.jubersaleem.mobilegamingstreamer
 
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactSpace
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactCorner
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactSp
+
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -49,25 +53,25 @@ internal fun StudioTopPanel(page: String, status: String, onBack: () -> Unit,
     }
     val modeLabel = if (p.isDark) "Switch to light mode" else "Switch to dark mode"
     val modeIcon = if (p.isDark) Icons.Rounded.LightMode else Icons.Rounded.DarkMode
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.compactSpace),
         verticalAlignment = Alignment.CenterVertically) {
         HeaderAction(Icons.AutoMirrored.Rounded.ArrowBack, "Back", onBack, compact)
         Row(Modifier.weight(1f).then(clayRaisedModifier(RoundedCornerShape(50)))
-            .padding(horizontal = if (compact) 6.dp else 8.dp, vertical = if (compact) 4.dp else 8.dp),
+            .padding(horizontal = if (compact) 6.compactSpace else 8.compactSpace, vertical = if (compact) 4.compactSpace else 8.compactSpace),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Box(Modifier.size(if (compact) 28.dp else 36.dp).background(p.primary, RoundedCornerShape(12.dp)),
+            horizontalArrangement = Arrangement.spacedBy(8.compactSpace)) {
+            Box(Modifier.size(if (compact) 28.dp else 36.dp).background(p.primary, RoundedCornerShape(12.compactCorner)),
                 contentAlignment = Alignment.Center) {
                 Image(painterResource(R.drawable.ic_mgs_clay_mark),
                     contentDescription = "Mobile Gaming Streamer",
                     modifier = Modifier.size(46.dp))
             }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(if (compact) 2.dp else 3.dp),
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(if (compact) 2.compactSpace else 3.compactSpace),
                 horizontalAlignment = if (compact) Alignment.CenterHorizontally else Alignment.Start) {
                 Text(title, color = p.text, fontSize = if (compact) 11.sp else 13.sp, lineHeight = if (compact) 13.sp else 20.sp, fontWeight = FontWeight.Bold,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Row(verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    horizontalArrangement = Arrangement.spacedBy(4.compactSpace)) {
                     Box(Modifier.size(6.dp).background(p.primary, CircleShape))
                     Text("$status · $MgsVersionName", color = p.muted, fontSize = if (compact) 7.sp else 9.sp, lineHeight = if (compact) 10.sp else 14.sp,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -78,15 +82,15 @@ internal fun StudioTopPanel(page: String, status: String, onBack: () -> Unit,
         Box {
             HeaderAction(Icons.Rounded.MoreHoriz, "More actions", { actionsOpen = true }, compact)
             DropdownMenu(expanded = actionsOpen, onDismissRequest = { actionsOpen = false },
-                shape = RoundedCornerShape(28.dp), containerColor = p.surface,
+                shape = RoundedCornerShape(28.compactCorner), containerColor = p.surface,
                 modifier = Modifier.widthIn(min = 240.dp, max = 320.dp)) {
-                Text("ACTIONS", color = p.primary, fontSize = 11.sp,
+                Text("ACTIONS", color = p.primary, fontSize = 11.compactSp,
                     fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp,
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp))
+                    modifier = Modifier.padding(horizontal = 20.compactSpace, vertical = 10.compactSpace))
                 DropdownMenuItem(text = {
                     Column {
                         Text("Settings", color = p.text, fontWeight = FontWeight.SemiBold)
-                        Text("Appearance, output and app controls", color = p.muted, fontSize = 11.sp)
+                        Text("Appearance, output and app controls", color = p.muted, fontSize = 11.compactSp)
                     }
                 }, leadingIcon = { Icon(Icons.Rounded.Settings, null, tint = p.primary) },
                     onClick = { actionsOpen = false; onSettings() })

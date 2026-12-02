@@ -1,5 +1,7 @@
 package com.arcstream.studio.ui.components
 
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactSp
+
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -384,7 +386,7 @@ fun LetterMark(text: String, tint: Color, modifier: Modifier = Modifier) {
     Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Text(
             text = text,
-            fontSize = 11.sp,
+            fontSize = 11.compactSp,
             fontWeight = FontWeight.ExtraBold,
             color = tint
         )

@@ -1,5 +1,9 @@
 package com.jubersaleem.mobilegamingstreamer
 
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactSpace
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactSp
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactLineSp
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -387,8 +391,8 @@ fun StudioShell(
                 text = PermissionDisclosures.MICROPHONE,
                 modifier = Modifier.heightIn(max = 300.dp).verticalScroll(rememberScrollState()),
                 color = palette.muted,
-                fontSize = 12.sp,
-                lineHeight = 18.sp
+                fontSize = 12.compactSp,
+                lineHeight = 18.compactLineSp
             )
         }
     }
@@ -404,8 +408,8 @@ fun StudioShell(
                 text = state.broadcastConsentSummary,
                 modifier = Modifier.heightIn(max = 300.dp).verticalScroll(rememberScrollState()),
                 color = palette.text,
-                fontSize = 12.sp,
-                lineHeight = 18.sp
+                fontSize = 12.compactSp,
+                lineHeight = 18.compactLineSp
             )
         }
     }
@@ -423,14 +427,14 @@ fun StudioShell(
                     "what failed and where. The app attempts to redact keys, URLs and tokens, " +
                     "but review the report before sharing it. Never post credentials in a public issue.",
                 color = palette.muted,
-                fontSize = 12.sp,
-                lineHeight = 18.sp
+                fontSize = 12.compactSp,
+                lineHeight = 18.compactLineSp
             )
             Text(
                 text = state.crashReport,
                 color = palette.text,
-                fontSize = 11.sp,
-                lineHeight = 15.sp,
+                fontSize = 11.compactSp,
+                lineHeight = 15.compactLineSp,
                 fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -449,8 +453,8 @@ fun StudioShell(
             Text(
                 text = "Delete \"" + state.sceneDeleteTargetName + "\" and all its layers? This cannot be undone.",
                 color = palette.muted,
-                fontSize = 12.sp,
-                lineHeight = 18.sp
+                fontSize = 12.compactSp,
+                lineHeight = 18.compactLineSp
             )
         }
     }
@@ -464,8 +468,8 @@ fun StudioShell(
             Text(
                 text = "Delete \"" + state.collectionDeleteTargetName + "\"? The scenes inside it stay in All Scenes — only the collection is removed.",
                 color = palette.muted,
-                fontSize = 12.sp,
-                lineHeight = 18.sp
+                fontSize = 12.compactSp,
+                lineHeight = 18.compactLineSp
             )
         }
     }
@@ -479,8 +483,8 @@ fun StudioShell(
             Text(
                 text = "Delete \"" + state.sourceDeleteTargetName + "\"? It is not used by any scene.",
                 color = palette.muted,
-                fontSize = 12.sp,
-                lineHeight = 18.sp
+                fontSize = 12.compactSp,
+                lineHeight = 18.compactLineSp
             )
         }
     }
@@ -506,8 +510,8 @@ fun StudioShell(
             Text(
                 text = "Enter your RTMP stream key to start broadcasting. Your key stays private and is not shown on screen.",
                 color = palette.muted,
-                fontSize = 12.sp,
-                lineHeight = 18.sp
+                fontSize = 12.compactSp,
+                lineHeight = 18.compactLineSp
             )
             ClayTextField(
                 value = state.key,
@@ -544,7 +548,7 @@ fun StudioShell(
             .drawBehind { drawMgsRootBackground(palette, size, style) }
     ) {
         Column(Modifier.fillMaxSize().safeDrawingPadding()) {
-            Box(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp)) {
+            Box(Modifier.fillMaxWidth().padding(horizontal = 18.compactSpace, vertical = 14.compactSpace)) {
                 StudioTopPanel(
                     page = state.page,
                     status = classifyBroadcastStatus(state.status, state.broadcastActive, state.broadcastStarting).name,
@@ -564,8 +568,8 @@ fun StudioShell(
                     .weight(1f)
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 18.dp, vertical = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+                    .padding(horizontal = 18.compactSpace, vertical = 14.compactSpace),
+                verticalArrangement = Arrangement.spacedBy(14.compactSpace)
             ) {
                 // One quality page, two sections. Stream > Video quality is the
                 // simple page; Settings > Advanced hosts the detailed section.
@@ -841,7 +845,7 @@ fun StudioShell(
                 items = clayNavItems,
                 selected = if (state.page in clayNavItems.map { it.route }) state.page else "SETTINGS",
                 onSelect = actions.onPageChange,
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                modifier = Modifier.padding(horizontal = 12.compactSpace, vertical = 8.compactSpace)
             )
         }
     }

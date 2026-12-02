@@ -1,5 +1,10 @@
 package com.arcstream.studio.ui.components
 
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactSpace
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactCorner
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactSp
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactLineSp
+
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -104,27 +109,27 @@ internal fun SourceCropSheet(
         modifier = Modifier
             .fillMaxSize()
             .background(plate.clayCanvasTop)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(9.dp)
+            .padding(horizontal = 14.compactSpace, vertical = 10.compactSpace),
+        verticalArrangement = Arrangement.spacedBy(9.compactSpace)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             PillIconBadge(icon = Icons.Outlined.Crop, clayTint = plate.tinted(TintHue.MINT), size = 28.dp)
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .padding(start = 9.dp)
+                    .padding(start = 9.compactSpace)
             ) {
                 Text(
                     text = "Frame ${layerTitle.ifBlank { "source" }}",
-                    fontSize = 14.sp,
+                    fontSize = 14.compactSp,
                     fontWeight = FontWeight.ExtraBold,
                     color = plate.textPrimary,
                     maxLines = 1
                 )
                 Text(
                     text = "Drag the picture under the window. Only what is inside it is broadcast.",
-                    fontSize = 10.sp,
-                    lineHeight = 13.sp,
+                    fontSize = 10.compactSp,
+                    lineHeight = 13.compactLineSp,
                     color = plate.textSecondary
                 )
             }
@@ -143,19 +148,19 @@ internal fun SourceCropSheet(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
+                .clip(RoundedCornerShape(14.compactCorner))
                 .background(Color.Black)
         ) {
             if (bitmap == null) {
                 Text(
                     text = "No picture yet.\nStart the share, then frame it.",
-                    fontSize = 11.sp,
-                    lineHeight = 15.sp,
+                    fontSize = 11.compactSp,
+                    lineHeight = 15.compactLineSp,
                     textAlign = TextAlign.Center,
                     color = Color.White.copy(alpha = 0.7f),
                     modifier = Modifier
                         .align(Alignment.Center)
-                        .padding(18.dp)
+                        .padding(18.compactSpace)
                 )
             } else {
                 CropStage(
@@ -172,11 +177,11 @@ internal fun SourceCropSheet(
         // reaches is one they can reproduce and cannot trigger by accident.
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(7.dp)
+            horizontalArrangement = Arrangement.spacedBy(7.compactSpace)
         ) {
             NeuRaisedSurface(
                 modifier = Modifier.weight(1f),
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(12.compactCorner),
                 cornerRadius = 12.dp,
                 clayTint = plate.tinted(TintHue.LAVENDER).pale(0.5f, plate.isDark),
                 onClick = {
@@ -188,8 +193,8 @@ internal fun SourceCropSheet(
                     text = "−  ZOOM",
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(vertical = 9.dp),
-                    fontSize = 9.sp,
+                        .padding(vertical = 9.compactSpace),
+                    fontSize = 9.compactSp,
                     fontWeight = FontWeight.ExtraBold,
                     textAlign = TextAlign.Center,
                     color = plate.textPrimary
@@ -197,7 +202,7 @@ internal fun SourceCropSheet(
             }
             Text(
                 text = "${(zoom * 100).roundToInt()}%",
-                fontSize = 11.sp,
+                fontSize = 11.compactSp,
                 fontWeight = FontWeight.ExtraBold,
                 color = plate.textPrimary,
                 textAlign = TextAlign.Center,
@@ -205,7 +210,7 @@ internal fun SourceCropSheet(
             )
             NeuRaisedSurface(
                 modifier = Modifier.weight(1f),
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(12.compactCorner),
                 cornerRadius = 12.dp,
                 clayTint = plate.tinted(TintHue.MINT).pale(0.4f, plate.isDark),
                 onClick = {
@@ -217,8 +222,8 @@ internal fun SourceCropSheet(
                     text = "ZOOM  +",
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(vertical = 9.dp),
-                    fontSize = 9.sp,
+                        .padding(vertical = 9.compactSpace),
+                    fontSize = 9.compactSp,
                     fontWeight = FontWeight.ExtraBold,
                     textAlign = TextAlign.Center,
                     color = plate.textPrimary
@@ -231,14 +236,14 @@ internal fun SourceCropSheet(
         Text(
             text = "Window ${(framing.crop.width * 100).roundToInt()}% × ${(framing.crop.height * 100).roundToInt()}% " +
                 "of the source · presents ${presentedLabel(framing, sourceAspect)}",
-            fontSize = 9.sp,
+            fontSize = 9.compactSp,
             color = plate.textSecondary
         )
 
-        Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(7.compactSpace)) {
             NeuRaisedSurface(
                 modifier = Modifier.weight(1f),
-                shape = RoundedCornerShape(13.dp),
+                shape = RoundedCornerShape(13.compactCorner),
                 cornerRadius = 13.dp,
                 clayTint = plate.tinted(TintHue.LAVENDER).pale(0.5f, plate.isDark),
                 onClick = {
@@ -249,7 +254,7 @@ internal fun SourceCropSheet(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(vertical = 10.dp),
+                        .padding(vertical = 10.compactSpace),
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -261,16 +266,16 @@ internal fun SourceCropSheet(
                     )
                     Text(
                         text = "RESET",
-                        fontSize = 9.sp,
+                        fontSize = 9.compactSp,
                         fontWeight = FontWeight.ExtraBold,
                         color = plate.textPrimary,
-                        modifier = Modifier.padding(start = 5.dp)
+                        modifier = Modifier.padding(start = 5.compactSpace)
                     )
                 }
             }
             NeuRaisedSurface(
                 modifier = Modifier.weight(1.2f),
-                shape = RoundedCornerShape(13.dp),
+                shape = RoundedCornerShape(13.compactCorner),
                 cornerRadius = 13.dp,
                 elevation = 5.dp,
                 clayTint = plate.tinted(TintHue.MINT),
@@ -279,7 +284,7 @@ internal fun SourceCropSheet(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(vertical = 10.dp),
+                        .padding(vertical = 10.compactSpace),
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -291,10 +296,10 @@ internal fun SourceCropSheet(
                     )
                     Text(
                         text = "USE THIS FRAMING",
-                        fontSize = 9.sp,
+                        fontSize = 9.compactSp,
                         fontWeight = FontWeight.ExtraBold,
                         color = plate.tinted(TintHue.MINT).contentColor,
-                        modifier = Modifier.padding(start = 5.dp)
+                        modifier = Modifier.padding(start = 5.compactSpace)
                     )
                 }
             }
@@ -346,7 +351,7 @@ private fun CropStage(
                     width = with(LocalDensity.current) { windowWidth.toDp() },
                     height = with(LocalDensity.current) { windowHeight.toDp() }
                 )
-                .clip(RoundedCornerShape(8.dp))
+                .clip(RoundedCornerShape(8.compactCorner))
                 .background(Color.Black)
                 .pointerInput(framing, drawnWidth, drawnHeight) {
                     detectDragGestures { change, drag ->
@@ -409,13 +414,13 @@ private fun CropStage(
         if (windowWidth < 24f || windowHeight < 24f) {
             Text(
                 text = "This source's box is too small to frame. Resize it on the canvas first.",
-                fontSize = 10.sp,
-                lineHeight = 13.sp,
+                fontSize = 10.compactSp,
+                lineHeight = 13.compactLineSp,
                 textAlign = TextAlign.Center,
                 color = Color.White,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(8.dp)
+                    .padding(8.compactSpace)
             )
         }
     }

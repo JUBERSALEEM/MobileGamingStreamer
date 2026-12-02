@@ -1,5 +1,7 @@
 package com.jubersaleem.mobilegamingstreamer
 
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactSpace
+
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
@@ -14,7 +16,7 @@ import com.jubersaleem.mobilegamingstreamer.destinations.NeuSettingsPresenter
 internal fun RtmpPlatformPicker(onPick: (NeuSettingsPresenter.RtmpPreset) -> Unit) {
     Row(
         modifier = Modifier.horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+        horizontalArrangement = Arrangement.spacedBy(8.compactSpace)
     ) {
         NeuSettingsPresenter.PRESETS.filter { it.available }.forEach { preset ->
             ClayButton(

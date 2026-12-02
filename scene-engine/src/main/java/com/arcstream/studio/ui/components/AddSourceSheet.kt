@@ -1,5 +1,10 @@
 package com.arcstream.studio.ui.components
 
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactSpace
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactCorner
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactSp
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactLineSp
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -88,13 +93,13 @@ fun SceneSourcePickerSheet(
     NeuRaisedSurface(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp)
-            .padding(bottom = 12.dp + bottomInset),
-        shape = RoundedCornerShape(30.dp),
+            .padding(horizontal = 12.compactSpace)
+            .padding(bottom = 12.compactSpace + bottomInset),
+        shape = RoundedCornerShape(30.compactCorner),
         cornerRadius = 30.dp,
         elevation = 12.dp
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
+        Column(modifier = Modifier.padding(16.compactSpace)) {
             // The same grip every other sheet carries: it is the visual statement that this card can
             // be pulled down, and these two popups were the only ones in the app without it — the
             // gesture worked (the overlay owns it) but nothing said so, which is why they felt like
@@ -115,27 +120,27 @@ fun SceneSourcePickerSheet(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "Add a source",
-                        fontSize = 15.sp,
+                        fontSize = 15.compactSp,
                         fontWeight = FontWeight.ExtraBold,
                         color = plate.textPrimary
                     )
                     Text(
                         text = "What are you adding?",
-                        fontSize = 11.sp,
-                        lineHeight = 15.sp,
+                        fontSize = 11.compactSp,
+                        lineHeight = 15.compactLineSp,
                         color = plate.textSecondary
                     )
                 }
                 Text(
                     text = "CLOSE",
-                    fontSize = 9.sp,
+                    fontSize = 9.compactSp,
                     fontWeight = FontWeight.ExtraBold,
                     letterSpacing = 0.6.sp,
                     color = plate.textSecondary,
                     modifier = Modifier
-                        .clip(RoundedCornerShape(999.dp))
+                        .clip(RoundedCornerShape(999.compactCorner))
                         .clickable(onClick = onClose)
-                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                        .padding(horizontal = 10.compactSpace, vertical = 6.compactSpace)
                 )
             }
 
@@ -169,13 +174,13 @@ fun SceneZonePickerSheet(
     NeuRaisedSurface(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp)
-            .padding(bottom = 12.dp + bottomInset),
-        shape = RoundedCornerShape(30.dp),
+            .padding(horizontal = 12.compactSpace)
+            .padding(bottom = 12.compactSpace + bottomInset),
+        shape = RoundedCornerShape(30.compactCorner),
         cornerRadius = 30.dp,
         elevation = 12.dp
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
+        Column(modifier = Modifier.padding(16.compactSpace)) {
             // The same grip every other sheet carries: it is the visual statement that this card can
             // be pulled down, and these two popups were the only ones in the app without it — the
             // gesture worked (the overlay owns it) but nothing said so, which is why they felt like
@@ -196,14 +201,14 @@ fun SceneZonePickerSheet(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "Where does it go?",
-                        fontSize = 15.sp,
+                        fontSize = 15.compactSp,
                         fontWeight = FontWeight.ExtraBold,
                         color = plate.textPrimary
                     )
                     Text(
                         text = "$label · spans the full width of the band",
-                        fontSize = 11.sp,
-                        lineHeight = 15.sp,
+                        fontSize = 11.compactSp,
+                        lineHeight = 15.compactLineSp,
                         color = plate.textSecondary,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
@@ -211,29 +216,29 @@ fun SceneZonePickerSheet(
                 }
                 Text(
                     text = "CANCEL",
-                    fontSize = 9.sp,
+                    fontSize = 9.compactSp,
                     fontWeight = FontWeight.ExtraBold,
                     letterSpacing = 0.6.sp,
                     color = plate.textSecondary,
                     modifier = Modifier
-                        .clip(RoundedCornerShape(999.dp))
+                        .clip(RoundedCornerShape(999.compactCorner))
                         .clickable(onClick = onKeep)
-                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                        .padding(horizontal = 10.compactSpace, vertical = 6.compactSpace)
                 )
             }
 
             Spacer(modifier = Modifier.height(14.dp))
 
             // ---------------------------------------------------------------- the field
-            val fieldShape = RoundedCornerShape(18.dp)
+            val fieldShape = RoundedCornerShape(18.compactCorner)
             Column(modifier = Modifier.fillMaxWidth()) {
                 Text(
                     text = "PLACEMENT",
-                    fontSize = 8.5.sp,
+                    fontSize = 8.5.compactSp,
                     fontWeight = FontWeight.ExtraBold,
                     letterSpacing = 0.8.sp,
                     color = plate.textSecondary,
-                    modifier = Modifier.padding(start = 4.dp, bottom = 5.dp)
+                    modifier = Modifier.padding(start = 4.compactSpace, bottom = 5.compactSpace)
                 )
                 Row(
                     modifier = Modifier
@@ -241,19 +246,19 @@ fun SceneZonePickerSheet(
                         .clip(fieldShape)
                         .background(plate.insetMid)
                         .clickable { open = !open }
-                        .padding(horizontal = 14.dp, vertical = 13.dp),
+                        .padding(horizontal = 14.compactSpace, vertical = 13.compactSpace),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Box(
                         modifier = Modifier
                             .size(10.dp)
-                            .clip(RoundedCornerShape(999.dp))
+                            .clip(RoundedCornerShape(999.compactCorner))
                             .background(chosen.tint().fill)
                     )
                     Spacer(modifier = Modifier.width(9.dp))
                     Text(
                         text = chosen.optionTitle(),
-                        fontSize = 12.5.sp,
+                        fontSize = 12.5.compactSp,
                         fontWeight = FontWeight.ExtraBold,
                         color = plate.textPrimary,
                         modifier = Modifier.weight(1f)
@@ -276,18 +281,18 @@ fun SceneZonePickerSheet(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(top = 6.dp)
+                            .padding(top = 6.compactSpace)
                             .clip(fieldShape)
                             .background(plate.insetLight.copy(alpha = 0.55f))
-                            .padding(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                            .padding(6.compactSpace),
+                        verticalArrangement = Arrangement.spacedBy(4.compactSpace)
                     ) {
                         SceneZone.entries.forEach { zone ->
                             val active = zone == chosen
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(13.dp))
+                                    .clip(RoundedCornerShape(13.compactCorner))
                                     .background(if (active) plate.insetMid else plate.insetLight.copy(alpha = 0.01f))
                                     .clickable {
                                         // The answer is applied by the tap that states it.
@@ -295,7 +300,7 @@ fun SceneZonePickerSheet(
                                         open = false
                                         onPick(zone)
                                     }
-                                    .padding(horizontal = 10.dp, vertical = 10.dp),
+                                    .padding(horizontal = 10.compactSpace, vertical = 10.compactSpace),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 PillIconBadge(icon = zone.icon(), clayTint = zone.tint(), size = 26.dp)
@@ -303,14 +308,14 @@ fun SceneZonePickerSheet(
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = zone.optionTitle(),
-                                        fontSize = 11.5.sp,
+                                        fontSize = 11.5.compactSp,
                                         fontWeight = FontWeight.ExtraBold,
                                         color = plate.textPrimary
                                     )
                                     Text(
                                         text = zone.optionDetail(),
-                                        fontSize = 9.sp,
-                                        lineHeight = 12.sp,
+                                        fontSize = 9.compactSp,
+                                        lineHeight = 12.compactLineSp,
                                         color = plate.textSecondary,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
@@ -342,17 +347,17 @@ fun SceneZonePickerSheet(
 @Composable
 private fun SceneSourceKindGrid(onPick: (SceneSourceKind) -> Unit) {
     val plate = LocalArcPlate.current
-    Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(7.compactSpace)) {
         SceneSourceKind.entries.chunked(2).forEach { row ->
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(7.dp)
+                horizontalArrangement = Arrangement.spacedBy(7.compactSpace)
             ) {
                 row.forEach { kind ->
                     val tint = kind.clayTint()
                     NeuRaisedSurface(
                         modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(15.dp),
+                        shape = RoundedCornerShape(15.compactCorner),
                         cornerRadius = 15.dp,
                         elevation = 3.dp,
                         clayTint = tint.pale(0.3f),
@@ -361,7 +366,7 @@ private fun SceneSourceKindGrid(onPick: (SceneSourceKind) -> Unit) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 8.dp, vertical = 10.dp),
+                                .padding(horizontal = 8.compactSpace, vertical = 10.compactSpace),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             PillIconBadge(icon = kind.icon(), clayTint = tint, size = 26.dp)
@@ -369,7 +374,7 @@ private fun SceneSourceKindGrid(onPick: (SceneSourceKind) -> Unit) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = kind.label,
-                                    fontSize = 10.5.sp,
+                                    fontSize = 10.5.compactSp,
                                     fontWeight = FontWeight.ExtraBold,
                                     color = plate.textPrimary,
                                     maxLines = 1,
@@ -386,7 +391,7 @@ private fun SceneSourceKindGrid(onPick: (SceneSourceKind) -> Unit) {
                                         SceneSourceKind.ALERT -> "New follower, sub"
                                         SceneSourceKind.TIMER -> "Countdown, clock"
                                     },
-                                    fontSize = 8.5.sp,
+                                    fontSize = 8.5.compactSp,
                                     color = plate.textSecondary,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis

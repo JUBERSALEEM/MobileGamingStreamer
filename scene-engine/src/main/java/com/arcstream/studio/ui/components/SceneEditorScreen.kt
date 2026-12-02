@@ -1,5 +1,10 @@
 package com.arcstream.studio.ui.components
 
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactSpace
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactCorner
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactSp
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactLineSp
+
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.outlined.ArrowUpward
@@ -246,7 +251,7 @@ internal fun SceneEditorScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 4.dp),
+                .padding(start = 12.compactSpace, end = 12.compactSpace, top = 6.compactSpace, bottom = 4.compactSpace),
             verticalAlignment = Alignment.CenterVertically
         ) {
             // No icon at the head of this header.
@@ -260,7 +265,7 @@ internal fun SceneEditorScreen(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = sceneName,
-                    fontSize = 16.sp,
+                    fontSize = 16.compactSp,
                     fontWeight = FontWeight.ExtraBold,
                     color = plate.textPrimary,
                     maxLines = 1,
@@ -268,20 +273,20 @@ internal fun SceneEditorScreen(
                 )
                 Text(
                     text = "Scene editor · ${aspect.label} · ${aspect.pixels}",
-                    fontSize = 10.5.sp,
+                    fontSize = 10.5.compactSp,
                     color = plate.textSecondary
                 )
             }
             if (savedFlash) {
                 Text(
                     text = "SAVED",
-                    fontSize = 8.sp,
+                    fontSize = 8.compactSp,
                     fontWeight = FontWeight.ExtraBold,
                     letterSpacing = 0.6.sp,
                     color = plate.tinted(TintHue.MINT).contentColor,
                     modifier = Modifier
-                        .background(plate.tinted(TintHue.MINT).fill, RoundedCornerShape(999.dp))
-                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                        .background(plate.tinted(TintHue.MINT).fill, RoundedCornerShape(999.compactCorner))
+                        .padding(horizontal = 8.compactSpace, vertical = 4.compactSpace)
                 )
                 Spacer(modifier = Modifier.width(6.dp))
             }
@@ -316,8 +321,8 @@ internal fun SceneEditorScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+                .padding(horizontal = 14.compactSpace),
+            verticalArrangement = Arrangement.spacedBy(10.compactSpace)
         ) {
             // ------------------------------------------------------------ Canvas
             // Canvas first, then its controls, then the inspector: the picture is the subject and
@@ -457,17 +462,17 @@ internal fun SceneEditorScreen(
                     if (selected.locked) {
                         Text(
                             text = "LOCKED · position and size are protected. Unlock to move it again.",
-                            fontSize = 10.sp,
+                            fontSize = 10.compactSp,
                             fontWeight = FontWeight.ExtraBold,
                             letterSpacing = 0.3.sp,
                             color = plate.tinted(TintHue.MINT).contentColor,
-                            modifier = Modifier.padding(horizontal = 4.dp)
+                            modifier = Modifier.padding(horizontal = 4.compactSpace)
                         )
                     }
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(7.dp)
+                        horizontalArrangement = Arrangement.spacedBy(7.compactSpace)
                     ) {
                         // "Full bleed" covers the frame with the picture, and it is the composition's *default* —
                         // one full-bleed source, everything else added over it — so the label says what it produces
@@ -534,7 +539,7 @@ internal fun SceneEditorScreen(
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                        horizontalArrangement = Arrangement.spacedBy(7.compactSpace),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         SourceAction(
@@ -545,7 +550,7 @@ internal fun SceneEditorScreen(
                         )
                         Text(
                             text = "${selected.rotation.roundToInt()}°",
-                            fontSize = 11.sp,
+                            fontSize = 11.compactSp,
                             fontWeight = FontWeight.ExtraBold,
                             color = plate.textPrimary,
                             textAlign = TextAlign.Center,
@@ -588,8 +593,8 @@ internal fun SceneEditorScreen(
                             val videoStatus = VideoFrameProvider.status(selected.mediaUri).value
                             Text(
                                 text = "Video source · $videoStatus. Video audio is not routed into the broadcast yet.",
-                                fontSize = 10.sp,
-                                lineHeight = 14.sp,
+                                fontSize = 10.compactSp,
+                                lineHeight = 14.compactLineSp,
                                 color = plate.textSecondary
                             )
                         }
@@ -618,7 +623,7 @@ internal fun SceneEditorScreen(
                         } else {
                             reportedMax.coerceIn(1.01f, 4f)
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.compactSpace)) {
                             SourceAction(
                                 icon = Icons.Outlined.Videocam,
                                 label = "${selected.cameraFacing.name.lowercase().replaceFirstChar { it.uppercase() }} lens",
@@ -634,8 +639,8 @@ internal fun SceneEditorScreen(
                         }
                         Text(
                             text = "$cameraStatus · $zoomMode. Camera layers share one live lens and zoom; resizing this box only changes its scene size.",
-                            fontSize = 10.sp,
-                            lineHeight = 14.sp,
+                            fontSize = 10.compactSp,
+                            lineHeight = 14.compactLineSp,
                             color = plate.textSecondary
                         )
                         if (cameraStatus.startsWith("Permission required")) {
@@ -646,7 +651,7 @@ internal fun SceneEditorScreen(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
                                 text = "CAMERA ZOOM · ${"%.1f".format(selected.cameraZoom)}×",
-                                fontSize = 10.sp,
+                                fontSize = 10.compactSp,
                                 fontWeight = FontWeight.ExtraBold,
                                 color = plate.textPrimary
                             )
@@ -680,10 +685,10 @@ internal fun SceneEditorScreen(
                         text = "Drag to move, drag a grip to resize, pinch with two fingers to zoom. " +
                             "Everything is stored as fractions of the frame, so the layout holds at " +
                             "1080 × 1920, at 720 × 1280 and in this preview.",
-                        fontSize = 11.sp,
-                        lineHeight = 15.sp,
+                        fontSize = 11.compactSp,
+                        lineHeight = 15.compactLineSp,
                         color = plate.textSecondary,
-                        modifier = Modifier.padding(horizontal = 4.dp)
+                        modifier = Modifier.padding(horizontal = 4.compactSpace)
                     )
                 }
             }
@@ -697,7 +702,7 @@ internal fun SceneEditorScreen(
             // mistaken for a form embedded in the inspector.
             NeuRaisedSurface(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(20.dp),
+                shape = RoundedCornerShape(20.compactCorner),
                 cornerRadius = 20.dp,
                 elevation = 5.dp,
                 clayTint = plate.tinted(TintHue.MINT).pale(0.4f, plate.isDark),
@@ -706,7 +711,7 @@ internal fun SceneEditorScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 13.dp),
+                        .padding(horizontal = 14.compactSpace, vertical = 13.compactSpace),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     PillIconBadge(icon = Icons.Outlined.Add, clayTint = plate.tinted(TintHue.MINT), size = 28.dp)
@@ -714,19 +719,19 @@ internal fun SceneEditorScreen(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = "Add a source",
-                            fontSize = 13.sp,
+                            fontSize = 13.compactSp,
                             fontWeight = FontWeight.ExtraBold,
                             color = plate.textPrimary
                         )
                         Text(
                             text = "Pick a source, then a band — two taps, applied on the second",
-                            fontSize = 10.5.sp,
+                            fontSize = 10.5.compactSp,
                             color = plate.textSecondary
                         )
                     }
                     Text(
                         text = "OPEN",
-                        fontSize = 9.sp,
+                        fontSize = 9.compactSp,
                         fontWeight = FontWeight.ExtraBold,
                         letterSpacing = 0.6.sp,
                         color = plate.accent
@@ -756,10 +761,10 @@ internal fun SceneEditorScreen(
                         text = "An empty canvas is the starting point: add a screen share or camera " +
                             "to fill the frame, then images, video loops and widgets land in the " +
                             "free third automatically and can be dragged anywhere.",
-                        fontSize = 11.sp,
-                        lineHeight = 15.sp,
+                        fontSize = 11.compactSp,
+                        lineHeight = 15.compactLineSp,
                         color = plate.textSecondary,
-                        modifier = Modifier.padding(horizontal = 4.dp)
+                        modifier = Modifier.padding(horizontal = 4.compactSpace)
                     )
                 } else {
                     SourceGrid(
@@ -778,8 +783,8 @@ internal fun SceneEditorScreen(
         }
         }
             Row(
-                modifier = Modifier.fillMaxWidth().testTag("scene_editor_actions").padding(horizontal = 14.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                modifier = Modifier.fillMaxWidth().testTag("scene_editor_actions").padding(horizontal = 14.compactSpace, vertical = 8.compactSpace),
+                horizontalArrangement = Arrangement.spacedBy(6.compactSpace)
             ) {
                 EditorChip(
                     label = aspect.label,
@@ -822,8 +827,8 @@ internal fun SceneEditorScreen(
                             Text(
                                 "${sources.size} source${if (sources.size == 1) "" else "s"} will be removed from " +
                                     "this scene. The pictures stay on the device and the scene can be rebuilt.",
-                                fontSize = 12.sp,
-                                lineHeight = 16.sp
+                                fontSize = 12.compactSp,
+                                lineHeight = 16.compactLineSp
                             )
                         },
                         confirmButton = {
@@ -872,16 +877,16 @@ private fun ZoneDropdown(
 ) {
     val plate = LocalArcPlate.current
     var open by remember { mutableStateOf(false) }
-    val fieldShape = RoundedCornerShape(16.dp)
+    val fieldShape = RoundedCornerShape(16.compactCorner)
 
     Column(modifier = Modifier.fillMaxWidth()) {
         Text(
             text = "PLACEMENT",
-            fontSize = 8.5.sp,
+            fontSize = 8.5.compactSp,
             fontWeight = FontWeight.ExtraBold,
             letterSpacing = 0.8.sp,
             color = plate.textSecondary,
-            modifier = Modifier.padding(start = 4.dp, bottom = 5.dp)
+            modifier = Modifier.padding(start = 4.compactSpace, bottom = 5.compactSpace)
         )
         Row(
             modifier = Modifier
@@ -889,19 +894,19 @@ private fun ZoneDropdown(
                 .clip(fieldShape)
                 .background(plate.insetMid)
                 .clickable(enabled = enabled) { open = !open }
-                .padding(horizontal = 12.dp, vertical = 11.dp),
+                .padding(horizontal = 12.compactSpace, vertical = 11.compactSpace),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
                 modifier = Modifier
                     .size(9.dp)
-                    .clip(RoundedCornerShape(999.dp))
+                    .clip(RoundedCornerShape(999.compactCorner))
                     .background(if (enabled) zoneTint(current).fill else plate.textSecondary.copy(alpha = 0.3f))
             )
             Spacer(modifier = Modifier.width(8.dp))
             Text(
                 text = zoneTitle(current),
-                fontSize = 11.5.sp,
+                fontSize = 11.5.compactSp,
                 fontWeight = FontWeight.ExtraBold,
                 color = if (enabled) plate.textPrimary else plate.textSecondary,
                 modifier = Modifier.weight(1f)
@@ -933,37 +938,37 @@ private fun ZoneDropdown(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 5.dp)
+                    .padding(top = 5.compactSpace)
                     .clip(fieldShape)
                     .background(plate.insetLight.copy(alpha = 0.5f))
-                    .padding(5.dp),
-                verticalArrangement = Arrangement.spacedBy(3.dp)
+                    .padding(5.compactSpace),
+                verticalArrangement = Arrangement.spacedBy(3.compactSpace)
             ) {
                 SceneZone.entries.forEach { zone ->
                     val active = zone == current
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
+                            .clip(RoundedCornerShape(12.compactCorner))
                             .background(if (active) plate.insetMid else plate.insetLight.copy(alpha = 0.01f))
                             .clickable {
                                 open = false
                                 // Picking is applying.
                                 if (!active) onPick(zone)
                             }
-                            .padding(horizontal = 9.dp, vertical = 9.dp),
+                            .padding(horizontal = 9.compactSpace, vertical = 9.compactSpace),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Box(
                             modifier = Modifier
                                 .size(9.dp)
-                                .clip(RoundedCornerShape(999.dp))
+                                .clip(RoundedCornerShape(999.compactCorner))
                                 .background(zoneTint(zone).fill)
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             text = zoneTitle(zone),
-                            fontSize = 11.sp,
+                            fontSize = 11.compactSp,
                             fontWeight = FontWeight.ExtraBold,
                             color = plate.textPrimary,
                             modifier = Modifier.weight(1f)
@@ -1013,7 +1018,7 @@ private fun EditorChip(
     val quietTint = plate.tinted(TintHue.LAVENDER).pale(0.45f, plate.isDark)
     NeuRaisedSurface(
         modifier = modifier,
-        shape = RoundedCornerShape(999.dp),
+        shape = RoundedCornerShape(999.compactCorner),
         cornerRadius = 999.dp,
         elevation = if (filled) 5.dp else 3.dp,
         clayTint = if (filled) filledTint else quietTint,
@@ -1021,7 +1026,7 @@ private fun EditorChip(
     ) {
         Text(
             text = label.uppercase(),
-            fontSize = 8.5.sp,
+            fontSize = 8.5.compactSp,
             fontWeight = FontWeight.ExtraBold,
             letterSpacing = 0.5.sp,
             color = if (filled) filledTint.contentColor else quietTint.contentColor,
@@ -1029,8 +1034,8 @@ private fun EditorChip(
             textAlign = TextAlign.Center,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = 9.dp)
-                .padding(horizontal = 4.dp)
+                .padding(vertical = 9.compactSpace)
+                .padding(horizontal = 4.compactSpace)
         )
     }
 }
@@ -1048,7 +1053,7 @@ private fun SourceAction(
     val quietTint = plate.tinted(TintHue.LAVENDER).pale(0.5f, plate.isDark)
     NeuRaisedSurface(
         modifier = modifier,
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(14.compactCorner),
         cornerRadius = 14.dp,
         elevation = 3.dp,
         clayTint = if (active) activeTint else quietTint,
@@ -1057,7 +1062,7 @@ private fun SourceAction(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = 8.dp),
+                .padding(vertical = 8.compactSpace),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Icon(
@@ -1069,7 +1074,7 @@ private fun SourceAction(
             Spacer(modifier = Modifier.height(3.dp))
             Text(
                 text = label.uppercase(),
-                fontSize = 7.5.sp,
+                fontSize = 7.5.compactSp,
                 fontWeight = FontWeight.ExtraBold,
                 letterSpacing = 0.3.sp,
                 color = if (active) activeTint.contentColor else quietTint.contentColor,
@@ -1114,23 +1119,23 @@ private fun TransitionRow(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 2.dp),
-        verticalArrangement = Arrangement.spacedBy(5.dp)
+            .padding(horizontal = 2.compactSpace),
+        verticalArrangement = Arrangement.spacedBy(5.compactSpace)
     ) {
         Text(
             text = "ARRIVES ON AIR BY",
-            fontSize = 8.5.sp,
+            fontSize = 8.5.compactSp,
             fontWeight = FontWeight.ExtraBold,
             letterSpacing = 0.6.sp,
             color = plate.textSecondary
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(6.compactSpace)) {
             SceneTransition.entries.forEach { option ->
                 val active = option == current
                 val tint = plate.tinted(if (active) TintHue.MINT else TintHue.LAVENDER)
                 NeuRaisedSurface(
                     modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(12.compactCorner),
                     cornerRadius = 12.dp,
                     elevation = if (active) 5.dp else 2.dp,
                     clayTint = if (active) tint else tint.pale(0.55f, plate.isDark),
@@ -1139,20 +1144,20 @@ private fun TransitionRow(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(vertical = 7.dp),
+                            .padding(vertical = 7.compactSpace),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(1.dp)
+                        verticalArrangement = Arrangement.spacedBy(1.compactSpace)
                     ) {
                         Text(
                             text = option.label.uppercase(),
-                            fontSize = 8.5.sp,
+                            fontSize = 8.5.compactSp,
                             fontWeight = FontWeight.ExtraBold,
                             letterSpacing = 0.4.sp,
                             color = tint.contentColor
                         )
                         Text(
                             text = if (option.durationMs == 0L) "instant" else "${option.durationMs} ms",
-                            fontSize = 7.5.sp,
+                            fontSize = 7.5.compactSp,
                             color = tint.contentColor.copy(alpha = 0.75f)
                         )
                     }
@@ -1161,10 +1166,10 @@ private fun TransitionRow(
         }
         Text(
             text = current.detail + ".",
-            fontSize = 9.sp,
-            lineHeight = 12.sp,
+            fontSize = 9.compactSp,
+            lineHeight = 12.compactLineSp,
             color = plate.textSecondary,
-            modifier = Modifier.padding(horizontal = 2.dp)
+            modifier = Modifier.padding(horizontal = 2.compactSpace)
         )
     }
 }
@@ -1189,13 +1194,13 @@ private fun BackgroundRow(background: SceneBackground, onOpen: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(14.compactCorner))
             .background(plate.insetMid)
-            .border(1.dp, plate.insetDark, RoundedCornerShape(14.dp))
+            .border(1.dp, plate.insetDark, RoundedCornerShape(14.compactCorner))
             .clickable(onClick = onOpen)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+            .padding(horizontal = 12.compactSpace, vertical = 10.compactSpace),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
+        horizontalArrangement = Arrangement.spacedBy(10.compactSpace)
     ) {
         // The swatch is the real colour, not a tint of it: a background colour that only approximates the chosen one
         // is worse than no swatch at all.
@@ -1214,11 +1219,11 @@ private fun BackgroundRow(background: SceneBackground, onOpen: () -> Unit) {
                 )
                 .border(1.dp, plate.insetDark, CircleShape)
         )
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-            Text(text = "BACKGROUND", fontSize = 8.5.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.6.sp, color = plate.textSecondary)
-            Text(text = summary, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = plate.textPrimary)
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.compactSpace)) {
+            Text(text = "BACKGROUND", fontSize = 8.5.compactSp, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.6.sp, color = plate.textSecondary)
+            Text(text = summary, fontSize = 12.compactSp, fontWeight = FontWeight.Bold, color = plate.textPrimary)
         }
-        Text(text = "Edit", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = plate.tinted(TintHue.MINT).contentColor)
+        Text(text = "Edit", fontSize = 10.compactSp, fontWeight = FontWeight.Bold, color = plate.tinted(TintHue.MINT).contentColor)
     }
 }
 
@@ -1242,20 +1247,20 @@ private fun FramingRow(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 2.dp),
-        verticalArrangement = Arrangement.spacedBy(5.dp)
+            .padding(horizontal = 2.compactSpace),
+        verticalArrangement = Arrangement.spacedBy(5.compactSpace)
     ) {
         Text(
             text = "SOURCE FRAMING",
-            fontSize = 8.5.sp,
+            fontSize = 8.5.compactSp,
             fontWeight = FontWeight.ExtraBold,
             letterSpacing = 0.6.sp,
             color = plate.textSecondary
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(6.compactSpace)) {
             NeuRaisedSurface(
                 modifier = Modifier.weight(1.4f),
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(12.compactCorner),
                 cornerRadius = 12.dp,
                 clayTint = if (crop.isWhole) tint.pale(0.55f, plate.isDark) else tint,
                 onClick = onOpen
@@ -1263,7 +1268,7 @@ private fun FramingRow(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(vertical = 8.dp),
+                        .padding(vertical = 8.compactSpace),
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -1275,18 +1280,18 @@ private fun FramingRow(
                     )
                     Text(
                         text = if (crop.isWhole) "FRAME THE PICTURE" else "CHANGE FRAMING",
-                        fontSize = 8.5.sp,
+                        fontSize = 8.5.compactSp,
                         fontWeight = FontWeight.ExtraBold,
                         letterSpacing = 0.4.sp,
                         color = tint.contentColor,
-                        modifier = Modifier.padding(start = 5.dp)
+                        modifier = Modifier.padding(start = 5.compactSpace)
                     )
                 }
             }
             if (!crop.isWhole) {
                 NeuRaisedSurface(
                     modifier = Modifier.weight(0.7f),
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(12.compactCorner),
                     cornerRadius = 12.dp,
                     clayTint = plate.tinted(TintHue.LAVENDER).pale(0.45f, plate.isDark),
                     onClick = onReset
@@ -1295,8 +1300,8 @@ private fun FramingRow(
                         text = "WHOLE",
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(vertical = 8.dp),
-                        fontSize = 8.5.sp,
+                            .padding(vertical = 8.compactSpace),
+                        fontSize = 8.5.compactSp,
                         fontWeight = FontWeight.ExtraBold,
                         letterSpacing = 0.4.sp,
                         textAlign = TextAlign.Center,
@@ -1312,7 +1317,7 @@ private fun FramingRow(
         // arrives as a strip.
         NeuRaisedSurface(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(12.dp),
+            shape = RoundedCornerShape(12.compactCorner),
             cornerRadius = 12.dp,
             clayTint = plate.tinted(TintHue.MINT).pale(0.5f, plate.isDark),
             onClick = onMatchCanvas
@@ -1320,7 +1325,7 @@ private fun FramingRow(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(vertical = 8.dp),
+                    .padding(vertical = 8.compactSpace),
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -1332,11 +1337,11 @@ private fun FramingRow(
                 )
                 Text(
                     text = "MATCH THE CANVAS · FILL THE FRAME",
-                    fontSize = 8.5.sp,
+                    fontSize = 8.5.compactSp,
                     fontWeight = FontWeight.ExtraBold,
                     letterSpacing = 0.4.sp,
                     color = plate.tinted(TintHue.MINT).contentColor,
-                    modifier = Modifier.padding(start = 5.dp)
+                    modifier = Modifier.padding(start = 5.compactSpace)
                 )
             }
         }
@@ -1348,10 +1353,10 @@ private fun FramingRow(
                 "${(crop.width * 100).roundToInt()}% × ${(crop.height * 100).roundToInt()}% of the picture, at " +
                     "${(framing.zoom * 100).roundToInt()}% zoom. Only this region is broadcast."
             },
-            fontSize = 9.sp,
-            lineHeight = 12.sp,
+            fontSize = 9.compactSp,
+            lineHeight = 12.compactLineSp,
             color = plate.textSecondary,
-            modifier = Modifier.padding(horizontal = 2.dp)
+            modifier = Modifier.padding(horizontal = 2.compactSpace)
         )
     }
 }
@@ -1380,8 +1385,8 @@ private fun GeometryRow(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 2.dp),
-        verticalArrangement = Arrangement.spacedBy(5.dp)
+            .padding(horizontal = 2.compactSpace),
+        verticalArrangement = Arrangement.spacedBy(5.compactSpace)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -1389,7 +1394,7 @@ private fun GeometryRow(
         ) {
             Text(
                 text = "EXACT GEOMETRY",
-                fontSize = 8.5.sp,
+                fontSize = 8.5.compactSp,
                 fontWeight = FontWeight.ExtraBold,
                 letterSpacing = 0.6.sp,
                 color = plate.textSecondary,
@@ -1398,7 +1403,7 @@ private fun GeometryRow(
             Text(
                 text = "${(layer.x * 100).roundToInt()} , ${(layer.y * 100).roundToInt()} · " +
                     "${(layer.w * 100).roundToInt()} × ${(layer.h * 100).roundToInt()} %",
-                fontSize = 9.sp,
+                fontSize = 9.compactSp,
                 fontWeight = FontWeight.ExtraBold,
                 color = plate.textPrimary
             )
@@ -1415,7 +1420,7 @@ private fun GeometryRow(
         val enabled = !layer.locked
         // Position, then size. Two rows of two fields is the smallest honest form: each axis is its own value, and
         // pairing them is how a reader knows the pairs belong together.
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(6.compactSpace)) {
             PercentField(
                 label = "X",
                 value = layer.x,
@@ -1431,7 +1436,7 @@ private fun GeometryRow(
                 onCommit = { onSetPosition(layer.x, it) }
             )
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(6.compactSpace)) {
             PercentField(
                 label = "W",
                 value = layer.w,
@@ -1464,7 +1469,7 @@ private fun GeometryRow(
             )
             NeuRaisedSurface(
                 modifier = Modifier.width(64.dp),
-                shape = RoundedCornerShape(10.dp),
+                shape = RoundedCornerShape(10.compactCorner),
                 cornerRadius = 10.dp,
                 clayTint = if (lockProportion) {
                     plate.tinted(TintHue.MINT)
@@ -1476,7 +1481,7 @@ private fun GeometryRow(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(vertical = 7.dp),
+                        .padding(vertical = 7.compactSpace),
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -1488,10 +1493,10 @@ private fun GeometryRow(
                     )
                     Text(
                         text = if (lockProportion) "LOCK" else "FREE",
-                        fontSize = 8.sp,
+                        fontSize = 8.compactSp,
                         fontWeight = FontWeight.ExtraBold,
                         color = plate.textPrimary,
-                        modifier = Modifier.padding(start = 3.dp)
+                        modifier = Modifier.padding(start = 3.compactSpace)
                     )
                 }
             }
@@ -1502,10 +1507,10 @@ private fun GeometryRow(
             } else {
                 "Free: width and height are independent, so the picture can be stretched deliberately."
             },
-            fontSize = 9.sp,
-            lineHeight = 12.sp,
+            fontSize = 9.compactSp,
+            lineHeight = 12.compactLineSp,
             color = plate.textSecondary,
-            modifier = Modifier.padding(horizontal = 2.dp)
+            modifier = Modifier.padding(horizontal = 2.compactSpace)
         )
     }
 }
@@ -1529,17 +1534,17 @@ private fun PercentField(
     var draft by remember(value) { mutableStateOf((value * 100).roundToInt().toString()) }
     NeuInsetWell(
         modifier = modifier.height(34.dp),
-        shape = RoundedCornerShape(9.dp)
+        shape = RoundedCornerShape(9.compactCorner)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 7.dp),
+                .padding(horizontal = 7.compactSpace),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
                 text = label,
-                fontSize = 9.sp,
+                fontSize = 9.compactSp,
                 fontWeight = FontWeight.ExtraBold,
                 color = plate.textSecondary
             )
@@ -1549,7 +1554,7 @@ private fun PercentField(
                 enabled = enabled,
                 singleLine = true,
                 textStyle = TextStyle(
-                    fontSize = 11.sp,
+                    fontSize = 11.compactSp,
                     fontWeight = FontWeight.ExtraBold,
                     color = if (enabled) plate.textPrimary else plate.textSecondary,
                     textAlign = TextAlign.End
@@ -1568,7 +1573,7 @@ private fun PercentField(
             )
             Text(
                 text = "%",
-                fontSize = 9.sp,
+                fontSize = 9.compactSp,
                 color = plate.textSecondary
             )
         }
@@ -1584,23 +1589,23 @@ private fun FitRow(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 2.dp),
-        verticalArrangement = Arrangement.spacedBy(5.dp)
+            .padding(horizontal = 2.compactSpace),
+        verticalArrangement = Arrangement.spacedBy(5.compactSpace)
     ) {
         Text(
             text = "PICTURE FIT",
-            fontSize = 8.5.sp,
+            fontSize = 8.5.compactSp,
             fontWeight = FontWeight.ExtraBold,
             letterSpacing = 0.6.sp,
             color = plate.textSecondary
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(6.compactSpace)) {
             LayerFit.entries.forEach { fit ->
                 val active = fit == current
                 val tint = plate.tinted(if (active) TintHue.MINT else TintHue.LAVENDER)
                 NeuRaisedSurface(
                     modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(12.compactCorner),
                     cornerRadius = 12.dp,
                     elevation = if (active) 5.dp else 2.dp,
                     clayTint = if (active) tint else tint.pale(0.55f, plate.isDark),
@@ -1610,8 +1615,8 @@ private fun FitRow(
                         text = fit.label.uppercase(),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(vertical = 7.dp),
-                        fontSize = 8.5.sp,
+                            .padding(vertical = 7.compactSpace),
+                        fontSize = 8.5.compactSp,
                         fontWeight = FontWeight.ExtraBold,
                         letterSpacing = 0.4.sp,
                         textAlign = TextAlign.Center,
@@ -1622,10 +1627,10 @@ private fun FitRow(
         }
         Text(
             text = current.detail + ".",
-            fontSize = 9.sp,
-            lineHeight = 12.sp,
+            fontSize = 9.compactSp,
+            lineHeight = 12.compactLineSp,
             color = plate.textSecondary,
-            modifier = Modifier.padding(horizontal = 2.dp)
+            modifier = Modifier.padding(horizontal = 2.compactSpace)
         )
     }
 }
@@ -1650,7 +1655,7 @@ private fun ScreenShareRow(
     val tint = plate.tinted(if (live) TintHue.MINT else TintHue.SKY)
     NeuRaisedSurface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(14.compactCorner),
         cornerRadius = 14.dp,
         elevation = 4.dp,
         clayTint = tint,
@@ -1659,7 +1664,7 @@ private fun ScreenShareRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 9.dp),
+                .padding(horizontal = 10.compactSpace, vertical = 9.compactSpace),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(
@@ -1672,7 +1677,7 @@ private fun ScreenShareRow(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = if (live) "Stop sharing this screen" else "Share this screen",
-                    fontSize = 11.5.sp,
+                    fontSize = 11.5.compactSp,
                     fontWeight = FontWeight.ExtraBold,
                     color = tint.contentColor
                 )
@@ -1682,8 +1687,8 @@ private fun ScreenShareRow(
                     } else {
                         session.statusLine
                     },
-                    fontSize = 9.5.sp,
-                    lineHeight = 12.sp,
+                    fontSize = 9.5.compactSp,
+                    lineHeight = 12.compactLineSp,
                     color = tint.contentColor.copy(alpha = 0.75f)
                 )
             }
@@ -1696,24 +1701,24 @@ private fun ScreenShareRow(
         Spacer(modifier = Modifier.height(5.dp))
         NeuRaisedSurface(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(12.dp),
+            shape = RoundedCornerShape(12.compactCorner),
             cornerRadius = 12.dp,
             elevation = 2.dp,
             clayTint = plate.tinted(TintHue.BUTTER).pale(0.35f, plate.isDark),
             onClick = onOpenNotificationSettings
         ) {
-            Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+            Column(modifier = Modifier.padding(horizontal = 10.compactSpace, vertical = 8.compactSpace)) {
                 Text(
                     text = "Allow notifications",
-                    fontSize = 10.5.sp,
+                    fontSize = 10.5.compactSp,
                     fontWeight = FontWeight.ExtraBold,
                     color = plate.tinted(TintHue.BUTTER).contentColor
                 )
                 Text(
                     text = "Android hides a screen share's notification without it. Opens this app's " +
                         "notification settings.",
-                    fontSize = 9.sp,
-                    lineHeight = 12.sp,
+                    fontSize = 9.compactSp,
+                    lineHeight = 12.compactLineSp,
                     color = plate.tinted(TintHue.BUTTER).contentColor.copy(alpha = 0.75f)
                 )
             }
@@ -1731,7 +1736,7 @@ private fun MediaRow(
     val plate = LocalArcPlate.current
     NeuRaisedSurface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(14.compactCorner),
         cornerRadius = 14.dp,
         elevation = 4.dp,
         clayTint = plate.tinted(TintHue.PEACH),
@@ -1740,7 +1745,7 @@ private fun MediaRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 9.dp),
+                .padding(horizontal = 10.compactSpace, vertical = 9.compactSpace),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(
@@ -1757,7 +1762,7 @@ private fun MediaRow(
                     } else {
                         "Choose ${if (isVideo) "video" else "image"} from gallery"
                     },
-                    fontSize = 11.5.sp,
+                    fontSize = 11.5.compactSp,
                     fontWeight = FontWeight.ExtraBold,
                     color = plate.tinted(TintHue.PEACH).contentColor
                 )
@@ -1767,7 +1772,7 @@ private fun MediaRow(
                     } else {
                         "Uses the system picker — no storage permission"
                     },
-                    fontSize = 9.5.sp,
+                    fontSize = 9.5.compactSp,
                     color = plate.tinted(TintHue.PEACH).contentColor.copy(alpha = 0.75f)
                 )
             }
@@ -1793,11 +1798,11 @@ private fun SourceGrid(
     onToggleLock: (String) -> Unit,
     onRemove: (String) -> Unit
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(7.compactSpace)) {
         sources.chunked(2).forEach { row ->
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(7.dp)
+                horizontalArrangement = Arrangement.spacedBy(7.compactSpace)
             ) {
                 row.forEach { layer ->
                     SourceCard(
@@ -1849,12 +1854,12 @@ private fun SourceCard(
 
     NeuRaisedSurface(
         modifier = modifier,
-        shape = RoundedCornerShape(15.dp),
+        shape = RoundedCornerShape(15.compactCorner),
         cornerRadius = 15.dp,
         elevation = if (selected) 6.dp else 3.dp,
         clayTint = if (selected) tint else tint.pale(0.42f, plate.isDark)
     ) {
-        Column(modifier = Modifier.padding(8.dp)) {
+        Column(modifier = Modifier.padding(8.compactSpace)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 PillIconBadge(icon = layer.kind.icon(), clayTint = tint, size = 24.dp)
                 Spacer(modifier = Modifier.weight(1f))
@@ -1879,7 +1884,7 @@ private fun SourceCard(
             Spacer(modifier = Modifier.height(6.dp))
             Text(
                 text = layer.label,
-                fontSize = 11.sp,
+                fontSize = 11.compactSp,
                 fontWeight = FontWeight.ExtraBold,
                 color = plate.textPrimary,
                 maxLines = 1,
@@ -1888,7 +1893,7 @@ private fun SourceCard(
             Text(
                 text = if (layer.isFullFrame) "Full frame" else
                     "${(layer.w * 100).roundToInt()}% × ${(layer.h * 100).roundToInt()}",
-                fontSize = 9.5.sp,
+                fontSize = 9.5.compactSp,
                 color = plate.textSecondary,
                 maxLines = 1
             )
@@ -1899,15 +1904,15 @@ private fun SourceCard(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(RoundedCornerShape(10.compactCorner))
                     .background(if (selected) tint.fill else plate.insetMid)
                     .clickable(enabled = !selected, role = Role.Button, onClick = onSelect)
-                    .padding(vertical = 6.dp),
+                    .padding(vertical = 6.compactSpace),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     text = if (selected) "SELECTED · ON CANVAS" else "SELECT ON CANVAS",
-                    fontSize = 8.sp,
+                    fontSize = 8.compactSp,
                     fontWeight = FontWeight.ExtraBold,
                     letterSpacing = 0.6.sp,
                     color = if (selected) tint.contentColor else plate.textSecondary,
@@ -1921,16 +1926,16 @@ private fun SourceCard(
             // dropped in the middle over the gameplay by accident.
             if (selected) {
                 Spacer(modifier = Modifier.height(6.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.compactSpace)) {
                     SceneZone.entries.forEach { zone ->
                         val active = layer.zoneOf() == zone
                         Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .clip(RoundedCornerShape(999.dp))
+                                .clip(RoundedCornerShape(999.compactCorner))
                                 .background(if (active) plate.tinted(TintHue.LAVENDER).fill else plate.insetMid)
                                 .clickable(enabled = !active) { onFitTo(zone) }
-                                .padding(vertical = 4.dp),
+                                .padding(vertical = 4.compactSpace),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
@@ -1939,7 +1944,7 @@ private fun SourceCard(
                                     SceneZone.CENTRE -> "MID"
                                     SceneZone.BOTTOM -> "BOT"
                                 },
-                                fontSize = 7.5.sp,
+                                fontSize = 7.5.compactSp,
                                 fontWeight = FontWeight.ExtraBold,
                                 letterSpacing = 0.4.sp,
                                 color = if (active) plate.tinted(TintHue.LAVENDER).contentColor else plate.textSecondary,
@@ -1970,12 +1975,12 @@ private fun SourceNameField(
         modifier = Modifier
             .fillMaxWidth()
             .height(38.dp),
-        shape = RoundedCornerShape(999.dp)
+        shape = RoundedCornerShape(999.compactCorner)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 12.dp),
+                .padding(horizontal = 12.compactSpace),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(
@@ -1993,7 +1998,7 @@ private fun SourceNameField(
                 },
                 singleLine = true,
                 textStyle = TextStyle(
-                    fontSize = 12.sp,
+                    fontSize = 12.compactSp,
                     fontWeight = FontWeight.Bold,
                     color = plate.textPrimary
                 ),

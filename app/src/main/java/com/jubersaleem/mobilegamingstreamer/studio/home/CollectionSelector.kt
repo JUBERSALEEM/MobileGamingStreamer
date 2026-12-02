@@ -1,5 +1,10 @@
 package com.jubersaleem.mobilegamingstreamer.studio.home
 
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactSpace
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactCorner
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactSp
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactLineSp
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -39,19 +44,19 @@ fun CollectionSelector(
     onRenameCollection: (String, String) -> Unit
 ) {
     val p = LocalMgsPalette.current
-    ClaySurface(shape = RoundedCornerShape(30.dp)) {
+    ClaySurface(shape = RoundedCornerShape(30.compactCorner)) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+                .padding(18.compactSpace),
+            verticalArrangement = Arrangement.spacedBy(10.compactSpace)
         ) {
             ClaySectionLabel("Collections")
             Text(
                 text = "Collections are saved views over your scenes — switching never changes the live scene.",
                 color = p.muted,
-                fontSize = 11.sp,
-                lineHeight = 16.sp
+                fontSize = 11.compactSp,
+                lineHeight = 16.compactLineSp
             )
             CollectionRow(
                 name = "All Scenes",
@@ -123,30 +128,30 @@ fun CollectionMemberPicker(
     val candidates = scenes.filterNot { collection.sceneIds.contains(it.id) }
     if (candidates.isEmpty()) return
     val p = LocalMgsPalette.current
-    ClaySurface(shape = RoundedCornerShape(30.dp)) {
+    ClaySurface(shape = RoundedCornerShape(30.compactCorner)) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+                .padding(18.compactSpace),
+            verticalArrangement = Arrangement.spacedBy(10.compactSpace)
         ) {
             ClaySectionLabel("Add to " + collection.name)
             Text(
                 text = "Scenes stay in All Scenes too — collections only reference them.",
                 color = p.muted,
-                fontSize = 11.sp,
-                lineHeight = 16.sp
+                fontSize = 11.compactSp,
+                lineHeight = 16.compactLineSp
             )
             candidates.forEach { scene ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(10.compactSpace)
                 ) {
                     Text(
                         text = scene.name,
                         color = p.text,
-                        fontSize = 14.sp,
+                        fontSize = 14.compactSp,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.weight(1f)
                     )

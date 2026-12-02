@@ -1,5 +1,7 @@
 package com.jubersaleem.mobilegamingstreamer
 
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactSpace
+
 import android.content.ClipData
 import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -50,7 +52,7 @@ fun PipelineDiagnosticsCard() {
         }
     }
     ClaySurface {
-        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.fillMaxWidth().padding(16.compactSpace), verticalArrangement = Arrangement.spacedBy(12.compactSpace)) {
             ClaySectionLabel("Pipeline recording · phone only")
             Text(view.text, color = LocalMgsPalette.current.text)
             ClayButton(label = if (view.recording) "STOP DIAGNOSTIC RECORDING" else "START DIAGNOSTIC RECORDING",

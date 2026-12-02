@@ -1,5 +1,10 @@
 package com.jubersaleem.mobilegamingstreamer.studio.accounts
 
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactSpace
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactCorner
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactSp
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactLineSp
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -101,7 +106,7 @@ fun AccountsPage(
     }
     Column(
         modifier = Modifier.testTag(AccountsHub.TAG_PAGE),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        verticalArrangement = Arrangement.spacedBy(14.compactSpace)
     ) {
         ClayButton(
             label = "BACK TO SETTINGS",
@@ -196,8 +201,8 @@ fun AccountsPage(
                 "and stops the chat connection everywhere: here, the Scenes panel, and the " +
                 "floating controls. Tokens and secrets are never shown.",
             color = LocalMgsPalette.current.muted,
-            fontSize = 11.sp,
-            lineHeight = 17.sp
+            fontSize = 11.compactSp,
+            lineHeight = 17.compactLineSp
         )
     }
 }
@@ -256,7 +261,7 @@ private fun YouTubeAccountCard(
             Text(
                 text = it,
                 color = LocalMgsPalette.current.danger,
-                fontSize = 12.sp
+                fontSize = 12.compactSp
             )
         }
         if (status == AccountLinkStatus.NO_CHANNEL) {
@@ -283,7 +288,7 @@ private fun YouTubeAccountCard(
             Text(
                 text = "YouTube API quota spent today: $it / 10,000 units",
                 color = LocalMgsPalette.current.muted,
-                fontSize = 12.sp
+                fontSize = 12.compactSp
             )
         }
     }
@@ -353,15 +358,15 @@ private fun TwitchAccountCard(
                     "Application, then paste its Client ID here. Client IDs are public; never " +
                     "paste a client secret — this app uses the device-code flow and needs none.",
                 color = LocalMgsPalette.current.muted,
-                fontSize = 12.sp,
-                lineHeight = 18.sp
+                fontSize = 12.compactSp,
+                lineHeight = 18.compactLineSp
             )
         }
         snap.notes["TWITCH:viewer_count"]?.let {
             Text(
                 text = "Viewers: $it",
                 color = LocalMgsPalette.current.muted,
-                fontSize = 12.sp
+                fontSize = 12.compactSp
             )
         }
     }
@@ -387,25 +392,25 @@ private fun AccountCardShell(
 ) {
     val p = LocalMgsPalette.current
     ClaySurface(
-        shape = RoundedCornerShape(28.dp),
+        shape = RoundedCornerShape(28.compactCorner),
         modifier = Modifier.testTag(cardTag)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+                .padding(18.compactSpace),
+            verticalArrangement = Arrangement.spacedBy(10.compactSpace)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(
                     modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                    verticalArrangement = Arrangement.spacedBy(3.compactSpace)
                 ) {
                     ClaySectionLabel(name)
                     Text(
                         text = subtitle,
                         color = p.text,
-                        fontSize = 17.sp,
+                        fontSize = 17.compactSp,
                         fontWeight = FontWeight.Black
                     )
                 }
@@ -418,15 +423,15 @@ private fun AccountCardShell(
             Text(
                 text = explainer,
                 color = p.muted,
-                fontSize = 12.sp,
-                lineHeight = 18.sp
+                fontSize = 12.compactSp,
+                lineHeight = 18.compactLineSp
             )
             if (status != AccountLinkStatus.CONNECTED && reason != null) {
                 Text(
                     text = reason,
                     color = p.muted,
-                    fontSize = 12.sp,
-                    lineHeight = 18.sp
+                    fontSize = 12.compactSp,
+                    lineHeight = 18.compactLineSp
                 )
             }
             extras()
@@ -461,21 +466,21 @@ private fun AuthDetailLine(auth: ChatDeviceAuth.State?, codeHint: String?) {
             Text(
                 text = "Enter ${auth.code.userCode} at ${auth.code.verificationUri}",
                 color = p.warning,
-                fontSize = 13.sp,
+                fontSize = 13.compactSp,
                 fontFamily = FontFamily.Monospace
             )
             codeHint?.let {
-                Text(text = it, color = p.muted, fontSize = 12.sp)
+                Text(text = it, color = p.muted, fontSize = 12.compactSp)
             }
         }
         is ChatDeviceAuth.State.Denied -> {
-            Text(text = auth.reason, color = p.danger, fontSize = 12.sp)
+            Text(text = auth.reason, color = p.danger, fontSize = 12.compactSp)
         }
         is ChatDeviceAuth.State.Expired -> {
-            Text(text = auth.reason, color = p.danger, fontSize = 12.sp)
+            Text(text = auth.reason, color = p.danger, fontSize = 12.compactSp)
         }
         is ChatDeviceAuth.State.Failed -> {
-            Text(text = auth.reason, color = p.danger, fontSize = 12.sp)
+            Text(text = auth.reason, color = p.danger, fontSize = 12.compactSp)
         }
         else -> {
             // Idle or authorized: the status pill says it all.
@@ -530,29 +535,29 @@ private fun ComingSoonSection() {
     val p = LocalMgsPalette.current
     Column(
         modifier = Modifier.testTag(AccountsHub.TAG_COMING_SOON),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        verticalArrangement = Arrangement.spacedBy(10.compactSpace)
     ) {
         ClaySectionLabel("Coming soon")
         Text(
             text = "Under evaluation — listed only where the official developer API genuinely " +
                 "supports the feature. Nothing here connects yet.",
             color = p.muted,
-            fontSize = 12.sp,
-            lineHeight = 18.sp
+            fontSize = 12.compactSp,
+            lineHeight = 18.compactLineSp
         )
         for (platform in ComingSoonCatalog.platforms) {
-            ClaySurface(shape = RoundedCornerShape(24.dp)) {
+            ClaySurface(shape = RoundedCornerShape(24.compactCorner)) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                        .padding(16.compactSpace),
+                    verticalArrangement = Arrangement.spacedBy(6.compactSpace)
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             text = platform.name,
                             color = p.text,
-                            fontSize = 15.sp,
+                            fontSize = 15.compactSp,
                             fontWeight = FontWeight.Black,
                             modifier = Modifier.weight(1f)
                         )
@@ -561,19 +566,19 @@ private fun ComingSoonSection() {
                     Text(
                         text = platform.summary,
                         color = p.muted,
-                        fontSize = 12.sp,
-                        lineHeight = 18.sp
+                        fontSize = 12.compactSp,
+                        lineHeight = 18.compactLineSp
                     )
                     Text(
                         text = capabilityLine(platform),
                         color = p.muted,
-                        fontSize = 11.sp,
-                        lineHeight = 17.sp
+                        fontSize = 11.compactSp,
+                        lineHeight = 17.compactLineSp
                     )
                     Text(
                         text = platform.docs,
                         color = p.muted,
-                        fontSize = 11.sp,
+                        fontSize = 11.compactSp,
                         fontFamily = FontFamily.Monospace
                     )
                 }
@@ -606,21 +611,21 @@ internal fun YouTubeDualVerticalSection(
     var error by remember { mutableStateOf<String?>(null) }
     var saved by remember { mutableStateOf(false) }
     val ready = snapshot.enabled && snapshot.keySaved && snapshot.serverUrl.isNotBlank()
-    ClaySurface(shape = RoundedCornerShape(28.dp)) {
+    ClaySurface(shape = RoundedCornerShape(28.compactCorner)) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .padding(18.compactSpace),
+            verticalArrangement = Arrangement.spacedBy(12.compactSpace)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.compactSpace)) {
                     ClaySectionLabel("YouTube Dual-stream (vertical)")
                     Text(
                         text = "Sends a separate 9:16 feed using Studio's second stream key. It joins the same broadcast only when Studio links that key to the actual Direct event. Direct creates a new event; a previously saved association is not proof.",
                         color = p.muted,
-                        fontSize = 12.sp,
-                        lineHeight = 18.sp
+                        fontSize = 12.compactSp,
+                        lineHeight = 18.compactLineSp
                     )
                 }
                 ClayStatusPill(
@@ -642,17 +647,17 @@ internal fun YouTubeDualVerticalSection(
             Text(
                 text = "Setup in YouTube Studio (required; the second key cannot be created by the app):",
                 color = p.text,
-                fontSize = 12.sp,
+                fontSize = 12.compactSp,
                 fontWeight = FontWeight.Bold,
-                lineHeight = 18.sp
+                lineHeight = 18.compactLineSp
             )
             com.jubersaleem.mobilegamingstreamer.destinations.YouTubeDualStreamPolicy
                 .STUDIO_SETUP_STEPS.forEachIndexed { index, step ->
                     Text(
                         text = "${index + 1}. $step",
                         color = p.muted,
-                        fontSize = 11.sp,
-                        lineHeight = 16.sp
+                        fontSize = 11.compactSp,
+                        lineHeight = 16.compactLineSp
                     )
                 }
 
@@ -673,11 +678,11 @@ internal fun YouTubeDualVerticalSection(
                 password = true,
                 mono = true
             )
-            if (saved) Text("Applied · vertical configuration saved; Studio association is not verified", color = p.muted, fontSize = 12.sp)
+            if (saved) Text("Applied · vertical configuration saved; Studio association is not verified", color = p.muted, fontSize = 12.compactSp)
             error?.let {
-                Text(text = it, color = p.danger, fontSize = 12.sp, lineHeight = 18.sp)
+                Text(text = it, color = p.danger, fontSize = 12.compactSp, lineHeight = 18.compactLineSp)
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.compactSpace)) {
                 ClayButton(
                     label = "DONE · SAVE VERTICAL",
                     onClick = {
@@ -704,8 +709,8 @@ internal fun YouTubeDualVerticalSection(
                 text = "Stream keys are stored encrypted on this device and never shown after saving. " +
                     "A vertical feed cannot be added after the broadcast has started.",
                 color = p.muted,
-                fontSize = 11.sp,
-                lineHeight = 16.sp
+                fontSize = 11.compactSp,
+                lineHeight = 16.compactLineSp
             )
         }
     }

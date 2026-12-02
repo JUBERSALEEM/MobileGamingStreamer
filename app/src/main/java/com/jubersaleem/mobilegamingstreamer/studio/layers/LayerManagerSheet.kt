@@ -1,5 +1,9 @@
 package com.jubersaleem.mobilegamingstreamer.studio.layers
 
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactSpace
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactCorner
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactSp
+
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -101,14 +105,14 @@ fun LayerManagerSheet(
         containerColor = p.surface
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            modifier = Modifier.padding(horizontal = 16.compactSpace).padding(bottom = 24.compactSpace),
+            verticalArrangement = Arrangement.spacedBy(10.compactSpace)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = "LAYERS — TOP IS FRONT",
                     color = p.muted,
-                    fontSize = 9.sp,
+                    fontSize = 9.compactSp,
                     fontWeight = FontWeight.ExtraBold,
                     letterSpacing = 1.1.sp,
                     modifier = Modifier.weight(1f)
@@ -119,7 +123,7 @@ fun LayerManagerSheet(
                     onClick = onDismiss
                 )
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.compactSpace)) {
                 ClayButton(
                     label = "ADD TEXT",
                     onClick = { onAddLayer(scene.id) },
@@ -142,7 +146,7 @@ fun LayerManagerSheet(
                     icon = Icons.Rounded.Add
                 )
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.compactSpace)) {
                 ClayButton(
                     label = "ADD CLOCK",
                     onClick = { onAddClockLayer(scene.id) },
@@ -158,7 +162,7 @@ fun LayerManagerSheet(
                     icon = Icons.Rounded.Add
                 )
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.compactSpace)) {
                 ClayButton(
                     label = "ADD VIEWERS",
                     onClick = { onAddViewersLayer(scene.id) },
@@ -178,18 +182,18 @@ fun LayerManagerSheet(
                 Text(
                     text = "Layer limit reached ($MAX_STATIC_OVERLAY_LAYERS per scene). Remove a layer to add another.",
                     color = p.muted,
-                    fontSize = 11.sp
+                    fontSize = 11.compactSp
                 )
             }
             if (ordered.isEmpty()) {
                 Text(
                     text = "No layers yet. Add a text layer to start composing.",
                     color = p.muted,
-                    fontSize = 11.sp
+                    fontSize = 11.compactSp
                 )
             }
             LazyColumn(
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.compactSpace),
                 userScrollEnabled = draggingId == null
             ) {
                 itemsIndexed(ordered, key = { _, layer -> layer.id }) { displayIndex, layer ->
@@ -245,7 +249,7 @@ private fun ManagerRow(
     // gesture mid-drag. The anchor is read once at drag start.
     val indexNow by rememberUpdatedState(displayIndex)
     val sizeNow by rememberUpdatedState(size)
-    val cardShape = RoundedCornerShape(22.dp)
+    val cardShape = RoundedCornerShape(22.compactCorner)
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -259,12 +263,12 @@ private fun ManagerRow(
                 else Modifier
             )
             .clickable { onSelectLayer(layer.id) }
-            .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+            .padding(12.compactSpace),
+        verticalArrangement = Arrangement.spacedBy(10.compactSpace)
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.compactSpace)
         ) {
             DragHandle(
                 layerId = layer.id,
@@ -291,7 +295,7 @@ private fun ManagerRow(
                 Text(
                     text = LayerManagerPolicy.layerTitle(layer),
                     color = if (layer.enabled) p.text else p.muted,
-                    fontSize = 13.sp,
+                    fontSize = 13.compactSp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1
                 )
@@ -299,7 +303,7 @@ private fun ManagerRow(
                     text = "z${layer.zOrder} • ${LayerManagerPolicy.kindTag(layer.kind)}" +
                         LayerManagerPolicy.statusSuffix(layer),
                     color = p.muted,
-                    fontSize = 10.sp
+                    fontSize = 10.compactSp
                 )
             }
             if (LayerManagerPolicy.canMoveTowardFront(displayIndex)) {
@@ -322,7 +326,7 @@ private fun ManagerRow(
             // steppers in the header move one step; the handle
             // drags anywhere). R8: EDIT opens the inspector above
             // the manager.
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.compactSpace)) {
                 ClayButton(
                     label = "EDIT",
                     onClick = { onInspectLayer(layer.id) },
@@ -343,7 +347,7 @@ private fun ManagerRow(
                     onClick = { onRemoveLayer(sceneId, layer.id) }
                 )
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.compactSpace)) {
                 ClayButton(
                     label = "TO FRONT",
                     onClick = { onMoveLayerToEdge(sceneId, layer.id, true) },

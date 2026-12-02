@@ -51,6 +51,12 @@ class MaterialReferenceScreenshotTest {
         }
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/reference_${material.name.lowercase()}_${if (appearance) "appearance" else page.lowercase()}_${if (rose) "rose" else "lavender"}_${if (landscape) "wide" else "phone"}.png")
     }
+    @Test fun glassAudioLavender() = show(MgsMaterial.GLASS, false)
+    @Test fun glassAppearanceLavender() = show(MgsMaterial.GLASS, true)
+    @Test fun glassStreamLavender() = show(MgsMaterial.GLASS, false, page = "STREAM")
+    @Test fun glassDiagnosticsLavender() = show(MgsMaterial.GLASS, false, page = SettingsRoutes.DIAGNOSTICS)
+    @Test @Config(qualifiers = "w880dp-h411dp", sdk = [34])
+    fun glassAudioLandscape() = show(MgsMaterial.GLASS, false, landscape = true)
     @Test fun clayAudioRose() = show(MgsMaterial.CLAY, false, true)
     @Test fun clayAppearanceRose() = show(MgsMaterial.CLAY, true, true)
     @Test fun clayAudioLavender() = show(MgsMaterial.CLAY, false)

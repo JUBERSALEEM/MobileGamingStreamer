@@ -1,5 +1,7 @@
 package com.jubersaleem.mobilegamingstreamer.studio.home
 
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactCorner
+
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.size
@@ -45,7 +47,7 @@ fun MiniScenePreview(scene: StreamScene, modifier: Modifier = Modifier) {
     Canvas(
         modifier = modifier
             .aspectRatio(if (portrait) 9f / 16f else 16f / 9f)
-            .then(clayInsetModifier(RoundedCornerShape(14.dp), rim = false))
+            .then(clayInsetModifier(RoundedCornerShape(14.compactCorner), rim = false))
     ) {
         // Schematic region only, never advertised as a live capture.
         val region = com.jubersaleem.mobilegamingstreamer.scene.SceneScreenLayoutResolver.slotBounds(

@@ -1,5 +1,10 @@
 package com.jubersaleem.mobilegamingstreamer
 
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactSpace
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactCorner
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactSp
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactLineSp
+
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -54,19 +59,19 @@ private fun StartupGuideContent(state: StudioUiState, actions: StudioActions) {
     }
     Dialog(onDismissRequest = actions.onDismissStartupGuide,
         properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        ClaySurface(modifier = Modifier.padding(12.dp).widthIn(max=560.dp).fillMaxWidth().heightIn(max=720.dp),
-            shape = RoundedCornerShape(28.dp)) {
-            Column(Modifier.padding(18.dp), verticalArrangement=Arrangement.spacedBy(12.dp)) {
-                Text("BROADCAST STARTUP",color=p.muted,fontSize=10.sp,fontWeight=FontWeight.Bold)
-                Text(title,color=p.text,fontSize=19.sp,fontWeight=FontWeight.Bold)
+        ClaySurface(modifier = Modifier.padding(12.compactSpace).widthIn(max=560.dp).fillMaxWidth().heightIn(max=720.dp),
+            shape = RoundedCornerShape(28.compactCorner)) {
+            Column(Modifier.padding(18.compactSpace), verticalArrangement=Arrangement.spacedBy(12.compactSpace)) {
+                Text("BROADCAST STARTUP",color=p.muted,fontSize=10.compactSp,fontWeight=FontWeight.Bold)
+                Text(title,color=p.text,fontSize=19.compactSp,fontWeight=FontWeight.Bold)
                 Column(Modifier.weight(1f,fill=false).verticalScroll(rememberScrollState()),
-                    verticalArrangement=Arrangement.spacedBy(12.dp)) {
+                    verticalArrangement=Arrangement.spacedBy(12.compactSpace)) {
                     Text("Platforms → Broadcast info → Orientation → Scene layouts → Resolution → Frame rate → Video bitrate → Picture & audio → Verify → Consent → Encoder → Connection",
-                        color=p.muted,fontSize=11.sp,lineHeight=17.sp)
+                        color=p.muted,fontSize=11.compactSp,lineHeight=17.compactLineSp)
                     if(setup) {
-                        Text("Saved values are configuration only. Selected values reflect the current device/mode. Prepared values appear only after the service acknowledges an encoder.",color=p.muted,fontSize=12.sp)
-                        Text(state.startupDetail,color=p.text,fontSize=12.sp)
-                        problem?.let { Text(it,color=p.danger,fontSize=12.sp) }
+                        Text("Saved values are configuration only. Selected values reflect the current device/mode. Prepared values appear only after the service acknowledges an encoder.",color=p.muted,fontSize=12.compactSp)
+                        Text(state.startupDetail,color=p.text,fontSize=12.compactSp)
+                        problem?.let { Text(it,color=p.danger,fontSize=12.compactSp) }
                         when(stage) {
                             "DESTINATIONS" -> {
                                 state.outputDestinations.forEach { dest ->
@@ -81,34 +86,34 @@ private fun StartupGuideContent(state: StudioUiState, actions: StudioActions) {
                                     StartupButton("EDIT RTMP · ${record.displayName()}",{editRtmp=record},style=ClayButtonStyle.Raised)
                                 }
                                 StartupButton("ADD RTMP · URL AND KEY",{addingRtmp=true},style=ClayButtonStyle.Raised)
-                                Text(if(state.liveSelection.customIds.isEmpty()) "Skipped · no manual RTMP selected" else "Saved selection · ${state.liveSelection.customIds.size} RTMP destination(s)",color=p.muted,fontSize=12.sp)
+                                Text(if(state.liveSelection.customIds.isEmpty()) "Skipped · no manual RTMP selected" else "Saved selection · ${state.liveSelection.customIds.size} RTMP destination(s)",color=p.muted,fontSize=12.compactSp)
                                 YouTubeDualVerticalSection(state.youTubeDualVertical,actions.onToggleYouTubeDualVertical,
                                     actions.onSaveYouTubeDualVertical,actions.onClearYouTubeDualKey)
-                                Text(if(!state.youTubeDualVertical.enabled) "Skipped · optional vertical feed is off" else "Vertical key configuration only · Studio association unverified",color=p.muted,fontSize=12.sp)
+                                Text(if(!state.youTubeDualVertical.enabled) "Skipped · optional vertical feed is off" else "Vertical key configuration only · Studio association unverified",color=p.muted,fontSize=12.compactSp)
                             }
                             "METADATA" -> StartupMetadataStep(state,actions)
                             "SCENES" -> StartupSceneStep(state, actions)
                             "PICTURE" -> {
-                                Text("PICTURE PROCESSING · ${state.startupReview.outputs.joinToString { it.label }}",color=p.text,fontSize=13.sp,fontWeight=FontWeight.Bold)
+                                Text("PICTURE PROCESSING · ${state.startupReview.outputs.joinToString { it.label }}",color=p.text,fontSize=13.compactSp,fontWeight=FontWeight.Bold)
                                 if(state.startupReview.independent) {
-                                    Text("This independent-encoder path supports Standard picture processing only. Enhanced/Custom grading is not attached on that path.",color=p.warning,fontSize=12.sp)
+                                    Text("This independent-encoder path supports Standard picture processing only. Enhanced/Custom grading is not attached on that path.",color=p.warning,fontSize=12.compactSp)
                                     StartupButton("USE STANDARD PICTURE PROCESSING",{actions.onVisualModeChange(com.jubersaleem.mobilegamingstreamer.capture.VisualQualityMode.STANDARD)},style=ClayButtonStyle.Raised)
-                                    Text("Saved picture mode: ${state.visualMode.name}",color=p.text,fontSize=12.sp)
+                                    Text("Saved picture mode: ${state.visualMode.name}",color=p.text,fontSize=12.compactSp)
                                 } else VisualQualityCard(state.visualMode,state.visualCustom,actions.onVisualModeChange,actions.onVisualCustomChange,actions.onVisualReset)
-                                Text("Audio · ${state.audioMode} · Android permissions are still required",color=p.text,fontSize=12.sp)
+                                Text("Audio · ${state.audioMode} · Android permissions are still required",color=p.text,fontSize=12.compactSp)
                                 listOf("BALANCED","MIC","GAME","BOTH").forEach { mode ->
                                     StartupButton("AUDIO · $mode",{actions.onAudioModeChange(mode)},style=ClayButtonStyle.Raised)
                                 }
                             }
                             "OUTPUT" -> {
-                                Text("VERIFY EVERY PLATFORM",color=p.text,fontSize=14.sp,fontWeight=FontWeight.Bold)
-                                Text("Broadcast title: ${state.broadcastMetadata.title}\nYouTube visibility: ${state.broadcastMetadata.privacy.uppercase()}\nTags are local-only. RTMP metadata is configured at the receiving platform.\nShared picture processing: ${state.visualMode.name}",color=p.muted,fontSize=12.sp)
-                                state.startupReview.concurrencyNote?.let { Text(it,color=p.muted,fontSize=12.sp) }
+                                Text("VERIFY EVERY PLATFORM",color=p.text,fontSize=14.compactSp,fontWeight=FontWeight.Bold)
+                                Text("Broadcast title: ${state.broadcastMetadata.title}\nYouTube visibility: ${state.broadcastMetadata.privacy.uppercase()}\nTags are local-only. RTMP metadata is configured at the receiving platform.\nShared picture processing: ${state.visualMode.name}",color=p.muted,fontSize=12.compactSp)
+                                state.startupReview.concurrencyNote?.let { Text(it,color=p.muted,fontSize=12.compactSp) }
                             }
                             else -> {
                                 StartupOptions("Selection mode (all platforms)",StreamingMode.entries.map{it.label},state.streamingMode.label,
                                     { label -> StreamingMode.entries.firstOrNull{it.label==label}?.let(actions.onSelectStreamingMode) })
-                                Text("Custom requests your saved profile exactly. Adaptive modes may select a safer resolution/FPS. Both values are shown under each named platform.",color=p.muted,fontSize=12.sp)
+                                Text("Custom requests your saved profile exactly. Adaptive modes may select a safer resolution/FPS. Both values are shown under each named platform.",color=p.muted,fontSize=12.compactSp)
                                 if(stage=="ORIENTATION") {
                                     StartupButton("MATCH SELECTED OUTPUTS",actions.onMatchSelectedOutputs,
                                         enabled=state.startupReview.outputs.size>1 && !state.youTubeDualVertical.enabled,style=ClayButtonStyle.Raised)
@@ -119,29 +124,29 @@ private fun StartupGuideContent(state: StudioUiState, actions: StudioActions) {
                         if(stage in listOf("ORIENTATION","RESOLUTION","FRAMERATE","BITRATE","OUTPUT")) {
                             state.startupReview.outputs.forEach { row -> StartupOutputStep(row,stage,actions) }
                         }
-                        Text(state.status,color=p.muted,fontSize=11.sp)
+                        Text(state.status,color=p.muted,fontSize=11.compactSp)
                     } else {
-                        Text(state.startupDetail,color=if(stage=="ERROR")p.danger else p.text,fontSize=13.sp)
+                        Text(state.startupDetail,color=if(stage=="ERROR")p.danger else p.text,fontSize=13.compactSp)
                         if(!terminal && stage!="REVIEW") {
                             CircularProgressIndicator(color=p.accent)
-                            Text("Checkpoints advance only on real progress. Android permission dialogs require your confirmation. Hiding this guide does not cancel startup.",color=p.muted,fontSize=12.sp)
+                            Text("Checkpoints advance only on real progress. Android permission dialogs require your confirmation. Hiding this guide does not cancel startup.",color=p.muted,fontSize=12.compactSp)
                         }
                     }
                     state.startupEncoderReport?.let { report ->
-                        Text("ENCODER PREPARATION ACKNOWLEDGED (initial settings)",color=p.secondary,fontSize=12.sp,fontWeight=FontWeight.Bold)
-                        Text(report,color=p.text,fontSize=12.sp,lineHeight=18.sp)
-                        Text("This is local encoder preparation, not receiver verification. Live bitrate may subsequently change with manual requests or adaptation. Picture-filter attachment is not proved by this report.",color=p.muted,fontSize=11.sp)
+                        Text("ENCODER PREPARATION ACKNOWLEDGED (initial settings)",color=p.secondary,fontSize=12.compactSp,fontWeight=FontWeight.Bold)
+                        Text(report,color=p.text,fontSize=12.compactSp,lineHeight=18.compactLineSp)
+                        Text("This is local encoder preparation, not receiver verification. Live bitrate may subsequently change with manual requests or adaptation. Picture-filter attachment is not proved by this report.",color=p.muted,fontSize=11.compactSp)
                     }
                     if(stage=="LIVE" || stage=="PARTIAL") {
-                        Text(state.diagOutputsLine,color=p.text,fontSize=12.sp)
-                        Text("Check video and audio on every receiving platform. A local status is not authenticated receiver-side verification.",color=p.muted,fontSize=12.sp)
+                        Text(state.diagOutputsLine,color=p.text,fontSize=12.compactSp)
+                        Text("Check video and audio on every receiving platform. A local status is not authenticated receiver-side verification.",color=p.muted,fontSize=12.compactSp)
                     }
-                    if(stage=="ERROR") Text("Retry requests fresh Android consent. Report the checkpoint and redacted diagnostics, never keys.",color=p.muted,fontSize=12.sp)
+                    if(stage=="ERROR") Text("Retry requests fresh Android consent. Report the checkpoint and redacted diagnostics, never keys.",color=p.muted,fontSize=12.compactSp)
                     if(state.broadcastStarting || state.broadcastActive || !setup && !terminal) {
                         StartupButton("CANCEL STARTUP / STOP STREAM",actions.onStopLive,style=ClayButtonStyle.Raised)
                     }
                 }
-                Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement=Arrangement.spacedBy(8.compactSpace)) {
                     if(StartupGuide.previous(stage)!=null) StartupButton("BACK",actions.onBackStartupGuide,style=ClayButtonStyle.Raised,modifier=Modifier.weight(1f))
                     StartupButton("HIDE",actions.onDismissStartupGuide,style=ClayButtonStyle.Raised,modifier=Modifier.weight(1f))
                     StartupButton(when {
@@ -160,17 +165,17 @@ private fun StartupGuideContent(state: StudioUiState, actions: StudioActions) {
 @Composable
 private fun StartupOutputStep(row: StartupGuideOutput, stage:String, actions:StudioActions) {
     val p=LocalMgsPalette.current
-    ClaySurface(shape=RoundedCornerShape(20.dp)) {
-        Column(Modifier.fillMaxWidth().padding(14.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
-            Text(row.label,color=p.text,fontSize=15.sp,fontWeight=FontWeight.Bold)
-            Text("Scene: ${row.sceneName} · ${row.requested.orientation.name}\nSaved: ${StartupGuide.profileLine(row.saved)}",color=p.muted,fontSize=11.sp)
-            if(row.requested!=row.saved) Text("Required dual geometry: ${StartupGuide.profileLine(row.requested)}",color=p.warning,fontSize=11.sp)
-            Text("Selected: ${row.selection.selected?.let(StartupGuide::profileLine) ?: "BLOCKED"}\n${row.route} · ${row.selection.reason}",color=if(row.selection.blocked)p.danger else p.text,fontSize=12.sp)
+    ClaySurface(shape=RoundedCornerShape(20.compactCorner)) {
+        Column(Modifier.fillMaxWidth().padding(14.compactSpace),verticalArrangement=Arrangement.spacedBy(10.compactSpace)) {
+            Text(row.label,color=p.text,fontSize=15.compactSp,fontWeight=FontWeight.Bold)
+            Text("Scene: ${row.sceneName} · ${row.requested.orientation.name}\nSaved: ${StartupGuide.profileLine(row.saved)}",color=p.muted,fontSize=11.compactSp)
+            if(row.requested!=row.saved) Text("Required dual geometry: ${StartupGuide.profileLine(row.requested)}",color=p.warning,fontSize=11.compactSp)
+            Text("Selected: ${row.selection.selected?.let(StartupGuide::profileLine) ?: "BLOCKED"}\n${row.route} · ${row.selection.reason}",color=if(row.selection.blocked)p.danger else p.text,fontSize=12.compactSp)
             fun save(profile:DestinationProfile) { actions.onSaveDestinationProfile(row.id,profile) }
             // Start from effective geometry so unrelated quality edits cannot accidentally undo the dual feed's orientation/Fit.
             val current=row.requested
             when(stage) {
-                "ORIENTATION" -> if(row.geometryLocked) Text("Required orientation is locked for this dual feed: ${current.orientation.name}",color=p.muted,fontSize=12.sp)
+                "ORIENTATION" -> if(row.geometryLocked) Text("Required orientation is locked for this dual feed: ${current.orientation.name}",color=p.muted,fontSize=12.compactSp)
                     else StartupOptions("${row.label} · orientation",OutputOrientation.entries.map{it.name},current.orientation.name,{save(current.copy(orientation=OutputOrientation.valueOf(it)))})
                 "RESOLUTION" -> StartupOptions("${row.label} · resolution",DestinationProfileRules.QUALITIES.toList(),current.quality,{save(current.copy(quality=it))})
                 "FRAMERATE" -> StartupOptions("${row.label} · frame rate",listOf("30","60"),current.fps.toString(),{save(current.copy(fps=it.toInt()))},suffix=" FPS")
@@ -181,7 +186,7 @@ private fun StartupOutputStep(row: StartupGuideOutput, stage:String, actions:Stu
                         { label -> values.firstOrNull{bitrateLabel(it)==label}?.let{save(current.copy(videoBitrateKbps=it))} })
                 }
             }
-            Text("Saved configuration · not yet encoder-applied",color=p.muted,fontSize=10.sp)
+            Text("Saved configuration · not yet encoder-applied",color=p.muted,fontSize=10.compactSp)
         }
     }
 }
@@ -190,21 +195,21 @@ private fun StartupOutputStep(row: StartupGuideOutput, stage:String, actions:Stu
 private fun StartupMetadataStep(state:StudioUiState,actions:StudioActions) {
     val p=LocalMgsPalette.current
     val meta=state.broadcastMetadata
-    Text(if(state.liveSelection.youtube) "YouTube Direct: title, description and visibility are sent when provisioning the reviewed event." else "RTMP-only: these fields are saved locally; set your published title/description/tags on the receiving platform.",color=p.text,fontSize=12.sp)
+    Text(if(state.liveSelection.youtube) "YouTube Direct: title, description and visibility are sent when provisioning the reviewed event." else "RTMP-only: these fields are saved locally; set your published title/description/tags on the receiving platform.",color=p.text,fontSize=12.compactSp)
     ClayTextField(meta.title,{actions.onMetadataChange(meta.copy(title=BroadcastMetadata.cap(it,BroadcastMetadata.MAX_TITLE)))},"Broadcast title")
     ClayTextField(meta.description,{actions.onMetadataChange(meta.copy(description=BroadcastMetadata.cap(it,BroadcastMetadata.MAX_DESCRIPTION)))},"Description",singleLine=false)
     ClayTextField(meta.tags,{actions.onMetadataChange(meta.copy(tags=BroadcastMetadata.cap(it,BroadcastMetadata.MAX_TAGS)))},"Tags · local only (not uploaded)")
     if(state.liveSelection.youtube) StartupOptions("YouTube visibility",BroadcastMetadata.PRIVACY_VALUES,meta.privacy,{actions.onMetadataChange(meta.copy(privacy=it))})
-    Text("Changes save immediately. Tags are not transmitted by the current YouTube API integration or generic RTMP. For multiple destinations, only YouTube Direct receives the supported metadata; other platforms use their own dashboard settings.",color=p.muted,fontSize=12.sp)
+    Text("Changes save immediately. Tags are not transmitted by the current YouTube API integration or generic RTMP. For multiple destinations, only YouTube Direct receives the supported metadata; other platforms use their own dashboard settings.",color=p.muted,fontSize=12.compactSp)
 }
 
 /** Wrapping choices avoid squeezing seven bitrate targets into a single phone-width row. */
 @Composable
 private fun StartupOptions(title:String,options:List<String>,selected:String,onSelect:(String)->Unit,suffix:String="") {
     val p=LocalMgsPalette.current
-    Text(title,color=p.muted,fontSize=12.sp,fontWeight=FontWeight.Bold)
+    Text(title,color=p.muted,fontSize=12.compactSp,fontWeight=FontWeight.Bold)
     options.chunked(2).forEach { pair ->
-        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.compactSpace)) {
             pair.forEach { option ->
                 StartupButton((if(option==selected) "✓ " else "")+option+suffix,{onSelect(option)},
                     modifier=Modifier.weight(1f),
@@ -238,7 +243,7 @@ private fun StartupSceneStep(state: StudioUiState, actions: StudioActions) {
     state.startupReview.outputs.forEach { row ->
         val portrait = row.requested.orientation == OutputOrientation.PORTRAIT
         ClaySurface {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.padding(16.compactSpace), verticalArrangement = Arrangement.spacedBy(10.compactSpace)) {
                 Text("${row.label} · ${row.requested.orientation.name}", color = p.text, fontWeight = FontWeight.Bold)
                 val selected = library.scenes.firstOrNull { it.id == row.requested.sceneId }
                 Text("Assigned: ${selected?.name ?: "Choose a scene"}", color = p.primaryInk)

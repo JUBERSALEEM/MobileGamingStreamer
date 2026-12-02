@@ -1,5 +1,10 @@
 package com.jubersaleem.mobilegamingstreamer
 
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactSpace
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactCorner
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactSp
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactLineSp
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -39,7 +44,7 @@ fun AdvancedSettingsPage(
     onStopCaptureTest: () -> Unit = {}
 ) {
     val p = LocalMgsPalette.current
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.compactSpace)) {
         ClayButton(
             label = "BACK TO SETTINGS",
             onClick = onBack,
@@ -53,20 +58,20 @@ fun AdvancedSettingsPage(
             subtitle = "Detailed video and per-output settings. Most people never need these."
         )
         streamSettings?.invoke()
-        ClaySurface(shape = RoundedCornerShape(28.dp)) {
+        ClaySurface(shape = RoundedCornerShape(28.compactCorner)) {
             Column(
-                modifier = Modifier.fillMaxWidth().padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                modifier = Modifier.fillMaxWidth().padding(16.compactSpace),
+                verticalArrangement = Arrangement.spacedBy(10.compactSpace)
             ) {
                 ClaySectionLabel("Encoder test")
                 Text(
                     text = "Tests the H.264 encoder without connecting to a streaming platform. " +
                         "Not available while a broadcast is running.",
                     color = p.muted,
-                    fontSize = 11.sp,
-                    lineHeight = 16.sp
+                    fontSize = 11.compactSp,
+                    lineHeight = 16.compactLineSp
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.compactSpace)) {
                     ClayButton(
                         label = "START TEST",
                         onClick = onStartCaptureTest,
@@ -87,21 +92,21 @@ fun AdvancedSettingsPage(
         }
         // The overlay is started only from here or after GO LIVE. This page is
         // reachable from Settings; the old Tools tab is no longer in the nav.
-        ClaySurface(shape = RoundedCornerShape(28.dp)) {
+        ClaySurface(shape = RoundedCornerShape(28.compactCorner)) {
             Column(
-                modifier = Modifier.fillMaxWidth().padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                modifier = Modifier.fillMaxWidth().padding(16.compactSpace),
+                verticalArrangement = Arrangement.spacedBy(10.compactSpace)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(
                         modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                        verticalArrangement = Arrangement.spacedBy(3.compactSpace)
                     ) {
                         ClaySectionLabel("Floating controls")
                         Text(
                             text = "Broadcast overlay",
                             color = p.text,
-                            fontSize = 18.sp,
+                            fontSize = 18.compactSp,
                             fontWeight = FontWeight.Black
                         )
                     }
@@ -115,8 +120,8 @@ fun AdvancedSettingsPage(
                         "this permission; the small control bubble appears after video is actually " +
                         "being sent.",
                     color = p.muted,
-                    fontSize = 11.sp,
-                    lineHeight = 16.sp
+                    fontSize = 11.compactSp,
+                    lineHeight = 16.compactLineSp
                 )
                 ClayButton(
                     label = if (floatingControlsAvailable) "SHOW FLOATING CONTROLS" else "ENABLE FLOATING CONTROLS",

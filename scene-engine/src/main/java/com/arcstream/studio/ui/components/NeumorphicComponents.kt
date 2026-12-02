@@ -1,5 +1,9 @@
 package com.arcstream.studio.ui.components
 
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactSpace
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactCorner
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactSp
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -382,7 +386,7 @@ private val TRANSPARENT_SHADOW = Shadow(
 @Composable
 fun NeuRaisedSurface(
     modifier: Modifier = Modifier,
-    shape: Shape = RoundedCornerShape(28.dp),
+    shape: Shape = RoundedCornerShape(28.compactCorner),
     cornerRadius: Dp = 28.dp,
     elevation: Dp = 8.dp,
     pressed: Boolean = false,
@@ -617,7 +621,7 @@ fun NeuPillCard(
     onClick: (() -> Unit)? = null,
     content: @Composable RowScope.() -> Unit
 ) {
-    val pillShape = RoundedCornerShape(999.dp)
+    val pillShape = RoundedCornerShape(999.compactCorner)
     if (enabled) {
         NeuRaisedSurface(
             modifier = modifier.fillMaxWidth(),
@@ -630,7 +634,7 @@ fun NeuPillCard(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 13.dp, vertical = 10.dp),
+                    .padding(horizontal = 13.compactSpace, vertical = 10.compactSpace),
                 verticalAlignment = Alignment.CenterVertically,
                 content = content
             )
@@ -651,7 +655,7 @@ fun NeuPillCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .graphicsLayer { alpha = 0.72f }
-                    .padding(horizontal = 13.dp, vertical = 10.dp),
+                    .padding(horizontal = 13.compactSpace, vertical = 10.compactSpace),
                 verticalAlignment = Alignment.CenterVertically,
                 content = content
             )
@@ -770,7 +774,7 @@ fun NeuPillSwitch(
                     Modifier
                 }
             )
-            .padding(3.dp),
+            .padding(3.compactSpace),
         contentAlignment = Alignment.CenterStart
     ) {
         Box(
@@ -832,7 +836,7 @@ fun NeuStatusChip(
                 inners = innerLayers(spec, 1f),
                 fill = fill
             )
-            .padding(horizontal = 9.dp, vertical = 4.dp),
+            .padding(horizontal = 9.compactSpace, vertical = 4.compactSpace),
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (dotColor != null) {
@@ -846,7 +850,7 @@ fun NeuStatusChip(
         }
         Text(
             text = text,
-            fontSize = 10.sp,
+            fontSize = 10.compactSp,
             fontWeight = FontWeight.ExtraBold,
             letterSpacing = 0.6.sp,
             color = if (plate.isClay) resolvedTint.contentColor else textColor,
@@ -878,21 +882,21 @@ fun NeuInsetTextField(
             .border(
                 1.dp,
                 if (plate.isDark) plate.grooveHighlight.copy(alpha = 0.5f) else Color.Transparent,
-                RoundedCornerShape(999.dp)
+                RoundedCornerShape(999.compactCorner)
             ),
-        shape = RoundedCornerShape(999.dp)
+        shape = RoundedCornerShape(999.compactCorner)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 16.dp),
+                .padding(horizontal = 16.compactSpace),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                 if (value.isEmpty()) {
                     Text(
                         text = placeholder,
-                        fontSize = 13.sp,
+                        fontSize = 13.compactSp,
                         color = plate.textSecondary.copy(alpha = 0.78f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -903,7 +907,7 @@ fun NeuInsetTextField(
                     onValueChange = onValueChange,
                     singleLine = true,
                     textStyle = TextStyle(
-                        fontSize = 13.sp,
+                        fontSize = 13.compactSp,
                         fontWeight = FontWeight.Medium,
                         color = plate.textPrimary
                     ),
@@ -928,11 +932,11 @@ fun SectionEyebrow(
     val plate = LocalArcPlate.current
     Text(
         text = title.uppercase(),
-        fontSize = 10.5.sp,
+        fontSize = 10.5.compactSp,
         fontWeight = FontWeight.ExtraBold,
         letterSpacing = 1.5.sp,
         color = plate.accent,
-        modifier = modifier.padding(start = 4.dp, bottom = 2.dp)
+        modifier = modifier.padding(start = 4.compactSpace, bottom = 2.compactSpace)
     )
 }
 
@@ -951,7 +955,7 @@ fun SectionGroupCard(
     val plate = LocalArcPlate.current
     NeuRaisedSurface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(28.dp),
+        shape = RoundedCornerShape(28.compactCorner),
         cornerRadius = 28.dp,
         elevation = 9.dp,
         // A big sheet gets a paler clay than the pills it holds, otherwise the two pieces of
@@ -961,13 +965,13 @@ fun SectionGroupCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+                .padding(horizontal = 14.compactSpace, vertical = 16.compactSpace),
+            verticalArrangement = Arrangement.spacedBy(10.compactSpace)
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 2.dp),
+                    .padding(horizontal = 2.compactSpace),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -976,7 +980,7 @@ fun SectionGroupCard(
                     if (title != null) {
                         Text(
                             text = title,
-                            fontSize = 16.sp,
+                            fontSize = 16.compactSp,
                             fontWeight = FontWeight.ExtraBold,
                             color = plate.textPrimary
                         )
@@ -985,7 +989,7 @@ fun SectionGroupCard(
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
                             text = subtitle,
-                            fontSize = 11.5.sp,
+                            fontSize = 11.5.compactSp,
                             color = plate.textSecondary
                         )
                     }
@@ -1035,7 +1039,7 @@ fun PillIconBadge(
                     )
                     badgeText != null -> Text(
                         text = badgeText,
-                        fontSize = 12.sp,
+                        fontSize = 12.compactSp,
                         fontWeight = FontWeight.ExtraBold,
                         color = tint ?: badgeInk,
                         maxLines = 1,
@@ -1059,7 +1063,7 @@ fun PillIconBadge(
                     )
                     badgeText != null -> Text(
                         text = badgeText,
-                        fontSize = 12.sp,
+                        fontSize = 12.compactSp,
                         fontWeight = FontWeight.ExtraBold,
                         color = tint ?: plate.accent,
                         maxLines = 1,
@@ -1093,7 +1097,7 @@ fun PillTitleSubtitle(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 text = title,
-                fontSize = 14.sp,
+                fontSize = 14.compactSp,
                 fontWeight = FontWeight.Bold,
                 color = plate.textPrimary,
                 maxLines = 1,
@@ -1111,7 +1115,7 @@ fun PillTitleSubtitle(
         }
         Text(
             text = subtitle,
-            fontSize = 11.5.sp,
+            fontSize = 11.5.compactSp,
             color = plate.textSecondary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
@@ -1278,13 +1282,13 @@ fun NeuActionMenu(
     NeuRaisedSurface(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp)
-            .padding(bottom = 12.dp + bottomInset),
-        shape = RoundedCornerShape(30.dp),
+            .padding(horizontal = 12.compactSpace)
+            .padding(bottom = 12.compactSpace + bottomInset),
+        shape = RoundedCornerShape(30.compactCorner),
         cornerRadius = 30.dp,
         elevation = 12.dp
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
+        Column(modifier = Modifier.padding(16.compactSpace)) {
             Box(
                 modifier = Modifier
                     .align(Alignment.CenterHorizontally)
@@ -1301,7 +1305,7 @@ fun NeuActionMenu(
                     if (subtitle != null) {
                         Text(
                             text = subtitle,
-                            fontSize = 12.5.sp,
+                            fontSize = 12.5.compactSp,
                             color = plate.textSecondary,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis
@@ -1317,7 +1321,7 @@ fun NeuActionMenu(
 
             PillSpacer(12.dp)
 
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.compactSpace)) {
                 actions.forEach { action ->
                     NeuPillCard(
                         enabled = action.enabled,
@@ -1344,7 +1348,7 @@ fun NeuActionMenu(
                         ) {
                             Text(
                                 text = action.label,
-                                fontSize = 13.5.sp,
+                                fontSize = 13.5.compactSp,
                                 fontWeight = FontWeight.Bold,
                                 color = if (action.destructive) plate.statusRed else plate.textPrimary,
                                 maxLines = 1,
@@ -1354,7 +1358,7 @@ fun NeuActionMenu(
                             if (action.subtitle != null) {
                                 Text(
                                     text = action.subtitle,
-                                    fontSize = 11.sp,
+                                    fontSize = 11.compactSp,
                                     color = plate.textSecondary,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
@@ -1442,19 +1446,19 @@ fun NeuBlockCard(
 
     NeuRaisedSurface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(26.dp),
+        shape = RoundedCornerShape(26.compactCorner),
         cornerRadius = 26.dp,
         elevation = 8.dp,
         clayTint = resolvedTint
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
+        Column(modifier = Modifier.padding(14.compactSpace)) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .then(
                         if (onHeaderClick != null) {
                             Modifier
-                                .clip(RoundedCornerShape(999.dp))
+                                .clip(RoundedCornerShape(999.compactCorner))
                                 .clickable(onClick = onHeaderClick)
                         } else {
                             Modifier
@@ -1469,7 +1473,7 @@ fun NeuBlockCard(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = title,
-                        fontSize = 14.sp,
+                        fontSize = 14.compactSp,
                         fontWeight = FontWeight.ExtraBold,
                         color = plate.textPrimary,
                         maxLines = 1,
@@ -1478,7 +1482,7 @@ fun NeuBlockCard(
                     if (subtitle != null) {
                         Text(
                             text = subtitle,
-                            fontSize = 11.5.sp,
+                            fontSize = 11.5.compactSp,
                             color = plate.textSecondary,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis
@@ -1502,16 +1506,16 @@ fun NeuBlockCard(
                 NeuInsetWell(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 12.dp),
-                    shape = RoundedCornerShape(20.dp)
+                        .padding(top = 12.compactSpace),
+                    shape = RoundedCornerShape(20.compactCorner)
                 ) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(bodyTint.bodyBrush, RoundedCornerShape(20.dp))
-                            .border(1.dp, Color.White.copy(alpha = if (plate.isDark) 0.10f else 0.70f), RoundedCornerShape(20.dp))
-                            .padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                            .background(bodyTint.bodyBrush, RoundedCornerShape(20.compactCorner))
+                            .border(1.dp, Color.White.copy(alpha = if (plate.isDark) 0.10f else 0.70f), RoundedCornerShape(20.compactCorner))
+                            .padding(12.compactSpace),
+                        verticalArrangement = Arrangement.spacedBy(10.compactSpace)
                     ) {
                         content()
                     }
@@ -1537,7 +1541,7 @@ fun NeuSegmentedRow(
     clayTint: ClayTint? = null
 ) {
     val plate = LocalArcPlate.current
-    val stripShape = RoundedCornerShape(999.dp)
+    val stripShape = RoundedCornerShape(999.compactCorner)
 
     NeuInsetWell(
         modifier = modifier.fillMaxWidth(),
@@ -1546,8 +1550,8 @@ fun NeuSegmentedRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(4.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                .padding(4.compactSpace),
+            horizontalArrangement = Arrangement.spacedBy(4.compactSpace),
             verticalAlignment = Alignment.CenterVertically
         ) {
             options.forEachIndexed { index, label ->
@@ -1573,7 +1577,7 @@ fun NeuSegmentedRow(
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 6.dp, vertical = 8.dp),
+                                    .padding(horizontal = 6.compactSpace, vertical = 8.compactSpace),
                                 contentAlignment = Alignment.Center
                             ) {
                                 SegmentLabel(label = label, active = true, clayTint = clayTint)
@@ -1583,7 +1587,7 @@ fun NeuSegmentedRow(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 6.dp, vertical = 8.dp),
+                                .padding(horizontal = 6.compactSpace, vertical = 8.compactSpace),
                             contentAlignment = Alignment.Center
                         ) {
                             SegmentLabel(label = label, active = false, clayTint = clayTint)
@@ -1613,7 +1617,7 @@ private fun SegmentLabel(label: String, active: Boolean, clayTint: ClayTint?) {
     }
     Text(
         text = label,
-        fontSize = 11.sp,
+        fontSize = 11.compactSp,
         fontWeight = if (active) FontWeight.ExtraBold else FontWeight.SemiBold,
         letterSpacing = if (active) 0.2.sp else 0.sp,
         color = ink,

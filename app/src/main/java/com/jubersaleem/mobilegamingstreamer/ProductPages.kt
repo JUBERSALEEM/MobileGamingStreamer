@@ -1,5 +1,10 @@
 package com.jubersaleem.mobilegamingstreamer
 
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactSpace
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactCorner
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactSp
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactLineSp
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -34,88 +39,88 @@ import androidx.compose.ui.unit.sp
 @Composable
 fun AboutPage(onTerms: () -> Unit, onPrivacy: () -> Unit) {
     val p = LocalMgsPalette.current
-    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(14.compactSpace)) {
         ClayPageHeader(
             eyebrow = "About the app",
             title = "Built for mobile gamers who stream",
             subtitle = "An independent studio app, crafted on a Galaxy S25 Ultra."
         )
 
-        ClaySurface(shape = RoundedCornerShape(34.dp), depth = ClayDepth.Deep) {
+        ClaySurface(shape = RoundedCornerShape(34.compactCorner), depth = ClayDepth.Deep) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                    .padding(20.compactSpace),
+                verticalArrangement = Arrangement.spacedBy(10.compactSpace)
             ) {
                 Text(
                     text = "MOBILE GAMING",
                     color = p.muted,
-                    fontSize = 10.sp,
+                    fontSize = 10.compactSp,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 2.sp
                 )
                 Text(
                     text = "STREAMER",
                     color = p.text,
-                    fontSize = 28.sp,
+                    fontSize = 28.compactSp,
                     fontWeight = FontWeight.Black,
                     letterSpacing = 1.sp
                 )
                 Text(
                     text = "A mobile-first RTMP streaming studio for sharing gameplay with your community.",
                     color = p.muted,
-                    fontSize = 13.sp,
-                    lineHeight = 19.sp
+                    fontSize = 13.compactSp,
+                    lineHeight = 19.compactLineSp
                 )
                 Spacer(Modifier.height(3.dp))
                 ClayGroove()
                 Text(
                     text = "DEVELOPED BY",
                     color = p.primaryInk,
-                    fontSize = 10.sp,
+                    fontSize = 10.compactSp,
                     fontWeight = FontWeight.ExtraBold,
                     letterSpacing = 1.5.sp
                 )
                 Text(
                     text = "Juber Saleem",
                     color = p.text,
-                    fontSize = 22.sp,
+                    fontSize = 22.compactSp,
                     fontWeight = FontWeight.ExtraBold
                 )
                 Text(
                     text = "Independent Android app developer • BGMI / PUBG Mobile streamer",
                     color = p.muted,
-                    fontSize = 12.sp,
-                    lineHeight = 17.sp
+                    fontSize = 12.compactSp,
+                    lineHeight = 17.compactLineSp
                 )
             }
         }
 
-        ClaySurface(shape = RoundedCornerShape(30.dp)) {
+        ClaySurface(shape = RoundedCornerShape(30.compactCorner)) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                    .padding(18.compactSpace),
+                verticalArrangement = Arrangement.spacedBy(10.compactSpace)
             ) {
                 ClaySectionLabel("Our approach")
                 Text(
                     text = "Simple controls, clear capture consent and transparent streaming status. The app is under active development; compatibility and audio capture depend on Android, the device, the game and the streaming platform.",
                     color = p.text,
-                    fontSize = 12.sp,
-                    lineHeight = 18.sp
+                    fontSize = 12.compactSp,
+                    lineHeight = 18.compactLineSp
                 )
                 Text(
                     text = "Mobile Gaming Streamer is an independent product and is not affiliated with, endorsed by or sponsored by Krafton, Tencent, BGMI, PUBG MOBILE or Google. All third-party names and marks belong to their respective owners.",
                     color = p.muted,
-                    fontSize = 10.sp,
-                    lineHeight = 15.sp
+                    fontSize = 10.compactSp,
+                    lineHeight = 15.compactLineSp
                 )
             }
         }
 
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.compactSpace)) {
             ClayMenuRow(
                 icon = Icons.Rounded.Lock,
                 title = "Privacy Policy",
@@ -133,7 +138,7 @@ fun AboutPage(onTerms: () -> Unit, onPrivacy: () -> Unit) {
         Text(
             text = "Developer project: github.com/JUBERSALEEM/MobileGamingStreamer",
             color = p.muted,
-            fontSize = 10.sp
+            fontSize = 10.compactSp
         )
     }
 }
@@ -164,7 +169,7 @@ fun LegalPage(
         )
     }
     val p = LocalMgsPalette.current
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.compactSpace)) {
         ClayButton(
             label = "BACK TO SETTINGS",
             onClick = onBack,
@@ -179,19 +184,19 @@ fun LegalPage(
                 style = ClayButtonStyle.Raised,
                 modifier = Modifier.fillMaxWidth()
             )
-            clearResult?.let { Text(it, color = p.muted, fontSize = 12.sp) }
+            clearResult?.let { Text(it, color = p.muted, fontSize = 12.compactSp) }
         }
         ClayPageHeader(
             eyebrow = "Legal",
             title = title,
             subtitle = "Mobile Gaming Streamer • Version $MgsVersionName"
         )
-        ClaySurface(shape = RoundedCornerShape(28.dp)) {
+        ClaySurface(shape = RoundedCornerShape(28.compactCorner)) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                    .padding(18.compactSpace),
+                verticalArrangement = Arrangement.spacedBy(12.compactSpace)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
@@ -203,7 +208,7 @@ fun LegalPage(
                     Text(
                         text = "READ ON THIS DEVICE",
                         color = p.muted,
-                        fontSize = 9.sp,
+                        fontSize = 9.compactSp,
                         fontWeight = FontWeight.ExtraBold,
                         letterSpacing = 1.2.sp
                     )
@@ -211,8 +216,8 @@ fun LegalPage(
                 Text(
                     text = body,
                     color = p.text,
-                    fontSize = 12.sp,
-                    lineHeight = 19.sp
+                    fontSize = 12.compactSp,
+                    lineHeight = 19.compactLineSp
                 )
             }
         }
