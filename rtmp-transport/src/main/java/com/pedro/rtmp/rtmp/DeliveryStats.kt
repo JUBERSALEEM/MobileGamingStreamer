@@ -17,6 +17,12 @@ class DeliveryStats(private val clockMs: () -> Long = { System.nanoTime() / 1_00
   private var head = 0
   private var count = 0
   private var epoch = 0L
+  @Synchronized fun eventIfCurrent(generation: Long, event: Event) {
+    if (value.generation == generation) event(event)
+  }
+  @Synchronized fun writtenIfCurrent(generation: Long, video: Boolean, bytes: Long, config: Boolean, keyframe: Boolean) {
+    if (value.generation == generation) written(video, bytes, config, keyframe)
+  }
   @Synchronized fun generation(): Long = value.generation
   @Synchronized fun isCurrent(generation: Long): Boolean = value.generation == generation
   @Synchronized fun reset() {
@@ -70,12 +76,13 @@ object PublishStatus {
 /** The production socket-write accounting boundary, also exercised by deterministic failure injection. */
 inline fun successfulPacketWrite(stats: DeliveryStats, video: Boolean, config: Boolean = false,
   keyframe: Boolean = false, write: () -> Long): Long {
+  val generation = stats.generation()
   try {
     val bytes = write()
-    stats.written(video, bytes, config, keyframe)
+    stats.writtenIfCurrent(generation, video, bytes, config, keyframe)
     return bytes
   } catch (error: Exception) {
-    if (error !is java.util.concurrent.CancellationException) stats.event(DeliveryStats.Event.WRITE_FAILED)
+    if (error !is java.util.concurrent.CancellationException) stats.eventIfCurrent(generation, DeliveryStats.Event.WRITE_FAILED)
     throw error
   }
 }

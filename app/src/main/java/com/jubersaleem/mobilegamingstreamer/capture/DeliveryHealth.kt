@@ -18,6 +18,10 @@ internal object DeliveryHealth {
                     detail = if (stats.lastAudioMs?.let { nowMs - it < 10_000L } == true)
                         "Video starved; audio continues. RTMP still publishing."
                     else "Video starved; RTMP still publishing. Check capture/encoder and network.")
+                else if (base.health == StreamHealth.DEGRADED || base.health == StreamHealth.STALLED ||
+                    (nowMs - stats.eventMs >= 30_000 && stats.video30.packets > 0 && stats.video30.bitrateBps < 200_000))
+                    base.copy(state = OutputAggregate.OutputState.DEGRADED, health = StreamHealth.DEGRADED,
+                        detail = "Low bitrate or delivery pressure observed; RTMP remains publishing. Not a server disconnect.")
                 else base
             }
             else -> base.copy(state = OutputAggregate.OutputState.CONNECTING)

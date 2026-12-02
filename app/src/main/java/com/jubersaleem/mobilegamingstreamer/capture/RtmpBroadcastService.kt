@@ -3906,6 +3906,7 @@ class RtmpBroadcastService : Service() {
         val tail = when (status.state) {
             OutputAggregate.OutputState.LIVE ->
                 if (status.bitrateBps > 0L) "live ${status.bitrateBps / 1000} kbps" else "live"
+            OutputAggregate.OutputState.DEGRADED -> "degraded — video delivery unhealthy"
             OutputAggregate.OutputState.CONNECTING -> "connecting…"
             OutputAggregate.OutputState.RECONNECTING ->
                 if (status.detail.isNotBlank()) "retrying (${status.detail})" else "retrying…"
@@ -3978,7 +3979,7 @@ class RtmpBroadcastService : Service() {
         // pressure) must never crash the caller — every interruption,
         // attach, denial, and timeout path publishes through update().
         try {
-            notifications.notify(NOTIFICATION_ID, notification(message))
+            notifications.notify(NOTIFICATION_ID, notification(currentMessage))
         } catch (error: Exception) {
             Log.w(TAG, sanitizeDiagnosticText("status notification update failed") + " (" + error.javaClass.simpleName + ")")
         }
@@ -4013,7 +4014,7 @@ class RtmpBroadcastService : Service() {
             it.state == OutputAggregate.OutputState.DEGRADED
         }
         val mediaMessage = if (active && outputMediaDegraded)
-            "DEGRADED — video delivery needs attention. " + aggregate.outputsLine else message
+            BroadcastStatusMessages.DEGRADED_PREFIX + "video delivery needs attention. " + aggregate.outputsLine else message
         currentMessage = mediaMessage
         com.jubersaleem.mobilegamingstreamer.diagnostics.PipelineRecording.publish(
             activeDualEngine != null,

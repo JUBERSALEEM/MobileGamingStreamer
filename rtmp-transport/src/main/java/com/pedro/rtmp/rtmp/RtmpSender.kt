@@ -79,6 +79,7 @@ class RtmpSender(
   }
 
   override suspend fun onRun() {
+    val generation = deliveryStats.generation()
     while (scope.isActive && running) {
       val error = runCatching {
         consumeFrame { mediaFrame ->
@@ -114,9 +115,10 @@ class RtmpSender(
         }
       }.exceptionOrNull()
       if (error != null) {
-        deliveryStats.event(DeliveryStats.Event.WRITE_FAILED)
+        deliveryStats.eventIfCurrent(generation, DeliveryStats.Event.WRITE_FAILED)
         onMainThread {
-          connectChecker.onConnectionFailed("Error send packet, ${error.validMessage()}")
+          if (deliveryStats.isCurrent(generation))
+            connectChecker.onConnectionFailed("Error send packet, ${error.validMessage()}")
         }
         Log.e(TAG, "send error: ", error)
         running = false

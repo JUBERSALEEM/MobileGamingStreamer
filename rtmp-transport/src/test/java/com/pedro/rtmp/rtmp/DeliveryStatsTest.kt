@@ -21,6 +21,12 @@ class DeliveryStatsTest {
     assertFalse(live)
     assertTrue(stats.isCurrent(stats.generation()))
   }
+  @Test fun oldInflightWriteCannotContaminateNewConnectionCounters() {
+    val stats = DeliveryStats { 1L }; stats.reset()
+    successfulPacketWrite(stats, true) { stats.reset(); 1000L }
+    assertEquals(0L, stats.snapshot().videoPackets)
+    assertNull(stats.snapshot().failure)
+  }
   @Test fun failureCodesAreTerminalButWarningsAreNot() {
     for (code in listOf("NetStream.Publish.BadName", "NetStream.Publish.Failed", "NetConnection.Connect.Closed", "NetStream.Unpublish.Success"))
       assertNotNull(PublishStatus.failure(code))

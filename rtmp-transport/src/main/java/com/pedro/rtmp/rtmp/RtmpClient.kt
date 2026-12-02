@@ -226,7 +226,7 @@ class RtmpClient(private val connectChecker: ConnectChecker) {
     commandsManager.flashVersion = flashVersion
   }
 
-  private fun onCurrentMainThread(action: () -> Unit) {
+  private suspend fun onCurrentMainThread(action: () -> Unit) {
     val generation = deliveryStats.generation()
     onMainThread { if (deliveryStats.isCurrent(generation)) action() }
   }

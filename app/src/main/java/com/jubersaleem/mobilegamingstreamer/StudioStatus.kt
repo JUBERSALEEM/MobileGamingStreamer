@@ -16,6 +16,7 @@ enum class BroadcastStatusKind {
     RECONNECTING,
     /** Some outputs live, some not. The session runs. It is never LIVE and never CONNECTING. */
     PARTIAL,
+    DEGRADED,
     LIVE,
     ERROR
 }
@@ -81,6 +82,7 @@ fun isStartingBroadcastMessage(message: String): Boolean =
  * Pure Kotlin with no Android dependencies.
  */
 object BroadcastStatusMessages {
+    const val DEGRADED_PREFIX = "DEGRADED — "
     const val STARTUP_TIMEOUT_STOP =
         "No outgoing video bitrate after 25 seconds. Encoder or RTMP startup failed."
     const val STALL_STOP =
@@ -148,6 +150,7 @@ const val MgsVersionName = "0.5.69"
  */
 fun broadcastAnnouncement(kind: BroadcastStatusKind, message: String): String =
     when (kind) {
+        BroadcastStatusKind.DEGRADED -> "Video delivery degraded. $message"
         BroadcastStatusKind.LIVE -> "You are live"
         BroadcastStatusKind.PARTIAL -> "Partly live. Some destinations are not connected"
         BroadcastStatusKind.RECONNECTING -> "Reconnecting to stream"
@@ -163,6 +166,7 @@ fun broadcastAnnouncement(kind: BroadcastStatusKind, message: String): String =
  */
 fun classifyBroadcastStatus(message: String, active: Boolean, starting: Boolean): BroadcastStatusKind =
     when {
+        message.startsWith(BroadcastStatusMessages.DEGRADED_PREFIX) -> BroadcastStatusKind.DEGRADED
         active -> BroadcastStatusKind.LIVE
         // Matched by prefix BEFORE the keyword lists: the partial line also contains
         // per-output wording (e.g. "failed", "connecting") that must not decide it.

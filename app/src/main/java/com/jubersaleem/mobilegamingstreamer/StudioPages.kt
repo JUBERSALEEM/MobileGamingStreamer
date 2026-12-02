@@ -144,6 +144,7 @@ fun StudioHomePage(
     val kind = classifyBroadcastStatus(status, broadcastActive, broadcastStarting)
     val active = broadcastActive || broadcastStarting || captureActive
     val tone = when {
+        kind == BroadcastStatusKind.DEGRADED -> ClayTone.Warning
         broadcastActive -> ClayTone.Live
         kind == BroadcastStatusKind.PARTIAL || kind == BroadcastStatusKind.RECONNECTING -> ClayTone.Warning
         broadcastStarting || captureActive -> ClayTone.Active
@@ -151,6 +152,7 @@ fun StudioHomePage(
         else -> ClayTone.Idle
     }
     val stateLabel = when {
+        kind == BroadcastStatusKind.DEGRADED -> "DEGRADED"
         broadcastActive -> "ON AIR"
         kind == BroadcastStatusKind.PARTIAL -> "PARTLY LIVE"
         kind == BroadcastStatusKind.RECONNECTING -> "RECONNECTING"
@@ -199,6 +201,7 @@ fun StudioHomePage(
                 }
                 Text(
                     text = when {
+                        kind == BroadcastStatusKind.DEGRADED -> "VIDEO DELIVERY DEGRADED"
                         broadcastActive -> "YOU'RE LIVE"
                         kind == BroadcastStatusKind.PARTIAL -> "PARTLY LIVE"
                         kind == BroadcastStatusKind.RECONNECTING -> "RECONNECTING"

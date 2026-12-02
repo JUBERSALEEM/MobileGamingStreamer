@@ -17,3 +17,6 @@ tools/jvm-harness/out/
 # Python source-audit bytecode caches
 __pycache__/
 *.pyc
+
+# Agent-local compilers, upstream inspection checkouts and verification logs
+.cache/

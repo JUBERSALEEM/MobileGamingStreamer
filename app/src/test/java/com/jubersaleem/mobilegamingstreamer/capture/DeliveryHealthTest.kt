@@ -34,6 +34,14 @@ class DeliveryHealthTest {
     val retry = live.copy(state = OutputAggregate.OutputState.RECONNECTING)
     assertEquals(retry, DeliveryHealth.present(retry, stats.snapshot(), 1000))
   }
+  @Test fun sustainedLowBitrateIsDegradedButNeverAServerDisconnect() {
+    var now = 1000L; val stats = DeliveryStats { now }; stats.reset(); stats.event(DeliveryStats.Event.PUBLISH_ACCEPTED)
+    for (i in 1..40) { now += 1000; stats.written(true, 100) }
+    val result = DeliveryHealth.present(live, stats.snapshot(), now)
+    assertEquals(OutputAggregate.OutputState.DEGRADED, result.state)
+    assertEquals(DeliveryStats.Event.PUBLISH_ACCEPTED, stats.snapshot().event)
+    assertTrue(OutputAggregate.combine(result, null).alive)
+  }
   @Test fun missingTelemetryDoesNotInventFailure() {
     assertEquals(live, DeliveryHealth.present(live, null, 100000))
   }
