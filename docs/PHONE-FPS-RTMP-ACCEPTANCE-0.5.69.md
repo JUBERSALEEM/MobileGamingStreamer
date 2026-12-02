@@ -1,10 +1,15 @@
 # Phone-only FPS and RTMP acceptance — 0.5.69 (80)
 
-Status: candidate build under verification. Physical FPS, YouTube failure response, receiver A/V and soak are **NOT DEVICE VERIFIED**. Do not treat the earlier 0.5.68 APK as this candidate. The final implementation report must supply the verified APK download/hash and source identity before installation.
+**Download:** [MobileGamingStreamer-0.5.69-debug.apk](https://github.com/JUBERSALEEM/MobileGamingStreamer/releases/download/v0.5.69-debug.808/MobileGamingStreamer-0.5.69-debug.apk) — versionCode80,81842242bytes.
+
+SHA256: `072b18550205a1f5bc39c6aae8e79187cd01c7e2803718a49c12df24054e70fe`
+Source: `4f2c134926de4284f6957b53f9b70e61d2d554e6`, CI46845219020; signing certificateSHA256 `9d385472fd3ff39aea1f7925e708808e9c1a1869b849246d16f34fb579974e3b`.
+
+Android build/tests/lint/package/emulator PASS. Physical FPS, YouTube failure response, receiver A/V and soak are **NOT DEVICE VERIFIED**. Do not treat the earlier0.5.68APK as this candidate.
 
 ## Install and collect
 
-1. Download the versioned **debug** APK from the eventual verified release link. Install over the existing MGS debug app; do not uninstall it or the ordinary release app. Package: `com.jubersaleem.mobilegamingstreamer.debug`. Settings/accounts may differ from the release app. Never run both captures together.
+1. Download the versioned **debug** APK from the verified release link above. Install over the existing MGS debug app; do not uninstall it or the ordinary release app. Package: `com.jubersaleem.mobilegamingstreamer.debug`. Settings/accounts may differ from the release app. Never run both captures together.
 2. Confirm the app build badge says **0.5.69**. Set the exact requested **1440×2560, 60fps**, bitrate and orientation; note them. No hidden quality downgrade is intended.
 3. Diagnostics → Start recording. Use moving content, not only a static desktop. Run each test below for at least 60 seconds, then Stop recording → Save/Share JSON, giving it the test name. For a long session export consecutive ten-minute segments. Diagnostics remain off by default.
 4. Share the JSON and approximate event times, plus YouTube's warning/time if shown. Do not share keys, ingest URLs, account screenshots or screen recordings containing private content. This export does not include pixels, endpoint strings or RTMP payloads.
