@@ -143,3 +143,14 @@ No fabricated numeric A/B/C result or restoration claim is made. The diagnostic 
 ## Verification / remaining work
 
 Run Android compilation/module tests/lint and build a diagnostic APK. Unit tests exercise disabled collection, bounded rings, per-stage/output isolation, PTS regressions, nullable/unavailable fields and resource counts across resets. These test the measurement implementation, not streaming smoothness. The accepted smallest production correction must be chosen **after** measured primary-stage attribution. No Scene function has been removed or bypassed in this investigation.
+
+### Executed verification results
+
+Diagnostic source commit: `5f53a0c2370cb464be4156e8a42a15c8b1e78d54`.
+
+- Local: 110 Python tests passed; 627 Kotlin files checked with zero duplicate imports; upstream integrity and whitespace checks passed.
+- Android verify-only run [46815015936](https://github.com/JUBERSALEEM/MobileGamingStreamer/actions/runs/46815015936): **SUCCESS**. Production/instrumentation Kotlin compilation, application/reference tests, native review rendering and Android lint passed.
+- Debug packaging run 46814869169 failed in signing-identity verification before tests/packaging; no APK was produced by that run. Remote full log retrieval was blocked by outbound storage access, so the specific signing-check failure is not diagnosed.
+- Release diagnostic run [46816053246](https://github.com/JUBERSALEEM/MobileGamingStreamer/actions/runs/46816053246): **SUCCESS**, including tests, real compositor pixel probes, lint, APK build, pinned-signature verification, packaging checks, emulator install/launch and compositor verification. Diagnostic APK: `MobileGamingStreamer-0.5.67-release.apk`, 61,563,642 bytes; workflow artifact `MobileGamingStreamer-Arena-release.apk` (artifact ID 15574355369). This is a separate diagnostic build of version 0.5.67, not the older published release bytes and not a new performance-fixed release. The historical release remains untouched.
+- For this release diagnostic APK, collector must use `--package com.jubersaleem.mobilegamingstreamer` (not the debug default).
+- No physical broadcast, receiver trace, thermal profile or numerical same-device A/B/C has been performed. Emulator install/pixel verification is not a performance acceptance result.
