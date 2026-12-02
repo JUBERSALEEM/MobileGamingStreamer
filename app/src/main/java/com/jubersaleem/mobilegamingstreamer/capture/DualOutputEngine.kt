@@ -142,6 +142,7 @@ internal class DualOutputEngine(
     private val renderer = OutputGlProgram()
     private val sceneRenderer = DirectSceneGlRenderer()
     private val nativePreview = NativeScenePreview()
+    private var captureEvents: android.os.HandlerThread? = null
     /** Render-thread only: refreshed for each latched producer buffer. */
     private val producerTextureTransform = FloatArray(16)
     private val running = AtomicBoolean(false)
@@ -458,6 +459,8 @@ internal class DualOutputEngine(
         // The producer signals here each time the VirtualDisplay draws.
         // `updateTexImage` must only run after this fires, otherwise it
         // throws and the render loop would exit on its first pass.
+        val events = android.os.HandlerThread("MGS-native-capture-events").also { it.start() }
+        captureEvents = events
         texture.setOnFrameAvailableListener(
             SurfaceTexture.OnFrameAvailableListener {
                 Probe.record(Probe.Stage.CAPTURE_ARRIVAL)
@@ -466,7 +469,7 @@ internal class DualOutputEngine(
                     frameAvailableLock.notifyAll()
                 }
             },
-            android.os.Handler(android.os.Looper.getMainLooper())
+            android.os.Handler(events.looper)
         )
         surfaceTexture = texture
         captureSurface = Surface(texture)
@@ -1455,6 +1458,17 @@ internal class DualOutputEngine(
         retirementSteps.attempt { surfaceTexture?.setOnFrameAvailableListener(null) }
         retirementSteps.attempt { surfaceTexture?.release() }
         surfaceTexture = null
+        captureEvents?.let { events ->
+            events.quitSafely()
+            if (events !== Thread.currentThread()) {
+                var interrupted = false
+                while (events.isAlive) {
+                    try { events.join() } catch (_: InterruptedException) { interrupted = true }
+                }
+                if (interrupted) Thread.currentThread().interrupt()
+            }
+        }
+        captureEvents = null
         hasLatchedFrame = false
         frameAvailable = false
 

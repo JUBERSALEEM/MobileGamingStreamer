@@ -33,14 +33,24 @@ class LocalSceneDesignerTest {
         assertTrue(studio.contains("SceneEngineEditor("))
         assertTrue(studio.contains("rememberScreenShare()"))
     }
-    @Test fun sharedAndIndependentOutputsBothUseReferenceSceneProducer() {
+    @Test fun sharedAndIndependentOutputsUseNativeCaptureAndReferenceScenePlans() {
         assertTrue(app("capture/RtmpBroadcastService").contains("ReferenceSceneSource(this, projection, sharedCaptureProfile)"))
-        assertTrue(app("capture/DualOutputEngine").contains("ProgrammeCapture(context, projection,"))
-        assertTrue(app("capture/DualOutputEngine").contains("ReferenceScenes.programme(input.profile.sceneId)"))
         val engine = app("capture/DualOutputEngine")
-        assertTrue(engine.contains("val capture = referenceCapture; referenceCapture = null"))
-        assertTrue(engine.contains("capture?.stop()?.join()"))
-        assertTrue(app("scene/ReferenceSceneSource").contains("ProgrammeRenderer()"))
+        assertTrue(engine.contains("ReferenceScenes.programme(input.profile.sceneId)"))
+        assertTrue(engine.contains("DirectSceneGlRenderer()"))
+        assertTrue(engine.contains("projection.createVirtualDisplay("))
+        assertTrue(engine.contains("texture.updateTexImage()"))
+        assertFalse(engine.contains("ProgrammeCapture(context, projection,"))
+        assertTrue(engine.contains("virtualDisplay?.release()"))
+        val shared = app("scene/ReferenceSceneSource")
+        assertTrue(shared.contains("DirectSceneGlRenderer()"))
+        assertTrue(shared.contains("projection.createVirtualDisplay("))
+        assertFalse(shared.contains("ProgrammeCapture("))
+        assertTrue(shared.contains("projection.unregisterCallback(callback)"))
+        assertTrue(shared.contains("previous.completion"))
+        val renderer = app("capture/DirectSceneGlRenderer")
+        assertTrue(renderer.contains("sceneengine.nativeScenePlan(scene, width, height, aspect)"))
+        assertTrue(renderer.contains("if (isScreen) screen else texture"))
     }
     @Test fun captureServiceIsArbitratedAndUnregisteredOldServiceCannotStart() {
         val capture = read("scene-engine/src/main/java/com/arcstream/studio/capture/ScreenCaptureService.kt")
