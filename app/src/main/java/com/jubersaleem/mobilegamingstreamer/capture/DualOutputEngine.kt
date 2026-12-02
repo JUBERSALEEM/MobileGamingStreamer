@@ -306,6 +306,12 @@ internal class DualOutputEngine(
     /** Immutable requested settings only; never exposes transport endpoints/keys. */
     fun diagnosticProfile(slot: Int): DestinationProfile? = inputs.getOrNull(slot)?.profile
 
+    fun diagnosticSentFrames(slot: Int): Long? {
+        val id = inputs.getOrNull(slot)?.id ?: return null
+        val output = synchronized(stateLock) { outputs[id] } ?: return null
+        return output.diagnosticSentFrames()
+    }
+
     /** True while the renderer is running. */
     val isRunning: Boolean get() = running.get()
 

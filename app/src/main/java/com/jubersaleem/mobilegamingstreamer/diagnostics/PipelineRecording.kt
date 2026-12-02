@@ -23,7 +23,8 @@ import java.util.concurrent.TimeUnit
 object PipelineRecording {
     data class Destination(val slot: Int, val state: String, val bitrateBps: Long, val reconnects: Int,
         val requestedWidth: Int? = null, val requestedHeight: Int? = null, val requestedFps: Int? = null,
-        val requestedVideoKbps: Int? = null, val codecWidth: Int? = null, val codecHeight: Int? = null)
+        val requestedVideoKbps: Int? = null, val codecWidth: Int? = null, val codecHeight: Int? = null,
+        val sentVideoTotal: Long? = null)
     data class View(val recording: Boolean = false, val seconds: Int = 0, val samples: Int = 0,
         val text: String = "No recording. Start during a broadcast; recording stops after ten minutes.",
         val exportAvailable: Boolean = false)
@@ -36,6 +37,7 @@ object PipelineRecording {
     private val records = ArrayList<JSONObject>(120)
     private val events = PipelineEventHistory()
     private var header = JSONObject()
+    private val senderProgress = HashMap<Int, CounterProgress>()
     private var startedMs = 0L
     private var token = 0L
     private var app: Context? = null
@@ -66,6 +68,7 @@ object PipelineRecording {
         app = application
         startedMs = SystemClock.elapsedRealtime()
         records.clear()
+        senderProgress.clear()
         events.clear()
         val info = application.packageManager.getPackageInfo(application.packageName, 0)
         header = JSONObject().put("schema", 1).put("version", info.versionName)
@@ -132,6 +135,8 @@ object PipelineRecording {
         stages.forEach { value ->
             metrics.put(JSONObject().put("stage", value.stage.name).put("lane", value.lane)
                 .put("events", value.events).put("eventRate", value.fps)
+                .put("lastEventMonotonicNs", value.lastEventNs).put("silentMs", value.silentMs)
+                .put("totalEventsSinceRecording", value.totalEvents)
                 .putNullable("avgMs", value.avgMs).putNullable("p50Ms", value.p50Ms)
                 .putNullable("p95Ms", value.p95Ms).putNullable("p99Ms", value.p99Ms)
                 .putNullable("maxMs", value.maxMs).putNullable("frameAgeP95Ms", value.ageP95Ms)
@@ -141,7 +146,14 @@ object PipelineRecording {
                 .put("explicitBitmapBytes", value.allocationBytes).put("truncated", value.truncated))
         }
         val outputs = JSONArray()
-        destinations.forEach { value -> outputs.put(JSONObject().put("slot", value.slot)
+        destinations.forEach { value ->
+            val progress = senderProgress.getOrPut(value.slot) { CounterProgress() }
+                .sample(snapshot.sessionEpochMs ?: 0L, value.sentVideoTotal, SystemClock.elapsedRealtime())
+            outputs.put(JSONObject().put("slot", value.slot)
+            .putNullable("senderVideoFramesTotal", value.sentVideoTotal)
+            .putNullable("senderVideoFps", progress.fps)
+            .putNullable("senderLastProgressObservedElapsedMs", progress.lastProgressMs)
+            .putNullable("senderSilentMs", progress.silentMs)
             .put("state", value.state).put("measuredBitrateBps", value.bitrateBps)
             .put("reconnects", value.reconnects).put("probeLane", if (route == "independent") value.slot else 0)
             .putNullable("requestedWidth", value.requestedWidth).putNullable("requestedHeight", value.requestedHeight)
@@ -156,7 +168,15 @@ object PipelineRecording {
         val memory = Debug.MemoryInfo().also { Debug.getMemoryInfo(it) }
         val thermal = if (Build.VERSION.SDK_INT >= 29)
             app?.getSystemService(PowerManager::class.java)?.currentThermalStatus else null
-        records.add(JSONObject().put("elapsedSeconds", elapsed).put("probeEnabled", Probe.enabled)
+        val capture = com.arcstream.studio.capture.ScreenCaptureRegistry.diagnostics.value
+        val captureHealth = JSONObject().put("state", capture.sessionState)
+            .put("projectionActive", capture.projectionActive).put("virtualDisplayActive", capture.virtualDisplayActive)
+            .put("surfaceValid", capture.surfaceValid).put("publishedFramesTotal", capture.inputFrames)
+            .put("lastPublishedElapsedMs", capture.lastFrameAtMillis)
+            .putNullable("publishedSilentMs", capture.lastFrameAtMillis.takeIf { it > 0 }?.let {
+                (SystemClock.elapsedRealtime() - it).coerceAtLeast(0) })
+            .put("generation", Probe.captureGeneration)
+        records.add(JSONObject().put("capture", captureHealth).put("elapsedSeconds", elapsed).put("probeEnabled", Probe.enabled)
             .put("route", route).putNullable("sessionEpochElapsedMs", snapshot.sessionEpochMs).put("stages", metrics).put("destinations", outputs)
             .putNullable("destinationStatusAgeMs", snapshot.atMs.takeIf { it > 0L }?.let { SystemClock.elapsedRealtime() - it })
             .put("resources", resources).put("processCpuMs", Process.getElapsedCpuTime())
@@ -164,6 +184,9 @@ object PipelineRecording {
             .put("receiverPlaybackFps", JSONObject.NULL).put("wireTransmissionFps", JSONObject.NULL))
         val text = buildString {
             appendLine("$route · ${elapsed}s · ${records.size} samples")
+            appendLine("Capture ${capture.sessionState} · generation ${Probe.captureGeneration}")
+            if (capture.lastFrameAtMillis > 0 && SystemClock.elapsedRealtime() - capture.lastFrameAtMillis > 1500)
+                appendLine("No fresh capture for >1.5s: static content OR capture stall; LIVE is connection state only.")
             destinations.forEach { appendLine("Destination ${it.slot}: ${it.state} · ${it.bitrateBps / 1000} kbps · retry ${it.reconnects}") }
             stages.filter { it.stage in setOf(Probe.Stage.CAPTURE_COPY, Probe.Stage.SCENE_PREPARE, Probe.Stage.SCENE_DRAW,
                 Probe.Stage.SURFACE_POST, Probe.Stage.ENCODER_INPUT, Probe.Stage.ENCODED_VIDEO) }.forEach {

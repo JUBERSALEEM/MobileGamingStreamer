@@ -4015,7 +4015,18 @@ class RtmpBroadcastService : Service() {
                     com.jubersaleem.mobilegamingstreamer.diagnostics.PipelineRecording.Destination(
                         index + 1, value.state.name, value.bitrateBps, value.reconnects,
                         requested?.first, requested?.second, profile?.fps, profile?.effectiveVideoBitrateKbps(),
-                        verified?.first, verified?.second)
+                        verified?.first, verified?.second,
+                        sentVideoTotal = try {
+                            val engine = activeDualEngine
+                            if (engine != null) engine.diagnosticSentFrames(index)
+                            else when (index) {
+                                0 -> display?.getStreamClient()?.getSentVideoFrames()
+                                1 -> display?.getSecondaryStreamClient()?.getSentVideoFrames()
+                                else -> extraSlots.getOrNull(index - 2)?.let { slot ->
+                                    display?.getExtraStreamClient(slot.index)?.getSentVideoFrames()
+                                }
+                            }
+                        } catch (_: Exception) { null })
                 }, sessionEpochMs = sessionStartElapsedMs)
         val measuredBps = if (activeDualEngine != null) dualPrimaryBitrate()
             else abrPolicy.measuredBps.toLong().coerceAtLeast(0L)

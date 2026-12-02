@@ -7,6 +7,19 @@ import org.junit.Test
 class VideoPipelineProbeTest {
     @After fun disable() { VideoPipelineProbe.configure(false) }
 
+    @Test fun stalledStageRetainsLastProgressRatherThanBecomingUnmeasured() {
+        VideoPipelineProbe.configure(true)
+        VideoPipelineProbe.record(VideoPipelineProbe.Stage.CAPTURE_PUBLISH)
+        val first = VideoPipelineProbe.snapshot().single()
+        val stopped = VideoPipelineProbe.snapshot(first.lastEventNs + 10_000_000_000).single()
+        assertEquals(0, stopped.events)
+        assertEquals(0.0, stopped.fps, 0.0)
+        assertEquals(10000L, stopped.silentMs)
+        assertEquals(first.lastEventNs, stopped.lastEventNs)
+        assertEquals(1L, stopped.totalEvents)
+        assertTrue(VideoPipelineProbe.snapshot().none { it.stage == VideoPipelineProbe.Stage.ENCODER_INPUT })
+    }
+
     @Test fun disabledProbeRetainsNoFrameSamples() {
         VideoPipelineProbe.configure(false)
         repeat(2000) { VideoPipelineProbe.record(VideoPipelineProbe.Stage.CAPTURE_COPY) }

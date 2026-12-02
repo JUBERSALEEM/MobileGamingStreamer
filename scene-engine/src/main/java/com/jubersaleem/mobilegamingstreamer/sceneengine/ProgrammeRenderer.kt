@@ -107,6 +107,7 @@ class ProgrammeCapture(context: Context, private val projection: MediaProjection
         val token = ++generation
         val epoch = activeEpoch.incrementAndGet()
         epochToken = epoch
+        VideoPipelineProbe.captureStarted(epoch)
         ScreenCaptureRegistry.beginning()
         val sessionCallback = object : MediaProjection.Callback() {
             override fun onStop() {

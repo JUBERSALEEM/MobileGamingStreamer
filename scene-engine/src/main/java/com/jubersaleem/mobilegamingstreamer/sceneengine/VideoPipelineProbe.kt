@@ -27,11 +27,12 @@ object VideoPipelineProbe {
         var size = 0
         var lastPts = -1L
         var backwards = 0L
+        var total = 0L
         fun frozen(): Samples = Samples(epoch).also { copy ->
             time.copyInto(copy.time); duration.copyInto(copy.duration)
             age.copyInto(copy.age); delta.copyInto(copy.delta)
             queue.copyInto(copy.queue); bytes.copyInto(copy.bytes)
-            copy.head = head; copy.size = size; copy.lastPts = lastPts; copy.backwards = backwards
+            copy.head = head; copy.size = size; copy.lastPts = lastPts; copy.backwards = backwards; copy.total = total
         }
     }
     data class Summary(
@@ -40,12 +41,16 @@ object VideoPipelineProbe {
         val ageP95Ms: Double?, val ptsDeltaP95Ms: Double?,
         val p50Ms: Double?, val p99Ms: Double?,
         val queueMax: Int?, val allocationBytes: Long, val nonIncreasingPtsTotal: Long,
-        val lastPtsNs: Long?, val truncated: Boolean
+        val lastPtsNs: Long?, val truncated: Boolean,
+        val lastEventNs: Long, val silentMs: Long, val totalEvents: Long
     )
     @Volatile var enabled: Boolean = false
         private set
     private val lock = Any()
     private var epoch = 0L
+    @Volatile var captureGeneration: Long = 0L
+        private set
+    fun captureStarted(generation: Long) { captureGeneration = generation }
     private val samples = arrayOfNulls<Samples>(Stage.entries.size * 3)
     private val resources = IntArray(Resource.entries.size)
 
@@ -77,6 +82,7 @@ object VideoPipelineProbe {
             val s = samples[slot] ?: Samples(epoch).also { samples[slot] = it }
             val i = s.head
             s.time[i] = now
+            s.total++
             s.duration[i] = if (startedNs > 0) (now - startedNs).coerceAtLeast(0) else -1L
             s.age[i] = ageNs
             s.queue[i] = queue
@@ -91,15 +97,14 @@ object VideoPipelineProbe {
         }
     }
 
-    fun snapshot(): List<Summary> {
+    fun snapshot(nowNs: Long = System.nanoTime()): List<Summary> {
         // Copy bounded rings under the lock; sorting/report formatting must not
         // hold the capture/render workers behind a diagnostic percentile pass.
         val frozen = synchronized(lock) { samples.map { it?.frozen() } }
-        val now = System.nanoTime()
+        val now = nowNs
         return frozen.mapIndexedNotNull { slot, s ->
             if (s == null) return@mapIndexedNotNull null
             val indices = (0 until s.size).filter { now - s.time[it] in 0..WINDOW_NS }
-            if (indices.isEmpty()) return@mapIndexedNotNull null
             fun values(array: LongArray) = indices.map { array[it] }.filter { it >= 0 }.sorted()
             fun percentile(values: List<Long>, percent: Int = 95): Double? = if (values.isEmpty()) null
                 else values[((values.size * percent + 99) / 100 - 1).coerceIn(0, values.lastIndex)] / 1e6
@@ -112,7 +117,9 @@ object VideoPipelineProbe {
                 durations.takeIf { it.isNotEmpty() }?.average()?.div(1e6), percentile(durations),
                 durations.lastOrNull()?.div(1e6), percentile(values(s.age)), percentile(values(s.delta)),
                 percentile(durations, 50), percentile(durations, 99),
-                queues.maxOrNull(), indices.sumOf { s.bytes[it] }, s.backwards, s.lastPts.takeIf { it >= 0 }, truncated)
+                queues.maxOrNull(), indices.sumOf { s.bytes[it] }, s.backwards, s.lastPts.takeIf { it >= 0 }, truncated,
+                s.time[(s.head + CAPACITY - 1) % CAPACITY],
+                ((now - s.time[(s.head + CAPACITY - 1) % CAPACITY]).coerceAtLeast(0) / 1_000_000), s.total)
         }
     }
 

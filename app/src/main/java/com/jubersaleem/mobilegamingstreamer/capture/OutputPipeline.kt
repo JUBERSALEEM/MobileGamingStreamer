@@ -360,6 +360,10 @@ class OutputPipeline(
         if (closed || suspended) null else generation to activeClient.bytesSend
     }
 
+    fun diagnosticSentFrames(): Long? = synchronized(transportLock) {
+        if (closed || suspended) null else activeClient.sentVideoFrames
+    }
+
     /** Close a client returned by [supersedeTransport]. Safe to call with any client. */
     fun closeTransport(superseded: RtmpClient, requireCompletion: Boolean = false) {
         try { superseded.disconnect() }
