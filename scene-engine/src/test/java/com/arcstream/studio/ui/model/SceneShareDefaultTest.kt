@@ -26,7 +26,7 @@ class SceneShareDefaultTest {
         assertEquals(1f / 3f, layer.y, 0.001f)
         assertEquals(1f, layer.w, 0.001f)
         assertEquals(1f / 3f, layer.h, 0.001f)
-        assertEquals(LayerFit.FILL, layer.fit)
+        assertEquals(LayerFit.STRETCH, layer.fit)
         assertEquals(BackgroundMode.BLUR, store.active.background.mode)
 
         // A portrait capture reports its own pixel aspect, but must not turn the layer into a narrow portrait box.
@@ -36,7 +36,7 @@ class SceneShareDefaultTest {
         assertEquals(1f / 3f, live.y, 0.001f)
         assertEquals(1f, live.w, 0.001f)
         assertEquals(1f / 3f, live.h, 0.001f)
-        assertEquals(LayerFit.FILL, live.fit)
+        assertEquals(LayerFit.STRETCH, live.fit)
         assertEquals(displayAspect, requireNotNull(live.mediaAspect), 0.001f)
     }
 
@@ -51,7 +51,7 @@ class SceneShareDefaultTest {
         assertEquals(1f, layer.w, 0.001f)
         assertEquals(1f / 3f, layer.h, 0.001f)
         assertEquals(1f / 3f, layer.y, 0.001f)
-        assertEquals(LayerFit.FILL, layer.fit)
+        assertEquals(LayerFit.STRETCH, layer.fit)
         assertEquals(BackgroundMode.BLUR, store.active.background.mode)
     }
 
@@ -94,13 +94,13 @@ class SceneShareDefaultTest {
         assertEquals(0f, layer.y, 0.001f)
         assertEquals(1f, layer.w, 0.001f)
         assertEquals(1f, layer.h, 0.001f)
-        assertEquals(LayerFit.FILL, layer.fit)
+        assertEquals(LayerFit.STRETCH, layer.fit)
 
         store.adoptDisplayShape(scene.id, layer.id, displayAspect)
         val live = requireNotNull(store.active.layer(layer.id))
         assertEquals(1f, live.w, 0.001f)
         assertEquals(1f, live.h, 0.001f)
-        assertEquals(LayerFit.FILL, live.fit)
+        assertEquals(LayerFit.STRETCH, live.fit)
         assertEquals(displayAspect, requireNotNull(live.mediaAspect), 0.001f)
     }
 
@@ -165,12 +165,12 @@ class SceneShareDefaultTest {
     }
 
     @Test
-    fun `screen layers default to fill while other sources keep their fit default`() {
+    fun `screen layers default to stretch while other sources keep their fit default`() {
         val store = empty()
         val scene = store.active
         for (kind in SceneSourceKind.entries) {
             val layer = requireNotNull(store.addLayer(scene.id, kind))
-            val expected = if (kind == SceneSourceKind.SCREEN) LayerFit.FILL else LayerFit.defaultFor(kind)
+            val expected = if (kind == SceneSourceKind.SCREEN) LayerFit.STRETCH else LayerFit.defaultFor(kind)
             assertEquals("${kind.name} default fit", expected, layer.fit)
         }
     }
@@ -186,5 +186,42 @@ class SceneShareDefaultTest {
         assertEquals(1f, after.h, 0.001f)
         assertEquals(LayerFit.FILL, after.fit)
         assertEquals(LayerPlacement.STAGE, after.placement)
+    }
+    @Test fun `stretch selection preserves the complete existing landscape box`() {
+        val store = empty(SceneAspect.HORIZONTAL)
+        val layer = requireNotNull(store.addLayer(store.active.id, SceneSourceKind.SCREEN))
+        store.setMediaAspect(store.active.id, layer.id, 2400f / 1080f)
+        store.setFit(store.active.id, layer.id, LayerFit.STRETCH)
+        val result = requireNotNull(store.active.layer(layer.id))
+        assertEquals(0f, result.x, .001f)
+        assertEquals(0f, result.y, .001f)
+        assertEquals(1f, result.w, .001f)
+        assertEquals(1f, result.h, .001f)
+    }
+
+    @Test fun `shared stretch action changes only sampling in existing scenes`() {
+        val store = empty()
+        val id = store.active.id
+        val screen = requireNotNull(store.addLayer(id, SceneSourceKind.SCREEN))
+        store.setLayerPosition(id, screen.id, .1f, .2f)
+        store.setLayerSize(id, screen.id, .8f, .4f)
+        store.setFit(id, screen.id, LayerFit.FILL)
+        val before = requireNotNull(store.active.layer(screen.id))
+        store.stretchScreenLayers()
+        assertEquals(before.copy(fit = LayerFit.STRETCH), store.active.layer(screen.id))
+    }
+    @Test fun `wide game capture retains all four edges in both default layouts`() {
+        for (aspect in SceneAspect.entries) {
+            val store = empty(aspect)
+            requireNotNull(store.addLayer(store.active.id, SceneSourceKind.SCREEN))
+            val plan = SceneRenderPlan.of(store.active, aspect.width, aspect.height) { 2400f / 1080f }
+            val rendered = plan.layers.single()
+            assertEquals(SourceCrop.WHOLE, rendered.crop)
+            val rect = FitMath.place(rendered.width, rendered.height, rendered.contentAspect, rendered.layer.fit)
+            assertEquals(0f, rect.left, .001f)
+            assertEquals(0f, rect.top, .001f)
+            assertEquals(rendered.width, rect.width, .001f)
+            assertEquals(rendered.height, rect.height, .001f)
+        }
     }
 }

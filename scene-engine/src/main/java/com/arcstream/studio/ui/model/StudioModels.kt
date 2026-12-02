@@ -196,12 +196,12 @@ enum class LayerFit(val label: String, val detail: String) {
     companion object {
         /** The default a newly created source of this kind gets. */
         /**
-         * Screen capture fills its scene slot (cropping only as needed); file-backed media and overlays keep their
+         * Screen capture stretches into its scene slot without automatic edge cropping; file-backed media and overlays keep their
          * complete picture by default. The source's box is what defines the composition, so a screen layer in a
          * portrait band must cover that whole band rather than float inside it with bars.
          */
         fun defaultFor(kind: SceneSourceKind): LayerFit =
-            if (kind == SceneSourceKind.SCREEN) FILL else FIT
+            if (kind == SceneSourceKind.SCREEN) STRETCH else FIT
     }
 }
 
@@ -956,11 +956,8 @@ class SceneStudioState {
             placement = placement,
             // A real screen-share source must fill its assigned frame/band, not be FIT into it with bars. Other
             // source kinds keep the non-cropping FIT default unless they are the known-picture stage.
-            fit = if (asStage || responsiveScreen || kind == SceneSourceKind.SCREEN) {
-                LayerFit.FILL
-            } else {
-                LayerFit.defaultFor(kind)
-            },
+            fit = if (kind == SceneSourceKind.SCREEN) LayerFit.STRETCH
+                else if (asStage) LayerFit.FILL else LayerFit.defaultFor(kind),
             timerStartedAtEpochMs = if (kind == SceneSourceKind.TIMER) System.currentTimeMillis() else 0L
         )
         val background = if (
@@ -1132,6 +1129,12 @@ class SceneStudioState {
         // takes that band sized to the picture — still inside the band, never spilling into its neighbours.
         // A source the user placed free-hand is left alone: there, fitting means fitting inside what they
         // drew, and moving it would be the app overruling a deliberate layout.
+        // Stretch changes sampling, not the user's canvas box. Reshaping a stage to the
+        // capture aspect first would make Stretch indistinguishable from Fit.
+        if (fit == LayerFit.STRETCH) {
+            updateLayer(sceneId, layerId) { it.copy(fit = fit) }
+            return
+        }
         val placedInBand = layer.isStageIntent(scene).not() && isBandPlaced(layer)
         when {
             layer.isStageIntent(scene) -> {
@@ -1155,6 +1158,17 @@ class SceneStudioState {
      * otherwise the centre. Bands are thirds of the portrait frame — the same thirds the canvas draws
      * as guides — so "top" and "bottom" mean the same thing to the user and to the model.
      */
+    /** Explicit shared-input action for existing scenes; never reset crops or move a layer. */
+    fun stretchScreenLayers() {
+        scenes.indices.forEach { index ->
+            val scene = scenes[index]
+            val sources = scene.sources.map { layer ->
+                if (layer.kind == SceneSourceKind.SCREEN && !layer.locked) layer.copy(fit = LayerFit.STRETCH) else layer
+            }
+            if (sources != scene.sources) { scenes[index] = scene.copy(sources = sources); touch() }
+        }
+    }
+
     fun freeBand(scene: SceneState): SceneZone {
         val bands = listOf(SceneZone.TOP, SceneZone.BOTTOM)
         return bands.firstOrNull { band ->
@@ -1220,7 +1234,7 @@ class SceneStudioState {
                     w = geometry.w,
                     h = geometry.h,
                     placement = LayerPlacement.RESPONSIVE_SCREEN,
-                    fit = if (legacyAutomaticStage) LayerFit.FILL else current.fit,
+                    fit = if (legacyAutomaticStage) LayerFit.STRETCH else current.fit,
                     mediaAspect = aspect
                 )
             } else {

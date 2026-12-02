@@ -47,7 +47,8 @@ internal fun SceneStudioHome(
     onSelect: (String) -> Unit, onTake: (String) -> Unit, onRename: (String) -> Unit,
     onCopy: (String) -> Unit, onDelete: (String) -> Unit,
     onShare: () -> Unit, onStopShare: () -> Unit, captureStatus: String,
-    monitor: @Composable () -> Unit, bottomNavigation: @Composable () -> Unit
+    monitor: @Composable () -> Unit, bottomNavigation: @Composable () -> Unit,
+    onStretchScreens: () -> Unit = {}
 ) {
     val p = LocalMgsPalette.current
     var canvasMenu by remember { mutableStateOf(false) }
@@ -110,6 +111,8 @@ internal fun SceneStudioHome(
                                 DropdownMenuItem(text = { Text("Edit canvas") }, onClick = { canvasMenu = false; onEdit(active.id) })
                                 DropdownMenuItem(text = { Text(if (captureStatus == "LIVE") "Shared screen connected" else "Connect shared screen") }, enabled = !broadcastActive,
                                     onClick = { canvasMenu = false; onShare() })
+                                DropdownMenuItem(text = { Text("Stretch screen layers in all scenes") },
+                                    onClick = { canvasMenu = false; onStretchScreens() })
                                 DropdownMenuItem(text = { Text("Stop shared input for all scenes") }, enabled = !broadcastActive,
                                     onClick = { canvasMenu = false; onStopShare() })
                                 if (broadcastActive) DropdownMenuItem(text = { Text("Take") }, onClick = { canvasMenu = false; onTake(active.id) })

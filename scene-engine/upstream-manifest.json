@@ -394,6 +394,21 @@
       "local": "scene-engine/src/main/java/com/arcstream/studio/ui/components/SceneCanvas.kt",
       "reason": "Optional host-native preview under unchanged scene gesture/selection handles. Native preview borrows the existing OES owner and replaces CPU source bodies without duplicating projection or changing on-air scenes.",
       "sha256": "44b73c45c02e992b8a45bdbc04ed6f3761849b189468192a4cce371dc1dfac1e"
+    },
+    {
+      "local": "scene-engine/src/main/java/com/arcstream/studio/ui/model/StudioModels.kt",
+      "reason": "Screen layers default to non-cropping Stretch in both orientations; choosing Stretch preserves the existing box. Explicit all-scenes stretch command preserves geometry/crops/other media and skips locked layers.",
+      "sha256": "f24c1b12884c2200285ed583d1f0974dd9402dbecaa1a9154537ef8eecccb982"
+    },
+    {
+      "local": "scene-engine/src/test/java/com/arcstream/studio/ui/model/SceneBandShapeTest.kt",
+      "reason": "Update screen-layer default expectations from cropped Fill to non-cropping Stretch; preserve independent band geometry assertions.",
+      "sha256": "57ef79c64264b2d52f1877d613644da2ba2135c32b10c70685aefea592786720"
+    },
+    {
+      "local": "scene-engine/src/test/java/com/arcstream/studio/ui/model/SceneShareDefaultTest.kt",
+      "reason": "Assert non-cropping Stretch screen defaults in both orientations, preserve explicit Fill-frame override and verify Stretch changes sampling without moving/resizing the existing box.",
+      "sha256": "34b89157532c365c77e397084cf62791d926477ab17823ba75759a189bd18121"
     }
   ]
 }

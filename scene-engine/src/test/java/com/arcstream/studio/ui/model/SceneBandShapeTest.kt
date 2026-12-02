@@ -34,7 +34,7 @@ class SceneBandShapeTest {
         val layer = requireNotNull(store.addLayer(scene.id, SceneSourceKind.SCREEN, zone = SceneZone.TOP))
         assertEquals(1f, layer.w, 0.001f)
         assertEquals(1f / 3f, layer.h, 0.001f)
-        assertEquals(LayerFit.FILL, layer.fit)
+        assertEquals(LayerFit.STRETCH, layer.fit)
 
         store.setMediaAspect(scene.id, layer.id, 1080f / 2400f)
 
@@ -44,7 +44,7 @@ class SceneBandShapeTest {
         assertEquals(1f, shaped.w, 0.001f)
         assertEquals(0f, shaped.x, 0.001f)
         assertEquals(0f, shaped.y, 0.001f)
-        assertEquals(LayerFit.FILL, shaped.fit)
+        assertEquals(LayerFit.STRETCH, shaped.fit)
     }
 
     @Test
@@ -58,7 +58,7 @@ class SceneBandShapeTest {
         assertEquals(1f, shaped.w, 0.001f)
         assertEquals(1f / 3f, shaped.h, 0.001f)
         assertEquals(1f / 3f, shaped.y, 0.001f)
-        assertEquals(LayerFit.FILL, shaped.fit)
+        assertEquals(LayerFit.STRETCH, shaped.fit)
     }
 
     @Test
@@ -71,7 +71,7 @@ class SceneBandShapeTest {
         assertEquals(1f, shaped.w, 0.001f)
         assertEquals(1f / 3f, shaped.h, 0.001f)
         assertEquals(0f, shaped.y, 0.001f)
-        assertEquals(LayerFit.FILL, shaped.fit)
+        assertEquals(LayerFit.STRETCH, shaped.fit)
     }
 
     @Test
@@ -146,7 +146,7 @@ class SceneBandShapeTest {
         assertEquals(1f / 3f, after.h, 0.001f)
         assertEquals(0f, after.x, 0.001f)
         assertEquals(1f / 3f, after.y, 0.001f)
-        assertEquals(LayerFit.FILL, after.fit)
+        assertEquals(LayerFit.STRETCH, after.fit)
     }
 
     @Test

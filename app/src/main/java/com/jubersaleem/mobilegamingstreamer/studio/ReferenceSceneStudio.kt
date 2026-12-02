@@ -157,6 +157,7 @@ fun ReferenceSceneStudio(broadcastActive: Boolean, onClose: () -> Unit, onOrient
                 onToggleMode = onToggleMode, onSettings = onSettings,
                 onCreate = { addSourceOnOpen = false; editor = library.create().id },
                 onTemplates = { templatesOpen = true },
+                onStretchScreens = { library.stretchScreenLayers(); save() },
                 onEdit = { addSourceOnOpen = false; editor = it },
                 onAddSource = { addSourceOnOpen = true; editor = library.activeSceneId },
                 onSave = { save() },

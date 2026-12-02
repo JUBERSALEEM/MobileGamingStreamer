@@ -1,3 +1,9 @@
+## 0.5.76-dev
+- Default new shared screen layers to Stretch in both scene orientations, displaying the entire selected capture without Fill's aspect-ratio edge crop. Preserve portrait band and background geometry.
+- Selecting Stretch changes sampling only; do not reshape the landscape source box to the capture aspect first.
+- Add Canvas actions → Stretch screen layers in all scenes for existing saved layouts. This explicit action preserves geometry, source crops, other media and locked layers; saved custom fit/crop choices are not silently migrated.
+- Physical BGMI edge visibility and S25 receiver performance remain NOT VERIFIED until phone confirmation.
+
 ## 0.5.75-dev
 - Treat screen sharing as one input shared by all scene SCREEN layers: reuse active/starting local capture instead of requesting consent for each attachment, and borrow native broadcast capture without requesting or stopping another projection.
 - Make the screen inspector show/hide only the selected scene layer; explicitly label global stop as stopping the input for all scenes. Keep each layer's crop/size/position independent.
