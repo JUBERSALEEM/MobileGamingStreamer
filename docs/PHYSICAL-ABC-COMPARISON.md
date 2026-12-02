@@ -88,3 +88,21 @@ Find the earliest observable stage with a reproducible degradation beyond repeat
 A vs B compares a historical bundle of audio/video/settings changes, not just 82a73af. Even if B is slower, attribution specifically to 82a73af requires stage evidence and potentially a subsequently authorized controlled boundary experiment. B vs C measures enabled probe perturbation. If evidence remains ambiguous, report uncertainty and the missing trace rather than propose a speculative rewrite.
 
 Only after attribution: propose the smallest correction, list affected lifetime/ownership/clock contracts, preserve Scene Screen Share, independent destination settings and multistream, and define unit/native tests plus the same physical rerun. Obtain approval for a major pipeline replacement. Regression risks include color/stride, frame ownership, rotation/framing, encoder timestamps, teardown/restart, audio synchronization and independent scheduling. No fix is claimed until corrected physical/receiver results pass this protocol.
+
+## Prepared APK results
+
+Pinned build run [46821152616](https://github.com/JUBERSALEEM/MobileGamingStreamer/actions/runs/46821152616) completed **SUCCESS** for both exact exported source trees. Both assembled unmodified release source with JDK 17 / Gradle 8.13; APK signature verification and badging extraction succeeded. Source attestations, build logs, signer/badging details, output metadata and checksums accompany each artifact. These jobs assemble and attest; they do not execute physical sessions or replace the earlier unit/native verification.
+
+| Build | Source commit | Source tree | APK file | APK SHA-256 |
+|---|---|---|---|---|
+| A | c89d978374b6d5eb01a917b72a05fe5fa557a606 | 80fc11d7cdc6b9829d0fb26fa212c5e0afb32e48 | A-known-good.apk | 7d761e02ce096c6b97847eae45431101d6c6ab41c4849524a261a24f61773edb |
+| B (probe off) | 68ae50e6798ef81dcd89532b50689a0b7ad96749 | 252e36770af39a3718ce095de71d898bca05d54b | BC-scene.apk | b411073967e84b06ca1f5f43ee754e273d40e71902aed3d730640b6eec0054e5 |
+| C (probe on) | identical to B | identical to B | same BC-scene.apk | b411073967e84b06ca1f5f43ee754e273d40e71902aed3d730640b6eec0054e5 |
+
+Artifact inventory:
+- [A: physical-comparison-A-known-good](https://github.com/JUBERSALEEM/MobileGamingStreamer/actions/runs/46821152616/artifacts/15574614498)
+- [B/C: physical-comparison-BC-scene](https://github.com/JUBERSALEEM/MobileGamingStreamer/actions/runs/46821152616/artifacts/15576325221)
+
+GitHub artifact downloads package the APK and attestation files together; they are not direct standalone-APK URLs. No new public release or baseline substitution was made. Use these exact new hashes for this experiment, not hashes from previous builds with the same version name. Build outputs need not be byte-reproducible across runs, which is why the APK-byte attestation is retained.
+
+Physical status remains **NOT EXECUTED** for A, B and C: all device/test-condition fields and measured stage values are unknown. Diagnosis confidence is **not established**; the first degraded stage cannot be selected. Proposed correction: **none justified yet**. Next gate requires an operator with the same physical phone, deterministic game workload and controlled receiver to execute the runbook and return the private/redacted measurement records. `physical-comparison-session.template.json` provides a per-run manifest. No architecture replacement is requested or authorized by these build results.
