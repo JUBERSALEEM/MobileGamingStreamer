@@ -88,7 +88,7 @@ inline fun successfulPacketWrite(stats: DeliveryStats, video: Boolean, config: B
 }
 
 /** True means the reader must end; a nonterminal timeout is not a server rejection. */
-fun reportReadFailure(error: Throwable, timedOut: Boolean, enabled: Boolean,
+inline fun reportReadFailure(error: Throwable, timedOut: Boolean, enabled: Boolean,
   stats: DeliveryStats, notify: () -> Unit): Boolean {
   if (timedOut || error is java.util.concurrent.CancellationException) return false
   stats.event(DeliveryStats.Event.READ_FAILED)
