@@ -1,5 +1,7 @@
 # Phone acceptance — Mobile Gaming Streamer 0.5.68 (79)
 
+**Download:** [MobileGamingStreamer-0.5.68-debug.apk](https://github.com/JUBERSALEEM/MobileGamingStreamer/releases/download/v0.5.68-debug.803/MobileGamingStreamer-0.5.68-debug.apk) — version79, SHA256 `fc235b21af596c02e93e4637c2ad2c5cf9b8e928a3693e4d2d8fd478b30ffd72`.
+
 **All tests below are prepared, NOT PHYSICALLY TESTED.** Use the APK/source/hash listed in the implementation report, not an older APK. Debug package is `com.jubersaleem.mobilegamingstreamer.debug`; it installs alongside the ordinary release app and does not inherit its settings. Do not uninstall the release app to install debug. Grant screen sharing only to the test app; do not start capture in both apps simultaneously.
 
 Before each run: note exact output profiles, orientation, number of destinations and receiver/player buffering. Open Diagnostics, Start recording, reproduce the test, Stop, then Save/Share the JSON with the test letter. Recording is opt-in, five-second sampling, 120 samples/ten minutes; save consecutive segments for longer runs. Do not share stream keys or unredacted account screenshots. The JSON contains fixed categories/numeric counters, not pixels/endpoints. Record receiver observations separately: the phone report cannot measure receiver playback FPS or lip-sync.

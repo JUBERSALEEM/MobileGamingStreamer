@@ -1,20 +1,40 @@
 # Broadcasting implementation and verification report
 
-## Candidate identity and decision
+## Final verified delivery status
 
-- Branch: `arena/335c0c6e-mobilegamingstreamer`.
-- Original and final HEAD: `a051ead604224dd9ab011d28a726c04d57753033`.
-- Candidate is the **uncommitted working tree**, including preserved inherited modifications and new files. HEAD alone does not identify its bytes. No commit or push was made. No candidate APK was generated; no candidate APK hash, signature, installation lineage or download can be supplied honestly.
-- Audit was created before new implementation: `BROADCASTING-ENGINEERING-AUDIT.md`. That ledger contains classifications, source evidence, safety constraints and proving tests for B01–B15.
-- **Not production-ready.** This is partial implementation with software-only verification, not completed broadcasting restoration.
+**Installable candidate delivered:** [MobileGamingStreamer-0.5.68-debug.apk](https://github.com/JUBERSALEEM/MobileGamingStreamer/releases/download/v0.5.68-debug.803/MobileGamingStreamer-0.5.68-debug.apk).
 
-| Acceptance gate | Result | Reason |
+- Repository/branch: JUBERSALEEM/MobileGamingStreamer, `arena/335c0c6e-mobilegamingstreamer`.
+- Original HEAD: `a051ead604224dd9ab011d28a726c04d57753033`.
+- Exact APK source: **4d557b7f13beb917efbd1ee0f641d9e121c52aff**; source tree `dc561eb045b077c3f9f7038e997e5c90acf302d9`.
+- Subsequent branch commits contain CI-rendered artwork, publisher support and reports only. `git diff 4d557b7 HEAD -- app scene-engine` is empty. These do not require rebuilding unchanged production source.
+- Build: [46833456144 / 803](https://github.com/JUBERSALEEM/MobileGamingStreamer/actions/runs/46833456144), **SUCCESS**, including API34 emulator installation/launch and 20 instrumentation tests.
+- Publisher: [46835105805](https://github.com/JUBERSALEEM/MobileGamingStreamer/actions/runs/46835105805), **SUCCESS**; reused the existing publisher, no rebuild. Tag `v0.5.68-debug.803` points exactly to the APK source commit.
+- Package `com.jubersaleem.mobilegamingstreamer.debug`; version **0.5.68-debug (79)**; minSDK29, target/compile36; **81,743,643 bytes**.
+- SHA256 **fc235b21af596c02e93e4637c2ad2c5cf9b8e928a3693e4d2d8fd478b30ffd72**. CI packaging attestation, publisher checksum and GitHub release-asset digest agree.
+- Signer SHA256 **9d385472fd3ff39aea1f7925e708808e9c1a1869b849246d16f34fb579974e3b** (repository pinned development key). `apksigner verify` and `zipalign` exit0. Emulator `adb install -r` succeeded and app remained alive after launch.
+- User authorized committing/pushing preserved and completed changes; work is pushed on the same branch, with rule recorded in AGENTS.md. No existing changes were discarded.
+
+| Requested status | Result |
+|---|---|
+| INVESTIGATED | Capture/render/codec/sender ownership and overlay callback paths traced. |
+| ROOT CAUSE PROVEN | Source-proven overlay process-fatal path, frame-age fatal stop policy, stale callback/publication races. No device incident timestamp correlation; not proven these explain every observed stoppage. |
+| FIX IMPLEMENTED | Scoped lifecycle/overlay/frame-gap/diagnostic fixes applied; no speculative renderer rewrite. |
+| UNIT TESTED | 2674 app + 219 scene-engine JVM/Robolectric tests PASS (2893 total, zero failures/errors/skips), plus 185 focused JVM and 117 Python checks. |
+| ANDROID COMPILED | Production, unit-test and instrumentation sources PASS; lint PASS. |
+| APK BUILT | Exact changed debug candidate PASS. |
+| APK VERIFIED | Signature/alignment/package/version/checksum/native packaging and emulator installation PASS. |
+| PHYSICALLY TESTED | **NOT TESTED** on user's phone/receiver; no real 5/30-minute/thermal/A/V claim. |
+
+| Acceptance gate | Result | Boundary |
 |---|---|---|
-| A — Architecture integrity | PARTIAL | Existing Scene plan/provider semantics retained; GPU-native common foundation and EGL destination isolation not implemented. |
-| B — Implementation | PARTIAL | Cache/scheduling/diagnostic corrections preserved; ownership/completion fixes implemented in source, Android integration unverified. |
-| C — Software verification | PARTIAL | 117 Python and 171 focused JVM tests pass; narrow recorder API compile passes; no full Android/native test execution. |
-| D — APK delivery | BLOCKED | No Android SDK/build tools/Gradle executable or wrapper; Google/Maven dependency access unavailable. Candidate cannot be remotely built without publishing dirty source, which is not authorized. |
-| E — Physical acceptance | NOT TESTED | No device/receiver sessions, thermal, delivered FPS, A/V drift or soak evidence. |
+| A — Architecture integrity | PARTIAL | Scene capabilities retained; targeted/native/emulator checks pass, not exhaustive feature parity. CPU capture/shared-EGL bottlenecks remain. |
+| B — Implementation | PARTIAL | Confirmed scoped defects corrected; indefinite native driver hangs and unknown real producer starvation are not solved/proven absent. |
+| C — Software verification | PARTIAL | Listed suites/build/lint/emulator checks PASS; exhaustive native fault injection and hardware destination-blocking isolation not tested. |
+| D — APK delivery | PASS | Actual versioned direct APK, verified source/signature/hash and emulator install. |
+| E — Physical acceptance | NOT TESTED | User phone/RTMP receiver/soak evidence required. |
+
+**Not a production-readiness claim.** Use [PHONE-CAPTURE-ACCEPTANCE-0.5.68.md](PHONE-CAPTURE-ACCEPTANCE-0.5.68.md). Debug installs alongside the release app; do not uninstall the release app or expect its stored settings in debug. APK is not any old A/B/C artifact.
 
 ## Architecture before and after
 
@@ -33,38 +53,40 @@ Paths below are relative to the repository. Capture app files are under `app/src
 | ID | Applied work / exact principal files | Execution and final status |
 |---|---|---|
 | B01 | No GPU capture rewrite. `scene-engine/src/main/java/com/arcstream/studio/capture/ScreenCaptureService.kt` still copies RGBA to Bitmap. | NOT FIXED; physical saturation not measured. |
-| B02 | Preserved revision caching in `app/src/main/java/com/jubersaleem/mobilegamingstreamer/scene/DestinationSceneGlRenderer.kt`. Moving frames retain CPU composition/upload. | PARTIALLY FIXED, native performance NOT VERIFIED. |
-| B03 | Prepared snapshot/cache work in `ProgrammeRenderer.kt` and DestinationSceneGlRenderer. `ProgrammePreparedFrameTest.kt` retained. | NOT VERIFIED natively; source checks pass. |
-| B04 | Preserved fade-through-black outgoing/incoming scheduling correction in `ProgrammeRenderer.kt`. | Source checks pass; native pixels NOT VERIFIED. |
+| B02 | Preserved revision caching in `app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/DestinationSceneGlRenderer.kt`. Moving frames retain CPU composition/upload. | PARTIALLY FIXED, native performance NOT VERIFIED. |
+| B03 | Prepared snapshot/cache work in `ProgrammeRenderer.kt` and DestinationSceneGlRenderer. `ProgrammePreparedFrameTest.kt` retained. | Prepared-frame native Robolectric tests PASS; physical behavior not verified. |
+| B04 | Preserved fade-through-black outgoing/incoming scheduling correction in `ProgrammeRenderer.kt`. | Native fade pixel regression PASS in scene-engine suite. |
 | B05 | Preserved animated/time-dependent invalidation and capture cadence; no reduced configured FPS. | Pure/source checks pass; delivered FPS NOT VERIFIED. |
 | B06 | No per-output EGL/fenced shared-texture isolation rewrite. Existing timing probes retained. | NOT FIXED. Independent transport state is not render isolation. |
-| B07 | `OutputPipeline.kt`, new `ResourceCompletion.kt`: finally-return dequeued buffer lease; null buffer failure and suppressed release fault handling. | Pure lease exception regressions pass. PARTIALLY FIXED; Android drain uncompiled. |
+| B07 | `OutputPipeline.kt`, new `ResourceCompletion.kt`: finally-return dequeued buffer lease; null buffer failure and suppressed release fault handling. | Pure lease exception regressions pass. PARTIALLY FIXED; Android compiled; native fault injection pending. |
 | B08 | Same files: single-flight release completion, wait for drain worker exit before codec destruction, all-step cleanup. | Concurrent/rejected submission/interrupted-wait tests pass. PARTIALLY FIXED; native hang/shutdown untested. |
 | B09 | `DualOutputEngine.kt`: shared async release result, retired pipeline completions awaited, error aggregation; `OutputPipeline.kt` transport-close errors surfaced for final shutdown. | Helper tests/source guards pass. PARTIALLY FIXED; native retirement/inflight EGL untested. |
 | B10 | `DualOutputEngine.kt`: ownership before source init/codec prepare, cleanup attempts source/encoder steps even after faults. PCM mixer unchanged. | Cleanup helper regressions pass, not hardware prepare injection. PARTIALLY FIXED. |
 | B11 | `ScreenCaptureService.kt`: single-flight producer close acknowledgement; `ProgrammeRenderer.kt`: ProgrammeCapture future and deferred registry ended, restart guard; `app/.../scene/ReferenceSceneSource.kt`: combined capture/renderer completion; `RtmpBroadcastService.kt`: shared/dual completion gates capture ticket; `ResourceCompletion.kt`: release-after-success. Upstream adaptation manifest updated. | Pure ownership tests + source guards pass. PARTIALLY FIXED; Android rotation/revocation/repeated-stop races NOT VERIFIED. |
 | B12 | No speculative PCM mixer/sample-clock change. Existing pure PCM/frame/audio clock regressions retained. | Pure tests pass, sustained receiver A/V NOT VERIFIED. |
 | B13 | Preserved actual output bitrate/reconnect field wiring and explicit two-independent-output cap in engine/service. | Pure/source checks pass. PARTIALLY FIXED; measured resource capacity absent. |
-| B14 | `app/.../diagnostics/PipelineRecording.kt`, new `PipelineEventHistory.kt`, `app/.../PipelineDiagnosticsCard.kt`, `DiagnosticsPage.kt`, FileProvider manifest/XML: phone bounded recording/export, NOT MEASURED, enum-only lifecycle/state/cleanup events and time-to-LIVE duration. | Four event-history tests pass (bound/drop, categories, concurrency, no free-form strings). Recorder/event/probe narrow API compile passes. PARTIALLY FIXED; native UI/privacy/share/overhead not verified. |
+| B14 | `app/.../diagnostics/PipelineRecording.kt`, new `PipelineEventHistory.kt`, `app/.../PipelineDiagnosticsCard.kt`, `DiagnosticsPage.kt`, FileProvider manifest/XML: phone bounded recording/export, NOT MEASURED, enum-only lifecycle/state/cleanup events and time-to-LIVE duration. | Four event-history tests pass (bound/drop, categories, concurrency, no free-form strings). Recorder/event/probe narrow API compile passes. Recorder/schema Robolectric tests PASS; phone save/share/overhead not verified. |
 | B15 | Phone protocol below; no fabricated data. | NOT VERIFIED / physical tests NOT TESTED. |
 
 Additional preserved files/tests are listed by `git status --short`; inherited work was not discarded. The earlier `BROADCAST-RESTORATION-WORKING-REPORT.md` describes that work in more detail. This report supersedes earlier test totals, not historical APK identities.
 
-## Executed verification
+## Executed verification and build provenance
 
-1. `python -m unittest discover -s scripts -p 'test_*.py' -q`: **117 passed**, after latest source changes. Source guards do not prove Kotlin compilation or runtime correctness.
-2. `python tools/jvm-harness/run-pipeline.py`: **171 passed, 0 failed, 18 classes**. Compiles actual selected pure production code and tests using the documented local Kotlin/JUnit assertion bridge; does not run Android/Compose/Robolectric/GL glue. Includes nine ResourceCompletion regressions and four PipelineEventHistory regressions, capture ownership/pacing, output clock isolation, audio reservoir/DSP/clock, lifecycle/reconnect and probe tests. Log: `.cache/pipeline-latest.log` (ephemeral ignored cache).
-3. Standalone `org.jetbrains.kotlin.cli.jvm.K2JVMCompiler`, classpath API-35 jar + cached Kotlin kernel/stdlib, compiled actual `PipelineRecording.kt`, `PipelineEventHistory.kt`, and `VideoPipelineProbe.kt`: **exit 0**. Log `.cache/recorder-compile-latest.log` (ephemeral). This is an API/type check only, not APK assembly. The full changed capture/service/renderer code is not covered.
-4. `python scripts/verify_scene_engine_upstream.py`: **60 exact upstream files + 5 documented adaptations PASS** at pinned upstream `5cff4582bbb5f1eb385cc4ef41e34cccf15e783f`. Source integrity only.
-5. `git diff --check`: PASS.
+- Local `python -m unittest discover -s scripts -p 'test_*.py' -q`: **117 PASS**, exit0.
+- Local `python tools/jvm-harness/run-pipeline.py`: **185 PASS /21 classes**, exit0. Actual selected pure production classes; local assertion bridge is not a substitute for the full Gradle suite.
+- `python scripts/check_duplicate_imports.py`: **642 Kotlin files/0 duplicate imports**, exit0.
+- `python scripts/verify_scene_engine_upstream.py`: **60 exact +5 documented adaptations PASS**, exit0.
+- `python scripts/verify_release_readiness.py` and `git diff --check`: exit0.
+- CI `gradle :app:testDebugUnitTest :scene-engine:testDebugUnitTest --no-daemon`: exit0; **2674 app cases /256 files; 219 scene cases /30 files**, no failures/errors/skips. Counts independently emitted by verified-build publisher from source-run logs. Includes actual prepared-frame native Robolectric tests, recorder tests and real overlay-service denied/revoked-permission regression.
+- CI `gradle :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon`: exit0; production/test Android compilation and instrumentation APK compilation.
+- CI `gradle :app:lintDebug :scene-engine:lintDebug --no-daemon`: exit0.
+- CI `gradle :app:assembleDebug --no-daemon`: exit0; exact source 4d557b7. JDK17/Gradle8.13/AGP8.13.2/Kotlin2.2.20/SDK36 unchanged.
+- API34 emulator: actual candidate install/launch/alive-after10s PASS; **20 instrumentation tests PASS**. Includes 14 SceneCompositorPixelTest cases (orientations/library-renderer/2K/100 start-stop cycles), 2 real ProjectionCapturePixelTest cases, 1 pre-broadcast reference Scene capture ownership test and 3 incident/privacy tests. These are not sustained live Scene/RTMP phone tests or proof of every active renderer's pixel parity.
+- CI `apksigner`, `zipalign`, native64-bit16KB packaging, upload-copy equality and publisher SHA/tag checks: exit0.
 
-Not executed: full Android compilation, Robolectric/native prepared-frame/recorder tests, device install, real EGL/codec fault injection, physical blocked-swap isolation, foreground-service/rotation/projection-revocation integration, 5/30-minute broadcasts and receiver soak. Earlier successful CI and old narrow compilation do not cover this candidate.
+The earlier local missing-SDK blocker was resolved using the existing remote workflow after commit/push authorization. One CI attempt stopped at the case-sensitive signing-alias check; the next compiled Android and exposed three test failures (two source-shape expectations and a missing overlay-permission fixture). Those were corrected without removing/disabling tests. Final run and publisher succeeded. Sandbox egress blocks Azure artifact/log hosts, so exact durable evidence is the run/check annotations and direct GitHub prerelease; no old APK substitution or redundant build workflow.
 
-## APK gate and exact blocker
-
-The intended build is `gradle :app:assembleDebug` with the repository's required Android toolchain/dependencies (or the existing authorized build infrastructure consuming the exact candidate). Local `gradlew` is absent, `gradle` is not installed, ANDROID_HOME is unset, and no SDK/build-tools/Maven cache is available. The cached android-35 API jar is not an SDK, dexer, resource packager or signer. Outbound access excludes the Google/Maven distribution hosts required by this project. No full build was attempted merely to reproduce these missing prerequisites. No redundant workflow was created or dispatched. No commit/push was made to enable a remote build without approval.
-
-Therefore package/versionCode/minSDK/signature/installability/SHA256 of a changed APK are **NOT VERIFIED**. There is no changed APK/download. Old A/B/C and v0.5.67 artifacts must not be represented as this candidate. Signing compatibility with the installed app remains unknown; do not silently uninstall/destroy user settings to work around it.
+Build commands/source/hash/signature/test counts and emulator result are also recorded in `verification/BROADCASTING-0.5.68-BUILD803.md`. Full CI logs remain in the linked run; selected non-private attestation is retained in that document.
 
 ## Phone-only acceptance protocol (prepared, NOT EXECUTED)
 
@@ -98,7 +120,9 @@ A/V checks need actual receiver observations (e.g. visible tap with audible clic
 
 No recommendation here changes the independent encoder cap, quality, PCM clock, source feature set or signing/install data policy. The next acceptance prerequisite is a full compilation of the exact working-tree candidate, followed by native/physical verification; passing the listed pure tests is not a substitute.
 
-## Authorized continuation — 0.5.68 (79)
+## Historical execution notes (superseded by final status above)
+
+### Authorized continuation — 0.5.68 (79)
 
 The earlier no-push/build blocker is superseded: user explicitly authorized committing/pushing all preserved work and completed changes. Preservation commit 9fc39eb is on the existing branch. Existing Android CI inspected: JDK17, Gradle8.13, AGP8.13.2, Kotlin2.2.20, compile/target SDK36, minSDK29. No dependency upgrade. Existing workflow already names APK `MobileGamingStreamer-<version>-debug.apk`, runs app+scene unit suites/lint and verifies pinned signer.
 

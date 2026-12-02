@@ -2,7 +2,7 @@
 
 ## Identity and scope
 
-Branch `arena/335c0c6e-mobilegamingstreamer`; original HEAD `a051ead604224dd9ab011d28a726c04d57753033`. Final HEAD remains unchanged unless explicitly stated. Inherited dirty work (renderer revision cache, transition/scheduling/status corrections, phone diagnostics and tests) is preserved. No installed APK identity is available. Known-good source: `c89d978374b6d5eb01a917b72a05fe5fa557a606`; Scene comparison: `68ae50e6798ef81dcd89532b50689a0b7ad96749`.
+Branch `arena/335c0c6e-mobilegamingstreamer`; original HEAD `a051ead604224dd9ab011d28a726c04d57753033`. Final delivery uses source 4d557b7f13beb917efbd1ee0f641d9e121c52aff; later commits contain CI artwork/publisher/report updates only. Original identity below is preserved for chronology. Inherited dirty work (renderer revision cache, transition/scheduling/status corrections, phone diagnostics and tests) is preserved. No installed APK identity is available. Known-good source: `c89d978374b6d5eb01a917b72a05fe5fa557a606`; Scene comparison: `68ae50e6798ef81dcd89532b50689a0b7ad96749`.
 
 Comparison run 46821152616 artifacts remain unchanged: A APK SHA256 `7d761e02ce096c6b97847eae45431101d6c6ab41c4849524a261a24f61773edb`; B/C same APK SHA256 `b411073967e84b06ca1f5f43ee754e273d40e71902aed3d730640b6eec0054e5`. Neither contains these working-tree edits. They are not candidate delivery artifacts.
 
@@ -178,3 +178,10 @@ Baseline rechecked: original a051ead; preserved changes pushed with authorizatio
 - FIX IMPLEMENTED: per-start callback captures generation/epoch and rejects stale callbacks; drain rejects source !== reader; orientation replacement detaches previous listener before releasing its reader (after successful replacement attachment; failed attachment must not orphan the original listener). Stop remains completion-aware. Native orientation/fault testing pending.
 
 Latest local checks: 117 Python PASS, 179 focused JVM /19 classes PASS, duplicate imports 638 files/0, upstream 60 exact+5 adaptations PASS, diff check PASS. Native, APK and physical statuses remain separate until CI/device evidence exists.
+
+## Final verification and delivery update (supersedes pending/blocker statements above)
+
+- Source4d557b7f13beb917efbd1ee0f641d9e121c52aff; CI46833456144 SUCCESS, publisher46835105805 SUCCESS. Full app2674 + scene219 JVM/Robolectric cases PASS with zero failures/errors/skips; Android production/unit/instrumentation compilation, lint, debug build and 20 API34 emulator instrumentation cases PASS. Local185focusedJVM/117Python and source-integrity/import/readiness checks PASS.
+- B03/B04 prepared snapshot/fade pixel tests and B14 recorder tests passed in full Robolectric suite. B07–B11 ownership corrections Android compiled/helper-tested; hardware driver fault injection remains NOT VERIFIED. B16 real service denied/revoked-permission test and render test passed. B17 native prepared Scene retains valid old pixels until registry stop; no sustained capture recovery claim. B18 three executable CaptureEpoch tests prove stale/teardown rejection and serialized inflight publication/reset; Android orientation on user's device remains NOT TESTED.
+- APK MobileGamingStreamer-0.5.68-debug.apk, version79, debug package, SHA256fc235b21af596c02e93e4637c2ad2c5cf9b8e928a3693e4d2d8fd478b30ffd72. Signature/alignment/metadata/native packaging/emulator install PASS. Direct download and source attestation in implementation report and verification/BROADCASTING-0.5.68-BUILD803.md.
+- INVESTIGATED / scoped ROOT CAUSE PROVEN / FIX IMPLEMENTED / UNIT TESTED / ANDROID COMPILED / APK BUILT / APK VERIFIED; PHYSICALLY TESTED=NOT TESTED. Specific supplied overlay crash cannot be conclusively timestamp-correlated with the screen-feed incident; other stalls remain diagnosable, not automatically fixed. Full GPU-native rendering, shared-EGL swap isolation, retry after uncertain native close and sustained receiver A/V/thermal/soak remain outside verified acceptance.
