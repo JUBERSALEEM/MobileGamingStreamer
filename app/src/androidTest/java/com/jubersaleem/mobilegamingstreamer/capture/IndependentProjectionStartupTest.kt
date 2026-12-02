@@ -58,7 +58,12 @@ class IndependentProjectionStartupTest {
                     override fun onAllPipelinesEnded() = Unit
                 })
             engine = capture
-            assertTrue("Independent capture setup failed", capture.start(initialWidth, initialHeight))
+            var started = false
+            // Production start runs on the service/main looper. In particular, initial resize
+            // callbacks must survive that looper waiting for EGL-owner setup to finish.
+            instrumentation.runOnMainSync { started = capture.start(initialWidth, initialHeight) }
+            assertTrue("Independent capture setup failed", started)
+            assertTrue("Engine does not own its VirtualDisplay", capture.ownsCapture)
             val deadline = SystemClock.elapsedRealtime() + 7_000
             var acquisitions = 0
             while (SystemClock.elapsedRealtime() < deadline && acquisitions < 3) {
