@@ -8,7 +8,7 @@ import com.jubersaleem.mobilegamingstreamer.chat.ChatQuotaLedger
  *
  * Design rules pinned here:
  *  - Stats polling: ONE combined videos.list per poll (DirectStats),
- *    user-selectable cadence — 60 s NORMAL (default), 120 s BATTERY
+ *    user-selectable cadence — 5 min NORMAL (default), 10 min BATTERY
  *    SAVER, MANUAL (user-triggered only). Failures back off ≥ 60 s;
  *    quota exhaustion slows to a bounded 5-minute retry and marks the
  *    data stale instead of burning units that cannot succeed.
@@ -30,9 +30,9 @@ object YouTubeSessionTelemetry {
 
     /** User-selectable dashboard statistics cadence. */
     enum class StatsMode(val label: String) {
-        /** 60 s — the default (1 unit/minute). */
+        /** 5 min — default, 288 automatic calls/day. */
         NORMAL("Low quota (5 min)"),
-        /** 120 s — battery saver (1 unit/2 minutes). */
+        /** 10 min — saver, 144 automatic calls/day. */
         BATTERY_SAVER("Battery saver (10 min)"),
         /** No automatic polls; the user taps REFRESH. */
         MANUAL("Manual only")

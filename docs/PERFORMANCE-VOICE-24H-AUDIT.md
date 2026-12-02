@@ -18,3 +18,5 @@ Baseline72d8796 / APK0.5.69(80). User reports this APK now works. Preserve the v
 ## Physical gates still required
 
 Compare exact moving-game/Scene profiles, source and encoder/output5/30rates, receiver movement/A-V, battery/thermal trend on the same S25Ultra conditions; include30minute segments and24hour quota/connection soak. Listen to quiet/loud speech, fan/AC, pauses and headphones/speaker route; validate no clipped syllables or missing required teammate audio. Do not confuse emulator/compiler/syntheticPCM results with this proof.
+
+First CI46863823439 failed during Gradle configuration/signingReport before source compilation. Existing short line-by-line annotations omitted the useful cause; direct Actions logs are inaccessible from this sandbox (results-receiver EOF). Extend the same existing workflow failure excerpt to plain-console stacktrace in one bounded annotation, rather than adding a workflow or skipping the failure. Local198focusedJVM and117Python tests PASS, not Android compilation.
