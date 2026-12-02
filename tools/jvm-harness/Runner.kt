@@ -30,8 +30,13 @@ fun main(args: Array<String>) {
             .filter { it.isAnnotationPresent(org.junit.Test::class.java) }
             .sortedBy { it.name }
         for (method in methods) {
+            var instance: Any? = null
             try {
-                val instance = cls.getDeclaredConstructor().newInstance()
+                instance = cls.getDeclaredConstructor().newInstance()
+                for (setup in cls.declaredMethods.filter { it.isAnnotationPresent(org.junit.Before::class.java) }) {
+                    setup.isAccessible = true
+                    setup.invoke(instance)
+                }
                 method.isAccessible = true
                 method.invoke(instance)
                 passed++
@@ -44,6 +49,19 @@ fun main(args: Array<String>) {
             } catch (e: Throwable) {
                 failed++
                 println("FAIL $name.${method.name}: $e")
+            } finally {
+                val created = instance
+                if (created != null) {
+                    for (teardown in cls.declaredMethods.filter { it.isAnnotationPresent(org.junit.After::class.java) }) {
+                        try {
+                            teardown.isAccessible = true
+                            teardown.invoke(created)
+                        } catch (e: Throwable) {
+                            failed++
+                            println("FAIL $name.<after ${teardown.name}>: ${e.cause ?: e}")
+                        }
+                    }
+                }
             }
         }
     }

@@ -22,7 +22,7 @@ data class BroadcastMetadata(
     val category: String = "Gaming",
     val gameName: String = "BGMI",
     val thumbnailRef: String = "",
-    val privacy: String = "unlisted"
+    val privacy: String = "public"
 ) {
     /** True when every field is within the app's own limits. */
     val valid: Boolean

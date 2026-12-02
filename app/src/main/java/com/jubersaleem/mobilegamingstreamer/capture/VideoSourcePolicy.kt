@@ -39,9 +39,10 @@ object VideoSourcePolicy {
     fun shouldUseSceneSource(
         explicitSceneExtra: Boolean,
         streamableSpecCount: Int,
-        pristineDefaultScene: Boolean
+        pristineDefaultScene: Boolean,
+        screenLayoutPresent: Boolean = false
     ): Boolean {
-        if (explicitSceneExtra) return true
+        if (explicitSceneExtra || screenLayoutPresent) return true
         if (streamableSpecCount <= 0) return false
         return !pristineDefaultScene
     }

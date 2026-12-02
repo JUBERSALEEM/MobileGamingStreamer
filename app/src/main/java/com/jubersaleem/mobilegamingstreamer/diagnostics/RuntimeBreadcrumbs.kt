@@ -13,7 +13,7 @@ package com.jubersaleem.mobilegamingstreamer.diagnostics
  *
  * Discipline: events are SHORT tags. Callers must never pass tokens,
  * URLs, stream keys or chat content — [CrashReportFormat] re-scrubs
- * at report time as defense in depth.
+ * before persistence and at report time as defense in depth.
  */
 object RuntimeBreadcrumbs {
     @Volatile

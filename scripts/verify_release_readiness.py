@@ -3,6 +3,7 @@
 from pathlib import Path
 import re
 import sys
+import xml.etree.ElementTree as ET
 
 root = Path(__file__).resolve().parents[1]
 manifest = (root / "app/src/main/AndroidManifest.xml").read_text(encoding="utf-8")
@@ -17,8 +18,14 @@ def require(condition, message):
         errors.append(message)
 
 require('android:allowBackup="false"' in manifest, "App backup must remain disabled.")
-require('android:foregroundServiceType="mediaProjection|microphone"' in manifest,
+android = "{http://schemas.android.com/apk/res/android}"
+rtmp = next((service for service in ET.fromstring(manifest).iter("service")
+             if service.get(android + "name") == ".capture.RtmpBroadcastService"), None)
+foreground_types = set(rtmp.get(android + "foregroundServiceType", "").split("|")) if rtmp is not None else set()
+require({"mediaProjection", "microphone"}.issubset(foreground_types),
         "RTMP service must declare mediaProjection and microphone foreground-service types.")
+require("camera" in foreground_types and "android.permission.FOREGROUND_SERVICE_CAMERA" in manifest,
+        "Reference camera scenes require the camera foreground-service type and permission.")
 require('android:name=".capture.ScreenCaptureService"' in manifest,
         "Screen capture test service declaration is missing.")
 for permission in (

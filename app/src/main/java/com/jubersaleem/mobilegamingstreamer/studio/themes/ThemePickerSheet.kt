@@ -1,5 +1,10 @@
 package com.jubersaleem.mobilegamingstreamer.studio.themes
 
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactSpace
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactCorner
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactSp
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactLineSp
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -68,14 +73,14 @@ fun ThemePickerSheet(
         containerColor = p.surface
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            modifier = Modifier.padding(horizontal = 16.compactSpace).padding(bottom = 24.compactSpace),
+            verticalArrangement = Arrangement.spacedBy(10.compactSpace)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = "SCENE THEMES — CAPTURED LAYER STYLES",
                     color = p.muted,
-                    fontSize = 9.sp,
+                    fontSize = 9.compactSp,
                     fontWeight = FontWeight.ExtraBold,
                     letterSpacing = 1.1.sp,
                     modifier = Modifier.weight(1f)
@@ -89,17 +94,17 @@ fun ThemePickerSheet(
             Text(
                 text = "Applying styles every layer of this scene; identity, geometry, and sources are untouched.",
                 color = p.muted,
-                fontSize = 11.sp,
-                lineHeight = 16.sp
+                fontSize = 11.compactSp,
+                lineHeight = 16.compactLineSp
             )
             if (themes.isEmpty()) {
                 Text(
                     text = "No themes yet. Style a layer, then SAVE STYLE AS THEME in its inspector.",
                     color = p.muted,
-                    fontSize = 11.sp
+                    fontSize = 11.compactSp
                 )
             }
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(10.compactSpace)) {
                 items(themes, key = { it.id }) { theme ->
                     ThemeRow(
                         theme = theme,
@@ -134,20 +139,20 @@ private fun ThemeRow(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(22.dp))
-            .then(clayInsetModifier(RoundedCornerShape(22.dp), rim = false))
-            .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+            .clip(RoundedCornerShape(22.compactCorner))
+            .then(clayInsetModifier(RoundedCornerShape(22.compactCorner), rim = false))
+            .padding(12.compactSpace),
+        verticalArrangement = Arrangement.spacedBy(10.compactSpace)
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.compactSpace)
         ) {
             ThemeDots(theme = theme)
             Text(
                 text = theme.name,
                 color = p.text,
-                fontSize = 13.sp,
+                fontSize = 13.compactSp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
                 modifier = Modifier.weight(1f)
@@ -184,7 +189,7 @@ private fun ThemeRow(
 @Composable
 private fun ThemeDots(theme: StreamSceneTheme) {
     val p = LocalMgsPalette.current
-    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+    Row(horizontalArrangement = Arrangement.spacedBy(4.compactSpace)) {
         listOf(
             theme.textColor,
             theme.backgroundColor,

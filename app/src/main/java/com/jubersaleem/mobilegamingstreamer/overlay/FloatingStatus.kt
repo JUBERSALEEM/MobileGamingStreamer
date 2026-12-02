@@ -9,7 +9,7 @@ import com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle
  * source: the service's broadcast status (active flag and status message)
  * or a stop the user has confirmed. Nothing is inferred from a timer.
  */
-enum class FloatingStatus { IDLE, STARTING, RECONNECTING, LIVE, PARTIAL, STOPPING, ERROR }
+enum class FloatingStatus { IDLE, STARTING, RECONNECTING, LIVE, DEGRADED, PARTIAL, STOPPING, ERROR }
 
 /**
  * Maps the broadcast status to a floating state.
@@ -28,6 +28,7 @@ fun floatingStatusFor(
     stopRequested: Boolean
 ): FloatingStatus = when {
     active && stopRequested -> FloatingStatus.STOPPING
+    message.startsWith(BroadcastStatusMessages.DEGRADED_PREFIX) -> FloatingStatus.DEGRADED
     active -> FloatingStatus.LIVE
     // A dual session with some outputs live and some not. It is never LIVE, and
     // it keeps a stop control because it is still on the air. Matched by the
@@ -36,7 +37,9 @@ fun floatingStatusFor(
     message.startsWith(BroadcastStatusMessages.PARTLY_LIVE_PREFIX) && stopRequested ->
         FloatingStatus.STOPPING
     message.startsWith(BroadcastStatusMessages.PARTLY_LIVE_PREFIX) -> FloatingStatus.PARTIAL
-    kind == BroadcastStatusKind.STARTING && stopRequested -> FloatingStatus.STOPPING
+    (kind == BroadcastStatusKind.STARTING || kind == BroadcastStatusKind.RECONNECTING) && stopRequested ->
+        FloatingStatus.STOPPING
+    kind == BroadcastStatusKind.RECONNECTING -> FloatingStatus.RECONNECTING
     kind == BroadcastStatusKind.STARTING && message.contains("reconnect", ignoreCase = true) ->
         FloatingStatus.RECONNECTING
     kind == BroadcastStatusKind.STARTING -> FloatingStatus.STARTING
@@ -66,11 +69,37 @@ fun FloatingStatus.gatedByLifecycle(directPhase: String, directLiveConfirmed: Bo
     }
 }
 
+/**
+ * P0 GO-LIVE startup promotion: the ACTIVITY-side Direct phases
+ * (before the RTMP service exists) must be visible on the overlay
+ * too. Without this, an armed overlay shows a bare IDLE chip through
+ * the whole prepare/auth/provision/consent window — and, worst, AFTER
+ * a failed GO LIVE (the reported misleading-IDLE defect).
+ *
+ * - FAILED → ERROR (the failure reason travels on the status message).
+ * - PROVISIONING on an otherwise IDLE chip → STARTING (honest work in
+ *   flight; never LIVE).
+ * - Everything else returns the input unchanged (STARTING/LIVE and the
+ *   service-owned states are already correct or more specific).
+ *
+ * Pure — unit-tested alongside [gatedByLifecycle].
+ */
+fun FloatingStatus.withDirectPhase(directPhase: String): FloatingStatus {
+    val phases = DirectLifecycle.DirectPhase
+    return when {
+        directPhase == phases.FAILED -> FloatingStatus.ERROR
+        directPhase == phases.PROVISIONING && this == FloatingStatus.IDLE ->
+            FloatingStatus.STARTING
+        else -> this
+    }
+}
+
 /** The word the card and tests show for each state. */
 fun FloatingStatus.label(): String = when (this) {
     FloatingStatus.IDLE -> "IDLE"
     FloatingStatus.STARTING -> "STARTING"
     FloatingStatus.RECONNECTING -> "RECONNECTING"
+    FloatingStatus.DEGRADED -> "DEGRADED"
     FloatingStatus.LIVE -> "LIVE"
     FloatingStatus.PARTIAL -> "PARTLY LIVE"
     FloatingStatus.STOPPING -> "STOPPING"

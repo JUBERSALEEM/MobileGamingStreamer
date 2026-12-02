@@ -35,7 +35,7 @@ class FloatingPillTest {
         assertEquals("LIVE", sample.chipWord())
         assertEquals(null, LiveDashboardState.measurementSample(FloatingStatus.IDLE, now).messages)
 
-        val service = java.io.File("src/main/java/com/jubersaleem/mobilegamingstreamer/overlay/FloatingControlService.kt").readText()
+        val service = mainSource("overlay/FloatingControlService.kt")
         val sampleAt = service.indexOf("LiveDashboardState.measurementSample(")
         val realAt = service.indexOf("view.render(\n            LiveDashboardState(")
         assertTrue("the sample is used", sampleAt > 0)
@@ -47,21 +47,34 @@ class FloatingPillTest {
     fun thePillNeverShowsAStopButton() {
         // The compact pill's only controls are the icon and the expand target.
         // Stop is in the card, behind confirmation. This reads the view source.
-        val view = java.io.File("src/main/java/com/jubersaleem/mobilegamingstreamer/overlay/LiveDashboardView.kt").readText()
+        val view = mainSource("overlay/LiveDashboardView.kt")
         assertFalse(view.contains("\"STOP"))
         assertTrue(view.contains("Expand floating controls"))
     }
 
     @Test
     fun theGapsAreStartMarginsSoTheRowHasNoSpacerViews() {
-        val view = java.io.File("src/main/java/com/jubersaleem/mobilegamingstreamer/overlay/LiveDashboardView.kt").readText()
+        val view = mainSource("overlay/LiveDashboardView.kt")
         assertTrue(view.contains("marginStart = metrics.gapTightPx"))
         assertFalse("no spacer views in the row", view.contains("space("))
     }
 
     @Test
     fun thePillIsAlwaysTheCompactMetricSet() {
-        val service = java.io.File("src/main/java/com/jubersaleem/mobilegamingstreamer/overlay/FloatingControlService.kt").readText()
+        val service = mainSource("overlay/FloatingControlService.kt")
         assertTrue(service.contains("LiveDashboardMetrics.forDensity(density, expanded = false, colors = colors)"))
     }
+}
+
+/**
+ * Read a main-source file, resolving the path from BOTH module layouts:
+ * Gradle runs tests with cwd at app/, the JVM harness at the repo root.
+ */
+private fun mainSource(path: String): String {
+    val candidates = listOf(
+        java.io.File("app/src/main/java/com/jubersaleem/mobilegamingstreamer/$path"),
+        java.io.File("src/main/java/com/jubersaleem/mobilegamingstreamer/$path")
+    )
+    return candidates.firstOrNull { it.isFile }?.readText()
+        ?: throw AssertionError("missing source: $path")
 }

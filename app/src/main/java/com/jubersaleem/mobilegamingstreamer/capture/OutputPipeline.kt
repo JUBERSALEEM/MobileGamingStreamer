@@ -1,5 +1,7 @@
 package com.jubersaleem.mobilegamingstreamer.capture
 
+import com.jubersaleem.mobilegamingstreamer.sceneengine.VideoPipelineProbe as Probe
+
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
 import android.media.MediaFormat
@@ -15,17 +17,36 @@ import java.util.concurrent.atomic.AtomicBoolean
  * Phase 2 (Android layer): ONE independent output pipeline.
  *
  * Owns exactly one `MediaCodec`, one input `Surface` (drawn into by the
- * shared GL renderer), one drain thread and one `RtmpClient`. Two of
- * these running side by side is "two independent encoders": their
- * resolutions, frame rates, SPS/PPS and transport are separate, so a
- * failure in one cannot touch the other.
+ * shared GL renderer), one drain thread, and the transport for the CURRENT
+ * connection. Two of these running side by side is "two independent
+ * encoders": their resolutions, frame rates, SPS/PPS and transport are
+ * separate, so a failure in one cannot touch the other.
+ *
+ * ## Transport generations (independent reconnection)
+ * A transport (`RtmpClient`) lives for one connection only. When it is lost,
+ * [openTransport] creates a NEW client for the next generation. The encoder,
+ * its input surface and the shared renderer stay alive, so the healthy output
+ * is never touched. Each client's callbacks carry its generation, and any
+ * callback from a generation that is no longer current is dropped here, so
+ * a late socket event from an old connection cannot change a replacement.
+ *
+ * Per-connection state is reset on the drain thread when the generation
+ * changes: the LIVE proof ([onMediaSent]) and the keyframe gate. The SPS/PPS
+ * declaration is cached and re-sent to each new client before it connects.
+ *
+ * ## Suspension
+ * [supersedeTransport] suspends media. While suspended, encoded frames are
+ * withheld rather than queued for a dead socket. Media resumes only when the
+ * new generation connects ([resumeMedia]), and the new transport starts on a
+ * keyframe.
  *
  * ## What this class deliberately does NOT own
  * - the capture session (`MediaProjection`) — there is still exactly one,
  *   owned by the service;
  * - the EGL context — shared, owned by [DualOutputEngine];
  * - the audio encoder — encoding audio twice would capture the mic twice
- *   and drift two clocks apart.
+ *   and drift two clocks apart. Audio declaration is re-sent by the engine
+ *   when a generation connects.
  *
  * ## Honesty
  * Encoded output is only ever produced by this pipeline's own codec. It
@@ -40,57 +61,100 @@ class OutputPipeline(
     val fps: Int,
     val bitrateBps: Int,
     val encoderName: String,
-    private val checker: ConnectChecker,
+    private val transport: TransportListener,
     /**
      * Called when the drain loop dies while this pipeline is still running.
      * Without it a dead loop leaves the output reporting LIVE with no media.
      */
     private val onFatal: ((String) -> Unit)? = null,
     /**
-     * Called once, on the drain thread, when the transport reports that a
-     * video frame has actually been written to the socket. This is the only
-     * evidence that lets a pipeline report LIVE: a connection alone is not
-     * media. The library counter only moves once its sender is running, so a
-     * frame dropped before publish is never counted.
+     * Called on the drain thread when the transport reports that a video frame
+     * has actually been written to the socket, with the generation that did
+     * it. This is the only evidence that lets a pipeline report LIVE: a
+     * connection alone is not media. The engine ignores a stale generation.
      */
-    private val onMediaSent: (() -> Unit)? = null,
+    private val onMediaSent: ((Long) -> Unit)? = null,
+    private val onMeasuredBitrate: ((Long) -> Unit)? = null,
     /**
      * The workspace I-frame interval, in seconds, as requested. This pipeline
      * owns its own copy: the value is coerced to the supported 1–4 s window
      * here, so a bad request never reaches MediaCodec, and no other pipeline
      * shares this encoder's configuration.
      */
-    requestedIframeSeconds: Int = EncoderConfig.DEFAULT_IFRAME_SECONDS
+    requestedIframeSeconds: Int = EncoderConfig.DEFAULT_IFRAME_SECONDS,
+    private val audioSampleRate: Int = 48_000,
+    val diagnosticLane: Int = 1,
+    private val onVideoFormat: ((Int, Int, String?) -> Unit)? = null
 ) {
+    /** Receives transport events, each tagged with the generation that produced it. */
+    interface TransportListener {
+        /** The transport of [generation] accepted the publish. Not LIVE: that needs media. */
+        fun onTransportConnected(generation: Long)
+
+        /** The transport of [generation] was lost or refused. Stale generations never arrive. */
+        fun onTransportLost(generation: Long, reason: FailureReason, detail: String)
+    }
+
     /** The interval this encoder is configured with (1–4 s, default 2). */
     val iframeSeconds: Int = EncoderConfig.iframeOrDefault(requestedIframeSeconds)
 
-    /** Drain-thread only. Makes the media callback fire exactly once. */
+    /** Drain-thread only. Makes the media callback fire once per transport generation. */
     private var mediaReported = false
+
+    /** Drain-thread only. A new transport must begin on a keyframe. */
+    private var awaitingKeyframe = true
 
     /** Drain-thread only. Bounds this output's own transport backlog. */
     private val backlog = VideoBacklogPolicy.forOutput(fps)
+    private val keyframeCadence = KeyframeCadence()
 
-    private var codec: MediaCodec? = null
+    @Volatile private var codec: MediaCodec? = null
     private var inputSurface: Surface? = null
     private var drainThread: Thread? = null
     private val running = AtomicBoolean(false)
+    private val releaseCompletion = ResourceCompletion()
     private val info = MediaCodec.BufferInfo()
 
-    private val client = RtmpClient(checker)
+    /** Serialises generation changes, the client swap and the release. */
+    private val transportLock = Any()
+
+    /** Monotonic transport identity. Written only under [transportLock]. */
+    @Volatile private var generation: Long = INITIAL_GENERATION
+
+    /** Generation whose transport has connected. Lets a watchdog tell "still connecting". */
+    @Volatile private var connectedGeneration: Long = 0L
+
+    /** Set once [release] has begun. No transport may be opened after it. */
+    @Volatile private var closed = false
+
+    /** Media is withheld while true: an outage is in progress or no transport is up. */
+    @Volatile private var suspended = true
+
+    @Volatile private var activeClient: RtmpClient = RtmpClient(gatedChecker(INITIAL_GENERATION))
 
     @Volatile private var sentSpsPps = false
+
+    /** The codec's SPS/PPS, cached so every later transport can be declared before it connects. */
+    @Volatile private var cachedSps: ByteArray? = null
+    @Volatile private var cachedPps: ByteArray? = null
+
     @Volatile private var startedAtMs = 0L
     @Volatile private var frameCount = 0L
     @Volatile private var lastError: String? = null
 
-    /** True once the codec is producing and the transport is connected. */
+    /** True once the codec is producing. */
     val isActive: Boolean get() = running.get()
 
     /** Encoded frames this pipeline has produced (its own, not shared). */
     val encodedFrames: Long get() = frameCount
 
     val lastErrorLine: String? get() = lastError
+
+    /** The transport generation currently allowed to act. */
+    fun currentGeneration(): Long = generation
+
+    /** True once the transport of [gen] has connected at least once. */
+    fun hasConnected(gen: Long): Boolean = connectedGeneration == gen
 
     /** Measured fps since start; 0 when nothing has been encoded yet. */
     fun measuredFps(): Double {
@@ -119,6 +183,7 @@ class OutputPipeline(
             )
             setInteger(MediaFormat.KEY_BIT_RATE, bitrateBps)
             setInteger(MediaFormat.KEY_FRAME_RATE, fps)
+            setInteger(MediaFormat.KEY_ROTATION, 0)
             // Requested per pipeline from the workspace setting. Whether the
             // hardware honours it is device-verified only, not assumed here.
             setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, iframeSeconds)
@@ -130,18 +195,21 @@ class OutputPipeline(
             }
         }
         val active = try {
-            if (encoderName.isNotBlank()) {
-                MediaCodec.createByCodecName(encoderName)
-            } else {
-                MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
-            }
+            // A generic MIME lookup can choose software despite hardware preflight.
+            val hardware = EncoderCapabilityProbe.listSurfaceAvcEncoders().firstOrNull {
+                (encoderName.isBlank() || it.name == encoderName) &&
+                    EncoderCapabilityProbe.isComboSupported(listOf(it), width, height, fps)
+            } ?: throw IllegalStateException("No matching hardware H.264 encoder for ${width}x$height@$fps")
+            MediaCodec.createByCodecName(hardware.name)
         } catch (error: Exception) {
             lastError = "encoder create failed: " + (error.message ?: "unknown")
             return null
         }
+        var createdSurface: Surface? = null
         return try {
             active.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
             val surface = active.createInputSurface()
+            createdSurface = surface
             active.start()
             codec = active
             inputSurface = surface
@@ -161,13 +229,14 @@ class OutputPipeline(
                 active.stop()
             } catch (_: Exception) {
             }
-            active.release()
+            try { active.release() } catch (_: Exception) { }
+            try { createdSurface?.release() } catch (_: Exception) { }
             null
         }
     }
 
     /**
-     * Send one shared audio access unit.
+     * Send one shared audio access unit on the current transport.
      *
      * Audio is encoded ONCE by the engine and fanned out here, so every
      * output carries the same AAC frames on the same clock. Each client
@@ -175,24 +244,34 @@ class OutputPipeline(
      * `BaseSender.sendMediaFrame`), so sharing it is safe.
      */
     fun sendAudio(buffer: ByteBuffer, info: MediaCodec.BufferInfo) {
-        client.sendAudio(buffer, info)
+        val client = synchronized(transportLock) {
+            if (closed || suspended) return
+            activeClient
+        }
+        // Each destination gets independent cursor/metadata state, not another sender's mutations.
+        val frameInfo = MediaCodec.BufferInfo().apply {
+            set(info.offset, info.size, info.presentationTimeUs, info.flags)
+        }
+        client.sendAudio(buffer.duplicate(), frameInfo)
     }
 
     /**
      * Declare the AAC stream before the first audio frame.
      *
      * Verified against RootEncoder 2.8.1: `RtmpClient` exposes only
-     * `setAudioInfo(sampleRate, isStereo)` and `RtmpSender` builds the
-     * AAC sequence header itself (`AacPacket.sendAudioInfo`). There is no
+     * `setAudioInfo(sampleRate, isStereo)` and `RtmpSender` builds the AAC
+     * sequence header itself (`AacPacket.sendAudioInfo`). There is no
      * ByteBuffer overload, so the encoder's csd-0 must NOT be passed here.
      */
     fun sendAudioInfo() {
-        client.setAudioCodec(com.pedro.common.AudioCodec.AAC)
-        client.setAudioInfo(SAMPLE_RATE, true)
+        activeClient.setAudioCodec(com.pedro.common.AudioCodec.AAC)
+        activeClient.setAudioInfo(audioSampleRate, true)
     }
 
-    /** Connect this pipeline's own transport. */
-    fun connect(url: String) {
+    private fun configure(client: RtmpClient) {
+        // Declare audio before RTMP connect builds its metadata/packetizers.
+        client.setAudioCodec(com.pedro.common.AudioCodec.AAC)
+        client.setAudioInfo(audioSampleRate, true)
         client.setVideoCodec(VideoCodec.H264)
         client.setVideoResolution(width, height)
         client.setFps(fps)
@@ -201,9 +280,112 @@ class OutputPipeline(
         try {
             client.resizeCache(VideoBacklogPolicy.queueCapacityFor(fps))
         } catch (error: RuntimeException) {
-            Log.w(TAG, "[$id] could not bound transport queue: ${error.message}")
+            Log.w(TAG, "[$id] could not bound transport queue: ${error.javaClass.simpleName}")
         }
-        client.connect(url)
+    }
+
+    /** Connect the first transport. Generation [INITIAL_GENERATION]. */
+    fun connect(url: String) {
+        if (!isCurrent(INITIAL_GENERATION)) return
+        val current = activeClient
+        configure(current)
+        try {
+            current.connect(url)
+        } catch (_: RuntimeException) {
+            if (isCurrent(INITIAL_GENERATION)) {
+                transport.onTransportLost(INITIAL_GENERATION, FailureReason.TRANSPORT_FAILED, "connect call failed")
+            }
+        }
+        if (!isCurrent(INITIAL_GENERATION)) closeTransport(current)
+    }
+
+    /**
+     * Open a NEW transport generation for a reconnect attempt, to the SAME
+     * [url] the output was created with. The encoder and surface are reused.
+     *
+     * @return the new generation, or [NO_TRANSPORT] when the pipeline is already
+     *   released (nothing is connected then).
+     */
+    fun openTransport(url: String): Long {
+        val opened: Pair<Long, RtmpClient>? = synchronized(transportLock) {
+            if (closed) {
+                null
+            } else {
+                val gen = generation + 1
+                generation = gen
+                val client = RtmpClient(gatedChecker(gen))
+                configure(client)
+                // Declare the video before connecting: the new transport must not
+                // wait for the codec to re-announce SPS/PPS, which it does once.
+                val sps = cachedSps
+                val pps = cachedPps
+                if (sps != null && pps != null) {
+                    client.setVideoInfo(ByteBuffer.wrap(sps), ByteBuffer.wrap(pps), null)
+                }
+                activeClient = client
+                Pair(gen, client)
+            }
+        }
+        if (opened == null) return NO_TRANSPORT
+        val (gen, client) = opened
+        try {
+            client.connect(url)
+        } catch (error: RuntimeException) {
+            // Reported as a failed attempt of THIS generation, never silently dropped.
+            transport.onTransportLost(gen, FailureReason.TRANSPORT_FAILED, "connect call failed")
+        }
+        // A release that began while connect was running may have missed this
+        // client. Close it here so no socket outlives the pipeline.
+        if (closed) closeTransport(client)
+        return gen
+    }
+
+    /**
+     * End the current transport generation, without touching the socket. Its
+     * late callbacks are dropped from this point on, and media is suspended.
+     * The encoder keeps running, so a later [openTransport] reuses it.
+     *
+     * Returns the superseded client for [closeTransport]. Callers invoke that
+     * OUTSIDE their own locks: a socket close may join a sender thread that is
+     * itself waiting on those locks.
+     */
+    fun supersedeTransport(): RtmpClient = synchronized(transportLock) {
+        generation += 1
+        suspended = true
+        activeClient
+    }
+
+    /** Snapshot belongs to one transport generation; never blocks on network I/O. */
+    fun transportProgress(): Pair<Long, Long>? = synchronized(transportLock) {
+        if (closed || suspended) null else generation to activeClient.bytesSend
+    }
+
+    fun deliverySnapshot(): com.pedro.rtmp.rtmp.DeliveryStats.Snapshot = activeClient.deliveryStats.snapshot()
+
+    fun diagnosticSentFrames(): Long? = synchronized(transportLock) {
+        if (closed || suspended) null else activeClient.sentVideoFrames
+    }
+
+    /** Close a client returned by [supersedeTransport]. Safe to call with any client. */
+    fun closeTransport(superseded: RtmpClient, requireCompletion: Boolean = false) {
+        try { superseded.disconnect() }
+        catch (error: Exception) {
+            Probe.record(Probe.Stage.STAGE_ERROR, lane = diagnosticLane)
+            Log.w(TAG, "[$id] transport close failed: " + error.javaClass.simpleName)
+            if (requireCompletion) throw error
+        }
+    }
+
+    /**
+     * Resume media after [gen] connected. Ignored for a stale generation. The
+     * next frame sent is a keyframe, which the codec is asked for now.
+     */
+    fun resumeMedia(gen: Long) {
+        if (gen != generation) return
+        if (suspended) {
+            suspended = false
+            requestKeyframe()
+        }
     }
 
     /** Video frames withheld by the backlog policy (diagnostics). */
@@ -211,8 +393,22 @@ class OutputPipeline(
 
     fun disconnect() {
         try {
-            client.disconnect()
+            activeClient.disconnect()
         } catch (_: Exception) {
+        }
+    }
+
+    /** Runtime retune: no projection, reconnect or YouTube API dependency. */
+    fun setVideoBitrate(bps: Int): Boolean {
+        val active = codec ?: return false
+        return try {
+            active.setParameters(android.os.Bundle().apply {
+                putInt(MediaCodec.PARAMETER_KEY_VIDEO_BITRATE, bps)
+            })
+            true
+        } catch (error: Exception) {
+            Log.w(TAG, "[$id] bitrate retune refused: ${error.javaClass.simpleName}")
+            false
         }
     }
 
@@ -226,51 +422,130 @@ class OutputPipeline(
         }
     }
 
+    /** Callbacks for one transport generation. Stale ones are dropped here. */
+    private fun gatedChecker(gen: Long): ConnectChecker = object : ConnectChecker {
+        override fun onConnectionStarted(url: String) {
+            Log.i(TAG, "[$id] connecting (transport $gen)")
+        }
+
+        override fun onConnectionSuccess() {
+            if (!isCurrent(gen)) return
+            connectedGeneration = gen
+            // The engine declares audio and promotes the transport to CONNECTED
+            // first. Media resumes only after that, so audio precedes video.
+            transport.onTransportConnected(gen)
+            resumeMedia(gen)
+        }
+
+        override fun onConnectionFailed(reason: String) {
+            Log.w(TAG, "[$id] connection failed (transport $gen): ${sanitizeDiagnosticText(reason)}")
+            if (isCurrent(gen)) {
+                transport.onTransportLost(gen, FailureReason.TRANSPORT_FAILED, "connection failed")
+            }
+        }
+
+        override fun onDisconnect() {
+            Log.i(TAG, "[$id] disconnected (transport $gen)")
+            if (isCurrent(gen)) {
+                transport.onTransportLost(gen, FailureReason.TRANSPORT_FAILED, "disconnected")
+            }
+        }
+
+        override fun onAuthError() {
+            Log.w(TAG, "[$id] auth error (transport $gen)")
+            // A refused stream key is permanent: retrying the same key cannot help.
+            if (isCurrent(gen)) {
+                transport.onTransportLost(gen, FailureReason.AUTH_REFUSED, "authentication refused")
+            }
+        }
+
+        override fun onAuthSuccess() {
+        }
+
+        override fun onNewBitrate(bitrate: Long) {
+            if (isCurrent(gen)) onMeasuredBitrate?.invoke(bitrate.coerceAtLeast(0L))
+        }
+    }
+
+    private fun isCurrent(gen: Long): Boolean = !closed && generation == gen
+
     private fun drain(active: MediaCodec) {
+        // Drain-thread view of the transport generation.
+        var seenGeneration = generation
         while (running.get()) {
             try {
+                val current = generation
+                if (current != seenGeneration) {
+                    // A new transport: its own LIVE proof and its own keyframe gate.
+                    seenGeneration = current
+                    mediaReported = false
+                    awaitingKeyframe = true
+                }
+                val drainAt = Probe.start()
                 val index = active.dequeueOutputBuffer(info, 10_000)
+                Probe.record(Probe.Stage.ENCODER_DRAIN_WAIT, drainAt, lane = diagnosticLane)
                 when {
                     index >= 0 -> {
-                        val buffer: ByteBuffer? = try {
-                            active.getOutputBuffer(index)
-                        } catch (_: Exception) {
-                            null
-                        }
-                        if (buffer != null && info.size > 0) {
-                            if (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0) {
-                                // For AVC this buffer carries SPS+PPS
-                                // concatenated with start codes, which
-                                // `setVideoInfo` cannot accept (it needs
-                                // them separate and pps non-null). The
-                                // separate buffers arrive via
-                                // INFO_OUTPUT_FORMAT_CHANGED, which the
-                                // MediaCodec contract guarantees before
-                                // the first frame; that path sends them.
-                            } else {
-                                frameCount++
-                                val isKeyframe = (info.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME) != 0
-                                // Bounded backlog: a stalled transport must not flush
-                                // seconds of stale video in a burst after it recovers.
-                                when (backlog.onVideoFrame(client.getItemsInCache(), isKeyframe)) {
-                                    VideoBacklogPolicy.Action.SEND -> {
-                                        buffer.position(info.offset)
-                                        buffer.limit(info.offset + info.size)
-                                        client.sendVideo(buffer, info)
-                                        if (!mediaReported && client.sentVideoFrames > 0L) {
-                                            mediaReported = true
-                                            onMediaSent?.invoke()
-                                        }
+                        withFrameLease(release = { active.releaseOutputBuffer(index, false) }) {
+                            val buffer = active.getOutputBuffer(index)
+                            check(buffer != null || info.size <= 0 ||
+                                info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0) {
+                                "Encoder output buffer unavailable"
+                            }
+                            if (buffer != null && info.size > 0) {
+                                if (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0) {
+                                    // For AVC this buffer carries SPS+PPS
+                                    // concatenated with start codes, which
+                                    // `setVideoInfo` cannot accept (it needs
+                                    // them separate and pps non-null). The
+                                    // separate buffers arrive via
+                                    // INFO_OUTPUT_FORMAT_CHANGED, which the
+                                    // MediaCodec contract guarantees before
+                                    // the first frame; that path sends them.
+                                } else {
+                                    frameCount++
+                                    Probe.record(Probe.Stage.ENCODED_VIDEO, lane = diagnosticLane, ptsNs = info.presentationTimeUs * 1000)
+                                    val isKeyframe = (info.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME) != 0
+                                    if (!suspended && keyframeCadence.onFrame(info.presentationTimeUs, isKeyframe)) requestKeyframe()
+                                    if (isKeyframe && (keyframeCadence.lastGapUs ?: 0L) > KeyframeCadence.WARNING_GAP_US) {
+                                        Log.w(TAG, "[$id] observed keyframe gap exceeds 4 seconds")
                                     }
-                                    VideoBacklogPolicy.Action.DROP -> Unit
-                                    VideoBacklogPolicy.Action.DROP_AND_REQUEST_KEYFRAME -> {
-                                        requestKeyframe()
-                                        Log.w(TAG, "[$id] transport backlog: video withheld until a keyframe")
+                                    if (suspended) {
+                                        Probe.record(Probe.Stage.TRANSPORT_WITHHELD, lane = diagnosticLane)
+                                        // Withheld during an outage. Nothing is queued for a dead socket.
+                                    } else if (awaitingKeyframe && !isKeyframe) {
+                                        Probe.record(Probe.Stage.TRANSPORT_WITHHELD, lane = diagnosticLane)
+                                        // A new transport starts only on a keyframe.
+                                    } else {
+                                        val client = synchronized(transportLock) {
+                                            if (closed || suspended || generation != current) null else activeClient
+                                        }
+                                        // Bounded backlog: a stalled transport must not flush
+                                        // seconds of stale video in a burst after it recovers.
+                                        if (client != null) when (backlog.onVideoFrame(client.getItemsInCache(), isKeyframe)) {
+                                            VideoBacklogPolicy.Action.SEND -> {
+                                                awaitingKeyframe = false
+                                                buffer.position(info.offset)
+                                                buffer.limit(info.offset + info.size)
+                                                val sendAt = Probe.start()
+                                                client.sendVideo(buffer, info)
+                                                Probe.record(Probe.Stage.TRANSPORT_ENQUEUE, sendAt, lane = diagnosticLane, queue = client.getItemsInCache())
+                                                if (!mediaReported && client.sentVideoFrames > 0L && client.bytesSend > 0L) {
+                                                    mediaReported = true
+                                                    onMediaSent?.invoke(current)
+                                                }
+                                            }
+                                            VideoBacklogPolicy.Action.DROP -> Probe.record(Probe.Stage.TRANSPORT_DROP, lane = diagnosticLane)
+                                            VideoBacklogPolicy.Action.DROP_AND_REQUEST_KEYFRAME -> {
+                                                Probe.record(Probe.Stage.TRANSPORT_DROP, lane = diagnosticLane)
+                                                requestKeyframe()
+                                                Log.w(TAG, "[$id] transport backlog: video withheld until a keyframe")
+                                            }
+                                        }
                                     }
                                 }
                             }
                         }
-                        active.releaseOutputBuffer(index, false)
                     }
                     index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
                         // Some devices deliver SPS/PPS in the format
@@ -280,13 +555,32 @@ class OutputPipeline(
                         } catch (_: Exception) {
                             null
                         }
+                        // Read the codec's actual visible canvas, including alignment crop.
+                        // A profile label is not proof that the codec honoured its geometry.
+                        fun dimension(key: String, fallback: Int = 0): Int =
+                            if (format?.containsKey(key) == true) format.getInteger(key) else fallback
+                        val rawWidth = dimension(MediaFormat.KEY_WIDTH)
+                        val rawHeight = dimension(MediaFormat.KEY_HEIGHT)
+                        val actualWidth = dimension("crop-right", rawWidth - 1) - dimension("crop-left") + 1
+                        val actualHeight = dimension("crop-bottom", rawHeight - 1) - dimension("crop-top") + 1
+                        val rotation = dimension(MediaFormat.KEY_ROTATION)
+                        val geometryError = OutputOrientationContract.mismatch(width, height, actualWidth, actualHeight, rotation)
+                        onVideoFormat?.invoke(actualWidth, actualHeight, geometryError)
+                        if (geometryError != null) {
+                            reportDrainDeath(geometryError)
+                            break
+                        }
                         val sps = format?.getByteBuffer("csd-0")
                         val pps = format?.getByteBuffer("csd-1")
-                        if (sps != null && pps != null && !sentSpsPps) {
-                            // This pipeline's OWN SPS/PPS. H.264 requires
-                            // both; 2.8.1 throws if pps is null.
-                            client.setVideoInfo(sps, pps, null)
-                            sentSpsPps = true
+                        if (sps != null && pps != null) {
+                            // Cache this encoder's own SPS/PPS for every later transport.
+                            cachedSps = copyOf(sps)
+                            cachedPps = copyOf(pps)
+                            if (!sentSpsPps) {
+                                // H.264 requires both; 2.8.1 throws if pps is null.
+                                activeClient.setVideoInfo(sps, pps, null)
+                                sentSpsPps = true
+                            }
                         } else if (sps != null && pps == null) {
                             lastError = "encoder produced SPS without PPS"
                         }
@@ -302,6 +596,12 @@ class OutputPipeline(
         }
     }
 
+    private fun copyOf(buffer: ByteBuffer): ByteArray {
+        val bytes = ByteArray(buffer.remaining())
+        buffer.duplicate().get(bytes)
+        return bytes
+    }
+
     private fun reportDrainDeath(message: String) {
         // Only a death while still running is a fault. Release sets running
         // false first, so an orderly stop never reaches the callback.
@@ -310,33 +610,50 @@ class OutputPipeline(
         onFatal?.invoke(message)
     }
 
-    /** Stop the transport and release the encoder. Safe to call twice. */
+    /**
+     * Stop the transport and release the encoder. Safe to call twice.
+     *
+     * Order: close the transport generation first, so no late callback from
+     * any client can reach the engine; then stop the drain; then release the
+     * codec and surface.
+     */
     fun release() {
-        running.set(false)
-        try {
-            drainThread?.join(1_000)
-        } catch (_: InterruptedException) {
-            Thread.currentThread().interrupt()
-        }
-        drainThread = null
-        val active = codec
-        codec = null
-        if (active != null) {
-            try {
-                active.stop()
-            } catch (_: Exception) {
+        check(Thread.currentThread() !== drainThread) { "drain thread cannot synchronously release itself" }
+        releaseCompletion.runOnce {
+            synchronized(transportLock) {
+                closed = true
+                generation += 1
+                suspended = true
             }
-            active.release()
-        }
-        inputSurface?.release()
-        inputSurface = null
-        disconnect()
-        Log.i(TAG, "[$id] pipeline released after $frameCount frames")
+            running.set(false)
+            // Called by engine teardown/retirement workers, not the main looper.
+            // A slow native operation leaves completion pending; never free a
+            // codec underneath its live drain after an arbitrary one-second join.
+            awaitWorkerExit(drainThread)
+            drainThread = null
+            val steps = CleanupSteps()
+            val active = codec
+            codec = null
+            if (active != null) {
+                steps.attempt { active.stop() }
+                steps.attempt { active.release() }
+            }
+            val surface = inputSurface
+            inputSurface = null
+            steps.attempt { surface?.release() }
+            steps.attempt { activeClient.disconnect() }
+            steps.finish()
+            Log.i(TAG, "[$id] pipeline released after $frameCount frames")
+        }.join()
     }
 
-    private companion object {
-        const val TAG = "MGS-Pipeline"
-        /** Matches the engine's single shared audio encode. */
-        const val SAMPLE_RATE = 48_000
+    companion object {
+        /** The generation of the first transport. */
+        const val INITIAL_GENERATION = 1L
+
+        /** Returned by [openTransport] when no transport can open. */
+        const val NO_TRANSPORT = -1L
+
+        private const val TAG = "MGS-Pipeline"
     }
 }

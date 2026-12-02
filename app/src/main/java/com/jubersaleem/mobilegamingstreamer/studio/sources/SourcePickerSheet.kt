@@ -1,5 +1,10 @@
 package com.jubersaleem.mobilegamingstreamer.studio.sources
 
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactSpace
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactCorner
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactSp
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactLineSp
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -83,14 +88,14 @@ fun SourcePickerSheet(
         containerColor = p.surface
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            modifier = Modifier.padding(horizontal = 16.compactSpace).padding(bottom = 24.compactSpace),
+            verticalArrangement = Arrangement.spacedBy(10.compactSpace)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = "SOURCES — REUSE ACROSS SCENES",
                     color = p.muted,
-                    fontSize = 9.sp,
+                    fontSize = 9.compactSp,
                     fontWeight = FontWeight.ExtraBold,
                     letterSpacing = 1.1.sp,
                     modifier = Modifier.weight(1f)
@@ -104,13 +109,13 @@ fun SourcePickerSheet(
             Text(
                 text = "Reusable content: one source can sit in many scenes. Edits here update every scene using the source.",
                 color = p.muted,
-                fontSize = 11.sp,
-                lineHeight = 16.sp
+                fontSize = 11.compactSp,
+                lineHeight = 16.compactLineSp
             )
             Text(
                 text = "NEW SOURCE:",
                 color = p.muted,
-                fontSize = 9.sp,
+                fontSize = 9.compactSp,
                 fontWeight = FontWeight.ExtraBold,
                 letterSpacing = 1.1.sp
             )
@@ -162,24 +167,24 @@ fun SourcePickerSheet(
                 Text(
                     text = SourcePickerPolicy.sourceCapNote(),
                     color = p.muted,
-                    fontSize = 11.sp
+                    fontSize = 11.compactSp
                 )
             }
             if (!canPlace) {
                 Text(
                     text = SourcePickerPolicy.layerCapNote(),
                     color = p.muted,
-                    fontSize = 11.sp
+                    fontSize = 11.compactSp
                 )
             }
             if (ordered.isEmpty()) {
                 Text(
                     text = "No sources yet. Create one above, then place it into any scene.",
                     color = p.muted,
-                    fontSize = 11.sp
+                    fontSize = 11.compactSp
                 )
             }
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(10.compactSpace)) {
                 items(ordered, key = { it.id }) { source ->
                     PickerRow(
                         source = source,
@@ -224,27 +229,27 @@ private fun PickerRow(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(22.dp))
-            .then(clayInsetModifier(RoundedCornerShape(22.dp), rim = false))
-            .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+            .clip(RoundedCornerShape(22.compactCorner))
+            .then(clayInsetModifier(RoundedCornerShape(22.compactCorner), rim = false))
+            .padding(12.compactSpace),
+        verticalArrangement = Arrangement.spacedBy(10.compactSpace)
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.compactSpace)
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = source.name,
                     color = p.text,
-                    fontSize = 13.sp,
+                    fontSize = 13.compactSp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1
                 )
                 Text(
                     text = SourcePickerPolicy.rowSubtitle(source.kind, refCount, source.implicit),
                     color = p.muted,
-                    fontSize = 10.sp
+                    fontSize = 10.compactSp
                 )
             }
             ClayIconButton(
@@ -275,7 +280,7 @@ private fun PickerRow(
                     text = if (source.mediaUri == null) "No media attached."
                     else "Media attached.",
                     color = p.muted,
-                    fontSize = 11.sp
+                    fontSize = 11.compactSp
                 )
                 ClayButton(
                     label = "REPLACE MEDIA",
@@ -286,7 +291,7 @@ private fun PickerRow(
                 Text(
                     text = "No content to edit — time is rendered live.",
                     color = p.muted,
-                    fontSize = 11.sp
+                    fontSize = 11.compactSp
                 )
             }
             ClayButton(
@@ -299,7 +304,7 @@ private fun PickerRow(
             Text(
                 text = SourcePickerPolicy.placeTargetNote(targetSceneName),
                 color = p.muted,
-                fontSize = 11.sp
+                fontSize = 11.compactSp
             )
         }
     }

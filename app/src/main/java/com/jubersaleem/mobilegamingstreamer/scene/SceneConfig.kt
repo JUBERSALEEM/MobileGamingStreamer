@@ -164,7 +164,9 @@ data class StreamScene(
     val id: String,
     val name: String,
     val layers: List<StreamSceneLayer>,
-    val orientation: SceneDesignOrientation = SceneDesignOrientation.LANDSCAPE
+    val orientation: SceneDesignOrientation = SceneDesignOrientation.LANDSCAPE,
+    val screenLayout: SceneScreenLayout = SceneScreenLayout(),
+    val alternateScreenLayout: SceneScreenLayout? = null
 ) {
     /** Display order: list order (kept z-normalized by the editor). */
     fun layersInDisplayOrder(): List<StreamSceneLayer> = layers
@@ -214,7 +216,10 @@ data class StreamScene(
  * (see docs/J2_VIDEO_LAYERS_DESIGN.md).
  */
 internal object SceneConfigCodec {
+    // Legacy scenes keep byte-compatible v10 output. Explicit screen placement
+    // uses v11 with one strict capture:current;alternate record; layer shape is unchanged.
     const val VERSION = "v10"
+    private const val VERSION_SCREEN_LAYOUT = "v11"
     private const val VERSION_V1 = "v1"
     private const val VERSION_V2 = "v2"
     private const val VERSION_V3 = "v3"
@@ -285,6 +290,8 @@ internal object SceneConfigCodec {
             SCENE_PREFIX + escape(scene.id) + "\t" + escape(repairedName(scene.name)) +
                 "\t" + scene.orientation.name
         )
+        if (!scene.screenLayout.isLegacy || scene.alternateScreenLayout != null) lines.add(
+            "capture:" + scene.screenLayout.encode() + ";" + (scene.alternateScreenLayout?.encode() ?: ""))
         for (layer in scene.layers.take(MAX_STATIC_OVERLAY_LAYERS)) {
             lines.add(
                 LAYER_PREFIX + escape(layer.id) + "\t" + escape(layer.text) + "\t" +
@@ -300,7 +307,7 @@ internal object SceneConfigCodec {
                     "\t" + layer.locked + "\t" + (layer.altPlacement?.encode() ?: "")
             )
         }
-        return VERSION + "\n" + lines.joinToString("\n")
+        return (if (scene.screenLayout.isLegacy && scene.alternateScreenLayout == null) VERSION else VERSION_SCREEN_LAYOUT) + "\n" + lines.joinToString("\n")
     }
 
     fun decodeScene(encoded: String?): StreamScene? {
@@ -318,6 +325,7 @@ internal object SceneConfigCodec {
             VERSION_V8 -> 8
             VERSION_V9 -> 9
             VERSION -> 10
+            VERSION_SCREEN_LAYOUT -> 11
             else -> return null
         }
         if (lines.size < 2 || !lines[1].startsWith(SCENE_PREFIX)) return null
@@ -348,7 +356,19 @@ internal object SceneConfigCodec {
             if (!seenLayerIds.add(layer.id)) continue
             if (layers.size < MAX_STATIC_OVERLAY_LAYERS) layers.add(layer)
         }
-        return StreamScene(id = id, name = name, layers = layers, orientation = orientation)
+        val captureLines = lines.drop(2).filter { it.startsWith("capture:") }
+        var alternateScreenLayout: SceneScreenLayout? = null
+        val screenLayout = if (version >= 11) {
+            if (captureLines.size != 1) return null
+            val tokens = captureLines.single().removePrefix("capture:").split(';')
+            if (tokens.size !in 1..2) return null
+            if (tokens.size == 2 && tokens[1].isNotEmpty()) {
+                alternateScreenLayout = SceneScreenLayout.parse(tokens[1]) ?: return null
+            }
+            SceneScreenLayout.parse(tokens[0]) ?: return null
+        } else SceneScreenLayout()
+        return StreamScene(id = id, name = name, layers = layers, orientation = orientation,
+            screenLayout = screenLayout, alternateScreenLayout = alternateScreenLayout)
     }
 
     fun encodeStore(scenes: List<StreamScene>): String =
@@ -370,6 +390,11 @@ internal object SceneConfigCodec {
      * Valid enabled H4 specs from an encoded scene extra (service path).
      * Never throws, never partial-spec: empty means "stream the default".
      */
+    fun hasRenderableScene(encodedScene: String?): Boolean {
+        val scene = decodeScene(encodedScene) ?: return false
+        return scene.streamableSpecs().isNotEmpty() || !scene.screenLayout.isLegacy
+    }
+
     fun streamableSpecs(encodedScene: String?): List<SceneOverlaySpec> =
         decodeScene(encodedScene)?.streamableSpecs().orEmpty()
 
@@ -404,7 +429,7 @@ internal object SceneConfigCodec {
         // (stashes stripped — the wire carries exactly what renders).
         val baked = SceneSourceRegistry.resolveScene(active, sources)
         val delivered = baked.forOutputOrientation(outputOrientation)
-        if (delivered.streamableSpecs().isEmpty()) return null
+        if (delivered.streamableSpecs().isEmpty() && delivered.screenLayout.isLegacy) return null
         return encodeScene(delivered)
     }
 

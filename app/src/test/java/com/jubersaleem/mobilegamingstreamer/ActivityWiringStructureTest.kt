@@ -58,7 +58,7 @@ class ActivityWiringStructureTest {
 
     @Test fun handoffResolvesOrderedOutputs() {
         val activity = src("MainActivity.kt")
-        assertTrue(activity.contains("LiveSelectionPolicy.orderedOutputs(selection, customDestinations)"))
+        assertTrue(activity.contains("LiveSelectionPolicy.orderedOutputs(selection, liveCustomRecords())"))
         assertTrue(activity.contains("private fun customOutputUrl(output: OutputRef): String?"))
         assertTrue(activity.contains("EXTRA_EXTRA_STREAM_URLS"))
         assertTrue(activity.contains("EXTRA_EXTRA_LABELS"))
@@ -85,12 +85,12 @@ class ActivityWiringStructureTest {
         )
     }
 
-    @Test fun handoffSurvivesSceneFailure() {
+@Test fun handoffDoesNotAttachTheRetiredPixelSceneFormat() {
         val activity = src("MainActivity.kt")
-        // The handoff runs on the main thread: a scene-encoding
-        // failure must degrade to null (service keeps ScreenSource),
-        // never crash GO LIVE.
-        assertTrue(activity.contains("val sceneConfig = try {"))
+        assertTrue(activity.contains("val sceneConfig: String? = null"))
+        val service = src("capture/RtmpBroadcastService.kt")
+        assertTrue(service.contains("ReferenceScenes.beginProgramme(this, sharedCaptureProfile.sceneId)"))
+        assertTrue(service.contains("Reference broadcast startup failed"))
     }
 
     @Test fun handoffFlagsThePristineDefaultScene() {
@@ -113,7 +113,9 @@ class ActivityWiringStructureTest {
         assertTrue(activity.contains("CrashCapture.clearReport(this@MainActivity)"))
         val shell = src("AppShell.kt")
         assertTrue(shell.contains("val crashReport: String? = null"))
-        assertTrue(shell.contains("COPY REPORT"))
+        assertTrue(shell.contains("COPY LOGS"))
+        assertTrue(shell.contains("A stream issue was detected"))
+        assertTrue(src("diagnostics/CrashCapture.kt").contains("fun streamIncident("))
     }
 
     @Test fun goLiveBreadcrumbsMarkEveryStage() {

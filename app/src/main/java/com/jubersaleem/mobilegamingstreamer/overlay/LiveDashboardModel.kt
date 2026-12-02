@@ -9,7 +9,7 @@ package com.jubersaleem.mobilegamingstreamer.overlay
  * device. The overlay view renders exactly this model and computes
  * nothing itself.
  *
- * The normal pill is ONE horizontal row of exactly seven elements (see
+ * The normal pill is ONE horizontal row of exactly eight elements (see
  * [FloatingPillLayout]):
  *
  * ```
@@ -43,6 +43,8 @@ data class LiveDashboardState(
     val messages: Long? = null,
     /** Concurrent viewers; null = not published / unavailable. */
     val watching: Long? = null,
+    /** Video's accumulated likes; null = not published / unavailable. */
+    val likes: Long? = null,
     /** Total views; null = unavailable. */
     val views: Long? = null,
     /**
@@ -79,6 +81,7 @@ data class LiveDashboardState(
     /** Compact destination/status line for the info column. */
     fun statusLine(): String = when {
         floatingStatus == FloatingStatus.STOPPING -> "STOPPING"
+        floatingStatus == FloatingStatus.DEGRADED -> "DEGRADED"
         floatingStatus == FloatingStatus.ERROR -> "ERROR"
         floatingStatus == FloatingStatus.RECONNECTING -> "RECONNECTING"
         floatingStatus == FloatingStatus.PARTIAL -> "PARTLY LIVE"
@@ -101,6 +104,7 @@ data class LiveDashboardState(
             startedAtMs = null,
             messages = null,
             watching = null,
+            likes = null,
             views = null,
             liveSinceMs = null,
             game = "",
@@ -123,6 +127,7 @@ data class LiveDashboardState(
                 channel = "Debug only",
                 messages = if (active) 99_900L else null,
                 watching = if (active) 12_345L else null,
+                likes = if (active) 4_321L else null,
                 liveSinceMs = if (live) nowMs - 4_354_000L else null,
                 floatingStatus = status,
                 game = "",

@@ -12,6 +12,19 @@ object ChatBackoff {
     const val MAX_DELAY_MS = 60_000L
 
     /**
+     * Idle resolution cadence (quota-optimization follow-up): when NO
+     * streaming session is bound (sessionMode == null) and no live chat
+     * is resolvable yet, re-resolution waits this long instead of the
+     * 60 s reconnect backoff. Every retry is a real liveBroadcasts.list
+     * (1 unit), so an app left open on a chat surface with no stream
+     * burns ~60 units/h on the reconnect ladder but only 6 units/h on
+     * the idle cadence. A bound session (bindSessionMode) flips the
+     * worker back to the fast ladder so a broadcast that starts mid-
+     * session is attached quickly.
+     */
+    const val IDLE_RESOLVE_DELAY_MS = 600_000L
+
+    /**
      * Delay before attempt [attempt] (1-based; attempt ≤ 0 behaves as
      * 1). [jitterMs] adds 0..jitterMs on top, still honoring the cap.
      */

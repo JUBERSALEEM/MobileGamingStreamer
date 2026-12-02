@@ -19,14 +19,14 @@ object CrashBreadcrumbs {
 
     /** Append [event] to the ring (pure; oldest drops past the cap). */
     fun append(stored: List<String>, event: String): List<String> {
-        val clean = event.trim().take(MAX_EVENT_CHARS)
+        val clean = CrashReportFormat.redact(event.trim()).take(MAX_EVENT_CHARS)
         if (clean.isEmpty()) return stored.takeLast(MAX_EVENTS)
-        return (stored + clean).takeLast(MAX_EVENTS)
+        return (stored.map { CrashReportFormat.redact(it).take(MAX_EVENT_CHARS) } + clean).takeLast(MAX_EVENTS)
     }
 
-    /** One event per line (persisted verbatim). */
+    /** One redacted event per line. */
     fun encode(events: List<String>): String {
-        return events.map { it.trim() }.filter { it.isNotEmpty() }.takeLast(MAX_EVENTS)
+        return events.map { CrashReportFormat.redact(it.trim()).take(MAX_EVENT_CHARS) }.filter { it.isNotEmpty() }.takeLast(MAX_EVENTS)
             .joinToString("\n")
     }
 
@@ -34,7 +34,7 @@ object CrashBreadcrumbs {
     fun decode(raw: String?): List<String> {
         if (raw.isNullOrBlank()) return emptyList()
         return try {
-            raw.lines().map { it.trim() }.filter { it.isNotEmpty() }.takeLast(MAX_EVENTS)
+            raw.lines().map { CrashReportFormat.redact(it.trim()).take(MAX_EVENT_CHARS) }.filter { it.isNotEmpty() }.takeLast(MAX_EVENTS)
         } catch (_: Exception) {
             emptyList()
         }
@@ -52,10 +52,11 @@ object CrashReportFormat {
     /** One line never exceeds this (paste-friendly, storage-safe). */
     const val MAX_LINE_CHARS = 300
 
-    private val rtmpUrl = Regex("rtmps?://[^\\s\"']+")
+    private val rtmpUrl = Regex("(?i)rtmps?://[^\\s\"']+")
     private val bearer = Regex("(?i)Bearer\\s+[A-Za-z0-9\\-._~+/=]+")
     private val streamNameJson = Regex("(?i)\"streamName\"\\s*:\\s*\"[^\"]*\"")
-    private val keyEquals = Regex("(streamKey|stream_key|secret|password)\\s*=\\s*[^\\s,;)\\]]+")
+    private val keyEquals = Regex("""(?i)\b(streamKey|stream_key|secret|password|passwd|access_token|refresh_token|id_token|token|client_secret)["']?\s*[:=]\s*("[^"]*"|'[^']*'|[^\s,;)\]]+)""")
+    private val httpUrl = Regex("""(?i)https?://[^\s"']+""")
 
     /**
      * Strip secret-shaped content from one line: publish URLs
@@ -73,6 +74,7 @@ object CrashReportFormat {
                     "rtmp://<redacted>"
                 }
             }
+            clean = httpUrl.replace(clean, "https://<redacted>")
             clean = bearer.replace(clean, "Bearer <redacted>")
             clean = streamNameJson.replace(clean, "\"streamName\":\"<redacted>\"")
             clean = keyEquals.replace(clean) { match ->

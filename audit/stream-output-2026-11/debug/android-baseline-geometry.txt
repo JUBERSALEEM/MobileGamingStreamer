@@ -1,0 +1,6 @@
+11-30 17:20:33.292  2456  2488 I MGS-SceneGL: compositor ready: input=640x360 output=640x360
+11-30 17:20:33.299  2456  2488 I MGS-SceneGL: geometry native=640x360 queried=true canvas=640x360 viewport=Rect(left=0, top=0, width=640, height=360) crop=[0.0, 0.0, 1.0, 1.0] producer=[1.0, 0.0, 0.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 1.0]
+11-30 17:20:34.034  2456  2494 I MGS-SceneGL: compositor ready: input=640x360 output=360x640
+11-30 17:20:34.036  2456  2494 I MGS-SceneGL: geometry native=360x640 queried=true canvas=360x640 viewport=Rect(left=0, top=0, width=360, height=640) crop=[0.3421875, 0.0, 0.315625, 1.0] producer=[1.0, 0.0, 0.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 1.0]
+11-30 17:20:34.620  2456  2495 I MGS-SceneGL: compositor ready: input=640x360 output=640x360
+11-30 17:20:34.622  2456  2495 I MGS-SceneGL: geometry native=640x360 queried=true canvas=640x360 viewport=Rect(left=0, top=0, width=640, height=360) crop=[0.0, 0.0, 1.0, 1.0] producer=[1.0, 0.0, 0.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 1.0]

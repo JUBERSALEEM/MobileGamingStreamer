@@ -1,6 +1,7 @@
 package com.jubersaleem.mobilegamingstreamer.chat
 
 import java.io.File
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -104,11 +105,12 @@ class YouTubeConnectingStructureTest {
             accounts.contains("manager.unlink(ChatProviderId.YOUTUBE)") &&
                 accounts.contains("Couldn't open Google sign-in")
         )
-        val stream = src("StudioPages.kt")
-        assertTrue(
-            "Stream must disarm when sign-in fails to open",
-            stream.contains("manager.unlink(ChatProviderId.YOUTUBE)") &&
-                stream.contains("Couldn't open Google sign-in")
+        // The Stream tab no longer signs in itself: it routes to Accounts,
+        // which owns the disarm path asserted above.
+        val streamTab = src("StreamControlCentre.kt")
+        assertFalse(
+            "Stream tab must not open sign-in directly",
+            streamTab.contains("YouTubeAuthActivity.open(")
         )
         val overlay = src("overlay/OverlayChatController.kt")
         assertTrue(
@@ -138,14 +140,15 @@ class YouTubeConnectingStructureTest {
 
     @Test
     fun streamPageMatchesSettingsStatusBehavior() {
-        val stream = src("StudioPages.kt")
+        val accounts = src("studio/accounts/AccountsPage.kt")
         assertTrue(
-            "Stream must start the shared providers (stale-state healing parity)",
-            stream.contains("manager.startAll()")
+            "Accounts must start the shared providers (stale-state healing parity)",
+            accounts.contains("manager.startAll()")
         )
+        val streamTab = src("StreamControlCentre.kt")
         assertTrue(
-            "Stream must surface the bus reason under the pill",
-            stream.contains("reason = youTubeReason") && stream.contains("reason?.let {")
+            "Stream tab must send YouTube connect to the Accounts hub",
+            streamTab.contains("onConnectYouTube")
         )
     }
 }

@@ -1,0 +1,10 @@
+# Compact studio navigation and popup motion (source candidate)
+
+- Shared Mobile Gaming Streamer header: Back, brand/version/status, explicit light/dark toggle and Settings. Editor Back returns to scene home; other main tabs return to Stream. Stream Back is intentionally a no-op, not a broadcast stop.
+- Settings keeps Routing / Studio / App sections in-place. Audio keeps Sources / Voice / Compatibility sections in-place. Account, endpoint and audio callbacks remain the original callbacks.
+- Launcher adaptive foreground and shared in-app/floating mark now use a controller with broadcast arcs. Application manifest already uses Mobile Gaming Streamer.
+- Shared Compose sheets retain bottom-up entrance. Shared Clay dialogs now use a short fade/up entrance. Floating Android View panels use a matching fade/up/scale entrance, honoring the existing animator-enabled check.
+- Compose sheets/dialogs observe a single-finger downward gesture from anywhere, including scrolled content: at least 150dp, at least 280ms, downward travel > 1.8x horizontal travel. Horizontal-first and multi-touch gestures cancel recognition. Short scrolling is unchanged. A long downward scroll deliberately meets the dismissal rule; this is not a promise that every scroll remains open. Back, scrim and buttons remain available.
+- Gestures dismiss UI only. They never invoke streaming stop/confirm. The floating service retains its existing drag/control touch handling; its panels do NOT yet have the Compose anywhere-dismiss gesture. Exit retention/exit animation is not implemented.
+
+Validation: Python source suite (91 tests), duplicate-import audit and whitespace checks passed. Added JVM threshold tests have not been executed. No Android compilation, APK, CI, physical touch, accessibility or portrait/landscape visual validation performed for this change. Device testing must include sliders, nested scrolling, text selection/keyboard, multiple fingers, animation scale zero, stream continuity and narrow/landscape header sizing before release acceptance.

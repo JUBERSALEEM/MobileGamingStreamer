@@ -1,6 +1,7 @@
 package com.jubersaleem.mobilegamingstreamer.overlay
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class FloatingMetricsTest {
@@ -18,6 +19,15 @@ class FloatingMetricsTest {
         assertEquals("—", FloatingMetrics.chatMessages(null))
         assertEquals("0", FloatingMetrics.chatMessages(0L))
         assertEquals("87", FloatingMetrics.chatMessages(87L))
+    }
+
+    @Test
+    fun connectedChatWithNoMessagesYetReadsZeroNotUnknown() {
+        assertEquals(0L, FloatingMetrics.sessionMessages(chatConnected = true, received = null))
+        assertNull(FloatingMetrics.sessionMessages(chatConnected = false, received = null))
+        assertEquals(12L, FloatingMetrics.sessionMessages(chatConnected = false, received = 12L))
+        assertEquals("0", FloatingMetrics.chatMessages(FloatingMetrics.sessionMessages(true, null)))
+        assertEquals("—", FloatingMetrics.chatMessages(FloatingMetrics.sessionMessages(false, null)))
     }
 
     @Test

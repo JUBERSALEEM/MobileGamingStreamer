@@ -1,5 +1,9 @@
 package com.jubersaleem.mobilegamingstreamer.studio.live
 
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactSpace
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactCorner
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactSp
+
 import android.graphics.Paint
 import android.os.SystemClock
 import androidx.compose.foundation.Canvas
@@ -97,22 +101,22 @@ fun LiveTransitionSection(
     ) {
         onChange(SceneTransition.of(type, durationMs, easing) ?: transition)
     }
-    ClaySurface(shape = RoundedCornerShape(30.dp)) {
+    ClaySurface(shape = RoundedCornerShape(30.compactCorner)) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .padding(18.compactSpace),
+            verticalArrangement = Arrangement.spacedBy(12.compactSpace)
         ) {
             ClaySectionLabel("Scene transition")
             Text(
                 text = "Effect used when switching live scenes.",
                 color = p.muted,
-                fontSize = 12.sp
+                fontSize = 12.compactSp
             )
             FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.compactSpace),
+                verticalArrangement = Arrangement.spacedBy(6.compactSpace)
             ) {
                 transTypeLabels.forEach { (type, label) ->
                     ClayButton(
@@ -127,7 +131,7 @@ fun LiveTransitionSection(
                 Text(
                     text = "Cut switches instantly — nothing to preview.",
                     color = p.muted,
-                    fontSize = 11.sp
+                    fontSize = 11.compactSp
                 )
             } else {
                 LayerSlider(
@@ -212,7 +216,7 @@ private fun TransitionDemoCanvas(transition: SceneTransition, scene: StreamScene
             demoBoxFor(layer.anchor, dupe, label)
         }
     }
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.compactSpace)) {
         ClayButton(
             label = if (demoElapsedMs == null) "PREVIEW TRANSITION" else "PLAYING…",
             onClick = {
@@ -224,9 +228,9 @@ private fun TransitionDemoCanvas(transition: SceneTransition, scene: StreamScene
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(if (scene.orientation == SceneDesignOrientation.PORTRAIT) 9f / 16f else 16f / 9f)
-                .clip(RoundedCornerShape(18.dp))
+                .clip(RoundedCornerShape(18.compactCorner))
                 .background(Color(0xFF101018))
-                .border(1.dp, p.clayEdge.copy(alpha = 0.6f), RoundedCornerShape(18.dp))
+                .border(1.dp, p.clayEdge.copy(alpha = 0.6f), RoundedCornerShape(18.compactCorner))
         ) {
             androidx.compose.foundation.Canvas(modifier = Modifier.matchParentSize()) {
                 val elapsed = demoElapsedMs
@@ -319,21 +323,21 @@ private fun TransitionDemoCanvas(transition: SceneTransition, scene: StreamScene
             Text(
                 text = "TRANSITION DEMO — NOT LIVE",
                 color = Color.White,
-                fontSize = 9.sp,
+                fontSize = 9.compactSp,
                 fontWeight = FontWeight.Black,
                 letterSpacing = 1.4.sp,
                 modifier = Modifier
                     .align(Alignment.TopCenter)
-                    .padding(top = 8.dp)
-                    .clip(RoundedCornerShape(10.dp))
+                    .padding(top = 8.compactSpace)
+                    .clip(RoundedCornerShape(10.compactCorner))
                     .background(Color.Black.copy(alpha = 0.55f))
-                    .padding(horizontal = 10.dp, vertical = 4.dp)
+                    .padding(horizontal = 10.compactSpace, vertical = 4.compactSpace)
             )
         }
         Text(
             text = "Simplified layout over black. Live switches blend two live scenes — timing, direction and easing match.",
             color = p.muted,
-            fontSize = 10.sp
+            fontSize = 10.compactSp
         )
     }
 }

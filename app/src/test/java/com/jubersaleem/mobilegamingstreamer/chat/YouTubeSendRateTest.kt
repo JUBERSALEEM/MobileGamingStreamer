@@ -94,10 +94,11 @@ class YouTubeSendRateTest {
         val transport = FakeTransport { method, url ->
             when {
                 url.contains("liveBroadcasts") ->
-                    ok("{\"items\":[{\"snippet\":{\"liveChatId\":\"chat1\"}}]}")
+                    ok("{\"items\":[{\"snippet\":{\"liveChatId\":\"chat1\"},\"status\":{\"lifeCycleStatus\":\"live\"}}]}")
                 url.contains("/channels") ->
                     ok("{\"items\":[{\"snippet\":{\"title\":\"Me\"}}]}")
-                method == "POST" && url.contains("liveChatMessages") ->
+                method == "POST" &&
+                    url.startsWith("https://www.googleapis.com/youtube/v3/liveChat/messages?part=snippet") ->
                     ok("{\"id\":\"mid\"}")
                 url.contains("liveChat") ->
                     ok("{\"pollingIntervalMillis\":5000,\"items\":[]}")
@@ -105,7 +106,13 @@ class YouTubeSendRateTest {
             }
         }
         val host = FakeHost()
-        val provider = YouTubeChatProvider(transport, FakeSupplier())
+        // The subject here is SEND spacing at the 5 s poll floor, so the
+        // provider is built with the explicit 5 s compatibility cadence
+        // (the 20 s default freshness would stretch the second tick
+        // beyond this test's windows without changing what it pins).
+        val provider = YouTubeChatProvider(
+            transport, FakeSupplier(), chatFreshnessMs = YouTubeChatApi.FRESHNESS_COMPAT_MS
+        )
         val first = provider.queueSend("one")
         val second = provider.queueSend("two")
         provider.start(host)
@@ -127,7 +134,7 @@ class YouTubeSendRateTest {
             assertEquals(
                 2,
                 transport.callsSnapshot().count {
-                    it.startsWith("POST") && it.contains("liveChatMessages")
+                    it.startsWith("POST https://www.googleapis.com/youtube/v3/liveChat/messages?part=snippet")
                 }
             )
         } finally {

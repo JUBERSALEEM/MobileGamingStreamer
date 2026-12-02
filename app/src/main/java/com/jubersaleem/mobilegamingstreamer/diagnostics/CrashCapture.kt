@@ -21,6 +21,7 @@ import java.util.TimeZone
 object CrashCapture {
     const val PREFS = "mgs_crash_prefs"
     private const val KEY_REPORT = "pending_crash_report_v1"
+    private const val KEY_STREAM = "pending_stream_report_v1"
     private const val KEY_CRUMBS = "crash_breadcrumbs_v1"
 
     @Volatile
@@ -79,8 +80,9 @@ object CrashCapture {
     /**
      * Record one breadcrumb (short tag line — CALLERS must never
      * pass URLs, keys, tokens, or chat content; [CrashReportFormat]
-     * re-scrubs at report time as defense in depth). Never throws.
+     * scrubs before storage and again at report time). Never throws.
      */
+    @Synchronized
     fun crumb(context: Context, event: String) {
         try {
             val prefs = context.applicationContext
@@ -95,24 +97,56 @@ object CrashCapture {
     }
 
     /** The pending next-launch report (null = none). Never throws. */
+    @Synchronized
     fun pendingReport(context: Context): String? {
         return try {
-            context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-                .getString(KEY_REPORT, null)?.ifBlank { null }
+            val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val stored = prefs.getString(KEY_REPORT, null) ?: prefs.getString(KEY_STREAM, null) ?: return null
+            // Migrate reports written by an older, narrower redactor on first read.
+            val clean = stored.lines().joinToString("\n") { CrashReportFormat.redact(it) }
+            // Redact again when reading older stored reports.
+            clean.ifBlank { null }
         } catch (_: Exception) {
             null
         }
     }
 
+    /** Persist one bounded incident, reusing the existing next-launch/copy UI.
+     * No external storage or automatic upload; crashes always take priority.
+     * apply() avoids synchronous disk I/O on the live service's main thread.
+     */
+    @Synchronized
+    fun streamIncident(context: Context, report: String) {
+        try {
+            val clean = report.lineSequence().take(180)
+                .joinToString("\n") { CrashReportFormat.redact(it) }.take(48_000)
+            context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .edit().putString(KEY_STREAM,
+                    "Mobile Gaming Streamer critical stream report\nversion: ${appVersion(context)}\n" +
+                        "time: ${utcNowIso()}\n$clean").apply()
+        } catch (_: Exception) { /* Logging must never stop a stream. */ }
+    }
+
     /** Clear the pending report (after the user dismisses it). Never throws. */
+    @Synchronized
     fun clearReport(context: Context) {
         try {
             context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-                .edit().remove(KEY_REPORT).apply()
+                .edit().remove(KEY_REPORT).remove(KEY_STREAM).apply()
         } catch (_: Exception) {
         }
     }
 
+    /** Delete only app-private crash history, never account keys or stream settings. */
+    @Synchronized
+    fun clearLocalHistory(context: Context): Boolean = try {
+        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().remove(KEY_REPORT).remove(KEY_STREAM).remove(KEY_CRUMBS).commit()
+    } catch (_: Exception) {
+        false
+    }
+
+    @Synchronized
     private fun persistReport(context: Context, thread: Thread?, error: Throwable?) {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val crumbs = CrashBreadcrumbs.decode(prefs.getString(KEY_CRUMBS, null))

@@ -1,0 +1,81 @@
+name: Pinned physical comparison APKs
+on:
+  workflow_dispatch:
+  push:
+    branches: [arena/335c0c6e-mobilegamingstreamer]
+    paths: [.github/workflows/physical-comparison-builds.yml]
+permissions:
+  contents: read
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: A-known-good
+            source: c89d978374b6d5eb01a917b72a05fe5fa557a606
+          - label: BC-scene
+            source: 68ae50e6798ef81dcd89532b50689a0b7ad96749
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+      - name: Export exact source without changing branch or patching baseline
+        env:
+          SOURCE: ${{ matrix.source }}
+        run: |
+          set -euo pipefail
+          mkdir -p comparison-source evidence
+          test "$(git rev-parse "$SOURCE^{commit}")" = "$SOURCE"
+          git archive "$SOURCE" | tar -x -C comparison-source
+          printf 'source=%s\ntree=%s\nworkflow=%s\nvariant=release\njdk=17\ngradle=8.13\n' "$SOURCE" "$(git rev-parse "$SOURCE^{tree}")" "$GITHUB_SHA" > evidence/source.txt
+          java -version 2> evidence/java.txt
+      - name: Build unmodified release source
+        id: build
+        working-directory: comparison-source
+        shell: bash
+        run: |
+          set -euo pipefail
+          gradle :app:assembleRelease --no-daemon --console=plain 2>&1 | tee ../evidence/build.log
+      - name: Attest APK bytes and identity
+        env:
+          LABEL: ${{ matrix.label }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK=comparison-source/app/build/outputs/apk/release/app-release.apk
+          cp "$APK" "evidence/$LABEL.apk"
+          cd evidence
+          sha256sum "$LABEL.apk" | tee SHA256SUMS
+          SDK_TOOLS="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
+          "$SDK_TOOLS/apksigner" verify --verbose --print-certs "$LABEL.apk" > signer.txt
+          "$SDK_TOOLS/aapt" dump badging "$LABEL.apk" > badging.txt
+          cp ../comparison-source/app/build/outputs/apk/release/output-metadata.json .
+          echo "::notice title=$LABEL APK SHA256::$(cat SHA256SUMS)"
+          echo "::notice title=$LABEL source::$(head -2 source.txt | tr '\n' ' ')"
+          cat source.txt SHA256SUMS signer.txt >> "$GITHUB_STEP_SUMMARY"
+      - name: Preserve evidence including exact build failure
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: physical-comparison-${{ matrix.label }}
+          path: evidence/
+          retention-days: 30
+      - name: Expose failure without substituting another baseline
+        if: failure()
+        run: |
+          python3 - <<'PY'
+          import pathlib
+          p = pathlib.Path('evidence/build.log')
+          text = p.read_text() if p.exists() else 'Failure before Gradle; inspect job steps.'
+          for line in text.splitlines()[-80:]:
+              print('::error::' + line.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A'))
+          PY

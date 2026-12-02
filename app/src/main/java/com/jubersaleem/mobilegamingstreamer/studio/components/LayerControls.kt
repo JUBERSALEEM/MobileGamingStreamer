@@ -1,5 +1,8 @@
 package com.jubersaleem.mobilegamingstreamer.studio.components
 
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactSpace
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactSp
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -40,12 +43,12 @@ internal fun LayerSlider(
     onChange: (Float) -> Unit
 ) {
     val p = LocalMgsPalette.current
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(2.compactSpace)) {
         Row {
             Text(
                 text = label.uppercase(),
                 color = p.muted,
-                fontSize = 9.sp,
+                fontSize = 9.compactSp,
                 fontWeight = FontWeight.ExtraBold,
                 letterSpacing = 1.1.sp,
                 modifier = Modifier.weight(1f)
@@ -53,7 +56,7 @@ internal fun LayerSlider(
             Text(
                 text = valueLabel,
                 color = p.text,
-                fontSize = 11.sp,
+                fontSize = 11.compactSp,
                 fontWeight = FontWeight.Bold
             )
         }

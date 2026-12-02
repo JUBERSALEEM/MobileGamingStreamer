@@ -11,6 +11,7 @@ Exit 0 when clean, 1 with file:line details on any duplicate.
 
 import os
 import sys
+import itertools
 
 ROOT = os.path.join(
     os.path.dirname(os.path.abspath(__file__)), "..", "app", "src"
@@ -20,7 +21,8 @@ ROOT = os.path.join(
 def main() -> int:
     bad = 0
     checked = 0
-    for dirpath, _, filenames in os.walk(ROOT):
+    scene_root = os.path.join(os.path.dirname(ROOT), "..", "scene-engine", "src")
+    for dirpath, _, filenames in itertools.chain(os.walk(ROOT), os.walk(scene_root)):
         for name in sorted(filenames):
             if not name.endswith(".kt"):
                 continue
