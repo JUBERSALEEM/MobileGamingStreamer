@@ -184,3 +184,9 @@ CI46843320304 passed transport Kotlin compilation and reached Scene Robolectric 
 - Gate5 longer thermal/receiver/cleanup soak: **PENDING**. No fabricated physical60fps,thermal,receiver decode,lip-sync or30minute proof.
 
 Phone-only steps: `docs/PHONE-FPS-RTMP-ACCEPTANCE-0.5.69.md`. Full requested performance/failure acceptance remains OPEN until gates4/5 and hardware-specific first-boundary correction/confirmation are available. This is a tested failure-handling/measurement candidate, not a claim the physical FPS problem is solved.
+
+## 0.5.70 performance / voice / continuous chat follow-up
+
+User reports0.5.69now working. Incremental optimization candidate0.5.70(81), not a renderer/capture rewrite. Complete findings, protocol/dependency justification, quota arithmetic, source/APK/certificate identities, benchmark method, test counts, CI failure/correction history and remaining physical gates: `docs/PERFORMANCE-VOICE-24H-AUDIT.md`. Phone-only instructions/download: `docs/PHONE-PERFORMANCE-VOICE-0.5.70.md`.
+
+Existing build46865156351 and no-rebuild publisher46868179771 SUCCESS. App2687/Scene220/RTMP67unit tests, Android lint/build/signature/package checks, emulator install/launch and20/20compositor instrumentation PASS (only failed emulator job rerun after a system capture-consent timing failure). Local199focusedJVM+117PythonPASS. Official continuous streaming chat replaces paid20second production polling; normal combined stats288automaticunits/day. Voice focus requests supported nativeAEC/NS,120Hzrumble filter and3dBmaxboost with optional acoustic-teammate-preserving mode. Removed per-packet collections/sorting from rate snapshots and unnecessary opt-out probe timestamp calls. No fabricated120Hz→60fps guarantee, phone heat reduction, microphone quality, realGoogle streamList compatibility or24hour soak proof.
