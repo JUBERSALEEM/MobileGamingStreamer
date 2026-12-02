@@ -43,9 +43,9 @@ class ProgrammeRenderer {
     fun prepare(width: Int, height: Int, draft: SceneState? = null,
         transitionOverride: com.arcstream.studio.ui.model.TransitionFrame? = null, diagnosticLane: Int = 0): Frame {
         val prepareAt = VideoPipelineProbe.start()
-        val screen = ScreenCaptureRegistry.frame.value?.takeIf {
-            android.os.SystemClock.elapsedRealtime() - it.capturedAtMillis <= ScreenCaptureRegistry.STALE_AFTER_MS
-        }
+        // Preserve the last valid capture while the display is static. Frame age is
+        // diagnostic evidence, not proof that MediaProjection was revoked.
+        val screen = ScreenCaptureRegistry.frame.value
         val transition = transitionOverride ?: if (draft == null) BroadcastSceneHolder.currentTransition() else null
         fun plan(scene: SceneState) = SceneRenderPlan.of(scene, width, height) { layer ->
             val liveAspect = if (layer.kind == SceneSourceKind.SCREEN) screen?.aspect else BroadcastSceneHolder.sourceAspect(layer)
@@ -95,12 +95,7 @@ class ProgrammeCapture(context: Context, private val projection: MediaProjection
     private companion object {
         val activeEpoch = java.util.concurrent.atomic.AtomicLong(0L)
     }
-    private val callback = object : MediaProjection.Callback() {
-        override fun onStop() { stop() }
-        override fun onCapturedContentResize(width: Int, height: Int) {
-            if (width > 0 && height > 0) producer?.resize(width, height)
-        }
-    }
+    private var callback: MediaProjection.Callback? = null
     @Synchronized fun start() {
         if (producer != null) return
         check(stopCompletion.isDone && !stopCompletion.isCompletedExceptionally) {
@@ -113,7 +108,26 @@ class ProgrammeCapture(context: Context, private val projection: MediaProjection
         val epoch = activeEpoch.incrementAndGet()
         epochToken = epoch
         ScreenCaptureRegistry.beginning()
-        projection.registerCallback(callback, Handler(Looper.getMainLooper()))
+        val sessionCallback = object : MediaProjection.Callback() {
+            override fun onStop() {
+                synchronized(this@ProgrammeCapture) {
+                    if (generation != token || epochToken != epoch) return
+                    VideoPipelineProbe.record(VideoPipelineProbe.Stage.PROJECTION_STOPPED)
+                    // stop() is nonblocking; a stale callback cannot end a newer producer.
+                    stop()
+                    onError("Screen sharing ended. Start screen share again to authorize capture.")
+                }
+            }
+            override fun onCapturedContentResize(width: Int, height: Int) {
+                synchronized(this@ProgrammeCapture) {
+                    if (generation == token && epochToken == epoch && width > 0 && height > 0)
+                        producer?.resize(width, height)
+                }
+            }
+        }
+        callback = sessionCallback
+        projection.registerCallback(sessionCallback, Handler(Looper.getMainLooper()))
+        VideoPipelineProbe.record(VideoPipelineProbe.Stage.PROJECTION_ACTIVE)
         val reader = ScreenFrameProducer(projection, app.resources.displayMetrics.densityDpi,
             metrics.width(), metrics.height(),
             onSize = { w, h -> if (generation == token && activeEpoch.get() == epoch) ScreenCaptureRegistry.publishSize(w, h) },
@@ -132,7 +146,8 @@ class ProgrammeCapture(context: Context, private val projection: MediaProjection
         val old = producer; producer = null
         val epoch = epochToken
         epochToken = 0L
-        runCatching { projection.unregisterCallback(callback) }
+        callback?.let { oldCallback -> runCatching { projection.unregisterCallback(oldCallback) } }
+        callback = null
         if (old != null) {
             stopCompletion = old.stop()
             stopCompletion.whenComplete { _, error ->

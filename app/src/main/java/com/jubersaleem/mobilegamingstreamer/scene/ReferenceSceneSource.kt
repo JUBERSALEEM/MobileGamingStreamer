@@ -58,8 +58,6 @@ class ReferenceSceneSource(context: Context, private val projection: MediaProjec
         val outWidth = width
         val outHeight = height
         val interval = 1000L / fps.coerceAtLeast(1)
-        val startedAt = SystemClock.elapsedRealtime()
-        var reportedInputFailure = false
         val task = object : Runnable {
             override fun run() {
                 if (!running || generation != token) return
@@ -70,14 +68,10 @@ class ReferenceSceneSource(context: Context, private val projection: MediaProjec
                         it.visible && it.kind == SceneSourceKind.SCREEN
                     }
                     val input = ScreenCaptureRegistry.frame.value
-                    if (needsScreen && (input == null || tickAt - input.capturedAtMillis > ScreenCaptureRegistry.STALE_AFTER_MS)) {
-                        if (!reportedInputFailure && tickAt - startedAt > 5_000L) {
-                            reportedInputFailure = true
-                            onCaptureError()
-                        }
-                        if (generation == token && running) handler.postDelayed(this, 100L)
-                        return
-                    }
+                    // No ImageReader arrival is not proof of revoked capture: Android may
+                    // emit no new buffers for static content. Keep Scene clocks/animations
+                    // advancing; actual projection/error callbacks own termination.
+                    if (needsScreen && input == null) Probe.record(Probe.Stage.CAPTURE_WAIT)
                     val sceneAt = Probe.start()
                     draw(surface, renderer, outWidth, outHeight)
                     Probe.record(Probe.Stage.SHARED_SOURCE_TICK, sceneAt,

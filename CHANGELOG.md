@@ -1,3 +1,9 @@
+## 0.5.68-dev
+
+- Contain floating-window permission/token failures without stopping broadcast ownership.
+- Keep Scene rendering active during capture frame gaps; reject stale capture callbacks across sessions and replaced readers.
+- Preserve completion-aware resource cleanup and bounded phone diagnostics; Android/physical acceptance tracked in engineering reports.
+
 ## 0.5.67-dev (78)
 
 - Fix scene broadcast CPU-copy overhead with guarded native RGBA copying, per-output compositor/blur caches, reusable textures and static-frame reuse. Preserve colour correctness on incompatible native bitmap layouts.

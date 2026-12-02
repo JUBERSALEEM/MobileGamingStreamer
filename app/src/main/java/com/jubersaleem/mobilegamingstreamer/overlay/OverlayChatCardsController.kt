@@ -96,7 +96,7 @@ class OverlayChatCardsController(
     }
 
     private fun ensureWindow() {
-        if (container != null) return
+        if (container != null || !android.provider.Settings.canDrawOverlays(service)) return
         val prefs = service.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val box = LinearLayout(service).apply {
             orientation = LinearLayout.VERTICAL

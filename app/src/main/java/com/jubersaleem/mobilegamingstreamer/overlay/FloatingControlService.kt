@@ -46,6 +46,37 @@ import com.jubersaleem.mobilegamingstreamer.MgsPalette
 class FloatingControlService : Service() {
     private lateinit var wm: WindowManager
     private val handler = Handler(Looper.getMainLooper())
+    private var destroying = false
+    private val windows = OverlayWindowOwner<View>(
+        permitted = { !destroying && Settings.canDrawOverlays(this) },
+        windowFailure = { it is WindowManager.BadTokenException || it is SecurityException || it is IllegalArgumentException },
+        unavailable = {
+            // Only floating UI is disabled. Never send STOP or release capture here.
+            handler.removeCallbacksAndMessages(null)
+            removeOverlayViews()
+            stopSelf()
+        }
+    )
+    private val displayRefresh = Runnable {
+        if (windows.allowed()) {
+            refreshDashboardForDisplay()
+            fitPanelToDisplay()
+            handler.removeCallbacks(themeRefresh)
+            handler.post(themeRefresh)
+        }
+    }
+    private val permissionChanged = android.app.AppOpsManager.OnOpChangedListener { op, pkg ->
+        if (op == android.app.AppOpsManager.OPSTR_SYSTEM_ALERT_WINDOW && pkg == packageName) {
+            handler.removeCallbacks(displayRefresh)
+            handler.post(displayRefresh)
+        }
+    }
+    private fun attachOverlay(view: View, params: WindowManager.LayoutParams): Boolean =
+        windows.attach(view) { wm.addView(view, params) }
+    private fun detachOverlay(view: View) = windows.detach(view) { wm.removeViewImmediate(view) }
+    private fun updateOverlay(view: View, params: WindowManager.LayoutParams) {
+        windows.update(view) { wm.updateViewLayout(view, params) }
+    }
     private var bubble: ImageView? = null
     private var panel: View? = null
     private val tabContainers = linkedMapOf<String, LinearLayout>()
@@ -71,7 +102,9 @@ class FloatingControlService : Service() {
     private val configCallbacks = object : ComponentCallbacks {
         override fun onConfigurationChanged(newConfig: Configuration) {
             // Post so the new display metrics are settled before measuring.
-            handler.post { refreshDashboardForDisplay(); fitPanelToDisplay(); handler.removeCallbacks(themeRefresh); handler.post(themeRefresh) }
+            if (destroying) return
+            handler.removeCallbacks(displayRefresh)
+            handler.post(displayRefresh)
         }
         override fun onLowMemory() {}
     }
@@ -242,6 +275,7 @@ class FloatingControlService : Service() {
     }
 
     private val themeRefresh = Runnable {
+        if (!windows.allowed()) return@Runnable
         // Do not recolour all TextViews: error/live/mute semantics must survive.
         panel?.background = panelSurfaceBackground()
         connectionLabel?.setTextColor(clayPalette.muted.toArgb())
@@ -271,6 +305,8 @@ class FloatingControlService : Service() {
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(broadcastReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
         else registerReceiver(broadcastReceiver, filter, packageName + ".permission.INTERNAL_CONTROL", null)
         statusReceiverRegistered = true
+        getSystemService(android.app.AppOpsManager::class.java).startWatchingMode(
+            android.app.AppOpsManager.OPSTR_SYSTEM_ALERT_WINDOW, packageName, permissionChanged)
         registerComponentCallbacks(configCallbacks)
         bubblePrefs.registerOnSharedPreferenceChangeListener(themeListener)
     }
@@ -326,6 +362,7 @@ class FloatingControlService : Service() {
     }
 
     private fun createBubble() {
+        if (bubble != null || !windows.allowed()) return
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
         val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY else WindowManager.LayoutParams.TYPE_PHONE
@@ -366,7 +403,7 @@ class FloatingControlService : Service() {
         lp.y = restored.top
         bubbleParams = lp
         bubble = icon
-        wm.addView(icon, lp)
+        if (!attachOverlay(icon, lp)) return
         createDismissTarget(type)
         // N5: created once alongside the bubble/panel (visibility
         // toggles only — never duplicated, never stale).
@@ -421,7 +458,7 @@ class FloatingControlService : Service() {
                         )
                         lp.x = moved.left
                         lp.y = moved.top
-                        wm.updateViewLayout(icon, lp)
+                        updateOverlay(icon, lp)
                         dismissTarget?.let { target ->
                             val location = IntArray(2); target.getLocationOnScreen(location)
                             val cx = event.rawX.toInt(); val cy = event.rawY.toInt()
@@ -498,7 +535,7 @@ class FloatingControlService : Service() {
                         )
                         lp.x = moved.left
                         lp.y = moved.top
-                        try { wm.updateViewLayout(windowView, lp) } catch (_: Exception) {}
+                        try { updateOverlay(windowView, lp) } catch (_: Exception) {}
                         return true
                     }
                     MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
@@ -563,6 +600,7 @@ class FloatingControlService : Service() {
     }
 
     private fun createPanel(type: Int, flags: Int) {
+        if (panel != null || !windows.allowed()) return
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(12), dp(10), dp(12), dp(12))
@@ -827,7 +865,7 @@ class FloatingControlService : Service() {
         panelParams = lp
         panel = root
         root.visibility = View.GONE
-        wm.addView(root, lp)
+        if (!attachOverlay(root, lp)) return
         attachWindowDrag(header, root, lp, lp.width, lp.height)
     }
 
@@ -905,7 +943,7 @@ class FloatingControlService : Service() {
         val position = OverlayPosition(lp.x, lp.y).clamp(screenWidthPx(), screenHeightPx(), lp.width, lp.height)
         lp.x = position.left
         lp.y = position.top
-        try { wm.updateViewLayout(root, lp) } catch (_: Exception) { }
+        try { updateOverlay(root, lp) } catch (_: Exception) { }
     }
 
     private fun revealChatSection() {
@@ -948,6 +986,7 @@ class FloatingControlService : Service() {
      * Unavailable values read "—".
      */
     private fun createCompact(type: Int, flags: Int) {
+        if (compact != null || !windows.allowed()) return
         dashWindowType = type
         dashWindowFlags = flags
         val density = resources.displayMetrics.density
@@ -995,7 +1034,7 @@ class FloatingControlService : Service() {
         compact = root
         dashSnapshot = DashSnapshot(density, screenW, screenH, isDark)
         root.visibility = View.GONE
-        wm.addView(root, lp)
+        if (!attachOverlay(root, lp)) return
         if (layoutPreview) logLayoutPreview(view, root, lp, metrics.expanded, screenW, screenH, density, isDark, colors, available)
         // Draggable by the whole pill. The clamp reads the live width, because
         // the pill is resized to its content after each render.
@@ -1023,7 +1062,7 @@ class FloatingControlService : Service() {
         val clamped = OverlayPosition(lp.x, lp.y).clamp(screenW, screenH, width, lp.height)
         lp.x = clamped.left
         lp.y = clamped.top
-        try { wm.updateViewLayout(root, lp) } catch (_: Exception) {}
+        try { updateOverlay(root, lp) } catch (_: Exception) {}
         try {
             bubblePrefs.edit().putInt(KEY_DASHBOARD_LEFT, lp.x).putInt(KEY_DASHBOARD_TOP, lp.y).apply()
         } catch (_: Exception) {
@@ -1116,7 +1155,7 @@ class FloatingControlService : Service() {
     private fun rebuildDashboard() {
         val current = compact
         if (current != null) {
-            try { wm.removeView(current) } catch (_: Exception) { }
+            try { detachOverlay(current) } catch (_: Exception) { }
         }
         compact = null
         compactParams = null
@@ -1164,7 +1203,7 @@ class FloatingControlService : Service() {
         val snapshot = DashSnapshot(density, screenWidthPx(), screenHeightPx(), dashboardIsDark())
         if (snapshot == dashSnapshot) return
         val wasVisible = current.visibility == View.VISIBLE
-        try { wm.removeView(current) } catch (_: Exception) { }
+        try { detachOverlay(current) } catch (_: Exception) { }
         compact = null
         compactParams = null
         liveDashboardView = null
@@ -1351,6 +1390,7 @@ class FloatingControlService : Service() {
     }
 
     private fun createDismissTarget(type: Int) {
+        if (dismissTarget != null || !windows.allowed()) return
         val target = TextView(this).apply {
             text = "DROP TO CLOSE"
             gravity = Gravity.CENTER
@@ -1368,7 +1408,7 @@ class FloatingControlService : Service() {
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT).apply { gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL; y = dp(34) }
         dismissTarget = target
-        wm.addView(target, params)
+        if (!attachOverlay(target, params)) return
         target.visibility = View.GONE
     }
 
@@ -1388,10 +1428,16 @@ class FloatingControlService : Service() {
     private fun removeOverlayViews() {
         chatController?.stop()
         chatController = null
-        dismissTarget?.let { try { wm.removeView(it) } catch (_: Exception) { } }; dismissTarget = null
-        panel?.let { try { wm.removeView(it) } catch (_: Exception) { } }; panel = null
-        compact?.let { try { wm.removeView(it) } catch (_: Exception) { } }; compact = null
-        bubble?.let { try { wm.removeView(it) } catch (_: Exception) { } }; bubble = null
+        chatCards?.destroy()
+        chatCards = null
+        handler.removeCallbacks(pillTicker)
+        handler.removeCallbacks(sessionTicker)
+        handler.removeCallbacks(displayRefresh)
+        handler.removeCallbacks(themeRefresh)
+        dismissTarget?.let { try { detachOverlay(it) } catch (_: Exception) { } }; dismissTarget = null
+        panel?.let { try { detachOverlay(it) } catch (_: Exception) { } }; panel = null
+        compact?.let { try { detachOverlay(it) } catch (_: Exception) { } }; compact = null
+        bubble?.let { try { detachOverlay(it) } catch (_: Exception) { } }; bubble = null
         stopButton = null; speakerSwitch = null; streamAudioSwitch = null; micSwitch = null
         statusLabel = null; footerLabel = null
         liveDashboardView = null
@@ -1805,6 +1851,9 @@ class FloatingControlService : Service() {
     }
 
     override fun onDestroy() {
+        destroying = true
+        windows.close()
+        getSystemService(android.app.AppOpsManager::class.java).stopWatchingMode(permissionChanged)
         bubblePrefs.unregisterOnSharedPreferenceChangeListener(themeListener)
         handler.removeCallbacks(themeRefresh)
         try { unregisterComponentCallbacks(configCallbacks) } catch (_: Exception) { }
@@ -1819,11 +1868,11 @@ class FloatingControlService : Service() {
         chatCards?.destroy()
         chatCards = null
         ChatManagerHolder.stopAllIfPresent()
-        dismissTarget?.let { try { wm.removeView(it) } catch (_: Exception) { } }
+        dismissTarget?.let { try { detachOverlay(it) } catch (_: Exception) { } }
         dismissTarget = null
-        panel?.let { try { wm.removeView(it) } catch (_: Exception) { } }
-        compact?.let { try { wm.removeView(it) } catch (_: Exception) { } }
-        bubble?.let { try { wm.removeView(it) } catch (_: Exception) { } }
+        panel?.let { try { detachOverlay(it) } catch (_: Exception) { } }
+        compact?.let { try { detachOverlay(it) } catch (_: Exception) { } }
+        bubble?.let { try { detachOverlay(it) } catch (_: Exception) { } }
         panel = null
         compact = null
         bubble = null

@@ -19,6 +19,8 @@ main += [root/'scene-engine/src/main/java/com/jubersaleem/mobilegamingstreamer/s
 tests += [root/'scene-engine/src/test/java/com/jubersaleem/mobilegamingstreamer/sceneengine/VideoPipelineProbeTest.kt']
 main += [root/'app/src/main/java/com/jubersaleem/mobilegamingstreamer/diagnostics/PipelineEventHistory.kt']
 tests += [root/'app/src/test/java/com/jubersaleem/mobilegamingstreamer/diagnostics/PipelineEventHistoryTest.kt']
+main += [root/'app/src/main/java/com/jubersaleem/mobilegamingstreamer/overlay/OverlayWindowOwner.kt']
+tests += [root/'app/src/test/java/com/jubersaleem/mobilegamingstreamer/overlay/OverlayWindowOwnerTest.kt']
 imports='\n'.join('import org.junit.Assert.'+x for x in ['assertEquals','assertTrue','assertFalse','assertNull','assertNotNull','assertNotEquals','assertArrayEquals','fail'])
 copies=[]
 for t in tests:

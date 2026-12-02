@@ -157,3 +157,24 @@ At entry: inherited local results 113 Python tests and 158 focused JVM tests. Ol
 ## Latest verification update
 
 117 Python checks PASS; 171 focused JVM tests / 18 classes PASS, including nine ownership regressions and four bounded/privacy-safe lifecycle-history tests. Upstream integrity: 60 exact + 5 documented adaptations PASS. Recorder + event history + probe compiled against API 35 using standalone Kotlin compiler; this is a narrow API/type check, NOT application compilation. Capture/service/renderer native integration, full Android build and physical gates remain unverified/blocked. See BROADCASTING-IMPLEMENTATION-REPORT.md for exact scope and phone protocol. No candidate APK exists.
+
+## Critical overlay/capture follow-up (0.5.68 / 79)
+
+Baseline rechecked: original a051ead; preserved changes pushed with authorization as 9fc39eb. User now authorizes prompt commits/pushes on the current branch (AGENTS.md). Pre-change Python 117 PASS; interrupted baseline JVM invocation has no claimed new result. Prior 171-test result remains historical.
+
+### B16 — Uncontained overlay attach after configuration/permission change
+- CONFIRMED DEFECT; supplied BadTokenException stack matches actual unguarded `FloatingControlService.createCompact` → WindowManager.addView, called by queued configuration refresh. Only onStartCommand checked permission. References were assigned before attachment; stale queued refresh had no stopping guard.
+- Both FloatingControlService and RtmpBroadcastService have no `android:process` override: unhandled main-thread exception terminates their common process and thus capture. This proves a process-fatal mechanism, not temporal attribution of every reported screen stoppage. Permission revocation vs Android authorization race cannot be distinguished from the supplied stack alone.
+- FIX IMPLEMENTED: permission-at-use, classified token/security/window exceptions, identity attachment ownership, idempotent detach, coalesced guarded configuration refresh, shutdown invalidation and AppOps revocation callback. UI-only failure removes floating views/stops only overlay service, never issues broadcast STOP. Chat-card attachment also checks permission (already caught attachment failures).
+- Tests: eight executable OverlayWindowOwner regressions cover permitted/denied/revoked, token/security race, duplicate/remove, rapid recreation, shutdown, unrelated fault propagation. Main-thread Android adapter/device execution pending.
+
+### B17 — Frame-age heuristic terminates an otherwise authorized Scene broadcast
+- CONFIRMED DEFECT in policy: `ReferenceSceneSource` stopped drawing whenever frame age exceeded 1500ms, then invoked onCaptureError once session age exceeded 5000ms. That callback is wired to capture failure/stop, despite no MediaProjection onStop. A static display or temporary acquisition interruption is not proof authorization ended. ProgrammeRenderer also discarded the last valid bitmap solely by age.
+- FIX IMPLEMENTED: retain valid latest pixels until registry teardown, continue Scene render clock/animations during frame gaps; actual projection/error callbacks still govern termination. Frame age/rate must be inspected separately; output frames do not imply fresh captured content. No automatic token reuse or duplicate VirtualDisplay is introduced.
+- Test added: actual prepared renderer retains a 20-second-old valid frame and removes it after registry ended. Native Robolectric execution pending CI; no claim this was the sole observed device cause.
+
+### B18 — Old callback acts on replacement capture
+- CONFIRMED DEFECT: ProgrammeCapture used one callback across starts; a queued old onStop/onCapturedContentResize could act on the current producer. Reader drain also did not verify reader identity after a queued callback from replacement.
+- FIX IMPLEMENTED: per-start callback captures generation/epoch and rejects stale callbacks; drain rejects source !== reader; orientation replacement detaches previous listener before attaching replacement. Stop remains completion-aware. Native orientation/fault testing pending.
+
+Latest local checks: 117 Python PASS, 179 focused JVM /19 classes PASS, duplicate imports 638 files/0, upstream 60 exact+5 adaptations PASS, diff check PASS. Native, APK and physical statuses remain separate until CI/device evidence exists.

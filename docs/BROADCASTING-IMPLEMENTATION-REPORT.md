@@ -97,3 +97,11 @@ A/V checks need actual receiver observations (e.g. visible tap with audible clic
 - Diagnostics CPU/PSS/GC sampling overhead and sharing/installed-identity behavior need physical validation. Receiver FPS and sustained A/V cannot be supplied by local diagnostics alone.
 
 No recommendation here changes the independent encoder cap, quality, PCM clock, source feature set or signing/install data policy. The next acceptance prerequisite is a full compilation of the exact working-tree candidate, followed by native/physical verification; passing the listed pure tests is not a substitute.
+
+## Authorized continuation — 0.5.68 (79)
+
+The earlier no-push/build blocker is superseded: user explicitly authorized committing/pushing all preserved work and completed changes. Preservation commit 9fc39eb is on the existing branch. Existing Android CI inspected: JDK17, Gradle8.13, AGP8.13.2, Kotlin2.2.20, compile/target SDK36, minSDK29. No dependency upgrade. Existing workflow already names APK `MobileGamingStreamer-<version>-debug.apk`, runs app+scene unit suites/lint and verifies pinned signer.
+
+B16/B17/B18 audit additions describe source-proven mechanisms, applied corrections and remaining incident uncertainty. Changed files: overlay/FloatingControlService.kt, OverlayChatCardsController.kt, new OverlayWindowOwner.kt/test; scene/ReferenceSceneSource.kt; scene-engine ProgrammeRenderer.kt, capture/ScreenCaptureService.kt, VideoPipelineProbe.kt and ProgrammePreparedFrameTest.kt; adaptation manifest; app/build.gradle.kts version79/0.5.68; CHANGELOG; focused harness/source guard. All app paths are under app/src/main/java/com/jubersaleem/mobilegamingstreamer unless build/test paths are explicit.
+
+Status at submission to CI: INVESTIGATED=yes; ROOT CAUSE PROVEN=overlay process-fatal and frame-age fatal-policy mechanisms, but no device timestamp correlation; FIX IMPLEMENTED=yes for B16–B18 source; UNIT TESTED=179 focused JVM+117 Python exit0 (native new renderer test pending); ANDROID COMPILED=pending; APK BUILT=pending; APK VERIFIED=pending; PHYSICALLY TESTED=no. No new claim of GPU-native rendering/EGL isolation.

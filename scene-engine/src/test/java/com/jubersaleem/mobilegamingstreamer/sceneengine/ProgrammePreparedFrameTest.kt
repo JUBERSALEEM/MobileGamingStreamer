@@ -22,6 +22,21 @@ class ProgrammePreparedFrameTest {
     private fun scene(color: Long) = SceneState("test", "test", background = SceneBackground(color = color))
     @After fun cleanup() { renderer.release(); ScreenCaptureRegistry.ended("test ended") }
 
+    @Test fun captureFrameGapDoesNotRemoveScreenFromPreparedScene() {
+        val bitmap = Bitmap.createBitmap(20, 20, Bitmap.Config.ARGB_8888)
+        bitmap.eraseColor(Color.GREEN)
+        ScreenCaptureRegistry.beginning()
+        ScreenCaptureRegistry.publish(com.arcstream.studio.capture.ScreenFrame(
+            bitmap, 1f, 1L, 1L, 1L))
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(20))
+        val source = scene(0xFF000000).copy(sources = listOf(
+            SceneLayer("screen", "Screen", SceneSourceKind.SCREEN, 0f, 0f, 1f, 1f)))
+        val prepared = renderer.prepare(20, 20, source)
+        assertTrue(prepared.images.values.any { it === bitmap })
+        ScreenCaptureRegistry.ended("revoked")
+        assertTrue(renderer.prepare(20, 20, source).images.values.all { it == null })
+    }
+
     @Test fun unchangedStaticSceneHasStableKeyAndEditsInvalidateIt() {
         val source = scene(0xFFFF0000)
         assertEquals(renderer.prepare(100, 100, source).key, renderer.prepare(100, 100, source).key)

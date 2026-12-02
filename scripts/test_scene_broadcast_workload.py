@@ -31,7 +31,7 @@ class SceneBroadcastWorkload(unittest.TestCase):
         self.assertIn('target.compositor.prepare(', text)
         self.assertIn('drawPrepared(target.canvas, prepared)', text)
         self.assertIn('if (changed)', text)
-        for word in ('generationId', 'STALE_AFTER_MS', 'FrameKey(plans, revisions, transition)',
+        for word in ('generationId', 'val screen = ScreenCaptureRegistry.frame.value', 'FrameKey(plans, revisions, transition)',
                      'BroadcastSceneHolder.layerBitmap(layer)', 'finally { current = null }'):
             self.assertIn(word, renderer)
         self.assertIn('BackgroundMode.BLUR', text)  # preserve deferred blur refresh

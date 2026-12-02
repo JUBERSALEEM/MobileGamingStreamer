@@ -320,6 +320,7 @@ internal class ScreenFrameProducer(
                 handler
             ) ?: error("Android did not create a virtual display")
             if (probeDisplay.compareAndSet(false, true)) Probe.resource(Probe.Resource.VIRTUAL_DISPLAY, 1)
+            Probe.record(Probe.Stage.VIRTUAL_DISPLAY_ATTACHED)
             onSize(width, height)
             handler.postDelayed(firstFrameDeadline, FIRST_FRAME_DEADLINE_MS)
             true
@@ -362,7 +363,9 @@ internal class ScreenFrameProducer(
                     newHeight,
                     (densityDpi * scale).toInt().coerceAtLeast(DisplayMetrics.DENSITY_LOW)
                 )
+                previous?.setOnImageAvailableListener(null, null)
                 display.surface = nextReader.surface
+                Probe.record(Probe.Stage.CAPTURE_SURFACE_REPLACED)
                 reader = nextReader
                 replacement = null
                 sourceWidth = width
@@ -406,6 +409,7 @@ internal class ScreenFrameProducer(
             }
             attempt {
                 virtualDisplay?.release()
+                Probe.record(Probe.Stage.VIRTUAL_DISPLAY_RELEASED)
                 if (probeDisplay.compareAndSet(true, false)) Probe.resource(Probe.Resource.VIRTUAL_DISPLAY, -1)
             }
             attempt { reader?.setOnImageAvailableListener(null, null) }
@@ -440,7 +444,9 @@ internal class ScreenFrameProducer(
         val image: Image = runCatching { source.acquireLatestImage() }.getOrNull() ?: return
         Probe.record(Probe.Stage.CAPTURE_ACQUIRE, acquiredAt)
         try {
-            if (!running.get()) return
+            // A queued callback from a replaced/closed reader is not a frame
+            // belonging to the newly attached surface.
+            if (!running.get() || source !== reader) return
             val now = System.nanoTime()
             if (!cadence.take(now)) { Probe.record(Probe.Stage.CAPTURE_THROTTLED); return }
             val copyAt = Probe.start()
