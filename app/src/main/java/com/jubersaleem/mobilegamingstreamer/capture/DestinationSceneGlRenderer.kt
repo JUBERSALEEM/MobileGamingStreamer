@@ -1,94 +1,137 @@
 package com.jubersaleem.mobilegamingstreamer.capture
 
-import com.jubersaleem.mobilegamingstreamer.sceneengine.VideoPipelineProbe as Probe
-
-import android.graphics.Bitmap
-import android.graphics.Canvas
+import android.graphics.SurfaceTexture
+import android.opengl.GLES11Ext
 import android.opengl.GLES20
-import android.opengl.GLUtils
+import android.os.Handler
+import android.os.HandlerThread
+import android.view.Surface
 import com.arcstream.studio.ui.model.SceneState
 import com.jubersaleem.mobilegamingstreamer.sceneengine.ProgrammeRenderer
+import com.jubersaleem.mobilegamingstreamer.sceneengine.VideoPipelineProbe as Probe
 
-/** EGL-owner confined. Each output retains its own bitmap, Canvas and texture storage.
- * The reference compositor is preserved; this is not a zero-copy GPU compositor.
+/** EGL-owner confined. Keep the reference Scene rules, not its full-output CPU bitmap.
+ * HWUI composes into a GPU BufferQueue; the encoder samples the resulting OES texture.
+ * One pending frame per destination, no blocking wait for a Scene producer/callback.
  */
 internal class DestinationSceneGlRenderer {
-    private val program = OutputGlProgram(externalTexture = false)
-    private class Target(val bitmap: Bitmap, val texture: Int) {
-        val canvas = Canvas(bitmap)
+    private val program = OutputGlProgram()
+    private var callbackThread: HandlerThread? = null
+    private var callbackHandler: Handler? = null
+    private class Target(val texture: Int, val consumer: SurfaceTexture, val surface: Surface,
+        val width: Int, val height: Int) {
         val compositor = ProgrammeRenderer()
-        var allocated = false
-        var lastFrameKey: ProgrammeRenderer.FrameKey? = null
+        val gate = SceneBufferGate<ProgrammeRenderer.FrameKey>()
+        val matrix = FloatArray(16)
+        var released = false
     }
     private val targets = mutableMapOf<String, Target>()
-    private val bitmapTransform = floatArrayOf(
-        1f, 0f, 0f, 0f, 0f, -1f, 0f, 0f,
-        0f, 0f, 1f, 0f, 0f, 1f, 0f, 1f)
 
-    fun build(): Boolean = program.build()
+    fun build(): Boolean {
+        if (!program.build()) return false
+        try {
+            val thread = HandlerThread("MGS-scene-buffer-events").also { it.start() }
+            callbackThread = thread
+            callbackHandler = Handler(thread.looper)
+            return true
+        } catch (error: Throwable) { release(); throw error }
+    }
 
     private fun target(id: String, width: Int, height: Int): Target {
         targets[id]?.let {
-            if (it.bitmap.width == width && it.bitmap.height == height) return it
-            dispose(it)
+            if (it.width == width && it.height == height) return it
             targets.remove(id)
+            dispose(it)
         }
         val ids = IntArray(1)
         GLES20.glGenTextures(1, ids, 0)
         check(ids[0] != 0) { "Destination texture unavailable" }
-        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, ids[0])
-        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
-        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
-        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
-        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
-        val bitmap = try { Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888) }
-        catch (error: Throwable) { GLES20.glDeleteTextures(1, ids, 0); throw error }
-        return Target(bitmap, ids[0]).also { targets[id] = it }
+        var consumer: SurfaceTexture? = null
+        var surface: Surface? = null
+        try {
+            GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, ids[0])
+            GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
+            GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
+            GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
+            GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
+            consumer = SurfaceTexture(ids[0]).apply { setDefaultBufferSize(width, height) }
+            surface = Surface(consumer)
+            val target = Target(ids[0], consumer, surface, width, height)
+            consumer.setOnFrameAvailableListener({ target.gate.signal() }, checkNotNull(callbackHandler))
+            targets[id] = target
+            return target
+        } catch (error: Throwable) {
+            surface?.release(); consumer?.release()
+            GLES20.glDeleteTextures(1, ids, 0)
+            throw error
+        }
     }
 
-    fun draw(id: String, width: Int, height: Int, scene: SceneState, transition: com.arcstream.studio.ui.model.TransitionFrame? = null, diagnosticLane: Int = 1) {
+    fun hasPendingFrame(id: String): Boolean = targets[id]?.gate?.pending != null
+
+    /** False means no completed Scene frame yet: never present uninitialized pixels. */
+    fun draw(id: String, width: Int, height: Int, scene: SceneState,
+        transition: com.arcstream.studio.ui.model.TransitionFrame? = null, diagnosticLane: Int = 1): Boolean {
         val target = target(id, width, height)
-        val prepared = target.compositor.prepare(width, height, scene, transition, diagnosticLane)
-        // Actual image revisions include still-image decode completion, animated
-        // frames, camera/video updates, timer generation, removal and staleness.
-        // Immutable scene geometry and transition progress are part of the key.
-        val changed = !target.allocated || target.lastFrameKey != prepared.key ||
-            // Blur has a time-budgeted internal refresh; don't freeze a deferred refresh.
-            prepared.key.plans.any { it.background.mode == com.arcstream.studio.ui.model.BackgroundMode.BLUR }
-        if (changed) {
-            val drawAt = Probe.start()
-            target.compositor.drawPrepared(target.canvas, prepared)
-            Probe.record(Probe.Stage.SCENE_DRAW, drawAt, lane = diagnosticLane,
-                ageNs = prepared.screenCapturedAtMs?.let {
-                    (android.os.SystemClock.elapsedRealtime() - it).coerceAtLeast(0) * 1_000_000
-                } ?: -1)
-            val uploadAt = Probe.start()
-            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, target.texture)
-            if (!target.allocated) {
-                GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, target.bitmap, 0)
-                target.allocated = true
-            } else {
-                GLUtils.texSubImage2D(GLES20.GL_TEXTURE_2D, 0, 0, 0, target.bitmap)
-            }
-            Probe.record(Probe.Stage.TEXTURE_UPLOAD, uploadAt, lane = diagnosticLane)
-            target.lastFrameKey = prepared.key
+        if (target.gate.ready()) {
+            val latchAt = Probe.start()
+            target.consumer.updateTexImage()
+            target.consumer.getTransformMatrix(target.matrix)
+            target.gate.latched()
+            Probe.record(Probe.Stage.SCENE_LATCH, latchAt, lane = diagnosticLane)
         }
-        program.draw(target.texture, bitmapTransform, 0f, 0f, 1f, 1f,
+        check(!target.gate.timedOut(System.nanoTime())) {
+            "Scene producer stopped delivering buffers"
+        }
+        // Do not submit a second frame until the consumer latched the first.
+        // GPU/HWUI overload retains the last complete picture, not an ever-growing queue.
+        if (target.gate.pending == null) {
+            val prepared = target.compositor.prepare(width, height, scene, transition, diagnosticLane)
+            val changed = !target.gate.hasFrame || target.gate.last != prepared.key ||
+                prepared.key.plans.any { it.background.mode == com.arcstream.studio.ui.model.BackgroundMode.BLUR }
+            if (changed) {
+                val drawAt = Probe.start()
+                val canvas = target.surface.lockHardwareCanvas()
+                try {
+                    check(canvas.isHardwareAccelerated) { "Scene surface did not provide a hardware Canvas" }
+                    target.compositor.drawPrepared(canvas, prepared)
+                } finally { target.surface.unlockCanvasAndPost(canvas) }
+                target.gate.submit(prepared.key, System.nanoTime())
+                Probe.record(Probe.Stage.SCENE_DRAW, drawAt, lane = diagnosticLane,
+                    ageNs = prepared.screenCapturedAtMs?.let {
+                        (android.os.SystemClock.elapsedRealtime() - it).coerceAtLeast(0) * 1_000_000
+                    } ?: -1)
+                Probe.record(Probe.Stage.SURFACE_POST, lane = diagnosticLane)
+            }
+        }
+        if (!target.gate.hasFrame) return false
+        program.draw(target.texture, target.matrix, 0f, 0f, 1f, 1f,
             width, height, 0, 0, width, height)
-        check(GLES20.glGetError() == GLES20.GL_NO_ERROR) { "Destination scene texture upload failed" }
+        check(GLES20.glGetError() == GLES20.GL_NO_ERROR) { "Destination scene GPU sampling failed" }
+        return true
     }
 
     fun releaseOutput(id: String) { targets.remove(id)?.let(::dispose) }
 
     private fun dispose(target: Target) {
+        if (target.released) return
+        target.released = true
+        target.gate.close()
+        target.consumer.setOnFrameAvailableListener(null)
+        target.surface.release()
+        target.consumer.release()
         target.compositor.release()
-        target.bitmap.recycle()
         GLES20.glDeleteTextures(1, intArrayOf(target.texture), 0)
     }
 
     fun release() {
         targets.values.forEach(::dispose)
         targets.clear()
+        callbackHandler?.removeCallbacksAndMessages(null)
+        callbackHandler = null
+        callbackThread?.quitSafely()
+        callbackThread?.let { if (it !== Thread.currentThread()) it.join(2_000L) }
+        callbackThread = null
         program.release()
     }
 }

@@ -14,8 +14,8 @@ android {
         applicationId = "com.jubersaleem.mobilegamingstreamer"
         minSdk = 29
         targetSdk = 36
-        versionCode = 81
-        versionName = "0.5.70"
+        versionCode = 82
+        versionName = "0.5.71"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

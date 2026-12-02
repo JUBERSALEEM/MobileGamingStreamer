@@ -20,16 +20,16 @@ class SceneBroadcastWorkload(unittest.TestCase):
         text = (APP / 'capture/DestinationSceneGlRenderer.kt').read_text()
         target = text.split('private class Target(', 1)[1].split('private val targets', 1)[0]
         self.assertIn('val compositor = ProgrammeRenderer()', target)
-        self.assertIn('target.compositor.drawPrepared(target.canvas, prepared)', text)
+        self.assertIn('target.compositor.drawPrepared(canvas, prepared)', text)
         self.assertIn('target.compositor.release()', text)
 
     def test_source_revision_cache_uses_same_snapshot_as_draw(self):
         text = (APP / 'capture/DestinationSceneGlRenderer.kt').read_text()
         renderer = (ENGINE / 'com/jubersaleem/mobilegamingstreamer/sceneengine/ProgrammeRenderer.kt').read_text()
-        self.assertIn('target.lastFrameKey != prepared.key', text)
-        self.assertIn('target.lastFrameKey = prepared.key', text)
+        self.assertIn('target.gate.last != prepared.key', text)
+        self.assertIn('target.gate.submit(prepared.key, System.nanoTime())', text)
         self.assertIn('target.compositor.prepare(', text)
-        self.assertIn('drawPrepared(target.canvas, prepared)', text)
+        self.assertIn('drawPrepared(canvas, prepared)', text)
         self.assertIn('if (changed)', text)
         for word in ('generationId', 'val screen = ScreenCaptureRegistry.frame.value', 'FrameKey(plans, revisions, transition)',
                      'BroadcastSceneHolder.layerBitmap(layer)', 'finally { current = null }'):
@@ -44,7 +44,7 @@ class SceneBroadcastWorkload(unittest.TestCase):
 
     def test_camera_and_transitions_do_not_wait_for_screen_updates(self):
         text = (APP / 'capture/DualOutputEngine.kt').read_text()
-        self.assertIn('gotFrame || sceneNeedsContinuousFrames(pipeline.id)', text)
+        self.assertIn('sceneRenderer.hasPendingFrame(pipeline.id) || sceneNeedsContinuousFrames(pipeline.id)', text)
         helper = text.split('private fun sceneNeedsContinuousFrames(', 1)[1].split('/** Pre-34', 1)[0]
         for word in ('SceneSourceKind.CAMERA', 'SceneSourceKind.VIDEO', 'SceneSourceKind.IMAGE', 'SceneSourceKind.TIMER', 'SceneSourceKind.CHAT', 'SceneSourceKind.ALERT', 'ReferenceScenes.transition'):
             self.assertIn(word, helper)

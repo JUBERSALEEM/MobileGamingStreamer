@@ -6,6 +6,34 @@ import org.junit.Test
 
 /** Pure pacing/backpressure contracts, not proof of platform EGL/codec isolation. */
 class OutputClockIsolationTest {
+    @Test fun earlyArrivalSurvivesUntilDeadlineWithoutAnotherCaptureNotification() {
+        val clock = OutputFrameClock(60)
+        assertTrue(clock.take(1_000_000_000L, true))
+        org.junit.Assert.assertFalse(clock.take(1_015_000_000L, true))
+        // 0.5.70 discarded this notification; the next poll incorrectly treated
+        // it as static content and waited for a100ms repeat or another capture.
+        assertTrue(clock.take(1_016_666_667L, false))
+        org.junit.Assert.assertFalse(clock.take(1_017_000_000L, false))
+    }
+    @Test fun jitteredSixtyFpsNotificationsDoNotBecomeThirtyFpsOnIdlePolls() {
+        val clock = OutputFrameClock(60)
+        var presented = 0
+        val origin = 1_000_000_000L
+        for (frame in 0 until 600) {
+            val deadline = origin + frame * 1_000_000_000L / 60
+            if (clock.take(deadline - if(frame == 0) 0L else 1_800_000L, true)) presented++
+            if (clock.take(deadline, false)) presented++
+        }
+        assertEquals(600, presented)
+    }
+    @Test fun renderWakeHonoursNearDeadlineRatherThanFixedEightMillisecondSleep() {
+        val clock = OutputFrameClock(60)
+        clock.take(1_000_000_000L, true)
+        assertEquals(2L, clock.nextWakeDelayMs(1_015_000_000L))
+        assertEquals(1L, clock.nextWakeDelayMs(1_016_500_000L))
+        assertEquals(8L, clock.nextWakeDelayMs(2_000_000_000L))
+    }
+
     @Test fun oneTwoAndThreeClocksRetainIndependentRates() {
         for (count in 1..3) {
             val rates = listOf(60, 30, 15).take(count)

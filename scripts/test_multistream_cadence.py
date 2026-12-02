@@ -28,8 +28,11 @@ class MultistreamCadenceWiring(unittest.TestCase):
     def test_each_output_retains_texture_storage(self):
         text = (APP / 'capture/DestinationSceneGlRenderer.kt').read_text()
         self.assertIn('mutableMapOf<String, Target>()', text)
-        self.assertIn('if (!target.allocated)', text)
-        self.assertIn('GLUtils.texSubImage2D', text)
+        self.assertIn('SurfaceTexture(ids[0])', text)
+        self.assertIn('lockHardwareCanvas()', text)
+        self.assertNotIn('GLUtils.', text)
+        self.assertNotIn('Bitmap.createBitmap', text)
+        self.assertIn('target.gate.pending == null', text)
         self.assertIn('sceneRenderer.releaseOutput(pipeline.id)', (APP / 'capture/DualOutputEngine.kt').read_text())
 
     def test_dual_output_cannot_fall_back_to_software_codec(self):

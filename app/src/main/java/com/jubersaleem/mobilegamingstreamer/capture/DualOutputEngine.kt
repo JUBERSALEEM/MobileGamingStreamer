@@ -44,7 +44,8 @@ import java.util.concurrent.atomic.AtomicBoolean
  *
  * The legacy OES route has no CPU frame copies. With referenceContext set,
  * ProgrammeCapture instead publishes ImageReader bitmaps and the destination
- * renderer composes/uploads them. Both routes own one capture session; they
+ * renderer now composes via hardware Canvas into per-output GPU buffers, not
+ * full-output CPU bitmaps/texture uploads. Both routes own one capture session; they
  * are mutually exclusive, not equivalent-cost rendering implementations.
  *
  * ## What is verified where
@@ -863,7 +864,9 @@ internal class DualOutputEngine(
                 if (!frameAvailable && running.get()) {
                     try {
                         frameAvailableLock.wait(if (referenceContext != null ||
-                            com.arcstream.studio.engine.VideoFrameProvider.hasActiveVideo) 8L else FRAME_WAIT_MS)
+                            com.arcstream.studio.engine.VideoFrameProvider.hasActiveVideo)
+                            outputClocks.values.minOfOrNull { it.nextWakeDelayMs(com.pedro.common.TimeUtils.getCurrentTimeNano()) } ?: 8L
+                            else FRAME_WAIT_MS)
                     } catch (_: InterruptedException) {
                         Thread.currentThread().interrupt()
                     }
@@ -916,7 +919,7 @@ internal class DualOutputEngine(
             //     newest content for its next due presentation.
             val due = snapshot().filter { pipeline ->
                 outputClocks.getOrPut(pipeline.id) { OutputFrameClock(pipeline.output.fps) }
-                    .take(nowNs, gotFrame || sceneNeedsContinuousFrames(pipeline.id) ||
+                    .take(nowNs, gotFrame || sceneRenderer.hasPendingFrame(pipeline.id) || sceneNeedsContinuousFrames(pipeline.id) ||
                         com.arcstream.studio.engine.VideoFrameProvider.hasActiveVideo)
             }
             if (due.isEmpty()) continue
@@ -932,7 +935,13 @@ internal class DualOutputEngine(
                         eglDisplay, pipeline.eglSurface, pipeline.eglSurface, eglContext
                     )
                 ) {
-                    drawPipeline(pipeline)
+                    val completeFrame = try { drawPipeline(pipeline) } catch (error: Exception) {
+                        Log.e(TAG, "[${pipeline.id}] Scene/GPU presentation failed (${error.javaClass.simpleName})")
+                        failOutput(pipeline.id, FailureReason.INTERNAL)
+                        Probe.record(Probe.Stage.STAGE_ERROR, lane = pipeline.output.diagnosticLane)
+                        false
+                    }
+                    if (!completeFrame) continue
                     val swapAt = Probe.start()
                     EGLExt.eglPresentationTimeANDROID(eglDisplay, pipeline.eglSurface, ptsNs)
                     if (!EGL14.eglSwapBuffers(eglDisplay, pipeline.eglSurface)) {
@@ -1021,15 +1030,14 @@ internal class DualOutputEngine(
         return true
     }
 
-    private fun drawPipeline(pipeline: Pipeline) {
+    private fun drawPipeline(pipeline: Pipeline): Boolean {
         if (referenceContext != null) {
             val input = inputs.first { it.id == pipeline.id }
             val (width, height) = input.profile.dimensions()
-            sceneRenderer.draw(pipeline.id, width, height,
+            return sceneRenderer.draw(pipeline.id, width, height,
                 com.jubersaleem.mobilegamingstreamer.scene.ReferenceScenes.programme(input.profile.sceneId),
                 com.jubersaleem.mobilegamingstreamer.scene.ReferenceScenes.transition(input.profile.sceneId),
                 diagnosticLane = pipeline.output.diagnosticLane)
-            return
         }
         val placement = pipeline.placement
         val crop = placement.sourceCrop
@@ -1062,6 +1070,7 @@ internal class DualOutputEngine(
             destWidth = placement.destination.width,
             destHeight = placement.destination.height
         )
+        return true
     }
 
     private fun snapshot(): List<Pipeline> = synchronized(frameLock) {

@@ -1,3 +1,9 @@
+## 0.5.71-dev
+- Fix lost per-output frame notifications when a captured frame arrives just before an encoder deadline; retain freshness until presentation and wake near the deadline instead of quantizing to8ms.
+- Replace independent-output full-resolution softwareCanvas bitmaps/GL uploads with hardwareCanvas GPU BufferQueues and OES sampling. Retain Scene render plans, sources, transitions, per-output transforms/caches, exact profiles and one capture owner.
+- Bound each output to one pendingScene buffer; no uninitialized presentation, queued accumulation or producer-event wait. Isolate Scene/GPU failures by destination and detect a producer that stops completing buffers.
+- Add deterministic jitter/ownership tests and actual multi-orientation HWUI/OES pixel/resize/retirement instrumentation. Physical multistream smoothness is not inferred from compilation.
+
 ## 0.5.70-dev
 - Use the official TLS/gRPC YouTube streamList connection for continuous incoming chat; resume tokens, bounded inbound flow control and existing quota/auth/backoff ownership retained. No silent polling fallback.
 - Reduce combined viewer/view statistics refresh to5minutes (10minutes saver), allowing288normal automatic calls/day for the single existing stats worker. Cached values remain timestamped.
