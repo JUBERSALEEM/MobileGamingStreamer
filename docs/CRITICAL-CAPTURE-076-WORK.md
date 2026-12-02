@@ -49,3 +49,7 @@ Corrected real-YouTube median/worst case: NOT MEASURED. No account/server/device
 | Corrected installable APK | NOT BUILT; no substitute APK offered |
 
 Prior run 46986056630 is successful for 7cdba51, NOT verification of this patch and NOT proof against the device incidents. This task is incomplete: capture root cause, architectural recovery correction and phone acceptance remain unproven. Do not label diagnostic changes as a capture fix.
+
+## First candidate CI failure and correction
+
+Run 46993492223 (41a02a4) failed scene-engine unit tests: 231 tests, one failure in the retained image Stretch regression test. A square/narrow FIT image has w<1, so the geometric full-width band heuristic missed its explicit IN_BAND intent. Corrected setFit to honor that intent; manual move/resize already clears it, preserving freehand authority. The failing assertion remains intact. This is a confirmed media-model defect, not the capture root cause. No APK from this failed run is deliverable.

@@ -1135,7 +1135,10 @@ class SceneStudioState {
             updateLayer(sceneId, layerId) { it.copy(fit = fit) }
             return
         }
-        val placedInBand = layer.isStageIntent(scene).not() && isBandPlaced(layer)
+        // A FIT image can be narrower than the band. Its explicit placement survives
+        // picture-shape adoption; manual move/resize clears it to null.
+        val placedInBand = layer.isStageIntent(scene).not() &&
+            (layer.placement == LayerPlacement.IN_BAND || isBandPlaced(layer))
         when {
             layer.isStageIntent(scene) -> {
                 val geometry = if (fit == LayerFit.STRETCH) SceneGeometry.coverFrame(scene.aspect)

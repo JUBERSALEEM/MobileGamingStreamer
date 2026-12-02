@@ -397,8 +397,8 @@
     },
     {
       "local": "scene-engine/src/main/java/com/arcstream/studio/ui/model/StudioModels.kt",
-      "reason": "Screen layers default to non-cropping Stretch in both orientations; choosing Stretch preserves the existing box. Explicit all-scenes stretch command preserves geometry/crops/other media and skips locked layers. Screen-only sampling preserves geometry; media Stretch restores assigned-band/full-frame expansion with regression tests.",
-      "sha256": "79c868861bfe2c8fd6196fe77473f53def057f8c460b6a186ee9eeb00ddb930e"
+      "reason": "Screen layers default to non-cropping Stretch in both orientations; choosing Stretch preserves the existing box. Explicit all-scenes stretch command preserves geometry/crops/other media and skips locked layers. Screen-only sampling preserves geometry; media Stretch restores assigned-band/full-frame expansion with regression tests. Honor explicit IN_BAND intent for narrow FIT images; manual transforms clear this intent.",
+      "sha256": "73fd624278754685e5a8b17fc8a9aeb37ae89144f90e581766a1f89f0c8bd9d6"
     },
     {
       "local": "scene-engine/src/test/java/com/arcstream/studio/ui/model/SceneBandShapeTest.kt",
