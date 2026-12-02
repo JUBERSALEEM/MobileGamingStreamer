@@ -1,3 +1,10 @@
+## 0.5.70-dev
+- Use the official TLS/gRPC YouTube streamList connection for continuous incoming chat; resume tokens, bounded inbound flow control and existing quota/auth/backoff ownership retained. No silent polling fallback.
+- Reduce combined viewer/view statistics refresh to5minutes (10minutes saver), allowing288normal automatic calls/day for the single existing stats worker. Cached values remain timestamped.
+- Voice-focus microphone profile requests platform AEC/NS on supported sessions,120Hz rumble filtering and capped3dB AGC; optional acoustic teammate-preserving mode remains available after restart.
+- Eliminate allocation-heavy sorting from repeated RTMP delivery-health rate snapshots; preserve capture-before-copy60fps admission, Scene caching, exact output profiles and bounded queues.
+- No claim of guaranteed thermal reduction, constant physical60fps or verified24-hour broadcasting; on-phone validation required.
+
 ## 0.5.69-dev
 
 - Report RTMP EOF/read failures and terminal publish/unpublish statuses; preserve per-output retry/isolation truth.

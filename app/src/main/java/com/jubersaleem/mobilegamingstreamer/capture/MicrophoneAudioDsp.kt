@@ -333,7 +333,8 @@ internal class VoicePresenceEq(
 /** The full microphone voice chain applied before mixing with game audio. */
 internal class VoiceOptimizer(
     sampleRate: Int, channels: Int, cutoffHz: Float = 80f,
-    preserveSpeakerPlayback: Boolean = false
+    preserveSpeakerPlayback: Boolean = false,
+    voiceFocus: Boolean = false
 ) {
     private val highPass = MicrophoneHighPass(sampleRate, channels, cutoffHz)
     // Two gentle poles reject motor/handling rumble; keep one pole for distant speaker voices.
@@ -342,7 +343,7 @@ internal class VoiceOptimizer(
     private val noiseReducer = VoiceNoiseReducer(sampleRate, channels, preserveSpeakerPlayback)
     // The former +12 dB boost could make an open-gate fan four times as loud.
     private val autoGain = VoiceAutoGain(sampleRate, channels,
-        maxGainDb = if (preserveSpeakerPlayback) 3f else 6f)
+        maxGainDb = if (preserveSpeakerPlayback || voiceFocus) 3f else 6f)
     private val compressor = VoiceCompressor(sampleRate, channels)
     private val presence = VoicePresenceEq(sampleRate, channels, gainDb = 1f)
 

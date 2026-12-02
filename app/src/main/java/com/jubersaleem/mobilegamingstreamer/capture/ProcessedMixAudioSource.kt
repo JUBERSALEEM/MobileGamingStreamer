@@ -98,16 +98,17 @@ class ProcessedMixAudioSource(
   // acoustically by the phone. AEC/NS can classify that speaker output as echo/noise
   // and remove it, so keep platform cancellation off and use gentler software
   // reduction for the Glip-compatible route.
-  val preserveSpeakerPlayback = accessibilityService != null && preferredInput == null
-  voiceChain=VoiceOptimizer(sampleRate,if(isStereo)2 else 1,MIC_HIGHPASS_HZ,
-   preserveSpeakerPlayback=preserveSpeakerPlayback)
+  val voiceFocus = AudioStudioStore.settings.voiceFocus
+  val preserveSpeakerPlayback = accessibilityService != null && preferredInput == null && !voiceFocus
+  voiceChain=VoiceOptimizer(sampleRate,if(isStereo)2 else 1,if(voiceFocus)120f else MIC_HIGHPASS_HZ,
+   preserveSpeakerPlayback=preserveSpeakerPlayback, voiceFocus=voiceFocus)
   if(sessionId!=null && !preserveSpeakerPlayback){
-   if(echoCanceler){
+   if(echoCanceler || voiceFocus){
     if(!runCatching{AcousticEchoCanceler.isAvailable()}.getOrDefault(false))Log.w(TAG,"Platform AEC requested but not available on this device")
     else{aec=enableMicrophoneEffect{AcousticEchoCanceler.create(sessionId)}
      if(aec==null)Log.w(TAG,"Platform AEC attach failed for microphone session "+sessionId)}
    }
-   if(noiseSuppressor){
+   if(noiseSuppressor || (voiceFocus && AudioStudioStore.settings.noiseReduction)){
     if(!runCatching{NoiseSuppressor.isAvailable()}.getOrDefault(false))Log.w(TAG,"Platform NS requested but not available on this device")
     else{ns=enableMicrophoneEffect{NoiseSuppressor.create(sessionId)}
      if(ns==null)Log.w(TAG,"Platform NS attach failed for microphone session "+sessionId)}
@@ -122,7 +123,7 @@ class ProcessedMixAudioSource(
   AudioStudioStore.attached=false
   AudioStudioStore.nativeAec=aecAttached;AudioStudioStore.nativeNs=nsAttached
   AudioStudioStore.detail="Processed split capture prepared · " + sampleRate + " Hz · " + (if(isStereo)"stereo" else "mono")
-  Log.i(TAG,"Split inputs ready rate="+sampleRate+" game="+includeGamePlayback+" micSource="+microphoneAudioSource+" accessibility="+(accessibilityService != null)+" preserveSpeaker="+preserveSpeakerPlayback+" AEC="+aecAttached+" NS="+nsAttached+" voiceChain=adaptive-reduction+gate+speech-agc+compressor+presence highpass="+MIC_HIGHPASS_HZ+"Hz playbackDSP=off")
+  Log.i(TAG,"Split inputs ready rate="+sampleRate+" game="+includeGamePlayback+" micSource="+microphoneAudioSource+" accessibility="+(accessibilityService != null)+" preserveSpeaker="+preserveSpeakerPlayback+" AEC="+aecAttached+" NS="+nsAttached+" voiceChain=adaptive-reduction+gate+speech-agc+compressor+presence highpass="+(if(voiceFocus)120f else MIC_HIGHPASS_HZ)+"Hz playbackDSP=off")
   return true
  }
  /** Live effect state reported to the UI while broadcasting. */

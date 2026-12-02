@@ -46,15 +46,37 @@ class DeliveryStats(private val clockMs: () -> Long = { System.nanoTime() / 1_00
   }
   private fun rate(video: Boolean, seconds: Int, now: Long): Rate {
     val window = seconds * 1000L
-    val entries = (0 until count).filter { kinds[it] == video && now - times[it] in 0 until window }.sortedBy { times[it] }
     val oldest = if (count == times.size) times[head] else epoch
     val span = (now - maxOf(epoch, now - window, oldest)).coerceAtLeast(1) / 1000.0
-    val intervals = entries.zipWithNext { a, b -> (times[b] - times[a]).toDouble() }
-    val mean = intervals.takeIf { it.isNotEmpty() }?.average()
-    return Rate(entries.size, entries.size / span, entries.sumOf { sizes[it] } * 8 / span, mean,
-      mean?.let { m -> kotlin.math.sqrt(intervals.map { (it - m) * (it - m) }.average()) },
+    var packets = 0
+    var bytes = 0L
+    var previous = -1L
+    var intervals = 0
+    var mean = 0.0
+    var m2 = 0.0
+    // Ring is already time-ordered. Walk newest first, stop outside the window;
+    // no per-packet lists, sorting, zip pairs or squared-deviation allocations.
+    for (offset in 0 until count) {
+      val i = (head - 1 - offset + times.size) % times.size
+      val age = now - times[i]
+      if (age >= window) break
+      if (age < 0 || kinds[i] != video) continue
+      packets++; bytes += sizes[i]
+      if (previous >= 0) {
+        val interval = (previous - times[i]).toDouble()
+        intervals++
+        val delta = interval - mean
+        mean += delta / intervals
+        m2 += delta * (interval - mean)
+      }
+      previous = times[i]
+    }
+    return Rate(packets, packets / span, bytes * 8 / span,
+      if (intervals > 0) mean else null,
+      if (intervals > 0) kotlin.math.sqrt((m2 / intervals).coerceAtLeast(0.0)) else null,
       count == times.size && now - oldest < window)
   }
+
   @Synchronized fun snapshot(): Snapshot {
     val now = clockMs()
     return value.copy(video5 = rate(true, 5, now), video30 = rate(true, 30, now),

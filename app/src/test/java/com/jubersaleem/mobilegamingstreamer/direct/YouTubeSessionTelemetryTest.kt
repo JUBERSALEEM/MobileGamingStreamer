@@ -21,19 +21,26 @@ import org.junit.Test
  * session quota ledger (actual requests × documented costs).
  */
 class YouTubeSessionTelemetryTest {
+    @Test fun automaticStatsFitTwentyFourHoursWithoutConsumingTheControlBudget() {
+        val polls = 86_400_000L / YouTubeSessionTelemetry.NORMAL_INTERVAL_MS
+        assertEquals(288L, polls)
+        assertTrue(polls <= DirectQuota.STATS_CAP)
+        assertEquals(144L, 86_400_000L / YouTubeSessionTelemetry.SAVER_INTERVAL_MS)
+    }
+
 
     // ---- Stats polling policy ----
 
     @Test
-    fun theDefaultCadenceIs60SecondsAndSaverDoublesIt() {
+    fun theDefaultCadenceIsFiveMinutesAndSaverDoublesIt() {
         assertEquals(
-            60_000L,
+            300_000L,
             YouTubeSessionTelemetry.statsIntervalMs(
                 YouTubeSessionTelemetry.StatsMode.NORMAL, 0, false
             )
         )
         assertEquals(
-            120_000L,
+            600_000L,
             YouTubeSessionTelemetry.statsIntervalMs(
                 YouTubeSessionTelemetry.StatsMode.BATTERY_SAVER, 0, false
             )
@@ -61,7 +68,7 @@ class YouTubeSessionTelemetryTest {
             YouTubeSessionTelemetry.StatsMode.NORMAL,
             YouTubeSessionTelemetry.MAX_SOFT_FAILS - 1, false
         )
-        assertEquals(60_000L, early)
+        assertEquals(300_000L, early)
     }
 
     @Test

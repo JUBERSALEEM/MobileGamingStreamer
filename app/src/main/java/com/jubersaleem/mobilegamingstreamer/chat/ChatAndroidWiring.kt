@@ -375,6 +375,7 @@ object ChatManagerHolder {
                         transport = transport,
                         tokens = directTokens(app),
                         quotaStore = PrefsChatQuotaStore(app),
+                        stream = GrpcYouTubeChatStream(),
                         chatFreshnessMs = YouTubeChatApi.decodeFreshnessMs(
                             try {
                                 app.getSharedPreferences("mgs_preferences", Context.MODE_PRIVATE)

@@ -73,10 +73,10 @@ object VideoPipelineProbe {
     }
 
     fun record(stage: Stage, startedNs: Long = 0L, lane: Int = 0,
-        ageNs: Long = -1L, ptsNs: Long = -1L, queue: Int = -1, allocationBytes: Long = 0L, atNs: Long = System.nanoTime()) {
+        ageNs: Long = -1L, ptsNs: Long = -1L, queue: Int = -1, allocationBytes: Long = 0L, atNs: Long = -1L) {
         if (!enabled) return
         require(lane in 0..3)
-        val now = atNs
+        val now = if (atNs >= 0L) atNs else System.nanoTime()
         synchronized(lock) {
             if (!enabled) return
             val slot = stage.ordinal * 4 + lane

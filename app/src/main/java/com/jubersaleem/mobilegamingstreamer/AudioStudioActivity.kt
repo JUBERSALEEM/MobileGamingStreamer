@@ -31,6 +31,7 @@ class AudioStudioActivity : Activity() {
         title("MICROPHONE",18f)
         toggle("Voice processing (off = software bypass)",AudioStudioStore.settings.microphone){v->save{it.copy(microphone=v)}}
         presets(listOf("Natural","Voice Focus","Strong Noise Reduction")){name->val p=AudioStudioSettings.microphonePreset(name);save{it.copy(microphone=true,noiseReduction=p.noiseReduction,autoGain=p.autoGain,clarity=p.clarity,noiseMix=p.noiseMix)};build()}
+        toggle("Voice focus · echo/room suppression (restart stream); may reduce speaker teammate voices",AudioStudioStore.settings.voiceFocus){v->save{it.copy(voiceFocus=v)}}
         toggle("Gentle noise reduction · skipped when native NS owns session",AudioStudioStore.settings.noiseReduction){v->save{it.copy(noiseReduction=v)}}
         slider("Software noise reduction blend (native NS has no level API)",AudioStudioStore.settings.noiseMix,0f,1f){v->save{it.copy(noiseMix=v)}}
         toggle("Speech-qualified automatic gain · bounded +6 dB",AudioStudioStore.settings.autoGain){v->save{it.copy(autoGain=v)}}

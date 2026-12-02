@@ -16,7 +16,8 @@ data class AudioStudioSettings(
     val gameGain: Float = 1f,
     val masterGain: Float = 1f,
     val limiter: Boolean = true,
-    val noiseMix: Float = 1f
+    val noiseMix: Float = 1f,
+    val voiceFocus: Boolean = true
 ) {
     fun validated() = copy(noiseMix = safe(noiseMix,0f,1f,1f),
         micGain = safe(micGain, 0f, 2f, 1f), gameGain = safe(gameGain, 0f, 2f, 1f),

@@ -21,7 +21,7 @@ class AudioNoiseHardening(unittest.TestCase):
         self.assertIn("processor.process(frame.buffer,frame.offset,frame.size,AudioStudioStore.settings,nsAttached)", MIX)
 
     def test_gain_boost_is_bounded_and_speech_qualified(self):
-        self.assertIn("maxGainDb = if (preserveSpeakerPlayback) 3f else 6f", DSP)
+        self.assertIn("maxGainDb = if (preserveSpeakerPlayback || voiceFocus) 3f else 6f", DSP)
         self.assertIn("allowBoost = noiseReducer.speechLikely", DSP)
         self.assertIn("if (!allowBoost) targetGain.coerceAtMost(1f)", DSP)
 

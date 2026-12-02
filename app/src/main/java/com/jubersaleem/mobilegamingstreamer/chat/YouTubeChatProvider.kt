@@ -55,7 +55,8 @@ class YouTubeChatProvider(
      * max(server pollingIntervalMillis, this) — see [YouTubeChatApi
      * .effectivePollDelayMs].
      */
-    private val chatFreshnessMs: Long = YouTubeChatApi.FRESHNESS_DEFAULT_MS
+    private val chatFreshnessMs: Long = YouTubeChatApi.FRESHNESS_DEFAULT_MS,
+    private val stream: YouTubeChatStream? = null
 ) : LinkableChatProvider, SessionAwareChatProvider {
     override val id: ChatProviderId = ChatProviderId.YOUTUBE
     override val maxTextChars: Int = YouTubeChatApi.MAX_TEXT_CHARS
@@ -250,7 +251,7 @@ class YouTubeChatProvider(
             // line (without this, surfaces would stick on the
             // CONNECTING that start() posted).
             parkPosted = false
-            val thread = Thread({ runLoop(host) }, "mgs-yt-chat")
+            val thread = Thread({ try { runLoop(host) } finally { stream?.close() } }, "mgs-yt-chat")
             thread.isDaemon = true
             worker = thread
             thread.start()
@@ -492,6 +493,7 @@ class YouTubeChatProvider(
 
     private fun runLoop(host: ChatSessionHost) {
         var failures = 0
+        var streamToken: String? = null
         var liveChatId: String? = null
         var pageToken: String? = null
         // Re-resolutions spent on a not-found chat; reset by a good page.
@@ -503,12 +505,15 @@ class YouTubeChatProvider(
                 val currentBindingVersion = chatBindingVersion
                 if (currentBindingVersion != seenBindingVersion) {
                     seenBindingVersion = currentBindingVersion
+                    stream?.close()
                     liveChatId = null
                     pageToken = null
                 }
                 // 1. Authorization (silent re-authorize; UI only
                 // for the very first grant, via YouTubeAuthActivity).
-                val tokens = ensureAuthorized(host) ?: continue
+                val tokens = ensureAuthorized(host)
+                if (tokens == null) { stream?.close(); continue }
+                if (streamToken != tokens.accessToken) { stream?.close(); streamToken = tokens.accessToken }
                 // 1b. Channel identity for the "connected as" line
                 // (once per grant; failures retry quietly next loop).
                 if (identityTitle == null) {
@@ -539,14 +544,23 @@ class YouTubeChatProvider(
                 // 3. Outbox drain, then one page.
                 drainOutbox(host, tokens, liveChatId!!)
                 if (!running) break
-                val spend = spendQuota(YouTubeChatApi.COST_CHAT_LIST)
-                if (spend == null) {
-                    haltQuota(host, "YouTube quota spent for today.")
-                    return
+                val pageResult = if (stream != null) {
+                    if (!stream.open) {
+                        if (spendQuota(YouTubeChatApi.COST_CHAT_LIST) == null) {
+                            haltQuota(host, "YouTube quota spent for today."); return
+                        }
+                        stream.start(tokens.accessToken, liveChatId!!, pageToken)
+                        host.postNote(id, "chat_transport", "streamList · continuous receive")
+                        host.postState(id, ChatConnectionState.CONNECTING)
+                    }
+                    stream.next(host.wallMs()) ?: continue
+                } else {
+                    if (spendQuota(YouTubeChatApi.COST_CHAT_LIST) == null) {
+                        haltQuota(host, "YouTube quota spent for today."); return
+                    }
+                    YouTubeChatApi.listMessages(transport, tokens.accessToken, liveChatId!!, pageToken, host.wallMs())
                 }
-                when (val page = YouTubeChatApi.listMessages(
-                    transport, tokens.accessToken, liveChatId!!, pageToken, host.wallMs()
-                )) {
+                when (val page = pageResult) {
                     is YouTubeChatApi.ApiOutcome.Ok -> {
                         failures = 0
                         notFoundRetries = 0
@@ -564,11 +578,12 @@ class YouTubeChatProvider(
                         // freshness), so a slower request never
                         // undercuts the server and a faster one never
                         // goes below it either.
-                        if (!sleepInterruptibly(
+                        if (stream == null && !sleepInterruptibly(
                             maxOf(page.value.pollDelayMs, chatFreshnessMs)
                         )) return
                     }
                     is YouTubeChatApi.ApiOutcome.Error -> {
+                        stream?.close()
                         if (page.error.isQuota()) {
                             haltQuota(host, "YouTube quota exceeded for today.")
                             return
@@ -637,6 +652,7 @@ class YouTubeChatProvider(
                         }
                     }
                     is YouTubeChatApi.ApiOutcome.TransportFailed -> {
+                        stream?.close()
                         host.postState(id, ChatConnectionState.RECONNECTING, "Network blip.")
                         if (!sleepBackoff(host, ++failures)) return
                     }
@@ -648,6 +664,7 @@ class YouTubeChatProvider(
                 if (!running) return
                 continue
             } catch (_: Exception) {
+                stream?.close()
                 if (!running) return
                 try {
                     host.postState(id, ChatConnectionState.RECONNECTING, "Retrying…")

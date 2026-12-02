@@ -1,4 +1,5 @@
 plugins {
+    id("com.google.protobuf") version "0.9.5" apply false
     id("com.android.application") version "8.13.2" apply false
     id("com.android.library") version "8.13.2" apply false
     id("org.jetbrains.kotlin.android") version "2.2.20" apply false
