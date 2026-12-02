@@ -71,7 +71,10 @@ class MultistreamHardening(unittest.TestCase):
 
     def test_pipeline_release_has_an_idempotent_guard(self):
         release = PIPELINE.split("fun release()", 1)[1]
-        self.assertLess(release.index("if (closed) return"), release.index("closed = true"))
+        self.assertLess(release.index("releaseCompletion.runOnce"), release.index("closed = true"))
+        self.assertIn("}.join()", release)
+        self.assertIn("awaitWorkerExit(drainThread)", release)
+        self.assertNotIn("join(1_000)", release)
 
 
 if __name__ == "__main__":

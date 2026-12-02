@@ -20,17 +20,21 @@ class SceneBroadcastWorkload(unittest.TestCase):
         text = (APP / 'capture/DestinationSceneGlRenderer.kt').read_text()
         target = text.split('private class Target(', 1)[1].split('private val targets', 1)[0]
         self.assertIn('val compositor = ProgrammeRenderer()', target)
-        self.assertIn('target.compositor.draw(', text)
+        self.assertIn('target.compositor.drawPrepared(target.canvas, prepared)', text)
         self.assertIn('target.compositor.release()', text)
 
-    def test_static_repeats_reuse_pixels_but_dynamic_sources_are_not_cached(self):
+    def test_source_revision_cache_uses_same_snapshot_as_draw(self):
         text = (APP / 'capture/DestinationSceneGlRenderer.kt').read_text()
-        self.assertIn('target.lastScreenSequence != sequence', text)
-        self.assertIn('transition == null', text)
-        self.assertIn('SceneSourceKind.SCREEN', text)
-        self.assertIn('SceneSourceKind.TEXT', text)
+        renderer = (ENGINE / 'com/jubersaleem/mobilegamingstreamer/sceneengine/ProgrammeRenderer.kt').read_text()
+        self.assertIn('target.lastFrameKey != prepared.key', text)
+        self.assertIn('target.lastFrameKey = prepared.key', text)
+        self.assertIn('target.compositor.prepare(', text)
+        self.assertIn('drawPrepared(target.canvas, prepared)', text)
         self.assertIn('if (changed)', text)
-        self.assertIn('STALE_AFTER_MS', text)
+        for word in ('generationId', 'STALE_AFTER_MS', 'FrameKey(plans, revisions, transition)',
+                     'BroadcastSceneHolder.layerBitmap(layer)', 'finally { current = null }'):
+            self.assertIn(word, renderer)
+        self.assertIn('BackgroundMode.BLUR', text)  # preserve deferred blur refresh
 
     def test_shared_path_prefers_hardware_surface_canvas(self):
         text = (APP / 'scene/ReferenceSceneSource.kt').read_text()
@@ -42,7 +46,7 @@ class SceneBroadcastWorkload(unittest.TestCase):
         text = (APP / 'capture/DualOutputEngine.kt').read_text()
         self.assertIn('gotFrame || sceneNeedsContinuousFrames(pipeline.id)', text)
         helper = text.split('private fun sceneNeedsContinuousFrames(', 1)[1].split('/** Pre-34', 1)[0]
-        for word in ('SceneSourceKind.CAMERA', 'SceneSourceKind.VIDEO', 'SceneSourceKind.IMAGE', 'ReferenceScenes.transition'):
+        for word in ('SceneSourceKind.CAMERA', 'SceneSourceKind.VIDEO', 'SceneSourceKind.IMAGE', 'SceneSourceKind.TIMER', 'SceneSourceKind.CHAT', 'SceneSourceKind.ALERT', 'ReferenceScenes.transition'):
             self.assertIn(word, helper)
         self.assertIn('layer.visible &&', helper)
 

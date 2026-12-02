@@ -42,8 +42,10 @@ import java.util.concurrent.atomic.AtomicBoolean
  * (2560×1440 landscape vs 1080×1920 portrait) from the same capture,
  * encoded by its own `MediaCodec` and sent over its own `RtmpClient`.
  *
- * No frame is copied through the CPU, no bitmap exists, and no second
- * capture session is created.
+ * The legacy OES route has no CPU frame copies. With referenceContext set,
+ * ProgrammeCapture instead publishes ImageReader bitmaps and the destination
+ * renderer composes/uploads them. Both routes own one capture session; they
+ * are mutually exclusive, not equivalent-cost rendering implementations.
  *
  * ## What is verified where
  * - the DECISION to use this engine, and what it may do, is
@@ -147,6 +149,8 @@ internal class DualOutputEngine(
 
     /** One-shot: teardown runs exactly once even if start and the service both release. */
     private val released = AtomicBoolean(false)
+    private val releaseCompletion = ResourceCompletion()
+    private val retiredReleases = ConcurrentHashMap<String, java.util.concurrent.CompletableFuture<Unit>>()
 
     /**
      * Why the last start() refused, naming each destination and its cause.
@@ -298,6 +302,9 @@ internal class DualOutputEngine(
 
     /** Honest live state of every output. */
     fun lifecycle(): PipelineSet = state
+
+    /** Immutable requested settings only; never exposes transport endpoints/keys. */
+    fun diagnosticProfile(slot: Int): DestinationProfile? = inputs.getOrNull(slot)?.profile
 
     /** True while the renderer is running. */
     val isRunning: Boolean get() = running.get()
@@ -954,7 +961,10 @@ internal class DualOutputEngine(
             layer.visible && when (layer.kind) {
                 com.arcstream.studio.ui.model.SceneSourceKind.CAMERA,
                 com.arcstream.studio.ui.model.SceneSourceKind.VIDEO,
-                com.arcstream.studio.ui.model.SceneSourceKind.IMAGE -> true
+                com.arcstream.studio.ui.model.SceneSourceKind.IMAGE,
+                com.arcstream.studio.ui.model.SceneSourceKind.TIMER,
+                com.arcstream.studio.ui.model.SceneSourceKind.CHAT,
+                com.arcstream.studio.ui.model.SceneSourceKind.ALERT -> true
                 else -> false
             }
         }
@@ -1065,29 +1075,26 @@ internal class DualOutputEngine(
             // Match the shared path: effects apply only to the microphone-capable
             // source, which still protects its acoustic speaker-compatibility route.
             val microphoneEffects = source is ProcessedMixAudioSource
+            audioOwned = true
             if (!source.init(audioSampleRate, true, microphoneEffects, microphoneEffects)) {
                 Log.w(TAG, "audio source init failed")
                 // The mixed source knows which leg failed (microphone or game audio).
                 audioFailureLeg = (source as? ProcessedMixAudioSource)?.failedLeg
+                stopAudio()
                 return false
             }
             val encoder = AudioEncoder(audioDataCallback)
+            // Own partial codec preparation as well as a successfully started codec.
+            audioEncoder = encoder
             if (!encoder.prepareAudioEncoder(audioBitrate, audioSampleRate, true)) {
                 // init() succeeded, so the source holds real resources.
                 // Release it here: no frames will ever be pulled from it,
                 // and leaving it initialized leaks the audio input.
-                Log.w(TAG, "audio encoder prepare failed; streaming video only")
+                Log.w(TAG, "audio encoder prepare failed; refusing requested stream")
                 audioFailureLeg = AudioLeg.ENCODER
-                try {
-                    source.release()
-                } catch (_: Exception) {
-                }
+                stopAudio()
                 return false
             }
-            // Take ownership BEFORE starting anything, so a throw halfway
-            // through still releases whatever was acquired.
-            audioOwned = true
-            audioEncoder = encoder
             encoder.start(sessionEpochNs / 1_000L)
             source.start(microphoneCallback)
             Log.i(TAG, "shared audio encode started: $audioSampleRate Hz, ${audioBitrate / 1000} kbps")
@@ -1096,33 +1103,26 @@ internal class DualOutputEngine(
             Log.w(TAG, "audio start failed: " + sanitizeDiagnosticText(error.message ?: "unknown"))
             // Undo a partial start instead of leaking the encoder or the
             // source; stopAudio() honours audioOwned.
-            stopAudio()
+            try { stopAudio() } catch (cleanupError: Throwable) {
+                if (cleanupError !== error) error.addSuppressed(cleanupError)
+                Probe.record(Probe.Stage.STAGE_ERROR)
+            }
             return false
         }
     }
 
     private fun stopAudio() {
-        // Only touch the shared source if this engine took it over. When a
-        // dual start failed before starting audio, the service keeps using
-        // the same source for the shared fallback path, and releasing it
-        // here would silently mute that stream.
+        val steps = CleanupSteps()
         if (audioOwned) {
-            try {
-                audioSource?.stop()
-            } catch (_: Exception) {
-            }
-            try {
-                audioSource?.release()
-            } catch (_: Exception) {
-            }
             audioOwned = false
+            steps.attempt { audioSource?.stop() }
+            steps.attempt { audioSource?.release() }
         }
-        try {
-            audioEncoder?.stop()
-        } catch (_: Exception) {
-        }
+        val encoder = audioEncoder
         audioEncoder = null
         audioInfo = null
+        steps.attempt { encoder?.stop() }
+        steps.finish()
     }
 
     /** Late-joining transport needs the audio declaration before frames. */
@@ -1292,8 +1292,10 @@ internal class DualOutputEngine(
             EGL14.eglDestroySurface(eglDisplay, pipeline.eglSurface)
             sceneRenderer.releaseOutput(pipeline.id)
             // Codec/socket shutdown can block; do not freeze a healthy sibling's renderer.
-            Thread({ pipeline.output.release() }, "MGS-retire-${pipeline.id}")
-                .apply { isDaemon = true; start() }
+            val completion = ResourceCompletion().submitOnce(java.util.concurrent.Executor { task ->
+                Thread(task, "MGS-retire-${pipeline.id}").apply { isDaemon = true; start() }
+            }) { pipeline.output.release() }
+            retiredReleases[pipeline.id] = completion
         }
         if (retired.isNotEmpty() && synchronized(frameLock) { pipelines.isEmpty() }) {
             releaseAsync()
@@ -1312,7 +1314,7 @@ internal class DualOutputEngine(
      * off the caller's thread, calling this from a broadcast service
      * lifecycle callback cannot produce an ANR.
      */
-    fun releaseAsync() {
+    fun releaseAsync(): java.util.concurrent.CompletableFuture<Unit> {
         // Stop accepting frames and wake the renderer FIRST, on the
         // caller's thread, so no new frame work starts behind our back.
         running.set(false)
@@ -1322,17 +1324,31 @@ internal class DualOutputEngine(
         // The GL teardown must not run on the main looper: it joins the
         // render thread and then issues EGL calls. Hand the whole sequence
         // to a short-lived background thread.
-        Thread({
+        return releaseCompletion.submitOnce(java.util.concurrent.Executor { task ->
+            Thread(task, "DualOutputEngine-release").apply { isDaemon = true; start() }
+        }) {
+            val started = android.os.SystemClock.elapsedRealtime()
+            com.jubersaleem.mobilegamingstreamer.diagnostics.PipelineRecording.note(
+                com.jubersaleem.mobilegamingstreamer.diagnostics.PipelineEvent.CLEANUP_STARTED)
             try {
                 releaseInternal(blocking = true)
+                com.jubersaleem.mobilegamingstreamer.diagnostics.PipelineRecording.note(
+                    com.jubersaleem.mobilegamingstreamer.diagnostics.PipelineEvent.CLEANUP_COMPLETED,
+                    durationMs = android.os.SystemClock.elapsedRealtime() - started)
             } catch (error: Throwable) {
-                Log.e(TAG, sanitizeDiagnosticText("async engine release failed") + " (" + error.javaClass.simpleName + ")")
+                Log.e(TAG, "Engine cleanup incomplete: " + error.javaClass.simpleName)
+                Probe.record(Probe.Stage.STAGE_ERROR)
+                com.jubersaleem.mobilegamingstreamer.diagnostics.PipelineRecording.note(
+                    com.jubersaleem.mobilegamingstreamer.diagnostics.PipelineEvent.CLEANUP_FAILED,
+                    durationMs = android.os.SystemClock.elapsedRealtime() - started)
+                throw error
             }
-        }, "DualOutputEngine-release").start()
+        }
     }
 
     private fun releaseInternal(blocking: Boolean) {
         if (!released.compareAndSet(false, true)) return
+        val retirementSteps = CleanupSteps()
         running.set(false)
         if (resizeCallbackRegistered) {
             try { mediaProjection?.unregisterCallback(captureResizeCallback) } catch (_: Exception) { }
@@ -1349,10 +1365,14 @@ internal class DualOutputEngine(
         }
         // Sockets stay open until the audio producer has stopped (below).
         // Release capture BEFORE the GL objects it renders into.
-        referenceCapture?.stop(); referenceCapture = null
+        retirementSteps.attempt {
+            val capture = referenceCapture; referenceCapture = null
+            capture?.stop()?.join()
+        }
         try {
             virtualDisplay?.release()
-        } catch (_: Exception) {
+        } catch (error: Exception) {
+            retirementSteps.attempt { throw error }
         }
         virtualDisplay = null
         // Wake the renderer out of its bounded frame wait so teardown is
@@ -1371,18 +1391,23 @@ internal class DualOutputEngine(
             if (interrupted) Thread.currentThread().interrupt()
         }
         renderThread = null
+        retiredReleases.values.forEach { pending -> retirementSteps.attempt { pending.join() } }
+        retiredReleases.clear()
         // Setup can finish late after a startup timeout. Joining above ensures
         // it cannot start audio or publish another output behind this cleanup.
-        referenceCapture?.stop(); referenceCapture = null
-        try { virtualDisplay?.release() } catch (_: Exception) { }
+        retirementSteps.attempt {
+            val capture = referenceCapture; referenceCapture = null
+            capture?.stop()?.join()
+        }
+        retirementSteps.attempt { virtualDisplay?.release() }
         virtualDisplay = null
         // Stop the shared audio encoder BEFORE the transports it feeds are
         // released. Otherwise a buffer can reach a released RtmpClient, which
         // fails an output during a deliberate stop. `released` is already set,
         // so any late callback is dropped by the guards above.
-        stopAudio()
+        retirementSteps.attempt { stopAudio() }
         // Only now close the superseded sockets: the producer is gone first.
-        for ((output, old) in superseded) output.closeTransport(old)
+        for ((output, old) in superseded) retirementSteps.attempt { output.closeTransport(old, requireCompletion = true) }
 
 
         // GL objects belong to the render thread's context. Make it
@@ -1390,37 +1415,39 @@ internal class DualOutputEngine(
         // still valid on this thread) before deleting anything.
         if (eglDisplay != EGL14.EGL_NO_DISPLAY && eglContext != EGL14.EGL_NO_CONTEXT) {
             try {
-                EGL14.eglMakeCurrent(
-                    eglDisplay, scratchSurface, scratchSurface, eglContext
-                )
+                val current = EGL14.eglMakeCurrent(eglDisplay, scratchSurface, scratchSurface, eglContext)
+                retirementSteps.attempt { check(current) { "Cleanup EGL context unavailable" } }
                 synchronized(frameLock) {
                     for (pipeline in pipelines) {
-                        EGL14.eglDestroySurface(eglDisplay, pipeline.eglSurface)
-                        pipeline.output.release()
+                        retirementSteps.attempt { check(EGL14.eglDestroySurface(eglDisplay, pipeline.eglSurface)) { "Encoder EGL surface release failed" } }
+                        retirementSteps.attempt { pipeline.output.release() }
                     }
                     pipelines.clear()
                 }
-                sceneRenderer.release()
-                renderer.release()
-                if (sharedTextureId != 0) {
+                if (current) {
+                    retirementSteps.attempt { sceneRenderer.release() }
+                    retirementSteps.attempt { renderer.release() }
+                }
+                if (current && sharedTextureId != 0) {
                     val textures = intArrayOf(sharedTextureId)
                     GLES20.glDeleteTextures(1, textures, 0)
                     sharedTextureId = 0
                 }
             } catch (error: Exception) {
-                Log.w(TAG, "GL teardown: " + sanitizeDiagnosticText(error.message ?: "error"))
+                retirementSteps.attempt { throw error }
+                Log.w(TAG, "GL teardown: " + error.javaClass.simpleName)
             }
         } else {
             synchronized(frameLock) {
-                for (pipeline in pipelines) pipeline.output.release()
+                for (pipeline in pipelines) retirementSteps.attempt { pipeline.output.release() }
                 pipelines.clear()
             }
         }
 
-        captureSurface?.release()
+        retirementSteps.attempt { captureSurface?.release() }
         captureSurface = null
-        surfaceTexture?.setOnFrameAvailableListener(null)
-        surfaceTexture?.release()
+        retirementSteps.attempt { surfaceTexture?.setOnFrameAvailableListener(null) }
+        retirementSteps.attempt { surfaceTexture?.release() }
         surfaceTexture = null
         hasLatchedFrame = false
         frameAvailable = false
@@ -1431,12 +1458,13 @@ internal class DualOutputEngine(
                     eglDisplay, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT
                 )
                 if (scratchSurface != EGL14.EGL_NO_SURFACE) {
-                    EGL14.eglDestroySurface(eglDisplay, scratchSurface)
+                    retirementSteps.attempt { check(EGL14.eglDestroySurface(eglDisplay, scratchSurface)) { "Scratch EGL surface release failed" } }
                 }
-                EGL14.eglDestroyContext(eglDisplay, eglContext)
-                EGL14.eglTerminate(eglDisplay)
+                retirementSteps.attempt { check(EGL14.eglDestroyContext(eglDisplay, eglContext)) { "EGL context release failed" } }
+                retirementSteps.attempt { check(EGL14.eglTerminate(eglDisplay)) { "EGL display release failed" } }
             } catch (error: Exception) {
-                Log.w(TAG, "EGL teardown: " + sanitizeDiagnosticText(error.message ?: "error"))
+                retirementSteps.attempt { throw error }
+                Log.w(TAG, "EGL teardown: " + error.javaClass.simpleName)
             }
         }
         scratchSurface = EGL14.EGL_NO_SURFACE
@@ -1445,6 +1473,7 @@ internal class DualOutputEngine(
         mutate { it.stopAll() }
         outputs.clear()
         callbacks.onAllPipelinesEnded()
+        retirementSteps.finish()
         Log.i(TAG, "engine released")
     }
 

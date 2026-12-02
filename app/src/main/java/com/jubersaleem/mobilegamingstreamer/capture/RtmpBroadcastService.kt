@@ -121,6 +121,8 @@ class RtmpBroadcastService : Service() {
      * the two capture owners are structurally exclusive.
      */
     private var activeDualEngine: DualOutputEngine? = null
+    private var pendingDualRelease: java.util.concurrent.CompletableFuture<Unit>? = null
+    private var pendingSharedRelease: java.util.concurrent.CompletableFuture<Unit>? = null
     private var sharedCaptureProfile = com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfile(
         scaling = com.jubersaleem.mobilegamingstreamer.destinations.ScalingMode.FILL)
 
@@ -2020,7 +2022,7 @@ class RtmpBroadcastService : Service() {
                 Log.e(TAG, "capture refused: another screen capture is running")
                 stopBroadcast(
                     BroadcastStatusMessages.UNABLE_TO_START_PREFIX +
-                        "another screen capture is running. Stop it, then start again",
+                        "another screen capture is running or still releasing. Stop it and wait for cleanup before retrying",
                     armStopLatch = false
                 )
                 return
@@ -2366,8 +2368,9 @@ class RtmpBroadcastService : Service() {
             // fail the session. Async release: this is the main looper.
             val summary = engine.refusalSummary()
             try {
-                engine.releaseAsync()
-            } catch (_: Throwable) {
+                pendingDualRelease = engine.releaseAsync()
+            } catch (error: Throwable) {
+                pendingDualRelease = java.util.concurrent.CompletableFuture<Unit>().apply { completeExceptionally(error) }
             }
             activeDualEngine = null
             // Callbacks from the refused engine must not reach any later session.
@@ -2637,6 +2640,8 @@ class RtmpBroadcastService : Service() {
             OutputAggregate.OutputStatus(
                 label = dualLabels[pipeline.id] ?: pipeline.id,
                 state = state,
+                bitrateBps = dualMeasuredBitrates[pipeline.id] ?: 0L,
+                reconnects = pipeline.reconnectAttempts,
                 detail = pipeline.failure?.describe() ?: dualVerifiedCanvases[pipeline.id]?.let { (w, h) ->
                     "${w}x$h codec · ${if (w > h) "landscape" else "portrait"}" +
                         (dualMeasuredBitrates[pipeline.id]?.takeIf { it > 0L }?.let { " · ${it / 1000} kbps measured" } ?: "")
@@ -3667,9 +3672,10 @@ class RtmpBroadcastService : Service() {
             // releaseAsync, not release: this runs on the main looper from
             // stopBroadcast/onDestroy, and release() joins the render
             // thread for up to 1.5 s. Blocking here would be an ANR.
-            engine.releaseAsync()
-            Log.i(TAG, "dual engine release requested")
+            pendingDualRelease = engine.releaseAsync()
+            Log.i(TAG, "dual engine release requested (not yet complete)")
         } catch (error: Throwable) {
+            pendingDualRelease = java.util.concurrent.CompletableFuture<Unit>().apply { completeExceptionally(error) }
             Log.e(TAG, sanitizeDiagnosticText("dual engine release failed") + " (" + error.javaClass.simpleName + ")")
         }
         currentDualFps = 0.0
@@ -3771,6 +3777,7 @@ class RtmpBroadcastService : Service() {
         secondaryLastPositiveBitrateAt = 0L
         lastBitrate = 0L
         val active = display
+        val sourceToRelease = activeVideoSource as? com.jubersaleem.mobilegamingstreamer.scene.ReferenceSceneSource
         display = null
         visualFilter = null
         visualFilterInstalled = false
@@ -3778,7 +3785,11 @@ class RtmpBroadcastService : Service() {
         activeAudioSource = null
         activeMicSource = AudioRouteLabels.SOURCE_NONE
         activeHeadset = false
-        try { active?.release() } catch (error: Exception) {
+        try {
+            active?.release()
+            pendingSharedRelease = sourceToRelease?.releaseCompletion()
+        } catch (error: Exception) {
+            pendingSharedRelease = java.util.concurrent.CompletableFuture<Unit>().apply { completeExceptionally(error) }
             Log.w(TAG, sanitizeDiagnosticText("Error while releasing RTMP stream") + " (" + error.javaClass.simpleName + ")")
         }
         releaseProjection()
@@ -3856,7 +3867,20 @@ class RtmpBroadcastService : Service() {
     private fun releaseCaptureOwnership() {
         val ticket = broadcastCaptureTicket ?: return
         broadcastCaptureTicket = null
-        CaptureOwnership.gate.release(ticket)
+        val completions = listOfNotNull(pendingDualRelease, pendingSharedRelease)
+        val pending = completions.takeIf { it.isNotEmpty() }?.let {
+            java.util.concurrent.CompletableFuture.allOf(*it.toTypedArray()).thenApply { Unit }
+        }
+        pendingDualRelease = null
+        pendingSharedRelease = null
+        if (pending == null) CaptureOwnership.gate.release(ticket)
+        else CaptureOwnership.gate.releaseAfter(ticket, pending).whenComplete { _, failure ->
+            if (failure != null) {
+                // Fail closed: uncertain native ownership must not admit a new
+                // projection/encoder stack beside a failed or hung old owner.
+                Log.e(TAG, "dual cleanup failed; capture claim retained: " + failure.javaClass.simpleName)
+            }
+        }
     }
 
     private fun releaseProjection() {
@@ -3978,6 +4002,21 @@ class RtmpBroadcastService : Service() {
         val primary = dualStatuses.getOrNull(0) ?: primaryOutputStatus()
         val secondary = dualStatuses.getOrNull(1) ?: secondaryOutputStatus()
         val aggregate = currentOutputAggregate()
+        com.jubersaleem.mobilegamingstreamer.diagnostics.PipelineRecording.publish(
+            activeDualEngine != null,
+            (if (dualStatuses.isNotEmpty()) dualStatuses else
+                listOf(primary, secondary) + extraOutputStatuses())
+                .mapIndexed { index, value ->
+                    val profile = activeDualEngine?.diagnosticProfile(index)
+                        ?: sharedCaptureProfile.takeIf { activeDualEngine == null }
+                    val requested = profile?.dimensions()
+                    val verified = dualLabels.keys.elementAtOrNull(index)?.let { dualVerifiedCanvases[it] }
+                        .takeIf { activeDualEngine != null }
+                    com.jubersaleem.mobilegamingstreamer.diagnostics.PipelineRecording.Destination(
+                        index + 1, value.state.name, value.bitrateBps, value.reconnects,
+                        requested?.first, requested?.second, profile?.fps, profile?.effectiveVideoBitrateKbps(),
+                        verified?.first, verified?.second)
+                }, sessionEpochMs = sessionStartElapsedMs)
         val measuredBps = if (activeDualEngine != null) dualPrimaryBitrate()
             else abrPolicy.measuredBps.toLong().coerceAtLeast(0L)
         // K9: the service owns the live bit (same truth as the status

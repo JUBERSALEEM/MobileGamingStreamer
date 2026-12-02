@@ -73,5 +73,11 @@
             android:name=".capture.ScreenCaptureService"
             android:exported="false"
             android:foregroundServiceType="mediaProjection" />
+        <provider android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.pipeline-reports"
+            android:exported="false" android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/pipeline_report_paths" />
+        </provider>
     </application>
 </manifest>

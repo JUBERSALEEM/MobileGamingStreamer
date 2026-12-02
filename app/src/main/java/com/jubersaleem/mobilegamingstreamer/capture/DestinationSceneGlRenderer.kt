@@ -18,8 +18,7 @@ internal class DestinationSceneGlRenderer {
         val canvas = Canvas(bitmap)
         val compositor = ProgrammeRenderer()
         var allocated = false
-        var lastScene: SceneState? = null
-        var lastScreenSequence = Long.MIN_VALUE
+        var lastFrameKey: ProgrammeRenderer.FrameKey? = null
     }
     private val targets = mutableMapOf<String, Target>()
     private val bitmapTransform = floatArrayOf(
@@ -49,23 +48,20 @@ internal class DestinationSceneGlRenderer {
 
     fun draw(id: String, width: Int, height: Int, scene: SceneState, transition: com.arcstream.studio.ui.model.TransitionFrame? = null, diagnosticLane: Int = 1) {
         val target = target(id, width, height)
-        val frame = com.arcstream.studio.capture.ScreenCaptureRegistry.frame.value
-        val fresh = frame != null && android.os.SystemClock.elapsedRealtime() - frame.capturedAtMillis <=
-            com.arcstream.studio.capture.ScreenCaptureRegistry.STALE_AFTER_MS
-        val sequence = if (fresh) frame!!.sequence else -1L
-        // Only cache sources whose pixels are fully determined by scene data
-        // and screen sequence. Async images/cameras/video/widgets must redraw.
-        val cacheable = transition == null &&
-            scene.background.mode != com.arcstream.studio.ui.model.BackgroundMode.IMAGE &&
-            scene.sources.all { !it.visible || it.kind == com.arcstream.studio.ui.model.SceneSourceKind.SCREEN ||
-                it.kind == com.arcstream.studio.ui.model.SceneSourceKind.TEXT }
-        val changed = !target.allocated || !cacheable || target.lastScene != scene ||
-            target.lastScreenSequence != sequence
+        val prepared = target.compositor.prepare(width, height, scene, transition, diagnosticLane)
+        // Actual image revisions include still-image decode completion, animated
+        // frames, camera/video updates, timer generation, removal and staleness.
+        // Immutable scene geometry and transition progress are part of the key.
+        val changed = !target.allocated || target.lastFrameKey != prepared.key ||
+            // Blur has a time-budgeted internal refresh; don't freeze a deferred refresh.
+            prepared.key.plans.any { it.background.mode == com.arcstream.studio.ui.model.BackgroundMode.BLUR }
         if (changed) {
             val drawAt = Probe.start()
-            target.compositor.draw(target.canvas, width, height, scene, transition)
+            target.compositor.drawPrepared(target.canvas, prepared)
             Probe.record(Probe.Stage.SCENE_DRAW, drawAt, lane = diagnosticLane,
-                ageNs = frame?.let { (android.os.SystemClock.elapsedRealtime() - it.capturedAtMillis).coerceAtLeast(0) * 1_000_000 } ?: -1)
+                ageNs = prepared.screenCapturedAtMs?.let {
+                    (android.os.SystemClock.elapsedRealtime() - it).coerceAtLeast(0) * 1_000_000
+                } ?: -1)
             val uploadAt = Probe.start()
             GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, target.texture)
             if (!target.allocated) {
@@ -75,8 +71,7 @@ internal class DestinationSceneGlRenderer {
                 GLUtils.texSubImage2D(GLES20.GL_TEXTURE_2D, 0, 0, 0, target.bitmap)
             }
             Probe.record(Probe.Stage.TEXTURE_UPLOAD, uploadAt, lane = diagnosticLane)
-            target.lastScene = if (cacheable) scene else null
-            target.lastScreenSequence = sequence
+            target.lastFrameKey = prepared.key
         }
         program.draw(target.texture, bitmapTransform, 0f, 0f, 1f, 1f,
             width, height, 0, 0, width, height)

@@ -8,7 +8,7 @@ package com.jubersaleem.mobilegamingstreamer.sceneengine
 object VideoPipelineProbe {
     enum class Stage {
         SHARED_SOURCE_TICK, AUDIO_PCM_OUTPUT, AUDIO_ENCODED, CAPTURE_ACQUIRE, CAPTURE_COPY, CAPTURE_PUBLISH, CAPTURE_THROTTLED,
-        SCENE_DRAW, SURFACE_ACQUIRE, SURFACE_POST, TEXTURE_UPLOAD,
+        SCENE_PREPARE, SCENE_DRAW, SURFACE_ACQUIRE, SURFACE_POST, TEXTURE_UPLOAD,
         RENDER_WAIT, ENCODER_INPUT, ENCODER_DRAIN_WAIT, ENCODED_VIDEO,
         TRANSPORT_ENQUEUE, TRANSPORT_WITHHELD, TRANSPORT_DROP, STAGE_ERROR
     }
@@ -37,6 +37,7 @@ object VideoPipelineProbe {
         val stage: Stage, val lane: Int, val events: Int, val fps: Double,
         val avgMs: Double?, val p95Ms: Double?, val maxMs: Double?,
         val ageP95Ms: Double?, val ptsDeltaP95Ms: Double?,
+        val p50Ms: Double?, val p99Ms: Double?,
         val queueMax: Int?, val allocationBytes: Long, val nonIncreasingPtsTotal: Long,
         val lastPtsNs: Long?, val truncated: Boolean
     )
@@ -99,8 +100,8 @@ object VideoPipelineProbe {
             val indices = (0 until s.size).filter { now - s.time[it] in 0..WINDOW_NS }
             if (indices.isEmpty()) return@mapIndexedNotNull null
             fun values(array: LongArray) = indices.map { array[it] }.filter { it >= 0 }.sorted()
-            fun percentile(values: List<Long>): Double? = if (values.isEmpty()) null
-                else values[((values.size * 95 + 99) / 100 - 1).coerceIn(0, values.lastIndex)] / 1e6
+            fun percentile(values: List<Long>, percent: Int = 95): Double? = if (values.isEmpty()) null
+                else values[((values.size * percent + 99) / 100 - 1).coerceIn(0, values.lastIndex)] / 1e6
             val durations = values(s.duration)
             val queues = indices.map { s.queue[it] }.filter { it >= 0 }
             val truncated = s.size == CAPACITY && now - s.time[s.head] < WINDOW_NS
@@ -109,6 +110,7 @@ object VideoPipelineProbe {
             Summary(Stage.entries[slot / 3], slot % 3, indices.size, indices.size / span,
                 durations.takeIf { it.isNotEmpty() }?.average()?.div(1e6), percentile(durations),
                 durations.lastOrNull()?.div(1e6), percentile(values(s.age)), percentile(values(s.delta)),
+                percentile(durations, 50), percentile(durations, 99),
                 queues.maxOrNull(), indices.sumOf { s.bytes[it] }, s.backwards, s.lastPts.takeIf { it >= 0 }, truncated)
         }
     }

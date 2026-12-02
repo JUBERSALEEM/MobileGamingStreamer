@@ -55,6 +55,9 @@ class VideoPipelineProbeTest {
         }
         val sample = VideoPipelineProbe.snapshot().single()
         assertTrue(sample.avgMs!! >= 2.0)
+        assertTrue(sample.p50Ms!! >= 2.0)
+        assertTrue(sample.p99Ms!! >= sample.p95Ms!!)
+        assertTrue(sample.p95Ms!! >= sample.p50Ms!!)
         assertEquals(12.0, sample.ageP95Ms!!, 0.0)
         assertEquals(9, sample.queueMax)
         assertEquals(40960L, sample.allocationBytes)

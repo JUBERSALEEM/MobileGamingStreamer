@@ -112,6 +112,7 @@ class OutputPipeline(
     private var inputSurface: Surface? = null
     private var drainThread: Thread? = null
     private val running = AtomicBoolean(false)
+    private val releaseCompletion = ResourceCompletion()
     private val info = MediaCodec.BufferInfo()
 
     /** Serialises generation changes, the client swap and the release. */
@@ -360,10 +361,12 @@ class OutputPipeline(
     }
 
     /** Close a client returned by [supersedeTransport]. Safe to call with any client. */
-    fun closeTransport(superseded: RtmpClient) {
-        try {
-            superseded.disconnect()
-        } catch (_: Exception) {
+    fun closeTransport(superseded: RtmpClient, requireCompletion: Boolean = false) {
+        try { superseded.disconnect() }
+        catch (error: Exception) {
+            Probe.record(Probe.Stage.STAGE_ERROR, lane = diagnosticLane)
+            Log.w(TAG, "[$id] transport close failed: " + error.javaClass.simpleName)
+            if (requireCompletion) throw error
         }
     }
 
@@ -477,65 +480,66 @@ class OutputPipeline(
                 Probe.record(Probe.Stage.ENCODER_DRAIN_WAIT, drainAt, lane = diagnosticLane)
                 when {
                     index >= 0 -> {
-                        val buffer: ByteBuffer? = try {
-                            active.getOutputBuffer(index)
-                        } catch (_: Exception) {
-                            null
-                        }
-                        if (buffer != null && info.size > 0) {
-                            if (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0) {
-                                // For AVC this buffer carries SPS+PPS
-                                // concatenated with start codes, which
-                                // `setVideoInfo` cannot accept (it needs
-                                // them separate and pps non-null). The
-                                // separate buffers arrive via
-                                // INFO_OUTPUT_FORMAT_CHANGED, which the
-                                // MediaCodec contract guarantees before
-                                // the first frame; that path sends them.
-                            } else {
-                                frameCount++
-                                Probe.record(Probe.Stage.ENCODED_VIDEO, lane = diagnosticLane, ptsNs = info.presentationTimeUs * 1000)
-                                val isKeyframe = (info.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME) != 0
-                                if (!suspended && keyframeCadence.onFrame(info.presentationTimeUs, isKeyframe)) requestKeyframe()
-                                if (isKeyframe && (keyframeCadence.lastGapUs ?: 0L) > KeyframeCadence.WARNING_GAP_US) {
-                                    Log.w(TAG, "[$id] observed keyframe gap exceeds 4 seconds")
-                                }
-                                if (suspended) {
-                                    Probe.record(Probe.Stage.TRANSPORT_WITHHELD, lane = diagnosticLane)
-                                    // Withheld during an outage. Nothing is queued for a dead socket.
-                                } else if (awaitingKeyframe && !isKeyframe) {
-                                    Probe.record(Probe.Stage.TRANSPORT_WITHHELD, lane = diagnosticLane)
-                                    // A new transport starts only on a keyframe.
+                        withFrameLease(release = { active.releaseOutputBuffer(index, false) }) {
+                            val buffer = active.getOutputBuffer(index)
+                            check(buffer != null || info.size <= 0 ||
+                                info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0) {
+                                "Encoder output buffer unavailable"
+                            }
+                            if (buffer != null && info.size > 0) {
+                                if (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0) {
+                                    // For AVC this buffer carries SPS+PPS
+                                    // concatenated with start codes, which
+                                    // `setVideoInfo` cannot accept (it needs
+                                    // them separate and pps non-null). The
+                                    // separate buffers arrive via
+                                    // INFO_OUTPUT_FORMAT_CHANGED, which the
+                                    // MediaCodec contract guarantees before
+                                    // the first frame; that path sends them.
                                 } else {
-                                    val client = synchronized(transportLock) {
-                                        if (closed || suspended || generation != current) null else activeClient
+                                    frameCount++
+                                    Probe.record(Probe.Stage.ENCODED_VIDEO, lane = diagnosticLane, ptsNs = info.presentationTimeUs * 1000)
+                                    val isKeyframe = (info.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME) != 0
+                                    if (!suspended && keyframeCadence.onFrame(info.presentationTimeUs, isKeyframe)) requestKeyframe()
+                                    if (isKeyframe && (keyframeCadence.lastGapUs ?: 0L) > KeyframeCadence.WARNING_GAP_US) {
+                                        Log.w(TAG, "[$id] observed keyframe gap exceeds 4 seconds")
                                     }
-                                    // Bounded backlog: a stalled transport must not flush
-                                    // seconds of stale video in a burst after it recovers.
-                                    if (client != null) when (backlog.onVideoFrame(client.getItemsInCache(), isKeyframe)) {
-                                        VideoBacklogPolicy.Action.SEND -> {
-                                            awaitingKeyframe = false
-                                            buffer.position(info.offset)
-                                            buffer.limit(info.offset + info.size)
-                                            val sendAt = Probe.start()
-                                            client.sendVideo(buffer, info)
-                                            Probe.record(Probe.Stage.TRANSPORT_ENQUEUE, sendAt, lane = diagnosticLane, queue = client.getItemsInCache())
-                                            if (!mediaReported && client.sentVideoFrames > 0L && client.bytesSend > 0L) {
-                                                mediaReported = true
-                                                onMediaSent?.invoke(current)
-                                            }
+                                    if (suspended) {
+                                        Probe.record(Probe.Stage.TRANSPORT_WITHHELD, lane = diagnosticLane)
+                                        // Withheld during an outage. Nothing is queued for a dead socket.
+                                    } else if (awaitingKeyframe && !isKeyframe) {
+                                        Probe.record(Probe.Stage.TRANSPORT_WITHHELD, lane = diagnosticLane)
+                                        // A new transport starts only on a keyframe.
+                                    } else {
+                                        val client = synchronized(transportLock) {
+                                            if (closed || suspended || generation != current) null else activeClient
                                         }
-                                        VideoBacklogPolicy.Action.DROP -> Probe.record(Probe.Stage.TRANSPORT_DROP, lane = diagnosticLane)
-                                        VideoBacklogPolicy.Action.DROP_AND_REQUEST_KEYFRAME -> {
-                                            Probe.record(Probe.Stage.TRANSPORT_DROP, lane = diagnosticLane)
-                                            requestKeyframe()
-                                            Log.w(TAG, "[$id] transport backlog: video withheld until a keyframe")
+                                        // Bounded backlog: a stalled transport must not flush
+                                        // seconds of stale video in a burst after it recovers.
+                                        if (client != null) when (backlog.onVideoFrame(client.getItemsInCache(), isKeyframe)) {
+                                            VideoBacklogPolicy.Action.SEND -> {
+                                                awaitingKeyframe = false
+                                                buffer.position(info.offset)
+                                                buffer.limit(info.offset + info.size)
+                                                val sendAt = Probe.start()
+                                                client.sendVideo(buffer, info)
+                                                Probe.record(Probe.Stage.TRANSPORT_ENQUEUE, sendAt, lane = diagnosticLane, queue = client.getItemsInCache())
+                                                if (!mediaReported && client.sentVideoFrames > 0L && client.bytesSend > 0L) {
+                                                    mediaReported = true
+                                                    onMediaSent?.invoke(current)
+                                                }
+                                            }
+                                            VideoBacklogPolicy.Action.DROP -> Probe.record(Probe.Stage.TRANSPORT_DROP, lane = diagnosticLane)
+                                            VideoBacklogPolicy.Action.DROP_AND_REQUEST_KEYFRAME -> {
+                                                Probe.record(Probe.Stage.TRANSPORT_DROP, lane = diagnosticLane)
+                                                requestKeyframe()
+                                                Log.w(TAG, "[$id] transport backlog: video withheld until a keyframe")
+                                            }
                                         }
                                     }
                                 }
                             }
                         }
-                        active.releaseOutputBuffer(index, false)
                     }
                     index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
                         // Some devices deliver SPS/PPS in the format
@@ -608,32 +612,33 @@ class OutputPipeline(
      * codec and surface.
      */
     fun release() {
-        synchronized(transportLock) {
-            if (closed) return
-            closed = true
-            generation += 1
-            suspended = true
-        }
-        running.set(false)
-        try {
-            drainThread?.join(1_000)
-        } catch (_: InterruptedException) {
-            Thread.currentThread().interrupt()
-        }
-        drainThread = null
-        val active = codec
-        codec = null
-        if (active != null) {
-            try {
-                active.stop()
-            } catch (_: Exception) {
+        check(Thread.currentThread() !== drainThread) { "drain thread cannot synchronously release itself" }
+        releaseCompletion.runOnce {
+            synchronized(transportLock) {
+                closed = true
+                generation += 1
+                suspended = true
             }
-            try { active.release() } catch (_: Exception) { }
-        }
-        try { inputSurface?.release() } catch (_: Exception) { }
-        inputSurface = null
-        disconnect()
-        Log.i(TAG, "[$id] pipeline released after $frameCount frames")
+            running.set(false)
+            // Called by engine teardown/retirement workers, not the main looper.
+            // A slow native operation leaves completion pending; never free a
+            // codec underneath its live drain after an arbitrary one-second join.
+            awaitWorkerExit(drainThread)
+            drainThread = null
+            val steps = CleanupSteps()
+            val active = codec
+            codec = null
+            if (active != null) {
+                steps.attempt { active.stop() }
+                steps.attempt { active.release() }
+            }
+            val surface = inputSurface
+            inputSurface = null
+            steps.attempt { surface?.release() }
+            steps.attempt { activeClient.disconnect() }
+            steps.finish()
+            Log.i(TAG, "[$id] pipeline released after $frameCount frames")
+        }.join()
     }
 
     companion object {

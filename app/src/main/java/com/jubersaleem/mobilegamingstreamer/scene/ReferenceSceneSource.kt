@@ -30,6 +30,8 @@ class ReferenceSceneSource(context: Context, private val projection: MediaProjec
     private val onCaptureError: () -> Unit = {}) : VideoSource() {
     private val app = context.applicationContext
     private var capture: ProgrammeCapture? = null
+    private var shutdown = java.util.concurrent.CompletableFuture.completedFuture(Unit)
+    @Synchronized fun releaseCompletion(): java.util.concurrent.CompletableFuture<Unit> = shutdown
     @Volatile private var running = false
     @Volatile private var generation = 0L
     private data class Resources(val thread: HandlerThread, val handler: Handler,
@@ -42,6 +44,7 @@ class ReferenceSceneSource(context: Context, private val projection: MediaProjec
 
     @Synchronized override fun start(librarySurfaceTexture: SurfaceTexture) {
         if (running) return
+        check(shutdown.isDone && !shutdown.isCompletedExceptionally) { "Previous Scene resources are still releasing or cleanup failed" }
         check(created) { "Scene source must be initialized first" }
         this.surfaceTexture = librarySurfaceTexture
         librarySurfaceTexture.setDefaultBufferSize(width, height)
@@ -149,9 +152,14 @@ class ReferenceSceneSource(context: Context, private val projection: MediaProjec
     @Synchronized override fun stop() {
         running = false
         ++generation
-        capture?.stop()
+        val captureStopped = capture?.stop() ?: java.util.concurrent.CompletableFuture.completedFuture(Unit)
         capture = null
-        val old = resources ?: return
+        val old = resources ?: run {
+            shutdown = java.util.concurrent.CompletableFuture.allOf(shutdown, captureStopped).thenApply { Unit }
+            return
+        }
+        val rendererStopped = java.util.concurrent.CompletableFuture<Unit>()
+        shutdown = java.util.concurrent.CompletableFuture.allOf(captureStopped, rendererStopped).thenApply { Unit }
         resources = null
         old.handler.removeCallbacks(old.tick)
         val done = CountDownLatch(1)
@@ -159,12 +167,21 @@ class ReferenceSceneSource(context: Context, private val projection: MediaProjec
         // cannot release a newer renderer, and a late old tick cannot post into a new handler.
         val cleanup = Runnable {
             try {
-                runCatching { old.renderer.release() }
-                runCatching { old.surface.release() }
+                val steps = com.jubersaleem.mobilegamingstreamer.capture.CleanupSteps()
+                steps.attempt { old.renderer.release() }
+                steps.attempt { old.surface.release() }
+                steps.finish()
+                rendererStopped.complete(Unit)
+            } catch (error: Throwable) {
+                rendererStopped.completeExceptionally(error)
+                Probe.record(Probe.Stage.STAGE_ERROR)
             } finally { done.countDown(); old.thread.quitSafely()
                 Probe.resource(Probe.Resource.SHARED_RENDER_WORKER, -1) }
         }
-        if (!old.handler.post(cleanup)) cleanup.run()
+        if (!old.handler.post(cleanup)) {
+            rendererStopped.completeExceptionally(IllegalStateException("Scene cleanup looper unavailable"))
+            done.countDown()
+        }
         if (Looper.myLooper() != old.thread.looper) {
             try { done.await(2, TimeUnit.SECONDS) }
             catch (_: InterruptedException) { Thread.currentThread().interrupt() }

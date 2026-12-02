@@ -1,0 +1,210 @@
+package com.jubersaleem.mobilegamingstreamer.diagnostics
+
+import android.content.Context
+import android.os.Build
+import android.os.Debug
+import android.os.PowerManager
+import android.os.Process
+import android.os.SystemClock
+import com.jubersaleem.mobilegamingstreamer.sceneengine.VideoPipelineProbe as Probe
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledExecutorService
+import java.util.concurrent.TimeUnit
+
+/** Explicit, phone-only recording. No activity/service retained; application context held only during recording.
+ * No disk IO in frame loops.
+ * One worker exists ONLY while recording, with 120 bounded samples / ten minutes maximum.
+ * Service supplies numeric/enum output status, NEVER labels, endpoints or error strings.
+ */
+object PipelineRecording {
+    data class Destination(val slot: Int, val state: String, val bitrateBps: Long, val reconnects: Int,
+        val requestedWidth: Int? = null, val requestedHeight: Int? = null, val requestedFps: Int? = null,
+        val requestedVideoKbps: Int? = null, val codecWidth: Int? = null, val codecHeight: Int? = null)
+    data class View(val recording: Boolean = false, val seconds: Int = 0, val samples: Int = 0,
+        val text: String = "No recording. Start during a broadcast; recording stops after ten minutes.",
+        val exportAvailable: Boolean = false)
+    private val mutable = MutableStateFlow(View())
+    val state = mutable.asStateFlow()
+    private data class Status(val route: String = "unavailable", val sessionEpochMs: Long? = null,
+        val atMs: Long = 0L, val destinations: List<Destination> = emptyList())
+    @Volatile private var status = Status()
+    private var worker: ScheduledExecutorService? = null
+    private val records = ArrayList<JSONObject>(120)
+    private val events = PipelineEventHistory()
+    private var header = JSONObject()
+    private var startedMs = 0L
+    private var token = 0L
+    private var app: Context? = null
+
+    fun publish(independent: Boolean, values: List<Destination>, sessionEpochMs: Long? = null) {
+        // Fixed enum allowlist, not a general-purpose redaction regex.
+        val safe = values.take(3).map { it.copy(state = it.state.takeIf { value ->
+            value in setOf("IDLE", "CONNECTING", "LIVE", "RECONNECTING", "FAILED", "STOPPED")
+        } ?: "unavailable") }
+        val previous = status
+        status = Status(if (independent) "independent" else "shared", sessionEpochMs,
+            SystemClock.elapsedRealtime(), safe)
+        safe.forEach { next ->
+            if (previous.sessionEpochMs != sessionEpochMs || previous.destinations.firstOrNull { it.slot == next.slot }?.state != next.state) {
+                val state = DiagnosticOutputState.entries.firstOrNull { it.name == next.state } ?: DiagnosticOutputState.NOT_MEASURED
+                val toLive = if (state == DiagnosticOutputState.LIVE && sessionEpochMs != null && sessionEpochMs > 0L)
+                    (SystemClock.elapsedRealtime() - sessionEpochMs).coerceAtLeast(0) else null
+                note(PipelineEvent.OUTPUT_STATE_CHANGED, next.slot, toLive, state)
+            }
+        }
+    }
+
+    @Synchronized fun start(context: Context) {
+        if (worker != null) return
+        token++
+        val current = token
+        val application = context.applicationContext
+        app = application
+        startedMs = SystemClock.elapsedRealtime()
+        records.clear()
+        events.clear()
+        val info = application.packageManager.getPackageInfo(application.packageName, 0)
+        header = JSONObject().put("schema", 1).put("version", info.versionName)
+            .put("versionCode", info.longVersionCode).put("package", application.packageName)
+            .put("deviceModel", Build.MODEL).put("androidApi", Build.VERSION.SDK_INT)
+            .put("sourceIdentity", "unavailable: map installed APK SHA256 to build attestation")
+            .put("windowSeconds", 5).put("maxSeconds", 600)
+            .put("limitations", JSONArray(listOf(
+                "Stage event rates are not interchangeable; source posts are not codec consumption.",
+                "Shared RootEncoder internal encoder-input FPS is unavailable.",
+                "VirtualDisplay producer FPS and acquireLatestImage replacement drops are unavailable.",
+                "Transport enqueue is not wire delivery; receiver playback FPS is unavailable.",
+                "Window percentiles are not whole-session percentiles; polling gaps may omit events.",
+                "GC counters are cumulative; individual pause durations are unavailable.",
+                "Encoded audio/video PTS permit clock inspection, not receiver lip-sync proof.",
+                "CPU time is cumulative process CPU; thermal status is not proof of throttling.",
+                "OUTPUT_STATE_CHANGED LIVE duration is service-session-to-live time, not encoder-only startup time.",
+                "Missing numeric metrics are null (NOT MEASURED); event history capacity is 128."
+            )))
+        Probe.configure(true)
+        mutable.value = View(recording = true)
+        note(PipelineEvent.RECORDING_STARTED)
+        worker = Executors.newSingleThreadScheduledExecutor { task ->
+            Thread(task, "MGS-PipelineReport").apply { isDaemon = true; priority = Thread.MIN_PRIORITY }
+        }.also { executor -> executor.scheduleWithFixedDelay({
+            synchronized(this) {
+                if (current != token || worker == null) return@synchronized
+                try { sampleNow() }
+                catch (error: Exception) {
+                    // Fixed exception class only, never free-text device/transport errors.
+                    note(PipelineEvent.SAMPLING_FAILED)
+                    finish("sampling_error_" + error.javaClass.simpleName)
+                }
+            }
+        }, 5, 5, TimeUnit.SECONDS)
+            executor.execute {
+                val hash = try {
+                    val digest = java.security.MessageDigest.getInstance("SHA-256")
+                    java.io.File(application.applicationInfo.sourceDir).inputStream().buffered().use { input ->
+                        val buffer = ByteArray(65536)
+                        while (true) {
+                            if (Thread.currentThread().isInterrupted) throw InterruptedException()
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            digest.update(buffer, 0, count)
+                        }
+                    }
+                    digest.digest().joinToString("") { "%02x".format(it.toInt() and 255) }
+                } catch (_: Exception) { null }
+                synchronized(this) { if (current == token) header.putNullable("installedBaseApkSha256", hash) }
+            }
+        }
+    }
+
+    @Synchronized fun stop() { if (worker != null) finish("user_stopped") }
+
+    @Synchronized internal fun sampleNow() {
+        if (worker == null) return
+        val snapshot = status
+        val destinations = snapshot.destinations
+        val route = snapshot.route
+        val stages = Probe.snapshot()
+        val metrics = JSONArray()
+        stages.forEach { value ->
+            metrics.put(JSONObject().put("stage", value.stage.name).put("lane", value.lane)
+                .put("events", value.events).put("eventRate", value.fps)
+                .putNullable("avgMs", value.avgMs).putNullable("p50Ms", value.p50Ms)
+                .putNullable("p95Ms", value.p95Ms).putNullable("p99Ms", value.p99Ms)
+                .putNullable("maxMs", value.maxMs).putNullable("frameAgeP95Ms", value.ageP95Ms)
+                .putNullable("ptsDeltaP95Ms", value.ptsDeltaP95Ms)
+                .putNullable("lastPtsNs", value.lastPtsNs).putNullable("queueMax", value.queueMax)
+                .put("nonIncreasingPtsTotal", value.nonIncreasingPtsTotal)
+                .put("explicitBitmapBytes", value.allocationBytes).put("truncated", value.truncated))
+        }
+        val outputs = JSONArray()
+        destinations.forEach { value -> outputs.put(JSONObject().put("slot", value.slot)
+            .put("state", value.state).put("measuredBitrateBps", value.bitrateBps)
+            .put("reconnects", value.reconnects).put("probeLane", if (route == "independent") value.slot else 0)
+            .putNullable("requestedWidth", value.requestedWidth).putNullable("requestedHeight", value.requestedHeight)
+            .putNullable("requestedFps", value.requestedFps).putNullable("requestedVideoKbps", value.requestedVideoKbps)
+            .putNullable("codecWidth", value.codecWidth).putNullable("codecHeight", value.codecHeight)) }
+        val elapsed = ((SystemClock.elapsedRealtime() - startedMs) / 1000).toInt()
+        val resources = JSONObject()
+        Probe.resourceCounts().forEach { (key, value) -> resources.put(key.name, value) }
+        val gc = JSONObject()
+        Debug.getRuntimeStats().filterKeys { it in setOf("art.gc.gc-count", "art.gc.gc-time", "art.gc.bytes-allocated") }
+            .forEach { (key, value) -> gc.putNullable(key, value.toLongOrNull()) }
+        val memory = Debug.MemoryInfo().also { Debug.getMemoryInfo(it) }
+        val thermal = if (Build.VERSION.SDK_INT >= 29)
+            app?.getSystemService(PowerManager::class.java)?.currentThermalStatus else null
+        records.add(JSONObject().put("elapsedSeconds", elapsed).put("probeEnabled", Probe.enabled)
+            .put("route", route).putNullable("sessionEpochElapsedMs", snapshot.sessionEpochMs).put("stages", metrics).put("destinations", outputs)
+            .putNullable("destinationStatusAgeMs", snapshot.atMs.takeIf { it > 0L }?.let { SystemClock.elapsedRealtime() - it })
+            .put("resources", resources).put("processCpuMs", Process.getElapsedCpuTime())
+            .put("pssKb", memory.totalPss).put("gcCumulative", gc).putNullable("thermalStatus", thermal)
+            .put("receiverPlaybackFps", JSONObject.NULL).put("wireTransmissionFps", JSONObject.NULL))
+        val text = buildString {
+            appendLine("$route · ${elapsed}s · ${records.size} samples")
+            destinations.forEach { appendLine("Destination ${it.slot}: ${it.state} · ${it.bitrateBps / 1000} kbps · retry ${it.reconnects}") }
+            stages.filter { it.stage in setOf(Probe.Stage.CAPTURE_COPY, Probe.Stage.SCENE_PREPARE, Probe.Stage.SCENE_DRAW,
+                Probe.Stage.SURFACE_POST, Probe.Stage.ENCODER_INPUT, Probe.Stage.ENCODED_VIDEO) }.forEach {
+                appendLine("${it.stage} lane ${it.lane}: %.1f events/s · P95 %s ms".format(it.fps, it.p95Ms?.let { ms -> "%.2f".format(ms) } ?: "NOT MEASURED"))
+            }
+            if (stages.isEmpty()) appendLine("No stage events in the last five seconds; not zero FPS proof.")
+        }
+        mutable.value = View(true, elapsed, records.size, text, true)
+        if (records.size >= 120 || elapsed >= 600) finish("time_limit")
+    }
+
+    @Synchronized fun note(type: PipelineEvent, slot: Int = 0, durationMs: Long? = null,
+        state: DiagnosticOutputState? = null) {
+        if (!mutable.value.recording) return
+        events.record(type, (SystemClock.elapsedRealtime() - startedMs).coerceAtLeast(0), slot, durationMs, state)
+    }
+
+    private fun finish(reason: String) {
+        note(PipelineEvent.RECORDING_STOPPED)
+        header.put("stopReason", reason)
+        worker?.shutdownNow()
+        worker = null
+        app = null
+        Probe.configure(false)
+        mutable.value = mutable.value.copy(recording = false,
+            text = mutable.value.text + "\nStopped: $reason." +
+                if (records.isNotEmpty()) " Export the JSON report." else " No five-second samples recorded.",
+            exportAvailable = records.isNotEmpty())
+    }
+
+    @Synchronized fun json(): String {
+        // Only fixed schema, numeric metrics, system identity, and enum states enter this report.
+        // No logs, stream URLs/keys, source names/URIs, auth data, exception messages or pixels.
+        val history = JSONArray()
+        events.snapshot().forEach { value -> history.put(JSONObject()
+            .put("type", value.type.name).put("elapsedMs", value.elapsedMs).put("slot", value.slot)
+            .putNullable("durationMs", value.durationMs).putNullable("state", value.state?.name)) }
+        return JSONObject().put("recording", mutable.value.recording)
+            .put("header", header).put("samples", JSONArray(records.toList()))
+            .put("events", history).put("eventsDropped", events.dropped).toString(2)
+    }
+
+    private fun JSONObject.putNullable(key: String, value: Any?): JSONObject = put(key, value ?: JSONObject.NULL)
+}

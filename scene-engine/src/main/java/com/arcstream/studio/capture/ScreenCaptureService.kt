@@ -261,6 +261,8 @@ internal class ScreenFrameProducer(
     private val cadence = com.jubersaleem.mobilegamingstreamer.sceneengine.CaptureCadence(targetFps)
     private var sequence = 0L
     private val probeCounted = AtomicBoolean(false)
+    private val stopRequested = AtomicBoolean(false)
+    private val stopCompletion = java.util.concurrent.CompletableFuture<Unit>()
     private val probeDisplay = AtomicBoolean(false)
     private val probeReaders = java.util.Collections.synchronizedSet(
         java.util.Collections.newSetFromMap(java.util.IdentityHashMap<ImageReader, Boolean>()))
@@ -387,26 +389,43 @@ internal class ScreenFrameProducer(
         }
     }
 
-    fun stop() {
+    /** Native-close acknowledgement; repeated calls cannot cancel the queued cleanup. */
+    fun stop(): java.util.concurrent.CompletableFuture<Unit> {
+        if (!stopRequested.compareAndSet(false, true)) return stopCompletion
         running.set(false)
         handler.removeCallbacksAndMessages(null)
-        // ImageReader.close must not race drain()/copy() on the producer looper.
-        // Post teardown behind any in-flight frame; never free its native plane underneath it.
+        // Serialize behind drain/copy. Never close a plane from a foreign thread.
         val cleanup = Runnable {
-            runCatching { virtualDisplay?.release() }.onSuccess {
+            var failure: Throwable? = null
+            fun attempt(action: () -> Unit) {
+                try { action() } catch (error: Throwable) {
+                    Probe.record(Probe.Stage.STAGE_ERROR)
+                    val first = failure
+                    if (first == null) failure = error else if (first !== error) first.addSuppressed(error)
+                }
+            }
+            attempt {
+                virtualDisplay?.release()
                 if (probeDisplay.compareAndSet(true, false)) Probe.resource(Probe.Resource.VIRTUAL_DISPLAY, -1)
-            }.onFailure { Probe.record(Probe.Stage.STAGE_ERROR) }
-            runCatching { reader?.setOnImageAvailableListener(null, null) }
-            runCatching { reader?.let(::closeReader) }
+            }
+            attempt { reader?.setOnImageAvailableListener(null, null) }
+            attempt { reader?.let(::closeReader) }
             virtualDisplay = null
             reader = null
             pixelScratch = null
             rgbaScratch = null
             if (probeCounted.compareAndSet(true, false)) Probe.resource(Probe.Resource.CAPTURE_PRODUCER, -1)
             thread.quitSafely()
+            val error = failure
+            if (error == null) stopCompletion.complete(Unit)
+            else stopCompletion.completeExceptionally(error)
         }
         if (android.os.Looper.myLooper() == thread.looper) cleanup.run()
-        else handler.post(cleanup)
+        else if (!handler.post(cleanup)) {
+            Probe.record(Probe.Stage.STAGE_ERROR)
+            stopCompletion.completeExceptionally(IllegalStateException("Capture cleanup looper unavailable"))
+        }
+        return stopCompletion
     }
 
     /**

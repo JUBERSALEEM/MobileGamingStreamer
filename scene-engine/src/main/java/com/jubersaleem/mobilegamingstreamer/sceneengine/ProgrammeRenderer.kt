@@ -22,14 +22,28 @@ import com.arcstream.studio.ui.model.croppedAspect
 
 /** One compositor implementation for local monitor and encoder surfaces. Render-thread confined. */
 class ProgrammeRenderer {
-    private var screen: com.arcstream.studio.capture.ScreenFrame? = null
+    /** Strong references keep each prepared source alive through Canvas consumption.
+     * generationId also invalidates in-place timer-card updates; bitmap identity
+     * alone is insufficient. A missing -> decoded/removed source is a key change.
+     */
+    data class ImageRevision(val bitmap: android.graphics.Bitmap?, val generation: Int)
+    data class FrameKey(val plans: List<SceneRenderPlan>, val images: List<ImageRevision>,
+        val transition: com.arcstream.studio.ui.model.TransitionFrame?)
+    class Frame internal constructor(val key: FrameKey, val screenCapturedAtMs: Long?,
+        internal val images: Map<RenderedLayer, android.graphics.Bitmap?>,
+        internal val backgrounds: Map<SceneBackground, android.graphics.Bitmap?>)
+    private var current: Frame? = null
     private val compositor = SceneCompositor(object : SourceImageProvider {
-        override fun imageFor(layer: RenderedLayer) = if (layer.layer.kind == SceneSourceKind.SCREEN) screen?.bitmap else BroadcastSceneHolder.layerBitmap(layer)
-        override fun backgroundImage(background: SceneBackground) = if (background.mode == BackgroundMode.BLUR) screen?.bitmap else BroadcastSceneHolder.background(background)
+        override fun imageFor(layer: RenderedLayer) = current?.images?.get(layer)
+        override fun backgroundImage(background: SceneBackground) = current?.backgrounds?.get(background)
     })
-    fun release() { compositor.release() }
-    fun draw(canvas: Canvas, width: Int, height: Int, draft: SceneState? = null, transitionOverride: com.arcstream.studio.ui.model.TransitionFrame? = null) {
-        screen = ScreenCaptureRegistry.frame.value?.takeIf {
+    fun release() { current = null; compositor.release() }
+
+    /** Resolve pixels once, then use the SAME snapshot for cache comparison and drawing. */
+    fun prepare(width: Int, height: Int, draft: SceneState? = null,
+        transitionOverride: com.arcstream.studio.ui.model.TransitionFrame? = null, diagnosticLane: Int = 0): Frame {
+        val prepareAt = VideoPipelineProbe.start()
+        val screen = ScreenCaptureRegistry.frame.value?.takeIf {
             android.os.SystemClock.elapsedRealtime() - it.capturedAtMillis <= ScreenCaptureRegistry.STALE_AFTER_MS
         }
         val transition = transitionOverride ?: if (draft == null) BroadcastSceneHolder.currentTransition() else null
@@ -37,13 +51,37 @@ class ProgrammeRenderer {
             val liveAspect = if (layer.kind == SceneSourceKind.SCREEN) screen?.aspect else BroadcastSceneHolder.sourceAspect(layer)
             liveAspect?.let { layer.contentAspectFor(it) } ?: layer.croppedAspect
         }
-        if (transition == null) compositor.render(canvas, plan(draft ?: BroadcastSceneHolder.programmeScene()))
-        else {
-            compositor.renderOverlay(canvas, plan(transition.outgoing), 1f, transition.clearToBlack)
-            if (transition.outgoingAlpha < 0.999f)
-                compositor.renderOverlay(canvas, plan(transition.outgoing), transition.outgoingAlpha, false)
-            compositor.renderOverlay(canvas, plan(transition.upcoming), transition.incomingAlpha, false)
+        val plans = if (transition == null) listOf(plan(draft ?: BroadcastSceneHolder.programmeScene()))
+            else listOf(plan(transition.outgoing), plan(transition.upcoming))
+        val images = plans.flatMap { it.layers }.associateWith { layer ->
+            if (layer.layer.kind == SceneSourceKind.SCREEN) screen?.bitmap else BroadcastSceneHolder.layerBitmap(layer)
         }
+        val backgrounds = plans.map { it.background }.associateWith { background ->
+            if (background.mode == BackgroundMode.BLUR) screen?.bitmap else BroadcastSceneHolder.background(background)
+        }
+        val revisions = (images.values + backgrounds.values).map { bitmap ->
+            ImageRevision(bitmap, bitmap?.takeUnless { it.isRecycled }?.generationId ?: -1)
+        }
+        return Frame(FrameKey(plans, revisions, transition), screen?.capturedAtMillis, images, backgrounds).also {
+            VideoPipelineProbe.record(VideoPipelineProbe.Stage.SCENE_PREPARE, prepareAt, lane = diagnosticLane)
+        }
+    }
+
+    fun draw(canvas: Canvas, width: Int, height: Int, draft: SceneState? = null,
+        transitionOverride: com.arcstream.studio.ui.model.TransitionFrame? = null) {
+        drawPrepared(canvas, prepare(width, height, draft, transitionOverride))
+    }
+
+    fun drawPrepared(canvas: Canvas, frame: Frame) {
+        current = frame
+        try {
+            val transition = frame.key.transition
+            if (transition == null) compositor.render(canvas, frame.key.plans.single())
+            else {
+                compositor.renderOverlay(canvas, frame.key.plans[0], transition.outgoingAlpha, transition.clearToBlack)
+                compositor.renderOverlay(canvas, frame.key.plans[1], transition.incomingAlpha, false)
+            }
+        } finally { current = null }
     }
 }
 
@@ -53,6 +91,7 @@ class ProgrammeCapture(context: Context, private val projection: MediaProjection
     private var producer: ScreenFrameProducer? = null
     @Volatile private var generation = 0L
     private var epochToken = 0L
+    private var stopCompletion = java.util.concurrent.CompletableFuture.completedFuture(Unit)
     private companion object {
         val activeEpoch = java.util.concurrent.atomic.AtomicLong(0L)
     }
@@ -64,6 +103,9 @@ class ProgrammeCapture(context: Context, private val projection: MediaProjection
     }
     @Synchronized fun start() {
         if (producer != null) return
+        check(stopCompletion.isDone && !stopCompletion.isCompletedExceptionally) {
+            "Previous capture resources are still releasing or cleanup failed"
+        }
         val metrics = if (android.os.Build.VERSION.SDK_INT >= 30)
             app.getSystemService(WindowManager::class.java).maximumWindowMetrics.bounds
         else android.graphics.Rect(0, 0, app.resources.displayMetrics.widthPixels, app.resources.displayMetrics.heightPixels)
@@ -85,13 +127,19 @@ class ProgrammeCapture(context: Context, private val projection: MediaProjection
         } catch (error: Exception) { stop(); throw error }
     }
     @Synchronized fun resize(width: Int, height: Int) { producer?.resize(width, height) }
-    @Synchronized fun stop() {
+    @Synchronized fun stop(): java.util.concurrent.CompletableFuture<Unit> {
         ++generation
         val old = producer; producer = null
-        old?.stop()
-        runCatching { projection.unregisterCallback(callback) }
-        if (epochToken != 0L && activeEpoch.compareAndSet(epochToken, epochToken + 1L))
-            ScreenCaptureRegistry.ended("Broadcast capture stopped")
+        val epoch = epochToken
         epochToken = 0L
+        runCatching { projection.unregisterCallback(callback) }
+        if (old != null) {
+            stopCompletion = old.stop()
+            stopCompletion.whenComplete { _, error ->
+                if (epoch != 0L && activeEpoch.compareAndSet(epoch, epoch + 1L))
+                    ScreenCaptureRegistry.ended(if (error == null) "Broadcast capture stopped" else "Broadcast capture cleanup failed")
+            }
+        }
+        return stopCompletion
     }
 }
