@@ -9,7 +9,8 @@ ENGINE = ROOT / 'scene-engine/src/main/java'
 class SceneBroadcastWorkload(unittest.TestCase):
     def test_normal_rgba_uses_bulk_native_bitmap_copy(self):
         text = (ENGINE / 'com/arcstream/studio/capture/ScreenCaptureService.kt').read_text()
-        self.assertIn('if (pixelStride == 4)', text)
+        self.assertIn('if (pixelStride == 4 &&', text)
+        self.assertIn('BitmapPixelLayout.acceptsRgba', text)
         self.assertIn('bitmap.copyPixelsFromBuffer(', text)
         self.assertIn('packRgbaRows(', text)
         self.assertIn('rgbaRowsToArgb(plane.buffer', text)

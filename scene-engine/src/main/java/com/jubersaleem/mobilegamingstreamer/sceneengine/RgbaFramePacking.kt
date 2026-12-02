@@ -3,7 +3,7 @@ package com.jubersaleem.mobilegamingstreamer.sceneengine
 import java.nio.ByteBuffer
 
 /** Bulk RGBA packing for native Bitmap.copyPixelsFromBuffer, with no per-pixel Kotlin loop.
- * Does not change channel order; Android ARGB_8888 native pixel buffers are RGBA bytes.
+ * Does not change channel order; caller must check BitmapPixelLayout before native copy.
  * Never reads padding after the last row, nor changes the Image plane's cursor.
  */
 internal fun packRgbaRows(input: ByteBuffer, width: Int, height: Int, rowStride: Int, output: ByteBuffer): ByteBuffer {

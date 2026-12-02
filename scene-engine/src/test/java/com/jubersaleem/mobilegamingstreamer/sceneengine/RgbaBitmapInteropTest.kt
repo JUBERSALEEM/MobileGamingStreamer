@@ -22,7 +22,11 @@ class RgbaBitmapInteropTest {
         val rgba = packRgbaRows(input, 2, 2, 12, ByteBuffer.allocateDirect(16))
         val bitmap = Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888)
         try {
-            bitmap.copyPixelsFromBuffer(rgba)
+            if (BitmapPixelLayout.acceptsRgba) bitmap.copyPixelsFromBuffer(rgba)
+            else {
+                val argb = com.arcstream.studio.capture.rgbaRowsToArgb(input, 2, 2, 4, 12)
+                bitmap.setPixels(argb, 0, 2, 0, 0, 2, 2)
+            }
             assertEquals(Color.RED, bitmap.getPixel(0, 0))
             assertEquals(Color.GREEN, bitmap.getPixel(1, 0))
             assertEquals(Color.BLUE, bitmap.getPixel(0, 1))

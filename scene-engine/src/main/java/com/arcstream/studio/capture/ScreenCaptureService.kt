@@ -427,7 +427,7 @@ internal class ScreenFrameProducer(
         // four RGBA bytes for each pixel, respecting both strides and the shortened final row.
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         try {
-            if (pixelStride == 4) {
+            if (pixelStride == 4 && com.jubersaleem.mobilegamingstreamer.sceneengine.BitmapPixelLayout.acceptsRgba) {
                 // Common ImageReader RGBA path: bulk native copy, not millions
                 // of Kotlin channel shifts plus a second IntArray->Bitmap copy.
                 val bytes = Math.multiplyExact(Math.multiplyExact(width, height), 4)
