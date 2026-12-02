@@ -1,5 +1,10 @@
 package com.jubersaleem.mobilegamingstreamer
 
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactSpace
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactCorner
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactSp
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactLineSp
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -44,7 +49,7 @@ fun BroadcastManagerPage(
 ) {
     val p = LocalMgsPalette.current
     var presetName by remember { mutableStateOf("") }
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.compactSpace)) {
         ClayButton(
             label = "BACK TO SETTINGS",
             onClick = onBack,
@@ -58,10 +63,10 @@ fun BroadcastManagerPage(
             subtitle = "Title and description go to YouTube. Tags, category, game and thumbnail are local presets — YouTube's broadcast API has no fields for them. RTMP sends no metadata at all."
         )
 
-        ClaySurface(shape = RoundedCornerShape(28.dp)) {
+        ClaySurface(shape = RoundedCornerShape(28.compactCorner)) {
             Column(
-                modifier = Modifier.fillMaxWidth().padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                modifier = Modifier.fillMaxWidth().padding(16.compactSpace),
+                verticalArrangement = Arrangement.spacedBy(10.compactSpace)
             ) {
                 ClaySectionLabel("Broadcast details")
                 ClayTextField(
@@ -105,25 +110,25 @@ fun BroadcastManagerPage(
                 )
                 val error = BroadcastMetadata.validate(metadata)
                 if (error != null) {
-                    Text(text = error, color = p.dangerDeep, fontSize = 11.sp)
+                    Text(text = error, color = p.dangerDeep, fontSize = 11.compactSp)
                 } else {
                     Text(
                         text = "Saved on this device. Title, description and privacy are used for the next YouTube broadcast.",
                         color = p.muted,
-                        fontSize = 10.sp,
-                        lineHeight = 14.sp
+                        fontSize = 10.compactSp,
+                        lineHeight = 14.compactLineSp
                     )
                 }
             }
         }
 
-        ClaySurface(shape = RoundedCornerShape(28.dp)) {
+        ClaySurface(shape = RoundedCornerShape(28.compactCorner)) {
             Column(
-                modifier = Modifier.fillMaxWidth().padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                modifier = Modifier.fillMaxWidth().padding(16.compactSpace),
+                verticalArrangement = Arrangement.spacedBy(10.compactSpace)
             ) {
                 ClaySectionLabel("Metadata presets")
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.compactSpace)) {
                     ClayTextField(
                         value = presetName,
                         onValueChange = { presetName = it },
@@ -145,26 +150,26 @@ fun BroadcastManagerPage(
                     Text(
                         text = "No presets yet. Save the current details as a preset to reuse them.",
                         color = p.muted,
-                        fontSize = 11.sp
+                        fontSize = 11.compactSp
                     )
                 } else {
                     presets.forEach { preset ->
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.compactSpace)
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = preset.name,
                                     color = p.text,
-                                    fontSize = 13.sp,
+                                    fontSize = 13.compactSp,
                                     fontWeight = FontWeight.SemiBold
                                 )
                                 Text(
                                     text = preset.metadata.title,
                                     color = p.muted,
-                                    fontSize = 11.sp,
+                                    fontSize = 11.compactSp,
                                     maxLines = 1
                                 )
                             }

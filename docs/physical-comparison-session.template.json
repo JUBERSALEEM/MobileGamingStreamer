@@ -1,0 +1,72 @@
+{
+  "schema": 1,
+  "status": "NOT_EXECUTED",
+  "session_id": null,
+  "build": "A|B|C",
+  "source_sha": null,
+  "apk_sha256": null,
+  "installed_apk_sha256": null,
+  "signer_sha256": null,
+  "workflow_run": null,
+  "probe_enabled_before": null,
+  "probe_enabled_after": null,
+  "device": {
+    "model": null, "soc": null, "ram_bytes": null,
+    "android_build": null, "display_hz": null,
+    "power_mode": null, "battery_percent": null, "charging": null,
+    "ambient_celsius": null, "initial_thermal_status": null,
+    "initial_battery_celsius": null, "case_attached": null
+  },
+  "workload": {
+    "game_version": null, "replay_segment": null,
+    "scene_layers_and_effects": null, "orientation": null,
+    "baseline_scene_differences": null
+  },
+  "outputs": [],
+  "output_field_guide": {
+    "id": "nonsecret label",
+    "route": "shared|independent|unsupported",
+    "width": "actual and requested separately",
+    "height": "actual and requested separately",
+    "fps": "actual and requested separately",
+    "codec": "name, mime, profile, level, hardware/software",
+    "bitrate": "actual and requested separately",
+    "bitrate_mode": "explicit",
+    "keyframe_interval": "requested and measured",
+    "scene": "nonsecret scene specification",
+    "receiver": "nonsecret hardware/software label"
+  },
+  "audio": {
+    "mode": null, "sample_rate": null, "channels": null,
+    "bitrate": null, "device_route": null
+  },
+  "network": {
+    "link": null, "access_point_label": null,
+    "receiver_region": null, "competing_traffic": null
+  },
+  "trial": {
+    "order": null, "repeat": null, "warmup_seconds": 60,
+    "target_seconds": 600, "actual_seconds": null,
+    "start_monotonic": null, "end_monotonic": null,
+    "external_tools": [], "synchronization_marker": null,
+    "trace_gaps": [], "probe_truncated_windows": null,
+    "completed": false, "failure_reason": null
+  },
+  "measurements": [],
+  "measurement_field_guide": {
+    "stage": "one independent stage per row, per destination when applicable",
+    "metric": "fps|drops|queue|latency|frame_age|cpu|memory|gc_pause|thermal|av_drift",
+    "status": "measured|unavailable|not_applicable|not_measured",
+    "value": "number or null, never zero for missing data",
+    "unit": "required when measured",
+    "p50": "number or null", "p95": "number or null", "p99": "number or null",
+    "sample_count": "number or null", "evidence_path": "private local path",
+    "unavailable_reason": "required if unavailable"
+  },
+  "diagnosis": {
+    "first_degraded_stage": null, "confidence": "not_established",
+    "confounders": [], "remaining_gaps": [],
+    "proposed_smallest_correction": null,
+    "major_replacement_approved": false
+  }
+}

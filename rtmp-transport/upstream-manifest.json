@@ -1,0 +1,388 @@
+{
+  "repository": "https://github.com/pedroSG94/RootEncoder",
+  "tag": "2.8.1",
+  "commit": "cca548ab7942ab50d34dede272d5da90d46c6b67",
+  "purpose": "Pinned RTMP-only patch: report EOF/terminal status, generation-gate queued callbacks, observe successful per-media writes. All packetizers/protocol unchanged.",
+  "files": [
+    {
+      "path": "com/pedro/rtmp/amf/AmfBoolean.kt",
+      "upstreamSha256": "a4f5ae09bd70420c1ea6d5ca0e949d0bc4926ad1b8de4ba99e0d335cb79c97e2",
+      "localSha256": "a4f5ae09bd70420c1ea6d5ca0e949d0bc4926ad1b8de4ba99e0d335cb79c97e2"
+    },
+    {
+      "path": "com/pedro/rtmp/amf/AmfData.kt",
+      "upstreamSha256": "dfd68ff9cb1b9c3b9a064d6beace7f2ec924c0538c85471a62146e534c3a468c",
+      "localSha256": "dfd68ff9cb1b9c3b9a064d6beace7f2ec924c0538c85471a62146e534c3a468c"
+    },
+    {
+      "path": "com/pedro/rtmp/amf/AmfDate.kt",
+      "upstreamSha256": "22c06dca69bb4210d9e28fedc99f9a419efb9bf540b5e1d9c2ddacc400cd5b40",
+      "localSha256": "22c06dca69bb4210d9e28fedc99f9a419efb9bf540b5e1d9c2ddacc400cd5b40"
+    },
+    {
+      "path": "com/pedro/rtmp/amf/AmfEcmaArray.kt",
+      "upstreamSha256": "ff73a9b264233e9a06e11d04bbaa16d8a142a53710bf56cf6fb0f4aa3b630a0b",
+      "localSha256": "ff73a9b264233e9a06e11d04bbaa16d8a142a53710bf56cf6fb0f4aa3b630a0b"
+    },
+    {
+      "path": "com/pedro/rtmp/amf/AmfLongString.kt",
+      "upstreamSha256": "21981d461d886837ea9e9324650e6da9f359678b63edc6f346580a3f6ef1de53",
+      "localSha256": "21981d461d886837ea9e9324650e6da9f359678b63edc6f346580a3f6ef1de53"
+    },
+    {
+      "path": "com/pedro/rtmp/amf/AmfNull.kt",
+      "upstreamSha256": "a143f885c1ec8b08e3115e07b39a356885636c0b592918af971a12cbc159389f",
+      "localSha256": "a143f885c1ec8b08e3115e07b39a356885636c0b592918af971a12cbc159389f"
+    },
+    {
+      "path": "com/pedro/rtmp/amf/AmfNumber.kt",
+      "upstreamSha256": "f84563f09c8a477d3f7daf64bdf9e263f76ab5e5f8c6ead604164cbf95992d5b",
+      "localSha256": "f84563f09c8a477d3f7daf64bdf9e263f76ab5e5f8c6ead604164cbf95992d5b"
+    },
+    {
+      "path": "com/pedro/rtmp/amf/AmfObject.kt",
+      "upstreamSha256": "240995db3be39afb70eddfac9cc947523d751444953ea9f4c35cbc693b7553cf",
+      "localSha256": "240995db3be39afb70eddfac9cc947523d751444953ea9f4c35cbc693b7553cf"
+    },
+    {
+      "path": "com/pedro/rtmp/amf/AmfObjectEnd.kt",
+      "upstreamSha256": "a0c9ccd03c54fa61b992fceedd5a102420b309efe2c48940f2e034762d3d5ecb",
+      "localSha256": "a0c9ccd03c54fa61b992fceedd5a102420b309efe2c48940f2e034762d3d5ecb"
+    },
+    {
+      "path": "com/pedro/rtmp/amf/AmfStrictArray.kt",
+      "upstreamSha256": "a5590a4fd458def25f615334e5ed911cc1f37c5a3a05c7c88ac6580004c9f32a",
+      "localSha256": "a5590a4fd458def25f615334e5ed911cc1f37c5a3a05c7c88ac6580004c9f32a"
+    },
+    {
+      "path": "com/pedro/rtmp/amf/AmfString.kt",
+      "upstreamSha256": "157b29bbaca3b5d0d3d5034c42315d4e928c4b83d3a9296ec7f4ef2706f213bb",
+      "localSha256": "157b29bbaca3b5d0d3d5034c42315d4e928c4b83d3a9296ec7f4ef2706f213bb"
+    },
+    {
+      "path": "com/pedro/rtmp/amf/AmfType.kt",
+      "upstreamSha256": "93e49e73e8fa6c4326325a0c951b508a59a4cab810edd6512d4ff27e24bf4cfe",
+      "localSha256": "93e49e73e8fa6c4326325a0c951b508a59a4cab810edd6512d4ff27e24bf4cfe"
+    },
+    {
+      "path": "com/pedro/rtmp/amf/AmfUndefined.kt",
+      "upstreamSha256": "0594c9777c4b5742e122285397f7ab4d199002e53458afcf826d93e4d6d33ed9",
+      "localSha256": "0594c9777c4b5742e122285397f7ab4d199002e53458afcf826d93e4d6d33ed9"
+    },
+    {
+      "path": "com/pedro/rtmp/amf/AmfUnsupported.kt",
+      "upstreamSha256": "552eb8ae7f262d90ed5b25b0c72481d107a7db1e28e9ed581ac02c1fbdaf88c7",
+      "localSha256": "552eb8ae7f262d90ed5b25b0c72481d107a7db1e28e9ed581ac02c1fbdaf88c7"
+    },
+    {
+      "path": "com/pedro/rtmp/amf/AmfXmlDocument.kt",
+      "upstreamSha256": "d503b4166e521e3a1fc6ca6c8eb0cc952595abc885e9c4b869d899f235e665ea",
+      "localSha256": "d503b4166e521e3a1fc6ca6c8eb0cc952595abc885e9c4b869d899f235e665ea"
+    },
+    {
+      "path": "com/pedro/rtmp/flv/BasePacket.kt",
+      "upstreamSha256": "23d7518afccb269f7004ede6f6542fc35d65e5e9fe5862d4cdad6bf38c4bd873",
+      "localSha256": "23d7518afccb269f7004ede6f6542fc35d65e5e9fe5862d4cdad6bf38c4bd873"
+    },
+    {
+      "path": "com/pedro/rtmp/flv/FlvPacket.kt",
+      "upstreamSha256": "a7b941ec18605b782906709d1ee13f0be3a4a3b65b4a272c9e6129bfa4943c8c",
+      "localSha256": "a7b941ec18605b782906709d1ee13f0be3a4a3b65b4a272c9e6129bfa4943c8c"
+    },
+    {
+      "path": "com/pedro/rtmp/flv/FlvType.kt",
+      "upstreamSha256": "defd9c89797babd32de84c9ef70380b305d41c0bbdf6d7ffba53044ba10d7b41",
+      "localSha256": "defd9c89797babd32de84c9ef70380b305d41c0bbdf6d7ffba53044ba10d7b41"
+    },
+    {
+      "path": "com/pedro/rtmp/flv/audio/AudioFormat.kt",
+      "upstreamSha256": "23d37f43068a1738cca6ccba4392b21634ee92aaf384416939ddf878f388a367",
+      "localSha256": "23d37f43068a1738cca6ccba4392b21634ee92aaf384416939ddf878f388a367"
+    },
+    {
+      "path": "com/pedro/rtmp/flv/audio/AudioFourCCPacketType.kt",
+      "upstreamSha256": "5caafc076ec2c8f5e21ba5f2a2ed35120e0eb588d092f3f85281e19b3b56311b",
+      "localSha256": "5caafc076ec2c8f5e21ba5f2a2ed35120e0eb588d092f3f85281e19b3b56311b"
+    },
+    {
+      "path": "com/pedro/rtmp/flv/audio/AudioSize.kt",
+      "upstreamSha256": "3dedb9c80d299e2d0e4a33116655c24b61c78b6904b98328421304194ee89597",
+      "localSha256": "3dedb9c80d299e2d0e4a33116655c24b61c78b6904b98328421304194ee89597"
+    },
+    {
+      "path": "com/pedro/rtmp/flv/audio/AudioSoundRate.kt",
+      "upstreamSha256": "7bbbfd7845238258fb42ca2b85da5182535900e54c489fd501c8fe3d61102899",
+      "localSha256": "7bbbfd7845238258fb42ca2b85da5182535900e54c489fd501c8fe3d61102899"
+    },
+    {
+      "path": "com/pedro/rtmp/flv/audio/AudioSoundType.kt",
+      "upstreamSha256": "01ed0c00934d472442983eab5a70faa537e021c21d533259c137afa1aecc8b7b",
+      "localSha256": "01ed0c00934d472442983eab5a70faa537e021c21d533259c137afa1aecc8b7b"
+    },
+    {
+      "path": "com/pedro/rtmp/flv/audio/config/OpusAudioSpecificConfig.kt",
+      "upstreamSha256": "3912a4d333ffe0802c918ee82041a7453671d5aca8a00809c28d84984d7f827f",
+      "localSha256": "3912a4d333ffe0802c918ee82041a7453671d5aca8a00809c28d84984d7f827f"
+    },
+    {
+      "path": "com/pedro/rtmp/flv/audio/packet/AacPacket.kt",
+      "upstreamSha256": "7ec5c6ea4e3696b8da583b7853243fd2554e4eabc9ae1bec81508b5a2845a798",
+      "localSha256": "7ec5c6ea4e3696b8da583b7853243fd2554e4eabc9ae1bec81508b5a2845a798"
+    },
+    {
+      "path": "com/pedro/rtmp/flv/audio/packet/G711Packet.kt",
+      "upstreamSha256": "0e13965b630d6f7be2fee0abdaac0002bded9bd5b0e31b6d546776bcd936b1c3",
+      "localSha256": "0e13965b630d6f7be2fee0abdaac0002bded9bd5b0e31b6d546776bcd936b1c3"
+    },
+    {
+      "path": "com/pedro/rtmp/flv/audio/packet/OpusPacket.kt",
+      "upstreamSha256": "cdd7c9729953b341545489808af8e89892343186edef1548cb4301c367c324a1",
+      "localSha256": "cdd7c9729953b341545489808af8e89892343186edef1548cb4301c367c324a1"
+    },
+    {
+      "path": "com/pedro/rtmp/flv/video/VideoDataType.kt",
+      "upstreamSha256": "5ef6c561084ac4d62d7bcd7c9da341b1d0b021adb1b087712d1b3156198e527d",
+      "localSha256": "5ef6c561084ac4d62d7bcd7c9da341b1d0b021adb1b087712d1b3156198e527d"
+    },
+    {
+      "path": "com/pedro/rtmp/flv/video/VideoFormat.kt",
+      "upstreamSha256": "2c75c0370dd6366ce85c8e4fd2dc4e09bc8b335c0a4c67e01b58a4d0d512931a",
+      "localSha256": "2c75c0370dd6366ce85c8e4fd2dc4e09bc8b335c0a4c67e01b58a4d0d512931a"
+    },
+    {
+      "path": "com/pedro/rtmp/flv/video/VideoFourCCPacketType.kt",
+      "upstreamSha256": "7b8ff0164833b6a54ffdb16191210e78c5d7c06913fe4a59128a74c2f59c646d",
+      "localSha256": "7b8ff0164833b6a54ffdb16191210e78c5d7c06913fe4a59128a74c2f59c646d"
+    },
+    {
+      "path": "com/pedro/rtmp/flv/video/VideoNalType.kt",
+      "upstreamSha256": "13b3242fbabf6bb5465125c68f9815b3076a858585d6289f6387ccbc9c8cdc7c",
+      "localSha256": "13b3242fbabf6bb5465125c68f9815b3076a858585d6289f6387ccbc9c8cdc7c"
+    },
+    {
+      "path": "com/pedro/rtmp/flv/video/config/VideoSpecificConfigAV1.kt",
+      "upstreamSha256": "aa572b2605ff883a96ed608d83c588f48f5d0a762833d9ea40117e05913aa4cb",
+      "localSha256": "aa572b2605ff883a96ed608d83c588f48f5d0a762833d9ea40117e05913aa4cb"
+    },
+    {
+      "path": "com/pedro/rtmp/flv/video/config/VideoSpecificConfigAVC.kt",
+      "upstreamSha256": "c51defa0b5ced7c47c8cfc5e1f210ad93a77c53ce052e5f36ad37c28d81f0852",
+      "localSha256": "c51defa0b5ced7c47c8cfc5e1f210ad93a77c53ce052e5f36ad37c28d81f0852"
+    },
+    {
+      "path": "com/pedro/rtmp/flv/video/config/VideoSpecificConfigHEVC.kt",
+      "upstreamSha256": "05dd372183e0b43158276fc4321f36e537b5ab7ce27faccb8264a0e595b4c990",
+      "localSha256": "05dd372183e0b43158276fc4321f36e537b5ab7ce27faccb8264a0e595b4c990"
+    },
+    {
+      "path": "com/pedro/rtmp/flv/video/config/VideoSpecificConfigVp8.kt",
+      "upstreamSha256": "31f6bf13ff52f96c76a80a43b92fced62ac901a4d540f50a70432bc39c3f19ac",
+      "localSha256": "31f6bf13ff52f96c76a80a43b92fced62ac901a4d540f50a70432bc39c3f19ac"
+    },
+    {
+      "path": "com/pedro/rtmp/flv/video/config/VideoSpecificConfigVp9.kt",
+      "upstreamSha256": "5036b8c6d7231b7a836bd4013a39a4a8a34e439a19221a19c5c839ac57c8f185",
+      "localSha256": "5036b8c6d7231b7a836bd4013a39a4a8a34e439a19221a19c5c839ac57c8f185"
+    },
+    {
+      "path": "com/pedro/rtmp/flv/video/config/Vp9ColorSpace.kt",
+      "upstreamSha256": "77cb2ad8425b2f87c50ed3507752ac80c66d1789aa4d94aba7cf0fa27b6e78bc",
+      "localSha256": "77cb2ad8425b2f87c50ed3507752ac80c66d1789aa4d94aba7cf0fa27b6e78bc"
+    },
+    {
+      "path": "com/pedro/rtmp/flv/video/config/Vp9Level.kt",
+      "upstreamSha256": "4376eef642e0aa382846114f0d3e4f8f0edad6a6e05dc84ad90f1cb62d099b67",
+      "localSha256": "4376eef642e0aa382846114f0d3e4f8f0edad6a6e05dc84ad90f1cb62d099b67"
+    },
+    {
+      "path": "com/pedro/rtmp/flv/video/packet/Av1Packet.kt",
+      "upstreamSha256": "ff6bdf4cc60e16b270f8a4cff02289b9b6dbd55672413afcc22abfa1149dddc7",
+      "localSha256": "ff6bdf4cc60e16b270f8a4cff02289b9b6dbd55672413afcc22abfa1149dddc7"
+    },
+    {
+      "path": "com/pedro/rtmp/flv/video/packet/H264Packet.kt",
+      "upstreamSha256": "001e27df71d9d0ce55bfbe0f5c669aa5c3c018b9b5745092c21bfc41af8cd37d",
+      "localSha256": "001e27df71d9d0ce55bfbe0f5c669aa5c3c018b9b5745092c21bfc41af8cd37d"
+    },
+    {
+      "path": "com/pedro/rtmp/flv/video/packet/H265Packet.kt",
+      "upstreamSha256": "4e87b968674812efaa22f691fc55986fa0084046f3fd13d78c29ba4bbb5cbc58",
+      "localSha256": "4e87b968674812efaa22f691fc55986fa0084046f3fd13d78c29ba4bbb5cbc58"
+    },
+    {
+      "path": "com/pedro/rtmp/flv/video/packet/Vp8Packet.kt",
+      "upstreamSha256": "c60a945ecdc30a0f480ec6a1f4b5586452c51ce7bb60daf788790b2149f7aff6",
+      "localSha256": "c60a945ecdc30a0f480ec6a1f4b5586452c51ce7bb60daf788790b2149f7aff6"
+    },
+    {
+      "path": "com/pedro/rtmp/flv/video/packet/Vp9Packet.kt",
+      "upstreamSha256": "3ebc6cca3798f0a2ddf00ddfcac9173300e238fc8ece8a447f54b05c7a53ab49",
+      "localSha256": "3ebc6cca3798f0a2ddf00ddfcac9173300e238fc8ece8a447f54b05c7a53ab49"
+    },
+    {
+      "path": "com/pedro/rtmp/rtmp/CommandsManager.kt",
+      "upstreamSha256": "089f5ae100fa61d26998cc4f00fa3b658413839d1b72284148978edec6453ce8",
+      "localSha256": "089f5ae100fa61d26998cc4f00fa3b658413839d1b72284148978edec6453ce8"
+    },
+    {
+      "path": "com/pedro/rtmp/rtmp/CommandsManagerImp.kt",
+      "upstreamSha256": "0304a8b56ef68f34f6fa0f9d67ee6e3099b43799fb397a56d57d609827800d2f",
+      "localSha256": "0304a8b56ef68f34f6fa0f9d67ee6e3099b43799fb397a56d57d609827800d2f"
+    },
+    {
+      "path": "com/pedro/rtmp/rtmp/Handshake.kt",
+      "upstreamSha256": "0c814745d66bbd998647e6e20261adc074f0a114aa2f24292e063280b8b668d2",
+      "localSha256": "0c814745d66bbd998647e6e20261adc074f0a114aa2f24292e063280b8b668d2"
+    },
+    {
+      "path": "com/pedro/rtmp/rtmp/RtmpClient.kt",
+      "upstreamSha256": "345baeb0bc41af45683c2295f5fc962fdfbd8ff69a6919202360cf93a327f393",
+      "localSha256": "606c50ccefa8e5d0b443f1975b63fa21c6ff61159fa9556224c5a4332495f37a"
+    },
+    {
+      "path": "com/pedro/rtmp/rtmp/RtmpSender.kt",
+      "upstreamSha256": "970c295fdb2bda43995664bff02e876eb3a21fbbebb0eacb1a8bf251e409fcf0",
+      "localSha256": "30a7833e485508fe1df3e3a804a0b8a8956467600a826710702d8702ede78587"
+    },
+    {
+      "path": "com/pedro/rtmp/rtmp/chunk/ChunkStreamId.kt",
+      "upstreamSha256": "6318e8d013b4687ff12b8b45ae0c8d2bf78b18373a7360ebdcec3d3512e1bcdf",
+      "localSha256": "6318e8d013b4687ff12b8b45ae0c8d2bf78b18373a7360ebdcec3d3512e1bcdf"
+    },
+    {
+      "path": "com/pedro/rtmp/rtmp/chunk/ChunkType.kt",
+      "upstreamSha256": "575ebbccc21042df721ee4797400eeb74ebfbc60e71bc48d2e6cd6f3d4f2b1b5",
+      "localSha256": "575ebbccc21042df721ee4797400eeb74ebfbc60e71bc48d2e6cd6f3d4f2b1b5"
+    },
+    {
+      "path": "com/pedro/rtmp/rtmp/message/Abort.kt",
+      "upstreamSha256": "de31738a00734d01acf821f8664126930033515c0ba51e1ce325c7d19a3689b1",
+      "localSha256": "de31738a00734d01acf821f8664126930033515c0ba51e1ce325c7d19a3689b1"
+    },
+    {
+      "path": "com/pedro/rtmp/rtmp/message/Acknowledgement.kt",
+      "upstreamSha256": "c8f3c1c6798485ea6e61ea3bd933ed72eece6d0e9d7bb21ed1bac96626ee5536",
+      "localSha256": "c8f3c1c6798485ea6e61ea3bd933ed72eece6d0e9d7bb21ed1bac96626ee5536"
+    },
+    {
+      "path": "com/pedro/rtmp/rtmp/message/Aggregate.kt",
+      "upstreamSha256": "018fe62fc589111d9952b76a9d3e4562db52547e3654d80b6b62a946d47596ec",
+      "localSha256": "018fe62fc589111d9952b76a9d3e4562db52547e3654d80b6b62a946d47596ec"
+    },
+    {
+      "path": "com/pedro/rtmp/rtmp/message/Audio.kt",
+      "upstreamSha256": "6d3b3add9f36804424c0e9d2a4cf06959f980fab5c777ab9a83c0a190ef098bf",
+      "localSha256": "6d3b3add9f36804424c0e9d2a4cf06959f980fab5c777ab9a83c0a190ef098bf"
+    },
+    {
+      "path": "com/pedro/rtmp/rtmp/message/BasicHeader.kt",
+      "upstreamSha256": "54b3cacbc1cb8ed776882781fd20a1e9396e63dfe52c8c5334f3290b8354c456",
+      "localSha256": "54b3cacbc1cb8ed776882781fd20a1e9396e63dfe52c8c5334f3290b8354c456"
+    },
+    {
+      "path": "com/pedro/rtmp/rtmp/message/Command.kt",
+      "upstreamSha256": "f9844c54a7f9a6d4b7f1ed26135d77bf03cb6c738cab999721029116d9dae7b1",
+      "localSha256": "f9844c54a7f9a6d4b7f1ed26135d77bf03cb6c738cab999721029116d9dae7b1"
+    },
+    {
+      "path": "com/pedro/rtmp/rtmp/message/Data.kt",
+      "upstreamSha256": "0da939edbbc2581a54d76a90c71ea4fd03a29d03ec9e640836dfe81c66a79e77",
+      "localSha256": "0da939edbbc2581a54d76a90c71ea4fd03a29d03ec9e640836dfe81c66a79e77"
+    },
+    {
+      "path": "com/pedro/rtmp/rtmp/message/MessageType.kt",
+      "upstreamSha256": "637cf8c468434014446a3eca3e001de8c07f5a8b0a4da0f9cb59862800dc2d31",
+      "localSha256": "637cf8c468434014446a3eca3e001de8c07f5a8b0a4da0f9cb59862800dc2d31"
+    },
+    {
+      "path": "com/pedro/rtmp/rtmp/message/RtmpHeader.kt",
+      "upstreamSha256": "2962a46e7c3c24a33f4addb49cd1cd6534828103f103298a181be41eb715428d",
+      "localSha256": "2962a46e7c3c24a33f4addb49cd1cd6534828103f103298a181be41eb715428d"
+    },
+    {
+      "path": "com/pedro/rtmp/rtmp/message/RtmpMessage.kt",
+      "upstreamSha256": "cb4c19d4e3d69667bfc35a383b49400e5b6cf71083725e3a5377467d873aab3a",
+      "localSha256": "cb4c19d4e3d69667bfc35a383b49400e5b6cf71083725e3a5377467d873aab3a"
+    },
+    {
+      "path": "com/pedro/rtmp/rtmp/message/SetChunkSize.kt",
+      "upstreamSha256": "c636dc4a7a1b74ada9134b99f8a058e8b648e08b972b0f1e2baa7cbc73874bb7",
+      "localSha256": "c636dc4a7a1b74ada9134b99f8a058e8b648e08b972b0f1e2baa7cbc73874bb7"
+    },
+    {
+      "path": "com/pedro/rtmp/rtmp/message/SetPeerBandwidth.kt",
+      "upstreamSha256": "f04f212067aa113334db08e4b75ef03b89392a547f4e340f97b0c7288d51b4fc",
+      "localSha256": "f04f212067aa113334db08e4b75ef03b89392a547f4e340f97b0c7288d51b4fc"
+    },
+    {
+      "path": "com/pedro/rtmp/rtmp/message/Video.kt",
+      "upstreamSha256": "daac83f4dda9e75aa12335940df4d62b146b6fcae256560df29703ca0f9478e8",
+      "localSha256": "daac83f4dda9e75aa12335940df4d62b146b6fcae256560df29703ca0f9478e8"
+    },
+    {
+      "path": "com/pedro/rtmp/rtmp/message/WindowAcknowledgementSize.kt",
+      "upstreamSha256": "ab344a3b595975ee49444d52e9f513bc9494cd35f3cbfa97702436e94726d00f",
+      "localSha256": "ab344a3b595975ee49444d52e9f513bc9494cd35f3cbfa97702436e94726d00f"
+    },
+    {
+      "path": "com/pedro/rtmp/rtmp/message/control/Event.kt",
+      "upstreamSha256": "b4333a0035e7746317773b441fcfa0e1e308503f01aea36b34f85ca130a35b1c",
+      "localSha256": "b4333a0035e7746317773b441fcfa0e1e308503f01aea36b34f85ca130a35b1c"
+    },
+    {
+      "path": "com/pedro/rtmp/rtmp/message/control/Type.kt",
+      "upstreamSha256": "c3f7ee96a8a9dd57ed6e6d35fdf0f1cfafbd7cc20cbb81b2592218245b5c0e0c",
+      "localSha256": "c3f7ee96a8a9dd57ed6e6d35fdf0f1cfafbd7cc20cbb81b2592218245b5c0e0c"
+    },
+    {
+      "path": "com/pedro/rtmp/rtmp/message/control/UserControl.kt",
+      "upstreamSha256": "1b0b3ac173983115f845d49f326824f6d1aeadfdefc8390bac680850bdf6676b",
+      "localSha256": "1b0b3ac173983115f845d49f326824f6d1aeadfdefc8390bac680850bdf6676b"
+    },
+    {
+      "path": "com/pedro/rtmp/rtmp/message/shared/SharedObject.kt",
+      "upstreamSha256": "220cd632f7c969f8880e4791cc8063882a6e4317477d4b3444acf5f41f46a778",
+      "localSha256": "220cd632f7c969f8880e4791cc8063882a6e4317477d4b3444acf5f41f46a778"
+    },
+    {
+      "path": "com/pedro/rtmp/rtmp/message/shared/SharedObjectEvent.kt",
+      "upstreamSha256": "80cfb42cfd0ea38e6d6c9a930e3fc79140fa2ba8afe4cec535fe90772952ebc8",
+      "localSha256": "80cfb42cfd0ea38e6d6c9a930e3fc79140fa2ba8afe4cec535fe90772952ebc8"
+    },
+    {
+      "path": "com/pedro/rtmp/rtmp/message/shared/SharedObjectEventType.kt",
+      "upstreamSha256": "41e11fa95ff378c0baa2b1b733a7793c56239e154782bee0073359445d7b5a8b",
+      "localSha256": "41e11fa95ff378c0baa2b1b733a7793c56239e154782bee0073359445d7b5a8b"
+    },
+    {
+      "path": "com/pedro/rtmp/utils/AuthUtil.kt",
+      "upstreamSha256": "cb4b26465b359398b23d84eed69235afd9cd9005826ae49f4fc950e5a1cd9e66",
+      "localSha256": "cb4b26465b359398b23d84eed69235afd9cd9005826ae49f4fc950e5a1cd9e66"
+    },
+    {
+      "path": "com/pedro/rtmp/utils/CommandSessionHistory.kt",
+      "upstreamSha256": "ab4bc9073794cc79565d30877bb0984189061e6b236855d3ef69f3e6c2d12ccb",
+      "localSha256": "ab4bc9073794cc79565d30877bb0984189061e6b236855d3ef69f3e6c2d12ccb"
+    },
+    {
+      "path": "com/pedro/rtmp/utils/RtmpConfig.kt",
+      "upstreamSha256": "46d78a6e6ebd64dd4fbc50df80c20331c7e5181db61a258fdae68b43b1908aea",
+      "localSha256": "46d78a6e6ebd64dd4fbc50df80c20331c7e5181db61a258fdae68b43b1908aea"
+    },
+    {
+      "path": "com/pedro/rtmp/utils/socket/RtmpSocket.kt",
+      "upstreamSha256": "00e775cfbc21072686b17a148b5339b4ced6d091f756c9731d6e548aa3a43751",
+      "localSha256": "00e775cfbc21072686b17a148b5339b4ced6d091f756c9731d6e548aa3a43751"
+    },
+    {
+      "path": "com/pedro/rtmp/utils/socket/TcpSocket.kt",
+      "upstreamSha256": "21a19316fe0074ee84ae094fb3363d5c703d00b60f3ee76eda6f4bac0b1e35a8",
+      "localSha256": "21a19316fe0074ee84ae094fb3363d5c703d00b60f3ee76eda6f4bac0b1e35a8"
+    },
+    {
+      "path": "com/pedro/rtmp/utils/socket/TcpTunneledSocket.kt",
+      "upstreamSha256": "90b0f72019cd25f7d8dedddb20632fc15e23a81230eb8c0234025515b0059fba",
+      "localSha256": "90b0f72019cd25f7d8dedddb20632fc15e23a81230eb8c0234025515b0059fba"
+    }
+  ]
+}

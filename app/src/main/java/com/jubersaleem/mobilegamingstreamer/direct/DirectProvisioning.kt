@@ -11,13 +11,14 @@ import com.jubersaleem.mobilegamingstreamer.chat.YouTubeChatApi
  * bound broadcast + stream, spending as little quota as possible:
  *
  * 1. `liveStreams.list` (1 unit) → reuse an idle stream when one
- *    exists, else `liveStreams.insert` (50).
+ *    exists, else `liveStreams.insert` (1).
  * 2. `liveBroadcasts.list` (1 unit) → reuse an unbound streamable
- *    broadcast when one exists, else `liveBroadcasts.insert` (50).
- * 3. `liveBroadcasts.bind` (50) → the pair that receives this
+ *    broadcast when one exists, else `liveBroadcasts.insert` (1).
+ * 3. `liveBroadcasts.bind` (1) → the pair that receives this
  *    session's RTMP.
  *
- * Best case 52 units, worst case 152. Every call spends from the
+ * Best case 3 units (full reuse), worst case 5 (fresh create). Every
+ * call spends from the
  * caller's guardrail FIRST ([spend] returns false → stop before the
  * network, no partial state leaks). The API remains authoritative:
  * a `quotaExceeded` answer fails honestly even when the guardrail
@@ -103,7 +104,13 @@ object DirectProvisioning {
          * late failure. Defaults to the app's stock profile.
          */
         profile: CdnProfile = CdnProfile.of("1080p", 30),
+        /** Passed to a newly inserted broadcast only. Reused broadcasts keep their stored setting. */
+        enableAutoStart: Boolean = true,
         refund: (cost: Int) -> Unit = {},
+        /** null retains legacy reuse; an explicit description requires matching reviewed metadata. */
+        description: String? = null,
+        /** In-memory only: keys already reserved by other selected YouTube outputs. Never log. */
+        excludedStreamKeys: Set<String> = emptySet(),
         spend: (cost: Int) -> Boolean
     ): Outcome {
         var spent = 0
@@ -128,7 +135,7 @@ object DirectProvisioning {
             }
         }
         var reused = false
-        val stream = streams.firstOrNull { isReusableStream(it, profile) }
+        val stream = streams.firstOrNull { isReusableStream(it, profile) && it.streamKey !in excludedStreamKeys }
             ?.also { reused = true }
             ?: run {
                 if (!spend(YouTubeDirectApi.COST_INSERT)) {
@@ -188,7 +195,8 @@ object DirectProvisioning {
                 return Outcome.Failed(DirectErrors.transport(), spent)
             }
         }
-        val broadcast = broadcasts.firstOrNull { isReusableBroadcast(it) }?.also { reused = true }
+        val broadcast = broadcasts.firstOrNull { isReusableBroadcast(it) && it.privacy == privacy && it.autoStart == enableAutoStart &&
+            (description == null || (it.title == sessionTitle && it.description == description)) }?.also { reused = true }
             ?: run {
                 if (!spend(YouTubeDirectApi.COST_INSERT)) {
                     return Outcome.Failed(DirectErrors.quotaGuardrail(), spent)
@@ -197,8 +205,8 @@ object DirectProvisioning {
                 when (
                     val created = YouTubeDirectApi.insertBroadcast(
                         transport, accessToken, sessionTitle,
-                        "Streamed live from Mobile Gaming Streamer.",
-                        privacy, scheduledStartIso
+                        description ?: "Streamed live from Mobile Gaming Streamer.",
+                        privacy, scheduledStartIso, enableAutoStart
                     )
                 ) {
                     is YouTubeChatApi.ApiOutcome.Ok -> created.value
@@ -264,7 +272,7 @@ object DirectProvisioning {
 
         val address = stream.ingestionAddress.trimEnd('/')
         val key = stream.streamKey.trim()
-        if (!address.startsWith("rtmp://", ignoreCase = true) || key.isEmpty()) {
+        if (!com.jubersaleem.mobilegamingstreamer.StreamUrlValidator.isValidRtmpServerUrl(address) || key.isEmpty()) {
             return Outcome.Failed(
                 DirectErrors.fromApi(
                     YouTubeChatApi.ApiError(
@@ -324,7 +332,7 @@ object DirectProvisioning {
         profile: CdnProfile? = null
     ): Boolean {
         if (stream.streamKey.isBlank()) return false
-        if (!stream.ingestionAddress.startsWith("rtmp://", ignoreCase = true)) return false
+        if (!com.jubersaleem.mobilegamingstreamer.StreamUrlValidator.isValidRtmpServerUrl(stream.ingestionAddress)) return false
         if (stream.streamStatus == "active" || stream.streamStatus == "error") return false
         // Declared rendition must be compatible with what this session
         // will really send. A stream minted for 1080p30 reused by a
@@ -332,7 +340,7 @@ object DirectProvisioning {
         // the mismatch surfaces late and vaguely (transcode/quality).
         // An UNSTATED declaration (stream predates the field) is
         // unknown, not contradictory — it stays reusable rather than
-        // burning 50 quota units to replace it.
+        // burning a quota unit to replace it.
         if (profile != null) {
             val declaredResolution = stream.declaredResolution
             val declaredFrameRate = stream.declaredFrameRate

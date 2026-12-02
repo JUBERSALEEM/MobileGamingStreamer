@@ -54,8 +54,8 @@ def emit_failures(tree: ET.ElementTree, path: Path, shown: int, cap: int) -> int
             msg = (node.get("message") or "").strip().splitlines()
             trace = (node.text or "").strip().splitlines()
             head = msg[0] if msg else (trace[0] if trace else tag)
-            stack = next((l.strip() for l in trace[1:8]
-                          if l.strip().startswith("at ")), "")
+            stack = next((line.strip() for line in trace if "com.jubersaleem" in line and ".kt:" in line),
+                         next((line.strip() for line in trace[1:8] if line.strip().startswith("at ")), ""))
             line = f"{name}: {head[:300]}"
             if stack:
                 line += f" <-- {stack[:200]}"

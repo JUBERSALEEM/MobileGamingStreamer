@@ -1,5 +1,8 @@
 package com.jubersaleem.mobilegamingstreamer.studio.editor
 
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactSpace
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactSp
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -50,7 +53,7 @@ fun SceneEditorTopBar(
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+        horizontalArrangement = Arrangement.spacedBy(8.compactSpace)
     ) {
         ClayIconButton(
             icon = Icons.Rounded.ArrowBack,
@@ -61,7 +64,7 @@ fun SceneEditorTopBar(
             Text(
                 text = sceneName,
                 color = p.text,
-                fontSize = 16.sp,
+                fontSize = 16.compactSp,
                 fontWeight = FontWeight.Black,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -69,7 +72,7 @@ fun SceneEditorTopBar(
             Text(
                 text = if (isActive) "Active scene" else "Editing preview",
                 color = p.muted,
-                fontSize = 10.sp
+                fontSize = 10.compactSp
             )
         }
         ClayStatusPill(label = "SAVED", tone = ClayTone.Active)

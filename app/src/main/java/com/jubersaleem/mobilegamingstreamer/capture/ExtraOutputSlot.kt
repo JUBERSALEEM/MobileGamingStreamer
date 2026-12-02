@@ -76,6 +76,7 @@ class ExtraOutputSlot(
     var detail: String = ""
         private set
     private var startupDeadlineMs: Long = 0L
+    private var lastPositiveBitrateMs: Long = 0L
 
     /** Retry attempts consumed (dashboard truth). */
     fun reconnects(): Int = driver.state.attemptsUsed
@@ -84,10 +85,10 @@ class ExtraOutputSlot(
     fun status(): OutputAggregate.OutputStatus {
         val state = when {
             failed -> OutputAggregate.OutputState.FAILED
-            confirmed -> OutputAggregate.OutputState.LIVE
             stopping() -> OutputAggregate.OutputState.STOPPED
             driver.state.phase == StreamPhase.RECONNECTING ->
                 OutputAggregate.OutputState.RECONNECTING
+            confirmed -> OutputAggregate.OutputState.LIVE
             else -> OutputAggregate.OutputState.CONNECTING
         }
         return OutputAggregate.OutputStatus(
@@ -106,6 +107,7 @@ class ExtraOutputSlot(
         val tail = when (current.state) {
             OutputAggregate.OutputState.LIVE ->
                 if (current.bitrateBps > 0L) "live ${current.bitrateBps / 1000} kbps" else "live"
+            OutputAggregate.OutputState.DEGRADED -> "degraded"
             OutputAggregate.OutputState.CONNECTING -> "connecting…"
             OutputAggregate.OutputState.RECONNECTING ->
                 if (current.detail.isNotBlank()) "retrying (${current.detail})" else "retrying…"
@@ -134,6 +136,7 @@ class ExtraOutputSlot(
         failed = false
         failureDetail = ""
         bitrateBps = 0L
+        lastPositiveBitrateMs = 0L
         detail = "connecting…"
         startupDeadlineMs = clockMs() + STARTUP_TIMEOUT_MS
         try {
@@ -220,7 +223,7 @@ class ExtraOutputSlot(
                 } catch (_: Exception) {
                     false
                 },
-                lastPositiveBitrateMs = if (bitrateBps > 0L) now else 0L,
+                lastPositiveBitrateMs = lastPositiveBitrateMs,
                 lastEncoderFpsMs = lastEncoderFpsMs,
                 recovering = driver.state.phase == StreamPhase.RECONNECTING
             )
@@ -290,6 +293,8 @@ class ExtraOutputSlot(
     fun onConnectionFailed(reason: String, hasStream: Boolean) {
         val effect = router.onConnectionFailed(token, reason, stopping(), hasStream, clockMs())
             ?: return
+        confirmed = false
+        bitrateBps = 0L
         listener.onDiagnostic(this, DiagnosticEventId.SECONDARY_OUTPUT, "$label failed: $reason")
         handleRecoveryEffect(effect)
     }
@@ -318,6 +323,7 @@ class ExtraOutputSlot(
             BitrateRouting.None -> { }
             BitrateRouting.Zero -> {
                 bitrateBps = 0L
+                lastPositiveBitrateMs = 0L
                 if (!confirmed) {
                     detail = "connected • waiting for frames"
                     listener.onStatusChanged(this)
@@ -325,6 +331,7 @@ class ExtraOutputSlot(
             }
             is BitrateRouting.Positive -> {
                 bitrateBps = routing.bitrate
+                lastPositiveBitrateMs = clockMs()
                 confirmOutput("bitrate tick")
             }
         }
@@ -334,6 +341,7 @@ class ExtraOutputSlot(
         when (effect) {
             is RecoveryEffect.Publish -> {
                 bitrateBps = 0L
+                lastPositiveBitrateMs = 0L
                 val attempt = driver.state.attemptsUsed + 1
                 detail = "retry $attempt of ${StreamConnectionPolicy.MAX_ATTEMPTS}"
                 listener.onDiagnostic(
@@ -365,6 +373,7 @@ class ExtraOutputSlot(
         failureDetail = shortReason(message)
         confirmed = false
         bitrateBps = 0L
+        lastPositiveBitrateMs = 0L
         detail = ""
         startupDeadlineMs = 0L
         driver.onStop()

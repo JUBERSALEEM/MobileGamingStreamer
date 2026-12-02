@@ -175,7 +175,7 @@ class DestinationProfileEditorTest {
         // therefore starts from the default, never the dead profile.
         val retained = DestinationProfileCodec.retainOnly(stored, setOf(youtubeId))
         assertEquals(setOf(youtubeId), retained.keys)
-        assertEquals(DestinationProfile(), DestinationProfileCodec.profileOrDefault(
+        assertEquals(DestinationProfile(quality = "1080p"), DestinationProfileCodec.profileOrDefault(
             retained, "d123abc", "1080p", 30, true
         ))
     }

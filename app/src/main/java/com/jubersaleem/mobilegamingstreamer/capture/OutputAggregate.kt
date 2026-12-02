@@ -26,6 +26,8 @@ object OutputAggregate {
         CONNECTING,
         /** Frames flowing (first positive bitrate seen). */
         LIVE,
+        /** Publishing accepted but video delivery is unhealthy; not disconnected. */
+        DEGRADED,
         /** Inside a bounded retry episode. */
         RECONNECTING,
         /** Budget exhausted or auth refused; needs a fresh session. */
@@ -61,7 +63,7 @@ object OutputAggregate {
         val live = outputs.any { it.state == OutputState.LIVE }
         val alive = outputs.any {
             it.state == OutputState.CONNECTING ||
-                it.state == OutputState.LIVE ||
+                it.state == OutputState.LIVE || it.state == OutputState.DEGRADED ||
                 it.state == OutputState.RECONNECTING
         }
         return Aggregate(
@@ -87,7 +89,7 @@ object OutputAggregate {
         val live = outputs.any { it.state == OutputState.LIVE }
         val alive = outputs.any {
             it.state == OutputState.CONNECTING ||
-                it.state == OutputState.LIVE ||
+                it.state == OutputState.LIVE || it.state == OutputState.DEGRADED ||
                 it.state == OutputState.RECONNECTING
         }
         return Aggregate(
@@ -108,6 +110,7 @@ object OutputAggregate {
             OutputState.CONNECTING -> "connecting…"
             OutputState.LIVE -> "live" +
                 (if (output.bitrateBps > 0L) " " + (output.bitrateBps / 1000) + " kbps" else "")
+            OutputState.DEGRADED -> "degraded" + (if (output.detail.isNotBlank()) " (${output.detail})" else "")
             OutputState.RECONNECTING -> "retrying" +
                 (if (output.detail.isNotBlank()) " (" + output.detail + ")" else "")
             OutputState.FAILED -> "failed" +

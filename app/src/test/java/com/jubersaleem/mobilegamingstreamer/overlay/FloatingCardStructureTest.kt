@@ -134,7 +134,10 @@ class FloatingCardStructureTest {
     @Test
     fun thePillResizesToItsContentAfterEveryRender() {
         val resize = member(service, "private fun resizeCompactToContent(")
-        assertTrue("the window is updated in place", resize.contains("wm.updateViewLayout(root, lp)"))
+        assertTrue("the window is updated in place", resize.contains("updateOverlay(root, lp)"))
+        val adapter = member(service, "private fun updateOverlay(")
+        assertTrue("updates retain attachment/permission checks", adapter.contains("windows.update(view)"))
+        assertTrue(adapter.contains("wm.updateViewLayout(view, params)"))
         assertTrue("the position stays on screen after a resize", resize.contains("clamp(screenW, screenH, width, lp.height)"))
         assertTrue("a width change is the only thing that resizes", resize.contains("if (width == lp.width) return"))
         val render = member(service, "private fun renderDashboard(")

@@ -210,6 +210,7 @@ class StreamReauthIsolationTest {
         assertTrue(destroy.contains("CaptureSessionPolicy.onStopped(captureState)"))
         assertTrue(destroy.contains("display?.release()"))
         assertTrue(destroy.contains("releaseProjection()"))
-        assertTrue(destroy.contains("SERVICE_STOPPED"))
+        assertTrue(destroy.contains("publishState(false, destroyMessage, 0L)"))
+        assertTrue("destruction must preserve startup failure evidence", destroy.contains("\"ERROR\" -> currentMessage"))
     }
 }

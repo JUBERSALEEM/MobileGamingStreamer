@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The status-bar mark for a live screen share: a display with a broadcast wave on it.
+
+  A vector, monochrome on purpose — a notification icon is drawn as an alpha mask by the system, so any
+  colour here would be ignored and a detailed bitmap would turn into a smudge at 24dp.
+
+  It is a screen *plus* the waves rather than a screen alone because the bare rectangle reads as
+  "display settings" in the shade; the waves are what make it mean "this is being read right now".
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M4,5h16a2,2 0 0 1 2,2v8a2,2 0 0 1 -2,2h-5.6l1.1,1.9a1,1 0 0 1 -0.86,1.5h-5.28a1,1 0 0 1 -0.86,-1.5l1.1,-1.9h-5.6a2,2 0 0 1 -2,-2v-8a2,2 0 0 1 2,-2zM4,7v8h16v-8h-16z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M10.4,9.2a1,1 0 0 1 1.4,0.1a1.6,1.6 0 0 1 0,2.3a1,1 0 1 1 -1.5,-1.4a1.6,1.6 0 0 1 0.1,-1zM13.9,7.3a4.2,4.2 0 0 1 0,6.3a1,1 0 1 1 -1.3,-1.5a2.2,2.2 0 0 0 0,-3.3a1,1 0 1 1 1.3,-1.5z" />
+</vector>

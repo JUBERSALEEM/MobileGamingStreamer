@@ -19,14 +19,14 @@ package com.jubersaleem.mobilegamingstreamer.destinations
  *
  * ## What is refused and why
  *
- * The engine opens at most one encoder per orientation, and two different
- * encodings cannot share one orientation (one encoder, one resolution).
+ * This UI groups matching per-orientation profiles. The actual routing engine
+ * compares complete profiles and enforces the independent-destination limit.
  * Therefore:
  *
  * - two platforms in the SAME lane is fine — they share that encode
  *   (the proven fan-out path);
- * - the lanes must not request the same output settings if both are in
- *   use, because that is one encoder's worth of work described twice;
+ * - landscape and portrait may use the same quality rung and frame rate:
+ *   their pixel canvases differ;
  * - a platform may appear in only one lane.
  *
  * Pure Kotlin, no Android types.
@@ -150,17 +150,8 @@ object OrientationAssignment {
             )
         }
 
-        if (landscape.isNotEmpty() && portrait.isNotEmpty()) {
-            // And the two lanes must not be the same work described twice.
-            val l = landscape.first()
-            val p = portrait.first()
-            if (l.quality == p.quality && l.fps == p.fps) {
-                return Plan(
-                    assignments,
-                    Conflict.SameOutputTwice("${l.quality}@${l.fps}")
-                )
-            }
-        }
+        // Orientation changes the actual canvas: 1280x720 != 720x1280.
+        // Matching resolution rungs/FPS across lanes is valid, not duplicate work.
         return Plan(assignments)
     }
 
