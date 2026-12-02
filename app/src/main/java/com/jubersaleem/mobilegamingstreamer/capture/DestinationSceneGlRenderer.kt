@@ -12,10 +12,12 @@ import com.jubersaleem.mobilegamingstreamer.sceneengine.ProgrammeRenderer
  */
 internal class DestinationSceneGlRenderer {
     private val program = OutputGlProgram(externalTexture = false)
-    private val compositor = ProgrammeRenderer()
     private class Target(val bitmap: Bitmap, val texture: Int) {
         val canvas = Canvas(bitmap)
+        val compositor = ProgrammeRenderer()
         var allocated = false
+        var lastScene: SceneState? = null
+        var lastScreenSequence = Long.MIN_VALUE
     }
     private val targets = mutableMapOf<String, Target>()
     private val bitmapTransform = floatArrayOf(
@@ -45,15 +47,29 @@ internal class DestinationSceneGlRenderer {
 
     fun draw(id: String, width: Int, height: Int, scene: SceneState, transition: com.arcstream.studio.ui.model.TransitionFrame? = null) {
         val target = target(id, width, height)
-        compositor.draw(target.canvas, width, height, scene, transition)
-        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, target.texture)
-        if (!target.allocated) {
-            GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, target.bitmap, 0)
-            target.allocated = true
-        } else {
-            // No per-frame texture storage allocation or landscape/portrait
-            // redefinition of a single shared texture. Pixel contents still update.
-            GLUtils.texSubImage2D(GLES20.GL_TEXTURE_2D, 0, 0, 0, target.bitmap)
+        val frame = com.arcstream.studio.capture.ScreenCaptureRegistry.frame.value
+        val fresh = frame != null && android.os.SystemClock.elapsedRealtime() - frame.capturedAtMillis <=
+            com.arcstream.studio.capture.ScreenCaptureRegistry.STALE_AFTER_MS
+        val sequence = if (fresh) frame!!.sequence else -1L
+        // Only cache sources whose pixels are fully determined by scene data
+        // and screen sequence. Async images/cameras/video/widgets must redraw.
+        val cacheable = transition == null &&
+            scene.background.mode != com.arcstream.studio.ui.model.BackgroundMode.IMAGE &&
+            scene.sources.all { !it.visible || it.kind == com.arcstream.studio.ui.model.SceneSourceKind.SCREEN ||
+                it.kind == com.arcstream.studio.ui.model.SceneSourceKind.TEXT }
+        val changed = !target.allocated || !cacheable || target.lastScene != scene ||
+            target.lastScreenSequence != sequence
+        if (changed) {
+            target.compositor.draw(target.canvas, width, height, scene, transition)
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, target.texture)
+            if (!target.allocated) {
+                GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, target.bitmap, 0)
+                target.allocated = true
+            } else {
+                GLUtils.texSubImage2D(GLES20.GL_TEXTURE_2D, 0, 0, 0, target.bitmap)
+            }
+            target.lastScene = if (cacheable) scene else null
+            target.lastScreenSequence = sequence
         }
         program.draw(target.texture, bitmapTransform, 0f, 0f, 1f, 1f,
             width, height, 0, 0, width, height)
@@ -63,12 +79,12 @@ internal class DestinationSceneGlRenderer {
     fun releaseOutput(id: String) { targets.remove(id)?.let(::dispose) }
 
     private fun dispose(target: Target) {
+        target.compositor.release()
         target.bitmap.recycle()
         GLES20.glDeleteTextures(1, intArrayOf(target.texture), 0)
     }
 
     fun release() {
-        compositor.release()
         targets.values.forEach(::dispose)
         targets.clear()
         program.release()

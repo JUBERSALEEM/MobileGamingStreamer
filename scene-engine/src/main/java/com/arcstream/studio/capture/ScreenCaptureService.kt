@@ -260,6 +260,7 @@ internal class ScreenFrameProducer(
     private var sequence = 0L
     /** Bitmap.setPixels copies synchronously; this staging array is safe to reuse on the producer thread. */
     private var pixelScratch: IntArray? = null
+    private var rgbaScratch: java.nio.ByteBuffer? = null
 
     @Volatile private var sourceWidth = displayWidth.coerceAtLeast(2)
     @Volatile private var sourceHeight = displayHeight.coerceAtLeast(2)
@@ -378,6 +379,7 @@ internal class ScreenFrameProducer(
             virtualDisplay = null
             reader = null
             pixelScratch = null
+            rgbaScratch = null
             thread.quitSafely()
         }
         if (android.os.Looper.myLooper() == thread.looper) cleanup.run()
@@ -423,21 +425,28 @@ internal class ScreenFrameProducer(
         // plane into a padded Bitmap therefore asks for bytes that do not exist (BufferUnderflowException), which
         // used to end the UI's live frame while leaving the service/VirtualDisplay apparently alive. Pack only the
         // four RGBA bytes for each pixel, respecting both strides and the shortened final row.
-        val pixels = pixelScratch?.takeIf { it.size == width * height }
-            ?: IntArray(width * height).also { pixelScratch = it }
-        val packed = try {
-            rgbaRowsToArgb(plane.buffer, width, height, pixelStride, rowStride, pixels)
-        } catch (error: IllegalArgumentException) {
-            throw IllegalArgumentException(
-                "invalid RGBA frame layout: ${width}×$height, pixelStride=$pixelStride, rowStride=$rowStride",
-                error
-            )
-        }
-
-        // Each published frame owns its pixels. The producer never mutates a bitmap already visible to Compose or the
-        // encoder, and Image is closed by drain() immediately after this immutable snapshot is created.
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-        bitmap.setPixels(packed, 0, width, 0, 0, width, height)
+        try {
+            if (pixelStride == 4) {
+                // Common ImageReader RGBA path: bulk native copy, not millions
+                // of Kotlin channel shifts plus a second IntArray->Bitmap copy.
+                val bytes = Math.multiplyExact(Math.multiplyExact(width, height), 4)
+                val scratch = rgbaScratch?.takeIf { it.capacity() == bytes }
+                    ?: java.nio.ByteBuffer.allocateDirect(bytes).also { rgbaScratch = it }
+                bitmap.copyPixelsFromBuffer(
+                    com.jubersaleem.mobilegamingstreamer.sceneengine.packRgbaRows(
+                        plane.buffer, width, height, rowStride, scratch))
+            } else {
+                // Unusual vendor plane layout retains the explicit safe path.
+                val pixels = pixelScratch?.takeIf { it.size == width * height }
+                    ?: IntArray(width * height).also { pixelScratch = it }
+                val packed = rgbaRowsToArgb(plane.buffer, width, height, pixelStride, rowStride, pixels)
+                bitmap.setPixels(packed, 0, width, 0, 0, width, height)
+            }
+        } catch (error: Throwable) {
+            bitmap.recycle()
+            throw error
+        }
         return ScreenFrame(
             bitmap = bitmap,
             aspect = width.toFloat() / height,

@@ -33,6 +33,7 @@ class ReferenceSceneSource(context: Context, private val projection: MediaProjec
     private data class Resources(val thread: HandlerThread, val handler: Handler,
         val surface: Surface, val renderer: ProgrammeRenderer, val tick: Runnable)
     private var resources: Resources? = null
+    private var useHardwareCanvas = true
 
     override fun create(width: Int, height: Int, fps: Int, rotation: Int): Boolean =
         width > 0 && height > 0 && width % 2 == 0 && height % 2 == 0 && fps > 0
@@ -97,7 +98,13 @@ class ReferenceSceneSource(context: Context, private val projection: MediaProjec
     }
 
     private fun draw(surface: Surface, renderer: ProgrammeRenderer, outWidth: Int, outHeight: Int) {
-        val canvas = surface.lockCanvas(null)
+        // Software lockCanvas rasterizes and copies the entire 1440p frame
+        // on CPU before RootEncoder uploads it. Prefer HWUI's surface canvas.
+        // Fallback only when acquiring it fails, never retry a partially drawn frame.
+        val canvas = if (useHardwareCanvas) {
+            try { surface.lockHardwareCanvas() }
+            catch (_: Exception) { useHardwareCanvas = false; surface.lockCanvas(null) }
+        } else surface.lockCanvas(null)
         try {
             val aspect = ReferenceScenes.programme(profile?.sceneId.orEmpty()).aspect
             val baseWidth = if (profile == null) outWidth else aspect.width

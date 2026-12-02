@@ -332,8 +332,8 @@
   "adaptations": [
     {
       "local": "scene-engine/src/main/java/com/arcstream/studio/capture/ScreenCaptureService.kt",
-      "sha256": "e49299df3c21cf975e1431d70e57a5379ae9fae49d2c1517aa6e0ef7438b8052",
-      "reason": "Host capture arbitration and notifications; configurable bounded consumer pixel budget instead of universal preview downsampling; producer-thread serialized ImageReader teardown prevents concurrent native-plane release. Broadcast callers supply 30/60fps independently of the preview default; phase-preserving capture admission avoids refresh-rate aliasing before RGBA conversion."
+      "sha256": "a0464e10adb720c24f17c37316bb5bdc6fc55c325e7fc2c1be4d9431756db7c8",
+      "reason": "Host capture arbitration and notifications; configurable bounded consumer pixel budget instead of universal preview downsampling; producer-thread serialized ImageReader teardown prevents concurrent native-plane release. Broadcast callers supply 30/60fps independently of the preview default; phase-preserving capture admission avoids refresh-rate aliasing before RGBA conversion. Bulk-pack ordinary RGBA planes for native Bitmap copy instead of per-pixel Kotlin conversion; retain unusual-stride fallback and immutable published frames."
     },
     {
       "local": "scene-engine/src/main/java/com/arcstream/studio/capture/CameraCaptureProvider.kt",

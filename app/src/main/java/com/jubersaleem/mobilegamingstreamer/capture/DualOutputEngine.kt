@@ -838,7 +838,8 @@ internal class DualOutputEngine(
             val gotCaptureFrame = synchronized(frameAvailableLock) {
                 if (!frameAvailable && running.get()) {
                     try {
-                        frameAvailableLock.wait(if (com.arcstream.studio.engine.VideoFrameProvider.hasActiveVideo) 8L else FRAME_WAIT_MS)
+                        frameAvailableLock.wait(if (referenceContext != null ||
+                            com.arcstream.studio.engine.VideoFrameProvider.hasActiveVideo) 8L else FRAME_WAIT_MS)
                     } catch (_: InterruptedException) {
                         Thread.currentThread().interrupt()
                     }
@@ -890,7 +891,8 @@ internal class DualOutputEngine(
             //     newest content for its next due presentation.
             val due = snapshot().filter { pipeline ->
                 outputClocks.getOrPut(pipeline.id) { OutputFrameClock(pipeline.output.fps) }
-                    .take(nowNs, gotFrame || com.arcstream.studio.engine.VideoFrameProvider.hasActiveVideo)
+                    .take(nowNs, gotFrame || sceneNeedsContinuousFrames(pipeline.id) ||
+                        com.arcstream.studio.engine.VideoFrameProvider.hasActiveVideo)
             }
             if (due.isEmpty()) continue
 
@@ -924,6 +926,25 @@ internal class DualOutputEngine(
                 callbacks.onRenderFps(frames * 1000.0 / elapsed)
                 frames = 0
                 windowStart = now
+            }
+        }
+    }
+
+    /** Camera/GIF/transition frames must not depend on screen-share notifications.
+     * Previously a static game screen reduced these sources to the 10fps repeat floor.
+     * IMAGE is conservative: the provider can resolve the same kind to animated media.
+     */
+    private fun sceneNeedsContinuousFrames(id: String): Boolean {
+        if (referenceContext == null) return false
+        val input = inputs.firstOrNull { it.id == id } ?: return false
+        if (com.jubersaleem.mobilegamingstreamer.scene.ReferenceScenes.transition(input.profile.sceneId) != null) return true
+        val scene = com.jubersaleem.mobilegamingstreamer.scene.ReferenceScenes.programme(input.profile.sceneId)
+        return scene.sources.any { layer ->
+            layer.visible && when (layer.kind) {
+                com.arcstream.studio.ui.model.SceneSourceKind.CAMERA,
+                com.arcstream.studio.ui.model.SceneSourceKind.VIDEO,
+                com.arcstream.studio.ui.model.SceneSourceKind.IMAGE -> true
+                else -> false
             }
         }
     }
