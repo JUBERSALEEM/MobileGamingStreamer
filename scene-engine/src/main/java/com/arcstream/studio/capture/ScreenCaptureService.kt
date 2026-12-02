@@ -363,7 +363,6 @@ internal class ScreenFrameProducer(
                     newHeight,
                     (densityDpi * scale).toInt().coerceAtLeast(DisplayMetrics.DENSITY_LOW)
                 )
-                previous?.setOnImageAvailableListener(null, null)
                 display.surface = nextReader.surface
                 Probe.record(Probe.Stage.CAPTURE_SURFACE_REPLACED)
                 reader = nextReader

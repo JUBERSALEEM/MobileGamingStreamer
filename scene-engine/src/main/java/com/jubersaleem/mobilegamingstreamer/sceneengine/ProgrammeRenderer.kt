@@ -93,7 +93,7 @@ class ProgrammeCapture(context: Context, private val projection: MediaProjection
     private var epochToken = 0L
     private var stopCompletion = java.util.concurrent.CompletableFuture.completedFuture(Unit)
     private companion object {
-        val activeEpoch = java.util.concurrent.atomic.AtomicLong(0L)
+        val epochs = CaptureEpoch()
     }
     private var callback: MediaProjection.Callback? = null
     @Synchronized fun start() {
@@ -105,10 +105,9 @@ class ProgrammeCapture(context: Context, private val projection: MediaProjection
             app.getSystemService(WindowManager::class.java).maximumWindowMetrics.bounds
         else android.graphics.Rect(0, 0, app.resources.displayMetrics.widthPixels, app.resources.displayMetrics.heightPixels)
         val token = ++generation
-        val epoch = activeEpoch.incrementAndGet()
+        val epoch = epochs.begin { ScreenCaptureRegistry.beginning() }
         epochToken = epoch
         VideoPipelineProbe.captureStarted(epoch)
-        ScreenCaptureRegistry.beginning()
         val sessionCallback = object : MediaProjection.Callback() {
             override fun onStop() {
                 synchronized(this@ProgrammeCapture) {
@@ -116,8 +115,8 @@ class ProgrammeCapture(context: Context, private val projection: MediaProjection
                     VideoPipelineProbe.record(VideoPipelineProbe.Stage.PROJECTION_STOPPED)
                     // stop() is nonblocking; a stale callback cannot end a newer producer.
                     stop()
-                    onError("Screen sharing ended. Start screen share again to authorize capture.")
                 }
+                onError("Screen sharing ended. Start screen share again to authorize capture.")
             }
             override fun onCapturedContentResize(width: Int, height: Int) {
                 synchronized(this@ProgrammeCapture) {
@@ -131,9 +130,21 @@ class ProgrammeCapture(context: Context, private val projection: MediaProjection
         VideoPipelineProbe.record(VideoPipelineProbe.Stage.PROJECTION_ACTIVE)
         val reader = ScreenFrameProducer(projection, app.resources.displayMetrics.densityDpi,
             metrics.width(), metrics.height(),
-            onSize = { w, h -> if (generation == token && activeEpoch.get() == epoch) ScreenCaptureRegistry.publishSize(w, h) },
-            onFrame = { if (generation == token && activeEpoch.get() == epoch) { ScreenCaptureRegistry.publish(it); onFrameAvailable() } },
-            onError = { if (generation == token && activeEpoch.get() == epoch) { ScreenCaptureRegistry.ended(it); onError(it) } },
+            onSize = { w, h -> synchronized(this) {
+                if (generation == token) epochs.publish(epoch) { ScreenCaptureRegistry.publishSize(w, h) }
+            } },
+            onFrame = { frame ->
+                val accepted = synchronized(this) {
+                    if (generation == token) epochs.publish(epoch) { ScreenCaptureRegistry.publish(frame) } else false
+                }
+                if (accepted) onFrameAvailable()
+            },
+            onError = { reason ->
+                val accepted = synchronized(this) {
+                    if (generation == token) epochs.publish(epoch) { ScreenCaptureRegistry.ended(reason) } else false
+                }
+                if (accepted) onError(reason)
+            },
             maxLongEdge = maxLongEdge, targetFps = targetFps)
         producer = reader
         try {
@@ -152,8 +163,9 @@ class ProgrammeCapture(context: Context, private val projection: MediaProjection
         if (old != null) {
             stopCompletion = old.stop()
             stopCompletion.whenComplete { _, error ->
-                if (epoch != 0L && activeEpoch.compareAndSet(epoch, epoch + 1L))
+                epochs.end(epoch) {
                     ScreenCaptureRegistry.ended(if (error == null) "Broadcast capture stopped" else "Broadcast capture cleanup failed")
+                }
             }
         }
         return stopCompletion

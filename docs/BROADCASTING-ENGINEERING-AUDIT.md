@@ -175,6 +175,6 @@ Baseline rechecked: original a051ead; preserved changes pushed with authorizatio
 
 ### B18 — Old callback acts on replacement capture
 - CONFIRMED DEFECT: ProgrammeCapture used one callback across starts; a queued old onStop/onCapturedContentResize could act on the current producer. Reader drain also did not verify reader identity after a queued callback from replacement.
-- FIX IMPLEMENTED: per-start callback captures generation/epoch and rejects stale callbacks; drain rejects source !== reader; orientation replacement detaches previous listener before attaching replacement. Stop remains completion-aware. Native orientation/fault testing pending.
+- FIX IMPLEMENTED: per-start callback captures generation/epoch and rejects stale callbacks; drain rejects source !== reader; orientation replacement detaches previous listener before releasing its reader (after successful replacement attachment; failed attachment must not orphan the original listener). Stop remains completion-aware. Native orientation/fault testing pending.
 
 Latest local checks: 117 Python PASS, 179 focused JVM /19 classes PASS, duplicate imports 638 files/0, upstream 60 exact+5 adaptations PASS, diff check PASS. Native, APK and physical statuses remain separate until CI/device evidence exists.
