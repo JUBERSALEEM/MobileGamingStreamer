@@ -25,6 +25,8 @@ main += [root/'app/src/main/java/com/jubersaleem/mobilegamingstreamer/diagnostic
 tests += [root/'app/src/test/java/com/jubersaleem/mobilegamingstreamer/diagnostics/CounterProgressTest.kt']
 main += [root/'scene-engine/src/main/java/com/jubersaleem/mobilegamingstreamer/sceneengine/CaptureEpoch.kt']
 tests += [root/'scene-engine/src/test/java/com/jubersaleem/mobilegamingstreamer/sceneengine/CaptureEpochTest.kt']
+main += [root/'rtmp-transport/src/main/java/com/pedro/rtmp/rtmp/DeliveryStats.kt', base/'DeliveryHealth.kt', base/'OutputAggregate.kt', base/'StreamHealthState.kt']
+tests += [root/'rtmp-transport/src/test/java/com/pedro/rtmp/rtmp/DeliveryStatsTest.kt', tb/'DeliveryHealthTest.kt']
 imports='\n'.join('import org.junit.Assert.'+x for x in ['assertEquals','assertTrue','assertFalse','assertNull','assertNotNull','assertNotEquals','assertArrayEquals','fail'])
 copies=[]
 for t in tests:

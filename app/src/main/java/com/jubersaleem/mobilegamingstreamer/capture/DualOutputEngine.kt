@@ -306,6 +306,11 @@ internal class DualOutputEngine(
     /** Immutable requested settings only; never exposes transport endpoints/keys. */
     fun diagnosticProfile(slot: Int): DestinationProfile? = inputs.getOrNull(slot)?.profile
 
+    fun deliverySnapshot(slot: Int): com.pedro.rtmp.rtmp.DeliveryStats.Snapshot? {
+        val id = inputs.getOrNull(slot)?.id ?: return null
+        return synchronized(stateLock) { outputs[id] }?.deliverySnapshot()
+    }
+
     fun diagnosticSentFrames(slot: Int): Long? {
         val id = inputs.getOrNull(slot)?.id ?: return null
         val output = synchronized(stateLock) { outputs[id] } ?: return null
@@ -935,6 +940,7 @@ internal class DualOutputEngine(
                         failOutput(pipeline.id, FailureReason.INTERNAL)
                         Probe.record(Probe.Stage.STAGE_ERROR, lane = pipeline.output.diagnosticLane)
                     } else {
+                        Probe.record(Probe.Stage.EGL_PRESENT, swapAt, lane = pipeline.output.diagnosticLane, ptsNs = ptsNs)
                         Probe.record(Probe.Stage.ENCODER_INPUT, swapAt, lane = pipeline.output.diagnosticLane, ptsNs = ptsNs)
                     }
                     drewAny = true

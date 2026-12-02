@@ -1,3 +1,9 @@
+## 0.5.69-dev
+
+- Report RTMP EOF/read failures and terminal publish/unpublish statuses; preserve per-output retry/isolation truth.
+- Separate video starvation from audio/socket progress, expose successful packet writes and 5/30-second stage measurements.
+- No claimed physical 60fps guarantee; retain exact configured quality and full Scene sources.
+
 ## 0.5.68-dev
 
 - Contain floating-window permission/token failures without stopping broadcast ownership.

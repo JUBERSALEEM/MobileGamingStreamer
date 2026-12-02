@@ -1,0 +1,90 @@
+package com.pedro.rtmp.rtmp
+
+/** Per-client fixed-schema observations; no endpoint, payload, description or credentials. */
+class DeliveryStats(private val clockMs: () -> Long = { System.nanoTime() / 1_000_000 }) {
+  enum class Event { IDLE, CONNECTING, PUBLISH_ACCEPTED, SERVER_REJECTED, SERVER_UNPUBLISHED, SERVER_CLOSED, READ_FAILED, WRITE_FAILED, DISCONNECTED }
+  data class Rate(val packets: Int = 0, val fps: Double = 0.0, val bitrateBps: Double = 0.0,
+    val intervalMeanMs: Double? = null, val intervalJitterMs: Double? = null, val truncated: Boolean = false)
+  data class Snapshot(val generation: Long, val event: Event, val eventMs: Long,
+    val videoPackets: Long, val audioPackets: Long, val videoBytes: Long, val audioBytes: Long,
+    val lastVideoMs: Long?, val lastAudioMs: Long?, val avcConfig: Boolean, val keyframe: Boolean,
+    val video5: Rate = Rate(), val video30: Rate = Rate(), val audio5: Rate = Rate(), val audio30: Rate = Rate(),
+    val failure: Event? = null, val failureMs: Long? = null)
+  private var value = Snapshot(0, Event.IDLE, 0, 0, 0, 0, 0, null, null, false, false)
+  private val times = LongArray(8192)
+  private val sizes = LongArray(8192)
+  private val kinds = BooleanArray(8192)
+  private var head = 0
+  private var count = 0
+  private var epoch = 0L
+  @Synchronized fun generation(): Long = value.generation
+  @Synchronized fun isCurrent(generation: Long): Boolean = value.generation == generation
+  @Synchronized fun reset() {
+    epoch = clockMs(); head = 0; count = 0
+    value = Snapshot(value.generation + 1, Event.CONNECTING, epoch, 0, 0, 0, 0, null, null, false, false)
+  }
+  @Synchronized fun event(event: Event) {
+    val failure = event in setOf(Event.SERVER_REJECTED, Event.SERVER_UNPUBLISHED, Event.SERVER_CLOSED, Event.READ_FAILED, Event.WRITE_FAILED)
+    value = value.copy(event = event, eventMs = clockMs(),
+      failure = if (failure) event else value.failure, failureMs = if (failure) clockMs() else value.failureMs)
+  }
+  /** Invoke only AFTER successful socket write, never on dequeue/queue admission. */
+  @Synchronized fun written(video: Boolean, bytes: Long, config: Boolean = false, keyframe: Boolean = false) {
+    if (bytes <= 0) return
+    val now = clockMs()
+    times[head] = now; sizes[head] = bytes; kinds[head] = video
+    head = (head + 1) % times.size; count = minOf(count + 1, times.size)
+    value = if (video) value.copy(videoPackets = value.videoPackets + 1, videoBytes = value.videoBytes + bytes,
+      lastVideoMs = now, avcConfig = value.avcConfig || config, keyframe = value.keyframe || keyframe)
+    else value.copy(audioPackets = value.audioPackets + 1, audioBytes = value.audioBytes + bytes, lastAudioMs = now)
+  }
+  private fun rate(video: Boolean, seconds: Int, now: Long): Rate {
+    val window = seconds * 1000L
+    val entries = (0 until count).filter { kinds[it] == video && now - times[it] in 0 until window }.sortedBy { times[it] }
+    val oldest = if (count == times.size) times[head] else epoch
+    val span = (now - maxOf(epoch, now - window, oldest)).coerceAtLeast(1) / 1000.0
+    val intervals = entries.zipWithNext { a, b -> (times[b] - times[a]).toDouble() }
+    val mean = intervals.takeIf { it.isNotEmpty() }?.average()
+    return Rate(entries.size, entries.size / span, entries.sumOf { sizes[it] } * 8 / span, mean,
+      mean?.let { m -> kotlin.math.sqrt(intervals.map { (it - m) * (it - m) }.average()) },
+      count == times.size && now - oldest < window)
+  }
+  @Synchronized fun snapshot(): Snapshot {
+    val now = clockMs()
+    return value.copy(video5 = rate(true, 5, now), video30 = rate(true, 30, now),
+      audio5 = rate(false, 5, now), audio30 = rate(false, 30, now))
+  }
+}
+
+/** RTMP server codes, not a parser for arbitrary human warnings/descriptions. */
+object PublishStatus {
+  fun failure(code: String?): DeliveryStats.Event? = when (code) {
+    "NetConnection.Connect.Rejected", "NetConnection.Connect.Failed", "NetStream.Publish.BadName",
+    "NetStream.Publish.Failed", "NetStream.Publish.Denied", "NetStream.Publish.Rejected", "NetStream.Failed" -> DeliveryStats.Event.SERVER_REJECTED
+    "NetConnection.Connect.Closed" -> DeliveryStats.Event.SERVER_CLOSED
+    "NetStream.Unpublish.Success", "NetStream.Play.UnpublishNotify" -> DeliveryStats.Event.SERVER_UNPUBLISHED
+    else -> null
+  }
+}
+
+/** The production socket-write accounting boundary, also exercised by deterministic failure injection. */
+inline fun successfulPacketWrite(stats: DeliveryStats, video: Boolean, config: Boolean = false,
+  keyframe: Boolean = false, write: () -> Long): Long {
+  try {
+    val bytes = write()
+    stats.written(video, bytes, config, keyframe)
+    return bytes
+  } catch (error: Exception) {
+    if (error !is java.util.concurrent.CancellationException) stats.event(DeliveryStats.Event.WRITE_FAILED)
+    throw error
+  }
+}
+
+/** True means the reader must end; a nonterminal timeout is not a server rejection. */
+fun reportReadFailure(error: Throwable, timedOut: Boolean, enabled: Boolean,
+  stats: DeliveryStats, notify: () -> Unit): Boolean {
+  if (timedOut || error is java.util.concurrent.CancellationException) return false
+  stats.event(DeliveryStats.Event.READ_FAILED)
+  if (enabled) notify()
+  return true
+}

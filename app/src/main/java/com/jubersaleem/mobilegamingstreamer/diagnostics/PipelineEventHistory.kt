@@ -5,7 +5,7 @@ enum class PipelineEvent {
     RECORDING_STARTED, RECORDING_STOPPED, OUTPUT_STATE_CHANGED,
     CLEANUP_STARTED, CLEANUP_COMPLETED, CLEANUP_FAILED, SAMPLING_FAILED
 }
-enum class DiagnosticOutputState { IDLE, CONNECTING, LIVE, RECONNECTING, FAILED, STOPPED, NOT_MEASURED }
+enum class DiagnosticOutputState { DEGRADED, IDLE, CONNECTING, LIVE, RECONNECTING, FAILED, STOPPED, NOT_MEASURED }
 
 data class PipelineEventEntry(val type: PipelineEvent, val elapsedMs: Long, val slot: Int,
     val durationMs: Long?, val state: DiagnosticOutputState?)

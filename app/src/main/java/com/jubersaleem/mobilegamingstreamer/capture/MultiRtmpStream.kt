@@ -81,6 +81,12 @@ class MultiRtmpStream(
 
     override fun getStreamClient(): StreamBaseClient = dualClient
 
+    fun deliverySnapshot(slot: Int): com.pedro.rtmp.rtmp.DeliveryStats.Snapshot? = when (slot) {
+        0 -> primaryClient.deliveryStats.snapshot()
+        1 -> secondaryClient.deliveryStats.snapshot()
+        else -> extraClients.getOrNull(slot - 2)?.deliveryStats?.snapshot()
+    }
+
     /** Secondary output handle (telemetry + independent retry). */
     fun getSecondaryStreamClient(): RtmpStreamClient = secondaryStreamClient
 

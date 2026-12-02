@@ -24,7 +24,8 @@ object PipelineRecording {
     data class Destination(val slot: Int, val state: String, val bitrateBps: Long, val reconnects: Int,
         val requestedWidth: Int? = null, val requestedHeight: Int? = null, val requestedFps: Int? = null,
         val requestedVideoKbps: Int? = null, val codecWidth: Int? = null, val codecHeight: Int? = null,
-        val sentVideoTotal: Long? = null)
+        val sentVideoTotal: Long? = null,
+        val delivery: com.pedro.rtmp.rtmp.DeliveryStats.Snapshot? = null)
     data class View(val recording: Boolean = false, val seconds: Int = 0, val samples: Int = 0,
         val text: String = "No recording. Start during a broadcast; recording stops after ten minutes.",
         val exportAvailable: Boolean = false)
@@ -45,7 +46,7 @@ object PipelineRecording {
     fun publish(independent: Boolean, values: List<Destination>, sessionEpochMs: Long? = null) {
         // Fixed enum allowlist, not a general-purpose redaction regex.
         val safe = values.take(3).map { it.copy(state = it.state.takeIf { value ->
-            value in setOf("IDLE", "CONNECTING", "LIVE", "RECONNECTING", "FAILED", "STOPPED")
+            value in setOf("IDLE", "CONNECTING", "LIVE", "RECONNECTING", "FAILED", "STOPPED", "DEGRADED")
         } ?: "unavailable") }
         val previous = status
         status = Status(if (independent) "independent" else "shared", sessionEpochMs,
@@ -130,11 +131,13 @@ object PipelineRecording {
         val snapshot = status
         val destinations = snapshot.destinations
         val route = snapshot.route
-        val stages = Probe.snapshot()
+        val stages = Probe.snapshot() + Probe.snapshot(windowSeconds = 30)
         val metrics = JSONArray()
         stages.forEach { value ->
             metrics.put(JSONObject().put("stage", value.stage.name).put("lane", value.lane)
                 .put("events", value.events).put("eventRate", value.fps)
+                .put("windowSeconds", value.windowSeconds).putNullable("frameIntervalMeanMs", value.intervalMeanMs)
+                .putNullable("frameIntervalJitterMs", value.intervalJitterMs).put("droppedFrames", JSONObject.NULL)
                 .put("lastEventMonotonicNs", value.lastEventNs).put("silentMs", value.silentMs)
                 .put("totalEventsSinceRecording", value.totalEvents)
                 .putNullable("avgMs", value.avgMs).putNullable("p50Ms", value.p50Ms)
@@ -150,6 +153,19 @@ object PipelineRecording {
             val progress = senderProgress.getOrPut(value.slot) { CounterProgress() }
                 .sample(snapshot.sessionEpochMs ?: 0L, value.sentVideoTotal, SystemClock.elapsedRealtime())
             outputs.put(JSONObject().put("slot", value.slot)
+            .put("transport", value.delivery?.let { d -> JSONObject()
+                .put("generation", d.generation).put("event", d.event.name).put("eventMonotonicMs", d.eventMs)
+                .put("videoPacketsWritten", d.videoPackets).put("audioPacketsWritten", d.audioPackets)
+                .put("videoBytesWritten", d.videoBytes).put("audioBytesWritten", d.audioBytes)
+                .putNullable("lastVideoWrittenMonotonicMs", d.lastVideoMs).putNullable("lastAudioWrittenMonotonicMs", d.lastAudioMs)
+                .put("avcConfigWritten", d.avcConfig).put("keyframeWritten", d.keyframe)
+                .putNullable("lastFailure", d.failure?.name).putNullable("failureMonotonicMs", d.failureMs)
+                .put("videoPacketFps5", d.video5.fps).put("videoPacketFps30", d.video30.fps)
+                .put("videoBitrateBps5", d.video5.bitrateBps).put("videoBitrateBps30", d.video30.bitrateBps)
+                .put("audioPacketFps5", d.audio5.fps).put("audioPacketFps30", d.audio30.fps)
+                .putNullable("videoPacketIntervalMeanMs", d.video5.intervalMeanMs)
+                .putNullable("videoPacketIntervalJitterMs", d.video5.intervalJitterMs)
+                .put("writeWindowTruncated", d.video30.truncated) } ?: JSONObject.NULL)
             .putNullable("senderVideoFramesTotal", value.sentVideoTotal)
             .putNullable("senderVideoFps", progress.fps)
             .putNullable("senderLastProgressObservedElapsedMs", progress.lastProgressMs)
@@ -188,7 +204,7 @@ object PipelineRecording {
             if (capture.lastFrameAtMillis > 0 && SystemClock.elapsedRealtime() - capture.lastFrameAtMillis > 1500)
                 appendLine("No fresh capture for >1.5s: static content OR capture stall; LIVE is connection state only.")
             destinations.forEach { appendLine("Destination ${it.slot}: ${it.state} · ${it.bitrateBps / 1000} kbps · retry ${it.reconnects}") }
-            stages.filter { it.stage in setOf(Probe.Stage.CAPTURE_COPY, Probe.Stage.SCENE_PREPARE, Probe.Stage.SCENE_DRAW,
+            stages.filter { it.windowSeconds == 5 && it.stage in setOf(Probe.Stage.CAPTURE_COPY, Probe.Stage.SCENE_PREPARE, Probe.Stage.SCENE_DRAW,
                 Probe.Stage.SURFACE_POST, Probe.Stage.ENCODER_INPUT, Probe.Stage.ENCODED_VIDEO) }.forEach {
                 appendLine("${it.stage} lane ${it.lane}: %.1f events/s · P95 %s ms".format(it.fps, it.p95Ms?.let { ms -> "%.2f".format(ms) } ?: "NOT MEASURED"))
             }

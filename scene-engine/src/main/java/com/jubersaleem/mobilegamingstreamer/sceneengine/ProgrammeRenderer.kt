@@ -137,7 +137,10 @@ class ProgrammeCapture(context: Context, private val projection: MediaProjection
                 val accepted = synchronized(this) {
                     if (generation == token) epochs.publish(epoch) { ScreenCaptureRegistry.publish(frame) } else false
                 }
-                if (accepted) onFrameAvailable()
+                if (accepted) {
+                    VideoPipelineProbe.record(VideoPipelineProbe.Stage.SCENE_SOURCE)
+                    onFrameAvailable()
+                }
             },
             onError = { reason ->
                 val accepted = synchronized(this) {

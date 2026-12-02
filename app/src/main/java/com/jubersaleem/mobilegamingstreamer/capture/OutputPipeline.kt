@@ -360,6 +360,8 @@ class OutputPipeline(
         if (closed || suspended) null else generation to activeClient.bytesSend
     }
 
+    fun deliverySnapshot(): com.pedro.rtmp.rtmp.DeliveryStats.Snapshot = activeClient.deliveryStats.snapshot()
+
     fun diagnosticSentFrames(): Long? = synchronized(transportLock) {
         if (closed || suspended) null else activeClient.sentVideoFrames
     }

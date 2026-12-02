@@ -1,0 +1,63 @@
+package com.pedro.rtmp.rtmp
+
+import org.junit.Assert.*
+import org.junit.Test
+
+class DeliveryStatsTest {
+  @Test fun eofNotifiesFailureButTimeoutAndIntentionalCancellationDoNot() {
+    val stats = DeliveryStats { 1L }; stats.reset(); var notified = 0
+    assertTrue(reportReadFailure(java.io.EOFException(), false, true, stats) { notified++ })
+    assertEquals(1, notified)
+    assertEquals(DeliveryStats.Event.READ_FAILED, stats.snapshot().event)
+    assertFalse(reportReadFailure(java.net.SocketTimeoutException(), true, true, stats) { notified++ })
+    assertFalse(reportReadFailure(java.util.concurrent.CancellationException(), false, true, stats) { notified++ })
+    assertEquals(1, notified)
+  }
+  @Test fun queuedOldServerEventCannotPromoteANewConnection() {
+    val stats = DeliveryStats { 1L }; stats.reset(); val old = stats.generation()
+    var live = false
+    val queued = { if (stats.isCurrent(old)) live = true }
+    stats.reset(); queued()
+    assertFalse(live)
+    assertTrue(stats.isCurrent(stats.generation()))
+  }
+  @Test fun failureCodesAreTerminalButWarningsAreNot() {
+    for (code in listOf("NetStream.Publish.BadName", "NetStream.Publish.Failed", "NetConnection.Connect.Closed", "NetStream.Unpublish.Success"))
+      assertNotNull(PublishStatus.failure(code))
+    assertNull(PublishStatus.failure("YouTube insufficient video"))
+    assertNull(PublishStatus.failure("NetStream.Publish.Start"))
+    assertNull(PublishStatus.failure("NetStream.Data.Start"))
+  }
+  @Test fun unsuccessfulVideoWriteDoesNotCountEvenWhileAudioProgresses() {
+    var now = 1L
+    val stats = DeliveryStats { now }; stats.reset(); stats.event(DeliveryStats.Event.PUBLISH_ACCEPTED)
+    successfulPacketWrite(stats, false) { 128L }
+    now = 500L
+    try { successfulPacketWrite(stats, true) { throw java.io.EOFException() }; fail("must throw") }
+    catch (_: java.io.EOFException) { }
+    successfulPacketWrite(stats, false) { 128L }
+    val snap = stats.snapshot()
+    assertEquals(0L, snap.videoPackets); assertEquals(2L, snap.audioPackets)
+    assertEquals(DeliveryStats.Event.WRITE_FAILED, snap.failure)
+    assertNull(snap.lastVideoMs); assertEquals(500L, snap.lastAudioMs)
+  }
+  @Test fun successfulWritesMeasureBothWindowsAndConfigRatherThanDequeue() {
+    var now = 1L; val stats = DeliveryStats { now }; stats.reset()
+    for (frame in 1..1800) {
+      now = 1 + frame * 1000L / 60
+      successfulPacketWrite(stats, true, config = frame == 1, keyframe = frame == 2) { 1000L }
+    }
+    now = 30002L
+    val snap = stats.snapshot()
+    assertEquals(60.0, snap.video5.fps, 0.3); assertEquals(60.0, snap.video30.fps, 0.3)
+    assertEquals(480000.0, snap.video30.bitrateBps, 1000.0)
+    assertTrue(snap.avcConfig); assertTrue(snap.keyframe)
+    stats.reset(); assertEquals(0L, stats.snapshot().videoPackets); assertFalse(stats.snapshot().avcConfig)
+  }
+  @Test fun teardownRetainsActualFailureUntilNewConnection() {
+    val stats = DeliveryStats { 42L }; stats.reset()
+    stats.event(DeliveryStats.Event.READ_FAILED); stats.event(DeliveryStats.Event.DISCONNECTED)
+    assertEquals(DeliveryStats.Event.READ_FAILED, stats.snapshot().failure)
+    stats.reset(); assertNull(stats.snapshot().failure)
+  }
+}

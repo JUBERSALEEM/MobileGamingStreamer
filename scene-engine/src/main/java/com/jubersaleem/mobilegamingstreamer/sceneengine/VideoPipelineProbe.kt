@@ -8,13 +8,13 @@ package com.jubersaleem.mobilegamingstreamer.sceneengine
 object VideoPipelineProbe {
     enum class Stage {
         PROJECTION_ACTIVE, PROJECTION_STOPPED, VIRTUAL_DISPLAY_ATTACHED, VIRTUAL_DISPLAY_RELEASED,
-        CAPTURE_SURFACE_REPLACED, CAPTURE_WAIT, SHARED_SOURCE_TICK, AUDIO_PCM_OUTPUT, AUDIO_ENCODED, CAPTURE_ACQUIRE, CAPTURE_COPY, CAPTURE_PUBLISH, CAPTURE_THROTTLED,
+        CAPTURE_SURFACE_REPLACED, CAPTURE_WAIT, SHARED_SOURCE_TICK, AUDIO_PCM_OUTPUT, AUDIO_ENCODED, CAPTURE_ARRIVAL, SCENE_SOURCE, CAPTURE_ACQUIRE, CAPTURE_COPY, CAPTURE_PUBLISH, CAPTURE_THROTTLED,
         SCENE_PREPARE, SCENE_DRAW, SURFACE_ACQUIRE, SURFACE_POST, TEXTURE_UPLOAD,
-        RENDER_WAIT, ENCODER_INPUT, ENCODER_DRAIN_WAIT, ENCODED_VIDEO,
+        RENDER_WAIT, EGL_PRESENT, ENCODER_INPUT, ENCODER_DRAIN_WAIT, ENCODED_VIDEO,
         TRANSPORT_ENQUEUE, TRANSPORT_WITHHELD, TRANSPORT_DROP, STAGE_ERROR
     }
     enum class Resource { IMAGE_READER, VIRTUAL_DISPLAY, CAPTURE_PRODUCER, SHARED_RENDER_WORKER, DUAL_RENDER_WORKER }
-    private const val CAPACITY = 1024
+    private const val CAPACITY = 4096
     private const val WINDOW_NS = 5_000_000_000L
     private class Samples(val epoch: Long) {
         val time = LongArray(CAPACITY)
@@ -42,7 +42,8 @@ object VideoPipelineProbe {
         val p50Ms: Double?, val p99Ms: Double?,
         val queueMax: Int?, val allocationBytes: Long, val nonIncreasingPtsTotal: Long,
         val lastPtsNs: Long?, val truncated: Boolean,
-        val lastEventNs: Long, val silentMs: Long, val totalEvents: Long
+        val lastEventNs: Long, val silentMs: Long, val totalEvents: Long,
+        val windowSeconds: Int, val intervalMeanMs: Double?, val intervalJitterMs: Double?
     )
     @Volatile var enabled: Boolean = false
         private set
@@ -51,7 +52,7 @@ object VideoPipelineProbe {
     @Volatile var captureGeneration: Long = 0L
         private set
     fun captureStarted(generation: Long) { captureGeneration = generation }
-    private val samples = arrayOfNulls<Samples>(Stage.entries.size * 3)
+    private val samples = arrayOfNulls<Samples>(Stage.entries.size * 4)
     private val resources = IntArray(Resource.entries.size)
 
     /** ADB dump command controls collection; capture/render behaviour is unchanged. */
@@ -72,13 +73,13 @@ object VideoPipelineProbe {
     }
 
     fun record(stage: Stage, startedNs: Long = 0L, lane: Int = 0,
-        ageNs: Long = -1L, ptsNs: Long = -1L, queue: Int = -1, allocationBytes: Long = 0L) {
+        ageNs: Long = -1L, ptsNs: Long = -1L, queue: Int = -1, allocationBytes: Long = 0L, atNs: Long = System.nanoTime()) {
         if (!enabled) return
-        require(lane in 0..2)
-        val now = System.nanoTime()
+        require(lane in 0..3)
+        val now = atNs
         synchronized(lock) {
             if (!enabled) return
-            val slot = stage.ordinal * 3 + lane
+            val slot = stage.ordinal * 4 + lane
             val s = samples[slot] ?: Samples(epoch).also { samples[slot] = it }
             val i = s.head
             s.time[i] = now
@@ -97,29 +98,35 @@ object VideoPipelineProbe {
         }
     }
 
-    fun snapshot(nowNs: Long = System.nanoTime()): List<Summary> {
+    fun snapshot(nowNs: Long = System.nanoTime(), windowSeconds: Int = 5): List<Summary> {
         // Copy bounded rings under the lock; sorting/report formatting must not
         // hold the capture/render workers behind a diagnostic percentile pass.
         val frozen = synchronized(lock) { samples.map { it?.frozen() } }
+        require(windowSeconds == 5 || windowSeconds == 30)
+        val windowNs = windowSeconds * 1_000_000_000L
         val now = nowNs
         return frozen.mapIndexedNotNull { slot, s ->
             if (s == null) return@mapIndexedNotNull null
-            val indices = (0 until s.size).filter { now - s.time[it] in 0..WINDOW_NS }
+            val indices = (0 until s.size).filter { now - s.time[it] in 0 until windowNs }
             fun values(array: LongArray) = indices.map { array[it] }.filter { it >= 0 }.sorted()
             fun percentile(values: List<Long>, percent: Int = 95): Double? = if (values.isEmpty()) null
                 else values[((values.size * percent + 99) / 100 - 1).coerceIn(0, values.lastIndex)] / 1e6
             val durations = values(s.duration)
             val queues = indices.map { s.queue[it] }.filter { it >= 0 }
-            val truncated = s.size == CAPACITY && now - s.time[s.head] < WINDOW_NS
-            val from = if (truncated) s.time[s.head] else maxOf(s.epoch, now - WINDOW_NS)
+            val truncated = s.size == CAPACITY && now - s.time[s.head] < windowNs
+            val from = if (truncated) s.time[s.head] else maxOf(s.epoch, now - windowNs)
             val span = (now - from).coerceAtLeast(1) / 1e9
-            Summary(Stage.entries[slot / 3], slot % 3, indices.size, indices.size / span,
+            val times = indices.map { s.time[it] }.sorted()
+            val intervals = times.zipWithNext { a, b -> (b - a) / 1e6 }
+            val mean = intervals.takeIf { it.isNotEmpty() }?.average()
+            val jitter = mean?.let { m -> kotlin.math.sqrt(intervals.map { (it - m) * (it - m) }.average()) }
+            Summary(Stage.entries[slot / 4], slot % 4, indices.size, indices.size / span,
                 durations.takeIf { it.isNotEmpty() }?.average()?.div(1e6), percentile(durations),
                 durations.lastOrNull()?.div(1e6), percentile(values(s.age)), percentile(values(s.delta)),
                 percentile(durations, 50), percentile(durations, 99),
                 queues.maxOrNull(), indices.sumOf { s.bytes[it] }, s.backwards, s.lastPts.takeIf { it >= 0 }, truncated,
                 s.time[(s.head + CAPACITY - 1) % CAPACITY],
-                ((now - s.time[(s.head + CAPACITY - 1) % CAPACITY]).coerceAtLeast(0) / 1_000_000), s.total)
+                ((now - s.time[(s.head + CAPACITY - 1) % CAPACITY]).coerceAtLeast(0) / 1_000_000), s.total, windowSeconds, mean, jitter)
         }
     }
 

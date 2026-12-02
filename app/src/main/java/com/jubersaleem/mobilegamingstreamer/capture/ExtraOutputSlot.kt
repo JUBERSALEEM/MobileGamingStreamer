@@ -85,10 +85,10 @@ class ExtraOutputSlot(
     fun status(): OutputAggregate.OutputStatus {
         val state = when {
             failed -> OutputAggregate.OutputState.FAILED
-            confirmed -> OutputAggregate.OutputState.LIVE
             stopping() -> OutputAggregate.OutputState.STOPPED
             driver.state.phase == StreamPhase.RECONNECTING ->
                 OutputAggregate.OutputState.RECONNECTING
+            confirmed -> OutputAggregate.OutputState.LIVE
             else -> OutputAggregate.OutputState.CONNECTING
         }
         return OutputAggregate.OutputStatus(
@@ -107,6 +107,7 @@ class ExtraOutputSlot(
         val tail = when (current.state) {
             OutputAggregate.OutputState.LIVE ->
                 if (current.bitrateBps > 0L) "live ${current.bitrateBps / 1000} kbps" else "live"
+            OutputAggregate.OutputState.DEGRADED -> "degraded"
             OutputAggregate.OutputState.CONNECTING -> "connecting…"
             OutputAggregate.OutputState.RECONNECTING ->
                 if (current.detail.isNotBlank()) "retrying (${current.detail})" else "retrying…"

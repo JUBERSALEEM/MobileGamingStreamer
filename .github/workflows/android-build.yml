@@ -159,10 +159,11 @@ jobs:
         run: |
           python3 scripts/check_duplicate_imports.py
           python3 scripts/verify_scene_engine_upstream.py
+          python3 scripts/verify_rtmp_transport.py
 
       - name: Run unit tests
         run: |
-          gradle :app:testDebugUnitTest :scene-engine:testDebugUnitTest --no-daemon 2>&1 | tee unit-test.log
+          gradle :app:testDebugUnitTest :scene-engine:testDebugUnitTest :rtmp-transport:testDebugUnitTest --no-daemon 2>&1 | tee unit-test.log
           exit ${PIPESTATUS[0]}
 
       - name: Build real compositor pixel probes
@@ -199,7 +200,7 @@ jobs:
 
       - name: Run Android lint
         run: |
-          gradle :app:lintDebug :scene-engine:lintDebug --no-daemon 2>&1 | tee lint.log
+          gradle :app:lintDebug :scene-engine:lintDebug :rtmp-transport:lintDebug --no-daemon 2>&1 | tee lint.log
           exit ${PIPESTATUS[0]}
 
       - name: Verify unit tests executed
@@ -207,6 +208,7 @@ jobs:
           set -euo pipefail
           python3 scripts/check_test_results.py app/build/test-results/testDebugUnitTest 2>&1 | tee verify.log
           python3 scripts/check_test_results.py scene-engine/build/test-results/testDebugUnitTest 2>&1 | tee -a verify.log
+          python3 scripts/check_test_results.py rtmp-transport/build/test-results/testDebugUnitTest 2>&1 | tee -a verify.log
 
       - name: Upload Scene Studio screenshots
         uses: actions/upload-artifact@v4
@@ -527,6 +529,7 @@ jobs:
       - name: Verify source provenance and imports
         run: |
           python3 scripts/verify_scene_engine_upstream.py
+          python3 scripts/verify_rtmp_transport.py
           python3 scripts/check_duplicate_imports.py
       - name: Compile production and instrumentation sources without APK packaging
         run: |

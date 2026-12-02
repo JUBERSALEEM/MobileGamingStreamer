@@ -844,6 +844,7 @@ class RtmpBroadcastService : Service() {
                     secondarySessionToken, reason, stopping, display != null,
                     SystemClock.elapsedRealtime()
                 ) ?: return
+                secondaryConfirmed = false
                 Log.e(TAG, secondaryLabel + " connection failed: " + sanitizeDiagnosticText(reason))
                 recordDiagnostic(DiagnosticEventId.SECONDARY_OUTPUT, "$secondaryLabel failed: $reason")
                 handleSecondaryRecoveryEffect(effect)
@@ -945,7 +946,7 @@ class RtmpBroadcastService : Service() {
     private fun extraOutputStatuses(): List<OutputAggregate.OutputStatus> {
         return extraSlots.map {
             try {
-                it.status()
+                DeliveryHealth.present(it.status(), display?.deliverySnapshot(it.index + 2), System.nanoTime() / 1_000_000)
             } catch (_: Exception) {
                 OutputAggregate.OutputStatus(it.label, OutputAggregate.OutputState.FAILED)
             }
@@ -964,10 +965,10 @@ class RtmpBroadcastService : Service() {
     private fun primaryOutputStatus(): OutputAggregate.OutputStatus {
         val state = when {
             primaryFailed -> OutputAggregate.OutputState.FAILED
-            primaryConfirmed -> OutputAggregate.OutputState.LIVE
             stopping -> OutputAggregate.OutputState.STOPPED
             recoveryDriver.state.phase == StreamPhase.RECONNECTING ->
                 OutputAggregate.OutputState.RECONNECTING
+            primaryConfirmed -> OutputAggregate.OutputState.LIVE
             display == null && !primaryFailed -> OutputAggregate.OutputState.IDLE
             else -> OutputAggregate.OutputState.CONNECTING
         }
@@ -977,14 +978,14 @@ class RtmpBroadcastService : Service() {
                 "retry ${recoveryDriver.state.attemptsUsed + 1} of ${StreamConnectionPolicy.MAX_ATTEMPTS}"
             else -> ""
         }
-        return OutputAggregate.OutputStatus(
+        return DeliveryHealth.present(OutputAggregate.OutputStatus(
             label = primaryLabel,
             state = state,
             bitrateBps = if (primaryConfirmed) lastBitrate else 0L,
             health = healthMonitor.state,
             reconnects = recoveryDriver.state.attemptsUsed,
             detail = detail
-        )
+        ), display?.deliverySnapshot(0), System.nanoTime() / 1_000_000)
     }
 
     private fun secondaryOutputStatus(): OutputAggregate.OutputStatus {
@@ -993,10 +994,10 @@ class RtmpBroadcastService : Service() {
         }
         val state = when {
             secondaryFailed -> OutputAggregate.OutputState.FAILED
-            secondaryConfirmed -> OutputAggregate.OutputState.LIVE
             stopping -> OutputAggregate.OutputState.STOPPED
             secondaryRecoveryDriver.state.phase == StreamPhase.RECONNECTING ->
                 OutputAggregate.OutputState.RECONNECTING
+            secondaryConfirmed -> OutputAggregate.OutputState.LIVE
             else -> OutputAggregate.OutputState.CONNECTING
         }
         val detail = when {
@@ -1005,14 +1006,14 @@ class RtmpBroadcastService : Service() {
                 state == OutputAggregate.OutputState.CONNECTING -> secondaryDetail
             else -> ""
         }
-        return OutputAggregate.OutputStatus(
+        return DeliveryHealth.present(OutputAggregate.OutputStatus(
             label = secondaryLabel,
             state = state,
             bitrateBps = if (secondaryConfirmed) secondaryBitrate else 0L,
             health = secondaryHealthMonitor.state,
             reconnects = secondaryRecoveryDriver.state.attemptsUsed,
             detail = detail
-        )
+        ), display?.deliverySnapshot(1), System.nanoTime() / 1_000_000)
     }
 
     /**
@@ -1831,6 +1832,8 @@ class RtmpBroadcastService : Service() {
                         sessionToken, reason, stopping, display != null,
                         SystemClock.elapsedRealtime()
                     ) ?: return
+                    primaryConfirmed = false
+                    streamingConfirmed = false
                     Log.e(TAG, "RTMP connection failed: " + sanitizeDiagnosticText(reason))
                     recordDiagnostic(DiagnosticEventId.CONNECTION_FAILED, reason)
                     when (effect) {
@@ -1866,6 +1869,10 @@ class RtmpBroadcastService : Service() {
                         recordDiagnostic(DiagnosticEventId.SECONDARY_OUTPUT,
                             "zombie primary socket closed; session continues")
                         update(currentMessage)
+                        return
+                    }
+                    if (anyOutputKeepsSession()) {
+                        onConnectionFailed("RTMP socket disconnected")
                         return
                     }
                     stopping = true
@@ -2628,7 +2635,7 @@ class RtmpBroadcastService : Service() {
      */
     private fun dualOutputStatuses(): List<OutputAggregate.OutputStatus> {
         val engine = activeDualEngine ?: return emptyList()
-        return engine.lifecycle().pipelines.map { pipeline ->
+        return engine.lifecycle().pipelines.mapIndexed { slot, pipeline ->
             val state = when (pipeline.state) {
                 PipelineState.IDLE -> OutputAggregate.OutputState.IDLE
                 PipelineState.STARTING, PipelineState.CONNECTED -> OutputAggregate.OutputState.CONNECTING
@@ -2637,7 +2644,7 @@ class RtmpBroadcastService : Service() {
                 PipelineState.FAILED -> OutputAggregate.OutputState.FAILED
                 PipelineState.STOPPED -> OutputAggregate.OutputState.STOPPED
             }
-            OutputAggregate.OutputStatus(
+            DeliveryHealth.present(OutputAggregate.OutputStatus(
                 label = dualLabels[pipeline.id] ?: pipeline.id,
                 state = state,
                 bitrateBps = dualMeasuredBitrates[pipeline.id] ?: 0L,
@@ -2646,7 +2653,7 @@ class RtmpBroadcastService : Service() {
                     "${w}x$h codec · ${if (w > h) "landscape" else "portrait"}" +
                         (dualMeasuredBitrates[pipeline.id]?.takeIf { it > 0L }?.let { " · ${it / 1000} kbps measured" } ?: "")
                 } ?: dualMeasuredBitrates[pipeline.id]?.takeIf { pipeline.state == PipelineState.LIVE && it > 0L }?.let { "${it / 1000} kbps measured" } ?: ""
-            )
+            ), engine.deliverySnapshot(slot), System.nanoTime() / 1_000_000)
         }
     }
 
@@ -4002,6 +4009,12 @@ class RtmpBroadcastService : Service() {
         val primary = dualStatuses.getOrNull(0) ?: primaryOutputStatus()
         val secondary = dualStatuses.getOrNull(1) ?: secondaryOutputStatus()
         val aggregate = currentOutputAggregate()
+        val outputMediaDegraded = (listOf(primary, secondary) + extraOutputStatuses()).any {
+            it.state == OutputAggregate.OutputState.DEGRADED
+        }
+        val mediaMessage = if (active && outputMediaDegraded)
+            "DEGRADED — video delivery needs attention. " + aggregate.outputsLine else message
+        currentMessage = mediaMessage
         com.jubersaleem.mobilegamingstreamer.diagnostics.PipelineRecording.publish(
             activeDualEngine != null,
             (if (dualStatuses.isNotEmpty()) dualStatuses else
@@ -4013,7 +4026,9 @@ class RtmpBroadcastService : Service() {
                     val verified = dualLabels.keys.elementAtOrNull(index)?.let { dualVerifiedCanvases[it] }
                         .takeIf { activeDualEngine != null }
                     com.jubersaleem.mobilegamingstreamer.diagnostics.PipelineRecording.Destination(
-                        index + 1, value.state.name, value.bitrateBps, value.reconnects,
+                        index + 1, DeliveryHealth.present(value,
+                            activeDualEngine?.deliverySnapshot(index) ?: display?.deliverySnapshot(index),
+                            System.nanoTime() / 1_000_000).state.name, value.bitrateBps, value.reconnects,
                         requested?.first, requested?.second, profile?.fps, profile?.effectiveVideoBitrateKbps(),
                         verified?.first, verified?.second,
                         sentVideoTotal = try {
@@ -4026,7 +4041,8 @@ class RtmpBroadcastService : Service() {
                                     display?.getExtraStreamClient(slot.index)?.getSentVideoFrames()
                                 }
                             }
-                        } catch (_: Exception) { null })
+                        } catch (_: Exception) { null },
+                        delivery = activeDualEngine?.deliverySnapshot(index) ?: display?.deliverySnapshot(index))
                 }, sessionEpochMs = sessionStartElapsedMs)
         val measuredBps = if (activeDualEngine != null) dualPrimaryBitrate()
             else abrPolicy.measuredBps.toLong().coerceAtLeast(0L)
@@ -4037,9 +4053,9 @@ class RtmpBroadcastService : Service() {
         WidgetMetricsBus.markLive(active)
         getSharedPreferences(STATE_PREFS, Context.MODE_PRIVATE).edit()
             .putBoolean(KEY_ACTIVE, active)
-            .putString(KEY_MESSAGE, message)
+            .putString(KEY_MESSAGE, mediaMessage)
             .putLong(KEY_BITRATE, bitrate)
-            .putString(KEY_HEALTH, healthMonitor.state.name)
+            .putString(KEY_HEALTH, if (outputMediaDegraded) StreamHealth.DEGRADED.name else healthMonitor.state.name)
             .putString(KEY_CAPTURE_STATE, captureState.phase.name)
             .putLong(KEY_DROPPED_VIDEO, healthMonitor.sessionDroppedVideo)
             .putLong(KEY_DROPPED_AUDIO, healthMonitor.sessionDroppedAudio)
@@ -4082,11 +4098,11 @@ class RtmpBroadcastService : Service() {
             .apply()
         sendBroadcast(Intent(ACTION_STATUS).setPackage(packageName).apply {
             putExtra(EXTRA_STATUS_ACTIVE, active)
-            putExtra(EXTRA_STATUS_MESSAGE, message)
+            putExtra(EXTRA_STATUS_MESSAGE, mediaMessage)
             putExtra(StartupPipeline.EXTRA_ATTEMPT, startupAttempt)
             putExtra(StartupPipeline.EXTRA_STAGE, startupCheckpoint)
             putExtra(EXTRA_STATUS_BITRATE, bitrate)
-            putExtra(EXTRA_STATUS_HEALTH, healthMonitor.state.name)
+            putExtra(EXTRA_STATUS_HEALTH, if (outputMediaDegraded) StreamHealth.DEGRADED.name else healthMonitor.state.name)
             putExtra(EXTRA_STATUS_AEC, aec)
             putExtra(EXTRA_STATUS_NS, ns)
             putExtra(EXTRA_STATUS_VOICE, voiceOptimized)

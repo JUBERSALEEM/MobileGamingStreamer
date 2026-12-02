@@ -20,6 +20,23 @@ class VideoPipelineProbeTest {
         assertTrue(VideoPipelineProbe.snapshot().none { it.stage == VideoPipelineProbe.Stage.ENCODER_INPUT })
     }
 
+    @Test fun bothWindowsMeasureActualBoundaryRatesIndependently() {
+        VideoPipelineProbe.configure(true)
+        val epoch = System.nanoTime()
+        for (frame in 1..1800) {
+            val at = epoch + frame * 16_666_667L
+            VideoPipelineProbe.record(VideoPipelineProbe.Stage.CAPTURE_ARRIVAL, atNs = at)
+            if (frame % 2 == 0) VideoPipelineProbe.record(VideoPipelineProbe.Stage.SCENE_SOURCE, atNs = at)
+        }
+        val now = epoch + 30_000_001_000L
+        for (window in listOf(5, 30)) {
+            val samples = VideoPipelineProbe.snapshot(now, window)
+            assertEquals(60.0, samples.single { it.stage == VideoPipelineProbe.Stage.CAPTURE_ARRIVAL }.fps, 0.3)
+            assertEquals(30.0, samples.single { it.stage == VideoPipelineProbe.Stage.SCENE_SOURCE }.fps, 0.3)
+            assertTrue(samples.all { it.intervalJitterMs!! < 0.01 })
+        }
+    }
+
     @Test fun disabledProbeRetainsNoFrameSamples() {
         VideoPipelineProbe.configure(false)
         repeat(2000) { VideoPipelineProbe.record(VideoPipelineProbe.Stage.CAPTURE_COPY) }
@@ -41,9 +58,9 @@ class VideoPipelineProbeTest {
 
     @Test fun ringsAreBoundedAndReportTruncationInsteadOfHidingIt() {
         VideoPipelineProbe.configure(true)
-        repeat(4000) { VideoPipelineProbe.record(VideoPipelineProbe.Stage.ENCODED_VIDEO, ptsNs = it * 16_666_667L) }
+        repeat(10000) { VideoPipelineProbe.record(VideoPipelineProbe.Stage.ENCODED_VIDEO, ptsNs = it * 16_666_667L) }
         val sample = VideoPipelineProbe.snapshot().single()
-        assertEquals(1024, sample.events)
+        assertEquals(4096, sample.events)
         assertTrue(sample.truncated)
         assertEquals(0L, sample.nonIncreasingPtsTotal)
     }

@@ -340,7 +340,10 @@ internal class ScreenFrameProducer(
     ).also { created ->
         probeReaders.add(created)
         Probe.resource(Probe.Resource.IMAGE_READER, 1)
-        created.setOnImageAvailableListener({ source -> drain(source) }, handler)
+        created.setOnImageAvailableListener({ source ->
+            if (source === reader && running.get()) Probe.record(Probe.Stage.CAPTURE_ARRIVAL)
+            drain(source)
+        }, handler)
     }
 
     /** Resize the existing virtual display on rotation or Android's captured-content-size callback. */

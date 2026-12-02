@@ -1,0 +1,26 @@
+package com.jubersaleem.mobilegamingstreamer.capture
+
+import com.pedro.rtmp.rtmp.DeliveryStats
+
+/** Publishing and media health are independent; a static/low-bitrate scene is not a server disconnect. */
+internal object DeliveryHealth {
+    fun present(base: OutputAggregate.OutputStatus, stats: DeliveryStats.Snapshot?, nowMs: Long): OutputAggregate.OutputStatus {
+        if (stats == null || base.state != OutputAggregate.OutputState.LIVE) return base
+        return when (stats.event) {
+            DeliveryStats.Event.SERVER_REJECTED, DeliveryStats.Event.SERVER_UNPUBLISHED,
+            DeliveryStats.Event.SERVER_CLOSED, DeliveryStats.Event.READ_FAILED,
+            DeliveryStats.Event.WRITE_FAILED, DeliveryStats.Event.DISCONNECTED ->
+                base.copy(state = OutputAggregate.OutputState.FAILED, detail = stats.event.name)
+            DeliveryStats.Event.PUBLISH_ACCEPTED -> {
+                val videoAt = stats.lastVideoMs ?: stats.eventMs
+                if (nowMs - videoAt >= 10_000L) base.copy(state = OutputAggregate.OutputState.DEGRADED,
+                    health = StreamHealth.DEGRADED,
+                    detail = if (stats.lastAudioMs?.let { nowMs - it < 10_000L } == true)
+                        "Video starved; audio continues. RTMP still publishing."
+                    else "Video starved; RTMP still publishing. Check capture/encoder and network.")
+                else base
+            }
+            else -> base.copy(state = OutputAggregate.OutputState.CONNECTING)
+        }
+    }
+}

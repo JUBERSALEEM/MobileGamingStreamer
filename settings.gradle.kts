@@ -18,3 +18,5 @@ dependencyResolutionManagement {
 rootProject.name = "MobileGamingStreamer"
 include(":app")
 include(":scene-engine")
+
+include(":rtmp-transport")
