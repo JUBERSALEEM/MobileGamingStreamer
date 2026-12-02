@@ -53,3 +53,7 @@ Prior run 46986056630 is successful for 7cdba51, NOT verification of this patch 
 ## First candidate CI failure and correction
 
 Run 46993492223 (41a02a4) failed scene-engine unit tests: 231 tests, one failure in the retained image Stretch regression test. A square/narrow FIT image has w<1, so the geometric full-width band heuristic missed its explicit IN_BAND intent. Corrected setFit to honor that intent; manual move/resize already clears it, preserving freehand authority. The failing assertion remains intact. This is a confirmed media-model defect, not the capture root cause. No APK from this failed run is deliverable.
+
+## Delivery update
+
+Final exact-source run 46994095593 and publisher 46996670194 succeeded for 4d22dc6, version 0.5.77-debug/code88. See [delivery report](CRITICAL-CAPTURE-077-DELIVERY.md) for APK identity, complete test counts, rerun disclosure and remaining blocked phone gates. Earlier pending/not-built rows above describe the implementation checkpoint, not final artifact availability. Capture root cause and physical acceptance remain unresolved.
