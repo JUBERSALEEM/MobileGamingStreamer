@@ -57,7 +57,8 @@ class MultistreamHardening(unittest.TestCase):
 
     def test_render_failures_do_not_silently_keep_live_state(self):
         self.assertIn("failOutput(pipeline.id, FailureReason.INTERNAL)", ENGINE)
-        self.assertIn("failOutput(input.id, FailureReason.CAPTURE_LOST)", ENGINE)
+        self.assertIn("failOutput(input.id, FailureReason.CAPTURE_NO_FRAMES)", ENGINE)
+        self.assertIn("failOutput(input.id, FailureReason.CAPTURE_READ_FAILED)", ENGINE)
 
     def test_shared_encoder_late_outputs_replay_cached_metadata(self):
         shared = (CAPTURE / "MultiRtmpStream.kt").read_text()

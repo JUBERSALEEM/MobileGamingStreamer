@@ -404,35 +404,13 @@ internal class DualOutputEngine(
      * current, so GL calls are legal before any encoder surface exists.
      */
     private fun eglMakeCurrentOnRenderThread(): Boolean {
-        if (eglDisplay == EGL14.EGL_NO_DISPLAY || eglContext == EGL14.EGL_NO_CONTEXT) return false
-        // The config is chosen for WINDOW surfaces (required for codec
-        // input surfaces), and such a config has no pbuffer bit. Bind the
-        // context with no surface at all first: that is legal for the
-        // texture/program work done below, and avoids depending on a
-        // pbuffer this config may not support.
-        return try {
-            if (!EGL14.eglMakeCurrent(
-                    eglDisplay, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, eglContext
-                )
-            ) {
-                return false
-            }
-            // A 1x1 pbuffer is attempted only as a convenience draw target;
-            // if the config cannot provide one, surface-less current is
-            // still sufficient for creating textures and programs.
-            try {
-                val attribs = intArrayOf(EGL14.EGL_WIDTH, 1, EGL14.EGL_HEIGHT, 1, EGL14.EGL_NONE)
-                val pbuffer = EGL14.eglCreatePbufferSurface(eglDisplay, eglConfig, attribs, 0)
-                if (pbuffer != EGL14.EGL_NO_SURFACE) {
-                    scratchSurface = pbuffer
-                    EGL14.eglMakeCurrent(eglDisplay, pbuffer, pbuffer, eglContext)
-                }
-            } catch (_: Exception) {
-            }
-            true
-        } catch (_: Exception) {
-            false
-        }
+        if (eglDisplay == EGL14.EGL_NO_DISPLAY || eglContext == EGL14.EGL_NO_CONTEXT ||
+            scratchSurface == EGL14.EGL_NO_SURFACE) return false
+        // Capture acquisition runs BEFORE an encoder window is made current. A real,
+        // validated drawable is also needed to rebind this context during cleanup.
+        val current = EGL14.eglMakeCurrent(eglDisplay, scratchSurface, scratchSurface, eglContext)
+        if (!current) Log.e(TAG, "Capture EGL bind failed: " + EGL14.eglGetError())
+        return current
     }
 
     /** GL objects, created on the render thread with its context current. */
@@ -897,7 +875,7 @@ internal class DualOutputEngine(
                 } catch (_: Exception) {
                     // A capture failure while running cannot silently leave outputs LIVE.
                     if (!released.get()) {
-                        for (input in inputs) failOutput(input.id, FailureReason.CAPTURE_LOST)
+                        for (input in inputs) failOutput(input.id, FailureReason.CAPTURE_READ_FAILED)
                         releaseAsync()
                     }
                     break
@@ -909,7 +887,7 @@ internal class DualOutputEngine(
             if (!hasLatchedFrame) {
                 if (CaptureFrameGate.timedOut(android.os.SystemClock.elapsedRealtime() - captureWaitStartedMs)) {
                     Log.e(TAG, "No first capture frame within deadline; refusing synthetic black stream")
-                    for (input in inputs) failOutput(input.id, FailureReason.CAPTURE_LOST)
+                    for (input in inputs) failOutput(input.id, FailureReason.CAPTURE_NO_FRAMES)
                     releaseAsync()
                     break
                 }
@@ -1210,7 +1188,7 @@ internal class DualOutputEngine(
             EGL14.EGL_BLUE_SIZE, 8,
             EGL14.EGL_ALPHA_SIZE, 8,
             EGL14.EGL_RENDERABLE_TYPE, EGL14.EGL_OPENGL_ES2_BIT,
-            EGL14.EGL_SURFACE_TYPE, EGL14.EGL_WINDOW_BIT,
+            EGL14.EGL_SURFACE_TYPE, EGL14.EGL_WINDOW_BIT or EGL14.EGL_PBUFFER_BIT,
             EGL_RECORDABLE_ANDROID, 1,
             EGL14.EGL_NONE
         )
@@ -1227,7 +1205,14 @@ internal class DualOutputEngine(
             eglDisplay, eglConfig, EGL14.EGL_NO_CONTEXT,
             intArrayOf(EGL14.EGL_CONTEXT_CLIENT_VERSION, 2, EGL14.EGL_NONE), 0
         )
-        return eglContext != EGL14.EGL_NO_CONTEXT
+        if (eglContext == EGL14.EGL_NO_CONTEXT) return false
+        scratchSurface = EGL14.eglCreatePbufferSurface(eglDisplay, eglConfig,
+            intArrayOf(EGL14.EGL_WIDTH, 1, EGL14.EGL_HEIGHT, 1, EGL14.EGL_NONE), 0)
+        if (scratchSurface == EGL14.EGL_NO_SURFACE) {
+            Log.e(TAG, "Capture EGL drawable creation failed: " + EGL14.eglGetError())
+            return false
+        }
+        return true
     }
 
     /** The Surface the single VirtualDisplay renders into. */
@@ -1424,7 +1409,7 @@ internal class DualOutputEngine(
         if (eglDisplay != EGL14.EGL_NO_DISPLAY && eglContext != EGL14.EGL_NO_CONTEXT) {
             try {
                 val current = EGL14.eglMakeCurrent(eglDisplay, scratchSurface, scratchSurface, eglContext)
-                retirementSteps.attempt { check(current) { "Cleanup EGL context unavailable" } }
+                retirementSteps.attempt { check(current) { "Cleanup EGL context unavailable: " + EGL14.eglGetError() } }
                 synchronized(frameLock) {
                     for (pipeline in pipelines) {
                         retirementSteps.attempt { check(EGL14.eglDestroySurface(eglDisplay, pipeline.eglSurface)) { "Encoder EGL surface release failed" } }

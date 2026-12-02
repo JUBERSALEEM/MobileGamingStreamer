@@ -1,3 +1,9 @@
+## 0.5.73-dev
+- Require an EGL config supporting both codec windows and a real pbuffer; allocate and validate the capture drawable before native acquisition and reuse it for teardown. Remove unchecked surfaceless/optional-drawable startup.
+- Add real MediaProjection startup tests through the independent engine, in both mismatched scene/display orientations and production main-looper ordering. Preserve original failures if teardown also fails and clean up every fixture resource.
+- Distinguish first-frame timeout and texture-read failure from actual projection revocation. Keep the existing first-frame deadline and never present generated black startup frames.
+- Keep native GPU Scene composition and all requested output profiles. Physical S25 startup/FPS remains NOT VERIFIED pending phone testing.
+
 ## 0.5.72-dev
 - Replace broadcast screen ImageReader/CPU Bitmap/HWUI composition with direct VirtualDisplay/OES capture and GL Scene-plan composition for independent and shared encoder routes.
 - Retain crop, fit, rotation, media/widget layers, GPU scene transitions, blurred capture backgrounds and a native local monitor without screen readback. Media/widget uploads are revision-cached.

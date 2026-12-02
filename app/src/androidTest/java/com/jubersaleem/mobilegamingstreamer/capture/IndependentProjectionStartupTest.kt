@@ -39,6 +39,7 @@ class IndependentProjectionStartupTest {
         var engine: DualOutputEngine? = null
         val scenario = ActivityScenario.launch<ProjectionProbeActivity>(
             Intent(context, ProjectionProbeActivity::class.java).putExtra("landscape", landscape))
+        var primaryFailure: Throwable? = null
         try {
             val allow = device.wait(Until.findObject(By.text(Pattern.compile(
                 "Start now|Start recording|Start", Pattern.CASE_INSENSITIVE))), 15_000)
@@ -72,12 +73,20 @@ class IndependentProjectionStartupTest {
             }
             assertTrue("Independent projection never latched real frames; stages=" +
                 Probe.snapshot().joinToString { "${it.stage}:${it.events}" }, acquisitions >= 3)
+        } catch (error: Throwable) {
+            primaryFailure = error
+            throw error
         } finally {
-            engine?.releaseAsync()?.get(15, TimeUnit.SECONDS)
-            projection?.stop()
-            Probe.configure(false)
-            context.stopService(Intent(context, ProjectionProbeService::class.java))
-            scenario.close()
+            val cleanup = CleanupSteps()
+            cleanup.attempt { engine?.releaseAsync()?.get(15, TimeUnit.SECONDS) }
+            cleanup.attempt { projection?.stop() }
+            cleanup.attempt { Probe.configure(false) }
+            cleanup.attempt { context.stopService(Intent(context, ProjectionProbeService::class.java)) }
+            cleanup.attempt { scenario.close() }
+            try { cleanup.finish() } catch (error: Throwable) {
+                if (primaryFailure == null) throw error
+                primaryFailure.addSuppressed(error)
+            }
         }
     }
 }
