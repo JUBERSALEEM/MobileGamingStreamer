@@ -1,5 +1,7 @@
 package com.jubersaleem.mobilegamingstreamer.capture
 
+import com.jubersaleem.mobilegamingstreamer.sceneengine.VideoPipelineProbe as Probe
+
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.opengl.GLES20
@@ -45,7 +47,7 @@ internal class DestinationSceneGlRenderer {
         return Target(bitmap, ids[0]).also { targets[id] = it }
     }
 
-    fun draw(id: String, width: Int, height: Int, scene: SceneState, transition: com.arcstream.studio.ui.model.TransitionFrame? = null) {
+    fun draw(id: String, width: Int, height: Int, scene: SceneState, transition: com.arcstream.studio.ui.model.TransitionFrame? = null, diagnosticLane: Int = 1) {
         val target = target(id, width, height)
         val frame = com.arcstream.studio.capture.ScreenCaptureRegistry.frame.value
         val fresh = frame != null && android.os.SystemClock.elapsedRealtime() - frame.capturedAtMillis <=
@@ -60,7 +62,11 @@ internal class DestinationSceneGlRenderer {
         val changed = !target.allocated || !cacheable || target.lastScene != scene ||
             target.lastScreenSequence != sequence
         if (changed) {
+            val drawAt = Probe.start()
             target.compositor.draw(target.canvas, width, height, scene, transition)
+            Probe.record(Probe.Stage.SCENE_DRAW, drawAt, lane = diagnosticLane,
+                ageNs = frame?.let { (android.os.SystemClock.elapsedRealtime() - it.capturedAtMillis).coerceAtLeast(0) * 1_000_000 } ?: -1)
+            val uploadAt = Probe.start()
             GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, target.texture)
             if (!target.allocated) {
                 GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, target.bitmap, 0)
@@ -68,6 +74,7 @@ internal class DestinationSceneGlRenderer {
             } else {
                 GLUtils.texSubImage2D(GLES20.GL_TEXTURE_2D, 0, 0, 0, target.bitmap)
             }
+            Probe.record(Probe.Stage.TEXTURE_UPLOAD, uploadAt, lane = diagnosticLane)
             target.lastScene = if (cacheable) scene else null
             target.lastScreenSequence = sequence
         }

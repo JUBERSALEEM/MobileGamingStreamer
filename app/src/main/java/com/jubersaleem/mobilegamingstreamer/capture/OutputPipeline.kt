@@ -1,5 +1,7 @@
 package com.jubersaleem.mobilegamingstreamer.capture
 
+import com.jubersaleem.mobilegamingstreamer.sceneengine.VideoPipelineProbe as Probe
+
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
 import android.media.MediaFormat
@@ -81,6 +83,7 @@ class OutputPipeline(
      */
     requestedIframeSeconds: Int = EncoderConfig.DEFAULT_IFRAME_SECONDS,
     private val audioSampleRate: Int = 48_000,
+    val diagnosticLane: Int = 1,
     private val onVideoFormat: ((Int, Int, String?) -> Unit)? = null
 ) {
     /** Receives transport events, each tagged with the generation that produced it. */
@@ -469,7 +472,9 @@ class OutputPipeline(
                     mediaReported = false
                     awaitingKeyframe = true
                 }
+                val drainAt = Probe.start()
                 val index = active.dequeueOutputBuffer(info, 10_000)
+                Probe.record(Probe.Stage.ENCODER_DRAIN_WAIT, drainAt, lane = diagnosticLane)
                 when {
                     index >= 0 -> {
                         val buffer: ByteBuffer? = try {
@@ -489,14 +494,17 @@ class OutputPipeline(
                                 // the first frame; that path sends them.
                             } else {
                                 frameCount++
+                                Probe.record(Probe.Stage.ENCODED_VIDEO, lane = diagnosticLane, ptsNs = info.presentationTimeUs * 1000)
                                 val isKeyframe = (info.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME) != 0
                                 if (!suspended && keyframeCadence.onFrame(info.presentationTimeUs, isKeyframe)) requestKeyframe()
                                 if (isKeyframe && (keyframeCadence.lastGapUs ?: 0L) > KeyframeCadence.WARNING_GAP_US) {
                                     Log.w(TAG, "[$id] observed keyframe gap exceeds 4 seconds")
                                 }
                                 if (suspended) {
+                                    Probe.record(Probe.Stage.TRANSPORT_WITHHELD, lane = diagnosticLane)
                                     // Withheld during an outage. Nothing is queued for a dead socket.
                                 } else if (awaitingKeyframe && !isKeyframe) {
+                                    Probe.record(Probe.Stage.TRANSPORT_WITHHELD, lane = diagnosticLane)
                                     // A new transport starts only on a keyframe.
                                 } else {
                                     val client = synchronized(transportLock) {
@@ -509,14 +517,17 @@ class OutputPipeline(
                                             awaitingKeyframe = false
                                             buffer.position(info.offset)
                                             buffer.limit(info.offset + info.size)
+                                            val sendAt = Probe.start()
                                             client.sendVideo(buffer, info)
+                                            Probe.record(Probe.Stage.TRANSPORT_ENQUEUE, sendAt, lane = diagnosticLane, queue = client.getItemsInCache())
                                             if (!mediaReported && client.sentVideoFrames > 0L && client.bytesSend > 0L) {
                                                 mediaReported = true
                                                 onMediaSent?.invoke(current)
                                             }
                                         }
-                                        VideoBacklogPolicy.Action.DROP -> Unit
+                                        VideoBacklogPolicy.Action.DROP -> Probe.record(Probe.Stage.TRANSPORT_DROP, lane = diagnosticLane)
                                         VideoBacklogPolicy.Action.DROP_AND_REQUEST_KEYFRAME -> {
+                                            Probe.record(Probe.Stage.TRANSPORT_DROP, lane = diagnosticLane)
                                             requestKeyframe()
                                             Log.w(TAG, "[$id] transport backlog: video withheld until a keyframe")
                                         }

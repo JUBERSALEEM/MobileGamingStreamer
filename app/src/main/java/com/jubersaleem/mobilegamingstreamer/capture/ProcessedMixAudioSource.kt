@@ -1,4 +1,6 @@
 package com.jubersaleem.mobilegamingstreamer.capture
+
+import com.jubersaleem.mobilegamingstreamer.sceneengine.VideoPipelineProbe as Probe
 import android.media.AudioAttributes
 import android.media.AudioDeviceInfo
 import android.media.AudioPlaybackCaptureConfiguration
@@ -185,6 +187,7 @@ class ProcessedMixAudioSource(
    val data=if(muted)ByteArray(micData.size)else finishMix(Pcm16AudioMixer.mix(
     micData,gameData,effectiveMicGain(),gameGain * AudioStudioStore.settings.gameGain))
    val timestamp=clock.next(tickFrames)
+   Probe.record(Probe.Stage.AUDIO_PCM_OUTPUT, ptsNs = timestamp * 1000)
    if(running&&Thread.currentThread()===mixerThread)output?.inputPCMData(Frame(data,0,data.size,timestamp))
    deadline+=tickNs
   }catch(_:InterruptedException){Thread.currentThread().interrupt();break}catch(e:Exception){

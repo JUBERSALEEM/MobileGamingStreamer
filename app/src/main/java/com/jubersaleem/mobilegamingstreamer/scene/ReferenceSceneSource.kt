@@ -1,5 +1,7 @@
 package com.jubersaleem.mobilegamingstreamer.scene
 
+import com.jubersaleem.mobilegamingstreamer.sceneengine.VideoPipelineProbe as Probe
+
 import android.content.Context
 import android.graphics.Color
 import android.graphics.SurfaceTexture
@@ -45,7 +47,9 @@ class ReferenceSceneSource(context: Context, private val projection: MediaProjec
         librarySurfaceTexture.setDefaultBufferSize(width, height)
         val surface = Surface(librarySurfaceTexture)
         val renderer = ProgrammeRenderer()
-        val thread = HandlerThread("MGS-ReferenceScene").also { it.start() }
+        val thread = HandlerThread("MGS-ReferenceScene").also {
+            it.start(); Probe.resource(Probe.Resource.SHARED_RENDER_WORKER, 1)
+        }
         val handler = Handler(thread.looper)
         val token = ++generation
         val outWidth = width
@@ -71,7 +75,10 @@ class ReferenceSceneSource(context: Context, private val projection: MediaProjec
                         if (generation == token && running) handler.postDelayed(this, 100L)
                         return
                     }
+                    val sceneAt = Probe.start()
                     draw(surface, renderer, outWidth, outHeight)
+                    Probe.record(Probe.Stage.SHARED_SOURCE_TICK, sceneAt,
+                        ageNs = input?.let { (tickAt - it.capturedAtMillis).coerceAtLeast(0) * 1_000_000 } ?: -1)
                 } catch (_: Exception) {
                     if (generation == token) {
                         running = false
@@ -101,10 +108,12 @@ class ReferenceSceneSource(context: Context, private val projection: MediaProjec
         // Software lockCanvas rasterizes and copies the entire 1440p frame
         // on CPU before RootEncoder uploads it. Prefer HWUI's surface canvas.
         // Fallback only when acquiring it fails, never retry a partially drawn frame.
+        val acquireAt = Probe.start()
         val canvas = if (useHardwareCanvas) {
             try { surface.lockHardwareCanvas() }
             catch (_: Exception) { useHardwareCanvas = false; surface.lockCanvas(null) }
         } else surface.lockCanvas(null)
+        Probe.record(Probe.Stage.SURFACE_ACQUIRE, acquireAt)
         try {
             val aspect = ReferenceScenes.programme(profile?.sceneId.orEmpty()).aspect
             val baseWidth = if (profile == null) outWidth else aspect.width
@@ -124,10 +133,16 @@ class ReferenceSceneSource(context: Context, private val projection: MediaProjec
                     canvas.scale(dst.width.toFloat() / crop.width, dst.height.toFloat() / crop.height)
                     canvas.translate(-crop.left.toFloat(), -crop.top.toFloat())
                 }
+                val composeAt = Probe.start()
                 renderer.draw(canvas, baseWidth, baseHeight, ReferenceScenes.programme(profile?.sceneId.orEmpty()),
                     ReferenceScenes.transition(profile?.sceneId.orEmpty()))
+                Probe.record(Probe.Stage.SCENE_DRAW, composeAt)
             } finally { canvas.restore() }
-        } finally { surface.unlockCanvasAndPost(canvas) }
+        } finally {
+            val postAt = Probe.start()
+            surface.unlockCanvasAndPost(canvas)
+            Probe.record(Probe.Stage.SURFACE_POST, postAt)
+        }
     }
 
     fun onDisplaySizeChanged(width: Int, height: Int) { capture?.resize(width, height) }
@@ -146,7 +161,8 @@ class ReferenceSceneSource(context: Context, private val projection: MediaProjec
             try {
                 runCatching { old.renderer.release() }
                 runCatching { old.surface.release() }
-            } finally { done.countDown(); old.thread.quitSafely() }
+            } finally { done.countDown(); old.thread.quitSafely()
+                Probe.resource(Probe.Resource.SHARED_RENDER_WORKER, -1) }
         }
         if (!old.handler.post(cleanup)) cleanup.run()
         if (Looper.myLooper() != old.thread.looper) {

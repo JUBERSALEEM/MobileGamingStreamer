@@ -1,5 +1,7 @@
 package com.jubersaleem.mobilegamingstreamer.capture
 
+import com.jubersaleem.mobilegamingstreamer.sceneengine.VideoPipelineProbe as Probe
+
 import android.graphics.SurfaceTexture
 import android.opengl.EGL14
 import android.opengl.EGLConfig
@@ -341,6 +343,7 @@ internal class DualOutputEngine(
 
         running.set(true)
         renderThread = Thread({
+            Probe.resource(Probe.Resource.DUAL_RENDER_WORKER, 1)
             try {
                 glOk.set(eglMakeCurrentOnRenderThread() && setupGlOnRenderThread())
                 ready.countDown()
@@ -349,6 +352,7 @@ internal class DualOutputEngine(
                 Log.e(TAG, "render worker failed: ${error.javaClass.simpleName}")
                 for (input in inputs) failOutput(input.id, FailureReason.INTERNAL)
             } finally {
+                Probe.resource(Probe.Resource.DUAL_RENDER_WORKER, -1)
                 ready.countDown() // setup exceptions must not strand the startup waiter
                 running.set(false)
                 // A context remains current after thread exit unless explicitly detached.
@@ -538,6 +542,7 @@ internal class DualOutputEngine(
             onMeasuredBitrate = { bps -> callbacks.onPipelineBitrate(input.id, bps) },
             requestedIframeSeconds = input.iframeSeconds,
             audioSampleRate = audioSampleRate,
+            diagnosticLane = inputs.indexOf(input) + 1,
             onVideoFormat = { width, height, error -> callbacks.onVideoFormat(input.id, width, height, error) }
         )
 
@@ -835,6 +840,7 @@ internal class DualOutputEngine(
 
             // 1. Wait for the producer (VirtualDisplay) to signal a frame.
             //    Bounded so teardown can always stop this thread.
+            val waitAt = Probe.start()
             val gotCaptureFrame = synchronized(frameAvailableLock) {
                 if (!frameAvailable && running.get()) {
                     try {
@@ -848,6 +854,7 @@ internal class DualOutputEngine(
                 frameAvailable = false
                 fresh
             }
+            Probe.record(Probe.Stage.RENDER_WAIT, waitAt)
             if (!running.get()) break
             val nextVideoRevision = com.arcstream.studio.engine.VideoFrameProvider.frameRevision
             val gotFrame = gotCaptureFrame || nextVideoRevision != videoRevision
@@ -908,10 +915,14 @@ internal class DualOutputEngine(
                     )
                 ) {
                     drawPipeline(pipeline)
+                    val swapAt = Probe.start()
                     EGLExt.eglPresentationTimeANDROID(eglDisplay, pipeline.eglSurface, ptsNs)
                     if (!EGL14.eglSwapBuffers(eglDisplay, pipeline.eglSurface)) {
                         Log.w(TAG, "[${pipeline.id}] swapBuffers failed")
                         failOutput(pipeline.id, FailureReason.INTERNAL)
+                        Probe.record(Probe.Stage.STAGE_ERROR, lane = pipeline.output.diagnosticLane)
+                    } else {
+                        Probe.record(Probe.Stage.ENCODER_INPUT, swapAt, lane = pipeline.output.diagnosticLane, ptsNs = ptsNs)
                     }
                     drewAny = true
                 } else {
@@ -994,7 +1005,8 @@ internal class DualOutputEngine(
             val (width, height) = input.profile.dimensions()
             sceneRenderer.draw(pipeline.id, width, height,
                 com.jubersaleem.mobilegamingstreamer.scene.ReferenceScenes.programme(input.profile.sceneId),
-                com.jubersaleem.mobilegamingstreamer.scene.ReferenceScenes.transition(input.profile.sceneId))
+                com.jubersaleem.mobilegamingstreamer.scene.ReferenceScenes.transition(input.profile.sceneId),
+                diagnosticLane = pipeline.output.diagnosticLane)
             return
         }
         val placement = pipeline.placement

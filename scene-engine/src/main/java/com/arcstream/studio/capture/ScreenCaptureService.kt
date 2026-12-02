@@ -1,5 +1,7 @@
 package com.arcstream.studio.capture
 
+import com.jubersaleem.mobilegamingstreamer.sceneengine.VideoPipelineProbe as Probe
+
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -258,6 +260,10 @@ internal class ScreenFrameProducer(
     private var virtualDisplay: VirtualDisplay? = null
     private val cadence = com.jubersaleem.mobilegamingstreamer.sceneengine.CaptureCadence(targetFps)
     private var sequence = 0L
+    private val probeCounted = AtomicBoolean(false)
+    private val probeDisplay = AtomicBoolean(false)
+    private val probeReaders = java.util.Collections.synchronizedSet(
+        java.util.Collections.newSetFromMap(java.util.IdentityHashMap<ImageReader, Boolean>()))
     /** Bitmap.setPixels copies synchronously; this staging array is safe to reuse on the producer thread. */
     private var pixelScratch: IntArray? = null
     private var rgbaScratch: java.nio.ByteBuffer? = null
@@ -296,6 +302,7 @@ internal class ScreenFrameProducer(
 
     fun start(): Boolean {
         if (running.getAndSet(true)) return true
+        if (probeCounted.compareAndSet(false, true)) Probe.resource(Probe.Resource.CAPTURE_PRODUCER, 1)
         return runCatching {
             val (width, height) = outputSize()
             reader = newReader(width, height)
@@ -310,6 +317,7 @@ internal class ScreenFrameProducer(
                 null,
                 handler
             ) ?: error("Android did not create a virtual display")
+            if (probeDisplay.compareAndSet(false, true)) Probe.resource(Probe.Resource.VIRTUAL_DISPLAY, 1)
             onSize(width, height)
             handler.postDelayed(firstFrameDeadline, FIRST_FRAME_DEADLINE_MS)
             true
@@ -327,6 +335,8 @@ internal class ScreenFrameProducer(
         // acquireLatestImage requires at least two slots; old images are always closed in drain().
         3
     ).also { created ->
+        probeReaders.add(created)
+        Probe.resource(Probe.Resource.IMAGE_READER, 1)
         created.setOnImageAvailableListener({ source -> drain(source) }, handler)
     }
 
@@ -358,12 +368,22 @@ internal class ScreenFrameProducer(
                 sourceDensityDpi = densityDpi
                 cadence.reset()
                 previous?.setOnImageAvailableListener(null, null)
-                previous?.close()
+                previous?.let(::closeReader)
                 onSize(newWidth, newHeight)
             }.onFailure {
-                replacement?.let { runCatching { it.setOnImageAvailableListener(null, null); it.close() } }
+                replacement?.let { runCatching { it.setOnImageAvailableListener(null, null); closeReader(it) } }
                 onError(it.message ?: "the capture surface could not be resized")
             }
+        }
+    }
+
+    private fun closeReader(value: ImageReader) {
+        try {
+            value.close()
+            if (probeReaders.remove(value)) Probe.resource(Probe.Resource.IMAGE_READER, -1)
+        } catch (error: Exception) {
+            Probe.record(Probe.Stage.STAGE_ERROR)
+            throw error
         }
     }
 
@@ -373,13 +393,16 @@ internal class ScreenFrameProducer(
         // ImageReader.close must not race drain()/copy() on the producer looper.
         // Post teardown behind any in-flight frame; never free its native plane underneath it.
         val cleanup = Runnable {
-            runCatching { virtualDisplay?.release() }
+            runCatching { virtualDisplay?.release() }.onSuccess {
+                if (probeDisplay.compareAndSet(true, false)) Probe.resource(Probe.Resource.VIRTUAL_DISPLAY, -1)
+            }.onFailure { Probe.record(Probe.Stage.STAGE_ERROR) }
             runCatching { reader?.setOnImageAvailableListener(null, null) }
-            runCatching { reader?.close() }
+            runCatching { reader?.let(::closeReader) }
             virtualDisplay = null
             reader = null
             pixelScratch = null
             rgbaScratch = null
+            if (probeCounted.compareAndSet(true, false)) Probe.resource(Probe.Resource.CAPTURE_PRODUCER, -1)
             thread.quitSafely()
         }
         if (android.os.Looper.myLooper() == thread.looper) cleanup.run()
@@ -394,15 +417,23 @@ internal class ScreenFrameProducer(
      * that goes quietly black after a second, which is what this finally block exists to prevent.
      */
     private fun drain(source: ImageReader) {
+        val acquiredAt = Probe.start()
         val image: Image = runCatching { source.acquireLatestImage() }.getOrNull() ?: return
+        Probe.record(Probe.Stage.CAPTURE_ACQUIRE, acquiredAt)
         try {
             if (!running.get()) return
             val now = System.nanoTime()
-            if (!cadence.take(now)) return
+            if (!cadence.take(now)) { Probe.record(Probe.Stage.CAPTURE_THROTTLED); return }
+            val copyAt = Probe.start()
             val frame = copy(image) ?: return
+            Probe.record(Probe.Stage.CAPTURE_COPY, copyAt,
+                allocationBytes = frame.bitmap.width.toLong() * frame.bitmap.height * 4)
             sequence += 1
+            val publishAt = Probe.start()
             onFrame(frame.copy(sequence = sequence))
+            Probe.record(Probe.Stage.CAPTURE_PUBLISH, publishAt, ptsNs = frame.timestampNanos)
         } catch (error: Throwable) {
+            Probe.record(Probe.Stage.STAGE_ERROR)
             onError(error.message ?: "a frame could not be read")
         } finally {
             runCatching { image.close() }

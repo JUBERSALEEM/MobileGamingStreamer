@@ -1,5 +1,7 @@
 package com.jubersaleem.mobilegamingstreamer.capture
 
+import com.jubersaleem.mobilegamingstreamer.sceneengine.VideoPipelineProbe as Probe
+
 import android.content.Context
 import android.media.MediaCodec
 import android.os.Build
@@ -273,6 +275,7 @@ class MultiRtmpStream(
     }
 
     override fun getAudioDataImp(audioBuffer: ByteBuffer, info: MediaCodec.BufferInfo) {
+        Probe.record(Probe.Stage.AUDIO_ENCODED, ptsNs = info.presentationTimeUs * 1000)
         try {
             primaryClient.sendAudio(audioBuffer, info)
         } catch (_: Exception) {
@@ -309,7 +312,9 @@ class MultiRtmpStream(
     }
 
     override fun getVideoDataImp(videoBuffer: ByteBuffer, info: MediaCodec.BufferInfo) {
+        val sendAt = Probe.start()
         if (info.size > 0 && info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0) {
+            Probe.record(Probe.Stage.ENCODED_VIDEO, ptsNs = info.presentationTimeUs * 1000)
             val isKeyframe = info.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME != 0
             if (keyframeCadence.onFrame(info.presentationTimeUs, isKeyframe)) requestKeyframe()
             if (isKeyframe && (keyframeCadence.lastGapUs ?: 0L) > KeyframeCadence.WARNING_GAP_US) {
@@ -318,7 +323,9 @@ class MultiRtmpStream(
         }
         try {
             primaryClient.sendVideo(videoBuffer, info)
+            Probe.record(Probe.Stage.TRANSPORT_ENQUEUE, sendAt, queue = primaryClient.getItemsInCache())
         } catch (_: Exception) {
+            Probe.record(Probe.Stage.STAGE_ERROR)
         }
         try {
             secondaryClient.sendVideo(videoBuffer, info)

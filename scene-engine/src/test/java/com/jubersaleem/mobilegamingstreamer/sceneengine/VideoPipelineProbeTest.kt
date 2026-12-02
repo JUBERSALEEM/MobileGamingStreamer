@@ -1,0 +1,72 @@
+package com.jubersaleem.mobilegamingstreamer.sceneengine
+
+import org.junit.After
+import org.junit.Assert.*
+import org.junit.Test
+
+class VideoPipelineProbeTest {
+    @After fun disable() { VideoPipelineProbe.configure(false) }
+
+    @Test fun disabledProbeRetainsNoFrameSamples() {
+        VideoPipelineProbe.configure(false)
+        repeat(2000) { VideoPipelineProbe.record(VideoPipelineProbe.Stage.CAPTURE_COPY) }
+        assertEquals(0L, VideoPipelineProbe.start())
+        assertTrue(VideoPipelineProbe.snapshot().isEmpty())
+    }
+
+    @Test fun stageAndOutputSamplesDoNotMerge() {
+        VideoPipelineProbe.configure(true)
+        repeat(3) { VideoPipelineProbe.record(VideoPipelineProbe.Stage.SCENE_DRAW, lane = 1) }
+        repeat(5) { VideoPipelineProbe.record(VideoPipelineProbe.Stage.ENCODED_VIDEO, lane = 1) }
+        repeat(7) { VideoPipelineProbe.record(VideoPipelineProbe.Stage.SCENE_DRAW, lane = 2) }
+        val records = VideoPipelineProbe.snapshot()
+        assertEquals(3, records.size)
+        assertEquals(3, records.single { it.stage == VideoPipelineProbe.Stage.SCENE_DRAW && it.lane == 1 }.events)
+        assertEquals(7, records.single { it.stage == VideoPipelineProbe.Stage.SCENE_DRAW && it.lane == 2 }.events)
+        assertEquals(5, records.single { it.stage == VideoPipelineProbe.Stage.ENCODED_VIDEO }.events)
+    }
+
+    @Test fun ringsAreBoundedAndReportTruncationInsteadOfHidingIt() {
+        VideoPipelineProbe.configure(true)
+        repeat(4000) { VideoPipelineProbe.record(VideoPipelineProbe.Stage.ENCODED_VIDEO, ptsNs = it * 16_666_667L) }
+        val sample = VideoPipelineProbe.snapshot().single()
+        assertEquals(1024, sample.events)
+        assertTrue(sample.truncated)
+        assertEquals(0L, sample.nonIncreasingPtsTotal)
+    }
+
+    @Test fun backwardsPtsIsReportedWithoutInventingAgeOrQueue() {
+        VideoPipelineProbe.configure(true)
+        VideoPipelineProbe.record(VideoPipelineProbe.Stage.ENCODED_VIDEO, ptsNs = 100)
+        VideoPipelineProbe.record(VideoPipelineProbe.Stage.ENCODED_VIDEO, ptsNs = 50)
+        val sample = VideoPipelineProbe.snapshot().single()
+        assertEquals(1L, sample.nonIncreasingPtsTotal)
+        assertNull(sample.ageP95Ms)
+        assertNull(sample.queueMax)
+        assertNull(sample.avgMs)
+    }
+
+    @Test fun boundedDurationsHaveSeparateAgeAndQueueFields() {
+        VideoPipelineProbe.configure(true)
+        repeat(10) {
+            VideoPipelineProbe.record(VideoPipelineProbe.Stage.SCENE_DRAW,
+                startedNs = System.nanoTime() - 2_000_000L, ageNs = 12_000_000L,
+                queue = it, allocationBytes = 4096)
+        }
+        val sample = VideoPipelineProbe.snapshot().single()
+        assertTrue(sample.avgMs!! >= 2.0)
+        assertEquals(12.0, sample.ageP95Ms!!, 0.0)
+        assertEquals(9, sample.queueMax)
+        assertEquals(40960L, sample.allocationBytes)
+    }
+
+    @Test fun resettingSamplesDoesNotEraseLiveResourceOwnership() {
+        VideoPipelineProbe.resource(VideoPipelineProbe.Resource.CAPTURE_PRODUCER, 1)
+        try {
+            val before = VideoPipelineProbe.resourceCounts().getValue(VideoPipelineProbe.Resource.CAPTURE_PRODUCER)
+            VideoPipelineProbe.configure(true)
+            VideoPipelineProbe.configure(false)
+            assertEquals(before, VideoPipelineProbe.resourceCounts().getValue(VideoPipelineProbe.Resource.CAPTURE_PRODUCER))
+        } finally { VideoPipelineProbe.resource(VideoPipelineProbe.Resource.CAPTURE_PRODUCER, -1) }
+    }
+}

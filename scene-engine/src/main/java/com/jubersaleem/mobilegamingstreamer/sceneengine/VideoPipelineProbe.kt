@@ -1,0 +1,129 @@
+package com.jubersaleem.mobilegamingstreamer.sceneengine
+
+/** Opt-in, in-process probe. Fixed stage names/lanes and bounded samples; never records
+ * scene names, endpoints, keys, account data or pixels. No frame-loop logging or IO.
+ * Durations are wall time (including blocking), not CPU time. Capture age and PTS
+ * deltas must be supplied explicitly from compatible clocks by each caller.
+ */
+object VideoPipelineProbe {
+    enum class Stage {
+        SHARED_SOURCE_TICK, AUDIO_PCM_OUTPUT, AUDIO_ENCODED, CAPTURE_ACQUIRE, CAPTURE_COPY, CAPTURE_PUBLISH, CAPTURE_THROTTLED,
+        SCENE_DRAW, SURFACE_ACQUIRE, SURFACE_POST, TEXTURE_UPLOAD,
+        RENDER_WAIT, ENCODER_INPUT, ENCODER_DRAIN_WAIT, ENCODED_VIDEO,
+        TRANSPORT_ENQUEUE, TRANSPORT_WITHHELD, TRANSPORT_DROP, STAGE_ERROR
+    }
+    enum class Resource { IMAGE_READER, VIRTUAL_DISPLAY, CAPTURE_PRODUCER, SHARED_RENDER_WORKER, DUAL_RENDER_WORKER }
+    private const val CAPACITY = 1024
+    private const val WINDOW_NS = 5_000_000_000L
+    private class Samples(val epoch: Long) {
+        val time = LongArray(CAPACITY)
+        val duration = LongArray(CAPACITY)
+        val age = LongArray(CAPACITY) { -1 }
+        val delta = LongArray(CAPACITY) { -1 }
+        val queue = IntArray(CAPACITY) { -1 }
+        val bytes = LongArray(CAPACITY)
+        var head = 0
+        var size = 0
+        var lastPts = -1L
+        var backwards = 0L
+        fun frozen(): Samples = Samples(epoch).also { copy ->
+            time.copyInto(copy.time); duration.copyInto(copy.duration)
+            age.copyInto(copy.age); delta.copyInto(copy.delta)
+            queue.copyInto(copy.queue); bytes.copyInto(copy.bytes)
+            copy.head = head; copy.size = size; copy.lastPts = lastPts; copy.backwards = backwards
+        }
+    }
+    data class Summary(
+        val stage: Stage, val lane: Int, val events: Int, val fps: Double,
+        val avgMs: Double?, val p95Ms: Double?, val maxMs: Double?,
+        val ageP95Ms: Double?, val ptsDeltaP95Ms: Double?,
+        val queueMax: Int?, val allocationBytes: Long, val nonIncreasingPtsTotal: Long,
+        val lastPtsNs: Long?, val truncated: Boolean
+    )
+    @Volatile var enabled: Boolean = false
+        private set
+    private val lock = Any()
+    private var epoch = 0L
+    private val samples = arrayOfNulls<Samples>(Stage.entries.size * 3)
+    private val resources = IntArray(Resource.entries.size)
+
+    /** ADB dump command controls collection; capture/render behaviour is unchanged. */
+    fun configure(enable: Boolean) = synchronized(lock) {
+        enabled = false
+        samples.fill(null)
+        epoch = System.nanoTime()
+        enabled = enable
+    }
+    fun start(): Long = if (enabled) System.nanoTime() else 0L
+
+    /** Resource counts remain live even when sample collection is off. */
+    fun resource(resource: Resource, change: Int) = synchronized(lock) {
+        resources[resource.ordinal] += change
+    }
+    fun resourceCounts(): Map<Resource, Int> = synchronized(lock) {
+        Resource.entries.associateWith { resources[it.ordinal] }
+    }
+
+    fun record(stage: Stage, startedNs: Long = 0L, lane: Int = 0,
+        ageNs: Long = -1L, ptsNs: Long = -1L, queue: Int = -1, allocationBytes: Long = 0L) {
+        if (!enabled) return
+        require(lane in 0..2)
+        val now = System.nanoTime()
+        synchronized(lock) {
+            if (!enabled) return
+            val slot = stage.ordinal * 3 + lane
+            val s = samples[slot] ?: Samples(epoch).also { samples[slot] = it }
+            val i = s.head
+            s.time[i] = now
+            s.duration[i] = if (startedNs > 0) (now - startedNs).coerceAtLeast(0) else -1L
+            s.age[i] = ageNs
+            s.queue[i] = queue
+            s.bytes[i] = allocationBytes
+            s.delta[i] = if (ptsNs >= 0 && s.lastPts >= 0) ptsNs - s.lastPts else -1L
+            if (ptsNs >= 0) {
+                if (s.lastPts >= 0 && ptsNs <= s.lastPts) s.backwards++
+                s.lastPts = ptsNs
+            }
+            s.head = (i + 1) % CAPACITY
+            s.size = minOf(s.size + 1, CAPACITY)
+        }
+    }
+
+    fun snapshot(): List<Summary> {
+        // Copy bounded rings under the lock; sorting/report formatting must not
+        // hold the capture/render workers behind a diagnostic percentile pass.
+        val frozen = synchronized(lock) { samples.map { it?.frozen() } }
+        val now = System.nanoTime()
+        return frozen.mapIndexedNotNull { slot, s ->
+            if (s == null) return@mapIndexedNotNull null
+            val indices = (0 until s.size).filter { now - s.time[it] in 0..WINDOW_NS }
+            if (indices.isEmpty()) return@mapIndexedNotNull null
+            fun values(array: LongArray) = indices.map { array[it] }.filter { it >= 0 }.sorted()
+            fun percentile(values: List<Long>): Double? = if (values.isEmpty()) null
+                else values[((values.size * 95 + 99) / 100 - 1).coerceIn(0, values.lastIndex)] / 1e6
+            val durations = values(s.duration)
+            val queues = indices.map { s.queue[it] }.filter { it >= 0 }
+            val truncated = s.size == CAPACITY && now - s.time[s.head] < WINDOW_NS
+            val from = if (truncated) s.time[s.head] else maxOf(s.epoch, now - WINDOW_NS)
+            val span = (now - from).coerceAtLeast(1) / 1e9
+            Summary(Stage.entries[slot / 3], slot % 3, indices.size, indices.size / span,
+                durations.takeIf { it.isNotEmpty() }?.average()?.div(1e6), percentile(durations),
+                durations.lastOrNull()?.div(1e6), percentile(values(s.age)), percentile(values(s.delta)),
+                queues.maxOrNull(), indices.sumOf { s.bytes[it] }, s.backwards, s.lastPts.takeIf { it >= 0 }, truncated)
+        }
+    }
+
+    /** Called only on explicit diagnostic request, never from capture/render workers. */
+    fun report(): String = buildString {
+        appendLine("video-pipeline-probe enabled=$enabled windowSeconds=5 capacityPerStageLane=$CAPACITY")
+        appendLine("lanes: 0=shared/capture, 1=first independent output, 2=second independent output")
+        appendLine("eventRate is NOT interchangeable across stages; unavailable metrics are null")
+        appendLine("resources=${resourceCounts()}")
+        snapshot().forEach { appendLine(it) }
+        appendLine("allocationBytes counts explicit sampled bitmap allocations only; not total heap/GC")
+        appendLine("capture throttles exclude ImageReader's unobservable acquireLatestImage replacement count")
+        appendLine("encoderInput=successful independent EGL swap; shared library encoder-input FPS/drain wait unavailable here")
+        appendLine("surfacePost=source post, NOT shared encoder-input proof; enqueue!=socket delivery")
+        appendLine("drainWait includes expected dequeue idle timeout, not codec processing latency")
+    }
+}

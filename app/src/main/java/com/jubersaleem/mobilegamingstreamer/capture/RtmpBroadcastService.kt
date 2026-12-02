@@ -1,5 +1,7 @@
 package com.jubersaleem.mobilegamingstreamer.capture
 
+import com.jubersaleem.mobilegamingstreamer.sceneengine.VideoPipelineProbe as Probe
+
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -506,6 +508,31 @@ class RtmpBroadcastService : Service() {
                 }
             }
         }
+    }
+
+    /** Explicit ADB dumpsys collection only. No remote command, file IO or per-frame logging. */
+    override fun dump(fd: java.io.FileDescriptor, writer: java.io.PrintWriter, args: Array<out String>?) {
+        if (args?.firstOrNull() == "pipeline-probe") {
+            when (args.getOrNull(1)) {
+                "enable" -> Probe.configure(true)
+                "disable" -> Probe.configure(false)
+            }
+            writer.print(Probe.report())
+            val client = display?.getStreamClient()
+            if (client != null) {
+                try {
+                    writer.println("sharedTransportCounters=sentVideo:" + client.getSentVideoFrames() +
+                        ",droppedVideo:" + client.getDroppedVideoFrames() + ",queue:" + client.getItemsInCache())
+                } catch (error: Exception) {
+                    writer.println("sharedTransportCounters=unavailable:" + error.javaClass.simpleName)
+                }
+            }
+            writer.println("gcRuntime=" + android.os.Debug.getRuntimeStats().filterKeys {
+                it.contains("gc-count") || it.contains("gc-time") || it.contains("bytes-allocated")
+            })
+            return
+        }
+        super.dump(fd, writer, args)
     }
 
     @Suppress("UnspecifiedRegisterReceiverFlag")
