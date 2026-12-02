@@ -3,55 +3,64 @@ package com.jubersaleem.mobilegamingstreamer.capture
 /**
  * The lifecycle of ONE independent output pipeline.
  *
- * The whole point of the dual-output architecture is that two pipelines
- * fail, stop and reconnect **independently**. That property is easy to
- * claim and easy to get wrong (a shared `stop()` that kills both, a
- * shared error channel that takes the session down). It is therefore
- * modelled here as an explicit state machine, in pure Kotlin, so the
- * rule "one destination failing must not stop the other" is a testable
- * fact rather than a comment.
+ * Two pipelines fail, stop and reconnect **independently**. That property is
+ * modelled here as an explicit state machine, in pure Kotlin, so the rule
+ * "one destination failing must not stop the other" is a testable fact.
  *
- * States and the only legal transitions:
+ * States and the legal transitions:
  *
  * ```
  * IDLE ──start──► STARTING ──transport ok──► CONNECTED ──media sent──► LIVE ──stop──► STOPPED
- *                    │                            │                     │
- *                    └──────────fail──────────────┴──────fail───────────┴──► FAILED
- *                                 FAILED / STOPPED ──start (retry)──► STARTING
+ *                    │                          ▲    │                   │
+ *                    │                          │    └─transport lost──┐ │
+ *                    │                          │                      ▼ ▼
+ *                    │        RECONNECTING ◄────┴────── (recoverable) ─ LIVE / CONNECTED
+ *                    │             │    │
+ *                    │             │    └─ attempt fails, budget left: stays RECONNECTING
+ *                    │             └─ attempt connects ─► CONNECTED
+ *                    └────────fail (startup, permanent, budget spent)─► FAILED
  * ```
  *
  * `LIVE` requires evidence that media actually left the device. An RTMP
- * connection alone is only `CONNECTED`: a server can accept a publish and
- * still receive nothing, so reporting LIVE on connect would show a stream
- * that is not delivering.
+ * connection alone is only `CONNECTED`.
  *
- * `STOPPED` and `FAILED` are both terminal for that pipeline but never
- * for the session: the other pipeline is untouched by either.
+ * `RECONNECTING` is a recovery episode for one output. It is NOT LIVE and NOT
+ * terminal: the session keeps running and the output retries within a bounded
+ * budget (see [OutputReconnectPolicy]). A FAILED output is terminal for the
+ * session; the engine never moves it back to STARTING.
  *
- * Deliberately NOT modelled here: threads, sockets, codecs. This file is
- * the contract the Android layer must obey, and it is exhaustively
- * tested without a device.
+ * `STOPPED` and `FAILED` are terminal for that pipeline but never for the
+ * session: the other pipeline is untouched by either.
+ *
+ * Deliberately NOT modelled here: threads, sockets, codecs, timers, transport
+ * generations. Those belong to the Android layer, which must obey this contract.
  */
 enum class PipelineState {
     /** Not yet commanded to start. */
     IDLE,
-
     /** Encoder and/or transport coming up. Not yet connected. */
     STARTING,
-
     /** Transport accepted the publish. No media has been sent yet. */
     CONNECTED,
-
     /** Media has been sent over this pipeline's transport. */
     LIVE,
-
-    /** Failed on its own; the session and the sibling are unaffected. */
+    /**
+     * A transport was lost recoverably after this output had been live. The
+     * encoder keeps running and the output is retrying. Not LIVE.
+     */
+    RECONNECTING,
+    /** Failed on its own, for good. The session and the sibling are unaffected. */
     FAILED,
-
     /** Deliberately stopped by the user or by session teardown. */
     STOPPED;
 
-    val isActive: Boolean get() = this == STARTING || this == CONNECTED || this == LIVE
+    /** Work is in progress, or the output is on the air. The session continues. */
+    val isActive: Boolean
+        get() = this == STARTING || this == CONNECTED || this == LIVE || this == RECONNECTING
+
+    /** A transport is currently up (connected, with or without media yet). */
+    val isTransportUp: Boolean get() = this == CONNECTED || this == LIVE
+
     val isTerminal: Boolean get() = this == FAILED || this == STOPPED
 }
 
@@ -59,21 +68,34 @@ enum class PipelineState {
 enum class FailureReason {
     /** The device refused to open a second encoder, or none supports the size. */
     ENCODER_UNAVAILABLE,
-
-    /** The RTMP endpoint refused or dropped the connection. */
+    /** The RTMP endpoint dropped or refused the connection. Recoverable. */
     TRANSPORT_FAILED,
-
+    /** The endpoint refused the stream key. Permanent: retrying cannot help. */
+    AUTH_REFUSED,
     /** The capture source went away (projection revoked). */
     CAPTURE_LOST,
-
+    /** A valid setup never delivered its first readable capture frame. */
+    CAPTURE_NO_FRAMES,
+    /** A notified capture buffer could not be latched on the EGL owner. */
+    CAPTURE_READ_FAILED,
     /** A programming error or an unexpected runtime exception. */
     INTERNAL;
+
+    /**
+     * True when retrying the same transport can plausibly succeed. Only a
+     * transport drop qualifies. Authentication, encoder, capture and internal
+     * faults are not retried: repeating them would only repeat the fault.
+     */
+    val isRecoverable: Boolean get() = this == TRANSPORT_FAILED
 
     /** One short user-facing line. Never contains URLs or keys. */
     fun describe(): String = when (this) {
         ENCODER_UNAVAILABLE -> "the device could not start this encoder"
         TRANSPORT_FAILED -> "the stream connection dropped"
+        AUTH_REFUSED -> "the destination refused the stream key"
         CAPTURE_LOST -> "screen capture ended"
+        CAPTURE_NO_FRAMES -> "screen capture produced no first frame"
+        CAPTURE_READ_FAILED -> "screen capture frame could not be read"
         INTERNAL -> "an internal error occurred"
     }
 
@@ -87,8 +109,14 @@ enum class FailureReason {
         TRANSPORT_FAILED ->
             "Check the stream URL and stream key for this destination and that the " +
                 "network is connected, then start again."
+        AUTH_REFUSED ->
+            "Check the stream key for this destination in its settings, then start again."
         CAPTURE_LOST ->
             "Screen sharing ended. Start again and approve screen capture when asked."
+        CAPTURE_NO_FRAMES ->
+            "Screen capture did not deliver a first frame. Save a pipeline recording of startup."
+        CAPTURE_READ_FAILED ->
+            "The capture texture could not be read. Save a pipeline recording of startup."
         INTERNAL ->
             "Start again. If it keeps happening, restart the app and send the diagnostic log."
     }
@@ -97,30 +125,36 @@ enum class FailureReason {
 /**
  * One pipeline's state, plus the facts needed to report it honestly.
  *
- * Immutable: every command returns a NEW [PipelineLifecycle]. That makes
- * "did B change when A failed?" a comparison, not a guess.
+ * Immutable: every command returns a NEW [PipelineLifecycle].
  */
 data class PipelineLifecycle(
     val id: String,
     val state: PipelineState = PipelineState.IDLE,
     val failure: FailureReason? = null,
     /** How many times this pipeline has been (re)started. Telemetry only. */
-    val startAttempts: Int = 0
+    val startAttempts: Int = 0,
+    /**
+     * Reconnect attempts begun in the current outage. Reset when the output
+     * next reaches LIVE, so each outage gets its own bounded budget.
+     */
+    val reconnectAttempts: Int = 0
 ) {
     /** Command: begin (or retry) this pipeline. Idempotent while active. */
     fun start(): PipelineLifecycle = when (state) {
         PipelineState.IDLE, PipelineState.FAILED, PipelineState.STOPPED ->
-            copy(state = PipelineState.STARTING, failure = null, startAttempts = startAttempts + 1)
-        PipelineState.STARTING, PipelineState.CONNECTED, PipelineState.LIVE -> this
+            copy(state = PipelineState.STARTING, failure = null, startAttempts = startAttempts + 1, reconnectAttempts = 0)
+        PipelineState.STARTING, PipelineState.CONNECTED, PipelineState.LIVE, PipelineState.RECONNECTING -> this
     }
 
     /**
      * The transport accepted the publish. Not LIVE yet: that needs media.
-     * Only a pipeline that is STARTING can connect, so a late connect
-     * callback after a stop or failure is ignored.
+     * Valid from STARTING (first connect) and RECONNECTING (a recovery attempt
+     * succeeded). A late connect after a stop or failure is ignored.
      */
-    fun onConnected(): PipelineLifecycle =
-        if (state == PipelineState.STARTING) copy(state = PipelineState.CONNECTED) else this
+    fun onConnected(): PipelineLifecycle = when (state) {
+        PipelineState.STARTING, PipelineState.RECONNECTING -> copy(state = PipelineState.CONNECTED)
+        else -> this
+    }
 
     /**
      * Media has been sent over the transport. The only route to LIVE.
@@ -128,23 +162,47 @@ data class PipelineLifecycle(
      * connected, and a late send after a stop is ignored.
      */
     fun onMediaSent(): PipelineLifecycle =
-        if (state == PipelineState.CONNECTED) copy(state = PipelineState.LIVE) else this
+        if (state == PipelineState.CONNECTED) {
+            copy(state = PipelineState.LIVE, failure = null, reconnectAttempts = 0)
+        } else {
+            this
+        }
 
     /**
-     * The pipeline failed on its own.
+     * A live (or connected) transport was lost and the output will recover.
+     * Only a transport that was up can enter recovery; a STARTING output is
+     * not recoverable here and is failed instead. From RECONNECTING, this
+     * records the latest failure and keeps the recovery episode open.
+     */
+    fun beginReconnect(reason: FailureReason): PipelineLifecycle = when (state) {
+        PipelineState.STARTING, PipelineState.LIVE, PipelineState.CONNECTED, PipelineState.RECONNECTING ->
+            copy(state = PipelineState.RECONNECTING, failure = reason)
+        else -> this
+    }
+
+    /** A recovery attempt has begun. Counts it against the outage's budget. */
+    fun reconnectAttemptStarted(): PipelineLifecycle =
+        if (state == PipelineState.RECONNECTING) copy(reconnectAttempts = reconnectAttempts + 1) else this
+
+    /**
+     * The pipeline failed for good. Valid from any active state, including
+     * RECONNECTING when the budget is spent or the failure is permanent.
      *
      * A failure while already STOPPED or FAILED is ignored: a late socket
-     * callback from a pipeline the user already stopped must not resurrect
-     * it as FAILED, which would misreport a deliberate stop as a fault.
+     * callback from a pipeline the user already stopped must not resurrect it
+     * as FAILED, which would misreport a deliberate stop as a fault.
      */
     fun fail(reason: FailureReason): PipelineLifecycle = when (state) {
-        PipelineState.STARTING, PipelineState.CONNECTED, PipelineState.LIVE ->
+        PipelineState.STARTING, PipelineState.CONNECTED, PipelineState.LIVE, PipelineState.RECONNECTING ->
             copy(state = PipelineState.FAILED, failure = reason)
         PipelineState.IDLE, PipelineState.FAILED, PipelineState.STOPPED -> this
     }
 
-    /** Command: stop this pipeline. Safe from any state. */
-    fun stop(): PipelineLifecycle = copy(state = PipelineState.STOPPED)
+    /**
+     * Command: stop this pipeline. Safe from any state. A deliberate stop is not a
+     * fault, so any earlier failure reason from a previous outage is cleared.
+     */
+    fun stop(): PipelineLifecycle = copy(state = PipelineState.STOPPED, failure = null)
 }
 
 /**
@@ -173,6 +231,10 @@ data class PipelineSet(
     fun onMediaSent(id: String): PipelineSet = byId(id)?.let { replace(it.onMediaSent()) } ?: this
     fun fail(id: String, reason: FailureReason): PipelineSet =
         byId(id)?.let { replace(it.fail(reason)) } ?: this
+    fun beginReconnect(id: String, reason: FailureReason): PipelineSet =
+        byId(id)?.let { replace(it.beginReconnect(reason)) } ?: this
+    fun reconnectAttemptStarted(id: String): PipelineSet =
+        byId(id)?.let { replace(it.reconnectAttemptStarted()) } ?: this
 
     /** Start every pipeline (session GO LIVE). */
     fun startAll(): PipelineSet = PipelineSet(pipelines.map { it.start() })
@@ -183,9 +245,12 @@ data class PipelineSet(
     /** True while at least one pipeline is delivering media. */
     val anyLive: Boolean get() = pipelines.any { it.state == PipelineState.LIVE }
 
+    /** True while at least one pipeline is recovering its transport. */
+    val anyReconnecting: Boolean get() = pipelines.any { it.state == PipelineState.RECONNECTING }
+
     /**
      * Every output is delivering media. False for an empty set, so it never
-     * reads as success, and false while any output is only CONNECTED.
+     * reads as success, and false while any output is only CONNECTED or RECONNECTING.
      */
     val allLive: Boolean get() = pipelines.isNotEmpty() && pipelines.all { it.state == PipelineState.LIVE }
 
@@ -193,11 +258,8 @@ data class PipelineSet(
     val allEnded: Boolean get() = pipelines.all { it.state.isTerminal }
 
     /**
-     * The session should keep running while ANY pipeline is active.
-     *
-     * This is the rule that makes "one destination disconnecting must not
-     * kill the other" real: the session tears down only when nothing is
-     * left to deliver.
+     * The session should keep running while ANY pipeline is active. A
+     * RECONNECTING output counts as active: it is still trying to deliver.
      */
     val sessionShouldContinue: Boolean get() = pipelines.any { it.state.isActive }
 
@@ -208,6 +270,9 @@ data class PipelineSet(
             PipelineState.STARTING -> "connecting"
             PipelineState.CONNECTED -> "connected, waiting for media"
             PipelineState.LIVE -> "live"
+            PipelineState.RECONNECTING ->
+                "reconnecting (attempt ${pipeline.reconnectAttempts.coerceAtLeast(1)} of " +
+                    "${OutputReconnectPolicy.MAX_ATTEMPTS})"
             PipelineState.STOPPED -> "stopped"
             PipelineState.FAILED -> "failed (" + (pipeline.failure?.describe() ?: "unknown") + ")"
         }

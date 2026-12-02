@@ -79,7 +79,9 @@ fun SceneDesignOrientation.other(): SceneDesignOrientation =
  */
 fun StreamScene.switchDesignOrientation(target: SceneDesignOrientation): StreamScene {
     if (target == orientation) return this
-    return copy(orientation = target, layers = layers.map { it.switchedPlacement() })
+    return copy(orientation = target, layers = layers.map { it.switchedPlacement() },
+        screenLayout = alternateScreenLayout ?: screenLayout,
+        alternateScreenLayout = if (!screenLayout.isLegacy || alternateScreenLayout != null) screenLayout else null)
 }
 
 /** One layer's half of [switchDesignOrientation] (adopt-or-swap). */
@@ -108,9 +110,10 @@ internal fun StreamSceneLayer.switchedPlacement(): StreamSceneLayer {
  */
 fun StreamScene.forOutputOrientation(output: SceneDesignOrientation?): StreamScene {
     if (output == null || output == orientation) {
-        return copy(layers = layers.map { it.copy(altPlacement = null) })
+        return copy(layers = layers.map { it.copy(altPlacement = null) }, alternateScreenLayout = null)
     }
-    return copy(layers = layers.map { it.materializedAlternate() })
+    return copy(layers = layers.map { it.materializedAlternate() },
+        screenLayout = alternateScreenLayout ?: screenLayout, alternateScreenLayout = null)
 }
 
 /** One layer's half of [forOutputOrientation] (adopt, then strip). */

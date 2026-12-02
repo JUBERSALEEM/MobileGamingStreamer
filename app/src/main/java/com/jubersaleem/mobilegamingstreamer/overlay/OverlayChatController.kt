@@ -1,5 +1,7 @@
 package com.jubersaleem.mobilegamingstreamer.overlay
 
+import com.jubersaleem.mobilegamingstreamer.ClayPalette
+import com.jubersaleem.mobilegamingstreamer.MgsPalette
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Handler
@@ -35,8 +37,10 @@ import com.jubersaleem.mobilegamingstreamer.chat.YouTubeAuthActivity
  */
 class OverlayChatController(
     private val service: FloatingControlService,
-    private val manager: ChatSessionManager
+    private val manager: ChatSessionManager,
+    palette: MgsPalette = ClayPalette
 ) {
+    private var chatColors = OverlayChatColors(palette)
     private val handler = Handler(Looper.getMainLooper())
     private val tick = object : Runnable {
         override fun run() {
@@ -78,8 +82,8 @@ class OverlayChatController(
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = dp(16).toFloat()
-                setColor(0xFF14141C.toInt())
-                setStroke(dp(1), 0xFF4A4A5E.toInt())
+                setColor(chatColors.card)
+                setStroke(dp(1), chatColors.stroke)
             }
             // Nested in the panel scroll: claim touches that start
             // here so the message list scrolls under the finger.
@@ -90,7 +94,7 @@ class OverlayChatController(
         }
         val box = LinearLayout(service).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(10), dp(8), dp(10), dp(8))
+            setPadding(dp(8), dp(6), dp(8), dp(6))
         }
         scroll.addView(box, LinearLayout.LayoutParams(-1, -2))
         messageBox = box
@@ -117,26 +121,28 @@ class OverlayChatController(
             hint = "Message chat…"
             setSingleLine(true)
             textSize = 11f
-            setTextColor(0xFFE9E7F5.toInt())
-            setHintTextColor(0xFF8E89A3.toInt())
+            setTextColor(chatColors.text)
+            setHintTextColor(chatColors.muted)
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = dp(16).toFloat()
-                setColor(0xFF1B1B25.toInt())
-                setStroke(dp(1), 0xFF4A4A5E.toInt())
+                setColor(chatColors.field)
+                setStroke(dp(1), chatColors.stroke)
             }
-            setPadding(dp(12), 0, dp(12), 0)
+            setPadding(dp(10), 0, dp(10), 0)
         }
         sendInput = input
         sendRow.addView(input, LinearLayout.LayoutParams(0, dp(48), 1f))
-        val send = smallButton("SEND").apply {
+        val send = smallButton("➤").apply {
+            contentDescription = "Send message"
+            background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(chatColors.accent, chatColors.button)).apply { cornerRadius = dp(18).toFloat(); setStroke(dp(1), chatColors.stroke) }
             setOnClickListener { sendTapped() }
         }
         sendRow.addView(send, LinearLayout.LayoutParams(dp(72), dp(48)))
         root.addView(sendRow)
 
         val outbox = TextView(service).apply {
-            setTextColor(0xFF8E89A3.toInt())
+            setTextColor(chatColors.muted)
             textSize = 10f
             typeface = Typeface.MONOSPACE
             setPadding(0, dp(2), 0, 0)
@@ -146,6 +152,29 @@ class OverlayChatController(
         root.addView(outbox)
         refresh()
         return root
+    }
+
+    /** Preserve text entry, providers and the existing single chat ticker. */
+    fun applyTheme(palette: MgsPalette) {
+        chatColors = OverlayChatColors(palette)
+        sendInput?.apply {
+            setTextColor(chatColors.text)
+            setHintTextColor(chatColors.muted)
+            (background as? GradientDrawable)?.apply {
+                setColor(chatColors.field)
+                setStroke(dp(1), chatColors.stroke)
+            }
+        }
+        listOf(ytCode, twCode, outboxLine).forEach { it?.setTextColor(chatColors.muted) }
+        listOf(ytLink, twLink, targetToggle).forEach { button ->
+            button?.setTextColor(chatColors.text)
+            (button?.background as? GradientDrawable)?.apply {
+                setColor(chatColors.button)
+                setStroke(dp(1), chatColors.stroke)
+            }
+        }
+        lastSnapshot = null
+        refresh()
     }
 
     fun start() {
@@ -167,7 +196,7 @@ class OverlayChatController(
         val name = if (id == ChatProviderId.YOUTUBE) "YouTube" else "Twitch"
         val status = TextView(service).apply {
             text = "$name: off"
-            setTextColor(0xFFB9B4CC.toInt())
+            setTextColor(chatColors.muted)
             textSize = 11f
             typeface = Typeface.MONOSPACE
         }
@@ -183,7 +212,7 @@ class OverlayChatController(
         }
         outer.addView(row)
         val code = TextView(service).apply {
-            setTextColor(0xFFF2C879.toInt())
+            setTextColor(chatColors.warning)
             textSize = 10f
             typeface = Typeface.MONOSPACE
             setTextIsSelectable(true)
@@ -278,7 +307,7 @@ class OverlayChatController(
         val name = label(id)
         if (!manager.isEnabled(id)) {
             status?.text = "$name: off"
-            status?.setTextColor(0xFF8E89A3.toInt())
+            status?.setTextColor(chatColors.muted)
             link?.text = "LINK"
             code.visibility = View.GONE
             return
@@ -295,10 +324,10 @@ class OverlayChatController(
             (provider?.reason?.let { " • $it" } ?: "")
         status?.setTextColor(
             when (state) {
-                ChatConnectionState.LIVE -> 0xFF6FD8E3.toInt()
-                ChatConnectionState.ERROR -> 0xFFFF8A7A.toInt()
-                ChatConnectionState.CONNECTING, ChatConnectionState.RECONNECTING -> 0xFFF2C879.toInt()
-                ChatConnectionState.DISCONNECTED -> 0xFFB9B4CC.toInt()
+                ChatConnectionState.LIVE -> chatColors.live
+                ChatConnectionState.ERROR -> chatColors.danger
+                ChatConnectionState.CONNECTING, ChatConnectionState.RECONNECTING -> chatColors.warning
+                ChatConnectionState.DISCONNECTED -> chatColors.muted
             }
         )
         when (val auth = manager.authState(id)) {
@@ -386,9 +415,9 @@ class OverlayChatController(
     private fun messageLine(message: ChatMessage): View {
         val badge = if (message.provider == ChatProviderId.YOUTUBE) "YT" else "TW"
         val badgeColor = if (message.provider == ChatProviderId.YOUTUBE) {
-            0xFFFF8A7A.toInt()
+            chatColors.danger
         } else {
-            0xFFB9A5F5.toInt()
+            chatColors.accent
         }
         val head = "[$badge] ${message.author}: "
         val full = SpannableString(head + message.text)
@@ -402,7 +431,7 @@ class OverlayChatController(
         )
         return TextView(service).apply {
             text = full
-            setTextColor(0xFFE9E7F5.toInt())
+            setTextColor(chatColors.text)
             textSize = 11f
             setPadding(0, dp(2), 0, dp(2))
         }
@@ -410,30 +439,30 @@ class OverlayChatController(
 
     private fun hintLine(text: String): View = TextView(service).apply {
         this.text = text
-        setTextColor(0xFF8E89A3.toInt())
+        setTextColor(chatColors.muted)
         textSize = 11f
     }
 
     private fun sectionLabel(text: String): View = TextView(service).apply {
         this.text = text
-        setTextColor(0xFF9C97B3.toInt())
+        setTextColor(chatColors.muted)
         textSize = 10f
         typeface = Typeface.DEFAULT_BOLD
-        setPadding(0, dp(9), 0, dp(3))
+        setPadding(0, dp(7), 0, dp(3))
     }
 
     private fun smallButton(label: String): Button = Button(service).apply {
         text = label
         textSize = 10f
         isAllCaps = false
-        setTextColor(0xFFE9E7F5.toInt())
+        setTextColor(chatColors.text)
         backgroundTintList = null
         background = GradientDrawable().apply {
             cornerRadius = dp(14).toFloat()
-            setColor(0xFF353542.toInt())
-            setStroke(dp(1), 0xFF4A4A5E.toInt())
+            setColor(chatColors.button)
+            setStroke(dp(1), chatColors.stroke)
         }
-        setPadding(dp(8), 0, dp(8), 0)
+        setPadding(dp(6), 0, dp(6), 0)
     }
 
     private fun codeView(id: ChatProviderId): TextView? =

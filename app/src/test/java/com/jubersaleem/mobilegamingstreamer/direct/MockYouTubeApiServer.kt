@@ -91,7 +91,9 @@ class MockYouTubeApiServer {
             path.contains("/channels") -> handleChannels(req)
             path.contains("/liveBroadcasts") -> handleBroadcasts(req)
             path.contains("/liveStreams") -> handleStreams(req)
-            path.contains("/liveChatMessages") || path.contains("/liveChat/messages") -> handleChatMessages(req)
+            // Exact documented route only: a legacy unrouted path must
+            // fail loudly (it would hide a route regression).
+            path.contains("/liveChat/messages") -> handleChatMessages(req)
             else -> json(404, errorBody(404, "notFound", "unknown path $path"))
         }
     }

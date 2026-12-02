@@ -16,6 +16,15 @@ class DirectStopCompletionStructureTest {
     }
 
     @Test
+    fun completionResultCannotOverwriteNewSession() {
+        val service = src("capture/RtmpBroadcastService.kt")
+        val worker = service.substringAfter("private fun requestDirectCompleteAsync").substringBefore("/** Poll exact broadcast")
+        assertTrue(worker.contains("DirectCompletionPolicy.action(lifecycle)"))
+        assertTrue(worker.contains("if (directCompletionGeneration.get() != generation) return@post"))
+        assertTrue(worker.indexOf("YouTubeDirectApi.getBroadcast(") < worker.indexOf("YouTubeDirectApi.transitionBroadcast("))
+    }
+
+    @Test
     fun stopRequestsDirectCompletionWithRetriesAndTimeoutHandling() {
         val service = src("capture/RtmpBroadcastService.kt")
         assertTrue(service.contains("requestDirectCompleteAsync("))

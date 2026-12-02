@@ -1,0 +1,11 @@
+PASS production OutputTransform: 34992 normal-phone/output cases; no tiny-both-axes viewport
+source=3120x1440 canvas=2560x1440 mode=FIT crop=Rect(left=0, top=0, width=3120, height=1440) viewport=Rect(left=0, top=129, width=2560, height=1182)
+source=3120x1440 canvas=2560x1440 mode=FILL crop=Rect(left=280, top=0, width=2560, height=1440) viewport=Rect(left=0, top=0, width=2560, height=1440)
+source=3120x1440 canvas=2560x1440 mode=CROP crop=Rect(left=280, top=0, width=2560, height=1440) viewport=Rect(left=0, top=0, width=2560, height=1440)
+source=3120x1440 canvas=1440x2560 mode=FIT crop=Rect(left=0, top=0, width=3120, height=1440) viewport=Rect(left=0, top=948, width=1440, height=664)
+source=3120x1440 canvas=1440x2560 mode=FILL crop=Rect(left=1155, top=0, width=810, height=1440) viewport=Rect(left=0, top=0, width=1440, height=2560)
+source=3120x1440 canvas=1440x2560 mode=CROP crop=Rect(left=1155, top=0, width=810, height=1440) viewport=Rect(left=0, top=0, width=1440, height=2560)
+PASS production CaptureTextureTransform: crop then producer, no compound scale in this fixture
+REPRODUCED SOURCE CONTRACT DEFECT: bottom bitmap quad samples v=0 (uploaded TOP row); top samples v=1 (BOTTOM row)
+REPRODUCED production teardown contract defect: complete=true with EGL action unacknowledged; retry suppressed
+LIMIT: no physical producer matrix, EGL window size, intermediate frame or receiver decoder was measured here

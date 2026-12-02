@@ -1,4 +1,5 @@
 plugins {
+    id("com.google.protobuf")
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
@@ -13,8 +14,8 @@ android {
         applicationId = "com.jubersaleem.mobilegamingstreamer"
         minSdk = 29
         targetSdk = 36
-        versionCode = 34
-        versionName = "0.5.27"
+        versionCode = 84
+        versionName = "0.5.73"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -76,6 +77,10 @@ android {
                 // Roborazzi README: hardware pixel-copy for accurate
                 // shadows and elevation in screenshots.
                 it.systemProperty("robolectric.pixelCopyRenderMode", "hardware")
+                // Resolve the same instrumented Android runtimes from Maven
+                // Central's canonical endpoint, not the repo1 alias. No tests
+                // or runtime-artifact checks are disabled on download failure.
+                it.systemProperty("robolectric.dependency.repo.url", "https://repo.maven.apache.org/maven2")
                 // R1-R3: screenshot tests record PNG artifacts for
                 // human review (R10 introduces golden verify).
                 // Compose assertions in the same tests still gate.
@@ -93,6 +98,11 @@ android {
 }
 
 dependencies {
+    implementation("io.grpc:grpc-okhttp:1.75.0")
+    implementation("io.grpc:grpc-stub:1.75.0")
+    implementation("io.grpc:grpc-protobuf-lite:1.75.0")
+    implementation("com.google.protobuf:protobuf-javalite:4.31.1")
+    implementation(project(":scene-engine"))
     implementation(platform("androidx.compose:compose-bom:2025.10.01"))
     implementation("androidx.activity:activity-compose:1.11.0")
     // Lint gate (InvalidFragmentVersionForActivityResult): pin fragment
@@ -104,11 +114,15 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.9.4")
-    implementation("com.github.pedroSG94.RootEncoder:library:2.8.1")
+    implementation("com.github.pedroSG94.RootEncoder:library:2.8.1") {
+        exclude(group = "com.github.pedroSG94.RootEncoder", module = "rtmp")
+    }
+    implementation(project(":rtmp-transport"))
     // YouTube chat: Play-services authorization (AuthorizationClient).
     // No secret — the Android OAuth client binds package + SHA-1.
     implementation("com.google.android.gms:play-services-auth:20.7.0")
 
+    testImplementation("io.grpc:grpc-inprocess:1.75.0")
     testImplementation("junit:junit:4.13.2")
     // R1-R3 Scene Studio UI tests (JVM via Robolectric; screenshots
     // via Roborazzi — no emulator needed). Excluded from the kotlinc
@@ -130,4 +144,14 @@ dependencies {
     androidTestImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
+}
+
+// Only the documented YouTube server-streaming chat schema needs protobuf codegen.
+protobuf {
+    protoc { artifact = "com.google.protobuf:protoc:4.31.1" }
+    generateProtoTasks {
+        all().configureEach {
+            builtins { create("java") { option("lite") } }
+        }
+    }
 }

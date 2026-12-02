@@ -1,5 +1,9 @@
 package com.jubersaleem.mobilegamingstreamer.studio.home
 
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactSpace
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactSp
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactLineSp
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -63,7 +67,7 @@ fun ScenesHomeScreen(
     var pickerOpen by remember { mutableStateOf(false) }
     Column(
         modifier = Modifier.testTag("scenes_home"),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        verticalArrangement = Arrangement.spacedBy(14.compactSpace)
     ) {
         ClayPageHeader(
             eyebrow = "Scene Studio",
@@ -104,8 +108,8 @@ fun ScenesHomeScreen(
             Text(
                 text = "This collection is empty. Add scenes below — they stay in All Scenes too.",
                 color = p.muted,
-                fontSize = 12.sp,
-                lineHeight = 18.sp
+                fontSize = 12.compactSp,
+                lineHeight = 18.compactLineSp
             )
         }
         if (visibleScenes.isEmpty() && !viewingCustomCollection) {

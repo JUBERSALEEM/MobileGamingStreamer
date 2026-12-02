@@ -1,0 +1,352 @@
+[
+  {
+    "path": "app/src/main/java/com/jubersaleem/mobilegamingstreamer/AdvancedSettingsPage.kt",
+    "status": "compact-tokens",
+    "reason": "Visual spacing/corners/text use shared compact metrics; semantic touch dimensions untouched."
+  },
+  {
+    "path": "app/src/main/java/com/jubersaleem/mobilegamingstreamer/AetherSettingsPage.kt",
+    "status": "compact-tokens",
+    "reason": "Visual spacing/corners/text use shared compact metrics; semantic touch dimensions untouched."
+  },
+  {
+    "path": "app/src/main/java/com/jubersaleem/mobilegamingstreamer/AppShell.kt",
+    "status": "compact-tokens",
+    "reason": "Visual spacing/corners/text use shared compact metrics; semantic touch dimensions untouched."
+  },
+  {
+    "path": "app/src/main/java/com/jubersaleem/mobilegamingstreamer/AppTheme.kt",
+    "status": "compact-tokens",
+    "reason": "Visual spacing/corners/text use shared compact metrics; semantic touch dimensions untouched."
+  },
+  {
+    "path": "app/src/main/java/com/jubersaleem/mobilegamingstreamer/AppearancePage.kt",
+    "status": "compact-tokens",
+    "reason": "Visual spacing/corners/text use shared compact metrics; semantic touch dimensions untouched."
+  },
+  {
+    "path": "app/src/main/java/com/jubersaleem/mobilegamingstreamer/BroadcastManagerPage.kt",
+    "status": "compact-tokens",
+    "reason": "Visual spacing/corners/text use shared compact metrics; semantic touch dimensions untouched."
+  },
+  {
+    "path": "app/src/main/java/com/jubersaleem/mobilegamingstreamer/AudioStudioActivity.kt",
+    "status": "native-controls",
+    "reason": "Density-correct compact spacing and typography; 48dp minimum controls with wrapping buttons; font scaling retained."
+  },
+  {
+    "path": "app/src/main/java/com/jubersaleem/mobilegamingstreamer/ClayMaterial.kt",
+    "status": "reviewed-separately",
+    "reason": "Native overlay/capture owner, preview geometry or material/motion helper; no blanket scale."
+  },
+  {
+    "path": "app/src/main/java/com/jubersaleem/mobilegamingstreamer/ClayComponents.kt",
+    "status": "compact-tokens",
+    "reason": "Visual spacing/corners/text use shared compact metrics; semantic touch dimensions untouched."
+  },
+  {
+    "path": "app/src/main/java/com/jubersaleem/mobilegamingstreamer/DiagnosticsPage.kt",
+    "status": "compact-tokens",
+    "reason": "Visual spacing/corners/text use shared compact metrics; semantic touch dimensions untouched."
+  },
+  {
+    "path": "app/src/main/java/com/jubersaleem/mobilegamingstreamer/GlassMaterial.kt",
+    "status": "reviewed-separately",
+    "reason": "Native overlay/capture owner, preview geometry or material/motion helper; no blanket scale."
+  },
+  {
+    "path": "app/src/main/java/com/jubersaleem/mobilegamingstreamer/NeuLiveQualityCard.kt",
+    "status": "compact-tokens",
+    "reason": "Visual spacing/corners/text use shared compact metrics; semantic touch dimensions untouched."
+  },
+  {
+    "path": "app/src/main/java/com/jubersaleem/mobilegamingstreamer/NeuSky.kt",
+    "status": "reviewed-separately",
+    "reason": "Native overlay/capture owner, preview geometry or material/motion helper; no blanket scale."
+  },
+  {
+    "path": "app/src/main/java/com/jubersaleem/mobilegamingstreamer/PipelineDiagnosticsCard.kt",
+    "status": "compact-tokens",
+    "reason": "Visual spacing/corners/text use shared compact metrics; semantic touch dimensions untouched."
+  },
+  {
+    "path": "app/src/main/java/com/jubersaleem/mobilegamingstreamer/ProductPages.kt",
+    "status": "compact-tokens",
+    "reason": "Visual spacing/corners/text use shared compact metrics; semantic touch dimensions untouched."
+  },
+  {
+    "path": "app/src/main/java/com/jubersaleem/mobilegamingstreamer/RtmpPlatformPicker.kt",
+    "status": "compact-tokens",
+    "reason": "Visual spacing/corners/text use shared compact metrics; semantic touch dimensions untouched."
+  },
+  {
+    "path": "app/src/main/java/com/jubersaleem/mobilegamingstreamer/SettingsThemeTokens.kt",
+    "status": "inherits-shared-components",
+    "reason": "Visual spacing/corners/text use shared compact metrics; semantic touch dimensions untouched."
+  },
+  {
+    "path": "app/src/main/java/com/jubersaleem/mobilegamingstreamer/StartupPipelineDialog.kt",
+    "status": "compact-tokens",
+    "reason": "Visual spacing/corners/text use shared compact metrics; semantic touch dimensions untouched."
+  },
+  {
+    "path": "app/src/main/java/com/jubersaleem/mobilegamingstreamer/StreamControlCentre.kt",
+    "status": "compact-tokens",
+    "reason": "Visual spacing/corners/text use shared compact metrics; semantic touch dimensions untouched."
+  },
+  {
+    "path": "app/src/main/java/com/jubersaleem/mobilegamingstreamer/StudioMaterialSlider.kt",
+    "status": "inherits-shared-components",
+    "reason": "Visual spacing/corners/text use shared compact metrics; semantic touch dimensions untouched."
+  },
+  {
+    "path": "app/src/main/java/com/jubersaleem/mobilegamingstreamer/StudioPages.kt",
+    "status": "compact-tokens",
+    "reason": "Visual spacing/corners/text use shared compact metrics; semantic touch dimensions untouched."
+  },
+  {
+    "path": "app/src/main/java/com/jubersaleem/mobilegamingstreamer/StudioTopPanel.kt",
+    "status": "compact-tokens",
+    "reason": "Visual spacing/corners/text use shared compact metrics; semantic touch dimensions untouched."
+  },
+  {
+    "path": "app/src/main/java/com/jubersaleem/mobilegamingstreamer/overlay/ArcDestinationListView.kt",
+    "status": "native-chrome",
+    "reason": "Compact padding only, plus destination decorative arrow; window size, dragging, text captions, touch bounds and runtime logic preserved."
+  },
+  {
+    "path": "app/src/main/java/com/jubersaleem/mobilegamingstreamer/overlay/FloatingControlService.kt",
+    "status": "native-chrome",
+    "reason": "Compact padding only, plus destination decorative arrow; window size, dragging, text captions, touch bounds and runtime logic preserved."
+  },
+  {
+    "path": "app/src/main/java/com/jubersaleem/mobilegamingstreamer/overlay/LiveDashboardView.kt",
+    "status": "reviewed-separately",
+    "reason": "Native overlay/capture owner, preview geometry or material/motion helper; no blanket scale."
+  },
+  {
+    "path": "app/src/main/java/com/jubersaleem/mobilegamingstreamer/overlay/OverlayChatCardsController.kt",
+    "status": "native-chrome",
+    "reason": "Compact padding only, plus destination decorative arrow; window size, dragging, text captions, touch bounds and runtime logic preserved."
+  },
+  {
+    "path": "app/src/main/java/com/jubersaleem/mobilegamingstreamer/overlay/OverlayChatController.kt",
+    "status": "native-chrome",
+    "reason": "Compact padding only, plus destination decorative arrow; window size, dragging, text captions, touch bounds and runtime logic preserved."
+  },
+  {
+    "path": "app/src/main/java/com/jubersaleem/mobilegamingstreamer/product/DestinationSettingsPage.kt",
+    "status": "compact-tokens",
+    "reason": "Visual spacing/corners/text use shared compact metrics; semantic touch dimensions untouched."
+  },
+  {
+    "path": "app/src/main/java/com/jubersaleem/mobilegamingstreamer/product/MgsPillToggle.kt",
+    "status": "compact-tokens",
+    "reason": "Visual spacing/corners/text use shared compact metrics; semantic touch dimensions untouched."
+  },
+  {
+    "path": "app/src/main/java/com/jubersaleem/mobilegamingstreamer/product/OrientationLanesCard.kt",
+    "status": "compact-tokens",
+    "reason": "Visual spacing/corners/text use shared compact metrics; semantic touch dimensions untouched."
+  },
+  {
+    "path": "app/src/main/java/com/jubersaleem/mobilegamingstreamer/studio/ReferenceSceneStudio.kt",
+    "status": "compact-tokens",
+    "reason": "Visual spacing/corners/text use shared compact metrics; semantic touch dimensions untouched."
+  },
+  {
+    "path": "app/src/main/java/com/jubersaleem/mobilegamingstreamer/studio/SceneStudioHome.kt",
+    "status": "compact-tokens",
+    "reason": "Visual spacing/corners/text use shared compact metrics; semantic touch dimensions untouched."
+  },
+  {
+    "path": "app/src/main/java/com/jubersaleem/mobilegamingstreamer/studio/accounts/AccountsPage.kt",
+    "status": "compact-tokens",
+    "reason": "Visual spacing/corners/text use shared compact metrics; semantic touch dimensions untouched."
+  },
+  {
+    "path": "app/src/main/java/com/jubersaleem/mobilegamingstreamer/studio/canvas/SceneCanvas.kt",
+    "status": "reviewed-separately",
+    "reason": "Native overlay/capture owner, preview geometry or material/motion helper; no blanket scale."
+  },
+  {
+    "path": "app/src/main/java/com/jubersaleem/mobilegamingstreamer/studio/canvas/SceneCanvasOrientationSelector.kt",
+    "status": "inherits-shared-components",
+    "reason": "Visual spacing/corners/text use shared compact metrics; semantic touch dimensions untouched."
+  },
+  {
+    "path": "app/src/main/java/com/jubersaleem/mobilegamingstreamer/studio/canvas/ScenePreviewMeasure.kt",
+    "status": "reviewed-separately",
+    "reason": "Native overlay/capture owner, preview geometry or material/motion helper; no blanket scale."
+  },
+  {
+    "path": "app/src/main/java/com/jubersaleem/mobilegamingstreamer/studio/canvas/SceneScreenLayoutControls.kt",
+    "status": "compact-tokens",
+    "reason": "Visual spacing/corners/text use shared compact metrics; semantic touch dimensions untouched."
+  },
+  {
+    "path": "app/src/main/java/com/jubersaleem/mobilegamingstreamer/studio/chat/ChatStatusPanel.kt",
+    "status": "compact-tokens",
+    "reason": "Visual spacing/corners/text use shared compact metrics; semantic touch dimensions untouched."
+  },
+  {
+    "path": "app/src/main/java/com/jubersaleem/mobilegamingstreamer/studio/home/CollectionSelector.kt",
+    "status": "compact-tokens",
+    "reason": "Visual spacing/corners/text use shared compact metrics; semantic touch dimensions untouched."
+  },
+  {
+    "path": "app/src/main/java/com/jubersaleem/mobilegamingstreamer/studio/home/SceneHomeCard.kt",
+    "status": "compact-tokens",
+    "reason": "Visual spacing/corners/text use shared compact metrics; semantic touch dimensions untouched."
+  },
+  {
+    "path": "app/src/main/java/com/jubersaleem/mobilegamingstreamer/studio/home/ImportPreviewDialog.kt",
+    "status": "compact-tokens",
+    "reason": "Visual spacing/corners/text use shared compact metrics; semantic touch dimensions untouched."
+  },
+  {
+    "path": "app/src/main/java/com/jubersaleem/mobilegamingstreamer/studio/home/MiniScenePreview.kt",
+    "status": "compact-tokens",
+    "reason": "Visual spacing/corners/text use shared compact metrics; semantic touch dimensions untouched."
+  },
+  {
+    "path": "app/src/main/java/com/jubersaleem/mobilegamingstreamer/studio/home/ScenesHomeScreen.kt",
+    "status": "compact-tokens",
+    "reason": "Visual spacing/corners/text use shared compact metrics; semantic touch dimensions untouched."
+  },
+  {
+    "path": "app/src/main/java/com/jubersaleem/mobilegamingstreamer/studio/home/TemplatePickerSheet.kt",
+    "status": "compact-tokens",
+    "reason": "Visual spacing/corners/text use shared compact metrics; semantic touch dimensions untouched."
+  },
+  {
+    "path": "app/src/main/java/com/jubersaleem/mobilegamingstreamer/studio/components/LayerControls.kt",
+    "status": "compact-tokens",
+    "reason": "Visual spacing/corners/text use shared compact metrics; semantic touch dimensions untouched."
+  },
+  {
+    "path": "app/src/main/java/com/jubersaleem/mobilegamingstreamer/studio/components/RenameDialog.kt",
+    "status": "compact-tokens",
+    "reason": "Visual spacing/corners/text use shared compact metrics; semantic touch dimensions untouched."
+  },
+  {
+    "path": "app/src/main/java/com/jubersaleem/mobilegamingstreamer/studio/components/SceneErrorBanner.kt",
+    "status": "compact-tokens",
+    "reason": "Visual spacing/corners/text use shared compact metrics; semantic touch dimensions untouched."
+  },
+  {
+    "path": "app/src/main/java/com/jubersaleem/mobilegamingstreamer/studio/components/StudioEmptyState.kt",
+    "status": "compact-tokens",
+    "reason": "Visual spacing/corners/text use shared compact metrics; semantic touch dimensions untouched."
+  },
+  {
+    "path": "app/src/main/java/com/jubersaleem/mobilegamingstreamer/studio/editor/SceneEditorToolbar.kt",
+    "status": "compact-tokens",
+    "reason": "Visual spacing/corners/text use shared compact metrics; semantic touch dimensions untouched."
+  },
+  {
+    "path": "app/src/main/java/com/jubersaleem/mobilegamingstreamer/studio/editor/SceneEditorTopBar.kt",
+    "status": "compact-tokens",
+    "reason": "Visual spacing/corners/text use shared compact metrics; semantic touch dimensions untouched."
+  },
+  {
+    "path": "app/src/main/java/com/jubersaleem/mobilegamingstreamer/studio/inspector/LayerInspectorSheet.kt",
+    "status": "compact-tokens",
+    "reason": "Visual spacing/corners/text use shared compact metrics; semantic touch dimensions untouched."
+  },
+  {
+    "path": "app/src/main/java/com/jubersaleem/mobilegamingstreamer/studio/layers/LayerManagerSheet.kt",
+    "status": "compact-tokens",
+    "reason": "Visual spacing/corners/text use shared compact metrics; semantic touch dimensions untouched."
+  },
+  {
+    "path": "app/src/main/java/com/jubersaleem/mobilegamingstreamer/studio/live/LiveTransitionSection.kt",
+    "status": "compact-tokens",
+    "reason": "Visual spacing/corners/text use shared compact metrics; semantic touch dimensions untouched."
+  },
+  {
+    "path": "app/src/main/java/com/jubersaleem/mobilegamingstreamer/studio/sources/SourcePickerSheet.kt",
+    "status": "compact-tokens",
+    "reason": "Visual spacing/corners/text use shared compact metrics; semantic touch dimensions untouched."
+  },
+  {
+    "path": "app/src/main/java/com/jubersaleem/mobilegamingstreamer/studio/themes/ThemePickerSheet.kt",
+    "status": "compact-tokens",
+    "reason": "Visual spacing/corners/text use shared compact metrics; semantic touch dimensions untouched."
+  },
+  {
+    "path": "scene-engine/src/main/java/com/arcstream/studio/capture/ScreenCapture.kt",
+    "status": "reviewed-separately",
+    "reason": "Native overlay/capture owner, preview geometry or material/motion helper; no blanket scale."
+  },
+  {
+    "path": "scene-engine/src/main/java/com/arcstream/studio/ui/components/AddSourceSheet.kt",
+    "status": "compact-tokens",
+    "reason": "Visual spacing/corners/text use shared compact metrics; semantic touch dimensions untouched."
+  },
+  {
+    "path": "scene-engine/src/main/java/com/arcstream/studio/ui/components/MediaPicker.kt",
+    "status": "inherits-shared-components",
+    "reason": "Visual spacing/corners/text use shared compact metrics; semantic touch dimensions untouched."
+  },
+  {
+    "path": "scene-engine/src/main/java/com/arcstream/studio/ui/components/NeumorphicComponents.kt",
+    "status": "compact-tokens",
+    "reason": "Visual spacing/corners/text use shared compact metrics; semantic touch dimensions untouched."
+  },
+  {
+    "path": "scene-engine/src/main/java/com/arcstream/studio/ui/components/PlatformIcons.kt",
+    "status": "compact-tokens",
+    "reason": "Visual spacing/corners/text use shared compact metrics; semantic touch dimensions untouched."
+  },
+  {
+    "path": "scene-engine/src/main/java/com/arcstream/studio/ui/components/SceneBackgroundSheet.kt",
+    "status": "compact-tokens",
+    "reason": "Visual spacing/corners/text use shared compact metrics; semantic touch dimensions untouched."
+  },
+  {
+    "path": "scene-engine/src/main/java/com/arcstream/studio/ui/components/SceneBackgroundView.kt",
+    "status": "reviewed-separately",
+    "reason": "Native overlay/capture owner, preview geometry or material/motion helper; no blanket scale."
+  },
+  {
+    "path": "scene-engine/src/main/java/com/arcstream/studio/ui/components/SceneCanvas.kt",
+    "status": "reviewed-separately",
+    "reason": "Native overlay/capture owner, preview geometry or material/motion helper; no blanket scale."
+  },
+  {
+    "path": "scene-engine/src/main/java/com/arcstream/studio/ui/components/SceneEditorScreen.kt",
+    "status": "compact-tokens",
+    "reason": "Visual spacing/corners/text use shared compact metrics; semantic touch dimensions untouched."
+  },
+  {
+    "path": "scene-engine/src/main/java/com/arcstream/studio/ui/components/SourceCropSheet.kt",
+    "status": "compact-tokens",
+    "reason": "Visual spacing/corners/text use shared compact metrics; semantic touch dimensions untouched."
+  },
+  {
+    "path": "scene-engine/src/main/java/com/arcstream/studio/ui/components/TemplateGallerySheet.kt",
+    "status": "compact-tokens",
+    "reason": "Visual spacing/corners/text use shared compact metrics; semantic touch dimensions untouched."
+  },
+  {
+    "path": "scene-engine/src/main/java/com/arcstream/studio/ui/motion/NeumorphicMotion.kt",
+    "status": "reviewed-separately",
+    "reason": "Native overlay/capture owner, preview geometry or material/motion helper; no blanket scale."
+  },
+  {
+    "path": "scene-engine/src/main/java/com/arcstream/studio/ui/theme/ArcTheme.kt",
+    "status": "inherits-shared-components",
+    "reason": "Visual spacing/corners/text use shared compact metrics; semantic touch dimensions untouched."
+  },
+  {
+    "path": "scene-engine/src/main/java/com/arcstream/studio/ui/theme/ArcThemeStore.kt",
+    "status": "reviewed-separately",
+    "reason": "Native overlay/capture owner, preview geometry or material/motion helper; no blanket scale."
+  },
+  {
+    "path": "scene-engine/src/main/java/com/jubersaleem/mobilegamingstreamer/sceneengine/SceneEngineEditor.kt",
+    "status": "inherits-shared-components",
+    "reason": "Visual spacing/corners/text use shared compact metrics; semantic touch dimensions untouched."
+  }
+]

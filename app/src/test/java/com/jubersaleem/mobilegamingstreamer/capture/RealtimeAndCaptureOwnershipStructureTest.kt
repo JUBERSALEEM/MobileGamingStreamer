@@ -26,16 +26,16 @@ class RealtimeAndCaptureOwnershipStructureTest {
     fun theRenderLoopPacesEachOutputToItsOwnFrameRate() {
         val engine = src("capture/DualOutputEngine.kt")
         assertTrue(
-            "render loop must gate each output with OutputFramePacing",
-            engine.contains("OutputFramePacing.isPresentDue(")
+            "render loop must gate each output with its phase-preserving clock",
+            engine.contains(".take(nowNs, gotFrame")
         )
         assertTrue(
             "pacing must use the output's own configured rate",
-            engine.contains("OutputFramePacing.periodNsFor(pipeline.output.fps)")
+            engine.contains("OutputFrameClock(pipeline.output.fps)")
         )
         assertTrue(
             "presentation must be tracked per output, not once for all outputs",
-            engine.contains("val lastPresentNs = HashMap<String, Long>()")
+            engine.contains("val outputClocks = HashMap<String, OutputFrameClock>()")
         )
     }
 

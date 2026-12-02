@@ -1,0 +1,82 @@
+#!/usr/bin/env python3
+"""Source-contract checks, NOT execution of codecs, EGL, audio or RTMP."""
+from pathlib import Path
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+CAPTURE = ROOT / "app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture"
+ENGINE = (CAPTURE / "DualOutputEngine.kt").read_text()
+PIPELINE = (CAPTURE / "OutputPipeline.kt").read_text()
+
+
+def function(text, signature, next_signature):
+    return text.split(signature, 1)[1].split(next_signature, 1)[0]
+
+
+class MultistreamHardening(unittest.TestCase):
+    def test_audio_fanout_uses_a_snapshot_and_independent_cursor(self):
+        callback = function(ENGINE, "override fun getAudioData(", "override fun onAudioFormat")
+        self.assertIn("for (pipeline in snapshot())", callback)
+        self.assertNotIn("for (pipeline in pipelines)", callback)
+        self.assertIn("buffer.duplicate(), frameInfo", PIPELINE)
+        self.assertIn("set(info.offset, info.size, info.presentationTimeUs, info.flags)", PIPELINE)
+
+    def test_audio_metadata_precedes_connect_and_uses_engine_rate(self):
+        configure = function(PIPELINE, "private fun configure(", "/** Connect the first")
+        self.assertIn("client.setAudioInfo(audioSampleRate, true)", configure)
+        self.assertIn("audioSampleRate = audioSampleRate", ENGINE)
+        self.assertNotIn("setAudioInfo(SAMPLE_RATE", PIPELINE)
+
+    def test_first_connection_is_suspended_and_keyframe_gated(self):
+        self.assertIn("private var suspended = true", PIPELINE)
+        self.assertIn("private var awaitingKeyframe = true", PIPELINE)
+        self.assertIn("if (closed || suspended) return", PIPELINE)
+
+    def test_connected_without_media_has_deadline(self):
+        connected = function(ENGINE, "private fun transportConnected(", "private fun transportLost(")
+        self.assertIn("scheduleLocked(id, OutputReconnectPolicy.ATTEMPT_TIMEOUT_MS)", connected)
+        expired = function(ENGINE, "private fun attemptTimedOut(", "private fun scheduleLocked(")
+        self.assertNotIn("hasConnected(generation)", expired)
+        self.assertIn("onlyIfNoMedia = true", expired)
+        lost = function(ENGINE, "private fun transportLost(", "private fun attemptReconnect(")
+        self.assertIn("if (onlyIfNoMedia && before == PipelineState.LIVE) return", lost)
+        live = function(ENGINE, "private fun promoteToLive(", "private val outputs")
+        self.assertIn("if (becameLive) cancelTimerLocked(id)", live)
+
+    def test_stop_never_moves_live_egl_context_to_caller(self):
+        stop = function(ENGINE, "fun stopPipeline(", "private fun retireTerminalPipelinesOnRenderThread(")
+        self.assertNotIn("eglMakeCurrent", stop)
+        self.assertNotIn("eglDestroySurface", stop)
+        self.assertIn("retireTerminalPipelinesOnRenderThread()", ENGINE)
+
+    def test_teardown_waits_for_render_owner_before_egl_destruction(self):
+        release = ENGINE.split("private fun releaseInternal(", 1)[1]
+        self.assertLess(release.index("worker.join()"), release.index("EGL14.eglDestroySurface"))
+        self.assertNotIn("join(1_500)", release)
+        self.assertIn("EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT)", ENGINE)
+
+    def test_render_failures_do_not_silently_keep_live_state(self):
+        self.assertIn("failOutput(pipeline.id, FailureReason.INTERNAL)", ENGINE)
+        self.assertIn("failOutput(input.id, FailureReason.CAPTURE_NO_FRAMES)", ENGINE)
+        self.assertIn("failOutput(input.id, FailureReason.CAPTURE_READ_FAILED)", ENGINE)
+
+    def test_shared_encoder_late_outputs_replay_cached_metadata(self):
+        shared = (CAPTURE / "MultiRtmpStream.kt").read_text()
+        register = function(shared, "fun addExtraOutput(", "/** Extra-output handles")
+        self.assertLess(register.index("latestVideoInfo?.let"), register.index("extraClients.add(client)"))
+        self.assertLess(register.index("latestAudioInfo?.let"), register.index("extraClients.add(client)"))
+        self.assertIn("latestAudioInfo = sampleRate to isStereo", shared)
+        self.assertIn("latestVideoInfo = VideoInfo(copy(sps)", shared)
+        self.assertIn("@Synchronized\n    fun addExtraOutput", shared)
+        self.assertIn("@Synchronized\n    override fun onVideoInfoImp", shared)
+
+    def test_pipeline_release_has_an_idempotent_guard(self):
+        release = PIPELINE.split("fun release()", 1)[1]
+        self.assertLess(release.index("releaseCompletion.runOnce"), release.index("closed = true"))
+        self.assertIn("}.join()", release)
+        self.assertIn("awaitWorkerExit(drainThread)", release)
+        self.assertNotIn("join(1_000)", release)
+
+
+if __name__ == "__main__":
+    unittest.main()

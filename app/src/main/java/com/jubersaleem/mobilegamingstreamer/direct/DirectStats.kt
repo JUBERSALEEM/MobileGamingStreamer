@@ -35,7 +35,7 @@ import com.jubersaleem.mobilegamingstreamer.chat.YouTubeChatApi
  */
 object DirectStats {
     /** Crawl pace: 1 unit/minute keeps a 2h session under 130 units. */
-    const val POLL_INTERVAL_MS = 60_000L
+    const val POLL_INTERVAL_MS = 300_000L
     const val COST = 1
 
     data class Stats(
@@ -55,7 +55,16 @@ object DirectStats {
          * still `ready`, in which case a local timer would claim
          * minutes of "live" time that never happened on YouTube.
          */
-        val actualStartMs: Long? = null
+        val actualStartMs: Long? = null,
+        /**
+         * `statistics.likeCount` — likes the video has accumulated
+         * (null = omitted). YouTube does not publish a live-only like
+         * delta; this is the video's running total, refreshed with
+         * every poll at no extra quota (same videos.list answer).
+         */
+        val likes: Long? = null,
+        /** `liveStreamingDetails.actualEndTime` (null = still live/unknown). */
+        val actualEndMs: Long? = null
     )
 
     sealed interface Outcome {
@@ -90,7 +99,7 @@ object DirectStats {
             mapOf("Authorization" to "Bearer $accessToken")
         ) ?: return Outcome.Unavailable(DirectErrors.transport())
         if (result.code != 200) {
-            val error = YouTubeChatApi.parseApiError(result.body, result.code, "videos.list")
+            val error = YouTubeChatApi.parseApiError(result.body, result.code, "videos.list", YouTubeChatApi.transportMetaOf(result))
             if (QuotaAccounting.settle(YouTubeChatApi.ApiOutcome.Error(error)) ==
                 QuotaAccounting.Settlement.REFUND
             ) {
@@ -107,19 +116,32 @@ object DirectStats {
                     YouTubeChatApi.ApiError(result.code, "empty_response", "No video in the answer.")
                 )
             )
-        return Outcome.Ok(
-            Stats(
-                concurrentViewers = item.obj("liveStreamingDetails")
-                    ?.str("concurrentViewers")?.toLongOrNull()?.coerceAtLeast(0L),
-                totalViews = item.obj("statistics")
-                    ?.str("viewCount")?.toLongOrNull()?.coerceAtLeast(0L),
-                polledAtMs = transport.wallMs(),
-                actualStartMs = parseIsoUtcMs(
-                    item.obj("liveStreamingDetails")?.str("actualStartTime")
-                )
+        return Outcome.Ok(statsFromItem(item, transport.wallMs()))
+    }
+
+    /**
+     * Parse ONE videos.list item into [Stats] (unit-tested): the ONE
+     * combined request carries concurrentViewers, total views, likes
+     * AND the actual start/end instants — null means "not published
+     * yet" (never zero). `actualEndTime` from the SAME response feeds
+     * external-end detection without a second liveBroadcasts.list.
+     */
+    internal fun statsFromItem(item: JsonLite.Value, polledAtMs: Long): Stats =
+        Stats(
+            concurrentViewers = item.obj("liveStreamingDetails")
+                ?.str("concurrentViewers")?.toLongOrNull()?.coerceAtLeast(0L),
+            totalViews = item.obj("statistics")
+                ?.str("viewCount")?.toLongOrNull()?.coerceAtLeast(0L),
+            likes = item.obj("statistics")
+                ?.str("likeCount")?.toLongOrNull()?.coerceAtLeast(0L),
+            polledAtMs = polledAtMs,
+            actualStartMs = parseIsoUtcMs(
+                item.obj("liveStreamingDetails")?.str("actualStartTime")
+            ),
+            actualEndMs = parseIsoUtcMs(
+                item.obj("liveStreamingDetails")?.str("actualEndTime")
             )
         )
-    }
 
     /**
      * Parse YouTube's RFC3339 UTC timestamp (`2026-11-24T13:42:05Z`, and

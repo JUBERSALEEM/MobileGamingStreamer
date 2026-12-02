@@ -1,5 +1,9 @@
 package com.jubersaleem.mobilegamingstreamer.studio.components
 
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactSpace
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactCorner
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactSp
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -34,20 +38,20 @@ fun SceneErrorBanner(sceneError: String?, onDismiss: () -> Unit) {
             .fillMaxWidth()
             .clayMaterial(
                 palette = p,
-                shape = RoundedCornerShape(18.dp),
+                shape = RoundedCornerShape(18.compactCorner),
                 fill = p.warningSoft,
                 rank = ClayRank.Control,
                 drop = false
             )
-            .clip(RoundedCornerShape(18.dp))
-            .padding(horizontal = 14.dp, vertical = 10.dp),
+            .clip(RoundedCornerShape(18.compactCorner))
+            .padding(horizontal = 14.compactSpace, vertical = 10.compactSpace),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
+        horizontalArrangement = Arrangement.spacedBy(10.compactSpace)
     ) {
         Text(
             text = sceneError,
             color = p.text,
-            fontSize = 12.sp,
+            fontSize = 12.compactSp,
             fontWeight = FontWeight.SemiBold,
             modifier = Modifier.weight(1f)
         )

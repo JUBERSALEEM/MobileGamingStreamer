@@ -63,8 +63,7 @@ class ChatReceivedCounterTest {
     /** The service must actually call the session reset at start. */
     @Test
     fun theBroadcastServiceResetsTheCountAtSessionStart() {
-        val service = java.io.File("src/main/java/com/jubersaleem/mobilegamingstreamer/capture/RtmpBroadcastService.kt")
-            .readText()
+        val service = mainSource("capture/RtmpBroadcastService.kt")
         assertTrue(service.contains("ChatBus.resetSessionCounts()"))
     }
 
@@ -130,4 +129,17 @@ class ChatReceivedCounterTest {
         ChatBus.postNote(ChatProviderId.YOUTUBE, "quota", "7")
         assertEquals(1L, ChatBus.current.totalReceived())
     }
+}
+
+/**
+ * Read a main-source file, resolving the path from BOTH module layouts:
+ * Gradle runs tests with cwd at app/, the JVM harness at the repo root.
+ */
+private fun mainSource(path: String): String {
+    val candidates = listOf(
+        java.io.File("app/src/main/java/com/jubersaleem/mobilegamingstreamer/$path"),
+        java.io.File("src/main/java/com/jubersaleem/mobilegamingstreamer/$path")
+    )
+    return candidates.firstOrNull { it.isFile }?.readText()
+        ?: throw AssertionError("missing source: $path")
 }

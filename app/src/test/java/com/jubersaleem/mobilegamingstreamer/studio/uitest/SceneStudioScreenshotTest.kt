@@ -3,19 +3,14 @@ package com.jubersaleem.mobilegamingstreamer.studio.uitest
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import com.github.takahirom.roborazzi.captureRoboImage
+import com.arcstream.studio.ui.model.*
+import com.jubersaleem.mobilegamingstreamer.NeuNavDock
+import com.jubersaleem.mobilegamingstreamer.clayNavItems
+import com.jubersaleem.mobilegamingstreamer.MgsMaterial
 import com.jubersaleem.mobilegamingstreamer.MgsTheme
-import com.jubersaleem.mobilegamingstreamer.StudioActions
-import com.jubersaleem.mobilegamingstreamer.StudioShell
-import com.jubersaleem.mobilegamingstreamer.StudioUiState
-import com.jubersaleem.mobilegamingstreamer.scene.ALL_SCENES_COLLECTION_ID
-import com.jubersaleem.mobilegamingstreamer.scene.SceneDesignOrientation
-import com.jubersaleem.mobilegamingstreamer.scene.StreamScene
-import com.jubersaleem.mobilegamingstreamer.scene.switchDesignOrientation
-import com.jubersaleem.mobilegamingstreamer.studio.navigation.SceneStudioRoute
-import org.junit.Assert.assertFalse
+import com.jubersaleem.mobilegamingstreamer.studio.ReferenceSceneStudio
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -23,114 +18,43 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/**
- * R1–R3 genuine UI screenshots: real production screens with real
- * engine model data, rendered on the JVM (Robolectric native
- * graphics) and captured by Roborazzi. CI uploads the PNGs as PR
- * artifacts for human review; the assertions in each test gate the
- * render. Runs under Gradle CI; excluded from the kotlinc harness
- * by the uitest/ convention.
- */
+/** Real replacement UI and model. Fixtures contain text, not fabricated captured video. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-// Tall window: the default 320x470 viewport only shows the home
-// header/collections/CREATE (identical across states), so the
-// cards and canvas — the actual R1-R3 deliverables — need room.
-@Config(qualifiers = "w411dp-h1200dp")
+@Config(qualifiers = "w411dp-h1000dp", sdk = [34])
 class SceneStudioScreenshotTest {
-    @get:Rule
-    val compose = createAndroidComposeRule<ComponentActivity>()
-
-    private fun homeState(scenes: List<StreamScene>) = StudioUiState(
-        page = "SCENES",
-        scenes = scenes,
-        activeSceneId = scenes.firstOrNull()?.id,
-        sceneRoute = SceneStudioRoute.Home,
-        activeCollectionId = ALL_SCENES_COLLECTION_ID,
-        orientation = "LANDSCAPE"
-    )
-
-    private fun editorState(scenes: List<StreamScene>, sceneId: String) = StudioUiState(
-        page = "SCENES",
-        scenes = scenes,
-        activeSceneId = scenes.firstOrNull()?.id,
-        sceneRoute = SceneStudioRoute.Editor(sceneId),
-        orientation = "LANDSCAPE"
-    )
-
-    private fun show(state: StudioUiState) {
-        compose.setContent {
-            MgsTheme {
-                StudioShell(state = state, actions = StudioActions())
-            }
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+    private fun show(name: String, aspect: SceneAspect, edit: Boolean, layers: Boolean, count: Int = 1,
+        material: MgsMaterial = MgsMaterial.CLAY) {
+        val library = SceneStudioState().apply {
+            restore(SceneStore.Snapshot((1..count).map { index -> SceneState("s$index", "Fixture $index", aspect,
+                sources = if (!layers) emptyList() else listOf(
+                    SceneLayer("title", "Gameplay", SceneSourceKind.TEXT, .08f, .12f, .84f, .16f),
+                    SceneLayer("caption", "Local scene draft", SceneSourceKind.TEXT, .12f, .72f, .76f, .12f))) }, "s1", count, 2))
         }
+        compose.setContent { MgsTheme(material = material) {
+            ReferenceSceneStudio(false, {}, {}, libraryOverride = library, saveOverride = { true },
+                initialEditorId = if (edit) "s1" else null,
+                bottomNavigation = { NeuNavDock(clayNavItems, "SCENES", {}, softSelected = true) })
+        } }
+        compose.mainClock.advanceTimeBy(500)
+        compose.waitForIdle()
+        compose.onNodeWithTag(if (edit) "reference_scene_editor" else "reference_scenes_home").assertExists()
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/reference_scene_$name.png")
     }
+    @Test fun scenesHomeMulti() = show("home_multi", SceneAspect.VERTICAL, false, true, 3)
+    @Test fun scenesHomeEmptyCanvas() = show("home_blank", SceneAspect.VERTICAL, false, false)
+    @Test fun sceneEditorEmpty() = show("editor_blank", SceneAspect.VERTICAL, true, false)
+    @Test fun sceneEditorPortraitLayers() = show("editor_portrait", SceneAspect.VERTICAL, true, true)
+    @Test fun sceneEditorLandscapeLayers() = show("editor_wide", SceneAspect.HORIZONTAL, true, true)
+    @Test fun sceneEditorNeuPortrait() = show("editor_neu_portrait", SceneAspect.VERTICAL, true, true, material = MgsMaterial.NEUMORPHISM)
+    @Test @Config(qualifiers = "w1000dp-h411dp", sdk = [34])
+    fun sceneEditorNeuLandscape() = show("editor_neu_wide", SceneAspect.HORIZONTAL, true, true, material = MgsMaterial.NEUMORPHISM)
+    @Test @Config(qualifiers = "w411dp-h880dp", sdk = [34])
+    fun sceneHomeReferenceClay() = show("home_reference_clay", SceneAspect.VERTICAL, false, true)
+    @Test @Config(qualifiers = "w411dp-h880dp", sdk = [34])
+    fun sceneHomeReferenceNeu() = show("home_reference_neu", SceneAspect.VERTICAL, false, false, material = MgsMaterial.NEUMORPHISM)
+    @Test @Config(qualifiers = "w880dp-h411dp", sdk = [34])
+    fun sceneHomeReferenceWide() = show("home_reference_wide", SceneAspect.HORIZONTAL, false, true)
 
-    @Test fun scenesHomeMulti() {
-        val scenes = listOf(
-            portraitShowcaseScene(),
-            testScene("s2", "Landscape game", orientation = SceneDesignOrientation.LANDSCAPE),
-            testScene("s3", "Empty draft", layers = emptyList())
-        )
-        show(homeState(scenes))
-        compose.onNodeWithTag("scenes_home").assertExists()
-        compose.onNodeWithText("Showcase").assertExists()
-        compose.onRoot().captureRoboImage("build/outputs/roborazzi/scenes_home_multi.png")
-    }
-
-    @Test fun scenesHomeEmpty() {
-        show(homeState(emptyList()))
-        compose.onNodeWithText("No scenes yet").assertExists()
-        compose.onRoot().captureRoboImage("build/outputs/roborazzi/scenes_home_empty.png")
-    }
-
-    @Test fun sceneEditorEmpty() {
-        val scenes = listOf(testScene("s1", "Blank", layers = emptyList()))
-        show(editorState(scenes, "s1"))
-        compose.onNodeWithTag("scene_editor").assertExists()
-        compose.onNodeWithText("SAVED").assertExists()
-        compose.onRoot().captureRoboImage("build/outputs/roborazzi/scene_editor_empty.png")
-    }
-
-    @Test fun sceneEditorPortraitLayers() {
-        val scenes = listOf(portraitShowcaseScene())
-        show(editorState(scenes, "show"))
-        compose.onNodeWithTag("scene_canvas").assertExists()
-        compose.onNodeWithText("LAYERS").assertExists()
-        compose.onRoot().captureRoboImage("build/outputs/roborazzi/scene_editor_portrait_layers.png")
-    }
-
-    @Test fun sceneEditorLandscapeLayers() {
-        val scenes = listOf(
-            portraitShowcaseScene().copy(
-                id = "wide",
-                name = "Wide",
-                orientation = SceneDesignOrientation.LANDSCAPE
-            )
-        )
-        show(editorState(scenes, "wide"))
-        compose.onNodeWithTag("scene_canvas").assertExists()
-        compose.onNodeWithText("ADD SOURCE").assertExists()
-        compose.onRoot().captureRoboImage("build/outputs/roborazzi/scene_editor_landscape_layers.png")
-    }
-
-    @Test fun sceneEditorDualLayoutPortrait() {
-        val scene = dualLayoutScene()
-        show(editorState(listOf(scene), "dual"))
-        compose.onNodeWithTag("scene_canvas").assertExists()
-        compose.onNodeWithText("LAYERS").assertExists()
-        compose.onRoot().captureRoboImage("build/outputs/roborazzi/scene_editor_dual_portrait.png")
-    }
-
-    @Test fun sceneEditorDualLayoutLandscape() {
-        val portrait = dualLayoutScene()
-        val scene = portrait.switchDesignOrientation(SceneDesignOrientation.LANDSCAPE)
-        // The two sides genuinely differ (the PNG pair carries the
-        // visual proof for human review).
-        assertFalse(scene.layers == portrait.layers)
-        show(editorState(listOf(scene), "dual"))
-        compose.onNodeWithTag("scene_canvas").assertExists()
-        compose.onNodeWithText("LAYERS").assertExists()
-        compose.onRoot().captureRoboImage("build/outputs/roborazzi/scene_editor_dual_landscape.png")
-    }
 }

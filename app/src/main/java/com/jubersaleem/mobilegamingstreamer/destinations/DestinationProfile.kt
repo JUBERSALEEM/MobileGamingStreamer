@@ -47,7 +47,9 @@ data class DestinationProfile(
     /** Horizontal pan in percent (-100..100) for CROP/FILL modes. */
     val cropPanPercent: Int = 0,
     /** Vertical pan in percent (-100..100) for CROP/FILL modes. */
-    val cropTiltPercent: Int = 0
+    val cropTiltPercent: Int = 0,
+    /** Stable reference-library scene id; blank means the selected library scene (legacy). */
+    val sceneId: String = ""
 ) {
     /** Output canvas this profile will really produce (never rotated). */
     fun dimensions(): Pair<Int, Int> =
@@ -99,7 +101,7 @@ object AudioCodecs {
  *   user is told instead of being sent something else.
  */
 object DestinationProfileRules {
-    const val DEFAULT_QUALITY = "1080p"
+    const val DEFAULT_QUALITY = "1440p"
     const val DEFAULT_FPS = 30
     const val DEFAULT_AUDIO_KBPS = 128
     const val DEFAULT_SAMPLE_RATE = 48_000
@@ -178,7 +180,8 @@ object DestinationProfileRules {
 
     /** True when the two profiles would produce the same encoded output. */
     fun sameOutput(a: DestinationProfile, b: DestinationProfile): Boolean =
-        a.orientation == b.orientation &&
+        a.sceneId == b.sceneId &&
+            a.orientation == b.orientation &&
             a.quality == b.quality &&
             snapFps(a.fps) == snapFps(b.fps) &&
             a.effectiveVideoBitrateKbps() == b.effectiveVideoBitrateKbps() &&
@@ -193,6 +196,7 @@ object DestinationProfileRules {
      * multi-destination compatibility message. Null when outputs match.
      */
     fun describeDifference(a: DestinationProfile, b: DestinationProfile): String? {
+        if (a.sceneId != b.sceneId) return "scene composition"
         if (a.orientation != b.orientation) {
             return "orientation (${a.orientation} vs ${b.orientation})"
         }

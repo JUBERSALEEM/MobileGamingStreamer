@@ -1,0 +1,92 @@
+package com.jubersaleem.mobilegamingstreamer.capture
+
+import android.content.Intent
+import android.media.projection.MediaProjection
+import android.media.projection.MediaProjectionManager
+import android.os.SystemClock
+import androidx.test.core.app.ActivityScenario
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.By
+import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.Until
+import com.jubersaleem.mobilegamingstreamer.scene.ProjectionProbeActivity
+import com.jubersaleem.mobilegamingstreamer.scene.ProjectionProbeService
+import com.jubersaleem.mobilegamingstreamer.sceneengine.VideoPipelineProbe as Probe
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.regex.Pattern
+
+/** Real projection/VirtualDisplay/SurfaceTexture startup through the independent production engine.
+ * No codec/network fixture: isolate whether capture actually reaches updateTexImage before its timeout.
+ * Does not certify Samsung startup, encoder throughput, RTMP delivery or physical-device FPS.
+ */
+@RunWith(AndroidJUnit4::class)
+class IndependentProjectionStartupTest {
+    @Test fun landscapeCaptureStartsWhenInitialSceneSizeIsPortrait() = probe(true, 1080, 1920)
+    @Test fun portraitCaptureStartsWhenInitialSceneSizeIsLandscape() = probe(false, 1920, 1080)
+
+    private fun probe(landscape: Boolean, initialWidth: Int, initialHeight: Int) {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        val device = UiDevice.getInstance(instrumentation)
+        ProjectionProbeActivity.grant = null
+        ProjectionProbeActivity.serviceReady = CountDownLatch(1)
+        var projection: MediaProjection? = null
+        var engine: DualOutputEngine? = null
+        val scenario = ActivityScenario.launch<ProjectionProbeActivity>(
+            Intent(context, ProjectionProbeActivity::class.java).putExtra("landscape", landscape))
+        var primaryFailure: Throwable? = null
+        try {
+            val allow = device.wait(Until.findObject(By.text(Pattern.compile(
+                "Start now|Start recording|Start", Pattern.CASE_INSENSITIVE))), 15_000)
+            requireNotNull(allow).click()
+            assertTrue(ProjectionProbeActivity.serviceReady.await(10, TimeUnit.SECONDS))
+            val grant = requireNotNull(ProjectionProbeActivity.grant)
+            projection = context.getSystemService(MediaProjectionManager::class.java)
+                .getMediaProjection(grant.first, grant.second)
+            Probe.configure(true)
+            val capture = DualOutputEngine(emptyList(), null, 128_000, 48_000,
+                mediaProjection = projection, densityDpi = context.resources.displayMetrics.densityDpi,
+                referenceContext = context, callbacks = object : DualOutputEngine.Callbacks {
+                    override fun onPipelineLive(id: String) = Unit
+                    override fun onPipelineFailed(id: String, reason: FailureReason) = Unit
+                    override fun onPipelineReconnecting(id: String, attempt: Int, reason: FailureReason) = Unit
+                    override fun onRenderFps(fps: Double) = Unit
+                    override fun onAllPipelinesEnded() = Unit
+                })
+            engine = capture
+            var started = false
+            // Production start runs on the service/main looper. In particular, initial resize
+            // callbacks must survive that looper waiting for EGL-owner setup to finish.
+            instrumentation.runOnMainSync { started = capture.start(initialWidth, initialHeight) }
+            assertTrue("Independent capture setup failed", started)
+            assertTrue("Engine does not own its VirtualDisplay", capture.ownsCapture)
+            val deadline = SystemClock.elapsedRealtime() + 7_000
+            var acquisitions = 0
+            while (SystemClock.elapsedRealtime() < deadline && acquisitions < 3) {
+                acquisitions = Probe.snapshot().firstOrNull { it.stage == Probe.Stage.CAPTURE_ACQUIRE }?.events ?: 0
+                if (acquisitions < 3) SystemClock.sleep(20)
+            }
+            assertTrue("Independent projection never latched real frames; stages=" +
+                Probe.snapshot().joinToString { "${it.stage}:${it.events}" }, acquisitions >= 3)
+        } catch (error: Throwable) {
+            primaryFailure = error
+            throw error
+        } finally {
+            val cleanup = CleanupSteps()
+            cleanup.attempt { engine?.releaseAsync()?.get(15, TimeUnit.SECONDS) }
+            cleanup.attempt { projection?.stop() }
+            cleanup.attempt { Probe.configure(false) }
+            cleanup.attempt { context.stopService(Intent(context, ProjectionProbeService::class.java)) }
+            cleanup.attempt { scenario.close() }
+            try { cleanup.finish() } catch (error: Throwable) {
+                if (primaryFailure == null) throw error
+                primaryFailure.addSuppressed(error)
+            }
+        }
+    }
+}

@@ -10,7 +10,7 @@ import com.jubersaleem.mobilegamingstreamer.StreamKeyVault
  * non-secret and lives in preferences. The SECOND stream key is a secret and
  * lives only in [StreamKeyVault]. Neither value is ever logged, shown after
  * saving, or built into a constant. The vertical feed is never derived from
- * OAuth and never from YouTube's backup ingest.
+ * OAuth. Studio supplies the matching URL/key; the host is not an orientation identity.
  */
 object YouTubeDualVerticalSettings {
 
@@ -58,10 +58,7 @@ object YouTubeDualVerticalSettings {
     fun save(context: Context, serverUrl: String, secondKey: String): String? {
         val server = serverUrl.trim()
         when (YouTubeIngest.classify(server)) {
-            YouTubeIngest.Kind.PRIMARY, YouTubeIngest.Kind.OTHER_YOUTUBE -> Unit
-            YouTubeIngest.Kind.BACKUP ->
-                return "YouTube's backup ingest cannot carry the vertical feed. " +
-                    "Copy the RTMPS Stream URL from Live Control Room."
+            YouTubeIngest.Kind.PRIMARY, YouTubeIngest.Kind.BACKUP, YouTubeIngest.Kind.OTHER_YOUTUBE -> Unit
             YouTubeIngest.Kind.NOT_YOUTUBE ->
                 return "Enter the RTMPS Stream URL from Live Control Room " +
                     "(it starts with rtmps://)."
