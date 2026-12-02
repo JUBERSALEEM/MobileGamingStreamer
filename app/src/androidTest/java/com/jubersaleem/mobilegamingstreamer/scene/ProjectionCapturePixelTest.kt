@@ -48,9 +48,7 @@ class ProjectionCapturePixelTest {
         val scenario = ActivityScenario.launch<ProjectionProbeActivity>(
             Intent(context, ProjectionProbeActivity::class.java).putExtra("landscape", landscape))
         try {
-            val allow = device.wait(Until.findObject(By.text(Pattern.compile(
-                "Start now|Start recording|Start", Pattern.CASE_INSENSITIVE))), 15_000)
-            requireNotNull(allow) { "System capture-consent button missing" }.click()
+            com.jubersaleem.mobilegamingstreamer.scene.ProjectionConsentProbe.approve(device)
             assertTrue("Projection foreground service did not start",
                 ProjectionProbeActivity.serviceReady.await(10, TimeUnit.SECONDS))
             val grant = requireNotNull(ProjectionProbeActivity.grant)

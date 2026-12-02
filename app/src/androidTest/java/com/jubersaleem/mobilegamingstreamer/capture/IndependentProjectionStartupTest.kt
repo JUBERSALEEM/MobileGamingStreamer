@@ -41,9 +41,7 @@ class IndependentProjectionStartupTest {
             Intent(context, ProjectionProbeActivity::class.java).putExtra("landscape", landscape))
         var primaryFailure: Throwable? = null
         try {
-            val allow = device.wait(Until.findObject(By.text(Pattern.compile(
-                "Start now|Start recording|Start", Pattern.CASE_INSENSITIVE))), 15_000)
-            requireNotNull(allow).click()
+            com.jubersaleem.mobilegamingstreamer.scene.ProjectionConsentProbe.approve(device)
             assertTrue(ProjectionProbeActivity.serviceReady.await(10, TimeUnit.SECONDS))
             val grant = requireNotNull(ProjectionProbeActivity.grant)
             projection = context.getSystemService(MediaProjectionManager::class.java)
