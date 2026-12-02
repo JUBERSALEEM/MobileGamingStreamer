@@ -30,12 +30,18 @@ fun Modifier.clayMaterial(
     state: MgsSurfaceState = MgsSurfaceState.REST
 ): Modifier {
     val style = LocalMgsStyle.current
+    // Pigment affects neutral plates only. Keep semantic buttons/status colours and
+    // their contrast pairs intact, and leave dark-mode legibility unchanged.
+    val neutral = fill == palette.surface || fill == palette.elevated || fill == palette.inset ||
+        fill == palette.surfaceDeep
+    val plateFill = if (neutral && !palette.isDark)
+        mixColor(fill, palette.primarySoft, style.plateRichness * .48f) else fill
     val surface = when (palette.material) {
-        MgsMaterial.CLAY -> clayStudioMaterial(palette, shape, fill, relief, rank, state, drop, lift)
-        MgsMaterial.GLASS -> glassMaterial(palette, shape, fill, relief, rank, rim, state)
-        MgsMaterial.HYBRID -> glassMaterial(palette, shape, fill, relief, rank, rim, state)
+        MgsMaterial.CLAY -> clayStudioMaterial(palette, shape, plateFill, relief, rank, state, drop, lift, style.gradient)
+        MgsMaterial.GLASS -> glassMaterial(palette, shape, plateFill, relief, rank, rim, state, neutral)
+        MgsMaterial.HYBRID -> glassMaterial(palette, shape, plateFill, relief, rank, rim, state, neutral)
         MgsMaterial.NEUMORPHISM -> neumorphicMaterial(
-            palette, shape, fill, relief, rank, lift, drop, rim, state, style.neuExtrude
+            palette, shape, plateFill, relief, rank, lift, drop, rim, state, style.neuExtrude, style.gradient, neutral
         )
     }
     return surface.mgsFocusRing(palette, shape, state)

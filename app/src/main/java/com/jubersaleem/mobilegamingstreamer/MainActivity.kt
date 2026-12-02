@@ -1242,6 +1242,8 @@ class MainActivity : ComponentActivity() {
             appPreferences.getString(ThemePrefs.KEY_THEME_MATERIAL, null)
         )
         styleSettings = MgsStyleSettings(
+            plateRichness = ThemePrefs.decodeRichness(appPreferences.getString(ThemePrefs.KEY_THEME_RICHNESS, null)),
+            gradient = ThemePrefs.decodeGradient(appPreferences.getString(ThemePrefs.KEY_THEME_GRADIENT, null)),
             wallpaper = ThemePrefs.decodeWallpaper(
                 appPreferences.getString(ThemePrefs.KEY_THEME_WALLPAPER, null)
             ),
@@ -1851,6 +1853,8 @@ class MainActivity : ComponentActivity() {
                                 .putString(ThemePrefs.KEY_THEME_WALLPAPER, ThemePrefs.encodeWallpaper(clean.wallpaper))
                                 .putString(ThemePrefs.KEY_THEME_FROST, ThemePrefs.encodeFloat(clean.frostBlurDp))
                                 .putString(ThemePrefs.KEY_THEME_EXTRUDE, ThemePrefs.encodeFloat(clean.neuExtrude))
+                                .putString(ThemePrefs.KEY_THEME_GRADIENT, clean.gradient.name)
+                                .putString(ThemePrefs.KEY_THEME_RICHNESS, ThemePrefs.encodeFloat(clean.plateRichness))
                                 .apply()
                         },
                         onMetadataChange = { meta ->

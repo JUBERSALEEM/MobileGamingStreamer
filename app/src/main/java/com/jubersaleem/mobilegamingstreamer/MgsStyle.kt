@@ -43,11 +43,15 @@ data class MgsStyleSettings(
     /** Backdrop blur radius for glass and hybrid, in dp. 0 turns the blur off. */
     val frostBlurDp: Float = GlassTokens.BLUR_DP,
     /** Scale of the neumorphic shadow offset and blur. 1 is the shipped depth. */
+    val plateRichness: Float = .5f,
+    val gradient: MgsGradient = MgsGradient.DIAGONAL,
     val neuExtrude: Float = 1f
 ) {
     /** Clamps every value into its supported range. Non-finite values reset to the default. */
     fun clamped(): MgsStyleSettings = MgsStyleSettings(
         wallpaper = wallpaper,
+        gradient = gradient,
+        plateRichness = finiteOr(plateRichness, .5f).coerceIn(0f, 1f),
         frostBlurDp = finiteOr(frostBlurDp, GlassTokens.BLUR_DP).coerceIn(FROST_MIN, FROST_MAX),
         neuExtrude = finiteOr(neuExtrude, 1f).coerceIn(EXTRUDE_MIN, EXTRUDE_MAX)
     )
@@ -65,3 +69,18 @@ data class MgsStyleSettings(
 
 /** The style settings in effect for this composition. Provided by [MgsTheme]. */
 val LocalMgsStyle = compositionLocalOf { MgsStyleSettings() }
+
+/** Logical directions use bounds at draw time, including tall pages and small pills. */
+enum class MgsGradient(val label: String) {
+    DIAGONAL("Diagonal"), HORIZONTAL("Left to right"), VERTICAL("Top to bottom"),
+    REVERSE_HORIZONTAL("Right to left"), REVERSE_VERTICAL("Bottom to top");
+
+    fun brush(colors: List<androidx.compose.ui.graphics.Color>): androidx.compose.ui.graphics.Brush =
+        when (this) {
+            HORIZONTAL -> androidx.compose.ui.graphics.Brush.horizontalGradient(colors)
+            VERTICAL -> androidx.compose.ui.graphics.Brush.verticalGradient(colors)
+            REVERSE_HORIZONTAL -> androidx.compose.ui.graphics.Brush.horizontalGradient(colors.reversed())
+            REVERSE_VERTICAL -> androidx.compose.ui.graphics.Brush.verticalGradient(colors.reversed())
+            DIAGONAL -> androidx.compose.ui.graphics.Brush.linearGradient(colors)
+        }
+}

@@ -43,7 +43,8 @@ internal fun Modifier.glassMaterial(
     relief: ClayRelief,
     rank: ClayRank,
     rim: Boolean,
-    state: MgsSurfaceState
+    state: MgsSurfaceState,
+    neutralFill: Boolean? = null
 ): Modifier {
     val isDark = palette.isDark
     val recipe = MgsStyleEngine.recipe(palette)
@@ -67,19 +68,19 @@ internal fun Modifier.glassMaterial(
                 null
             }
             val action = fill == palette.primary || fill == palette.primaryDeep
-            val neutral = fill == palette.surface || fill == palette.elevated ||
-                fill == palette.inset || fill == palette.surfaceDeep
+            val neutral = neutralFill ?: (fill == palette.surface || fill == palette.elevated ||
+                fill == palette.inset || fill == palette.surfaceDeep)
             val level = when (rank) { ClayRank.Chip -> 0; ClayRank.Control -> 1; ClayRank.Card -> 2 }
             val optics = GlassEngineSpec.resolve(isDark, action, insetWell, pressed,
                 palette.material == MgsMaterial.HYBRID, level)
             val fillAlpha = optics.fillAlpha
             // Neutral plates are luminous rather than grey slabs. Semantic fills retain colour.
-            val fillColor = (if (neutral && !isDark) Color.White else fill).copy(alpha = fillAlpha)
-            val plateBrush = Brush.horizontalGradient(listOf(
+            val fillColor = (if (neutral && !isDark) mixColor(Color.White, fill, .64f) else fill).copy(alpha = fillAlpha)
+            val plateBrush = style.gradient.brush(listOf(
                 Color(GlassEngineSpec.LIGHT_PINK_ARGB).copy(alpha = optics.plateAlpha),
                 palette.primary.copy(alpha = optics.plateAlpha * .65f),
                 Color(GlassEngineSpec.LIGHT_CYAN_ARGB).copy(alpha = optics.plateAlpha)))
-            val actionBrush = Brush.horizontalGradient(listOf(palette.primary.copy(alpha = optics.fillAlpha),
+            val actionBrush = style.gradient.brush(listOf(palette.primary.copy(alpha = optics.fillAlpha),
                 if (isDark) mixColor(palette.primary, palette.elevated, .16f)
                 else Color(GlassEngineSpec.ACTION_BLUE_ARGB).copy(alpha = optics.fillAlpha)))
             val softDrop = (8 downTo 1).map { step ->

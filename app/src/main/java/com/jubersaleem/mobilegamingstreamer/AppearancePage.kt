@@ -62,6 +62,15 @@ fun AppearancePage(
                 verticalArrangement = Arrangement.spacedBy(10.compactSpace)
             ) {
                 ClaySectionLabel("Theme")
+                InspectorSlider(
+                    label = "Pastel plate richness", valueText = "${(style.plateRichness * 100).toInt()}%",
+                    value = style.plateRichness, range = 0f..1f,
+                    onChange = { onStyleChange(style.copy(plateRichness = it)) }
+                )
+                ClayOptionGroup(
+                    "Gradient direction", MgsGradient.values().map { it.label }, style.gradient.label,
+                    { label -> onStyleChange(style.copy(gradient = MgsGradient.values().first { it.label == label })) }
+                )
                 ClayOptionGroup(
                     "Mode",
                     listOf("SYSTEM", "LIGHT", "DARK"),

@@ -19,9 +19,8 @@ internal fun DrawScope.drawStudioBackdrop(p: MgsPalette, extent: Size, style: Mg
         else drawRect(base, size = extent)
         return // Grid is drawn once by drawMgsRootBackground, including inside Glass.
     }
-    drawRect(Brush.linearGradient(listOf(base,
-        mixColor(base, p.backgroundDeep, if (glass) .65f else .18f)),
-        start = Offset.Zero, end = Offset(extent.width, extent.height)), size = extent)
+    drawRect(style.gradient.brush(listOf(base,
+        mixColor(base, p.backgroundDeep, if (glass) .65f else .28f))), size = extent)
     val aurora = style.wallpaper == MgsWallpaper.AURORA
     val positions = if (aurora) listOf(Offset(.02f, .25f), Offset(.96f, .42f), Offset(.25f, .85f), Offset(.75f, .03f))
         else listOf(Offset(.08f, .16f), Offset(.92f, .26f), Offset(.20f, .88f))

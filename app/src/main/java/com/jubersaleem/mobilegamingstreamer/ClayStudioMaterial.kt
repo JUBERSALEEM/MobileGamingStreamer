@@ -14,7 +14,7 @@ import androidx.compose.ui.unit.dp
 /** Rounded opaque clay volume. Real blurred masks, never nested solid silhouette strokes. */
 internal fun Modifier.clayStudioMaterial(
     palette: MgsPalette, shape: Shape, fill: Color, relief: ClayRelief,
-    rank: ClayRank, state: MgsSurfaceState, drop: Boolean, lift: Boolean
+    rank: ClayRank, state: MgsSurfaceState, drop: Boolean, lift: Boolean, gradient: MgsGradient = MgsGradient.DIAGONAL
 ): Modifier {
     val level = when (rank) { ClayRank.Chip -> 0; ClayRank.Control -> 1; ClayRank.Card -> 2 }
     val inset = relief == ClayRelief.Concave
@@ -32,12 +32,11 @@ internal fun Modifier.clayStudioMaterial(
         radius = (recipe.featherDp + if (!palette.isDark && rank == ClayRank.Card) 10f else 2f).dp, spread = 0.dp,
         color = shadow.copy(alpha = if (palette.isDark) .32f else .24f),
         offset = DpOffset(0.dp, (recipe.dropDp + if (rank == ClayRank.Card) 5f else 2f).dp)))
-    result = result.background(Brush.verticalGradient(
-        0f to if (inset) mixColor(body, shadow, .025f) else upper,
-        .19f to if (inset) body else mixColor(upper, body, .42f),
-        .64f to body,
-        1f to if (inset) mixColor(body, light, .08f) else lower
-    ), shape)
+    result = result.background(gradient.brush(listOf(
+        if (inset) mixColor(body, shadow, .025f) else upper,
+        body,
+        if (inset) mixColor(body, light, .08f) else lower
+    )), shape)
     if (inset) {
         result = result.innerShadow(shape, Shadow(radius = 9.dp, spread = 0.dp,
             color = shadow.copy(alpha = if (palette.isDark) .28f else .16f), offset = DpOffset(2.dp, 3.dp)))

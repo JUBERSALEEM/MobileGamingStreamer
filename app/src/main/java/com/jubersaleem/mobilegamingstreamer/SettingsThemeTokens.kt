@@ -23,12 +23,12 @@ internal object SettingsThemeTokens {
     // Transparent overlays let the shared material skin remain visible.
     val raisedBrush @Composable get() = Brush.linearGradient(listOf(
         androidx.compose.ui.graphics.Color.Transparent, androidx.compose.ui.graphics.Color.Transparent))
-    val saveBrush @Composable get() = LocalMgsPalette.current.let { Brush.linearGradient(listOf(it.primary, it.primaryDeep)) }
+    val saveBrush @Composable get() = LocalMgsPalette.current.let { LocalMgsStyle.current.gradient.brush(listOf(it.primary, it.primaryDeep)) }
     val signInBrush @Composable get() = saveBrush
-    val thumbBrush @Composable get() = LocalMgsPalette.current.let { Brush.linearGradient(listOf(it.highlight, it.elevated)) }
+    val thumbBrush @Composable get() = LocalMgsPalette.current.let { LocalMgsStyle.current.gradient.brush(listOf(it.highlight, it.elevated)) }
     val brandBrush @Composable get() = saveBrush
-    val toggleOnBrush @Composable get() = LocalMgsPalette.current.let { Brush.linearGradient(listOf(it.success, it.successDeep)) }
-    val sheetBrush @Composable get() = LocalMgsPalette.current.let { Brush.verticalGradient(listOf(it.surface, it.surfaceDeep)) }
+    val toggleOnBrush @Composable get() = LocalMgsPalette.current.let { LocalMgsStyle.current.gradient.brush(listOf(it.success, it.successDeep)) }
+    val sheetBrush @Composable get() = LocalMgsPalette.current.let { LocalMgsStyle.current.gradient.brush(listOf(it.surface, it.surfaceDeep)) }
     val scrim @Composable get() = androidx.compose.ui.graphics.Color.Black.copy(alpha = if (LocalMgsPalette.current.isDark) 0.65f else 0.32f)
 }
 

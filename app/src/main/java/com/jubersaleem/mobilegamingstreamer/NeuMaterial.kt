@@ -15,20 +15,20 @@ import androidx.compose.ui.unit.dp
 fun Modifier.neumorphicMaterial(
     palette: MgsPalette, shape: Shape, fill: Color, relief: ClayRelief,
     rank: ClayRank, lift: Boolean, drop: Boolean, rim: Boolean,
-    state: MgsSurfaceState, extrude: Float = 1f
+    state: MgsSurfaceState, extrude: Float = 1f, gradient: MgsGradient = MgsGradient.DIAGONAL, neutralFill: Boolean? = null
 ): Modifier {
     val level = when (rank) { ClayRank.Chip -> 0; ClayRank.Control -> 1; ClayRank.Card -> 2 }
     val recipe = NeuEngineSpec.resolve(level, palette.isDark, relief == ClayRelief.Concave,
         state.selected, state.pressed, extrude, lift)
-    val neutral = fill == palette.surface || fill == palette.elevated || fill == palette.inset ||
-        fill == palette.surfaceDeep || fill == palette.background || fill == palette.backgroundDeep
+    val neutral = neutralFill ?: (fill == palette.surface || fill == palette.elevated || fill == palette.inset ||
+        fill == palette.surfaceDeep || fill == palette.background || fill == palette.backgroundDeep)
     val well = relief == ClayRelief.Concave
     val body = when {
         !neutral -> fill
         state.selected -> palette.primarySoft
         well -> palette.inset
         fill == palette.elevated -> palette.elevated
-        else -> palette.surface
+        else -> fill
     }
     val light = if (palette.isDark) palette.highlight else Color.White
     val shade = palette.clayShadow
@@ -52,7 +52,7 @@ fun Modifier.neumorphicMaterial(
     val bottom = if (well) mixColor(body, light, if (palette.isDark) .025f else .24f)
         else if (neutral) mixColor(body, palette.surfaceDeep, .44f)
         else mixColor(body, palette.primaryDeep, .20f)
-    result = result.background(Brush.linearGradient(listOf(top, body, bottom)), shape)
+    result = result.background(gradient.brush(listOf(top, body, bottom)), shape)
     // A diffuse inner lip, not a stroked perimeter or a thick corner border.
     if (rim && !well && neutral && recipe.depth < 1f) result = result.innerShadow(shape,
         Shadow(radius = 2.dp, spread = 0.dp,

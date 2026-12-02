@@ -397,8 +397,8 @@
     },
     {
       "local": "scene-engine/src/main/java/com/arcstream/studio/ui/model/StudioModels.kt",
-      "reason": "Screen layers default to non-cropping Stretch in both orientations; choosing Stretch preserves the existing box. Explicit all-scenes stretch command preserves geometry/crops/other media and skips locked layers.",
-      "sha256": "f24c1b12884c2200285ed583d1f0974dd9402dbecaa1a9154537ef8eecccb982"
+      "reason": "Screen layers default to non-cropping Stretch in both orientations; choosing Stretch preserves the existing box. Explicit all-scenes stretch command preserves geometry/crops/other media and skips locked layers. Screen-only sampling preserves geometry; media Stretch restores assigned-band/full-frame expansion with regression tests.",
+      "sha256": "79c868861bfe2c8fd6196fe77473f53def057f8c460b6a186ee9eeb00ddb930e"
     },
     {
       "local": "scene-engine/src/test/java/com/arcstream/studio/ui/model/SceneBandShapeTest.kt",
@@ -407,8 +407,8 @@
     },
     {
       "local": "scene-engine/src/test/java/com/arcstream/studio/ui/model/SceneShareDefaultTest.kt",
-      "reason": "Assert non-cropping Stretch screen defaults in both orientations, preserve explicit Fill-frame override and verify Stretch changes sampling without moving/resizing the existing box.",
-      "sha256": "34b89157532c365c77e397084cf62791d926477ab17823ba75759a189bd18121"
+      "reason": "Assert non-cropping Stretch screen defaults in both orientations, preserve explicit Fill-frame override and verify Stretch changes sampling without moving/resizing the existing box. Screen-only sampling preserves geometry; media Stretch restores assigned-band/full-frame expansion with regression tests.",
+      "sha256": "d224ade57c4f8b9c1a4bbf7b42489559dff4dfae06bcf4ba2bb11558ce8fa1bb"
     }
   ]
 }

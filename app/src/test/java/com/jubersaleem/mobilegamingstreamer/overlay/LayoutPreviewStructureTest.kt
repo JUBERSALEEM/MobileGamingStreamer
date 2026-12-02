@@ -9,7 +9,7 @@ import org.junit.Test
 
 /**
  * The debug layout preview must stay debug-only, must never claim a live
- * broadcast, and must never weaken the real bar's FLAG_SECURE.
+ * broadcast. Public metrics allow screenshots; expanded setup stays secure.
  */
 class LayoutPreviewStructureTest {
 
@@ -75,12 +75,13 @@ class LayoutPreviewStructureTest {
     }
 
     @Test
-    fun theRealBarStaysSecureAndOnlyThePreviewDropsTheFlag() {
+    fun publicMetricsAllowScreenshotsButExpandedSetupRemainsSecure() {
         val service = text("src/main/java/$pkgPath/overlay/FloatingControlService.kt")
-        assertTrue(
-            "release bar must keep FLAG_SECURE",
-            service.contains("return if (layoutPreview) base else base or WindowManager.LayoutParams.FLAG_SECURE")
-        )
+        val flags = service.substringAfter("private fun dashboardWindowFlags()").substringBefore("private fun handleLayoutPreview")
+        assertFalse(flags.contains("FLAG_SECURE"))
+        assertTrue(service.contains("createPanel(type, secureFlags or WindowManager.LayoutParams.FLAG_SECURE)"))
+        val bubble = service.substringAfter("private fun createBubble()").substringBefore("val icon =")
+        assertFalse(bubble.contains("FLAG_SECURE"))
     }
 
     @Test

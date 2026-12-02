@@ -655,7 +655,7 @@ def overlay_pass(theme: str) -> None:
 # start one. The debug build alone carries a receiver that shows the bar as a
 # layout preview: explicitly not broadcasting, no metrics, no LIVE. In that
 # preview only, the window drops FLAG_SECURE so screencap can see it. The
-# release bar keeps FLAG_SECURE. Every record below says so.
+# release metrics bar is screenshot-visible. Every record below says so.
 
 # The service is not exported. The driver starts it as the app's own uid with
 # `run-as`, which only works for the debuggable debug package.
@@ -668,7 +668,7 @@ PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 # blend predicted from the hidden capture and the configured alpha.
 BAR_BLEND_MEDIAN_MAX = 12.0
 BAR_NOTE = ("Debug layout preview: no broadcast is running, the state is not LIVE and shows no "
-            "metrics. FLAG_SECURE is dropped for this capture only; the release bar keeps it.")
+            "metrics. Synthetic debug state only; the release metrics bar also allows screenshots.")
 
 
 def _wh(value: str) -> tuple[int, int]:

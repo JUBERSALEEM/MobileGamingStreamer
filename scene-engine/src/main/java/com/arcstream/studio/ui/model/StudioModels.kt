@@ -1131,14 +1131,15 @@ class SceneStudioState {
         // drew, and moving it would be the app overruling a deliberate layout.
         // Stretch changes sampling, not the user's canvas box. Reshaping a stage to the
         // capture aspect first would make Stretch indistinguishable from Fit.
-        if (fit == LayerFit.STRETCH) {
+        if (fit == LayerFit.STRETCH && layer.kind == SceneSourceKind.SCREEN) {
             updateLayer(sceneId, layerId) { it.copy(fit = fit) }
             return
         }
         val placedInBand = layer.isStageIntent(scene).not() && isBandPlaced(layer)
         when {
             layer.isStageIntent(scene) -> {
-                val geometry = stageGeometry(layer.croppedAspect, scene.aspect)
+                val geometry = if (fit == LayerFit.STRETCH) SceneGeometry.coverFrame(scene.aspect)
+                    else stageGeometry(layer.croppedAspect, scene.aspect)
                 updateLayer(sceneId, layerId) {
                     it.copy(x = geometry.x, y = geometry.y, w = geometry.w, h = geometry.h, fit = fit)
                 }

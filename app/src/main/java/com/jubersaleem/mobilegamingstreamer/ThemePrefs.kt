@@ -10,6 +10,13 @@ package com.jubersaleem.mobilegamingstreamer
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
 
 object ThemePrefs {
+    const val KEY_THEME_RICHNESS = "theme_plate_richness_v1"
+    fun decodeRichness(raw: String?): Float =
+        (raw?.toFloatOrNull() ?: .5f).let { if (it.isFinite()) it.coerceIn(0f, 1f) else .5f }
+    const val KEY_THEME_GRADIENT = "theme_gradient_v1"
+    fun decodeGradient(raw: String?): MgsGradient =
+        MgsGradient.values().firstOrNull { it.name == raw } ?: MgsGradient.DIAGONAL
+
     const val KEY_THEME_MODE = "theme_mode_v1"
     const val KEY_THEME_MATERIAL = "theme_material_v1"
     const val KEY_THEME_PALETTE = "theme_palette_v1"

@@ -6,6 +6,19 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ThemePrefsTest {
+    @Test fun gradientAndRichnessRoundTripAndRecoverInvalidPreferences() {
+        for (direction in MgsGradient.values()) {
+            assertEquals(direction, ThemePrefs.decodeGradient(direction.name))
+            assertEquals(direction, MgsStyleSettings(gradient = direction).clamped().gradient)
+        }
+        assertEquals(MgsGradient.DIAGONAL, ThemePrefs.decodeGradient("unknown"))
+        assertEquals(.5f, ThemePrefs.decodeRichness("NaN"), .001f)
+        assertEquals(.5f, ThemePrefs.decodeRichness(null), .001f)
+        assertEquals(1f, ThemePrefs.decodeRichness("9"), .001f)
+        assertEquals(0f, ThemePrefs.decodeRichness("-2"), .001f)
+        assertEquals(.5f, MgsStyleSettings(plateRichness = Float.NaN).clamped().plateRichness, .001f)
+    }
+
     @Test fun decodeDefaultsToSystem() {
         assertEquals(ThemeMode.SYSTEM, ThemePrefs.decode(null))
         assertEquals(ThemeMode.SYSTEM, ThemePrefs.decode(""))

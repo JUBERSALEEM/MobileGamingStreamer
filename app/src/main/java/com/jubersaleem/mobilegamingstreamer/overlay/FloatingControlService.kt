@@ -366,8 +366,7 @@ class FloatingControlService : Service() {
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
         val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY else WindowManager.LayoutParams.TYPE_PHONE
-        val secureFlags = WindowManager.LayoutParams.FLAG_SECURE or
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+        val secureFlags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
             WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
         val icon = ImageView(this).apply {
             setImageResource(R.drawable.ic_mgs_clay_mark)
@@ -489,7 +488,7 @@ class FloatingControlService : Service() {
                 return false
             }
         })
-        createPanel(type, secureFlags)
+        createPanel(type, secureFlags or WindowManager.LayoutParams.FLAG_SECURE)
     }
 
     private fun attachWindowDrag(
@@ -1117,15 +1116,13 @@ class FloatingControlService : Service() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY else WindowManager.LayoutParams.TYPE_PHONE
 
-    /**
-     * The real bar is FLAG_SECURE, so it is kept out of screenshots and
-     * screen capture. Only the debug layout preview drops that flag.
+    /** Public icon/metrics are screenshot-visible, including during a real broadcast.
+     * Entire-display MediaProjection may capture them too. The expanded setup panel
+     * remains secure; never put credentials in the public metrics dashboard.
      */
-    private fun dashboardWindowFlags(): Int {
-        val base = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+    private fun dashboardWindowFlags(): Int =
+        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
             WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
-        return if (layoutPreview) base else base or WindowManager.LayoutParams.FLAG_SECURE
-    }
 
     private fun handleLayoutPreview(intent: Intent) {
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
@@ -1143,7 +1140,7 @@ class FloatingControlService : Service() {
         if (intent.getBooleanExtra(EXTRA_PREVIEW_HIDE, false)) compact?.visibility = View.GONE else showCompact()
     }
 
-    /** Back to the real bar: rebuild it with its FLAG_SECURE window. */
+    /** Back to the real bar: rebuild with public metrics window flags. */
     private fun leaveLayoutPreview() {
         layoutPreview = false
         layoutPreviewDark = null

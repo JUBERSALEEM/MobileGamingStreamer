@@ -7,6 +7,30 @@ import org.junit.Test
 /** The primary live screen layer is a responsive scene source, not a full-display preview widget. */
 class SceneShareDefaultTest {
 
+    @Test
+    fun `image stretch expands short image to its assigned band`() {
+        val store = empty()
+        val layer = requireNotNull(store.addLayer(store.active.id, SceneSourceKind.IMAGE, zone = SceneZone.TOP))
+        store.setFit(store.active.id, layer.id, LayerFit.FIT)
+        store.setFit(store.active.id, layer.id, LayerFit.STRETCH)
+        val stretched = requireNotNull(store.active.layer(layer.id))
+        assertEquals(0f, stretched.y, .001f)
+        assertEquals(1f, stretched.w, .001f)
+        assertEquals(1f / 3f, stretched.h, .001f)
+    }
+
+    @Test
+    fun `image stage stretch fills full frame instead of keeping fit box`() {
+        val store = empty(SceneAspect.HORIZONTAL)
+        val layer = requireNotNull(store.addLayer(store.active.id, SceneSourceKind.IMAGE))
+        store.setFit(store.active.id, layer.id, LayerFit.FIT)
+        store.setFit(store.active.id, layer.id, LayerFit.STRETCH)
+        val stretched = requireNotNull(store.active.layer(layer.id))
+        assertEquals(0f, stretched.y, .001f)
+        assertEquals(1f, stretched.w, .001f)
+        assertEquals(1f, stretched.h, .001f)
+    }
+
     private val displayAspect = 1080f / 2400f
 
     private fun empty(aspect: SceneAspect = SceneAspect.VERTICAL): SceneStudioState =
