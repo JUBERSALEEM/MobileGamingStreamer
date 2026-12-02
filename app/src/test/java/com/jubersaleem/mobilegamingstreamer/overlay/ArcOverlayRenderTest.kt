@@ -23,6 +23,7 @@ import java.io.File
 @Config(sdk = [34], qualifiers = "w800dp-h480dp-mdpi")
 class ArcOverlayRenderTest {
     @Test fun actualPillAndThreeTabsRenderWithoutReplacingStateOwners() {
+        org.robolectric.shadows.ShadowSettings.setCanDrawOverlays(true)
         val lifecycle=Robolectric.buildService(FloatingControlService::class.java).create()
         val service=lifecycle.get()
         fun field(name:String)=service.javaClass.getDeclaredField(name).apply{isAccessible=true}
@@ -43,8 +44,43 @@ class ArcOverlayRenderTest {
             val metrics=LiveDashboardMetrics.forDensity(1f,true,DashboardColors.forOverlay(ArcOverlayStyle.palette,com.jubersaleem.mobilegamingstreamer.MgsMaterial.GLASS))
             val pill=LiveDashboardView(service,metrics,{},{}).root
             capture(pill,"arcstream_pill",560,48)
-        } finally { lifecycle.destroy() }
+        } finally { lifecycle.destroy(); org.robolectric.shadows.ShadowSettings.setCanDrawOverlays(false) }
     }
+    @Test fun deniedAndRevokedPermissionRemoveOnlyFloatingUi() {
+        org.robolectric.shadows.ShadowSettings.setCanDrawOverlays(false)
+        val lifecycle = Robolectric.buildService(FloatingControlService::class.java).create()
+        val service = lifecycle.get()
+        fun field(name: String) = service.javaClass.getDeclaredField(name).apply { isAccessible = true }
+        val prefs = service.getSharedPreferences(
+            com.jubersaleem.mobilegamingstreamer.capture.RtmpBroadcastService.STATE_PREFS, Context.MODE_PRIVATE)
+        prefs.edit().putBoolean(com.jubersaleem.mobilegamingstreamer.capture.RtmpBroadcastService.KEY_ACTIVE, true).commit()
+        try {
+            service.onStartCommand(android.content.Intent(), 0, 1)
+            org.junit.Assert.assertNull(field("bubble").get(service))
+            org.junit.Assert.assertTrue(prefs.getBoolean(
+                com.jubersaleem.mobilegamingstreamer.capture.RtmpBroadcastService.KEY_ACTIVE, false))
+        } finally { lifecycle.destroy() }
+
+        org.robolectric.shadows.ShadowSettings.setCanDrawOverlays(true)
+        val visible = Robolectric.buildService(FloatingControlService::class.java).create()
+        val overlay = visible.get()
+        fun overlayField(name: String) = overlay.javaClass.getDeclaredField(name).apply { isAccessible = true }
+        try {
+            overlayField("wm").set(overlay, overlay.getSystemService(Context.WINDOW_SERVICE) as WindowManager)
+            overlay.javaClass.getDeclaredMethod("createCompact", Int::class.javaPrimitiveType, Int::class.javaPrimitiveType)
+                .apply { isAccessible = true }.invoke(overlay, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
+            assertNotNull(overlayField("compact").get(overlay))
+            org.robolectric.shadows.ShadowSettings.setCanDrawOverlays(false)
+            val callback = overlayField("configCallbacks").get(overlay) as android.content.ComponentCallbacks
+            repeat(20) { callback.onConfigurationChanged(android.content.res.Configuration()) }
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+            org.junit.Assert.assertNull(overlayField("compact").get(overlay))
+            org.junit.Assert.assertTrue(prefs.getBoolean(
+                com.jubersaleem.mobilegamingstreamer.capture.RtmpBroadcastService.KEY_ACTIVE, false))
+        } finally { visible.destroy(); org.robolectric.shadows.ShadowSettings.setCanDrawOverlays(false) }
+    }
+
     private fun capture(view:View,name:String,width:Int,height:Int) {
         view.visibility=View.VISIBLE
         view.measure(View.MeasureSpec.makeMeasureSpec(width,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(height,View.MeasureSpec.EXACTLY))

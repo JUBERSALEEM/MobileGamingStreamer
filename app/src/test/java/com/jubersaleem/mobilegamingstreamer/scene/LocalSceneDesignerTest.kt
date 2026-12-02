@@ -37,7 +37,9 @@ class LocalSceneDesignerTest {
         assertTrue(app("capture/RtmpBroadcastService").contains("ReferenceSceneSource(this, projection, sharedCaptureProfile)"))
         assertTrue(app("capture/DualOutputEngine").contains("ProgrammeCapture(context, projection,"))
         assertTrue(app("capture/DualOutputEngine").contains("ReferenceScenes.programme(input.profile.sceneId)"))
-        assertTrue(app("capture/DualOutputEngine").contains("referenceCapture?.stop()"))
+        val engine = app("capture/DualOutputEngine")
+        assertTrue(engine.contains("val capture = referenceCapture; referenceCapture = null"))
+        assertTrue(engine.contains("capture?.stop()?.join()"))
         assertTrue(app("scene/ReferenceSceneSource").contains("ProgrammeRenderer()"))
     }
     @Test fun captureServiceIsArbitratedAndUnregisteredOldServiceCannotStart() {
