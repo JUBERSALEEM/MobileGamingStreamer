@@ -9,11 +9,14 @@ import java.util.concurrent.atomic.AtomicInteger
 class YouTubeContinuousChatTest {
     private class Wire : HttpTransport {
         val polls = AtomicInteger()
+        val identityCalls = AtomicInteger()
+        var identityBody = """{"items":[{"snippet":{"title":"Test"}}]}"""
         override fun wallMs() = System.currentTimeMillis()
         override fun get(url: String, headers: Map<String, String>): HttpTransport.Result {
             if (url.contains("/liveChat/messages")) polls.incrementAndGet()
-            return HttpTransport.Result(200, if (url.contains("channels?"))
-                """{"items":[{"snippet":{"title":"Test"}}]}""" else
+            return HttpTransport.Result(200, if (url.contains("channels?")) {
+                identityCalls.incrementAndGet(); identityBody
+            } else
                 """{"items":[{"snippet":{"liveChatId":"CHAT"},"status":{"lifeCycleStatus":"live"}}]}""")
         }
         override fun postForm(url: String, fields: Map<String, String>) = null
@@ -65,6 +68,21 @@ class YouTubeContinuousChatTest {
             assertTrue(stream.starts.isEmpty())
         } finally { provider.stop() }
         assertFalse(stream.open)
+    }
+    @Test fun absentIdentityDoesNotCauseAnApiCallOnEveryIdleRead() {
+        val wire = Wire().apply { identityBody = """{"items":[]}""" }
+        val stream = Stream(); val host = Host()
+        val provider = YouTubeChatProvider(wire, tokens, stream = stream)
+        provider.bindSessionMode(ChatSessionMode.forSession(true, emptyList(), 1L, directBroadcastId = "BC"))
+        try {
+            provider.start(host)
+            assertEquals("initial", stream.starts.poll(5, TimeUnit.SECONDS))
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3)
+            while (stream.reads.get() < 10 && System.nanoTime() < deadline) Thread.sleep(10)
+            assertTrue(stream.reads.get() >= 10)
+            assertEquals(1, wire.identityCalls.get())
+            assertEquals(0, wire.polls.get())
+        } finally { provider.stop() }
     }
     @Test fun reconnectResumesLastTokenWithoutListPolling() {
         val wire = Wire(); val stream = Stream(); val host = Host()

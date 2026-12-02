@@ -27,6 +27,21 @@ class DeliveryStatsTest {
     assertEquals(0L, stats.snapshot().videoPackets)
     assertNull(stats.snapshot().failure)
   }
+  @Test fun orderedRingScanPreservesRatesAndVarianceAcrossWrap() {
+    var now = 1L
+    val stats = DeliveryStats { now }; stats.reset()
+    for (i in 1..20000) { now += 10; stats.written(i % 2 == 0, 100) }
+    val result = stats.snapshot()
+    assertEquals(50.0, result.video5.fps, 0.1)
+    assertEquals(50.0, result.video30.fps, 0.1)
+    assertEquals(20.0, result.video30.intervalMeanMs!!, 0.0)
+    assertEquals(0.0, result.video30.intervalJitterMs!!, 0.0)
+    assertEquals(40000.0, result.video30.bitrateBps, 10.0)
+    assertFalse(result.video30.truncated)
+    now += 31_000
+    assertEquals(0, stats.snapshot().video30.packets)
+    assertNull(stats.snapshot().video30.intervalJitterMs)
+  }
   @Test fun failureCodesAreTerminalButWarningsAreNot() {
     for (code in listOf("NetStream.Publish.BadName", "NetStream.Publish.Failed", "NetConnection.Connect.Closed", "NetStream.Unpublish.Success"))
       assertNotNull(PublishStatus.failure(code))

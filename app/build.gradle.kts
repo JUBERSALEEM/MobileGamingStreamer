@@ -151,7 +151,7 @@ protobuf {
     protoc { artifact = "com.google.protobuf:protoc:4.31.1" }
     generateProtoTasks {
         all().configureEach {
-            builtins { named("java") { option("lite") } }
+            builtins { create("java") { option("lite") } }
         }
     }
 }
