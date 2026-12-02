@@ -1,3 +1,8 @@
+## 0.5.72-dev
+- Replace broadcast screen ImageReader/CPU Bitmap/HWUI composition with direct VirtualDisplay/OES capture and GL Scene-plan composition for independent and shared encoder routes.
+- Retain crop, fit, rotation, media/widget layers, GPU scene transitions, blurred capture backgrounds and a native local monitor without screen readback. Media/widget uploads are revision-cached.
+- Add native changing-picture/OES dual-output, transition and retirement regression coverage; keep requested resolution/FPS unchanged. Physical S25 Ultra 60 FPS and sustained receiver playback remain NOT VERIFIED.
+
 ## 0.5.71-dev
 - Fix lost per-output frame notifications when a captured frame arrives just before an encoder deadline; retain freshness until presentation and wake near the deadline instead of quantizing to8ms.
 - Replace independent-output full-resolution softwareCanvas bitmaps/GL uploads with hardwareCanvas GPU BufferQueues and OES sampling. Retain Scene render plans, sources, transitions, per-output transforms/caches, exact profiles and one capture owner.
