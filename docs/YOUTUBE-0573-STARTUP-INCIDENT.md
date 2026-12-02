@@ -26,3 +26,20 @@ Protocol regressions include ready/active/invalidTransition; a transition racing
 ## Remaining acceptance gates
 
 Phone YouTube publication, actual receiver video/audio, requested single and mixed orientation dual-output profiles, local preview/Scene features, baseline FPS comparison, 20–30 minute soak, reconnect, rotation and stopping one destination without destroying its sibling remain NOT VERIFIED. The candidate is not a claim that all live-streaming problems are resolved. Do not reuse the rejected 0.5.73 artifact as the replacement.
+
+## Verified automated candidate: 0.5.74-debug / code 85
+
+Corrected source: `59c7e0a86d12d25d7e26f244e822ba76bf5e136c`.
+
+- Full Android workflow: https://github.com/JUBERSALEEM/MobileGamingStreamer/actions/runs/46970235469 — SUCCESS.
+- App tests: 2,724 executed; Scene module: 222; transport module: 67; zero failures/errors/skips in each suite (publisher cross-checked executed XML counts).
+- Android lint, APK package identity, pinned signing-key check and packaging attestation: PASS.
+- API 34 emulator install/launch and native instrumentation: `OK (24 tests)`. Includes real independent projection startup in both mismatched orientations, real portrait/landscape projection, GPU composition, resize/retirement and compositor start/stop coverage. This is not an authenticated YouTube or physical-phone test.
+- Publisher: https://github.com/JUBERSALEEM/MobileGamingStreamer/actions/runs/46972659655 — SUCCESS. Publishes the same APK; no rebuild.
+- Release: https://github.com/JUBERSALEEM/MobileGamingStreamer/releases/tag/v0.5.74-debug.824
+- APK: https://github.com/JUBERSALEEM/MobileGamingStreamer/releases/download/v0.5.74-debug.824/MobileGamingStreamer-0.5.74-debug.apk
+- APK bytes: 87,454,012.
+- APK SHA-256: `d1dc516de4eea9fc89396d0fc86af5bdcf682147ab3b4cd676ce05040a048883`.
+- Signing: repository-pinned development key; build verified APK signer equals that key's certificate. Same-lineage debug update, not a production signing claim.
+
+Phone acceptance remains open. Install as an update (do not clear settings), use the app's GO LIVE provisioning and Entire screen consent with original output profiles, and confirm actual YouTube watch-page video/audio rather than the sender bitrate. If startup fails, export the existing phone-only pipeline recording with the failure so further changes are tied to the actual state. No resolution/FPS downgrade or feature disablement is prescribed.
