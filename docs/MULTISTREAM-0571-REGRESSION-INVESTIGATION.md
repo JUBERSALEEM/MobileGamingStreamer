@@ -1,6 +1,32 @@
 # 0.5.71 rejected: renewed FPS regression investigation
 
-## Verdict
+## Subsequent implementation: 0.5.72 test APK
+
+The investigation below is the historical pre-implementation record. Native OES
+capture and GL Scene composition have now replaced the broadcast screen
+ImageReader/Bitmap/HWUI path in both independent and shared-encoder routes.
+The local broadcast monitor uses a GPU surface rather than screen readback.
+Non-screen media/widget providers still supply Bitmaps with revision-cached GPU
+uploads; this is not a claim that every source is zero-copy.
+
+Built source: `d4cbe1de72135a8f5f3c38e7d3c1d9f81c328eb5`, version 0.5.72/code83.
+Verification-only run 46927740543 passed before packaging run 46928745575.
+Build, lint, 2702 app + 222 Scene + 67 transport unit cases passed. API34 emulator
+install/launch and 22 native cases passed, including 120 changing OES pictures,
+dual orientation/1440p, transition and sibling-retirement pixels. These are
+correctness checks, not capture/codec/receiver throughput measurements.
+Published exact bytes through run46930594921, tag `v0.5.72-debug.818`.
+SHA-256: `74f1735cc5670ac45996bb20afbb9ad76ff363f64b048dcc33e7ddec1dabfeae`.
+
+**Physical 60 FPS, identical-condition 0.5.62 comparison, per-stage physical
+rates/intervals/drops/backpressure, receiver playback and 20–30 minute multi-output
+acceptance remain NOT VERIFIED.** Separate codec/transport workers remain; encoder
+surface submissions still share the EGL worker, so do not claim complete GPU
+backpressure isolation or absence of serial stalls from these tests.
+
+---
+
+## Historical investigation verdict
 
 **NOT FIXED. Real-world 60 FPS NOT VERIFIED.** User reports approximately
 10–20 FPS in 0.5.71, visibly worse than 0.5.62. Previous compilation, emulator
