@@ -14,6 +14,7 @@ data class DiagnosticEvent(
 
 /** Stable diagnostic event ids, so logs and bug reports stay comparable across versions. */
 object DiagnosticEventId {
+    const val CAPTURE_STAGE = "capture_stage"
     const val SESSION_STARTED = "session_started"
     const val STREAM_CONFIRMED = "stream_confirmed"
     const val CONNECTION_FAILED = "connection_failed"

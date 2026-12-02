@@ -57,7 +57,11 @@ class MultistreamHardening(unittest.TestCase):
 
     def test_render_failures_do_not_silently_keep_live_state(self):
         self.assertIn("failOutput(pipeline.id, FailureReason.INTERNAL)", ENGINE)
-        self.assertIn("failOutput(input.id, FailureReason.CAPTURE_NO_FRAMES)", ENGINE)
+        self.assertIn("val reason = CaptureFrameGate.failureAfterWait(everCaptured)", ENGINE)
+        self.assertIn("for (input in inputs) failOutput(input.id, reason)", ENGINE)
+        gate = (CAPTURE / "CaptureFrameGate.kt").read_text()
+        self.assertIn("FailureReason.CAPTURE_RESIZE_NO_FRAMES", gate)
+        self.assertIn("else FailureReason.CAPTURE_NO_FRAMES", gate)
         self.assertIn("failOutput(input.id, FailureReason.CAPTURE_READ_FAILED)", ENGINE)
 
     def test_shared_encoder_late_outputs_replay_cached_metadata(self):

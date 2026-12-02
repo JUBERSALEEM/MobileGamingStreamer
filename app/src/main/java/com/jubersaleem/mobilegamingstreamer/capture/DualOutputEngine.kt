@@ -107,6 +107,8 @@ internal class DualOutputEngine(
          * A pipeline reached LIVE: its transport connected AND media has been
          * sent. Never fired for a bare connection.
          */
+        fun onCaptureEvent(detail: String) {}
+
         fun onVideoFormat(id: String, width: Int, height: Int, error: String?) {}
 
         fun onPipelineLive(id: String)
@@ -167,7 +169,26 @@ internal class DualOutputEngine(
     private val captureSizes = CaptureSizeMailbox()
     // Render-thread state; teardown resets only after joining that thread.
     private var hasLatchedFrame = false
+    private val captureArrivals = java.util.concurrent.atomic.AtomicLong(0)
+    @Volatile private var lastCaptureArrivalMs = 0L
+    @Volatile private var capturedContentVisible: Boolean? = null
+
+    /** Fixed fields only: no URLs, app names, pixels or exception messages. */
+    private fun captureEvent(stage: String, extra: String = "") {
+        guardDiagnosticAction {
+            callbacks.onCaptureEvent("component=shared_capture stage=$stage running=${running.get()} " +
+                "projection=${mediaProjection != null} virtualDisplay=${virtualDisplay != null} " +
+                "surfaceValid=${captureSurface?.isValid} visible=$capturedContentVisible " +
+                "source=${sourceWidth}x$sourceHeight arrivals=${captureArrivals.get()} " +
+                "lastArrivalMs=$lastCaptureArrivalMs $extra")
+        }
+    }
     private val captureResizeCallback = object : android.media.projection.MediaProjection.Callback() {
+        override fun onCapturedContentVisibilityChanged(isVisible: Boolean) {
+            if (released.get()) return
+            capturedContentVisible = isVisible
+            captureEvent("visibility_changed")
+        }
         override fun onCapturedContentResize(width: Int, height: Int) {
             if (released.get() || !running.get()) return
             captureSizes.offer(width, height)
@@ -345,7 +366,9 @@ internal class DualOutputEngine(
 
         // eglInitialize / eglCreateContext do NOT require a current
         // context, so they are safe on the caller's thread.
+        captureEvent("permission_attached")
         if (!initEgl()) {
+            captureEvent("egl_init_failed")
             Log.e(TAG, "EGL init failed")
             releaseAsync()
             return false
@@ -368,6 +391,7 @@ internal class DualOutputEngine(
                 if (glOk.get()) renderLoop()
             } catch (error: RuntimeException) {
                 Log.e(TAG, "render worker failed: ${error.javaClass.simpleName}")
+                captureEvent("render_worker_failed", "exception=${error.javaClass.simpleName} eglError=${EGL14.eglGetError()}")
                 for (input in inputs) failOutput(input.id, FailureReason.INTERNAL)
             } finally {
                 Probe.resource(Probe.Resource.DUAL_RENDER_WORKER, -1)
@@ -441,6 +465,8 @@ internal class DualOutputEngine(
         captureEvents = events
         texture.setOnFrameAvailableListener(
             SurfaceTexture.OnFrameAvailableListener {
+                captureArrivals.incrementAndGet()
+                lastCaptureArrivalMs = android.os.SystemClock.elapsedRealtime()
                 Probe.record(Probe.Stage.CAPTURE_ARRIVAL)
                 synchronized(frameAvailableLock) {
                     frameAvailable = true
@@ -451,6 +477,7 @@ internal class DualOutputEngine(
         )
         surfaceTexture = texture
         captureSurface = Surface(texture)
+        captureEvent("oes_surface_created", "eglCurrent=${EGL14.eglGetCurrentContext() == eglContext}")
 
         if (!renderer.build() || (referenceContext != null && !sceneRenderer.build())) {
             Log.e(TAG, "GL program build failed")
@@ -820,6 +847,7 @@ internal class DualOutputEngine(
 
     private fun renderLoop() {
         var frames = 0L
+        var everCaptured = false
         var videoRevision = com.arcstream.studio.engine.VideoFrameProvider.frameRevision
         // Render-thread only. See the presentation block below.
         hasLatchedFrame = false
@@ -872,7 +900,8 @@ internal class DualOutputEngine(
                     texture.updateTexImage()
                     texture.getTransformMatrix(producerTextureTransform)
                     Probe.record(Probe.Stage.CAPTURE_ACQUIRE, latchAt, ptsNs = texture.timestamp)
-                } catch (_: Exception) {
+                } catch (error: Exception) {
+                    captureEvent("latch_failed", "exception=${error.javaClass.simpleName} eglError=${EGL14.eglGetError()}")
                     // A capture failure while running cannot silently leave outputs LIVE.
                     if (!released.get()) {
                         for (input in inputs) failOutput(input.id, FailureReason.CAPTURE_READ_FAILED)
@@ -880,14 +909,19 @@ internal class DualOutputEngine(
                     }
                     break
                 }
+                if (!hasLatchedFrame) captureEvent(if (everCaptured) "first_frame_after_resize" else "first_frame",
+                    "producerTimestampNs=${texture.timestamp}")
                 hasLatchedFrame = true
+                everCaptured = true
             }
             // Synthetic black frames used to reach the encoder before capture produced
             // anything, and could satisfy transport LIVE proof. Wait for actual capture.
             if (!hasLatchedFrame) {
                 if (CaptureFrameGate.timedOut(android.os.SystemClock.elapsedRealtime() - captureWaitStartedMs)) {
-                    Log.e(TAG, "No first capture frame within deadline; refusing synthetic black stream")
-                    for (input in inputs) failOutput(input.id, FailureReason.CAPTURE_NO_FRAMES)
+                    val reason = CaptureFrameGate.failureAfterWait(everCaptured)
+                    captureEvent("frame_deadline", "failure=${reason.name} eglCurrent=${EGL14.eglGetCurrentContext() == eglContext}")
+                    Log.e(TAG, reason.describe())
+                    for (input in inputs) failOutput(input.id, reason)
                     releaseAsync()
                     break
                 }
@@ -996,10 +1030,12 @@ internal class DualOutputEngine(
         // during resize and must not be erased (especially on a static screen).
         hasLatchedFrame = false
         synchronized(frameAvailableLock) { frameAvailable = false }
+        captureEvent("resize_begin", "requested=${size.width}x${size.height}")
         texture.setDefaultBufferSize(size.width, size.height)
         capture.resize(size.width, size.height, densityDpi)
         sourceWidth = size.width
         sourceHeight = size.height
+        captureEvent("resize_applied")
         synchronized(frameLock) {
             for (pipeline in pipelines) {
                 pipeline.placement = (OutputTransform.resolveFor(
@@ -1246,11 +1282,13 @@ internal class DualOutputEngine(
                 null
             )
             val created = virtualDisplay != null
+            captureEvent(if (created) "virtual_display_attached" else "virtual_display_missing")
             if (created) {
                 Log.i(TAG, "virtual display created at ${sourceWidth}x$sourceHeight")
             }
             created
         } catch (error: Exception) {
+            captureEvent("virtual_display_failed", "exception=${error.javaClass.simpleName}")
             Log.e(TAG, "createVirtualDisplay refused: " + sanitizeDiagnosticText(error.message ?: "unknown"))
             virtualDisplay = null
             false

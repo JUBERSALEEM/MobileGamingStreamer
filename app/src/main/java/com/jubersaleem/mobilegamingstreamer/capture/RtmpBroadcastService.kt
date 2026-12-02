@@ -2405,6 +2405,8 @@ class RtmpBroadcastService : Service() {
             override fun onStop() {
                 handler.post {
                     if (!dualGate.accepts(sessionToken) || stopping) return@post
+                    recordDiagnostic(DiagnosticEventId.CAPTURE_STAGE,
+                        "component=shared_capture stage=projection_terminated source=android_onStop affected=all_outputs")
                     stopBroadcast("Screen capture failed: " + FailureReason.CAPTURE_LOST.recovery())
                 }
             }
@@ -2482,6 +2484,18 @@ class RtmpBroadcastService : Service() {
 
     /** Callbacks from one dual session, marshalled onto the service handler. */
     private inner class DualCallbacks(private val token: Long) : DualOutputEngine.Callbacks {
+        override fun onCaptureEvent(detail: String) {
+            // Engine events are bounded lifecycle edges, never per-frame posts.
+            val at = SystemClock.elapsedRealtime()
+            handler.post {
+                if (!dualGate.accepts(token)) return@post
+                guardDiagnosticAction {
+                    diagnostics.record(diagnosticToken, DiagnosticEventId.CAPTURE_STAGE,
+                        detail, at)
+                }
+            }
+        }
+
         override fun onVideoFormat(id: String, width: Int, height: Int, error: String?) {
             handler.post {
                 if (!dualGate.accepts(token) || stopping) return@post
@@ -3166,7 +3180,7 @@ class RtmpBroadcastService : Service() {
                     )
                     return@Thread
                 }
-                if (!sleepDirectVerify(DIRECT_LIVE_VERIFY_POLL_MS)) return@Thread
+                if (!sleepDirectVerify(startup.nextPollDelayMs())) return@Thread
             }
         }, "MGS-DirectLiveVerify")
         worker.isDaemon = true

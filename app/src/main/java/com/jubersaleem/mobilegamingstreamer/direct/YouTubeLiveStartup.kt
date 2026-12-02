@@ -14,8 +14,16 @@ class YouTubeLiveStartup(private val broadcastId: String) {
 
     private val lastAttemptMs = mutableMapOf<String, Long>()
     private val attempts = mutableMapOf<String, Int>()
+    private var lastLifecycle: String? = null
+    private var firstPollMs: Long? = null
     private var lastWrite = "not requested"
     private var lastObservation = "YouTube status not read"
+
+    /** Twice as frequent single-resource observations replace two reads per 15s.
+     * Same maximum steady-state read quota rate while a transition is pending.
+     * Faster observation while YouTube is committing a transition. Same single worker,
+     * same API ledger and write backoff; no ingest reads while the transition is pending. */
+    fun nextPollDelayMs(): Long = if (lastLifecycle in listOf("testStarting", "liveStarting")) 7_500L else 15_000L
 
     fun timeoutDetail(): String = "YouTube LIVE not confirmed before timeout. $lastObservation; $lastWrite."
 
@@ -27,6 +35,7 @@ class YouTubeLiveStartup(private val broadcastId: String) {
         spend: (Int) -> Boolean,
         settle: (YouTubeChatApi.ApiOutcome<*>, Int) -> Unit
     ): Result {
+        if (firstPollMs == null) firstPollMs = nowMs
         fun cancelled() = Result(State.CANCELLED, "Session stopped")
         fun read(): YouTubeChatApi.ApiOutcome<DirectBroadcast?>? {
             if (!ownsSession() || !spend(YouTubeDirectApi.COST_BROADCAST_GET)) return null
@@ -38,7 +47,8 @@ class YouTubeLiveStartup(private val broadcastId: String) {
             return when (outcome) {
                 is YouTubeChatApi.ApiOutcome.Ok -> {
                     val b = outcome.value
-                    lastObservation = "lifecycle=${b?.lifeCycleStatus ?: "missing"}; monitor=${b?.monitorStreamEnabled}"
+                    lastLifecycle = b?.lifeCycleStatus
+                    lastObservation = "pollStartedAt=+${nowMs - (firstPollMs ?: nowMs)}ms; lifecycle=${b?.lifeCycleStatus ?: "missing"}; monitor=${b?.monitorStreamEnabled}"
                     b to when {
                         b == null -> Result(State.FAILED, "YouTube broadcast no longer exists")
                         b.lifeCycleStatus == "live" -> Result(State.LIVE, "YouTube broadcast is LIVE (confirmed by API).")
@@ -56,6 +66,12 @@ class YouTubeLiveStartup(private val broadcastId: String) {
         val (broadcast, verdict) = observed(first)
         if (verdict != null) return verdict
         broadcast ?: return Result(State.WAITING, lastObservation)
+        // No transition is legal from an in-progress lifecycle. Reading the stream
+        // here used quota/latency but could not change the decision. Still read the
+        // exact broadcast each poll: only its authoritative `live` confirms success.
+        if (broadcast.lifeCycleStatus in listOf("testStarting", "liveStarting")) {
+            return Result(State.WAITING, "$lastObservation; $lastWrite")
+        }
         val bound = broadcast.boundStreamId
             ?: return Result(State.FAILED, "YouTube broadcast has no bound ingest stream; cannot request LIVE")
         if (!spend(YouTubeDirectApi.COST_LIST)) return Result(State.FAILED, "YouTube ingest verification budget reached")

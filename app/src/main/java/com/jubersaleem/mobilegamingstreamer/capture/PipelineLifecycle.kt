@@ -76,6 +76,8 @@ enum class FailureReason {
     CAPTURE_LOST,
     /** A valid setup never delivered its first readable capture frame. */
     CAPTURE_NO_FRAMES,
+    /** Capture worked, then resizing required a fresh buffer that never arrived. */
+    CAPTURE_RESIZE_NO_FRAMES,
     /** A notified capture buffer could not be latched on the EGL owner. */
     CAPTURE_READ_FAILED,
     /** A programming error or an unexpected runtime exception. */
@@ -95,6 +97,7 @@ enum class FailureReason {
         AUTH_REFUSED -> "the destination refused the stream key"
         CAPTURE_LOST -> "screen capture ended"
         CAPTURE_NO_FRAMES -> "screen capture produced no first frame"
+        CAPTURE_RESIZE_NO_FRAMES -> "screen capture delivered no fresh frame after resize"
         CAPTURE_READ_FAILED -> "screen capture frame could not be read"
         INTERNAL -> "an internal error occurred"
     }
@@ -115,6 +118,8 @@ enum class FailureReason {
             "Screen sharing ended. Start again and approve screen capture when asked."
         CAPTURE_NO_FRAMES ->
             "Screen capture did not deliver a first frame. Save a pipeline recording of startup."
+        CAPTURE_RESIZE_NO_FRAMES ->
+            "Capture stopped delivering after a size change. Save the stream report; check whether Android ended or hid the selected app capture."
         CAPTURE_READ_FAILED ->
             "The capture texture could not be read. Save a pipeline recording of startup."
         INTERNAL ->

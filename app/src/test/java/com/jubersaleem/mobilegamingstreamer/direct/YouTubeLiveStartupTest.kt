@@ -49,6 +49,29 @@ class YouTubeLiveStartupTest {
     private fun poll(controller: YouTubeLiveStartup, server: Server, now: Long = 0L, owns: () -> Boolean = { true }) =
         controller.poll(server, "secret-not-for-diagnostics", now, owns, { true }, { _, _ -> })
 
+    @Test fun inProgressPollsOnlyBroadcastAtEquivalentReadQuotaRate() {
+        for (lifecycle in listOf("testStarting", "liveStarting")) {
+            val controller = YouTubeLiveStartup("exact-broadcast")
+            val server = Server().apply { this.lifecycle = lifecycle }
+            assertEquals(YouTubeLiveStartup.State.WAITING, poll(controller, server).state)
+            assertEquals(1, server.reads)
+            assertEquals(0, server.ingests.size)
+            assertEquals(0, server.writes)
+            assertEquals(7_500L, controller.nextPollDelayMs())
+            server.lifecycle = "live"
+            assertEquals(YouTubeLiveStartup.State.LIVE, poll(controller, server, 7_500).state)
+            assertEquals(0, server.ingests.size)
+        }
+    }
+    @Test fun readyStillRequiresActiveIngestAndUsesNormalPollCadence() {
+        val controller = YouTubeLiveStartup("exact-broadcast")
+        val server = Server().apply { ingest = "inactive" }
+        poll(controller, server)
+        assertEquals(15_000L, controller.nextPollDelayMs())
+        assertEquals(1, server.ingests.size)
+        assertEquals(0, server.writes)
+    }
+
     @Test fun invalidTransitionRacingAutoStartIsReconciledAsLive() {
         val server = Server().apply { onWrite = { lifecycle = "live" } }
         val result = poll(YouTubeLiveStartup("exact-broadcast"), server)

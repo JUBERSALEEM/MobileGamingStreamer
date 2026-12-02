@@ -5,6 +5,13 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CaptureFrameGateTest {
+    @Test fun resizeFailureCannotBeMisreportedAsInitialStartupFailure() {
+        org.junit.Assert.assertEquals(FailureReason.CAPTURE_NO_FRAMES, CaptureFrameGate.failureAfterWait(false))
+        org.junit.Assert.assertEquals(FailureReason.CAPTURE_RESIZE_NO_FRAMES, CaptureFrameGate.failureAfterWait(true))
+        assertFalse(FailureReason.CAPTURE_RESIZE_NO_FRAMES.isRecoverable)
+        assertTrue(FailureReason.CAPTURE_RESIZE_NO_FRAMES.describe().contains("after resize"))
+    }
+
     @Test fun boundedFirstFrameWait() {
         assertFalse(CaptureFrameGate.timedOut(0))
         assertFalse(CaptureFrameGate.timedOut(9_999))

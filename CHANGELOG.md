@@ -1,3 +1,10 @@
+## 0.5.77-dev
+- Distinguish initial capture timeout from missing fresh buffers after resize; retain the existing deadline and honest failure reporting.
+- Add shared capture lifecycle/visibility/surface/resize/first-frame evidence to bounded redacted session diagnostics.
+- Reduce YouTube in-progress confirmation observation interval from 15s to 7.5s while removing redundant ingest reads, preserving the steady-state read quota rate, exact broadcast confirmation and bounded transition writes.
+- Includes previously preserved public HUD screenshot and image Stretch corrections. No new cosmetic work in this candidate.
+- Capture root cause, phone minimize/restore recovery, real YouTube timing and sustained receiver FPS remain NOT VERIFIED. This is an engineering candidate, not final acceptance.
+
 ## 0.5.76-dev
 - Default new shared screen layers to Stretch in both scene orientations, displaying the entire selected capture without Fill's aspect-ratio edge crop. Preserve portrait band and background geometry.
 - Selecting Stretch changes sampling only; do not reshape the landscape source box to the capture aspect first.
