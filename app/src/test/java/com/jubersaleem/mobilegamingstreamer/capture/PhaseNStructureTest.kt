@@ -183,16 +183,17 @@ class PhaseNStructureTest {
     @Test
     fun transitionsAndStatsAreBestEffort() {
         val service = src("capture/RtmpBroadcastService.kt")
-        assertTrue(service.contains("fun fireDirectTransition("))
+        assertTrue(service.contains("val result = startup.poll("))
         assertTrue(service.contains("fun pollDirectStatsOnce("))
         // The segment excludes handleDirectExternalCompletion: stopping
         // on a CONFIRMED external end is legitimate (pinned here) — the
         // rule is that transitions and stats polling never stop on their
         // own errors.
-        val transitions = service.substringAfter("fun fireDirectTransition(")
-            .substringBefore("private fun handleDirectExternalCompletion(")
+        val transitions = service.substringAfter("private fun startDirectLiveVerification(")
+            .substringBefore("private fun requestDirectCompleteAsync(")
         assertFalse("transitions must never stop the session", transitions.contains("stopBroadcast("))
-        assertTrue(transitions.contains("DIRECT_TRANSITION"))
+        assertTrue(service.contains("recordDiagnostic(DiagnosticEventId.DIRECT_TRANSITION"))
+        assertFalse(service.contains("fun fireDirectTransition("))
         // External-end detection rides the SAME combined videos.list
         // response (actualEndTime — quota-optimization task); the
         // dedicated per-cycle lifecycle poll is retired, and the

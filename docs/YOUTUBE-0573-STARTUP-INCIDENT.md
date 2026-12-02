@@ -1,0 +1,28 @@
+# YouTube startup incident after 0.5.73
+
+## Evidence and limits
+
+The phone screenshot reports outgoing RTMP bitrate, exact-bound ingest `active`, broadcast lifecycle `ready`, monitor disabled, and a rejected `live` transition (`invalidTransition`). The leading notification says LIVE despite API publication not being confirmed. This is not proof of decoded receiver video, and not the previous missing-first-capture-frame failure.
+
+The screenshot does not prove why YouTube rejected that transition. In particular it does not prove an ended broadcast, a wrong stream key, healthy encoded video, or that recreating the event will help. No authenticated phone result has been fabricated.
+
+## Concrete changes in 0.5.74 candidate
+
+- MainActivity requests app-managed startup (`enableAutoStart=false`) for both single and dual sessions. Previously single output enabled auto-start while the service independently requested LIVE. Provisioning already selects only broadcasts whose stored auto-start setting matches the requested mode; existing opposite-mode events are not rebound. The API insert now rejects an explicitly contradictory returned startup mode before starting capture. Unstated is still unknown, not a fabricated mismatch.
+- One `YouTubeLiveStartup` object belongs to each existing verification worker. It reads the exact broadcast and that broadcast's exact bound stream. It requests only a legal next transition from the read state. Monitor-disabled sessions never fall back to testing.
+- Every transition outcome, including a rejected request and an ambiguous lost response, is immediately followed by a broadcast read. Only a read reporting `live` confirms publication; POST success and RTMP bitrate cannot.
+- Same-state writes are separated by at least 30 seconds and capped at three, within the existing overall verification deadline. Terminal API rejections fail promptly. Auth rejection invalidates the cached token through the existing service auth supplier. Deadline and failed-attempt details retain observed lifecycle/reason without credentials, stream keys or URLs.
+- Existing worker ownership is checked around network calls and before publishing. A stopped or superseded worker cannot publish confirmation. No additional thread, poller, hidden reprovisioning, restart, or sibling-stop behavior was added. Removed the unused duplicate transition worker.
+- Overall Direct active/LIVE presentation now requires both underlying delivery state and YouTube confirmation. Notification replaces false LIVE bitrate headlines with confirmation pending/publication failed. RTMP counters remain delivery metrics, not receiver proof. Capture/reconnect/stop errors are not hidden by the new wording.
+
+## Verification
+
+Local targeted Kotlin compilation and tests: 225 passed, zero failed (27 test classes), including protocol/controller, provisioning, API, error handling, status and service wiring. This is not an Android or physical-device claim. The repository-wide legacy standalone harness cannot compile gRPC-generated/Compose-dependent files in this environment; the focused run excludes those unrelated main files, while normal Android CI remains required. Existing tests were not disabled in Android CI.
+
+Protocol regressions include ready/active/invalidTransition; a transition racing a change to live; committed writes with lost responses; successful writes without live reads; transition-time completion; monitor-enabled testing-to-live; monitor-disabled no-testing; inactive/unbound ingest; bounded writes and budget refusal; auth and permission errors; and stop during read/write. Status tests cover the photographed false LIVE, subsequent bitrate callbacks after failure, API-confirmed promotion, and preservation of manual RTMP/capture/stop lines. Insert tests cover managed-mode request and explicit startup-mode contradiction.
+
+117 Python source tests, Kotlin duplicate-import scan and release-readiness source audit also passed. Full Android/native CI must pass on the exact candidate before any APK is offered.
+
+## Remaining acceptance gates
+
+Phone YouTube publication, actual receiver video/audio, requested single and mixed orientation dual-output profiles, local preview/Scene features, baseline FPS comparison, 20–30 minute soak, reconnect, rotation and stopping one destination without destroying its sibling remain NOT VERIFIED. The candidate is not a claim that all live-streaming problems are resolved. Do not reuse the rejected 0.5.73 artifact as the replacement.

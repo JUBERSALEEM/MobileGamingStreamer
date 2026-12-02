@@ -91,10 +91,10 @@ class YouTubeDualWiringStructureTest {
     }
 
 
-    // Autostart: dual broadcasts are created with enableAutoStart off, and only
-    // the dual path requests LIVE (once the horizontal feed is on the wire).
+    // Single and dual sessions use the same app-managed lifecycle authority.
+    // API/provisioning helper defaults stay compatible; production opts out of auto-start.
     @Test
-    fun dualBroadcastIsCreatedWithAutostartOffAndDirectStaysOn() {
+    fun productionSingleAndDualBroadcastsUseManagedStartup() {
         val api = src("direct/YouTubeDirectApi.kt")
         assertTrue(api.contains("enableAutoStart: Boolean = true"))
         assertTrue(api.contains("\$enableAutoStart,"))
@@ -102,7 +102,7 @@ class YouTubeDualWiringStructureTest {
         assertTrue(provisioning.contains("enableAutoStart: Boolean = true"))
         assertTrue(provisioning.contains("privacy, scheduledStartIso, enableAutoStart"))
         val activity = src("MainActivity.kt")
-        assertTrue(activity.contains("enableAutoStart = !dualPlanned"))
+        assertTrue(activity.contains("enableAutoStart = false"))
         assertTrue(activity.contains("it.id == YouTubeDualVerticalSettings.OUTPUT_ID"))
     }
 

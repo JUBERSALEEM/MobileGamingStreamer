@@ -1,3 +1,10 @@
+## 0.5.74-dev
+- Use explicit app-managed YouTube startup for both single and dual output instead of racing automatic start against manual transitions. Reject an explicitly contradictory stored startup mode before starting capture.
+- Replace the service's inline transition loop and unused second transition worker with one session-owned, protocol-tested controller: exact-bound ingest read, legal transition, immediate authoritative re-read even after invalidTransition or a lost response, bounded retries, token invalidation and stop ownership checks.
+- Gate the overall Direct LIVE status on YouTube confirmation rather than RTMP bitrate. Preserve RTMP counters and independent sibling outputs; keep Stop available on publication failure.
+- Remove unsupported advice that invalidTransition means the broadcast already ended or must be recreated. Retain observed lifecycle and transition reason in failure/timeout details.
+- Keep existing GPU Scene composition, output quality/FPS, audio, layers and UI themes. This candidate does not establish S25 Ultra startup, receiver health, FPS, audio sync or soak acceptance; these remain NOT VERIFIED.
+
 ## 0.5.73-dev
 - Require an EGL config supporting both codec windows and a real pbuffer; allocate and validate the capture drawable before native acquisition and reuse it for teardown. Remove unchecked surfaceless/optional-drawable startup.
 - Add real MediaProjection startup tests through the independent engine, in both mismatched scene/display orientations and production main-looper ordering. Preserve original failures if teardown also fails and clean up every fixture resource.

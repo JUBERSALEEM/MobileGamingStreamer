@@ -2277,7 +2277,10 @@ class MainActivity : ComponentActivity() {
                     ), token, title, privacy,
                     provisioningNowIso(), profile = declaredProfile,
                     refund = ::directRefund, spend = ::directSpend,
-                    enableAutoStart = !dualPlanned,
+                    // One startup authority for both single and dual output: the service
+                    // verifies exact-bound ingest, requests the legal lifecycle transition,
+                    // and confirms it with a read. Do not race YouTube auto-start against it.
+                    enableAutoStart = false,
                     description = description,
                     excludedStreamKeys = reservedYouTubeKeys
                 )
