@@ -132,7 +132,7 @@ jobs:
             python3 - <<'PYFAIL'
           from pathlib import Path
           lines = Path('signing-report.log').read_text(errors='replace').splitlines()
-          print('::error title=Signing/configuration failure::' + '%0A'.join(x.replace('%', '%25') for x in lines[-160:]))
+          print('::error title=Signing/configuration failure::' + '%0A'.join(x.replace('%', '%25') for x in (lines[:75] + [x for x in lines if 'Caused by:' in x])))
           PYFAIL
             exit 1
           fi

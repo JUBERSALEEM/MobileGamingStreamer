@@ -494,6 +494,7 @@ class YouTubeChatProvider(
     private fun runLoop(host: ChatSessionHost) {
         var failures = 0
         var streamToken: String? = null
+        var nextIdentityAttemptMs = 0L
         var liveChatId: String? = null
         var pageToken: String? = null
         // Re-resolutions spent on a not-found chat; reset by a good page.
@@ -513,10 +514,13 @@ class YouTubeChatProvider(
                 // for the very first grant, via YouTubeAuthActivity).
                 val tokens = ensureAuthorized(host)
                 if (tokens == null) { stream?.close(); continue }
-                if (streamToken != tokens.accessToken) { stream?.close(); streamToken = tokens.accessToken }
+                if (streamToken != tokens.accessToken) {
+                    stream?.close(); streamToken = tokens.accessToken; nextIdentityAttemptMs = 0L
+                }
                 // 1b. Channel identity for the "connected as" line
                 // (once per grant; failures retry quietly next loop).
-                if (identityTitle == null) {
+                if (identityTitle == null && host.elapsedMs() >= nextIdentityAttemptMs) {
+                    nextIdentityAttemptMs = host.elapsedMs() + 600_000L
                     tryIdentity(host, tokens)?.let { identityTitle = it }
                 }
                 // 2. Live-chat resolve (retried: the YT broadcast may
