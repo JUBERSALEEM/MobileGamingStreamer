@@ -21,8 +21,10 @@ import java.util.concurrent.CountDownLatch
 
 /** Debug-only, non-exported deterministic source; no game/audio/network capture. */
 class ProjectionProbeActivity : Activity() {
+    private var consentLaunched = false
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        consentLaunched = savedInstanceState?.getBoolean("consentLaunched") ?: false
         requestedOrientation = if (intent.getBooleanExtra("landscape", true))
             ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         setContentView(object : View(this) {
@@ -36,14 +38,27 @@ class ProjectionProbeActivity : Activity() {
                 postInvalidateDelayed(100)
             }
         })
-        if (savedInstanceState == null) window.decorView.postDelayed({
+    }
+
+    override fun onPostResume() {
+        super.onPostResume()
+        // onCreate can belong to the instance replaced by requestedOrientation. Do not
+        // leave its delayed request on a detached decor view and strand the next test.
+        window.decorView.post {
+            if (consentLaunched || isFinishing || isDestroyed) return@post
+            consentLaunched = true
             val manager = getSystemService(MediaProjectionManager::class.java)
             val request = if (Build.VERSION.SDK_INT >= 34)
                 manager.createScreenCaptureIntent(MediaProjectionConfig.createConfigForDefaultDisplay())
             else manager.createScreenCaptureIntent()
             @Suppress("DEPRECATION")
             startActivityForResult(request, 701)
-        }, 1000)
+        }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putBoolean("consentLaunched", consentLaunched)
+        super.onSaveInstanceState(outState)
     }
 
     @Deprecated("Debug fixture uses the platform projection result contract")
