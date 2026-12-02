@@ -1,3 +1,12 @@
+## 0.5.67-dev (78)
+
+- Fix scene broadcast CPU-copy overhead with guarded native RGBA copying, per-output compositor/blur caches, reusable textures and static-frame reuse. Preserve colour correctness on incompatible native bitmap layouts.
+- Prefer hardware-backed Canvas for shared scene output and independently pace camera/video/animated-image/transition frames rather than waiting for screen updates.
+- Honour broadcast capture 30/60fps independently of preview defaults; fix high-refresh pacing aliasing and add elapsed-media-time keyframe requests to shared and independent encoders.
+- Make general quality edits reach selected destination profiles in exact-settings mode, preserve saved profiles during upgrade, and refuse unsupported planned outputs instead of silently lowering resolution/FPS.
+- Include the reference-structured Scenes home with real editor actions and save state.
+- Preserve the pinned signing identity. Automated compilation, colour tests and lint do not certify sustained physical-device FPS, thermal behaviour or receiver delivery.
+
 ## 0.5.66-dev (77)
 
 - Rewrite the default Neu surface finish from the supplied pale-blue references: independent page/plate/well pigments, diffuse opposing lighting, white raised selections and blue recessed dock states. Preserve saved alternate palettes, dark mode and material separation.
