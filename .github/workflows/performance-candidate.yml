@@ -1,0 +1,119 @@
+name: Performance candidate verification (artifacts only)
+on:
+  push:
+    branches: [arena/335c0c6e-mobilegamingstreamer]
+    paths:
+      - 'app/**'
+      - 'scene-engine/**'
+      - 'rtmp-transport/**'
+      - 'scripts/**'
+      - '*.gradle.kts'
+      - '.github/workflows/performance-candidate.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: performance-candidate-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+      - name: Attest source and toolchain
+        run: |
+          mkdir -p candidate-evidence
+          git rev-parse HEAD > candidate-evidence/source-commit.txt
+          git rev-parse HEAD^{tree} > candidate-evidence/source-tree.txt
+          date -u +%FT%TZ > candidate-evidence/build-start-utc.txt
+          java -version 2> candidate-evidence/java.txt
+          gradle --version > candidate-evidence/gradle.txt
+          test -f debug-signing/debug.keystore
+      - name: Compile production and instrumentation and package installable debug APK
+        shell: bash
+        run: |
+          set -o pipefail
+          gradle :app:assembleDebug :app:assembleDebugAndroidTest :scene-engine:compileDebugAndroidTestKotlin --no-daemon --console=plain --stacktrace 2>&1 | tee candidate-evidence/build.log
+      - name: Verify APK package and signature
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK=app/build/outputs/apk/debug/app-debug.apk
+          test -s "$APK"
+          TOOLS=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          "$TOOLS/apksigner" verify --verbose --print-certs "$APK" > candidate-evidence/apk-signature.txt
+          "$TOOLS/aapt" dump badging "$APK" > candidate-evidence/apk-badging.txt
+          grep -F "package: name='com.jubersaleem.mobilegamingstreamer.debug'" candidate-evidence/apk-badging.txt
+          sha256sum "$APK" > candidate-evidence/apk-sha256.txt
+          cp app/build/outputs/apk/debug/output-metadata.json candidate-evidence/
+      - name: Upload exact installable candidate and instrumentation APKs
+        uses: actions/upload-artifact@v4
+        with:
+          name: performance-candidate-${{ github.sha }}
+          path: |
+            app/build/outputs/apk/debug/*.apk
+            app/build/outputs/apk/androidTest/debug/*.apk
+            candidate-evidence/
+          if-no-files-found: error
+          retention-days: 30
+      - name: Android unit tests and lint
+        shell: bash
+        run: |
+          set -o pipefail
+          gradle :app:testDebugUnitTest :scene-engine:testDebugUnitTest :rtmp-transport:testDebugUnitTest :app:lintDebug :scene-engine:lintDebug :rtmp-transport:lintDebug --no-daemon --console=plain 2>&1 | tee candidate-evidence/tests-lint.log
+      - name: Preserve verification results even on failure
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: performance-verification-${{ github.sha }}
+          path: |
+            candidate-evidence/
+            **/build/test-results/**/*.xml
+            **/build/reports/lint-results-debug.*
+          retention-days: 30
+  emulator:
+    needs: android
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/download-artifact@v4
+        with:
+          name: performance-candidate-${{ github.sha }}
+          path: candidate
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Install, launch, and run native graphics/resource instrumentation
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          profile: pixel_7
+          disable-animations: true
+          script: |
+            mkdir -p emulator-evidence
+            adb install -r candidate/app/build/outputs/apk/debug/app-debug.apk
+            adb install -r candidate/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+            adb shell am start -W -n com.jubersaleem.mobilegamingstreamer.debug/com.jubersaleem.mobilegamingstreamer.MainActivity | tee emulator-evidence/launch.txt
+            adb shell am instrument -w -e class com.jubersaleem.mobilegamingstreamer.capture.EncoderWorkloadStartupTest,com.jubersaleem.mobilegamingstreamer.capture.DirectSceneGpuTest,com.jubersaleem.mobilegamingstreamer.capture.DestinationSceneGpuTest com.jubersaleem.mobilegamingstreamer.debug.test/androidx.test.runner.AndroidJUnitRunner | tee emulator-evidence/instrumentation.txt
+            python3 -c 'from pathlib import Path; t=Path("emulator-evidence/instrumentation.txt").read_text(); assert "OK (" in t and "FAILURES!!!" not in t and "INSTRUMENTATION_FAILED" not in t, t'
+            adb logcat -d -s AndroidRuntime > emulator-evidence/runtime.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: performance-emulator-${{ github.sha }}
+          path: emulator-evidence/
+          retention-days: 30
