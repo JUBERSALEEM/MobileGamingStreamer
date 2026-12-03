@@ -66,6 +66,10 @@ jobs:
             head -1 candidate-evidence/apk-badging.txt
             cat candidate-evidence/apk-signature.txt
           } >> "$GITHUB_STEP_SUMMARY"
+          HASH=$(sha256sum "$APK" | cut -d ' ' -f1)
+          CERT=$(grep 'certificate SHA-256 digest:' candidate-evidence/apk-signature.txt | head -1)
+          BUILT=$(cat candidate-evidence/build-start-utc.txt)
+          echo "::notice title=Candidate APK identity::source=$GITHUB_SHA; version=$VERSION; SHA256=$HASH; $CERT; build-start-UTC=$BUILT; JDK17; Gradle8.13"
           echo 'ready=true' >> "$GITHUB_OUTPUT"
       - name: Upload exact installable candidate and instrumentation APKs
         uses: actions/upload-artifact@v4
@@ -129,6 +133,10 @@ jobs:
               echo '## Emulator execution evidence'
               echo "Shell exit: $RESULT"
               tail -100 emulator-evidence/emulator.log
+              if [ "$RESULT" != 0 ]; then
+                DETAIL=$(tail -15 emulator-evidence/emulator.log | tr '\n' ' ')
+                echo "::warning title=Emulator failure diagnostic::$DETAIL" >&2
+              fi
               test ! -f emulator-evidence/launch.txt || cat emulator-evidence/launch.txt
               test ! -f emulator-evidence/instrumentation.txt || cat emulator-evidence/instrumentation.txt
             } >> "$GITHUB_STEP_SUMMARY"
