@@ -647,7 +647,9 @@ internal class DualOutputEngine(
             IsolatedEncoderSurface(eglDisplay, checkNotNull(eglConfig), eglContext, windowSurface, outW, outH,
                 onPresented = { pts ->
                     Probe.record(Probe.Stage.ENCODER_INPUT, lane = output.diagnosticLane, ptsNs = pts)
-                }, onFailure = { failOutput(input.id, FailureReason.INTERNAL) })
+                }, onFailure = {
+                    for (member in groupFor(input.id)) failOutput(member.id, FailureReason.INTERNAL)
+                }, diagnosticLane = output.diagnosticLane)
         } catch (error: Exception) {
             output.release()
             failOutput(input.id, FailureReason.ENCODER_UNAVAILABLE)

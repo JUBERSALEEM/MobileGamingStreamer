@@ -1,6 +1,7 @@
 package com.jubersaleem.mobilegamingstreamer.capture
 
 import android.opengl.*
+import com.jubersaleem.mobilegamingstreamer.sceneengine.VideoPipelineProbe as Probe
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
@@ -13,7 +14,8 @@ internal class IsolatedEncoderSurface(
     private val display: EGLDisplay, private val config: EGLConfig,
     private val parent: EGLContext, private val window: EGLSurface,
     private val width: Int, private val height: Int,
-    private val onPresented: (Long) -> Unit, private val onFailure: () -> Unit
+    private val onPresented: (Long) -> Unit, private val onFailure: () -> Unit,
+    private val diagnosticLane: Int = 1
 ) {
     val mailbox = OutputFrameMailbox()
     private val textures = IntArray(2)
@@ -47,7 +49,10 @@ internal class IsolatedEncoderSurface(
     }
     /** Called only on the producer owner. Never waits for a consumer or a free slot. */
     fun submit(ptsNs: Long, draw: () -> Boolean): Boolean {
-        val lease = mailbox.acquire() ?: return false
+        val lease = mailbox.acquire() ?: run {
+            Probe.record(Probe.Stage.ENCODER_BACKPRESSURED, lane = diagnosticLane)
+            return false
+        }
         var published = false
         try {
             GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, fbos[lease.slot])
@@ -94,9 +99,14 @@ internal class IsolatedEncoderSurface(
                             width, height, 0, 0, width, height)
                         GLES20.glFinish() // worker only: slot cannot be overwritten during sampling
                         check(EGLExt.eglPresentationTimeANDROID(display, window, frame.ptsNs))
+                        val swapAt = Probe.start()
                         check(EGL14.eglSwapBuffers(display, window))
+                        Probe.record(Probe.Stage.EGL_PRESENT, swapAt, lane = diagnosticLane, ptsNs = frame.ptsNs)
                         onPresented(frame.ptsNs)
-                    } else GLES20.glFinish()
+                    } else {
+                        Probe.record(Probe.Stage.ENCODER_STALE, lane = diagnosticLane)
+                        GLES20.glFinish()
+                    }
                     EGL15.eglDestroySync(display, sync)
                     fences[frame.lease.slot] = null
                 } finally { mailbox.complete(frame) }
