@@ -51,7 +51,7 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          gradle :app:assembleDebug :app:assembleDebugAndroidTest :scene-engine:compileDebugAndroidTestKotlin --no-daemon --console=plain --stacktrace 2>&1 | tee candidate-evidence/build.log
+          gradle :app:assembleDebug :app:assembleDebugAndroidTest :scene-engine:compileDebugAndroidTestKotlin --refresh-dependencies --info --no-daemon --console=plain --stacktrace 2>&1 | tee candidate-evidence/build.log
       - name: Verify APK package and signature
         id: apk
         shell: bash

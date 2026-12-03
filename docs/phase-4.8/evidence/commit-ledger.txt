@@ -1,0 +1,24 @@
+02945a5 ci: preserve repetition evidence without exceeding annotation count limits
+ad658db ci: report raw instrumentation pass failure and assumption-skip counts separately
+5ca520b fix: retain per-output thermal hysteresis through transport reconnects
+bb4ff4e docs: retain complete original stack and final isolation tradeoffs
+469c063 fix: make subgroup destination retirement idempotent and isolate format delivery
+d640d04 fix: isolate individual destination enqueue faults from shared codec drain
+f9bfdef docs: record full-suite green and preserve native instrumentation crash gate
+74eef42 test: exercise actual native window queues and retain native crash diagnostics
+d04e0ad ci: register read-only evidence workflow on its feature-branch path
+81dc497 ci: retrieve archived native failure and exact module counts without rebuilding
+c49dc13 ci: distinguish boot, install and instrumentation failure evidence
+dac715d ci: emit lossless failure stack chunks and compact exact test totals
+869c8e0 docs: preserve phase48 policy regression evidence and physical acceptance checklist
+df58412 fix: retain EGL startup ownership and clean texture allocation failures
+538f4c1 fix: attribute encoder backpressure and stale input separately from transport drops
+12175ac ci: reuse Gradle daemon across forced independent chat test reruns
+1060ce4 fix: report actual shared subgroup ownership in destination routing
+bfb6434 test: assert actual group leader codec admission wiring
+e0fc764 fix: serialize encoder subgroup attachment with format publication
+ebec84c WIP phase48: coordinate per-output thermal and local backpressure budgets
+3ec1574 test: synchronize continuous-read assertion with observed second read
+4a50790 WIP phase48: share compatible encoder subgroups with independent transport generations
+0b6bd53 WIP phase48: isolate codec EGL swaps using bounded fenced texture leases
+e5d063e phase48: preserve starting identity and retrieve precise original JUnit failure
