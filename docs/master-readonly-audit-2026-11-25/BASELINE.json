@@ -1,0 +1,17 @@
+{
+  "branch": "arena/335c0c6e-mobilegamingstreamer",
+  "head": "e1dc6cb372e28c9e91da9b5d046bc623487db47f",
+  "status_all_paths": 768,
+  "status_default": 476,
+  "status_counts": {
+    " M": 184,
+    " D": 5,
+    "??": 579
+  },
+  "previous_default_count": 475,
+  "previous_fingerprints": 844,
+  "previous_fingerprint_mismatches": [],
+  "tracked_status_path_additions": [],
+  "tracked_status_path_removals": [],
+  "audit_fingerprint_count": 863
+}

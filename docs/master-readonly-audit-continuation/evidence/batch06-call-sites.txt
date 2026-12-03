@@ -1,0 +1,19 @@
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/StudioPages.kt:1217:        com.jubersaleem.mobilegamingstreamer.capture.AudioStudioStore.load(context)
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/StudioPages.kt:1221:        com.jubersaleem.mobilegamingstreamer.capture.AudioStudioStore.save(context, value)
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/VoiceNoiseReducer.kt:25:internal class VoiceNoiseReducer(
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/RtmpBroadcastService.kt:543:        AudioStudioStore.load(this)
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/RtmpBroadcastService.kt:1316:                source.setAudioEffect(GameStreamAudioEffect({ source.sampleRate }, { source.isStereo }))
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/RtmpBroadcastService.kt:4141:        AudioStudioStore.attached=false
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/ProcessedMixAudioSource.kt:26: @Volatile private var voiceChain:VoiceOptimizer?=null
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/ProcessedMixAudioSource.kt:103:  voiceChain=VoiceOptimizer(sampleRate,if(isStereo)2 else 1,if(voiceFocus)120f else MIC_HIGHPASS_HZ,
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/ProcessedMixAudioSource.kt:123:  AudioStudioStore.attached=false
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/ProcessedMixAudioSource.kt:151:  AudioStudioStore.attached=true
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/ProcessedMixAudioSource.kt:216:  AudioStudioStore.attached=false;AudioStudioStore.nativeAec=false;AudioStudioStore.nativeNs=false
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/MicrophoneAudioDsp.kt:334:internal class VoiceOptimizer(
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/MicrophoneAudioDsp.kt:343:    private val noiseReducer = VoiceNoiseReducer(sampleRate, channels, preserveSpeakerPlayback)
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/GameStreamAudioEffect.kt:6:class GameStreamAudioEffect(private val rate:()->Int, private val stereo:()->Boolean):CustomAudioEffect() {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/GameStreamAudioEffect.kt:19:        AudioStudioStore.attached=true
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/AudioStudioActivity.kt:20:        status.text="${if(AudioStudioStore.attached) "Active · processed capture attached" else "Disabled · processed capture not attached"}\n${AudioStudioStore.detail}\nAEC: ${AudioStudioStore.nativeAec} · Native NS: ${AudioStudioStore.nativeNs}\nMic: ${AudioStudioStore.microphoneState()} · Game: ${AudioStudioStore.gameState()}\nMic peak: ${(AudioStudioStore.microphonePeak*100).toInt()}% · Mix peak: ${(AudioStudioStore.masterPeak*100).toInt()}% · Pre-limiter overload frames: ${AudioStudioStore.clipCount}"
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/AudioStudioActivity.kt:23:    override fun onCreate(savedInstanceState: Bundle?) { super.onCreate(savedInstanceState); AudioStudioStore.load(this); build() }
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/AudioStudioActivity.kt:26:    private fun save(change:(AudioStudioSettings)->AudioStudioSettings){AudioStudioStore.save(this,change(AudioStudioStore.settings))}
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/AudioStudioActivity.kt:56:        button("RESET AUDIO DEFAULTS"){AudioStudioStore.save(this,AudioStudioSettings());build()}

@@ -1,0 +1,34 @@
+{
+  "batch": "semantic-continuation-check",
+  "protected_total": 1095,
+  "mismatches": [],
+  "master_prefix_preserved": true,
+  "branch": "arena/335c0c6e-mobilegamingstreamer",
+  "HEAD": "e1dc6cb372e28c9e91da9b5d046bc623487db47f",
+  "original_path_counts": {
+    "NOT REVIEWED": 607,
+    "FULL REVIEW": 145,
+    "PARTIAL REVIEW": 16
+  },
+  "categories": {
+    "configuration-and-manifests": {
+      "NOT REVIEWED": 6,
+      "FULL REVIEW": 9
+    },
+    "resources-documents-and-other-nonsource": {
+      "NOT REVIEWED": 175,
+      "FULL REVIEW": 2
+    },
+    "application-or-library-source": {
+      "NOT REVIEWED": 218,
+      "PARTIAL REVIEW": 14,
+      "FULL REVIEW": 95
+    },
+    "test-source-and-validation-support": {
+      "NOT REVIEWED": 208,
+      "PARTIAL REVIEW": 2,
+      "FULL REVIEW": 39
+    }
+  },
+  "queue_remaining": 623
+}

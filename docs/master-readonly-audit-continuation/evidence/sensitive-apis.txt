@@ -1,0 +1,36 @@
+$ rg -n 'DexClassLoader|InMemoryDexClassLoader|System.load|loadLibrary|WebView\(|addJavascriptInterface|TrustManager|HostnameVerifier|tlsHostVerification|AudioRecordingCallback|isClientSilenced|WakeLock|acquireWakeLock|PendingIntent|registerReceiver' app/src/main scene-engine/src/main rtmp-transport/src/main
+exit=0
+rtmp-transport/src/main/java/com/pedro/rtmp/utils/socket/TcpSocket.kt:25:import javax.net.ssl.TrustManager
+rtmp-transport/src/main/java/com/pedro/rtmp/utils/socket/TcpSocket.kt:34:  certificates: TrustManager?
+rtmp-transport/src/main/java/com/pedro/rtmp/rtmp/RtmpClient.kt:60:import javax.net.ssl.TrustManager
+rtmp-transport/src/main/java/com/pedro/rtmp/rtmp/RtmpClient.kt:87:  private var certificates: TrustManager? = null
+rtmp-transport/src/main/java/com/pedro/rtmp/rtmp/RtmpClient.kt:111:  var tlsHostVerification = false
+rtmp-transport/src/main/java/com/pedro/rtmp/rtmp/RtmpClient.kt:124:  fun addCertificates(certificates: TrustManager?) {
+rtmp-transport/src/main/java/com/pedro/rtmp/rtmp/RtmpClient.kt:361:      TcpSocket(socketType, commandsManager.host, commandsManager.port, tlsEnabled, socketTimeout, tlsHostVerification, certificates)
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/overlay/FloatingControlService.kt:305:        if (Build.VERSION.SDK_INT >= 33) registerReceiver(broadcastReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/overlay/FloatingControlService.kt:306:        else registerReceiver(broadcastReceiver, filter, packageName + ".permission.INTERNAL_CONTROL", null)
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/overlay/FloatingControlService.kt:1860:            try { unregisterReceiver(broadcastReceiver) } catch (_: IllegalArgumentException) { }
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/ScreenCaptureService.kt:6:import android.app.PendingIntent
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/ScreenCaptureService.kt:145:        val openApp = PendingIntent.getActivity(
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/ScreenCaptureService.kt:149:            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/ScreenCaptureService.kt:151:        val stopIntent = PendingIntent.getService(
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/ScreenCaptureService.kt:155:            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/RtmpBroadcastService.kt:8:import android.app.PendingIntent
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/RtmpBroadcastService.kt:557:        if (Build.VERSION.SDK_INT >= 33) registerReceiver(commandReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/RtmpBroadcastService.kt:558:        else registerReceiver(commandReceiver, filter, packageName + ".permission.INTERNAL_CONTROL", null)
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/RtmpBroadcastService.kt:4062:        val open = PendingIntent.getActivity(
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/RtmpBroadcastService.kt:4064:            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/RtmpBroadcastService.kt:4066:        val stop = PendingIntent.getBroadcast(
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/RtmpBroadcastService.kt:4068:            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/RtmpBroadcastService.kt:4159:            try { unregisterReceiver(commandReceiver) } catch (_: IllegalArgumentException) { }
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/DeviceVitals.kt:80:                val sticky = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/MainActivity.kt:610:        if (Build.VERSION.SDK_INT >= 33) registerReceiver(broadcastStatusReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/MainActivity.kt:611:        else registerReceiver(broadcastStatusReceiver, filter, packageName + ".permission.INTERNAL_CONTROL", null)
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/MainActivity.kt:660:        try { unregisterReceiver(broadcastStatusReceiver) } catch (_: IllegalArgumentException) { }
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/MainActivity.kt:665:        try { unregisterReceiver(startupStopReceiver) } catch (_: IllegalArgumentException) { }
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/MainActivity.kt:1150:        androidx.core.content.ContextCompat.registerReceiver(
+scene-engine/src/main/java/com/arcstream/studio/capture/ScreenCaptureService.kt:8:import android.app.PendingIntent
+scene-engine/src/main/java/com/arcstream/studio/capture/ScreenCaptureService.kt:738:        val stopIntent = PendingIntent.getService(
+scene-engine/src/main/java/com/arcstream/studio/capture/ScreenCaptureService.kt:742:            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+scene-engine/src/main/java/com/arcstream/studio/capture/ScreenCaptureService.kt:744:        val openIntent = PendingIntent.getActivity(
+scene-engine/src/main/java/com/arcstream/studio/capture/ScreenCaptureService.kt:748:            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE

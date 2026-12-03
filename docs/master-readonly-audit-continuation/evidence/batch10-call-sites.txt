@@ -1,0 +1,13 @@
+scene-engine/src/main/java/com/arcstream/studio/engine/BroadcastSceneHolder.kt:363:        CameraCaptureProvider.sync(context, cameraRequests)
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/PermissionDisclosures.kt:4:object PermissionDisclosures {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/studio/ReferenceSceneStudio.kt:75:            CameraCaptureProvider.setUiVisible(lifecycle?.currentState?.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED) == true)
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/studio/ReferenceSceneStudio.kt:85:            CameraCaptureProvider.setUiVisible(false)
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/scene/ReferenceScenes.kt:83:        com.arcstream.studio.capture.CameraCaptureProvider.setBroadcastActive(cameraProgrammeAllowed)
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/scene/ReferenceScenes.kt:125:        com.arcstream.studio.capture.CameraCaptureProvider.setBroadcastActive(false)
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/MainActivity.kt:1528:                                .putInt(PermissionDisclosures.MICROPHONE_CONSENT_VERSION_KEY, PermissionDisclosures.MICROPHONE_VERSION)
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/MainActivity.kt:1529:                                .putLong(PermissionDisclosures.MICROPHONE_CONSENT_TIME_KEY, System.currentTimeMillis())
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/MainActivity.kt:1944:        val summary = BroadcastConsentText.build(
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/MainActivity.kt:1987:            .getInt(PermissionDisclosures.MICROPHONE_CONSENT_VERSION_KEY, 0)
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/MainActivity.kt:1989:            MgsMicAccessibilityService.isEnabled(this) && accepted < PermissionDisclosures.MICROPHONE_VERSION) {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/BroadcastConsentText.kt:4:object BroadcastConsentText {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/AppShell.kt:391:                text = PermissionDisclosures.MICROPHONE,

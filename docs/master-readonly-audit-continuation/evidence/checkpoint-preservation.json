@@ -1,0 +1,30 @@
+{
+  "protected_unchanged": 1094,
+  "protected_total": 1095,
+  "allowed_append_only_master": "docs/master-readonly-audit-2026-11-25/MASTER-AUDIT.md",
+  "original_master_prefix_bytes": 43241,
+  "original_master_prefix_sha256": "36030be513b3fae4b5b3c46fccd5e36e7a3ef4fb5606842a93b7923d6ac95a98",
+  "mismatches": [],
+  "historical_checks": [
+    {
+      "manifest": "docs/master-readonly-audit-2026-11-25/START-FINGERPRINTS.json",
+      "count": 863,
+      "mismatches": []
+    },
+    {
+      "manifest": "docs/play-readiness-2026-11-25/source-fingerprints.json",
+      "count": 844,
+      "mismatches": []
+    }
+  ],
+  "branch": "arena/335c0c6e-mobilegamingstreamer",
+  "HEAD": "e1dc6cb372e28c9e91da9b5d046bc623487db47f",
+  "coverage": {
+    "inventory": 768,
+    "full_source_content_review": 29,
+    "partial_source_review": 21,
+    "not_reviewed": 718,
+    "not_fully_reviewed": 739
+  },
+  "audit_status": "PARTIAL \u2014 substantial source work remains"
+}

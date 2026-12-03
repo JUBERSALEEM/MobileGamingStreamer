@@ -1,0 +1,3 @@
+$ for x in java javac gradle kotlinc sdkmanager adb aapt2 apksigner bundletool; do command -v "$x" || true; done; printf "SDK and JVM directories\n"; for d in /usr/lib/jvm /opt/android-sdk /usr/local/lib/android /home/user/.gradle /home/user/.android; do test ! -e "$d" || ls -ld "$d"; done
+exit=0
+SDK and JVM directories

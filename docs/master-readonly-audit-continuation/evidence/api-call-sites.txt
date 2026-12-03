@@ -1,0 +1,254 @@
+$ rg -n 'YouTubeDirectApi\.|YouTubeChatApi\.|DirectStats.fetch|authorizeSilently|revokeGrant|statsIntervalMs|FIRST_POLL_DELAY' app/src/main/java
+exit=0
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/studio/accounts/AccountsPage.kt:277:                                android.net.Uri.parse(YouTubeChatApi.CREATE_CHANNEL_URL)
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/AuthorizedYouTubeTransport.kt:25:        val auth = tokens.authorizeSilently()
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/YouTubeSessionTelemetry.kt:54:    const val FIRST_POLL_DELAY_MS = 0L
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/YouTubeSessionTelemetry.kt:71:    fun statsIntervalMs(
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/YouTubeLiveTransitionPolicy.kt:8:            "ready" -> if (monitorEnabled) YouTubeDirectApi.Transition.TESTING else YouTubeDirectApi.Transition.LIVE
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/YouTubeLiveTransitionPolicy.kt:9:            "testing" -> YouTubeDirectApi.Transition.LIVE
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/YouTubeLiveStartup.kt:36:        settle: (YouTubeChatApi.ApiOutcome<*>, Int) -> Unit
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/YouTubeLiveStartup.kt:40:        fun read(): YouTubeChatApi.ApiOutcome<DirectBroadcast?>? {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/YouTubeLiveStartup.kt:41:            if (!ownsSession() || !spend(YouTubeDirectApi.COST_BROADCAST_GET)) return null
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/YouTubeLiveStartup.kt:42:            val outcome = YouTubeDirectApi.getBroadcast(transport, token, broadcastId)
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/YouTubeLiveStartup.kt:43:            settle(outcome, YouTubeDirectApi.COST_BROADCAST_GET)
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/YouTubeLiveStartup.kt:46:        fun observed(outcome: YouTubeChatApi.ApiOutcome<DirectBroadcast?>): Pair<DirectBroadcast?, Result?> {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/YouTubeLiveStartup.kt:48:                is YouTubeChatApi.ApiOutcome.Ok -> {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/YouTubeLiveStartup.kt:59:                is YouTubeChatApi.ApiOutcome.Error -> null to apiFailure(outcome.error, "read")
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/YouTubeLiveStartup.kt:60:                YouTubeChatApi.ApiOutcome.TransportFailed -> null to Result(State.WAITING, "YouTube confirmation unavailable: network unreachable")
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/YouTubeLiveStartup.kt:77:        if (!spend(YouTubeDirectApi.COST_LIST)) return Result(State.FAILED, "YouTube ingest verification budget reached")
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/YouTubeLiveStartup.kt:79:        val ingest = YouTubeDirectApi.getStreamStatus(transport, token, bound)
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/YouTubeLiveStartup.kt:80:        settle(ingest, YouTubeDirectApi.COST_LIST)
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/YouTubeLiveStartup.kt:83:            is YouTubeChatApi.ApiOutcome.Ok -> ingest.value == "active"
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/YouTubeLiveStartup.kt:84:            is YouTubeChatApi.ApiOutcome.Error -> return apiFailure(ingest.error, "ingest read")
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/YouTubeLiveStartup.kt:85:            YouTubeChatApi.ApiOutcome.TransportFailed -> return Result(State.WAITING, "YouTube ingest status unavailable: network unreachable")
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/YouTubeLiveStartup.kt:101:        if (!spend(YouTubeDirectApi.COST_TRANSITION)) return Result(State.FAILED, "YouTube transition budget reached")
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/YouTubeLiveStartup.kt:104:        val transition = YouTubeDirectApi.transitionBroadcast(transport, token, broadcastId, target)
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/YouTubeLiveStartup.kt:105:        settle(transition, YouTubeDirectApi.COST_TRANSITION)
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/YouTubeLiveStartup.kt:108:            is YouTubeChatApi.ApiOutcome.Ok -> "$target requested; awaiting authoritative lifecycle"
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/YouTubeLiveStartup.kt:109:            is YouTubeChatApi.ApiOutcome.Error -> "$target rejected (${safeReason(transition.error.reason)})"
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/YouTubeLiveStartup.kt:110:            YouTubeChatApi.ApiOutcome.TransportFailed -> "$target response unavailable"
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/YouTubeLiveStartup.kt:121:        if (transition is YouTubeChatApi.ApiOutcome.Error) {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/YouTubeLiveStartup.kt:128:    private fun apiFailure(error: YouTubeChatApi.ApiError, operation: String): Result = Result(
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/YouTubeLiveStartup.kt:134:    private fun isRetryable(error: YouTubeChatApi.ApiError): Boolean =
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/DirectStats.kt:96:            YouTubeChatApi.API_BASE + "/videos" +
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/DirectStats.kt:98:                "&id=" + YouTubeChatApi.urlEncode(videoId),
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/DirectStats.kt:102:            val error = YouTubeChatApi.parseApiError(result.body, result.code, "videos.list", YouTubeChatApi.transportMetaOf(result))
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/DirectStats.kt:103:            if (QuotaAccounting.settle(YouTubeChatApi.ApiOutcome.Error(error)) ==
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/DirectStats.kt:116:                    YouTubeChatApi.ApiError(result.code, "empty_response", "No video in the answer.")
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/YouTubeDirectApi.kt:92:    ): YouTubeChatApi.ApiOutcome<List<DirectBroadcast>> {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/YouTubeDirectApi.kt:95:            YouTubeChatApi.API_BASE +
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/YouTubeDirectApi.kt:99:        ) ?: return YouTubeChatApi.ApiOutcome.TransportFailed
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/YouTubeDirectApi.kt:101:            return YouTubeChatApi.ApiOutcome.Error(
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/YouTubeDirectApi.kt:102:                YouTubeChatApi.parseApiError(result.body, result.code, "liveBroadcasts.list", YouTubeChatApi.transportMetaOf(result))
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/YouTubeDirectApi.kt:108:        return YouTubeChatApi.ApiOutcome.Ok(kept)
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/YouTubeDirectApi.kt:136:    ): YouTubeChatApi.ApiOutcome<DirectBroadcast?> {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/YouTubeDirectApi.kt:151:        val body = "{\"snippet\":{\"title\":\"${YouTubeChatApi.jsonEscape(title)}\"," +
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/YouTubeDirectApi.kt:152:            "\"description\":\"${YouTubeChatApi.jsonEscape(description)}\"," +
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/YouTubeDirectApi.kt:153:            "\"scheduledStartTime\":\"${YouTubeChatApi.jsonEscape(scheduledStartIso)}\"}," +
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/YouTubeDirectApi.kt:160:            YouTubeChatApi.API_BASE + "/liveBroadcasts?part=snippet,status,contentDetails",
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/YouTubeDirectApi.kt:163:        ) ?: return YouTubeChatApi.ApiOutcome.TransportFailed
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/YouTubeDirectApi.kt:165:            return YouTubeChatApi.ApiOutcome.Error(
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/YouTubeDirectApi.kt:166:                YouTubeChatApi.parseApiError(result.body, result.code, "liveBroadcasts.insert", YouTubeChatApi.transportMetaOf(result))
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/YouTubeDirectApi.kt:189:            return YouTubeChatApi.ApiOutcome.Error(
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/YouTubeDirectApi.kt:190:                YouTubeChatApi.ApiError(
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/YouTubeDirectApi.kt:199:            return YouTubeChatApi.ApiOutcome.Error(YouTubeChatApi.ApiError(
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/YouTubeDirectApi.kt:204:        return YouTubeChatApi.ApiOutcome.Ok(created)
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/YouTubeDirectApi.kt:215:    ): YouTubeChatApi.ApiOutcome<List<DirectStream>> {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/YouTubeDirectApi.kt:218:            YouTubeChatApi.API_BASE +
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/YouTubeDirectApi.kt:221:        ) ?: return YouTubeChatApi.ApiOutcome.TransportFailed
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/YouTubeDirectApi.kt:223:            return YouTubeChatApi.ApiOutcome.Error(
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/YouTubeDirectApi.kt:224:                YouTubeChatApi.parseApiError(result.body, result.code, "liveStreams.list", YouTubeChatApi.transportMetaOf(result))
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/YouTubeDirectApi.kt:228:        return YouTubeChatApi.ApiOutcome.Ok(items.mapNotNull { parseStream(it) })
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/YouTubeDirectApi.kt:249:    ): YouTubeChatApi.ApiOutcome<DirectStream?> {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/YouTubeDirectApi.kt:254:            return YouTubeChatApi.ApiOutcome.Error(
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/YouTubeDirectApi.kt:255:                YouTubeChatApi.ApiError(
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/YouTubeDirectApi.kt:262:        val body = "{\"snippet\":{\"title\":\"${YouTubeChatApi.jsonEscape(title)}\"}," +
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/YouTubeDirectApi.kt:265:            YouTubeChatApi.API_BASE + "/liveStreams?part=snippet,cdn,status",
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/YouTubeDirectApi.kt:268:        ) ?: return YouTubeChatApi.ApiOutcome.TransportFailed
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/YouTubeDirectApi.kt:270:            return YouTubeChatApi.ApiOutcome.Error(
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/YouTubeDirectApi.kt:271:                YouTubeChatApi.parseApiError(result.body, result.code)
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/YouTubeDirectApi.kt:274:        return YouTubeChatApi.ApiOutcome.Ok(
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/YouTubeDirectApi.kt:288:    ): YouTubeChatApi.ApiOutcome<DirectBroadcast?> {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/YouTubeDirectApi.kt:290:            YouTubeChatApi.API_BASE + "/liveBroadcasts/bind" +
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/YouTubeDirectApi.kt:291:                "?id=${YouTubeChatApi.urlEncode(broadcastId)}" +
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/YouTubeDirectApi.kt:292:                "&streamId=${YouTubeChatApi.urlEncode(streamId)}" +
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/YouTubeDirectApi.kt:296:        ) ?: return YouTubeChatApi.ApiOutcome.TransportFailed
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/YouTubeDirectApi.kt:298:            return YouTubeChatApi.ApiOutcome.Error(
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/YouTubeDirectApi.kt:299:                YouTubeChatApi.parseApiError(result.body, result.code, "liveBroadcasts.bind", YouTubeChatApi.transportMetaOf(result))
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/YouTubeDirectApi.kt:302:        return YouTubeChatApi.ApiOutcome.Ok(
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/YouTubeDirectApi.kt:317:    ): YouTubeChatApi.ApiOutcome<String?> {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/YouTubeDirectApi.kt:319:            return YouTubeChatApi.ApiOutcome.Error(
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/YouTubeDirectApi.kt:320:                YouTubeChatApi.ApiError(0, "invalid_parameter", "Unknown transition: $status")
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/YouTubeDirectApi.kt:324:            YouTubeChatApi.API_BASE + "/liveBroadcasts/transition" +
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/YouTubeDirectApi.kt:326:                "&id=${YouTubeChatApi.urlEncode(broadcastId)}" +
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/YouTubeDirectApi.kt:330:        ) ?: return YouTubeChatApi.ApiOutcome.TransportFailed
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/YouTubeDirectApi.kt:332:            return YouTubeChatApi.ApiOutcome.Error(
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/YouTubeDirectApi.kt:333:                YouTubeChatApi.parseApiError(result.body, result.code, "liveBroadcasts.transition", YouTubeChatApi.transportMetaOf(result))
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/YouTubeDirectApi.kt:338:        return YouTubeChatApi.ApiOutcome.Ok(lifecycle)
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/YouTubeDirectApi.kt:352:    fun getStreamStatus(transport: HttpTransport, accessToken: String, streamId: String): YouTubeChatApi.ApiOutcome<String?> {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/YouTubeDirectApi.kt:354:            YouTubeChatApi.API_BASE + "/liveStreams?part=status&id=${YouTubeChatApi.urlEncode(streamId)}",
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/YouTubeDirectApi.kt:356:        ) ?: return YouTubeChatApi.ApiOutcome.TransportFailed
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/YouTubeDirectApi.kt:357:        if (result.code != 200) return YouTubeChatApi.ApiOutcome.Error(
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/YouTubeDirectApi.kt:358:            YouTubeChatApi.parseApiError(result.body, result.code, "liveStreams.get", YouTubeChatApi.transportMetaOf(result)))
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/YouTubeDirectApi.kt:360:        return YouTubeChatApi.ApiOutcome.Ok(item?.obj("status")?.str("streamStatus"))
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/YouTubeDirectApi.kt:367:    ): YouTubeChatApi.ApiOutcome<DirectBroadcast?> {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/YouTubeDirectApi.kt:369:            YouTubeChatApi.API_BASE + "/liveBroadcasts" +
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/YouTubeDirectApi.kt:371:                "&id=${YouTubeChatApi.urlEncode(broadcastId)}",
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/YouTubeDirectApi.kt:373:        ) ?: return YouTubeChatApi.ApiOutcome.TransportFailed
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/YouTubeDirectApi.kt:375:            return YouTubeChatApi.ApiOutcome.Error(
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/YouTubeDirectApi.kt:376:                YouTubeChatApi.parseApiError(result.body, result.code, "liveBroadcasts.get", YouTubeChatApi.transportMetaOf(result))
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/YouTubeDirectApi.kt:379:        return YouTubeChatApi.ApiOutcome.Ok(parseSingleBroadcast(JsonLite.parse(result.body)))
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/YouTubeDirectApi.kt:393:    ): YouTubeChatApi.ApiOutcome<BroadcastChat?> {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/YouTubeDirectApi.kt:395:            return YouTubeChatApi.ApiOutcome.Error(
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/YouTubeDirectApi.kt:396:                YouTubeChatApi.ApiError(0, "invalid_parameter", "Broadcast id is blank.")
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/YouTubeDirectApi.kt:400:            YouTubeChatApi.API_BASE + "/liveBroadcasts" +
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/YouTubeDirectApi.kt:402:                "&id=${YouTubeChatApi.urlEncode(broadcastId)}" +
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/YouTubeDirectApi.kt:405:        ) ?: return YouTubeChatApi.ApiOutcome.TransportFailed
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/YouTubeDirectApi.kt:407:            return YouTubeChatApi.ApiOutcome.Error(
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/YouTubeDirectApi.kt:408:                YouTubeChatApi.parseApiError(result.body, result.code, "liveBroadcasts.getChat", YouTubeChatApi.transportMetaOf(result))
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/YouTubeDirectApi.kt:416:            return YouTubeChatApi.ApiOutcome.Ok(null)
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/YouTubeDirectApi.kt:418:        return YouTubeChatApi.ApiOutcome.Ok(BroadcastChat(chatId, lifecycle))
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/QuotaAccounting.kt:51:    fun settle(outcome: YouTubeChatApi.ApiOutcome<*>): Settlement {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/QuotaAccounting.kt:54:                is YouTubeChatApi.ApiOutcome.Ok -> Settlement.COMMIT
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/QuotaAccounting.kt:55:                is YouTubeChatApi.ApiOutcome.Error ->
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/QuotaAccounting.kt:58:                YouTubeChatApi.ApiOutcome.TransportFailed -> Settlement.COMMIT
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/DirectProvisioning.kt:120:        if (!spend(YouTubeDirectApi.COST_LIST)) {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/DirectProvisioning.kt:123:        spent += YouTubeDirectApi.COST_LIST
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/DirectProvisioning.kt:124:        val streams = when (val listed = YouTubeDirectApi.listStreams(transport, accessToken)) {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/DirectProvisioning.kt:125:            is YouTubeChatApi.ApiOutcome.Ok -> listed.value
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/DirectProvisioning.kt:126:            is YouTubeChatApi.ApiOutcome.Error -> {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/DirectProvisioning.kt:127:                if (settleRefund(listed, YouTubeDirectApi.COST_LIST, refund)) {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/DirectProvisioning.kt:128:                    spent -= YouTubeDirectApi.COST_LIST
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/DirectProvisioning.kt:132:            YouTubeChatApi.ApiOutcome.TransportFailed -> {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/DirectProvisioning.kt:133:                settleRefund(YouTubeChatApi.ApiOutcome.TransportFailed, YouTubeDirectApi.COST_LIST, refund)
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/DirectProvisioning.kt:141:                if (!spend(YouTubeDirectApi.COST_INSERT)) {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/DirectProvisioning.kt:144:                spent += YouTubeDirectApi.COST_INSERT
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/DirectProvisioning.kt:146:                    YouTubeDirectApi.insertStream(
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/DirectProvisioning.kt:149:                    is YouTubeChatApi.ApiOutcome.Ok -> created.value
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/DirectProvisioning.kt:152:                                YouTubeChatApi.ApiError(
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/DirectProvisioning.kt:160:                    is YouTubeChatApi.ApiOutcome.Error -> {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/DirectProvisioning.kt:161:                        if (settleRefund(created, YouTubeDirectApi.COST_INSERT, refund)) {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/DirectProvisioning.kt:162:                            spent -= YouTubeDirectApi.COST_INSERT
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/DirectProvisioning.kt:166:                    YouTubeChatApi.ApiOutcome.TransportFailed -> {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/DirectProvisioning.kt:168:                            YouTubeChatApi.ApiOutcome.TransportFailed,
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/DirectProvisioning.kt:169:                            YouTubeDirectApi.COST_INSERT, refund
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/DirectProvisioning.kt:177:        if (!spend(YouTubeDirectApi.COST_LIST)) {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/DirectProvisioning.kt:180:        spent += YouTubeDirectApi.COST_LIST
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/DirectProvisioning.kt:182:            val listed = YouTubeDirectApi.listBroadcasts(
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/DirectProvisioning.kt:186:            is YouTubeChatApi.ApiOutcome.Ok -> listed.value
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/DirectProvisioning.kt:187:            is YouTubeChatApi.ApiOutcome.Error -> {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/DirectProvisioning.kt:188:                if (settleRefund(listed, YouTubeDirectApi.COST_LIST, refund)) {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/DirectProvisioning.kt:189:                    spent -= YouTubeDirectApi.COST_LIST
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/DirectProvisioning.kt:193:            YouTubeChatApi.ApiOutcome.TransportFailed -> {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/DirectProvisioning.kt:194:                settleRefund(YouTubeChatApi.ApiOutcome.TransportFailed, YouTubeDirectApi.COST_LIST, refund)
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/DirectProvisioning.kt:201:                if (!spend(YouTubeDirectApi.COST_INSERT)) {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/DirectProvisioning.kt:204:                spent += YouTubeDirectApi.COST_INSERT
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/DirectProvisioning.kt:206:                    val created = YouTubeDirectApi.insertBroadcast(
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/DirectProvisioning.kt:212:                    is YouTubeChatApi.ApiOutcome.Ok -> created.value
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/DirectProvisioning.kt:215:                                YouTubeChatApi.ApiError(
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/DirectProvisioning.kt:223:                    is YouTubeChatApi.ApiOutcome.Error -> {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/DirectProvisioning.kt:224:                        if (settleRefund(created, YouTubeDirectApi.COST_INSERT, refund)) {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/DirectProvisioning.kt:225:                            spent -= YouTubeDirectApi.COST_INSERT
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/DirectProvisioning.kt:229:                    YouTubeChatApi.ApiOutcome.TransportFailed -> {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/DirectProvisioning.kt:231:                            YouTubeChatApi.ApiOutcome.TransportFailed,
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/DirectProvisioning.kt:232:                            YouTubeDirectApi.COST_INSERT, refund
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/DirectProvisioning.kt:244:            if (!spend(YouTubeDirectApi.COST_BIND)) {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/DirectProvisioning.kt:247:            spent += YouTubeDirectApi.COST_BIND
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/DirectProvisioning.kt:248:            val bound = YouTubeDirectApi.bindBroadcast(transport, accessToken, broadcast.id, stream.id)
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/DirectProvisioning.kt:250:                is YouTubeChatApi.ApiOutcome.Ok -> Unit
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/DirectProvisioning.kt:251:                is YouTubeChatApi.ApiOutcome.Error -> {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/DirectProvisioning.kt:252:                    if (settleRefund(bound, YouTubeDirectApi.COST_BIND, refund)) {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/DirectProvisioning.kt:253:                        spent -= YouTubeDirectApi.COST_BIND
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/DirectProvisioning.kt:263:                YouTubeChatApi.ApiOutcome.TransportFailed -> {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/DirectProvisioning.kt:265:                        YouTubeChatApi.ApiOutcome.TransportFailed,
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/DirectProvisioning.kt:266:                        YouTubeDirectApi.COST_BIND, refund
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/DirectProvisioning.kt:278:                    YouTubeChatApi.ApiError(
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/DirectProvisioning.kt:310:        outcome: YouTubeChatApi.ApiOutcome<*>,
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/DirectErrors.kt:86:    fun fromApi(error: YouTubeChatApi.ApiError): Failure {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/DirectErrors.kt:94:    private fun map(error: YouTubeChatApi.ApiError): Failure {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/chat/YouTubeTokenSupplier.kt:21:    fun authorizeSilently(): SilentAuth
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/chat/YouTubeTokenSupplier.kt:40:    fun revokeGrant() { }
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/chat/YouTubeTokenSupplier.kt:43:    fun revokeGrant(accessToken: String?) { revokeGrant() }
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/RtmpBroadcastService.kt:3003:                    YouTubeSessionTelemetry.FIRST_POLL_DELAY_MS
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/RtmpBroadcastService.kt:3005:                    YouTubeSessionTelemetry.statsIntervalMs(
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/RtmpBroadcastService.kt:3122:                val token = when (val auth = ChatManagerHolder.directTokens(this).authorizeSilently()) {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/RtmpBroadcastService.kt:3214:                val token = when (val auth = ChatManagerHolder.directTokens(this).authorizeSilently()) {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/RtmpBroadcastService.kt:3223:                if (!directSpend(YouTubeDirectApi.COST_BROADCAST_GET)) {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/RtmpBroadcastService.kt:3227:                val read = YouTubeDirectApi.getBroadcast(UrlConnectionTransport(), token, broadcastId)
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/RtmpBroadcastService.kt:3228:                settleDirectRefund(read, YouTubeDirectApi.COST_BROADCAST_GET)
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/RtmpBroadcastService.kt:3230:                if (read !is YouTubeChatApi.ApiOutcome.Ok) {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/RtmpBroadcastService.kt:3231:                    last = if (read is YouTubeChatApi.ApiOutcome.Error) DirectErrors.fromApi(read.error).message else "network unreachable during completion check"
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/RtmpBroadcastService.kt:3252:                if (!directSpend(YouTubeDirectApi.COST_TRANSITION)) {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/RtmpBroadcastService.kt:3256:                when (val outcome = YouTubeDirectApi.transitionBroadcast(
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/RtmpBroadcastService.kt:3257:                    UrlConnectionTransport(), token, broadcastId, YouTubeDirectApi.Transition.COMPLETE
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/RtmpBroadcastService.kt:3259:                    is YouTubeChatApi.ApiOutcome.Ok -> {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/RtmpBroadcastService.kt:3264:                    is YouTubeChatApi.ApiOutcome.Error -> {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/RtmpBroadcastService.kt:3265:                        settleDirectRefund(outcome, YouTubeDirectApi.COST_TRANSITION)
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/RtmpBroadcastService.kt:3269:                    YouTubeChatApi.ApiOutcome.TransportFailed -> {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/RtmpBroadcastService.kt:3319:        val token = when (val auth = ChatManagerHolder.directTokens(this).authorizeSilently()) {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/RtmpBroadcastService.kt:3336:        val outcome = DirectStats.fetch(
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/RtmpBroadcastService.kt:3504:    private fun settleDirectRefund(outcome: YouTubeChatApi.ApiOutcome<*>, cost: Int) {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/chat/YouTubeChatStream.kt:7:    fun next(wallMs: Long): YouTubeChatApi.ApiOutcome<YouTubeChatApi.ChatPage>?
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/chat/YouTubeAuthActivity.kt:104:                    Scope(YouTubeChatApi.SCOPE_READ),
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/chat/YouTubeAuthActivity.kt:105:                    Scope(YouTubeChatApi.SCOPE_SEND)
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/chat/GrpcYouTubeChatStream.kt:25:    @Volatile private var terminal: YouTubeChatApi.ApiOutcome<YouTubeChatApi.ChatPage>? = null
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/chat/GrpcYouTubeChatStream.kt:46:                    terminal = YouTubeChatApi.ApiOutcome.TransportFailed
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/chat/GrpcYouTubeChatStream.kt:61:                    YouTubeChatApi.ApiOutcome.Error(YouTubeChatApi.ApiError(code, "quotaExceeded", "Chat quota/rate limit reached.", "liveChatMessages.streamList"))
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/chat/GrpcYouTubeChatStream.kt:62:                else YouTubeChatApi.ApiOutcome.Error(YouTubeChatApi.ApiError(code,
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/chat/GrpcYouTubeChatStream.kt:72:    override fun next(wallMs: Long): YouTubeChatApi.ApiOutcome<YouTubeChatApi.ChatPage>? {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/chat/GrpcYouTubeChatStream.kt:83:            return YouTubeChatApi.ApiOutcome.Ok(YouTubeChatApi.ChatPage(messages,
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/chat/TwitchChatApi.kt:164:            "$HELIX_BASE/streams?user_login=${YouTubeChatApi.urlEncode(login)}",
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/chat/YouTubeChatProvider.kt:49:    private val dayCap: Int = YouTubeChatApi.DEFAULT_DAY_CAP,
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/chat/YouTubeChatProvider.kt:58:    private val chatFreshnessMs: Long = YouTubeChatApi.FRESHNESS_DEFAULT_MS,
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/chat/YouTubeChatProvider.kt:62:    override val maxTextChars: Int = YouTubeChatApi.MAX_TEXT_CHARS
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/chat/YouTubeChatProvider.kt:477:                    tokens.revokeGrant(stale)
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/chat/YouTubeChatProvider.kt:553:                        if (spendQuota(YouTubeChatApi.COST_CHAT_LIST) == null) {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/chat/YouTubeChatProvider.kt:562:                    if (spendQuota(YouTubeChatApi.COST_CHAT_LIST) == null) {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/chat/YouTubeChatProvider.kt:565:                    YouTubeChatApi.listMessages(transport, tokens.accessToken, liveChatId!!, pageToken, host.wallMs())
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/chat/YouTubeChatProvider.kt:568:                    is YouTubeChatApi.ApiOutcome.Ok -> {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/chat/YouTubeChatProvider.kt:589:                    is YouTubeChatApi.ApiOutcome.Error -> {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/chat/YouTubeChatProvider.kt:658:                    is YouTubeChatApi.ApiOutcome.TransportFailed -> {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/chat/YouTubeChatProvider.kt:747:                            // before it. authorizeSilently() can block
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/chat/YouTubeChatProvider.kt:822:            tokens.authorizeSilently()
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/chat/YouTubeChatProvider.kt:834:        if (spendQuota(YouTubeChatApi.COST_CHANNEL_LIST) == null) return null
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/chat/YouTubeChatProvider.kt:835:        return when (val fetched = YouTubeChatApi.fetchOwnChannelTitle(transport, tokens.accessToken)) {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/chat/YouTubeChatProvider.kt:836:            is YouTubeChatApi.ApiOutcome.Ok -> {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/chat/YouTubeChatProvider.kt:857:            is YouTubeChatApi.ApiOutcome.Error -> {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/chat/YouTubeChatProvider.kt:866:            YouTubeChatApi.ApiOutcome.TransportFailed -> null
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/chat/YouTubeChatProvider.kt:889:        val spend = spendQuota(YouTubeChatApi.COST_BROADCAST_LIST)
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/chat/YouTubeChatProvider.kt:901:            YouTubeChatApi.resolveLiveChatIdStrict(transport, tokens.accessToken)
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/chat/YouTubeChatProvider.kt:903:            YouTubeChatApi.resolveLiveChatId(transport, tokens.accessToken)
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/chat/YouTubeChatProvider.kt:907:            is YouTubeChatApi.ApiOutcome.Ok -> {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/chat/YouTubeChatProvider.kt:924:            is YouTubeChatApi.ApiOutcome.Error -> {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/chat/YouTubeChatProvider.kt:976:            is YouTubeChatApi.ApiOutcome.TransportFailed -> {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/chat/YouTubeChatProvider.kt:995:        val spend = spendQuota(YouTubeDirectApi.COST_BROADCAST_GET)
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/chat/YouTubeChatProvider.kt:1000:        return when (val resolved = YouTubeDirectApi.fetchBroadcastChat(transport, tokens.accessToken, broadcastId)) {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/chat/YouTubeChatProvider.kt:1001:            is YouTubeChatApi.ApiOutcome.Ok -> {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/chat/YouTubeChatProvider.kt:1015:            is YouTubeChatApi.ApiOutcome.Error -> {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/chat/YouTubeChatProvider.kt:1058:            is YouTubeChatApi.ApiOutcome.TransportFailed -> {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/chat/YouTubeChatProvider.kt:1082:            val spend = spendQuota(YouTubeChatApi.COST_CHAT_INSERT)
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/chat/YouTubeChatProvider.kt:1088:            when (val result = YouTubeChatApi.insertMessage(
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/chat/YouTubeChatProvider.kt:1091:                is YouTubeChatApi.ApiOutcome.Ok -> {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/chat/YouTubeChatProvider.kt:1096:                is YouTubeChatApi.ApiOutcome.Error -> {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/chat/YouTubeChatProvider.kt:1104:                is YouTubeChatApi.ApiOutcome.TransportFailed -> {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/chat/YouTubeChatProvider.kt:1116:    private fun apiErrorLine(error: YouTubeChatApi.ApiError): String {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/chat/YouTubeChatProvider.kt:1147:    private fun isTerminalClientError(error: YouTubeChatApi.ApiError): Boolean {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/chat/YouTubeChatProvider.kt:1171:    private fun haltWithApiError(host: ChatSessionHost, error: YouTubeChatApi.ApiError) {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/chat/HttpTransport.kt:52:            YouTubeChatApi.urlEncode(key) + "=" + YouTubeChatApi.urlEncode(value)
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/chat/ChatRecoveryPolicy.kt:49:    fun forMessagesError(error: YouTubeChatApi.ApiError, notFoundRetriesSoFar: Int): Action {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/chat/ChatApiErrors.kt:40:    fun classify(error: YouTubeChatApi.ApiError): Verdict {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/chat/ChatApiErrors.kt:48:    private fun map(error: YouTubeChatApi.ApiError): Verdict {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/chat/ChatAndroidWiring.kt:110:                Scope(YouTubeChatApi.SCOPE_READ),
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/chat/ChatAndroidWiring.kt:111:                Scope(YouTubeChatApi.SCOPE_SEND)
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/chat/ChatAndroidWiring.kt:116:    override fun authorizeSilently(): SilentAuth = synchronized(authorizeLock) auth@{
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/chat/ChatAndroidWiring.kt:191:    override fun revokeGrant() {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/chat/ChatAndroidWiring.kt:192:        revokeGrant(synchronized(cacheLock) { lastAccessToken })
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/chat/ChatAndroidWiring.kt:195:    override fun revokeGrant(accessToken: String?) {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/chat/ChatAndroidWiring.kt:242:                val body = "token=" + YouTubeChatApi.urlEncode(token)
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/chat/ChatAndroidWiring.kt:379:                        chatFreshnessMs = YouTubeChatApi.decodeFreshnessMs(
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/MainActivity.kt:1235:            ?.takeIf { YouTubeDirectApi.Privacy.isValid(it) }
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/MainActivity.kt:2214:                    ChatManagerHolder.directTokens(this).authorizeSilently()) {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/MainActivity.kt:2263:                                YouTubeChatApi.ApiError(
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/MainActivity.kt:2280:                        reserveRetry = { directSpend(YouTubeDirectApi.COST_LIST) }
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/MainActivity.kt:2313:                        YouTubeChatApi.ApiError(
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/BroadcastMetadata.kt:9: *   `liveBroadcasts.insert` (see `YouTubeDirectApi.insertBroadcast`).
