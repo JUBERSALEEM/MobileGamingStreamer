@@ -19,7 +19,8 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.UiDevice
 import com.arcstream.studio.ui.model.*
-import com.jubersaleem.mobilegamingstreamer.scene.*
+import com.jubersaleem.mobilegamingstreamer.scene.ProjectionProbeActivity
+import com.jubersaleem.mobilegamingstreamer.scene.ProjectionProbeService
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
