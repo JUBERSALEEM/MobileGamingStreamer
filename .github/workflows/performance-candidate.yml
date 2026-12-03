@@ -18,6 +18,9 @@ concurrency:
 jobs:
   android:
     runs-on: ubuntu-latest
+    timeout-minutes: 35
+    outputs:
+      apk-ready: ${{ steps.apk.outputs.ready }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -42,6 +45,7 @@ jobs:
           set -o pipefail
           gradle :app:assembleDebug :app:assembleDebugAndroidTest :scene-engine:compileDebugAndroidTestKotlin --no-daemon --console=plain --stacktrace 2>&1 | tee candidate-evidence/build.log
       - name: Verify APK package and signature
+        id: apk
         shell: bash
         run: |
           set -euo pipefail
@@ -53,6 +57,16 @@ jobs:
           grep -F "package: name='com.jubersaleem.mobilegamingstreamer.debug'" candidate-evidence/apk-badging.txt
           sha256sum "$APK" > candidate-evidence/apk-sha256.txt
           cp app/build/outputs/apk/debug/output-metadata.json candidate-evidence/
+          VERSION=$(python3 -c 'import json; print(json.load(open("candidate-evidence/output-metadata.json"))["elements"][0]["versionName"])')
+          cp "$APK" "candidate-evidence/MobileGamingStreamer-${VERSION}-${GITHUB_SHA:0:12}-debug.apk"
+          {
+            echo '## Exact candidate APK identity'
+            echo "Source: $GITHUB_SHA"
+            cat candidate-evidence/build-start-utc.txt candidate-evidence/apk-sha256.txt
+            head -1 candidate-evidence/apk-badging.txt
+            cat candidate-evidence/apk-signature.txt
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo 'ready=true' >> "$GITHUB_OUTPUT"
       - name: Upload exact installable candidate and instrumentation APKs
         uses: actions/upload-artifact@v4
         with:
@@ -80,6 +94,8 @@ jobs:
           retention-days: 30
   emulator:
     needs: android
+    if: ${{ always() && needs.android.outputs.apk-ready == 'true' }}
+    timeout-minutes: 25
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
