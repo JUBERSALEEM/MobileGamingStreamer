@@ -24,3 +24,8 @@ Start with [baseline](BASELINE-AND-REGRESSION-ANALYSIS.md), [root causes](ROOT-C
 ## Latest execution update
 
 See [reconciliation/EXECUTION-STATUS.md](reconciliation/EXECUTION-STATUS.md). Candidate now committed/pushed; exact-source Android compile, unit tests, lint and signed debug APK packaging passed in CI. Emulator verification failed; major isolation/grouping/per-output thermal work remains open. No final acceptance or physical improvement claim.
+
+
+## Delivery checkpoint
+
+See [DELIVERY-STATUS.md](DELIVERY-STATUS.md) for the downloadable exact-source APK, SHA256/signature/source identity, successful emulator installation/launch/selected instrumentation, latest failing app unit test and explicitly open architecture/physical acceptance gaps. Overhaul remains incomplete.

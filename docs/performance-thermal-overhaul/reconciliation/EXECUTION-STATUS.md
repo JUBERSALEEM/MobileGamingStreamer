@@ -76,3 +76,8 @@ These commands are optional reproduction instructions, NOT claims that the owner
 Latest completed run `47081810787` emulator **FAIL** before device availability: emulator37.3.10.0 reports **Unknown AVD name [candidate]**, no `candidate.ini` in its searched AVD directories. This is CI AVD-home mismatch evidence, not an application launch/graphics failure. Startup timeout124 must not be counted as an app test failure or pass. Full bounded annotation preserved in `evidence/emulator-failure-annotations.json`.
 
 Commit `ad6752c` explicitly aligns `ANDROID_AVD_HOME`, `ANDROID_USER_HOME`, `ANDROID_EMULATOR_HOME`, AVD creation path and checks the `.ini` before boot; retains Android unit/lint failure-tail check annotations for diagnosis without requiring disallowed artifact/log hosts. Retry run `47084479981`, exact source `ad6752cd9a39a0948ec65d33c21c7f8598f72c8d`, started; no result inferred before completion. No architecture claims changed.
+
+
+## Delivery retry completed
+
+Run `47084479981` completed: compile/package/signature/artifact PASS, emulator install/launch/selected instrumentation PASS, combined Android verification FAIL on `YouTubeContinuousChatTest.continuousIdleReadsDoNotPollAndOutboxStillSends` (2,744 app tests, one failure). APK SHA256 unchanged from preceding workflow-only build. See [delivery status](../DELIVERY-STATUS.md) for exact source/version/hash/certificate/timestamp/download locations. Reconciled pure pipeline rerun214PASS/0FAIL, log preserved. No critical architecture gap has been represented as solved.
