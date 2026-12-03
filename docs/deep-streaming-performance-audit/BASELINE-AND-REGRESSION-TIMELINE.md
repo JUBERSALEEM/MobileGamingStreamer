@@ -15,3 +15,7 @@ Recorded user-known-good 0.5.75 source `592cefac6c81288eb918d2a1f0b05a337ad90c39
 | Latest CI class selection | GPU/codec-only → include real projection startup and repeated VD resize | Previously no authoritative current capture lifecycle coverage | Corrected in cef7f6a; exact-source CI pending |
 
 First likely source change responsible for the PHONE missing-frame issue: UNESTABLISHED. Need installed SHA and redacted incident trace. No historical build is labeled physically verified solely from release name or reports.
+
+## Rejected apparent regression: synthetic fallback request on Android15
+
+Run47125133006/source6f2bc72 retained and traced a failing resize assertion: the static test expected960x540, but its own trace showed `resize_applied source=2400x1080 sizeGeneration=4` followed by `first_frame_after_resize`, acquisitions5→6, increasing producer timestamp, visible=true, Surface valid, engine running. The moving-source arm passed. This rejects the interpretation “that test observed no capture frames”: it observed fresh frames after Android superseded a synthetic fallback size. Production service does not issue fallback display-size requests onAPI34+. Native tests now drive real Activity orientation/content callbacks onAPI34+, retain exact explicit-size assertions on earlier versions, require the projection requester and a matching-orientation applied resize then fresh acquisition within the SAME7s deadline. Historical failure retained, not relabeled green.
