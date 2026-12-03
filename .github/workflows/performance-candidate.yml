@@ -97,6 +97,7 @@ jobs:
             gradle :app:testDebugUnitTest --tests '*YouTubeContinuousChatTest' --rerun --daemon --console=plain > candidate-evidence/chat-repeat-${iteration}.log 2>&1
             python3 scripts/phase48_test_evidence.py app/build/test-results candidate-evidence/chat-repeat-${iteration}.json
           done
+          python3 -c 'import json, pathlib; files=list(pathlib.Path("candidate-evidence").glob("chat-repeat-*.json")); rows=[r for f in files for r in json.loads(f.read_text())]; print("::notice title=Chat repetition totals::"+json.dumps(dict(iterations=len(files), tests=sum(r["tests"] for r in rows), failures=sum(r["failures"]+r["errors"] for r in rows), skipped=sum(r["skipped"] for r in rows))))'
       - name: Android unit tests and lint
         shell: bash
         run: |
