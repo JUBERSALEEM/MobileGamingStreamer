@@ -22,5 +22,5 @@ tools/jvm-harness/out/performance-thermal/DestinationRoutingTest.kt:239:37: warn
 tools/jvm-harness/out/performance-thermal/DestinationRoutingTest.kt:292:37: warning: unnecessary non-null assertion (!!) on a non-null receiver of type 'DestinationRouting.Refusal.UnsupportedOutput'.
         val message = routed.refusal!!.describe()
                                     ^^
-test classes: 10
-=== 92 passed, 0 failed ===
+test classes: 11
+=== 95 passed, 0 failed ===
