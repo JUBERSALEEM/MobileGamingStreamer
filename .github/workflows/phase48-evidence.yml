@@ -47,3 +47,18 @@ jobs:
                   escaped=t[i:i+2800].replace('%','%25').replace('\n','%0A').replace('\r','%0D')
                   print(f'::notice title=Exact compiler failure part {i//2800+1}::{escaped}')
           PYCODE
+      - name: Retrieve exact delivery binary identity and toolchain text
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download 47108410077 -R "$GITHUB_REPOSITORY" -p 'performance-candidate-*' -D delivery
+          python3 - <<'PYCODE'
+          from pathlib import Path
+          for name in ('apk-badging.txt','apk-signature.txt','apk-sha256.txt','source-commit.txt','source-tree.txt','build-start-utc.txt','java.txt','gradle.txt','output-metadata.json'):
+              for p in Path('delivery').rglob(name):
+                  t=p.read_text()
+                  if name=='apk-badging.txt':t=t.splitlines()[0]
+                  for i in range(0,len(t),2800):
+                      escaped=t[i:i+2800].replace('%','%25').replace('\n','%0A').replace('\r','%0D')
+                      print(f'::notice title=Delivery {name} part {i//2800+1}::{escaped}')
+          PYCODE
