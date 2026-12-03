@@ -38,12 +38,14 @@ object EncoderCapabilityProbe {
         return try {
             MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos
                 .filter { info ->
-                    info.isEncoder &&
-                        info.isHardwareAccelerated &&
-                        info.supportedTypes.any { it.equals(MediaFormat.MIMETYPE_VIDEO_AVC, true) } &&
-                        info.getCapabilitiesForType(MediaFormat.MIMETYPE_VIDEO_AVC)
-                            .colorFormats.contains(MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
-                }
+                    try {
+                        info.isEncoder &&
+                            info.isHardwareAccelerated &&
+                            info.supportedTypes.any { it.equals(MediaFormat.MIMETYPE_VIDEO_AVC, true) } &&
+                            info.getCapabilitiesForType(MediaFormat.MIMETYPE_VIDEO_AVC)
+                                .colorFormats.contains(MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
+                    } catch (_: RuntimeException) { false }
+                }.distinctBy { it.name }
         } catch (_: Exception) {
             emptyList()
         }

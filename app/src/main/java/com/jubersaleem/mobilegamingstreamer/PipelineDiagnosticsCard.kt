@@ -34,6 +34,7 @@ fun PipelineDiagnosticsCard() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val view by PipelineRecording.state.collectAsState()
+    val thermalBudget by com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.state.collectAsState()
     var feedback by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
@@ -55,6 +56,7 @@ fun PipelineDiagnosticsCard() {
         Column(Modifier.fillMaxWidth().padding(16.compactSpace), verticalArrangement = Arrangement.spacedBy(12.compactSpace)) {
             ClaySectionLabel("Pipeline recording · phone only")
             Text(view.text, color = LocalMgsPalette.current.text)
+            Text(thermalBudget.message, color = LocalMgsPalette.current.muted)
             ClayButton(label = if (view.recording) "STOP DIAGNOSTIC RECORDING" else "START DIAGNOSTIC RECORDING",
                 modifier = Modifier.fillMaxWidth(), onClick = {
                     feedback = ""

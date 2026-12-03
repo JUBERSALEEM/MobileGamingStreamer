@@ -90,7 +90,10 @@ class ReferenceSceneSource(context: Context, private val projection: MediaProjec
         val callback = object : MediaProjection.Callback() {
             override fun onStop() { fail() }
             override fun onCapturedContentResize(width: Int, height: Int) {
-                if (active && width > 0 && height > 0) sizes.offer(width, height)
+                if (active && width > 0 && height > 0) {
+                    sizes.offer(width, height)
+                    scheduleTick(0)
+                }
             }
         }
         fun initialize() {
@@ -123,7 +126,12 @@ class ReferenceSceneSource(context: Context, private val projection: MediaProjec
             input = SurfaceTexture(texture).also { source ->
                 source.setDefaultBufferSize(captureWidth, captureHeight)
                 source.setOnFrameAvailableListener({
-                    if (active) { notified = true; Probe.record(Probe.Stage.CAPTURE_ARRIVAL) }
+                    if (active) {
+                        val firstPending = !notified
+                        notified = true
+                        Probe.record(Probe.Stage.CAPTURE_ARRIVAL)
+                        if (firstPending) scheduleTick(0)
+                    }
                 }, handler)
             }
             inputSurface = Surface(input)
@@ -134,6 +142,12 @@ class ReferenceSceneSource(context: Context, private val projection: MediaProjec
             Probe.resource(Probe.Resource.VIRTUAL_DISPLAY, 1)
             epoch = com.pedro.common.TimeUtils.getCurrentTimeNano()
             startedMs = android.os.SystemClock.elapsedRealtime()
+        }
+        // Called only on this session's Handler; coalesce producer/resize wakeups.
+        fun scheduleTick(delayMs: Long) {
+            if (!active) return
+            handler.removeCallbacks(tick)
+            handler.postDelayed(tick, delayMs)
         }
         val tick = object : Runnable {
             override fun run() {
@@ -155,10 +169,25 @@ class ReferenceSceneSource(context: Context, private val projection: MediaProjec
                     }
                     check(hasFrame || android.os.SystemClock.elapsedRealtime() - startedMs < 4_000L) { "No capture frames" }
                     val now = com.pedro.common.TimeUtils.getCurrentTimeNano()
-                    if (hasFrame && clock.take(now, true)) {
+                    val scene = ReferenceScenes.programme(profile?.sceneId.orEmpty())
+                    val transition = ReferenceScenes.transition(profile?.sceneId.orEmpty())
+                    // IMAGE remains conservative until every animated-image decode has
+                    // a generation notification; no animation/widget feature is disabled.
+                    val continuous = transition != null || scene.sources.any { layer ->
+                        layer.visible && when (layer.kind) {
+                            com.arcstream.studio.ui.model.SceneSourceKind.CAMERA,
+                            com.arcstream.studio.ui.model.SceneSourceKind.VIDEO,
+                            com.arcstream.studio.ui.model.SceneSourceKind.IMAGE,
+                            com.arcstream.studio.ui.model.SceneSourceKind.TIMER,
+                            com.arcstream.studio.ui.model.SceneSourceKind.CHAT,
+                            com.arcstream.studio.ui.model.SceneSourceKind.ALERT -> true
+                            else -> false
+                        }
+                    }
+                    if (hasFrame && clock.take(now, fresh || continuous)) {
                         val at = Probe.start()
-                        renderer.draw("shared", outWidth, outHeight, ReferenceScenes.programme(profile?.sceneId.orEmpty()),
-                            ReferenceScenes.transition(profile?.sceneId.orEmpty()), texture, matrix, captureWidth, captureHeight)
+                        renderer.draw("shared", outWidth, outHeight, scene,
+                            transition, texture, matrix, captureWidth, captureHeight)
                         Probe.record(Probe.Stage.SCENE_DRAW, at)
                         lastPts = SessionMediaClock.videoPresentationNs(now, epoch, lastPts)
                         check(EGLExt.eglPresentationTimeANDROID(display, output, lastPts))
@@ -167,7 +196,9 @@ class ReferenceSceneSource(context: Context, private val projection: MediaProjec
                         Probe.record(Probe.Stage.EGL_PRESENT, swapAt, ptsNs = lastPts)
                         preview.draw(texture, matrix, captureWidth, captureHeight)
                     }
-                    if (active) handler.postDelayed(this, clock.nextWakeDelayMs(com.pedro.common.TimeUtils.getCurrentTimeNano()))
+                    if (active) scheduleTick(if (hasFrame)
+                        clock.nextWakeDelayMs(com.pedro.common.TimeUtils.getCurrentTimeNano(), continuous)
+                        else 50L)
                 } catch (_: Throwable) { fail() }
             }
         }
@@ -193,7 +224,12 @@ class ReferenceSceneSource(context: Context, private val projection: MediaProjec
             finally { if (counted) Probe.resource(Probe.Resource.SHARED_RENDER_WORKER, -1); thread.quitSafely() }
         }
     }
-    fun onDisplaySizeChanged(width: Int, height: Int) { session?.sizes?.offer(width, height) }
+    fun onDisplaySizeChanged(width: Int, height: Int) {
+        val current = session ?: return
+        current.handler.post {
+            if (current.active) { current.sizes.offer(width, height); current.scheduleTick(0) }
+        }
+    }
     @Synchronized override fun stop() {
         val previous = session ?: return
         session = null; previous.active = false

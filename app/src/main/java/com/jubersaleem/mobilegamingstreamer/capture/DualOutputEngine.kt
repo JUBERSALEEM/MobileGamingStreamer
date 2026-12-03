@@ -160,6 +160,7 @@ internal class DualOutputEngine(
      */
     @Volatile
     private var refusal: String = ""
+    private var admittedEncoders: Map<String, String> = emptyMap()
 
     /** Human-readable refusal from the last failed start(), for the status line. */
     fun refusalSummary(): String = refusal
@@ -352,6 +353,21 @@ internal class DualOutputEngine(
     fun start(sourceWidth: Int, sourceHeight: Int): Boolean {
         if (released.get()) return false
         if (running.get()) return true
+        // An empty input list is the capture-only instrumentation fixture;
+        // it creates no codec and must not depend on encoder availability.
+        if (inputs.isNotEmpty()) {
+            val admission = EncoderWorkloadReader.evaluate(inputs.map { input ->
+                val (w, h) = input.profile.dimensions()
+                EncoderWorkloadAdmission.Request(input.id, w, h, input.profile.fps,
+                    input.profile.effectiveVideoBitrateKbps() * 1000, input.profile.encoderName)
+            }, referenceContext?.let { DeviceVitals.readThermal(it) })
+            if (!admission.admitted) {
+                refusal = admission.reason
+                return false
+            }
+            admittedEncoders = admission.assignments
+            captureEvent("encoder_admission", "performancePointCoverage=${admission.performancePointsCovered}")
+        }
         sessionEpochNs = com.pedro.common.TimeUtils.getCurrentTimeNano()
         this.sourceWidth = sourceWidth
         this.sourceHeight = sourceHeight
@@ -561,7 +577,7 @@ internal class DualOutputEngine(
             fps = com.jubersaleem.mobilegamingstreamer.destinations
                 .DestinationProfileRules.snapFps(input.profile.fps),
             bitrateBps = input.profile.effectiveVideoBitrateKbps() * 1000,
-            encoderName = input.profile.encoderName,
+            encoderName = admittedEncoders.getValue(input.id),
             transport = pipelineTransport(input.id),
             onFatal = { message -> outputFaulted(input.id, message) },
             onMediaSent = { generation -> promoteToLive(input.id, generation) },
@@ -855,6 +871,7 @@ internal class DualOutputEngine(
         var lastPtsNs = 0L
         // Last presentation per output id. Each output is paced to its own frame rate.
         val outputClocks = HashMap<String, OutputFrameClock>()
+        val continuousOutputs = HashSet<String>()
         var windowStart = android.os.SystemClock.elapsedRealtime()
         while (running.get()) {
             retireTerminalPipelinesOnRenderThread()
@@ -868,13 +885,23 @@ internal class DualOutputEngine(
             // 1. Wait for the producer (VirtualDisplay) to signal a frame.
             //    Bounded so teardown can always stop this thread.
             val waitAt = Probe.start()
+            // A static scene is not an animation. Preserve the repeat floor,
+            // but do not wake every8ms merely because a scene context exists.
+            val activePipelines = snapshot()
+            val activeVideo = com.arcstream.studio.engine.VideoFrameProvider.hasActiveVideo
+            continuousOutputs.clear()
+            for (pipeline in activePipelines) {
+                if (sceneNeedsContinuousFrames(pipeline.id) || activeVideo) continuousOutputs.add(pipeline.id)
+            }
+            val wakeNowNs = com.pedro.common.TimeUtils.getCurrentTimeNano()
+            val waitMs = activePipelines.minOfOrNull { pipeline ->
+                outputClocks[pipeline.id]?.nextWakeDelayMs(wakeNowNs, pipeline.id in continuousOutputs)
+                    ?: FRAME_WAIT_MS
+            } ?: FRAME_WAIT_MS
             val gotCaptureFrame = synchronized(frameAvailableLock) {
                 if (!frameAvailable && running.get()) {
                     try {
-                        frameAvailableLock.wait(if (referenceContext != null ||
-                            com.arcstream.studio.engine.VideoFrameProvider.hasActiveVideo)
-                            outputClocks.values.minOfOrNull { it.nextWakeDelayMs(com.pedro.common.TimeUtils.getCurrentTimeNano()) } ?: 8L
-                            else FRAME_WAIT_MS)
+                        frameAvailableLock.wait(waitMs)
                     } catch (_: InterruptedException) {
                         Thread.currentThread().interrupt()
                     }
@@ -931,10 +958,9 @@ internal class DualOutputEngine(
             //     new capture frame that arrives sooner than an output's period
             //     is skipped for that output only; the latch above keeps the
             //     newest content for its next due presentation.
-            val due = snapshot().filter { pipeline ->
+            val due = activePipelines.filter { pipeline ->
                 outputClocks.getOrPut(pipeline.id) { OutputFrameClock(pipeline.output.fps) }
-                    .take(nowNs, gotFrame || sceneNeedsContinuousFrames(pipeline.id) ||
-                        com.arcstream.studio.engine.VideoFrameProvider.hasActiveVideo)
+                    .take(nowNs, gotFrame || pipeline.id in continuousOutputs)
             }
             if (due.isEmpty()) continue
 

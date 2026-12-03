@@ -45,7 +45,8 @@ class SceneBroadcastWorkload(unittest.TestCase):
 
     def test_camera_and_transitions_do_not_wait_for_screen_updates(self):
         text = (APP / 'capture/DualOutputEngine.kt').read_text()
-        self.assertIn('gotFrame || sceneNeedsContinuousFrames(pipeline.id)', text)
+        self.assertIn('sceneNeedsContinuousFrames(pipeline.id) || activeVideo', text)
+        self.assertIn('gotFrame || pipeline.id in continuousOutputs', text)
         helper = text.split('private fun sceneNeedsContinuousFrames(', 1)[1].split('/** Pre-34', 1)[0]
         for word in ('SceneSourceKind.CAMERA', 'SceneSourceKind.VIDEO', 'SceneSourceKind.IMAGE', 'SceneSourceKind.TIMER', 'SceneSourceKind.CHAT', 'SceneSourceKind.ALERT', 'ReferenceScenes.transition'):
             self.assertIn(word, helper)

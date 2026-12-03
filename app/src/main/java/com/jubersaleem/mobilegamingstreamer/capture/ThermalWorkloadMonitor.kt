@@ -1,0 +1,66 @@
+package com.jubersaleem.mobilegamingstreamer.capture
+
+import android.content.Context
+import android.os.Build
+import android.os.PowerManager
+import android.os.SystemClock
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+/** Service-owned event observation. Uses the existing heartbeat, never another polling thread.
+ * No endpoints, device identifiers, pixels, or network calls. No automatic output quality change.
+ */
+object ThermalWorkloadMonitor {
+    private val mutable = MutableStateFlow(ThermalWorkloadPolicy.Budget())
+    val state = mutable.asStateFlow()
+    @Volatile var previewFps: Int = 60
+        private set
+    private var policy = ThermalWorkloadPolicy()
+    private var power: PowerManager? = null
+    @Volatile private var status: Int? = null
+    private var headroom: Float? = null
+    private var lastHeadroomMs = Long.MIN_VALUE / 2
+    private var generation = 0L
+    private var listener: PowerManager.OnThermalStatusChangedListener? = null
+
+    /** Called from the service main thread. Idempotent, no Activity retained. */
+    fun start(context: Context) {
+        stop()
+        power = context.applicationContext.getSystemService(PowerManager::class.java)
+        val ticket = generation
+        val observer = PowerManager.OnThermalStatusChangedListener { value ->
+            if (ticket == generation) status = value
+        }
+        listener = observer
+        try {
+            status = power?.currentThermalStatus
+            power?.addThermalStatusListener(context.mainExecutor, observer)
+        } catch (_: RuntimeException) { status = null }
+        sample()
+    }
+
+    /** Called by the existing two-second service heartbeat for BOTH output routes. */
+    fun sample() {
+        val now = SystemClock.elapsedRealtime()
+        if (Build.VERSION.SDK_INT >= 30 && now - lastHeadroomMs >= 10_000L) {
+            lastHeadroomMs = now
+            headroom = try { power?.getThermalHeadroom(10)?.takeIf { it.isFinite() } }
+                catch (_: RuntimeException) { null }
+        }
+        val next = policy.update(now, status, headroom)
+        previewFps = next.previewFps
+        if (mutable.value != next) mutable.value = next
+    }
+
+    fun stop() {
+        generation++
+        listener?.let { observer ->
+            try { power?.removeThermalStatusListener(observer) } catch (_: RuntimeException) { }
+        }
+        listener = null
+        power = null; status = null; headroom = null
+        lastHeadroomMs = Long.MIN_VALUE / 2
+        policy = ThermalWorkloadPolicy(); previewFps = 60
+        mutable.value = ThermalWorkloadPolicy.Budget()
+    }
+}

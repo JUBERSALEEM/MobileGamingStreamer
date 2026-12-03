@@ -197,6 +197,8 @@ object PipelineRecording {
             .putNullable("destinationStatusAgeMs", snapshot.atMs.takeIf { it > 0L }?.let { SystemClock.elapsedRealtime() - it })
             .put("resources", resources).put("processCpuMs", Process.getElapsedCpuTime())
             .put("pssKb", memory.totalPss).put("gcCumulative", gc).putNullable("thermalStatus", thermal)
+            .put("localMonitorBudgetFps", com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.previewFps)
+            .put("localMonitorThermallyConstrained", com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.state.value.constrained)
             .put("receiverPlaybackFps", JSONObject.NULL).put("wireTransmissionFps", JSONObject.NULL))
         val text = buildString {
             appendLine("$route · ${elapsed}s · ${records.size} samples")

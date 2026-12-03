@@ -24,7 +24,8 @@ internal class DirectSceneGlRenderer {
     private class Target(val width: Int, val height: Int, val texture: Int, val framebuffer: Int)
     private val images = java.util.IdentityHashMap<Bitmap, ImageTexture>()
     private val used = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<Bitmap, Boolean>())
-    private val usedByOutput = mutableMapOf<String, Set<Bitmap>>()
+    private val usedByOutput = mutableMapOf<String, MutableSet<Bitmap>>()
+    private val retained = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<Bitmap, Boolean>())
     private val backgrounds = mutableMapOf<String, BackgroundTexture>()
     private val buffers = mutableMapOf<String, Target>()
     private class Locations(val program: Int) {
@@ -44,6 +45,7 @@ internal class DirectSceneGlRenderer {
     private val uv = ByteBuffer.allocateDirect(8 * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
     private val identity = FloatArray(16).also { android.opengl.Matrix.setIdentityM(it, 0) }
     private val savedBinding = IntArray(1)
+    private val quadPoints = FloatArray(8)
 
     fun build(): Boolean {
         oesProgram = program(true)
@@ -83,8 +85,12 @@ internal class DirectSceneGlRenderer {
             GL.glDisable(GL.GL_BLEND)
             GL.glBindFramebuffer(GL.GL_FRAMEBUFFER, output)
             // Bound by the sources used by this output, never an accumulating frame cache.
-            usedByOutput[id] = used.toSet()
-            val retained = usedByOutput.values.flatten().toSet()
+            val outputUsage = usedByOutput.getOrPut(id) {
+                java.util.Collections.newSetFromMap(java.util.IdentityHashMap<Bitmap, Boolean>())
+            }
+            outputUsage.clear(); outputUsage.addAll(used)
+            retained.clear()
+            usedByOutput.values.forEach { retained.addAll(it) }
             val iterator = images.entries.iterator()
             while (iterator.hasNext()) {
                 val entry = iterator.next()
@@ -189,11 +195,11 @@ internal class DirectSceneGlRenderer {
         u0: Float = 0f, v0: Float = 0f, u1: Float = 1f, v1: Float = 1f, alpha: Float = 1f,
         rotation: Float = 0f, centreX: Float = 0f, centreY: Float = 0f,
         blurX: Float = 0f, blurY: Float = 0f, dim: Float = 0f, tint: Int = 0, tintAlpha: Float = 0f) {
-        val points = DirectSceneGeometry.vertices(left, top, right, bottom, width, height, rotation, centreX, centreY)
+        val points = DirectSceneGeometry.writeVertices(quadPoints, left, top, right, bottom, width, height, rotation, centreX, centreY)
         vertices.clear(); vertices.put(points); vertices.position(0)
         val a = if (flip) 1f - v0 else v0
         val b = if (flip) 1f - v1 else v1
-        uv.clear(); uv.put(floatArrayOf(u0, a, u1, a, u0, b, u1, b)); uv.position(0)
+        uv.clear(); uv.put(u0).put(a).put(u1).put(a).put(u0).put(b).put(u1).put(b); uv.position(0)
         val program = if (oes) oesProgram else imageProgram
         GL.glUseProgram(program)
         val handles = checkNotNull(locations[program])
@@ -277,6 +283,7 @@ internal class DirectSceneGlRenderer {
     }
     fun releaseOutput(id: String) {
         usedByOutput.remove(id)
+        retained.clear()
         buffers.keys.filter { it.startsWith("$id:") }.forEach { buffers.remove(it)?.let(::dispose) }
         backgrounds.keys.filter { it == id || it.startsWith("$id:") }.forEach { key ->
             backgrounds.remove(key)?.bitmap?.let { bitmap ->
@@ -285,7 +292,7 @@ internal class DirectSceneGlRenderer {
         }
     }
     fun release() {
-        buffers.values.forEach(::dispose); buffers.clear(); usedByOutput.clear()
+        buffers.values.forEach(::dispose); buffers.clear(); usedByOutput.clear(); retained.clear()
         images.values.forEach { deleteTexture(it.name) }; images.clear()
         backgrounds.values.forEach { it.bitmap.recycle() }; backgrounds.clear(); used.clear()
         if (oesProgram != 0) GL.glDeleteProgram(oesProgram)

@@ -325,8 +325,10 @@ class RtmpClient(private val connectChecker: ConnectChecker) {
     while (scope.isActive && isStreaming) {
       val error = runCatching {
         if (isAlive()) {
-          //ignore packet after connect if tunneled to avoid spam idle
-          if (!tunneled) handleMessages()
+          // Direct sockets block in the read. The tunnel branch previously
+          // spun without a suspension after publish, consuming an IO core.
+          // No HTTP idle requests or synthetic delivery evidence are generated.
+          if (!tunneled) handleMessages() else delay(250.milliseconds)
         } else {
           onCurrentMainThread {
             connectChecker.onConnectionFailed("No response from server")

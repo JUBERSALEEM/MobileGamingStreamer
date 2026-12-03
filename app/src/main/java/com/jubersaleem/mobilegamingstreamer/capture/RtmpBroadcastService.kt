@@ -390,6 +390,12 @@ class RtmpBroadcastService : Service() {
     private val sessionHeartbeat = object : Runnable {
         override fun run() {
             if (display != null || activeDualEngine != null) {
+                val oldPreviewBudget = ThermalWorkloadMonitor.previewFps
+                ThermalWorkloadMonitor.sample()
+                if (oldPreviewBudget != ThermalWorkloadMonitor.previewFps) {
+                    // Update notification explanation, not publication/LIVE state.
+                    try { notifications.notify(NOTIFICATION_ID, notification(currentMessage)) } catch (_: RuntimeException) { }
+                }
                 getSharedPreferences(STATE_PREFS, MODE_PRIVATE).edit().putLong(KEY_HEARTBEAT, System.currentTimeMillis()).apply()
                 handler.postDelayed(this, 2_000L)
             }
@@ -541,6 +547,7 @@ class RtmpBroadcastService : Service() {
     override fun onCreate() {
         super.onCreate()
         AudioStudioStore.load(this)
+        ThermalWorkloadMonitor.start(this)
         val filter = IntentFilter().apply {
             addAction(ACTION_STOP)
             addAction(ACTION_SET_BITRATE)
@@ -1610,6 +1617,10 @@ class RtmpBroadcastService : Service() {
                 )
                 return
             }
+        }
+        ThermalWorkloadPolicy.startRefusal(DeviceVitals.readThermal(this))?.let { reason ->
+            stopBroadcast(BroadcastStatusMessages.UNABLE_TO_START_PREFIX + reason, armStopLatch = false)
+            return
         }
         directCompletionGeneration.incrementAndGet()
         CrashCapture.crumb(this, "service start received")
@@ -4082,7 +4093,8 @@ class RtmpBroadcastService : Service() {
             "YouTube event: $directBroadcastId · API lifecycle: $directPhase\n$directPhaseDetail"
         }
         val expanded = message + "\nRTMP outputs: " + aggregate.outputsLine +
-            "\n" + verification + "\nDestinations: $destinations"
+            "\n" + verification + "\nDestinations: $destinations" +
+            "\n" + ThermalWorkloadMonitor.state.value.message
         return Notification.Builder(this, CHANNEL_ID)
             .setSmallIcon(com.jubersaleem.mobilegamingstreamer.R.drawable.ic_stat_mgs)
             .setContentTitle("Mobile Gaming Streamer • $destinations")
@@ -4138,6 +4150,7 @@ class RtmpBroadcastService : Service() {
     // The foreground service owns the broadcast until explicit STOP or projection revocation.
 
     override fun onDestroy() {
+        ThermalWorkloadMonitor.stop()
         AudioStudioStore.attached=false
         AudioStudioStore.nativeAec=false;AudioStudioStore.nativeNs=false
         AudioStudioStore.masterPeak=0f;AudioStudioStore.microphonePeak=0f

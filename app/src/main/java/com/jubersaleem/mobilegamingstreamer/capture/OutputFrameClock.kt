@@ -13,10 +13,17 @@ internal class OutputFrameClock(fps: Int) {
     private var lastPresentNs = 0L
     private var pendingFrame = false
 
-    /** Wake at a nearby deadline instead of quantizing every output to an8ms poll. */
-    fun nextWakeDelayMs(nowNs: Long): Long =
-        if (nextDueNs > nowNs) ((nextDueNs - nowNs + 999_999L) / 1_000_000L).coerceIn(1L, 8L)
-        else 8L
+    /**
+     * Sleep until useful work: a retained producer frame/animation deadline, or
+     * the existing static repeat floor. Producer, resize and stop notifications
+     * interrupt the wait. Never return zero (Object.wait(0) waits forever).
+     * This is not a capture-freshness signal.
+     */
+    fun nextWakeDelayMs(nowNs: Long, continuous: Boolean = true): Long {
+        val deadline = if (pendingFrame || continuous) nextDueNs
+            else maxOf(nextDueNs, lastPresentNs + FramePacing.REPEAT_INTERVAL_NS)
+        return ((deadline - nowNs + 999_999L) / 1_000_000L).coerceIn(1L, 100L)
+    }
 
     fun take(nowNs: Long, hasNewFrame: Boolean): Boolean {
         pendingFrame = pendingFrame || hasNewFrame

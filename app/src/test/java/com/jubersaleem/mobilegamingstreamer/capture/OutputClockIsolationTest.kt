@@ -31,7 +31,32 @@ class OutputClockIsolationTest {
         clock.take(1_000_000_000L, true)
         assertEquals(2L, clock.nextWakeDelayMs(1_015_000_000L))
         assertEquals(1L, clock.nextWakeDelayMs(1_016_500_000L))
-        assertEquals(8L, clock.nextWakeDelayMs(2_000_000_000L))
+        assertEquals(1L, clock.nextWakeDelayMs(2_000_000_000L))
+    }
+
+    @Test fun idleWaitsForRepeatButRetainedFrameAndAnimationWakeAtTheirDeadline() {
+        val clock = OutputFrameClock(60)
+        clock.take(1_000_000_000L, true)
+        assertEquals(100L, clock.nextWakeDelayMs(1_000_000_000L, false))
+        assertEquals(17L, clock.nextWakeDelayMs(1_000_000_000L, true))
+        org.junit.Assert.assertFalse(clock.take(1_010_000_000L, true))
+        assertEquals(7L, clock.nextWakeDelayMs(1_010_000_000L, false))
+        assertTrue(clock.take(1_016_666_667L, false))
+        assertEquals(100L, clock.nextWakeDelayMs(1_016_666_667L, false))
+    }
+
+    @Test fun staticMinuteHasBoundedWakeCountNotEightMillisecondPolling() {
+        val clock = OutputFrameClock(60)
+        var now = 1_000_000_000L
+        clock.take(now, true)
+        var wakes = 0
+        val end = now + 60_000_000_000L
+        while (now < end) {
+            now += clock.nextWakeDelayMs(now, false) * 1_000_000L
+            clock.take(now, false)
+            wakes++
+        }
+        assertEquals(600, wakes)
     }
 
     @Test fun oneTwoAndThreeClocksRetainIndependentRates() {

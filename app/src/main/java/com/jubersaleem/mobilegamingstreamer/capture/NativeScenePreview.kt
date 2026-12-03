@@ -51,6 +51,7 @@ internal object NativeScenePreviewRegistry {
 /** Borrow the capture owner's CURRENT context and texture, not another capture/readback pipeline. */
 internal class NativeScenePreview {
     private val captureEpoch = NativeScenePreviewRegistry.beginCapture()
+    private val frameClock = PreviewFrameClock()
     private var request: NativeScenePreviewRegistry.Request? = null
     private var surface: EGLSurface = EGL14.EGL_NO_SURFACE
     private var renderer: DirectSceneGlRenderer? = null
@@ -78,7 +79,8 @@ internal class NativeScenePreview {
                 }
             } else acquired?.release() // cached owner already retains this request
             val active = request ?: return
-            if (!active.open || !EGL14.eglMakeCurrent(display, surface, surface, context)) return
+            if (!active.open || !frameClock.take(android.os.SystemClock.elapsedRealtimeNanos(), ThermalWorkloadMonitor.previewFps)) return
+            if (!EGL14.eglMakeCurrent(display, surface, surface, context)) return
             val compositor = renderer ?: DirectSceneGlRenderer().also { check(it.build()); renderer = it }
             val size = active.size.get()
             if (size.first <= 0 || size.second <= 0) return
@@ -101,6 +103,7 @@ internal class NativeScenePreview {
             EGL14.eglDestroySurface(EGL14.eglGetCurrentDisplay(), surface)
         surface = EGL14.EGL_NO_SURFACE
         request?.release(); request = null
+        frameClock.reset()
     }
     fun release() { NativeScenePreviewRegistry.endCapture(captureEpoch); renderer?.release(); renderer = null; closeSurface() }
 }
