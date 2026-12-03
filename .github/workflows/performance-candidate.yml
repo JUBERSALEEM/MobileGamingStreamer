@@ -120,9 +120,21 @@ jobs:
           export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
           sdkmanager 'system-images;android-35;google_apis;x86_64' 'emulator' 'platform-tools'
           echo no | avdmanager create avd -n candidate -k 'system-images;android-35;google_apis;x86_64' --device pixel_7 --force
-          emulator -avd candidate -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect > emulator-evidence/emulator.log 2>&1 &
+          adb start-server
+          emulator -avd candidate -no-window -no-audio -no-boot-anim -no-snapshot -camera-back none -accel on -gpu swiftshader_indirect > emulator-evidence/emulator.log 2>&1 &
           EMULATOR_PID=$!
-          trap 'kill "$EMULATOR_PID" || true' EXIT
+          diagnostics() {
+            RESULT=$?
+            {
+              echo '## Emulator execution evidence'
+              echo "Shell exit: $RESULT"
+              tail -100 emulator-evidence/emulator.log
+              test ! -f emulator-evidence/launch.txt || cat emulator-evidence/launch.txt
+              test ! -f emulator-evidence/instrumentation.txt || cat emulator-evidence/instrumentation.txt
+            } >> "$GITHUB_STEP_SUMMARY"
+            kill "$EMULATOR_PID" || true
+          }
+          trap diagnostics EXIT
           timeout 240 adb wait-for-device
           timeout 300 bash -c 'until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 2; done'
           adb install -r candidate/app/build/outputs/apk/debug/app-debug.apk
