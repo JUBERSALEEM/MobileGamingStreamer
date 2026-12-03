@@ -167,10 +167,13 @@ internal class DualOutputEngine(
     private val thermalBudget = PerOutputThermalPolicy()
     private var nextThermalSampleMs = 0L
     private val previousBackpressure = HashMap<String, Long>()
-    private fun adaptSpeculativeWork(active: List<Pipeline>) {
+    private fun adaptSpeculativeWork() {
         val now = android.os.SystemClock.elapsedRealtime()
         if (now < nextThermalSampleMs) return
         nextThermalSampleMs = now + 2_000
+        // Keep a group's hysteresis through socket reconnects. Only actual codec
+        // retirement removes the group, not a temporary lack of connected members.
+        val active = synchronized(frameLock) { pipelines.toList() }
         val observation = ThermalWorkloadMonitor.observation
         val decisions = thermalBudget.update(now, observation.status, observation.atMs, active.map { pipeline ->
             val count = pipeline.presentation.mailbox.backpressured
@@ -940,7 +943,7 @@ internal class DualOutputEngine(
             // A static scene is not an animation. Preserve the repeat floor,
             // but do not wake every8ms merely because a scene context exists.
             val activePipelines = snapshot()
-            adaptSpeculativeWork(activePipelines)
+            adaptSpeculativeWork()
             val activeVideo = com.arcstream.studio.engine.VideoFrameProvider.hasActiveVideo
             continuousOutputs.clear()
             for (pipeline in activePipelines) {
