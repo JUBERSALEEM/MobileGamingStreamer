@@ -81,26 +81,40 @@ class IndependentProjectionStartupTest {
             assertTrue("Independent projection never latched real frames; stages=" +
                 Probe.snapshot().joinToString { "${it.stage}:${it.events}" } + " lifecycle=" + events.joinToString(";"), acquisitions >= 3)
             if (resize) {
-                // Real VD and SurfaceTexture; no permission-token reuse or second VD.
-                // Synthetic size requests exercise the pre-34 production entry point;
-                // orientation callbacks are separately observed by the initial-size tests.
-                for ((w,h) in listOf(640 to 360, 360 to 640, 960 to 540, 540 to 960)) {
+                // Drive the ACTUAL production requester for this Android version.
+                // On34+ a synthetic fallback size may correctly be superseded by
+                // Android's authoritative content bounds (observed in47125133006).
+                // No permission-token reuse, extra VD, or manufactured video.
+                for ((w,h) in listOf(360 to 640, 640 to 360, 540 to 960, 960 to 540)) {
                     events.clear()
-                    capture.onDisplaySizeChanged(w,h)
+                    val contentCallback = android.os.Build.VERSION.SDK_INT >= 34
+                    if (contentCallback) scenario.onActivity { activity ->
+                        activity.requestedOrientation = if (w > h)
+                            android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+                        else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                    } else capture.onDisplaySizeChanged(w,h)
                     val until = SystemClock.elapsedRealtime() + 7_000
                     val observed = java.util.ArrayDeque<String>()
                     var applied = false
+                    var requesterObserved = !contentCallback
                     var acquiredAfter = false
                     while (SystemClock.elapsedRealtime() < until && !acquiredAfter) {
                         val event = events.poll(100, TimeUnit.MILLISECONDS) ?: continue
                         if (observed.size == 8) observed.removeFirst()
                         observed.addLast(event)
-                        if (event.contains("stage=resize_applied ") && event.contains("source=${w}x$h ")) applied = true
-                        if (applied && event.contains("stage=first_frame_after_resize ")) acquiredAfter = true
+                        if (event.contains("requester=PROJECTION_CONTENT")) requesterObserved = true
+                        val dimensions = Regex("source=(\\d+)x(\\d+)").find(event)
+                        val actualWidth = dimensions?.groupValues?.get(1)?.toIntOrNull()
+                        val actualHeight = dimensions?.groupValues?.get(2)?.toIntOrNull()
+                        val correctSize = if (contentCallback) actualWidth != null && actualHeight != null &&
+                            (actualWidth > actualHeight) == (w > h)
+                        else actualWidth == w && actualHeight == h
+                        if (event.contains("stage=resize_applied ") && correctSize) applied = true
+                        if (applied && correctSize && event.contains("stage=first_frame_after_resize ")) acquiredAfter = true
                         assertTrue("Capture deadline or acquisition failure: $event",
                             !event.contains("stage=frame_deadline ") && !event.contains("stage=latch_failed "))
                     }
-                    assertTrue("No applied ${w}x$h resize followed by real capture acquisition; applied=$applied running=${capture.isRunning}; events=" + observed.joinToString(";"), applied && acquiredAfter)
+                    assertTrue("No applied ${w}x$h resize followed by real capture acquisition; applied=$applied running=${capture.isRunning}; events=" + observed.joinToString(";"), requesterObserved && applied && acquiredAfter)
                     assertTrue("Capture worker terminated during resize", capture.isRunning)
                 }
             }
