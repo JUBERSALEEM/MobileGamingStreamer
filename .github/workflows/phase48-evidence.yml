@@ -71,7 +71,7 @@ jobs:
           from pathlib import Path
           import json
           rows=[]
-          for p in Path('delivery-tests').rglob('*.json'):
+          for p in Path('delivery-tests').rglob('current-junit.json'):
               try:data=json.loads(p.read_text())
               except (ValueError,UnicodeError):continue
               if isinstance(data,list) and data and isinstance(data[0],dict) and 'tests' in data[0] and 'path' in data[0]:
