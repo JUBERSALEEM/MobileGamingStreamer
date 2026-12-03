@@ -85,7 +85,7 @@ class IndependentProjectionStartupTest {
                 // On34+ a synthetic fallback size may correctly be superseded by
                 // Android's authoritative content bounds (observed in47125133006).
                 // No permission-token reuse, extra VD, or manufactured video.
-                for ((w,h) in listOf(360 to 640, 640 to 360, 540 to 960, 960 to 540)) {
+                for ((w,h) in List(3) { listOf(360 to 640, 640 to 360, 540 to 960, 960 to 540) }.flatten()) {
                     events.clear()
                     val contentCallback = android.os.Build.VERSION.SDK_INT >= 34
                     if (contentCallback) scenario.onActivity { activity ->

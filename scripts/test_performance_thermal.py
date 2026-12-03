@@ -23,9 +23,9 @@ import tempfile
 classes = Path(tempfile.mkdtemp(prefix='classes-', dir=out))
 base = root / 'app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture'
 test = root / 'app/src/test/java/com/jubersaleem/mobilegamingstreamer/capture'
-names = ['CaptureSizeMailbox', 'OutputTransform', 'CaptureFreshnessDeadline', 'CaptureFrameGate', 'FramePacing', 'OutputFramePacing', 'OutputFrameClock', 'DirectSceneGeometry',
+names = ['CaptureResizeReadiness', 'CaptureSizeMailbox', 'OutputTransform', 'CaptureFreshnessDeadline', 'CaptureFrameGate', 'FramePacing', 'OutputFramePacing', 'OutputFrameClock', 'DirectSceneGeometry',
          'ThermalWorkloadPolicy', 'PerOutputThermalPolicy', 'DestinationDeliveryIsolation', 'EncoderWorkloadAdmission', 'OutputFrameMailbox', 'EncoderConfig', 'EncoderGroupPlan', 'DualOutputPlan', 'DestinationRouting', 'PipelineLifecycle', 'OutputReconnectPolicy']
-tests = ['CaptureResizeRegressionTest', 'CaptureFreshnessDeadlineTest', 'OutputClockIsolationTest', 'DirectSceneGeometryTest', 'ThermalWorkloadPolicyTest',
+tests = ['CaptureResizeReadinessTest', 'CaptureResizeRegressionTest', 'CaptureFreshnessDeadlineTest', 'OutputClockIsolationTest', 'DirectSceneGeometryTest', 'ThermalWorkloadPolicyTest',
          'EncoderWorkloadAdmissionTest', 'PerOutputThermalPolicyTest', 'DestinationDeliveryIsolationTest', 'OutputFrameMailboxTest', 'EncoderGroupPlanTest', 'DualOutputPipelineTest', 'DestinationRoutingTest']
 # Existing assertion bridge requires explicit imports, not wildcard. Bodies unchanged.
 imports = '\n'.join('import org.junit.Assert.' + x for x in

@@ -199,6 +199,7 @@ internal class DualOutputEngine(
     // Only the render thread applies sizes. Callbacks publish a coalesced request.
     private val captureSizes = CaptureSizeMailbox()
     // Render-thread state; teardown resets only after joining that thread.
+    private val captureReadiness = CaptureResizeReadiness()
     private var hasLatchedFrame = false
     private val captureGeneration = java.util.concurrent.atomic.AtomicLong(0)
     private val captureAcquisitions = java.util.concurrent.atomic.AtomicLong(0)
@@ -518,10 +519,10 @@ internal class DualOutputEngine(
         captureEvents = events
         texture.setOnFrameAvailableListener(
             SurfaceTexture.OnFrameAvailableListener {
-                captureArrivals.incrementAndGet()
-                lastCaptureArrivalMs = android.os.SystemClock.elapsedRealtime()
                 Probe.record(Probe.Stage.CAPTURE_ARRIVAL)
                 synchronized(frameAvailableLock) {
+                    captureArrivals.incrementAndGet()
+                    lastCaptureArrivalMs = android.os.SystemClock.elapsedRealtime()
                     frameAvailable = true
                     frameAvailableLock.notifyAll()
                 }
@@ -967,7 +968,7 @@ internal class DualOutputEngine(
                 outputClocks[pipeline.id]?.nextWakeDelayMs(wakeNowNs, pipeline.id in continuousOutputs)
                     ?: FRAME_WAIT_MS
             } ?: FRAME_WAIT_MS
-            val gotCaptureFrame = synchronized(frameAvailableLock) {
+            val observedCaptureArrival = synchronized(frameAvailableLock) {
                 if (!frameAvailable && running.get()) {
                     try {
                         frameAvailableLock.wait(waitMs)
@@ -975,10 +976,11 @@ internal class DualOutputEngine(
                         Thread.currentThread().interrupt()
                     }
                 }
-                val fresh = frameAvailable
+                val arrival = if (frameAvailable) captureArrivals.get() else null
                 frameAvailable = false
-                fresh
+                arrival
             }
+            val gotCaptureFrame = observedCaptureArrival != null
             Probe.record(Probe.Stage.RENDER_WAIT, waitAt)
             if (!running.get()) break
             val nextVideoRevision = com.arcstream.studio.engine.VideoFrameProvider.frameRevision
@@ -997,7 +999,6 @@ internal class DualOutputEngine(
                     texture.getTransformMatrix(producerTextureTransform)
                     captureAcquisitions.incrementAndGet()
                     lastProducerTimestampNs = texture.timestamp
-                    freshness.acquired()
                     Probe.record(Probe.Stage.CAPTURE_ACQUIRE, latchAt, ptsNs = texture.timestamp)
                 } catch (error: Exception) {
                     captureEvent("latch_failed", "exception=${error.javaClass.simpleName} eglError=${EGL14.eglGetError()}")
@@ -1008,10 +1009,17 @@ internal class DualOutputEngine(
                     }
                     break
                 }
-                if (!hasLatchedFrame) captureEvent(if (everCaptured) "first_frame_after_resize" else "first_frame",
-                    "producerTimestampNs=${texture.timestamp}")
-                hasLatchedFrame = true
-                everCaptured = true
+                if (captureReadiness.isPostResizeArrival(checkNotNull(observedCaptureArrival))) {
+                    if (!hasLatchedFrame) captureEvent(if (everCaptured) "first_frame_after_resize" else "first_frame",
+                        "producerTimestampNs=${texture.timestamp}")
+                    hasLatchedFrame = true
+                    everCaptured = true
+                    freshness.acquired()
+                } else {
+                    // Release a queued old buffer so the producer can resume. It
+                    // cannot satisfy the fresh-frame deadline or feed an encoder.
+                    captureEvent("pre_resize_buffer_drained", "observedArrival=$observedCaptureArrival")
+                }
             }
             // Synthetic black frames used to reach the encoder before capture produced
             // anything, and could satisfy transport LIVE proof. Wait for actual capture.
@@ -1105,10 +1113,11 @@ internal class DualOutputEngine(
         val capture = virtualDisplay ?: return false
         // Keep the producer buffer and VirtualDisplay identical. Resizing only
         // one lets Android bake bars into the source before our crop even runs.
-        // Invalidate BEFORE resizing, not after: a new frame callback may arrive
-        // during resize and must not be erased (especially on a static screen).
+        // Invalidate freshness, NEVER pending availability. A queued buffer must
+        // still be acquired/released or the producer can remain backpressured.
+        // Sequence boundary prevents that old notification proving new freshness.
         hasLatchedFrame = false
-        synchronized(frameAvailableLock) { frameAvailable = false }
+        synchronized(frameAvailableLock) { captureReadiness.resizing(captureArrivals.get()) }
         captureGeneration.incrementAndGet()
         captureEvent("resize_begin", "requested=${size.width}x${size.height} requester=${size.requester}")
         texture.setDefaultBufferSize(size.width, size.height)
