@@ -110,7 +110,18 @@ Each active full-resolution blur target adds R. Whole-scene transition uses two 
 
 All planned source changes were batched before committing/pushing and before any new CI invocation. The one final candidate workflow will execute compile/unit/lint/signature/install/native tests and upload exact-source APK/evidence. It now verifies a non-destructive update over the prior immutable verified debug APK, checking both prior binary hash and preservation of an application-data sentinel. No baseline build is repeated. The development signer fingerprint is enforced. No independent overlapping evidence-build workflow is needed.
 
-**Final CI result, immutable candidate identity and APK SHA: pending execution at source-commit time; must be filled from actual CI, not from the old candidate.**
+**Final consolidated CI: SUCCESS** — [47194360821](https://github.com/JUBERSALEEM/MobileGamingStreamer/actions/runs/47194360821), exact runtime source **c731748ac012f390d0ac2e5639acf93f30ff1287**, source tree **fb59f315365d04187d3cda840a2732bf510c13fd**. Read-only archived extraction [47197686306](https://github.com/JUBERSALEEM/MobileGamingStreamer/actions/runs/47197686306) SUCCESS; no rebuild. Structured exact annotations are preserved in `evidence/consolidated-performance/final-exact-evidence.json`.
+
+- Android app **2810**, Scene engine **231**, RTMP **67** tests: zero failures/errors/skips. Chat **80 executions / 20 repetitions**, zero failures/skips. Unit/lint step SUCCESS.
+- API35 x86_64 SwiftShader instrumentation: **8 mandatory PASS**, zero FAIL, exactly **3 existing hardware-capacity SKIP**. These are not physical hardware throughput passes. Real encoded/decoded red/green/red pixels and monotonically increasing decoded PTS passed on both small canvases through orientation requests. This does not test external RTMP AV or endurance.
+- APK filename: `candidate-evidence/MobileGamingStreamer-0.5.77-debug-c731748ac012-debug.apk` in [artifact 15770206301](https://github.com/JUBERSALEEM/MobileGamingStreamer/actions/runs/47194360821/artifacts/15770206301).
+- Package `com.jubersaleem.mobilegamingstreamer.debug`; version **0.5.77-debug**, code **88**.
+- APK SHA-256 **c588ad523572cb3edf36520867092398d73adc9afbb7c1149a8b96d38e155f22**.
+- APK v2 signature verified; unchanged certificate SHA-256 **9d385472fd3ff39aea1f7925e708808e9c1a1869b849246d16f34fb579974e3b**.
+- Non-destructive update over exact previously verified 3d7f98f APK succeeded, application-data sentinel preserved, no uninstall/clear-data. Launch Status ok and live PID verified.
+- CI records build-start timestamp `2026-12-03T20:17:51Z`, JDK17 / Gradle8.13. This is the runner's recorded clock, not a statement changing the session date.
+- Compilation needed three explicitly documented corrected-source attempts before this success. None ran in parallel, no failed attempt was relabeled a pass, no assertion or mandatory identity was dropped. Read-only evidence jobs were necessary because artifact-storage access from this sandbox returned EOF; they did not build APKs.
+- This report/evidence follow-up changes documentation only; it does not alter the qualified runtime or justify another build.
 
 ## Qualification boundary and device procedure
 
@@ -118,7 +129,7 @@ The code batch is an engineering candidate, not a demonstrated cure for Samsung/
 
 Install the exact same-signed candidate over the existing debug app without clearing data. On a cool S25 Ultra record exact model, One UI/Android, app hash, ambient conditions, network and selected output/scene/preview settings. Compare c778d3b baseline and candidate with identical BGMI sessions and receiver settings: game-only; one 1080p30/60; two 1080p30/60; then 1440p30 and only qualified higher tiers. Repeat screen-only/static/dynamic/complex scenes and preview on/off. Capture phone-only bounded redacted diagnostics plus receiver decoded FPS/AV observations. Record cold and stabilized intervals, 30/60/120-minute sessions, secondary-only disconnect/reconnect and orientation/minimize/revocation cases. Do not keep heating an already-overheated device. Actual safety cap/restoration must be visible and audio must stay continuous. No PC/ADB burden is assumed for the owner.
 
-**Release approval remains BLOCKED on physical/receiver/endurance evidence and any final CI failures.** Outstanding test-matrix gaps must remain visible; a green finite fixture is not universal reliability certification.
+**Release approval remains BLOCKED on physical/receiver/endurance evidence ; the final consolidated CI is green.** Outstanding test-matrix gaps must remain visible; a green finite fixture is not universal reliability certification.
 
 ### First consolidated compile correction
 

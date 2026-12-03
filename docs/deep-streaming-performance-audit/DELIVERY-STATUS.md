@@ -1,3 +1,5 @@
+> Superseded candidate status: the latest implemented and CI-qualified runtime is `c731748ac012f390d0ac2e5639acf93f30ff1287`. See [CONSOLIDATED-PERFORMANCE-ENGINEERING.md](CONSOLIDATED-PERFORMANCE-ENGINEERING.md) for the new APK/hash, eight mandatory native results, source audit and remaining physical gates. The older evidence below remains historical, not evidence for the latest source.
+
 # Deep streaming mission — delivery status
 
 **Latest bounded stabilization candidate:** [MASTER-STABILIZATION-PROGRESS.md](MASTER-STABILIZATION-PROGRESS.md), source `3d7f98f`, exact CI [47181790176 SUCCESS](https://github.com/JUBERSALEEM/MobileGamingStreamer/actions/runs/47181790176), APK artifact `15764561430`. Fixes projection-content size authority and requires seven mandatory native test identities. Full architecture/performance mission remains **PARTIALLY VERIFIED / NOT RELEASE APPROVED**; capture recovery and GPU/encoded-workload thermal engineering remain incomplete, physical/endurance gates BLOCKED. Older follow-ups below remain historical.
