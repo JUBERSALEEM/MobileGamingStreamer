@@ -200,7 +200,7 @@ data class SourceFraming(
 internal fun contentAspectOf(layer: SceneLayer): Float = layer.contentAspectFor(layer.effectiveAspect)
 
 /** The presented aspect when the source's current frame ratio is known (including a live rotated display). */
-internal fun SceneLayer.contentAspectFor(sourceAspect: Float): Float {
+fun SceneLayer.contentAspectFor(sourceAspect: Float): Float {
     val source = sourceAspect.takeIf { it.isFinite() && it > 0f } ?: kind.aspect
     val crop = framing.crop
     if (crop.isWhole) return source
