@@ -35,6 +35,7 @@ class IndependentProjectionStartupTest {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
         val device = UiDevice.getInstance(instrumentation)
+        device.wakeUp()
         ProjectionProbeActivity.grant = null
         ProjectionProbeActivity.serviceReady = CountDownLatch(1)
         var projection: MediaProjection? = null
@@ -74,7 +75,7 @@ class IndependentProjectionStartupTest {
                 if (acquisitions < 3) SystemClock.sleep(20)
             }
             assertTrue("Independent projection never latched real frames; stages=" +
-                Probe.snapshot().joinToString { "${it.stage}:${it.events}" }, acquisitions >= 3)
+                Probe.snapshot().joinToString { "${it.stage}:${it.events}" } + " lifecycle=" + events.joinToString(";"), acquisitions >= 3)
             if (resize) {
                 // Real VD and SurfaceTexture; no permission-token reuse or second VD.
                 // Synthetic size requests exercise the pre-34 production entry point;

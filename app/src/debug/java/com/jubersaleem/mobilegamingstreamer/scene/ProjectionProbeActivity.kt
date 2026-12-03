@@ -23,6 +23,7 @@ import java.util.concurrent.CountDownLatch
 class ProjectionProbeActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         requestedOrientation = if (intent.getBooleanExtra("landscape", true))
             ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         setContentView(object : View(this) {

@@ -211,12 +211,12 @@ internal class DualOutputEngine(
     private fun captureEvent(stage: String, extra: String = "") {
         guardDiagnosticAction {
             callbacks.onCaptureEvent("component=shared_capture stage=$stage atElapsedMs=${android.os.SystemClock.elapsedRealtime()} " +
-                "sizeGeneration=${captureGeneration.get()} endpoint=1 acquisitions=${captureAcquisitions.get()} " +
+                "sizeGeneration=${captureGeneration.get()} $extra endpoint=1 acquisitions=${captureAcquisitions.get()} " +
                 "lastProducerTimestampNs=$lastProducerTimestampNs running=${running.get()} " +
                 "projection=${mediaProjection != null} virtualDisplay=${virtualDisplay != null} " +
                 "surfaceValid=${captureSurface?.isValid} visible=$capturedContentVisible " +
                 "source=${sourceWidth}x$sourceHeight arrivals=${captureArrivals.get()} " +
-                "lastArrivalMs=$lastCaptureArrivalMs $extra")
+                "lastArrivalMs=$lastCaptureArrivalMs")
         }
     }
     private val captureResizeCallback = object : android.media.projection.MediaProjection.Callback() {
