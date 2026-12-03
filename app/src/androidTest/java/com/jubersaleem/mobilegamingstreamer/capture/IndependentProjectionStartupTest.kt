@@ -31,7 +31,11 @@ class IndependentProjectionStartupTest {
 
     @Test fun repeatedNativeDisplayResizeResumesFreshAcquisition() = probe(true, 1080, 1920, true)
 
-    private fun probe(landscape: Boolean, initialWidth: Int, initialHeight: Int, resize: Boolean = false) {
+    @Test fun repeatedNativeResizeWithChangingPixelsResumesFreshAcquisition() =
+        probe(true, 1080, 1920, true, true)
+
+    private fun probe(landscape: Boolean, initialWidth: Int, initialHeight: Int, resize: Boolean = false,
+        moving: Boolean = false) {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
         val device = UiDevice.getInstance(instrumentation)
@@ -41,7 +45,7 @@ class IndependentProjectionStartupTest {
         var projection: MediaProjection? = null
         var engine: DualOutputEngine? = null
         val scenario = ActivityScenario.launch<ProjectionProbeActivity>(
-            Intent(context, ProjectionProbeActivity::class.java).putExtra("landscape", landscape))
+            Intent(context, ProjectionProbeActivity::class.java).putExtra("landscape", landscape).putExtra("moving", moving))
         var primaryFailure: Throwable? = null
         try {
             com.jubersaleem.mobilegamingstreamer.scene.ProjectionConsentProbe.approve(device)

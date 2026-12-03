@@ -28,12 +28,18 @@ class ProjectionProbeActivity : Activity() {
             ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         setContentView(object : View(this) {
             private val paint = Paint()
+            private var tick = 0
             override fun onDraw(canvas: Canvas) {
                 val w = width.toFloat(); val h = height.toFloat()
                 paint.color = Color.RED; canvas.drawRect(0f, 0f, w/2, h/2, paint)
                 paint.color = Color.GREEN; canvas.drawRect(w/2, 0f, w, h/2, paint)
                 paint.color = Color.BLUE; canvas.drawRect(0f, h/2, w/2, h, paint)
                 paint.color = Color.CYAN; canvas.drawRect(w/2, h/2, w, h, paint)
+                if (intent.getBooleanExtra("moving", false)) {
+                    paint.color = Color.WHITE
+                    val x = ((tick++ % 20) / 20f) * (w - 30f).coerceAtLeast(0f)
+                    canvas.drawRect(x, 20f, x + 30f, 50f, paint)
+                }
                 postInvalidateDelayed(100)
             }
         })
