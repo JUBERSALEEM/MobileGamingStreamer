@@ -15,3 +15,10 @@ Physical workload/performance/AV/thermal/receiver testing PENDING; generic polic
 - Superseded candidate runs463cd9e/11de554/a3e5875 canceled or concurrency-replaced; do not infer verification from them. Final intended source5c2c35a, CI47121488248.
 
 Some first extracted raw native text was cut by annotation count limits; `retry-native-raw.txt` is an EXCERPT, not a complete raw log. Complete native output remains in run47118568849's emulator artifact. New extraction emits compact native statuses/counts before verbose records to avoid annotation exhaustion.
+
+## Run47121488248/source5c2c35a — build green, native FAIL
+
+- PASS Android compile/package/signature, installed/launch Status:ok/live PID,20forcedchatiterations80tests0fail0skip, app2776/0/0/0, scene231/0/0/0, RTMP67/0/0/0, lint.
+- Native **5PASS/1FAIL/3assumption skips**. Both real-projection orientation startups pass. Repeated resize fails fourth540x960; no claim of repaired resize path. Exact annotations and compact raw statuses under evidence/final-*.json. CI overall FAIL.
+- APK source5c2c35a SHA d5d1d5493a253ccf80df86e21090c86d2270201c6da625506564961ffa8659aa is superseded by ongoing investigation, not a verified fixed release.
+- Added request-source coalescing regression brings focused suite104PASS (13classes), pipeline214PASS independently. Next intended candidate6f2bc72/run47125133006 includes unchanged static test and a new moving-pixel arm, plus bounded failure lifecycle trace. Source4c237df run47125020936 explicitly canceled as superseded before final verification; no pass inferred.

@@ -17,3 +17,9 @@ Lifecycle edges include monotonic elapsed timestamp, observed size generation, f
 
 ## Phone root cause: UNPROVEN
 No new exact failing-session trace/installed hash was supplied with this mission. Cannot know whether callbacks stopped, acquisition blocked, producer was hidden/stopped, or GPU scheduling stalled. Native pending-frame notifications can coalesce; a callback does not identify the producing geometry. Do not claim resized-size integrity solely from first-frame event. Need real capture pixels/geometry fixture plus device trace. New instrumentation asserts resize-applied then acquisition, not physical Samsung recovery.
+
+## Expanded platform evidence (not a phone-cause claim)
+
+Source5c2c35a/run47121488248: both real MediaProjection startup orientation cases passed after legitimate consent-scroll fixture correction. Repeated VD-resize test failed at540x960 (fourth requested size). Existing native sibling/pixel scene cases passed; hardware capacity cases skipped. This is an actual failing architectural-boundary assertion, not a successful recovery claim. Test used synthetic explicit display-size requests onAPI35 rather than actual game orientation; a competing authoritative content callback is a possible explanation that must be distinguished from a stalled producer.
+
+Next source4c237df records requester provenance in the coalesced mailbox (`PROJECTION_CONTENT` versus `DISPLAY_CONFIGURATION`) and the last eight lifecycle edges on test failure. Source6f2bc72 retains the failing static fixture and ADDS a changing-pixel source arm; no existing assertion removed. This comparison separates static-content behavior from continuous source movement. No surface replacement/reattachment or projection reuse has been introduced speculatively.
