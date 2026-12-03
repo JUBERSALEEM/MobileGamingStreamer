@@ -42,3 +42,37 @@ After reconciliation, actual pure policy suite reran: **24 passed / 0 failed**, 
 3. Thermal control currently budgets preview only. Per-output pressure attribution, coordinated encoded workload adaptation and gradual recovery have not been implemented. Audio and encoded quality remain untouched, not claimed adaptive.
 4. Emulator install/launch/instrumentation acceptance is unresolved. No physical device is attached; all 15/30/60-minute heat/FPS/audio/recovery claims remain UNVERIFIED. Matrix remains NOT_RUN.
 5. No verified performance/thermal improvement percentage, sustained 2K60 capability, universal teammate-audio support, or final overhaul acceptance is claimed.
+
+
+## Latest exact-source artifact identity (CI-reported, not independently downloaded)
+
+- Run [47081810787](https://github.com/JUBERSALEEM/MobileGamingStreamer/actions/runs/47081810787), source `0f2616a0bfa6c952fffaf357826236335d061b0b`. Only workflow/report content differs from the first successfully tested runtime source.
+- APK artifact [15707352474](https://github.com/JUBERSALEEM/MobileGamingStreamer/actions/runs/47081810787/artifacts/15707352474), compressed bytes 56,700,204 (includes original APK plus version-named identical copy and test APK/evidence).
+- Version-named file inside artifact: `candidate-evidence/MobileGamingStreamer-0.5.77-debug-0f2616a0bfa6-debug.apk`.
+- APK SHA256: `9e35e5aecc1dfb0052c461c9e529f82d078b6ccf1c359d913329e2a07e9ba95c`.
+- Development signer certificate SHA256: `9d385472fd3ff39aea1f7925e708808e9c1a1869b849246d16f34fb579974e3b` (certificate identity, NOT private-key material).
+- CI-reported build-start timestamp: `2026-12-03T10:03:36Z` (preserved as reported by runner, not a correction of session/local date).
+- AppID `com.jubersaleem.mobilegamingstreamer.debug`, version `0.5.77-debug`, code88, debug; JDK17/Gradle8.13; compilation/packaging/signature/package verification and artifact upload **PASS**.
+- Latest combined unit/lint step **FAIL**, exit1. Earlier two Android jobs passed the same runtime source, but those passes DO NOT override this latest failure. Exact failing task/details are in the verification artifact; log download is blocked by the workspace network allowlist. No guessed cause or green acceptance.
+- Verification artifact [15708021274](https://github.com/JUBERSALEEM/MobileGamingStreamer/actions/runs/47081810787/artifacts/15708021274).
+- Run `47079946765` was canceled by GitHub's pending-concurrency replacement when a newer workflow-only revision was pushed; it produced no Android result. No working files were lost.
+- Run `47078720372`: Android job PASS; emulator exit124 FAIL, not an installation pass.
+
+### Reproducible installation and integrity verification
+
+Download the latest artifact above in the browser (GitHub authentication may be required), extract it and verify the APK SHA256 before installing. Keep the baseline and candidate artifact identities separate; never use a historical APK as the new candidate.
+
+```sh
+sha256sum candidate-evidence/MobileGamingStreamer-0.5.77-debug-0f2616a0bfa6-debug.apk
+apksigner verify --verbose --print-certs candidate-evidence/MobileGamingStreamer-0.5.77-debug-0f2616a0bfa6-debug.apk
+adb install -r candidate-evidence/MobileGamingStreamer-0.5.77-debug-0f2616a0bfa6-debug.apk
+adb shell am start -W -n com.jubersaleem.mobilegamingstreamer.debug/com.jubersaleem.mobilegamingstreamer.MainActivity
+```
+
+These commands are optional reproduction instructions, NOT claims that the owner has a PC/ADB or a requirement to supply one. On-device package installation from extracted artifact is another option. Projection/microphone consent remains Android-mediated; no automated approval or restriction bypass. Execute the existing paired device matrix only where a suitable physical device is available. Capture screenshots/recordings/diagnostics only with permission; do not publish endpoint keys or personal media.
+
+## Emulator failure narrowed using actual runner diagnostics
+
+Latest completed run `47081810787` emulator **FAIL** before device availability: emulator37.3.10.0 reports **Unknown AVD name [candidate]**, no `candidate.ini` in its searched AVD directories. This is CI AVD-home mismatch evidence, not an application launch/graphics failure. Startup timeout124 must not be counted as an app test failure or pass. Full bounded annotation preserved in `evidence/emulator-failure-annotations.json`.
+
+Commit `ad6752c` explicitly aligns `ANDROID_AVD_HOME`, `ANDROID_USER_HOME`, `ANDROID_EMULATOR_HOME`, AVD creation path and checks the `.ini` before boot; retains Android unit/lint failure-tail check annotations for diagnosis without requiring disallowed artifact/log hosts. Retry run `47084479981`, exact source `ad6752cd9a39a0948ec65d33c21c7f8598f72c8d`, started; no result inferred before completion. No architecture claims changed.
