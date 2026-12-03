@@ -32,3 +32,18 @@ jobs:
                   for k in counts[module]:counts[module][k]+=row[k]
               print('::notice title=Archived exact module totals::'+json.dumps(counts))
           PY
+      - name: Retrieve latest candidate compiler failure
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download 47104815111 -R "$GITHUB_REPOSITORY" -p 'performance-verification-*' -D compiler
+          python3 - <<'PYCODE'
+          from pathlib import Path
+          for p in Path('compiler').rglob('build.log'):
+              lines=p.read_text().splitlines()
+              selected=[line for line in lines if any(x in line for x in ['e: ', 'error:', 'What went wrong', 'Caused by:', 'FAILURE:', 'Execution failed'])]
+              t='\n'.join(selected)
+              for i in range(0,len(t),2800):
+                  escaped=t[i:i+2800].replace('%','%25').replace('\n','%0A').replace('\r','%0D')
+                  print(f'::notice title=Exact compiler failure part {i//2800+1}::{escaped}')
+          PYCODE
