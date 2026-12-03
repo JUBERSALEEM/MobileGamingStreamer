@@ -164,6 +164,24 @@ internal class DualOutputEngine(
     private fun groupFor(id: String) = encodeGroups.first { group -> group.any { it.id == id } }
     private fun groupAlive(id: String) = groupFor(id).any { state.byId(it.id)?.state?.isTerminal == false }
     private val retiredDestinations = HashSet<String>()
+    private val thermalBudget = PerOutputThermalPolicy()
+    private var nextThermalSampleMs = 0L
+    private val previousBackpressure = HashMap<String, Long>()
+    private fun adaptSpeculativeWork(active: List<Pipeline>) {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now < nextThermalSampleMs) return
+        nextThermalSampleMs = now + 2_000
+        val observation = ThermalWorkloadMonitor.observation
+        val decisions = thermalBudget.update(now, observation.status, observation.atMs, active.map { pipeline ->
+            val count = pipeline.presentation.mailbox.backpressured
+            val previous = previousBackpressure.put(pipeline.id, count) ?: count
+            PerOutputThermalPolicy.Signal(pipeline.id, pipeline.output.width.toLong() * pipeline.output.height * pipeline.output.fps, count > previous)
+        })
+        for (pipeline in active) decisions[pipeline.id]?.let { pipeline.presentation.mailbox.setLimit(it.slots) }
+        ThermalWorkloadMonitor.publishOutputs(decisions.flatMap { (id, decision) ->
+            groupFor(id).map { it.id to decision.reason }
+        }.toMap())
+    }
     private var admittedEncoders: Map<String, String> = emptyMap()
 
     /** Human-readable refusal from the last failed start(), for the status line. */
@@ -920,6 +938,7 @@ internal class DualOutputEngine(
             // A static scene is not an animation. Preserve the repeat floor,
             // but do not wake every8ms merely because a scene context exists.
             val activePipelines = snapshot()
+            adaptSpeculativeWork(activePipelines)
             val activeVideo = com.arcstream.studio.engine.VideoFrameProvider.hasActiveVideo
             continuousOutputs.clear()
             for (pipeline in activePipelines) {

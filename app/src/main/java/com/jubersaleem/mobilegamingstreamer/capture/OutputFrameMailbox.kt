@@ -15,9 +15,12 @@ internal class OutputFrameMailbox(private val capacity: Int = 2) {
     private val leases = arrayOfNulls<Lease>(capacity)
     private var epoch = 0L
     private var open = true
-    var backpressured = 0L; private set
+    @Volatile var backpressured = 0L; private set
+    private var limit = capacity
+    @Synchronized fun setLimit(slots: Int) { require(slots in 1..capacity); limit = slots }
     @Synchronized fun acquire(): Lease? {
         if (!open) return null
+        if (owned() >= limit) { backpressured++; return null }
         val slot = owners.indexOfFirst { it == Owner.FREE }
         if (slot < 0) { backpressured++; return null }
         owners[slot] = Owner.PRODUCER

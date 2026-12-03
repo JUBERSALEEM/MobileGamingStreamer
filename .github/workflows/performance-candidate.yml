@@ -89,6 +89,14 @@ jobs:
             candidate-evidence/
           if-no-files-found: error
           retention-days: 30
+      - name: Repeat original continuous-chat class twenty times
+        shell: bash
+        run: |
+          set -euo pipefail
+          for iteration in $(seq 1 20); do
+            gradle :app:testDebugUnitTest --tests '*YouTubeContinuousChatTest' --rerun --no-daemon --console=plain > candidate-evidence/chat-repeat-${iteration}.log 2>&1
+            python3 scripts/phase48_test_evidence.py app/build/test-results candidate-evidence/chat-repeat-${iteration}.json
+          done
       - name: Android unit tests and lint
         shell: bash
         run: |

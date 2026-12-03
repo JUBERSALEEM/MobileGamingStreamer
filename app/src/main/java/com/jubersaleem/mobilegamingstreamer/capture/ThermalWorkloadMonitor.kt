@@ -18,6 +18,11 @@ object ThermalWorkloadMonitor {
     private var policy = ThermalWorkloadPolicy()
     private var power: PowerManager? = null
     @Volatile private var status: Int? = null
+    data class Observation(val status: Int?, val atMs: Long)
+    @Volatile var observation = Observation(null, 0L); private set
+    private val outputMutable = MutableStateFlow<Map<String, String>>(emptyMap())
+    val outputState = outputMutable.asStateFlow()
+    internal fun publishOutputs(decisions: Map<String, String>) { outputMutable.value = decisions }
     private var headroom: Float? = null
     private var lastHeadroomMs = Long.MIN_VALUE / 2
     private var generation = 0L
@@ -47,6 +52,7 @@ object ThermalWorkloadMonitor {
             headroom = try { power?.getThermalHeadroom(10)?.takeIf { it.isFinite() } }
                 catch (_: RuntimeException) { null }
         }
+        observation = Observation(status, now)
         val next = policy.update(now, status, headroom)
         previewFps = next.previewFps
         if (mutable.value != next) mutable.value = next
@@ -60,6 +66,7 @@ object ThermalWorkloadMonitor {
         listener = null
         power = null; status = null; headroom = null
         lastHeadroomMs = Long.MIN_VALUE / 2
+        observation = Observation(null, 0L); outputMutable.value = emptyMap()
         policy = ThermalWorkloadPolicy(); previewFps = 60
         mutable.value = ThermalWorkloadPolicy.Budget()
     }
