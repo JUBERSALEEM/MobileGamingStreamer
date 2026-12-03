@@ -82,6 +82,7 @@ class FloatingControlService : Service() {
     private val tabContainers = linkedMapOf<String, LinearLayout>()
     private val tabButtons = linkedMapOf<String, Button>()
     private var activeTab = "STREAM"
+    private var floatingAudioPanel: FloatingAudioPanel? = null
     private var mergedPanel = false
     private var compact: View? = null
     private var chatController: OverlayChatController? = null
@@ -650,13 +651,13 @@ class FloatingControlService : Service() {
         statusLabel = status
         content.addView(status)
 
-        // Restore the historical separate STREAM / CHAT / SETUP surfaces,
+        // Separate STREAM / CHAT / AUDIO / SETUP surfaces,
         // with a persisted merged layout for users who prefer one scroll card.
         mergedPanel = bubblePrefs.getBoolean("floating_merged_panel", false)
         tabContainers.clear()
         tabButtons.clear()
         val tabs = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        listOf("STREAM", "CHAT", "SETUP").forEach { name ->
+        listOf("STREAM", "CHAT", "AUDIO", "SETUP").forEach { name ->
             val button = clayOverlayButton(name, 10f).apply {
                 setOnClickListener { activeTab = name; applyPanelLayout() }
             }
@@ -679,9 +680,12 @@ class FloatingControlService : Service() {
         val chatContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         tabContainers["STREAM"] = streamSection
         tabContainers["CHAT"] = chatContainer
+        val audioSection = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        tabContainers["AUDIO"] = audioSection
         tabContainers["SETUP"] = setupSection
         content.addView(streamSection)
         content.addView(chatContainer)
+        content.addView(audioSection)
         content.addView(setupSection)
 
         val overview = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0,dp(8),0,dp(8)) }
@@ -733,16 +737,14 @@ class FloatingControlService : Service() {
         setupSection.addView(bitrateRow)
 
         // Controls: three pill switches, each with its real ON/OFF state.
-        setupSection.addView(sectionLabel("AUDIO ROUTING"))
-        setupSection.addView(clayOverlayButton("♫  AUDIO STUDIO · SOURCE PROCESSING",12f).apply {
-            setOnClickListener { startActivity(Intent(this@FloatingControlService, com.jubersaleem.mobilegamingstreamer.AudioStudioActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-        })
+        audioSection.addView(sectionLabel("AUDIO ROUTING"))
+        floatingAudioPanel = FloatingAudioPanel(this, clayPalette.text.toArgb(), clayPalette.muted.toArgb())
         val speakerSw = pillSwitch().apply {
             contentDescription = "Local speaker"
             onCheckedChange = { _ -> toggleSpeakerMute() }
         }
         speakerSwitch = speakerSw
-        setupSection.addView(toggleRow("Local speaker", "Mutes this device only. Stream audio is unaffected.", speakerSw))
+        audioSection.addView(toggleRow("Local speaker", "Mutes this device only. Stream audio is unaffected.", speakerSw))
         val streamSw = pillSwitch().apply {
             contentDescription = "Stream audio"
             onCheckedChange = { on ->
@@ -752,7 +754,7 @@ class FloatingControlService : Service() {
             }
         }
         streamAudioSwitch = streamSw
-        setupSection.addView(toggleRow("Stream audio", "Game and microphone in the stream.", streamSw))
+        audioSection.addView(toggleRow("Stream audio", "Game and microphone in the stream.", streamSw))
         // N6 independent mic mute (mic leg only; game keeps flowing).
         val micSw = pillSwitch().apply {
             contentDescription = "Microphone"
@@ -763,7 +765,8 @@ class FloatingControlService : Service() {
             }
         }
         micSwitch = micSw
-        setupSection.addView(toggleRow("Microphone", "Mutes only the mic. Game audio keeps flowing.", micSw))
+        audioSection.addView(toggleRow("Microphone", "Mutes only the mic. Game audio keeps flowing.", micSw))
+        audioSection.addView(floatingAudioPanel)
 
         // Actions: Chat reveals the chat section below; Settings opens the app's
         // Settings page. Both are real navigation, not decoration.
@@ -853,7 +856,7 @@ class FloatingControlService : Service() {
             addView(content)
         }
 
-        val lp = WindowManager.LayoutParams(minOf(dp(560), screenWidthPx() - dp(16)), minOf(dp(420), screenHeightPx() - dp(32)), type, (flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()) or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL, PixelFormat.TRANSLUCENT).apply {
+        val lp = WindowManager.LayoutParams(minOf(dp(560), screenWidthPx() - dp(16)), minOf(dp(420), screenHeightPx() - dp(32)), type, panelWindowFlags(flags), PixelFormat.TRANSLUCENT).apply {
             // TOP|START, matching the bubble: stored x/y are left/top
             // offsets, so the drag clamp means what it says.
             gravity = Gravity.TOP or Gravity.START
@@ -923,7 +926,22 @@ class FloatingControlService : Service() {
     }
 
     /** Scrolls the card to the chat section. The chat section is already part of the card. */
+    private fun panelWindowFlags(base: Int): Int =
+        if (activeTab == "CHAT") {
+            (base and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()) or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+        } else {
+            base or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+        }
+
     private fun applyPanelLayout() {
+        panelParams?.let { params ->
+            val nextFlags = panelWindowFlags(params.flags)
+            if (params.flags != nextFlags) {
+                params.flags = nextFlags
+                panel?.let { updateOverlay(it, params) }
+            }
+        }
+        if (mergedPanel || activeTab == "AUDIO") floatingAudioPanel?.refresh()
         tabContainers.forEach { (name, view) ->
             view.visibility = if (mergedPanel || name == activeTab) View.VISIBLE else View.GONE
         }
@@ -1435,6 +1453,7 @@ class FloatingControlService : Service() {
         panel?.let { try { detachOverlay(it) } catch (_: Exception) { } }; panel = null
         compact?.let { try { detachOverlay(it) } catch (_: Exception) { } }; compact = null
         bubble?.let { try { detachOverlay(it) } catch (_: Exception) { } }; bubble = null
+        floatingAudioPanel = null
         stopButton = null; speakerSwitch = null; streamAudioSwitch = null; micSwitch = null
         statusLabel = null; footerLabel = null
         liveDashboardView = null

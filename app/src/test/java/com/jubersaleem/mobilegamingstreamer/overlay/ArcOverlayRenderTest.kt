@@ -22,7 +22,7 @@ import java.io.File
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34], qualifiers = "w800dp-h480dp-mdpi")
 class ArcOverlayRenderTest {
-    @Test fun actualPillAndThreeTabsRenderWithoutReplacingStateOwners() {
+    @Test fun actualPillAndFourTabsRenderWithoutReplacingStateOwners() {
         org.robolectric.shadows.ShadowSettings.setCanDrawOverlays(true)
         val lifecycle=Robolectric.buildService(FloatingControlService::class.java).create()
         val service=lifecycle.get()
@@ -34,10 +34,12 @@ class ArcOverlayRenderTest {
             val panel=field("panel").get(service) as View
             @Suppress("UNCHECKED_CAST") val tabs=field("tabButtons").get(service) as Map<String,Button>
             @Suppress("UNCHECKED_CAST") val sections=field("tabContainers").get(service) as Map<String,LinearLayout>
-            for(tab in listOf("STREAM","CHAT","SETUP")) {
+            for(tab in listOf("STREAM","CHAT","AUDIO","SETUP")) {
                 tabs.getValue(tab).performClick()
                 assertEquals(View.VISIBLE,sections.getValue(tab).visibility)
-                assertEquals(2,sections.values.count{it.visibility==View.GONE})
+                assertEquals(3,sections.values.count{it.visibility==View.GONE})
+                val params = field("panelParams").get(service) as WindowManager.LayoutParams
+                assertEquals(tab != "CHAT", params.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE != 0)
                 capture(panel,"arcstream_${tab.lowercase()}",560,420)
             }
             assertNotNull(field("stopButton").get(service))

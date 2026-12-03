@@ -29,7 +29,16 @@ class ArcstreamAudio(unittest.TestCase):
         overlay=(R/'overlay/FloatingControlService.kt').read_text()
         pill=(R/'overlay/LiveDashboardView.kt').read_text()
         self.assertIn('background = panelSurfaceBackground()',overlay)
-        self.assertIn('AudioStudioActivity::class.java',overlay)
+        self.assertIn('tabContainers["AUDIO"] = audioSection',overlay)
+        self.assertIn('FloatingAudioPanel(this,',overlay)
+        self.assertNotIn('AudioStudioActivity::class.java',overlay)
         self.assertIn('background = ClayCapsuleDrawable(metrics.surfaceColor',pill)
         self.assertIn('stopConfirm',overlay)
+    def test_floating_audio_edits_have_no_lifecycle_or_activity_commands(self):
+        panel=(R/'overlay/FloatingAudioPanel.kt').read_text()
+        for forbidden in ('startActivity(', 'startService(', 'stopService(', 'MediaProjection', 'RtmpBroadcastService.', 'AudioRecord('):
+            self.assertNotIn(forbidden,panel)
+        self.assertIn('voiceFocus = before.voiceFocus',panel)
+        self.assertIn('AudioStudioStore.save(context,',panel)
+        self.assertIn('if (user)',panel)
 if __name__=='__main__':unittest.main()
