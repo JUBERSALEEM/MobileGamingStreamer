@@ -29,7 +29,9 @@ class IndependentProjectionStartupTest {
     @Test fun landscapeCaptureStartsWhenInitialSceneSizeIsPortrait() = probe(true, 1080, 1920)
     @Test fun portraitCaptureStartsWhenInitialSceneSizeIsLandscape() = probe(false, 1920, 1080)
 
-    private fun probe(landscape: Boolean, initialWidth: Int, initialHeight: Int) {
+    @Test fun repeatedNativeDisplayResizeResumesFreshAcquisition() = probe(true, 1080, 1920, true)
+
+    private fun probe(landscape: Boolean, initialWidth: Int, initialHeight: Int, resize: Boolean = false) {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
         val device = UiDevice.getInstance(instrumentation)
@@ -47,9 +49,11 @@ class IndependentProjectionStartupTest {
             projection = context.getSystemService(MediaProjectionManager::class.java)
                 .getMediaProjection(grant.first, grant.second)
             Probe.configure(true)
+            val events = java.util.concurrent.LinkedBlockingQueue<String>()
             val capture = DualOutputEngine(emptyList(), null, 128_000, 48_000,
                 mediaProjection = projection, densityDpi = context.resources.displayMetrics.densityDpi,
                 referenceContext = context, callbacks = object : DualOutputEngine.Callbacks {
+                    override fun onCaptureEvent(detail: String) { events.offer(detail) }
                     override fun onPipelineLive(id: String) = Unit
                     override fun onPipelineFailed(id: String, reason: FailureReason) = Unit
                     override fun onPipelineReconnecting(id: String, attempt: Int, reason: FailureReason) = Unit
@@ -71,6 +75,27 @@ class IndependentProjectionStartupTest {
             }
             assertTrue("Independent projection never latched real frames; stages=" +
                 Probe.snapshot().joinToString { "${it.stage}:${it.events}" }, acquisitions >= 3)
+            if (resize) {
+                // Real VD and SurfaceTexture; no permission-token reuse or second VD.
+                // Synthetic size requests exercise the pre-34 production entry point;
+                // orientation callbacks are separately observed by the initial-size tests.
+                for ((w,h) in listOf(640 to 360, 360 to 640, 960 to 540, 540 to 960)) {
+                    events.clear()
+                    capture.onDisplaySizeChanged(w,h)
+                    val until = SystemClock.elapsedRealtime() + 7_000
+                    var applied = false
+                    var acquiredAfter = false
+                    while (SystemClock.elapsedRealtime() < until && !acquiredAfter) {
+                        val event = events.poll(100, TimeUnit.MILLISECONDS) ?: continue
+                        if (event.contains("stage=resize_applied ") && event.contains("source=${w}x$h ")) applied = true
+                        if (applied && event.contains("stage=first_frame_after_resize ")) acquiredAfter = true
+                        assertTrue("Capture deadline or acquisition failure: $event",
+                            !event.contains("stage=frame_deadline ") && !event.contains("stage=latch_failed "))
+                    }
+                    assertTrue("No applied ${w}x$h resize followed by real capture acquisition", applied && acquiredAfter)
+                    assertTrue("Capture worker terminated during resize", capture.isRunning)
+                }
+            }
         } catch (error: Throwable) {
             primaryFailure = error
             throw error
