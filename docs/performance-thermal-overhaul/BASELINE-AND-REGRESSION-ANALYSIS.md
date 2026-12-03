@@ -22,3 +22,8 @@ Tag suffix numbers are workflow identifiers, NOT Android versionCodes. Historica
 One projection/VirtualDisplay per active route. Identical whole-session configurations route to one RootEncoder H264 encode fanned to independent sockets. Different profiles route to DualOutputEngine: one captureOES/EGL owner, separate output surfaces/codecs/transports, common AAC producer. Scene GL supports full-screen source geometry, layers/media/blur/transitions; native preview borrows theGL owner. Shared path additionally traverses RootEncoder GL input/force-render. Audio mode mixing/playback/mic/DSP and timestamp epoch remain in existing source owners. Existing thermal observation was DeviceVitals/optional numeric diagnostics, not an active budget controller.
 
 No before-device performance baseline could be recorded. The executed baseline is the211-test pure-policy suite, **not FPS/heat measurement**.
+
+
+## Additive repository/Android execution update
+
+Earlier no-build/no-commit statements describe their historical checkpoint. See [reconciliation/EXECUTION-STATUS.md](reconciliation/EXECUTION-STATUS.md) for preserved-file fast-forward reconciliation, logical commits/pushes, successful exact-source Android compile/unit/lint/APK packaging, artifact access limitation, failed emulator verification and still-open architecture/physical acceptance gates. This update does not declare the overhaul complete.

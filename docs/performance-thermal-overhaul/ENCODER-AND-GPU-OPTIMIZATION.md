@@ -10,3 +10,8 @@ Blur passes, output resolution, media layers, GPU transitions and crop/fit/Stret
 
 ## Open
 nativeScenePlan still rebuilds layout data, imported media may allocate/upload frames, full-resolution blur/transition targets have nontrivialGPU/VRAM cost, and downstream shared RootEncoder GL still force-renders. Cache changes beyond scratch/sets require revision-complete invalidation tests to prevent stale media/geometry. No measuredGPU utilization or driver stall improvement available.
+
+
+## Additive repository/Android execution update
+
+Earlier no-build/no-commit statements describe their historical checkpoint. See [reconciliation/EXECUTION-STATUS.md](reconciliation/EXECUTION-STATUS.md) for preserved-file fast-forward reconciliation, logical commits/pushes, successful exact-source Android compile/unit/lint/APK packaging, artifact access limitation, failed emulator verification and still-open architecture/physical acceptance gates. This update does not declare the overhaul complete.

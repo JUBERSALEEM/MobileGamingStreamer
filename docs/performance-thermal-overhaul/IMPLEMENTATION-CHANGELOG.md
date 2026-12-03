@@ -15,3 +15,8 @@ All changes are uncommitted on the original branch, layered onto preserved user 
 11. New purepolicy tests, additional geometry/clocktests, new hardwarestartup instrumentation, focused verification scripts and updated sourcewiring assertion. Audit history untouched.
 
 See evidence/preservation-current.json for exact changedbaselinepaths; evidence/candidate-source-manifest.json identifies sourcecontent without committing. Broad pre-existingGitdiff is NOT entirely this assignment's patch. NoAPKproduced.
+
+
+## Additive repository/Android execution update
+
+Earlier no-build/no-commit statements describe their historical checkpoint. See [reconciliation/EXECUTION-STATUS.md](reconciliation/EXECUTION-STATUS.md) for preserved-file fast-forward reconciliation, logical commits/pushes, successful exact-source Android compile/unit/lint/APK packaging, artifact access limitation, failed emulator verification and still-open architecture/physical acceptance gates. This update does not declare the overhaul complete.

@@ -12,3 +12,8 @@ UI explanation is shown inPipelineDiagnosticsCard and expanded foreground notifi
 
 ## Deliberately unfinished
 This is not the entire requested thermal controller. It does not yet derive safe per-output live adaptation from sustained frame/CPU/GPU/encoder evidence, reserve game headroom, learn persistent device profiles, or perform acknowledged codec-quality transitions/recovery. Doing that without native measurements and UX-confirmed transition safety would silently degrade outputs or destabilize capture. Per-lane overload diagnosis and explicit user-approved output reconfiguration remain required. Only the safe non-encoded-workload dimension is automated here.
+
+
+## Additive repository/Android execution update
+
+Earlier no-build/no-commit statements describe their historical checkpoint. See [reconciliation/EXECUTION-STATUS.md](reconciliation/EXECUTION-STATUS.md) for preserved-file fast-forward reconciliation, logical commits/pushes, successful exact-source Android compile/unit/lint/APK packaging, artifact access limitation, failed emulator verification and still-open architecture/physical acceptance gates. This update does not declare the overhaul complete.

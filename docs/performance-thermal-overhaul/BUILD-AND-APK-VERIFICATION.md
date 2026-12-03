@@ -12,3 +12,8 @@ The working candidate is not pushed and latest user explicitly prohibits commit/
 
 ## Acceptance still required
 Resolve exact final source identity, compile all modules/protobuf/Android glue, run unit+instrumentation, assemble correct installableAPK preserving key, verify APK package/versionCode/signature/source attestation, computeSHA256 and expose an actual artifact link. There is **no new APK file or link** to provide now. Historical remote artifacts are not substitutes. NoGitHubRelease/Play publishing, signing changes, commit or push performed.
+
+
+## Additive repository/Android execution update
+
+Earlier no-build/no-commit statements describe their historical checkpoint. See [reconciliation/EXECUTION-STATUS.md](reconciliation/EXECUTION-STATUS.md) for preserved-file fast-forward reconciliation, logical commits/pushes, successful exact-source Android compile/unit/lint/APK packaging, artifact access limitation, failed emulator verification and still-open architecture/physical acceptance gates. This update does not declare the overhaul complete.

@@ -18,3 +18,8 @@ No measured thermal attribution or installed-incident root cause is established.
 - HTTP tunnel buffering/counters, server control/ping handling and synchronousHTTP shutdown remain incomplete. Adding a suspension fixesCPU spin, not full protocol correctness.
 - Existing throughput governor's up-step offered-load threshold may prevent restoration after congestion. It is NOT changed here: no unmeasured network/quality policy rewrite or quota changes.
 - Complete lock/GC/audio/network profiling, resource leak detection, end-to-end latency and sustained hot-game behavior require a real build and devices.
+
+
+## Additive repository/Android execution update
+
+Earlier no-build/no-commit statements describe their historical checkpoint. See [reconciliation/EXECUTION-STATUS.md](reconciliation/EXECUTION-STATUS.md) for preserved-file fast-forward reconciliation, logical commits/pushes, successful exact-source Android compile/unit/lint/APK packaging, artifact access limitation, failed emulator verification and still-open architecture/physical acceptance gates. This update does not declare the overhaul complete.

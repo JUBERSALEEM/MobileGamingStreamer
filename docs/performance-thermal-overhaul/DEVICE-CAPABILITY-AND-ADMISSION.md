@@ -14,3 +14,8 @@ Tests include2K60, portrait/landscape joint assignment, compatible instance exha
 
 ## Scope gaps
 Existing selector controls/shared encoder prepare fallback remain; joint allocator applies to independent engine startup, not every diagnostic/shared-source consumer. NoGPU timer/memory-bandwidth/codec utilization data or concurrent performance budget is available. Android performance points are per-codec advertised evidence, not a global pixel-rate budget: summing them or treating maxInstances×2K60 as guaranteed would be false. No universal2K60 promise, no model-name optimization, no claim thatRAM/GPU/current-game admission is complete.
+
+
+## Additive repository/Android execution update
+
+Earlier no-build/no-commit statements describe their historical checkpoint. See [reconciliation/EXECUTION-STATUS.md](reconciliation/EXECUTION-STATUS.md) for preserved-file fast-forward reconciliation, logical commits/pushes, successful exact-source Android compile/unit/lint/APK packaging, artifact access limitation, failed emulator verification and still-open architecture/physical acceptance gates. This update does not declare the overhaul complete.

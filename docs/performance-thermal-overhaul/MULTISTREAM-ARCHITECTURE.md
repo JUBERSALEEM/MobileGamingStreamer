@@ -14,3 +14,8 @@ No transport/lifecycle/recovery/queue ownership was merged. Existing boundedVide
 
 ## Not yet proven
 Per-destination transport progress/LIVE confirmation semantics remain separate from receiver confirmation. No assertion that anRTMP connection proves publication. Socket isolation is not codec/GPU isolation: serial swaps can still interfere. Shared fanout queues and slow-destination stress must be tested on the final build. No multi-output hardware throughput or mixed-set optimization claim.
+
+
+## Additive repository/Android execution update
+
+Earlier no-build/no-commit statements describe their historical checkpoint. See [reconciliation/EXECUTION-STATUS.md](reconciliation/EXECUTION-STATUS.md) for preserved-file fast-forward reconciliation, logical commits/pushes, successful exact-source Android compile/unit/lint/APK packaging, artifact access limitation, failed emulator verification and still-open architecture/physical acceptance gates. This update does not declare the overhaul complete.

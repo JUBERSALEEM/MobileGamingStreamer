@@ -22,3 +22,8 @@ For each device tier (S25Ultra plus representative mid/low tier), pair baseline 
 Existing phone recorder is bounded10min/120samples by design; do not silently extend it or pretend one recording covers60min. Use matched explicit windows plus external/on-device approved profiling and receiver evidence. GPU utilization may remain unavailable through public APIs; do not substitute0.
 
 `DEVICE-TEST-MATRIX.csv` contains paired baseline/candidate30/60minute rows for all listed scenarios after15minute warmup. Every row is explicitly NOT_RUN and numeric fields are blank; this is a test protocol, not fabricated evidence.
+
+
+## Additive repository/Android execution update
+
+Earlier no-build/no-commit statements describe their historical checkpoint. See [reconciliation/EXECUTION-STATUS.md](reconciliation/EXECUTION-STATUS.md) for preserved-file fast-forward reconciliation, logical commits/pushes, successful exact-source Android compile/unit/lint/APK packaging, artifact access limitation, failed emulator verification and still-open architecture/physical acceptance gates. This update does not declare the overhaul complete.

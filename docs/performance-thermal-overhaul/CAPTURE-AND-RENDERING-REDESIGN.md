@@ -13,3 +13,8 @@ GL operations remain on their existing owner. VirtualDisplay count, MediaProject
 
 ## Validation still required
 Run actual portrait/landscape1440p, resize/rotation, first-frame, minimize/restore, revocation, capture/encoder restart and repeated resource retirement tests. Re-run DirectSceneGpuTest, DestinationSceneGpuTest, IndependentProjectionStartupTest and projection pixel tests. These were not executed here.
+
+
+## Additive repository/Android execution update
+
+Earlier no-build/no-commit statements describe their historical checkpoint. See [reconciliation/EXECUTION-STATUS.md](reconciliation/EXECUTION-STATUS.md) for preserved-file fast-forward reconciliation, logical commits/pushes, successful exact-source Android compile/unit/lint/APK packaging, artifact access limitation, failed emulator verification and still-open architecture/physical acceptance gates. This update does not declare the overhaul complete.
