@@ -85,3 +85,15 @@ jobs:
               for i in range(0,len(text),2800):
                   print('::notice title=Delivery subsystem '+category+' part '+str(i//2800+1)+'::'+text[i:i+2800].replace('%','%25'))
           PYCODE
+      - name: Exact delivery native test statuses
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download 47108410077 -R "$GITHUB_REPOSITORY" -p 'performance-emulator-*' -D delivery-native
+          python3 - <<'PYCODE'
+          from pathlib import Path
+          for p in Path('delivery-native').rglob('instrumentation.txt'):
+              text=p.read_text()
+              for i in range(0,len(text),2800):
+                  print('::notice title=Delivery raw native part '+str(i//2800+1)+'::'+text[i:i+2800].replace('%','%25').replace('\n','%0A').replace('\r','%0D'))
+          PYCODE
