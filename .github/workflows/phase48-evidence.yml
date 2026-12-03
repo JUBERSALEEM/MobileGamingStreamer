@@ -97,3 +97,20 @@ jobs:
               for i in range(0,len(text),2800):
                   print('::notice title=Delivery raw native part '+str(i//2800+1)+'::'+text[i:i+2800].replace('%','%25').replace('\n','%0A').replace('\r','%0D'))
           PYCODE
+      - name: Deep audit first candidate failure and native evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download 47116839469 -R "$GITHUB_REPOSITORY" -p 'performance-verification-*' -D deep-first
+          gh run download 47116839469 -R "$GITHUB_REPOSITORY" -p 'performance-emulator-*' -D deep-native
+          python3 - <<'PYCODE'
+          from pathlib import Path
+          for root,pattern in [('deep-first','chat-repeat-*.log'),('deep-native','instrumentation.txt')]:
+              for p in Path(root).rglob(pattern):
+                  text=p.read_text()
+                  if root=='deep-first':
+                      if not any(x in text for x in ('FAILURE:','FAILED','Exception','error:')):continue
+                      text=text[-18000:]
+                  for i in range(0,len(text),2800):
+                      print('::notice title=Deep first '+p.name+' part '+str(i//2800+1)+'::'+text[i:i+2800].replace('%','%25').replace('\n','%0A').replace('\r','%0D'))
+          PYCODE

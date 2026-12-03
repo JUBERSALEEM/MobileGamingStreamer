@@ -1,0 +1,9 @@
+# GPU/OpenGL/EGL ownership audit
+
+Owner inventory: capture EGL context/scratch drawable/OES texture/scene compositor/producer FBOs on MGS-dual-render; immutable two-slot shared RGBA textures allocated by each actual encoder presentation worker; worker alone owns its shared context/encoder window and swaps. Capture-events thread never issues GL calls. Codec drain owns MediaCodec output buffer leases; no buffer escapes synchronous fanout before release.
+
+Common compatible encoder group composes once and encodes once; incompatible scene/orientation/profile groups compose separately. No claim that different scenes can safely share composition. Each group adds two RGBA textures (`2*w*h*4` bytes), a copy pass and sync objects. Texture allocation is startup-only in IsolatedEncoderSurface; parent FBOs are context-local. Producer glFlush publishes fence; worker eglWaitSync followed by draw/glFinish protects sampling before slot reuse. On retirement, producer stops submission/deletes FBOs, acknowledges; worker waits pending fences before deleting textures/context/window. Worker glFinish and swap may block its native thread; shared GPU driver serialization remains possible.
+
+No glReadPixels in this production handoff. No GPU-to-CPU pixel copy introduced here. Cannot infer total application memory bandwidth from this one path: scene image/video uploads need device profiling. Shared parent composition is still a CPU/GL serialization boundary. Native callbacks deliberately stalled by test are not a driver-induced GPU hang.
+
+Open questions: glFinish cost versus a second consumer-completion fence, driver-wide interference, parent makeCurrent failures, context-loss recovery, shader/image upload workload, preview duplication and resource growth over sessions. No speculative fence redesign before measurements. No measured GPU utilization or claimed overhead reduction.

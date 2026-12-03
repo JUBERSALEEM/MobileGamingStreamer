@@ -1,0 +1,24 @@
+842119377f05cd68173b909c7b51a9136883e2f3 fix: rank only active encode demand without losing dormant group hysteresis
+2fbb291f082562624a0bb501a7e5655d9f37d550 fix: admit the exact normalized frame rate configured on grouped codecs
+5ca520b3e7c07af3621149e21845b3dda515d6da fix: retain per-output thermal hysteresis through transport reconnects
+538f4c13e1b83a9401c5939c20fb7ea9489b37ca fix: attribute encoder backpressure and stale input separately from transport drops
+ebec84cf2b842ca3ef9be4bd3225ae610af06d5a WIP phase48: coordinate per-output thermal and local backpressure budgets
+4a50790e23d9576614b141be6940a9e1c076aa39 WIP phase48: share compatible encoder subgroups with independent transport generations
+0b6bd535d4d03e4f0d0861d702e3b07129926bc3 WIP phase48: isolate codec EGL swaps using bounded fenced texture leases
+39cc28e4a259e5fa6f360cfe03b88234d988a4d9 WIP: preserve tested performance candidate and hardware admission
+41a02a4a24b16007dce3e455b7f9c49ec30bc32a Attribute capture resize failures and optimize authoritative YouTube confirmation
+fa2adbc92628f9793f6d7637f2f9739450ed89e9 Preserve restored workspace before streaming lifecycle repair
+e1dc6cb372e28c9e91da9b5d046bc623487db47f Dual session lifecycle: overall LIVE requires every output
+ceefcc9dd647540e2d57f46c6f1cc69afc8b7081 Directive: audio sequencing, dual I-frame interval, single capture owner
+cd307bf4e30c35f782a6d9d01eb1581f3d1124c1 Real-time delivery: per-output frame pacing and bounded transport backlog
+25b65c777ce2df7734a3dee5dd197de5154e8189 Gate dual-output LIVE on media, add mic preflight, keep static screens fed [skip ci]
+88105497c14f221d23b0a7e0a58220656ac71fc1 dual output: no silent audio or drain failures; startup rules pinned
+ba0f8f6f712ccf045d1527405904dcac138052f7 dual output: honest rollback, live state, and no silent downgrade
+919c200533459667483f0da6594ffdb8ec481347 dual output: GO LIVE reaches the independent-output engine; no shared-encoder downgrade
+eadb0fa935f5e85b8f90eb718b009c5c6f08591b fix(capture): never release the shared audio source a fallback still needs
+2a4ffc8a2ff4af1547036822c1ef07299d2adc42 fix(capture): tear down inline when engine GL setup fails
+bb140de079f90ae565d526cd1dbc348ae71aa3c5 fix(capture): stop the dual engine teardown blocking the main looper
+1db5f4dd3f3b323a7a17323ecc65c46de29aacfa feat(capture): Phase 3 destination assignment, endpoints and service integration
+189121fcb46a24b11805a4e8ae0f8cc1b02a1790 fix(capture): correct EGL config attributes and frame listener form
+43cd830304802f807e539d9fb196936dd48dcaf2 fix(capture): make eglConfig non-null for the EGL surface/context calls
+4523257f236d2497d926c2979b1ccf167565b2d8 feat(capture): Phase 2 independent dual-output pipeline engine
