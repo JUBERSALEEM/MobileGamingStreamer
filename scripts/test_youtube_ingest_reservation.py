@@ -27,7 +27,18 @@ class ReservationWiring(unittest.TestCase):
         engine=(ROOT/'capture/DualOutputEngine.kt').read_text()
         render=engine.split('private fun renderLoop()',1)[1].split('private fun drawPipeline',1)[0]
         self.assertIn('if (!hasLatchedFrame)',render)
-        self.assertIn('CaptureFrameGate.timedOut(',render)
+        # The persistent deadline replaced the old per-resize timeout call.
+        # Check both runtime wiring and the unchanged deadline policy, not a dead API literal.
+        self.assertIn('val freshness = CaptureFreshnessDeadline(',render)
+        self.assertIn('freshness.resized(',render)
+        self.assertIn('freshness.acquired()',render)
+        self.assertIn('if (freshness.timedOut(',render)
+        self.assertIn('releaseAsync()',render)
+        deadline=(ROOT/'capture/CaptureFreshnessDeadline.kt').read_text()
+        self.assertIn('if (!awaitingFrame) waitingSinceMs = nowMs',deadline)
+        self.assertIn('CaptureFrameGate.timedOut(nowMs - waitingSinceMs)',deadline)
+        gate=(ROOT/'capture/CaptureFrameGate.kt').read_text()
+        self.assertIn('FIRST_FRAME_TIMEOUT_MS = 10_000L',gate)
         self.assertNotIn('clearPipeline(',render)
         self.assertLess(render.index('if (!hasLatchedFrame)'),render.index('drawPipeline(pipeline)'))
     def test_producer_transform_reaches_per_output_shader(self):
