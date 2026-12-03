@@ -1,24 +1,36 @@
-02945a5 ci: preserve repetition evidence without exceeding annotation count limits
-ad658db ci: report raw instrumentation pass failure and assumption-skip counts separately
-5ca520b fix: retain per-output thermal hysteresis through transport reconnects
-bb4ff4e docs: retain complete original stack and final isolation tradeoffs
-469c063 fix: make subgroup destination retirement idempotent and isolate format delivery
-d640d04 fix: isolate individual destination enqueue faults from shared codec drain
-f9bfdef docs: record full-suite green and preserve native instrumentation crash gate
-74eef42 test: exercise actual native window queues and retain native crash diagnostics
-d04e0ad ci: register read-only evidence workflow on its feature-branch path
-81dc497 ci: retrieve archived native failure and exact module counts without rebuilding
-c49dc13 ci: distinguish boot, install and instrumentation failure evidence
-dac715d ci: emit lossless failure stack chunks and compact exact test totals
-869c8e0 docs: preserve phase48 policy regression evidence and physical acceptance checklist
-df58412 fix: retain EGL startup ownership and clean texture allocation failures
-538f4c1 fix: attribute encoder backpressure and stale input separately from transport drops
-12175ac ci: reuse Gradle daemon across forced independent chat test reruns
-1060ce4 fix: report actual shared subgroup ownership in destination routing
-bfb6434 test: assert actual group leader codec admission wiring
-e0fc764 fix: serialize encoder subgroup attachment with format publication
-ebec84c WIP phase48: coordinate per-output thermal and local backpressure budgets
-3ec1574 test: synchronize continuous-read assertion with observed second read
-4a50790 WIP phase48: share compatible encoder subgroups with independent transport generations
-0b6bd53 WIP phase48: isolate codec EGL swaps using bounded fenced texture leases
-e5d063e phase48: preserve starting identity and retrieve precise original JUnit failure
+702bc8e69f7385d89a86354555fb0f131ce9b895 ci: scope delivery class inventory strictly to final unfiltered JUnit manifest
+8c1d30eafe912c5af6942e7d2d2a62ddfd711f80 ci: retain delivered native test identities and assumption reasons
+14cd944c934babb312d020b591aa869b759dbe38 ci: extract exact delivery subsystem counts with explicit class inventories
+4ad547bcc29c3e55f51c45cc2dfc35e70cc25771 ci: retrieve exact delivered APK manifest signer and toolchain evidence
+10ea1b0c37e301e03f4bdd25602dc4b5c1a80b4e ci: assert Activity launch status and live app process before instrumentation
+842119377f05cd68173b909c7b51a9136883e2f3 fix: rank only active encode demand without losing dormant group hysteresis
+8dd927a7118ab02fc548ede3535ad22214e86c2d ci: remove expiring historical-artifact dependency after preserving full failure evidence
+1e291b62b2eef93aebef0e1b0463ed8773865a3a ci: refresh failed dependency resolution while preserving pinned toolchain
+fb4446d5874ea86a5670296e9300047788e9480f ci: expose leading Gradle failure explanation before its stack trace
+f44a1610c96ba38c95f7a2e879ad20a98611a820 ci: retain compiler failure context including plugin resolution messages
+9a3964dd2de56f20841bf12c91c30fcfd3e8149b ci: retrieve exact final-candidate compiler errors without guessing
+2fbb291f082562624a0bb501a7e5655d9f37d550 fix: admit the exact normalized frame rate configured on grouped codecs
+02945a54d762f8b8361b9440e5ac347e5e58a5db ci: preserve repetition evidence without exceeding annotation count limits
+ad658db64a9f9ff0bbfaebe9cf7630072143c63b ci: report raw instrumentation pass failure and assumption-skip counts separately
+5ca520b3e7c07af3621149e21845b3dda515d6da fix: retain per-output thermal hysteresis through transport reconnects
+bb4ff4ecc3c39b5c912ce6bdf503899a2bad5ac1 docs: retain complete original stack and final isolation tradeoffs
+469c063e14ff3ab590f19cd5d1538cb2cea8c376 fix: make subgroup destination retirement idempotent and isolate format delivery
+d640d047ea00d6264f7d7fae6276ef5ff9a1d12c fix: isolate individual destination enqueue faults from shared codec drain
+f9bfdef45e5414a17043653e2d12e13357685d22 docs: record full-suite green and preserve native instrumentation crash gate
+74eef423d54495bc77cde51b1d6f3c453c654f6b test: exercise actual native window queues and retain native crash diagnostics
+d04e0adcf79bfba8cbbcb9bef5e39d79c8590c4a ci: register read-only evidence workflow on its feature-branch path
+81dc49766d2eb3b01c37e0509d27291e90f80872 ci: retrieve archived native failure and exact module counts without rebuilding
+c49dc13c2bfc2fddda1a960b4a0da8e1f80208db ci: distinguish boot, install and instrumentation failure evidence
+dac715d205b8b4505f2194c80a956f446fd1c85b ci: emit lossless failure stack chunks and compact exact test totals
+869c8e0242028bbd24c8f3652291575676d6df7c docs: preserve phase48 policy regression evidence and physical acceptance checklist
+df58412c26bbfd1fe29ed5aec1c47580b0058f8a fix: retain EGL startup ownership and clean texture allocation failures
+538f4c13e1b83a9401c5939c20fb7ea9489b37ca fix: attribute encoder backpressure and stale input separately from transport drops
+12175acc61c2368db2d82cb65a69c622414cb06c ci: reuse Gradle daemon across forced independent chat test reruns
+1060ce4c4af612dd52f65f0eb997ec6557162a0a fix: report actual shared subgroup ownership in destination routing
+bfb64341c7c9057d713c782f648abe07b568a63c test: assert actual group leader codec admission wiring
+e0fc764f6b1a8f533cf42375f4de3d1299fa53e9 fix: serialize encoder subgroup attachment with format publication
+ebec84cf2b842ca3ef9be4bd3225ae610af06d5a WIP phase48: coordinate per-output thermal and local backpressure budgets
+3ec1574f381bbe01ebf7992ed368337876facb85 test: synchronize continuous-read assertion with observed second read
+4a50790e23d9576614b141be6940a9e1c076aa39 WIP phase48: share compatible encoder subgroups with independent transport generations
+0b6bd535d4d03e4f0d0861d702e3b07129926bc3 WIP phase48: isolate codec EGL swaps using bounded fenced texture leases
+e5d063ea5f3ec27c80f294a66f7cd92967e312f7 phase48: preserve starting identity and retrieve precise original JUnit failure

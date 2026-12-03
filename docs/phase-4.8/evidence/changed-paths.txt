@@ -21,9 +21,13 @@ M	app/src/test/java/com/jubersaleem/mobilegamingstreamer/chat/YouTubeContinuousC
 A	docs/phase-4.8/DEVICE-CHECKLIST.md
 A	docs/phase-4.8/REPORT.md
 A	docs/phase-4.8/evidence/branch.txt
+A	docs/phase-4.8/evidence/changed-paths.txt
+A	docs/phase-4.8/evidence/commit-ledger.txt
+A	docs/phase-4.8/evidence/final-compiler-failure.json
 A	docs/phase-4.8/evidence/first-integration-android-annotations.json
 A	docs/phase-4.8/evidence/first-native-failure-and-suite-counts.json
 A	docs/phase-4.8/evidence/generic-local-harness.log
+A	docs/phase-4.8/evidence/gradle-failure-context.json
 A	docs/phase-4.8/evidence/head.txt
 A	docs/phase-4.8/evidence/original-complete-failure-stack.txt
 A	docs/phase-4.8/evidence/original-failure-stack.txt
@@ -33,6 +37,9 @@ A	docs/phase-4.8/evidence/prior-delivery-sha256.txt
 A	docs/phase-4.8/evidence/remote-differences.json
 A	docs/phase-4.8/evidence/starting-files.json
 A	docs/phase-4.8/evidence/status.txt
+A	docs/phase-4.8/evidence/window-android-annotations.json
+A	docs/phase-4.8/evidence/window-native-annotations.json
+A	docs/phase-4.8/evidence/wiring-tests.log
 M	scene-engine/src/main/java/com/jubersaleem/mobilegamingstreamer/sceneengine/VideoPipelineProbe.kt
 A	scripts/phase48_test_evidence.py
 M	scripts/test_performance_thermal.py

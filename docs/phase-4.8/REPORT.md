@@ -1,10 +1,10 @@
 # Phase 4.8 — execution ledger
 
-Status: IN PROGRESS; no completion claim.
+Status: software CI PASS with native hardware-capacity exclusions; physical acceptance PENDING. See final delivery section for exact scope; no blanket hardware/completed-overhaul claim.
 
 Starting checkout: current authorized branch `arena/335c0c6e-mobilegamingstreamer`, local HEAD `e1dc6cb372e28c9e91da9b5d046bc623487db47f`, substantial apparent dirty state. Fetched remote HEAD `20e3b7383c25ddc12ca57f11b8cc9b5ecec66a04`, descendant of local HEAD. Every fetched remote tracked blob matched workspace bytes (zero differences). Seeded exact remote index without writing workspace bytes and fast-forwarded; all 1,271 initial file SHA256 identities preserved. Original previous delivery/report unchanged. Evidence under `evidence/`.
 
-Original candidate source `ad6752cd9a39a0948ec65d33c21c7f8598f72c8d`, 0.5.77-debug/code88. Original failing CI run47084479981 has app2744 tests/1failure. Complete original JUnit retrieval is being performed on the authorized runner because sandbox artifact redirects are outside allowed hosts. Do not infer a root cause from the failing test name alone.
+Original candidate source `ad6752cd9a39a0948ec65d33c21c7f8598f72c8d`, 0.5.77-debug/code88. Original failing CI run47084479981 has app2744 tests/1failure. Complete original 4,265-character failure stack was recovered losslessly via the authorized runner and retained as `evidence/original-complete-failure-stack.txt`; sandbox artifact redirects are outside allowed hosts. Root-cause evidence is detailed below.
 
 ## Implementation checkpoints (not acceptance)
 
@@ -46,4 +46,53 @@ Tradeoffs: two full-size RGBA slots per encode group add `2*width*height*4` byte
 
 Run47101452274/source74eef42 completed PASS Android build, full suites/lint and native-window instrumentation `OK (6 tests)`. This aggregate native total did not distinguish assumption skips; final workflow uses raw instrumentation status to report pass/skip/fail separately. Do not infer hardware capacity from the aggregate. Exact annotation evidence preserved.
 
-Final-source run47104815111/source2fbb291 failed BEFORE compilation: unchanged Roborazzi plugin1.79.0 could not be resolved from Google/MavenCentral/GradlePluginPortal. Not a Kotlin compile-error diagnosis. Read-only evidence runs47105550400,47105644631,47105721068 retrieved exact Gradle context despite sandbox artifact-host restriction. No dependency version changed or UI/screenshot support removed. Retry uses Gradle dependency refresh and info diagnostics; final-source verification remains BLOCKED until successful retry.
+Final-source run47104815111/source2fbb291 failed BEFORE compilation: unchanged Roborazzi plugin1.79.0 could not be resolved from Google/MavenCentral/GradlePluginPortal. Not a Kotlin compile-error diagnosis. Read-only evidence runs47105550400,47105644631,47105721068 retrieved exact Gradle context despite sandbox artifact-host restriction. No dependency version changed or UI/screenshot support removed. Retry uses Gradle dependency refresh and info diagnostics; that run was BLOCKED. Subsequent dependency-refresh retry succeeded without dependency-version changes (see final delivery).
+
+## Final delivery — exact binary, not the superseded candidates
+
+**Build/test/install/launch CI PASS:** [47108410077](https://github.com/JUBERSALEEM/MobileGamingStreamer/actions/runs/47108410077), source **10ea1b0c37e301e03f4bdd25602dc4b5c1a80b4e**, source tree `d1df29e4e8ef687f0222218758f6a65ed9f3a252`. Latest runtime implementation is `8421193`; `10ea1b0` adds stricter launch verification. Later commits only retrieve read-only evidence and document/reconcile delivery; they are not the APK source.
+
+[Download debug APK artifact](https://github.com/JUBERSALEEM/MobileGamingStreamer/actions/runs/47108410077/artifacts/15721885213) (GitHub sign-in may be required; extract `app-debug.apk`; artifact, not a release).
+
+- Application ID `com.jubersaleem.mobilegamingstreamer.debug`, **0.5.77-debug / versionCode 88**, minSdk29, compileSdk36. Manifest/binary metadata independently retrieved in read-only CI47110076050.
+- APK SHA256 **4222a8672f51969c539bd0cc77fb0988e530aa140171aa7deb1e4ae81ef2b4a2**.
+- APK signature verified, v2, one RSA2048 Android Debug signer; certificate SHA256 **9d385472fd3ff39aea1f7925e708808e9c1a1869b849246d16f34fb579974e3b**. Existing tracked debug signing key unchanged; no new secrets committed.
+- Runner-reported build start `2026-12-03T12:44:04Z` (recorded verbatim as CI evidence, not inferred from session date); Temurin17.0.21.1+2, Gradle8.13.
+- PASS production and instrumentation compile/package, signature/package checks, unfiltered Android unit tests, lint, emulator APK installation, `am start` **Status: ok** and live application PID before instrumentation.
+
+| Verification (separate, not summed) | Tests | Failures/errors | Skips |
+|---|---:|---:|---:|
+| Original continuous-chat class, 20 forced iterations | 80 | 0 | 0 |
+| Full app unfiltered Gradle unit suite | 2773 | 0/0 | 0 |
+| Full scene-engine unit suite | 231 | 0/0 | 0 |
+| Full RTMP transport unit suite | 67 | 0/0 | 0 |
+| Native instrumentation | 3 passed | 0 | 3 |
+| Local focused policy/ownership/thermal tests | 96 | 0 | 0 |
+| Local pipeline regression harness | 214 | 0 | 0 |
+| Local integration wiring | 5 | 0 | 0 |
+
+The native **three assumption skips are exclusions, not passes**. Hardware codec capacity is not established by this emulator. Native bounded-window fenced-pixel/stalled-callback isolation is distinct from actual hardware encoder admission and from a real GPU-driver swap hang. Physical/external throughput, heat, receiver FPS and endurance remain PENDING. The earlier native crash and plugin-resolution failure remain in the preceding ledger; they are not hidden by this successful run.
+
+The refreshed-dependency retry47105863566 also passed Android and emulator with app2772/scene231/RTMP67, chat80, native3pass/3skip/0fail. It is superseded: final runtime adds active-workload thermal ranking (dormant higher profiles retain hysteresis but cannot consume active groups' thermal budget); focused regression now96PASS and full app2773PASS.
+
+### Remaining acceptance boundaries
+
+Physical Galaxy S25 Ultra checklist remains entirely **PENDING** in `DEVICE-CHECKLIST.md`: startup/game capture, 1080p60 and higher supported profiles, independent orientations/game edges, outgoing pacing and receiver FPS, audio/mic/permitted playback and AV drift, 30–60min endurance, real heat/recovery, minimize/resize/revocation/reconsent, network recovery, multigroup capacity and partial-failure isolation. No access to the owner's device assumed. Thermal policy currently adjusts bounded speculative depth only; automatic encoded-quality/profile adaptation is **not implemented or claimed**. Encoded profile changes are advisory; physical thermal benefit is unproven. Shared-GPU-wide stalls cannot be isolated by the bounded worker design. These limitations prevent an unconditional physical/performance or broader quality-adaptation completion claim.
+
+### Separate subsystem census and native exclusions
+
+Read-only evidence run47111365135 retrieves only final `current-junit.json` for the following explicit class-name selections. These are **overlapping selections of the full unit suites**, not additional tests and not equivalent to native/device subsystem validation. Exact selectors and class inventories are preserved in `evidence/delivery-subsystem-counts.json` and the evidence workflow.
+
+| Selection | Tests | Failures/errors/skips |
+|---|---:|---:|
+| EGL/render/scene/mailbox | 1097 | 0/0/0 |
+| Encoder/group/profile/routing | 104 | 0/0/0 |
+| Thermal | 15 | 0/0/0 |
+| AV/audio/clock/drift | 89 | 0/0/0 |
+| RTMP/transport/multistream/delivery isolation | 97 | 0/0/0 |
+
+Native passes: `IsolatedEncoderSurfaceTest.fencedPixelsAndBlockedPresentationDoNotStopSiblingOrProducer`, plus independent landscape/portrait resize/retire GPU scene tests in `DirectSceneGpuTest` and `DestinationSceneGpuTest`. Native assumption skips: `EncoderWorkloadStartupTest.portrait1440p60RepeatedStartStop`, `landscape1440p60RepeatedStartStop`, `landscapeAndPortrait1440p60ConcurrentAllocation`: emulator has no readable hardware surface AVC encoder supporting all requested sizes/rates/bitrates/named encoder. Nothing was lowered. Lossless raw native statuses/stacks preserved at `evidence/delivery-native-raw.txt`.
+
+### Final repository reconciliation
+
+Authorized branch remains `arena/335c0c6e-mobilegamingstreamer`; ordinary logical commits and pushes only, no force/reset/clean/rebase/branch switch. Prior `DELIVERY-STATUS.md` and tracked signing keys have zero diff against reconciled starting remote20e3b73. Runtime source after10ea1b0 has no changes; subsequent changes are evidence workflow/report/ledger only. Final evidence/documentation checkpoint is identified by `git log` and the branch remote, distinct from immutable APK source10ea1b0. Commit ledger and changed-path ledger capture the pre-documentation-checkpoint ancestry, avoiding a self-referential commit hash. Final push is followed by exact HEAD/upstream equality and clean-tree checks; results reported in delivery response. No release created; prior0.5.75 retained.
