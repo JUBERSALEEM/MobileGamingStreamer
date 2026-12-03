@@ -12,6 +12,7 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+  actions: read
 concurrency:
   group: performance-candidate-${{ github.ref }}
   cancel-in-progress: false
@@ -30,6 +31,13 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.13'
+      - name: Retrieve original failed JUnit evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p candidate-evidence
+          gh run download 47084479981 -R "$GITHUB_REPOSITORY" -n performance-verification-ad6752cd9a39a0948ec65d33c21c7f8598f72c8d -D "$RUNNER_TEMP/original-verification"
+          python3 scripts/phase48_test_evidence.py "$RUNNER_TEMP/original-verification" candidate-evidence/original-junit.json
       - name: Attest source and toolchain
         run: |
           mkdir -p candidate-evidence
@@ -93,6 +101,9 @@ jobs:
             echo "::warning title=Android verification failure::$DETAIL"
           fi
           exit "$RESULT"
+      - name: Exact JUnit evidence
+        if: always()
+        run: python3 scripts/phase48_test_evidence.py . candidate-evidence/current-junit.json
       - name: Preserve verification results even on failure
         if: always()
         uses: actions/upload-artifact@v4
