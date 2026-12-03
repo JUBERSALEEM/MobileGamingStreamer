@@ -1,5 +1,8 @@
 name: Phase48 read-only archived test evidence
 on:
+  push:
+    branches: [arena/335c0c6e-mobilegamingstreamer]
+    paths: ['.github/workflows/phase48-evidence.yml']
   workflow_dispatch:
 permissions:
   contents: read
