@@ -44,6 +44,10 @@ jobs:
                   for k in c:c[k]+=r[k]
                   for stack in r.get('stacks',[]):emit('Deep exact JUnit failure',stack)
               emit('Deep full suite counts',json.dumps(counts))
+              selectors={'EGL/render':('Mailbox','Render','Scene'), 'capture resize/freshness':('CaptureResize','CaptureFreshness','CaptureFrameGate'), 'encoder':('Encoder','DestinationProfile','DualOutput','DestinationRouting'), 'thermal':('Thermal',), 'AV':('Audio','AvSync','Clock','Drift'), 'RTMP isolation':('DestinationDeliveryIsolation','Rtmp','Transport','Multistream')}
+              for category,terms in selectors.items():
+                  selected=[r for r in rows if any(x.lower() in r['path'].lower() for x in terms)]
+                  emit('Deep subsystem counts',json.dumps({'category':category,'selectors':terms,'classes':len(selected),'counts':{k:sum(r[k] for r in selected) for k in ('tests','failures','errors','skipped')}}))
           for pattern in ('instrumentation.txt','output-metadata.json','apk-sha256.txt','apk-signature.txt','source-commit.txt','source-tree.txt','build-start-utc.txt'):
               for p in root.rglob(pattern):
                   t=p.read_text()
