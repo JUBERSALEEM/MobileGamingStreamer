@@ -26,3 +26,7 @@ Some first extracted raw native text was cut by annotation count limits; `retry-
 ## Run47125133006/source6f2bc72 — explicit false-failure diagnosis
 
 Android full app2777/0/0/0, scene231/0/0/0, RTMP67/0/0/0,20chatiterations80tests0fail0skip, compile/package/signature/lint/install/launch PASS. Native6PASS/1FAIL/3SKIP. Static case expected a superseded fallback size while trace proves2400x1080 application and acquisition; moving arm passes. `evidence/moving-comparison.json` preserves trace and counts. Overall run FAIL retained. Next c8e7c58/run47128850713 corrects native stimulus to actual platform orientation changes rather than concurrently fighting authoritative bounds. No production buffer workaround introduced. This expectation change is disclosed explicitly, with the supporting fresh-frame trace; it is not proof that the phone incident is fixed.
+
+## Run47128850713/sourcec8e7c58 — real orientation failure retained
+
+Android app2777/0/0/0,scene231/0/0/0,RTMP67/0/0/0,chat80/0/0/0,compile/package/signature/lint/install/launch PASS. Native6PASS/1FAIL/3SKIP: initial orientation cases and repeated STATIC real rotations pass; repeated MOVING real rotations fails after applied2400x1080, pending arrival19/acquisition18. No superseded-size ambiguity in this failure. Overall FAIL. Source2d2dcb8 corrects pending-notification loss and strengthens both rotation arms to12transitions each. Local focused107PASS; final intended run47132165079 pending. Historical statuses/stack preserved in evidence/orientation-native.json and real-orientation-extracted.json.
