@@ -101,6 +101,7 @@ class OutputPipeline(
     // One codec producer, independent bounded RTMP/keyframe/generation state per member.
     @Volatile private var encoderParent: OutputPipeline? = null
     private val groupLock = Any()
+    private val destinationReleaseCompletion = ResourceCompletion()
     private var actualFormat: Triple<Int, Int, String?>? = null
     private val consumers = java.util.concurrent.CopyOnWriteArrayList<OutputPipeline>().apply { add(this@OutputPipeline) }
     fun attachConsumer(child: OutputPipeline) {
@@ -118,8 +119,10 @@ class OutputPipeline(
     }
     /** Ends only this destination; group encoder remains until its final member retires. */
     fun releaseDestination() {
-        synchronized(transportLock) { closed = true; suspended = true; generation++ }
-        activeClient.disconnect()
+        destinationReleaseCompletion.runOnce {
+            synchronized(transportLock) { closed = true; suspended = true; generation++ }
+            activeClient.disconnect()
+        }.join()
     }
 
     /** Drain-thread only. Makes the media callback fire once per transport generation. */
@@ -547,7 +550,7 @@ class OutputPipeline(
                             actualFormat = Triple(actualWidth, actualHeight, geometryError)
                             consumers.toList()
                         }
-                        for (member in formatConsumers) member.onVideoFormat?.invoke(actualWidth, actualHeight, geometryError)
+                        fanout(formatConsumers) { member -> member.onVideoFormat?.invoke(actualWidth, actualHeight, geometryError) }
                         if (geometryError != null) {
                             reportDrainDeath(geometryError)
                             break
@@ -564,11 +567,7 @@ class OutputPipeline(
                             }
                             fanout(configured) { member ->
                                 member.activeClient.setVideoInfo(sps.duplicate(), pps.duplicate(), null)
-                            }
-                            if (!sentSpsPps) {
-                                // H.264 requires both; 2.8.1 throws if pps is null.
-                                activeClient.setVideoInfo(sps, pps, null)
-                                sentSpsPps = true
+                                member.sentSpsPps = true
                             }
                         } else if (sps != null && pps == null) {
                             lastError = "encoder produced SPS without PPS"
@@ -691,7 +690,7 @@ class OutputPipeline(
             val surface = inputSurface
             inputSurface = null
             steps.attempt { surface?.release() }
-            steps.attempt { activeClient.disconnect() }
+            steps.attempt { releaseDestination() }
             steps.finish()
             Log.i(TAG, "[$id] pipeline released after $frameCount frames")
         }.join()
