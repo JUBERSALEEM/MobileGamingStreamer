@@ -1,6 +1,6 @@
 # Follow-up: 15 FPS notification, preview pacing and avoidable monitor overhead
 
-Status: implementation and local regressions verified; exact-source Android/native CI pending. No physical heat or stream60FPS acceptance claim.
+Status: exact-source Android build/full suites/lint/install/launch/native verification PASS. Physical heat, actual receiver FPS and sustained smoothness remain PENDING; no blanket performance acceptance claim.
 
 ## Starting identity and preservation
 
@@ -29,3 +29,41 @@ App reports two publishing destinations, elapsed session and a local-monitor15FP
 Raising actual preview admission from45/48toward60can INCREASE visible-preview work; no heat reduction claimed. Thermal protections remain. A blocked local-preview swap on parent GL context remains a potential shared boundary requiring device evidence, not solved by this clock change. Static-image/animated-media scheduling cannot be simplified without preserving animations. No bitrate/FPS/resolution cuts, fake frames, software encoding or priority changes.
 
 Need owner to specify where below60is observed (local preview, game or receiver Stats for nerds), output resolution/FPS/scene per destination, and a bounded redacted pipeline recording with moving gameplay spanning warning/recovery. Compare CAPTURE_ACQUIRE, ENCODER_INPUT/ENCODED_VIDEO, sender frame progress and socket packet cadence separately; socket packets include protocol overhead and are NOT receiver decodedFPS. Record game/receiver skipped frames and AV independently. Controlled comparable sessions with preview open/closed are needed for CPU/thermal benefit; no device available to agent.
+
+## Exact delivery and final verification
+
+[Download new debug APK artifact](https://github.com/JUBERSALEEM/MobileGamingStreamer/actions/runs/47148127962/artifacts/15747073371). Extract `candidate-evidence/MobileGamingStreamer-0.5.77-debug-ada42be51eab-debug.apk` (not the androidTest APK). Same-signed update; do not uninstall/clear settings merely to test.
+
+- Exact source **ada42be51eabf520979536f458f59678e8eec4ac**, source tree `24f1ce89f83ffe638560625a9325dd13b4428cdb`.
+- Version **0.5.77-debug / code88**, package `com.jubersaleem.mobilegamingstreamer.debug`.
+- APK SHA256 **8140a6e5ae203892d61fa3f33b35bbb256bf8f78878d439186e517505aa70798**.
+- Verified v2 signer certificate SHA256 **9d385472fd3ff39aea1f7925e708808e9c1a1869b849246d16f34fb579974e3b**; signing unchanged.
+- [CI47148127962 SUCCESS](https://github.com/JUBERSALEEM/MobileGamingStreamer/actions/runs/47148127962); independent binary-identity/count retrieval47148269062. JDK17/Gradle8.13; runner-reported build-start `2026-12-03T16:14:23Z` recorded verbatim.
+
+| Gate | Exact result |
+|---|---|
+| Android compile/package/signature/package version |PASS|
+| App full unit suite |2783tests/0fail/0error/0skip|
+| Scene-engine full suite |231/0/0/0|
+| RTMP transport full suite |67/0/0/0|
+| Original chat20forced repetitions |80tests/0fail/0skip|
+| Lint |PASS|
+| Emulator install/launch Status:ok/live PID |PASS|
+| Native instrumentation |7PASS/0FAIL/3hardware-capacity assumption skips|
+| Local focused pure policies |110PASS/0FAIL|
+| Local pipeline harness |214PASS/0FAIL|
+| Wiring source guards |6PASS/0FAIL|
+
+Native suite preserves24real capture rotations across static/moving fixtures and bounded EGL sibling/pixel tests. No claim that these native cases measure preview presentation smoothness or sustained codec throughput. Hardware1440p60 tests remain3assumption skips, NOT passes.
+
+Scoped UNIT selections (overlap; not additional tests): EGL/render1097, capture resize/freshness14, encoder104, thermal18, AV89, RTMP isolation97; all0fail/0error/0skip. Exact selectors preserved in evidence/preview-followup/exact-identity-and-counts.json. Baseline new-regression failures remain preserved separately; none relabeled green.
+
+No physical CPU/GPU/heat improvement measured here. Four unnecessary EGL driver queries and duplicate Session construction are removed on the no-monitor path, but no percentage savings claimed. Correct60FPS preview admission can increase visible-preview workload compared with the previous under-delivery; thermal safety remains active. The15FPS cap may still apply legitimately under Android thermal pressure/recovery, and its existence does NOT establish stream15FPS. Actual encoded/transmitted/receiver rates must be measured separately.
+
+### Phone-only next evidence (no PC/ADB required)
+
+Please identify WHERE below60is observed: local preview, game itself, or destination playback. In the new APK open **Diagnostics → Pipeline recording · phone only → START DIAGNOSTIC RECORDING**, return to moving gameplay with the same two-output profiles for3–5minutes spanning the warning/recovery, then stop and **SHARE JSON REPORT** (review before sharing). Recording continues with page closed and remains bounded to10minutes. Report includes requested per-output profiles, stage event windows, sender/socket progress, thermal status/headroom/sample ages; receiver FPS remains unavailable without receiver evidence. No keys/endpoints/pixels requested. Keep the installed APK source/hash distinct: many builds share0.5.77/code88.
+
+### Final repository scope
+
+Current branch unchanged; runtime/test source only inada42be. Subsequent documentation commit contains evidence/report changes, not a substituted APK. Root prior-delivery report/signing unchanged. Full source diff and final clean-tree/remote equality checked after push; final checkpoint given in delivery response. Broad deep-audit physical acceptance remains open, not completed by this preview follow-up.

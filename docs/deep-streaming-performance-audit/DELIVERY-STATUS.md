@@ -1,5 +1,7 @@
 # Deep streaming mission — delivery status
 
+**Latest preview/thermal follow-up:** [PREVIEW-FRAME-PACING-FOLLOWUP.md](PREVIEW-FRAME-PACING-FOLLOWUP.md), sourceada42be, CI47148127962PASS, new APK artifact15747073371. The immutable capture-repair checkpoint below is retained as historical delivery, not the newest APK. Physical performance acceptance still PENDING.
+
 **PARTIAL / physical acceptance PENDING.** Verified installable engineering candidate delivered; original Samsung incident equivalence and the full performance mission are NOT declared complete.
 
 ## A. Repository identity
