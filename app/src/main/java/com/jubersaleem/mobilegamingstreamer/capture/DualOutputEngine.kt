@@ -945,7 +945,9 @@ internal class DualOutputEngine(
             val texture = surfaceTexture ?: break
             if (applyPendingCaptureSize(texture)) {
                 freshness.resized(android.os.SystemClock.elapsedRealtime())
-                continue
+                // Fall through to acquisition/deadline evaluation even under a
+                // continuous resize stream. An early continue here can starve
+                // the watchdog indefinitely without ever acquiring a frame.
             }
 
             // 1. Wait for the producer (VirtualDisplay) to signal a frame.
