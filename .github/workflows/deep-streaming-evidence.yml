@@ -8,7 +8,7 @@ on:
       run_id:
         description: Exact candidate verification run
         required: true
-        default: '47121488248'
+        default: '47132165079'
 permissions:
   actions: read
   contents: read
@@ -20,7 +20,7 @@ jobs:
       - name: Retrieve exact candidate without rebuilding
         env:
           GH_TOKEN: ${{ github.token }}
-          RUN_ID: ${{ inputs.run_id || '47121488248' }}
+          RUN_ID: ${{ inputs.run_id || '47132165079' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -63,4 +63,20 @@ jobs:
           for p in root.rglob('chat-repeat-*.log'):
               t=p.read_text()
               if 'FAILURE:' in t:emit('Deep failed '+p.name,t[-18000:])
+          PY
+      - name: Retrieve exact binary identity explicitly
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.run_id || '47132165079' }}
+        run: |
+          gh run download "$RUN_ID" -R "$GITHUB_REPOSITORY" -p 'performance-candidate-*' -D exact-identity
+          python3 - <<'PY'
+          from pathlib import Path
+          for name in ('output-metadata.json','apk-badging.txt','apk-signature.txt','apk-sha256.txt','source-commit.txt','source-tree.txt','build-start-utc.txt'):
+              for p in Path('exact-identity').rglob(name):
+                  text=p.read_text()
+                  if name=='apk-badging.txt':text=text.splitlines()[0]
+                  for i in range(0,len(text),2700):
+                      s=text[i:i+2700].replace('%','%25').replace('\n','%0A').replace('\r','%0D')
+                      print(f'::notice title=Deep binary {name} part {i//2700+1}::{s}')
           PY
