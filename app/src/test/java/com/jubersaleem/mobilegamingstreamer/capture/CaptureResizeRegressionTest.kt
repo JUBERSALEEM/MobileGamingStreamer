@@ -19,7 +19,17 @@ class CaptureResizeRegressionTest {
         val resize = engine.substringAfter("private fun applyPendingCaptureSize(")
             .substringBefore("private fun drawPipeline(")
         assertTrue(resize.indexOf("frameAvailable = false") < resize.indexOf("capture.resize("))
-        assertTrue(engine.contains("if (applyPendingCaptureSize(texture)) {\n                captureWaitStartedMs = android.os.SystemClock.elapsedRealtime()"))
+        // Preserve resize-to-watchdog wiring, but assert the corrected semantics:
+        // the former literal required unconditional renewal of a missing-frame wait.
+        assertTrue(engine.contains("if (applyPendingCaptureSize(texture)) {\n                freshness.resized(android.os.SystemClock.elapsedRealtime()"))
+        val freshness = CaptureFreshnessDeadline(0)
+        freshness.acquired()
+        freshness.resized(100)
+        freshness.resized(9_999)
+        assertEquals(100L, freshness.waitingSinceMs)
+        assertTrue(freshness.timedOut(10_100))
+        assertFalse(engine.substringAfter("if (applyPendingCaptureSize(texture)) {")
+            .substringBefore("// 1. Wait").lineSequence().any { it.trim() == "continue" })
         assertTrue(engine.indexOf("worker.join()") < engine.indexOf("captureSurface?.release()"))
         assertTrue(scene.contains("librarySurfaceTexture.setDefaultBufferSize(activeLayout.outputWidth, activeLayout.outputHeight)"))
         assertTrue(scene.contains("override fun onCapturedContentResize"))
