@@ -387,12 +387,26 @@ class RtmpBroadcastService : Service() {
     // session token so stale posts cannot contaminate the active session.
     private val diagnostics = StreamSessionDiagnostics()
     private var diagnosticToken = -1L
+    private var lastOutputSafetyMessages: Map<String, String> = emptyMap()
+    private var lastCaptureHealthName: String? = null
     private val sessionHeartbeat = object : Runnable {
         override fun run() {
             if (display != null || activeDualEngine != null) {
                 val oldPreviewBudget = ThermalWorkloadMonitor.state.value
                 ThermalWorkloadMonitor.sample()
-                if (oldPreviewBudget != ThermalWorkloadMonitor.state.value) {
+                if (ThermalWorkloadMonitor.observation.status?.let { it >= 5 } == true) {
+                    recordDiagnostic(DiagnosticEventId.CAPTURE_STAGE,
+                        "component=device_safety stage=thermal_emergency action=controlled_session_stop")
+                    stopBroadcast("OS thermal emergency: broadcast stopped to protect gameplay/device. Let it cool before a new session.")
+                    return
+                }
+                val outputSafety = ThermalWorkloadMonitor.outputState.value
+                if (oldPreviewBudget != ThermalWorkloadMonitor.state.value || lastOutputSafetyMessages != outputSafety ||
+                    lastCaptureHealthName != activeDualEngine?.captureHealthName) {
+                    if (lastOutputSafetyMessages != outputSafety) recordDiagnostic(DiagnosticEventId.CAPTURE_STAGE,
+                        "component=encoded_workload stage=admission_policy caps=" + ThermalWorkloadMonitor.encodedAdmissionCaps.joinToString(","))
+                    lastOutputSafetyMessages = outputSafety
+                    lastCaptureHealthName = activeDualEngine?.captureHealthName
                     // Update notification explanation, not publication/LIVE state.
                     try { notifications.notify(NOTIFICATION_ID, notification(currentMessage)) } catch (_: RuntimeException) { }
                 }
@@ -4094,7 +4108,9 @@ class RtmpBroadcastService : Service() {
         }
         val expanded = message + "\nRTMP outputs: " + aggregate.outputsLine +
             "\n" + verification + "\nDestinations: $destinations" +
-            "\n" + ThermalWorkloadMonitor.state.value.message
+            "\n" + ThermalWorkloadMonitor.state.value.message +
+            "\n" + ThermalWorkloadMonitor.outputState.value.values.distinct().joinToString("\n") +
+            (activeDualEngine?.captureHealthName?.let { "\nCapture: $it (QUIET = no recent producer progress; static content or stall not distinguishable from silence alone)" } ?: "")
         return Notification.Builder(this, CHANNEL_ID)
             .setSmallIcon(com.jubersaleem.mobilegamingstreamer.R.drawable.ic_stat_mgs)
             .setContentTitle("Mobile Gaming Streamer • $destinations")

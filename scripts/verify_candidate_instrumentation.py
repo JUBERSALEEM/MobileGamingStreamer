@@ -20,6 +20,7 @@ REQUIRED = {
 } | {
     (PREFIX + 'IsolatedEncoderSurfaceTest', 'fencedPixelsAndBlockedPresentationDoNotStopSiblingOrProducer')
 }
+REQUIRED.add((PREFIX + 'EncodedProjectionFreshnessTest', 'changingProjectionPixelsSurviveOrientationAndTwoEncodedCanvases'))
 # Explicitly enumerate both same-named tests: class identity matters.
 REQUIRED |= {
     (PREFIX + cls, 'independentLandscapePortraitGpuScenesResizeAndRetireWithoutBlackFrames')

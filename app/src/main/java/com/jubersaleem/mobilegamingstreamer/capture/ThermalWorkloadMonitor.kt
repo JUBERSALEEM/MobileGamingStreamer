@@ -8,7 +8,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /** Service-owned event observation. Uses the existing heartbeat, never another polling thread.
- * No endpoints, device identifiers, pixels, or network calls. No automatic output quality change.
+ * No endpoints, device identifiers, pixels, or network calls. Encoded workload decisions are published separately from the preview policy.
  */
 object ThermalWorkloadMonitor {
     private val mutable = MutableStateFlow(ThermalWorkloadPolicy.Budget())
@@ -21,6 +21,10 @@ object ThermalWorkloadMonitor {
     data class Observation(val status: Int?, val atMs: Long,
         val headroom: Float? = null, val headroomAtMs: Long? = null)
     @Volatile var observation = Observation(null, 0L); private set
+    @Volatile var captureFreshnessState: String = "NOT_MEASURED"; private set
+    internal fun publishCaptureHealth(state: CaptureFrameHealth.State) { captureFreshnessState = state.name }
+    @Volatile var encodedAdmissionCaps: List<Int> = emptyList(); private set
+    internal fun publishEncodedCaps(caps: List<Int>) { encodedAdmissionCaps = caps.take(3).map { it.coerceIn(1, 120) } }
     private val outputMutable = MutableStateFlow<Map<String, String>>(emptyMap())
     val outputState = outputMutable.asStateFlow()
     internal fun publishOutputs(decisions: Map<String, String>) { outputMutable.value = decisions }
@@ -67,7 +71,7 @@ object ThermalWorkloadMonitor {
         listener = null
         power = null; status = null; headroom = null
         lastHeadroomMs = Long.MIN_VALUE / 2
-        observation = Observation(null, 0L); outputMutable.value = emptyMap()
+        observation = Observation(null, 0L); outputMutable.value = emptyMap(); encodedAdmissionCaps = emptyList(); captureFreshnessState = "NOT_MEASURED"
         policy = ThermalWorkloadPolicy(); previewFps = 60
         mutable.value = ThermalWorkloadPolicy.Budget()
     }

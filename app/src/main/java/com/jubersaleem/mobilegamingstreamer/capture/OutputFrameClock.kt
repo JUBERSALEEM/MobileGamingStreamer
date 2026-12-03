@@ -7,11 +7,18 @@ package com.jubersaleem.mobilegamingstreamer.capture
  * Render-thread confined; each encoder has its own instance.
  */
 internal class OutputFrameClock(fps: Int) {
-    private val periodNs = OutputFramePacing.periodNsFor(fps)
-    private val slackNs = minOf(1_000_000L, periodNs / 10)
+    private var periodNs = OutputFramePacing.periodNsFor(fps)
+    private var slackNs = minOf(1_000_000L, periodNs / 10)
     private var nextDueNs = 0L
     private var lastPresentNs = 0L
     private var pendingFrame = false
+
+    fun setFps(fps: Int) {
+        val period = OutputFramePacing.periodNsFor(fps)
+        if (period == periodNs) return
+        periodNs = period; slackNs = minOf(1_000_000L, period / 10)
+        nextDueNs = if (lastPresentNs > 0) lastPresentNs + period else 0L
+    }
 
     /**
      * Sleep until useful work: a retained producer frame/animation deadline, or

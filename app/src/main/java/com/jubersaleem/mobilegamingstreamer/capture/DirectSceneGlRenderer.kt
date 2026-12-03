@@ -28,6 +28,33 @@ internal class DirectSceneGlRenderer {
     private val retained = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<Bitmap, Boolean>())
     private val backgrounds = mutableMapOf<String, BackgroundTexture>()
     private val buffers = mutableMapOf<String, Target>()
+    private val transitioning = HashSet<String>()
+    private data class CachedPlan(val scene: SceneState, val width: Int, val height: Int,
+        val screenAspect: Float, val aspects: IntArray, val plan: SceneRenderPlan)
+    private val plans = mutableMapOf<String, CachedPlan>()
+    private data class CachedStrategy(val scene: SceneState, val mode: SceneRenderStrategy.Mode)
+    private val strategies = mutableMapOf<String, CachedStrategy>()
+    private fun plan(id: String, scene: SceneState, width: Int, height: Int, aspect: Float): SceneRenderPlan {
+        val old = plans[id]
+        if (old != null && old.scene === scene && old.width == width && old.height == height &&
+            old.screenAspect == aspect && scene.sources.indices.all { index ->
+                val layer = scene.sources[index]
+                if (!layer.visible) true else {
+                    val source = if (layer.kind == SceneSourceKind.SCREEN) aspect else BroadcastSceneHolder.sourceAspect(layer)
+                    val effective = (source?.let { layer.contentAspectFor(it) } ?: layer.croppedAspect)
+                        .takeIf { it.isFinite() && it > 0f } ?: layer.kind.aspect
+                    effective.toBits() == old.aspects[index]
+                }
+            }) return old.plan
+        val resolved = com.jubersaleem.mobilegamingstreamer.sceneengine.nativeScenePlan(scene, width, height, aspect)
+        val aspects = IntArray(scene.sources.size) { index ->
+            val layer = scene.sources[index]
+            if (!layer.visible) Int.MIN_VALUE else resolved.layers.first { it.layer === layer }.contentAspect.toBits()
+        }
+        plans[id] = CachedPlan(scene, width, height, aspect, aspects, resolved)
+        return resolved
+    }
+
     private class Locations(val program: Int) {
         val position = GL.glGetAttribLocation(program, "position")
         val coord = GL.glGetAttribLocation(program, "coord")
@@ -55,6 +82,23 @@ internal class DirectSceneGlRenderer {
 
     fun draw(id: String, width: Int, height: Int, scene: SceneState, transition: TransitionFrame?,
         screenTexture: Int, screenMatrix: FloatArray, screenWidth: Int, screenHeight: Int): Boolean {
+        if (transition == null && transitioning.remove(id)) {
+            releaseOutput("$id:out"); releaseOutput("$id:in")
+        } else if (transition != null) transitioning.add(id)
+        val strategy = strategies[id]?.takeIf { it.scene === scene }
+            ?: CachedStrategy(scene, SceneRenderStrategy.mode(scene, false)).also { strategies[id] = it }
+        if (transition == null && strategy.mode == SceneRenderStrategy.Mode.DIRECT_SCREEN) {
+            // Exactly one opaque, untransformed stretch screen covers every pixel.
+            // No plan, background bitmap/upload, blur target, blend, clear or scissor.
+            GL.glViewport(0, 0, width, height)
+            GL.glDisable(GL.GL_BLEND); GL.glDisable(GL.GL_SCISSOR_TEST)
+            quad(screenTexture, true, true, screenMatrix, width, height,
+                0f, 0f, width.toFloat(), height.toFloat())
+            check(GL.glGetError() == GL.GL_NO_ERROR)
+            // Retire complex-scene caches on a live transition to the cheap path.
+            if (usedByOutput.containsKey(id) || plans.containsKey(id)) releaseOutput(id)
+            return true
+        }
         GL.glGetIntegerv(GL.GL_FRAMEBUFFER_BINDING, savedBinding, 0)
         val output = savedBinding[0]
         used.clear()
@@ -102,7 +146,7 @@ internal class DirectSceneGlRenderer {
     private fun render(id: String, scene: SceneState, width: Int, height: Int, framebuffer: Int,
         screen: Int, matrix: FloatArray, sw: Int, sh: Int) {
         val aspect = sw.toFloat() / sh.coerceAtLeast(1)
-        val plan = com.jubersaleem.mobilegamingstreamer.sceneengine.nativeScenePlan(scene, width, height, aspect)
+        val plan = plan(id, scene, width, height, aspect)
         bind(framebuffer, width, height)
         clear(plan.background.fallback.toInt())
         if (plan.background.mode == BackgroundMode.BLUR) {
@@ -120,6 +164,8 @@ internal class DirectSceneGlRenderer {
             quad(blur.texture, false, true, identity, width, height, 0f, 0f, width.toFloat(), height.toFloat(),
                 blurY = bg.blurRadiusFraction * minOf(width, height) / height / 4f,
                 dim = bg.effectiveDim, tint = bg.tint?.toInt() ?: 0, tintAlpha = bg.effectiveTintAlpha)
+        } else if (plan.background.mode == BackgroundMode.SOLID && (plan.background.color ushr 24 and 255) == 255L) {
+            clear(plan.background.color.toInt())
         } else {
             val bitmap = background(id, plan)
             quad(texture(bitmap), false, false, identity, width, height, 0f, 0f, width.toFloat(), height.toFloat())
@@ -283,15 +329,25 @@ internal class DirectSceneGlRenderer {
     }
     fun releaseOutput(id: String) {
         usedByOutput.remove(id)
+        strategies.remove(id)
+        transitioning.remove(id)
+        plans.keys.filter { it == id || it.startsWith("$id:") }.forEach { plans.remove(it) }
         retained.clear()
-        buffers.keys.filter { it.startsWith("$id:") }.forEach { buffers.remove(it)?.let(::dispose) }
+        buffers.keys.filter { it == id || it.startsWith("$id:") }.forEach { buffers.remove(it)?.let(::dispose) }
         backgrounds.keys.filter { it == id || it.startsWith("$id:") }.forEach { key ->
             backgrounds.remove(key)?.bitmap?.let { bitmap ->
                 images.remove(bitmap)?.let { deleteTexture(it.name) }; bitmap.recycle()
             }
         }
+        usedByOutput.values.forEach { retained.addAll(it) }
+        val iterator = images.entries.iterator()
+        while (iterator.hasNext()) {
+            val entry = iterator.next()
+            if (entry.key !in retained) { deleteTexture(entry.value.name); iterator.remove() }
+        }
     }
     fun release() {
+        plans.clear(); strategies.clear(); transitioning.clear()
         buffers.values.forEach(::dispose); buffers.clear(); usedByOutput.clear(); retained.clear()
         images.values.forEach { deleteTexture(it.name) }; images.clear()
         backgrounds.values.forEach { it.bitmap.recycle() }; backgrounds.clear(); used.clear()

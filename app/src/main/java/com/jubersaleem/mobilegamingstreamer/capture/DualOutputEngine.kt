@@ -165,6 +165,8 @@ internal class DualOutputEngine(
     private fun groupAlive(id: String) = groupFor(id).any { state.byId(it.id)?.state?.isTerminal == false }
     private val retiredDestinations = HashSet<String>()
     private val thermalBudget = PerOutputThermalPolicy()
+    private val encodedGovernor = EncodedWorkloadGovernor()
+    private var encodedBudgets: Map<String, EncodedWorkloadGovernor.Decision> = emptyMap()
     private var nextThermalSampleMs = 0L
     private val previousBackpressure = HashMap<String, Long>()
     private fun adaptSpeculativeWork() {
@@ -175,7 +177,7 @@ internal class DualOutputEngine(
         // retirement removes the group, not a temporary lack of connected members.
         val active = synchronized(frameLock) { pipelines.toList() }
         val observation = ThermalWorkloadMonitor.observation
-        val decisions = thermalBudget.update(now, observation.status, observation.atMs, active.map { pipeline ->
+        val signals = active.map { pipeline ->
             val count = pipeline.presentation.mailbox.backpressured
             val previous = previousBackpressure.put(pipeline.id, count) ?: count
             val producing = groupFor(pipeline.id).any { member ->
@@ -184,10 +186,16 @@ internal class DualOutputEngine(
             }
             val workload = if (producing) pipeline.output.width.toLong() * pipeline.output.height * pipeline.output.fps else 0L
             PerOutputThermalPolicy.Signal(pipeline.id, workload, producing && count > previous)
+        }
+        val decisions = thermalBudget.update(now, observation.status, observation.atMs, signals)
+        encodedBudgets = encodedGovernor.update(now, observation.status, observation.atMs, active.map { pipeline ->
+            EncodedWorkloadGovernor.Signal(pipeline.id, pipeline.output.fps,
+                signals.first { it.id == pipeline.id }.backpressured)
         })
+        ThermalWorkloadMonitor.publishEncodedCaps(active.map { encodedBudgets.getValue(it.id).fps })
         for (pipeline in active) decisions[pipeline.id]?.let { pipeline.presentation.mailbox.setLimit(it.slots) }
         ThermalWorkloadMonitor.publishOutputs(decisions.flatMap { (id, decision) ->
-            groupFor(id).map { it.id to decision.reason }
+            groupFor(id).map { it.id to (decision.reason + "; " + encodedBudgets[id]?.message.orEmpty()) }
         }.toMap())
     }
     private var admittedEncoders: Map<String, String> = emptyMap()
@@ -201,6 +209,7 @@ internal class DualOutputEngine(
     // Render-thread state; teardown resets only after joining that thread.
     private val captureReadiness = CaptureResizeReadiness()
     private var hasLatchedFrame = false
+    @Volatile var captureHealthName: String = "STARTING"; private set
     private val captureGeneration = java.util.concurrent.atomic.AtomicLong(0)
     private val captureAcquisitions = java.util.concurrent.atomic.AtomicLong(0)
     @Volatile private var lastProducerTimestampNs = 0L
@@ -935,6 +944,7 @@ internal class DualOutputEngine(
         // Render-thread only. See the presentation block below.
         hasLatchedFrame = false
         val freshness = CaptureFreshnessDeadline(android.os.SystemClock.elapsedRealtime())
+        val frameHealth = CaptureFrameHealth(android.os.SystemClock.elapsedRealtime())
         var lastPtsNs = 0L
         // Last presentation per output id. Each output is paced to its own frame rate.
         val outputClocks = HashMap<String, OutputFrameClock>()
@@ -946,6 +956,7 @@ internal class DualOutputEngine(
             val texture = surfaceTexture ?: break
             if (applyPendingCaptureSize(texture)) {
                 freshness.resized(android.os.SystemClock.elapsedRealtime())
+                frameHealth.resizing()
                 // Fall through to acquisition/deadline evaluation even under a
                 // continuous resize stream. An early continue here can starve
                 // the watchdog indefinitely without ever acquiring a frame.
@@ -1009,7 +1020,8 @@ internal class DualOutputEngine(
                     }
                     break
                 }
-                if (captureReadiness.isPostResizeArrival(checkNotNull(observedCaptureArrival))) {
+                if (frameHealth.acquired(texture.timestamp, android.os.SystemClock.elapsedRealtime(),
+                        captureReadiness.isPostResizeArrival(checkNotNull(observedCaptureArrival)))) {
                     if (!hasLatchedFrame) captureEvent(if (everCaptured) "first_frame_after_resize" else "first_frame",
                         "producerTimestampNs=${texture.timestamp}")
                     hasLatchedFrame = true
@@ -1020,6 +1032,18 @@ internal class DualOutputEngine(
                     // cannot satisfy the fresh-frame deadline or feed an encoder.
                     captureEvent("pre_resize_buffer_drained", "observedArrival=$observedCaptureArrival")
                 }
+            }
+            val health = frameHealth.tick(android.os.SystemClock.elapsedRealtime())
+            if (captureHealthName != health.name) {
+                captureHealthName = health.name
+                ThermalWorkloadMonitor.publishCaptureHealth(health)
+                captureEvent("freshness_state", "state=$health repeatedTimestampNotFresh=true")
+            }
+            if (health == CaptureFrameHealth.State.STALLED) {
+                captureEvent("producer_timestamp_stalled", "captureRecovery=requires_legitimate_new_session")
+                for (input in inputs) failOutput(input.id, FailureReason.CAPTURE_READ_FAILED)
+                releaseAsync()
+                break
             }
             // Synthetic black frames used to reach the encoder before capture produced
             // anything, and could satisfy transport LIVE proof. Wait for actual capture.
@@ -1040,8 +1064,9 @@ internal class DualOutputEngine(
             //     is skipped for that output only; the latch above keeps the
             //     newest content for its next due presentation.
             val due = activePipelines.filter { pipeline ->
-                outputClocks.getOrPut(pipeline.id) { OutputFrameClock(pipeline.output.fps) }
-                    .take(nowNs, gotFrame || pipeline.id in continuousOutputs)
+                outputClocks.getOrPut(pipeline.id) { OutputFrameClock(pipeline.output.fps) }.apply {
+                    setFps(encodedBudgets[pipeline.id]?.fps ?: pipeline.output.fps)
+                }.take(nowNs, gotFrame || pipeline.id in continuousOutputs)
             }
             if (due.isEmpty()) continue
 
@@ -1493,6 +1518,7 @@ internal class DualOutputEngine(
         if (!released.compareAndSet(false, true)) return
         val retirementSteps = CleanupSteps()
         running.set(false)
+        captureHealthName = "STOPPING"
         if (resizeCallbackRegistered) {
             try { mediaProjection?.unregisterCallback(captureResizeCallback) } catch (_: Exception) { }
             resizeCallbackRegistered = false
@@ -1624,6 +1650,7 @@ internal class DualOutputEngine(
         outputs.clear()
         callbacks.onAllPipelinesEnded()
         retirementSteps.finish()
+        captureHealthName = "STOPPED"
         Log.i(TAG, "engine released")
     }
 

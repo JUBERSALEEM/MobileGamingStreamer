@@ -30,6 +30,7 @@ class ProjectionProbeActivity : Activity() {
             private val paint = Paint()
             private var tick = 0
             override fun onDraw(canvas: Canvas) {
+                probeColor?.let { color -> canvas.drawColor(color); postInvalidateDelayed(100); return }
                 val w = width.toFloat(); val h = height.toFloat()
                 paint.color = Color.RED; canvas.drawRect(0f, 0f, w/2, h/2, paint)
                 paint.color = Color.GREEN; canvas.drawRect(w/2, 0f, w, h/2, paint)
@@ -63,6 +64,7 @@ class ProjectionProbeActivity : Activity() {
     }
 
     companion object {
+        @Volatile var probeColor: Int? = null
         @Volatile var grant: Pair<Int, Intent>? = null
         @Volatile var serviceReady = CountDownLatch(1)
     }

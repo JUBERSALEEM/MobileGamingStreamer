@@ -199,6 +199,8 @@ object PipelineRecording {
             .putNullable("destinationStatusAgeMs", snapshot.atMs.takeIf { it > 0L }?.let { SystemClock.elapsedRealtime() - it })
             .put("resources", resources).put("processCpuMs", Process.getElapsedCpuTime())
             .put("pssKb", memory.totalPss).put("gcCumulative", gc).putNullable("thermalStatus", thermal)
+            .put("captureFreshnessState", com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.captureFreshnessState)
+            .put("encoderGroupAdmissionFpsCaps", JSONArray(com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.encodedAdmissionCaps))
             .putNullable("thermalHeadroom", monitor.headroom)
             .put("thermalHeadroomForecastSeconds", 10)
             .putNullable("thermalHeadroomSampleAgeMs", monitor.headroomAtMs?.let { (monitorNow - it).coerceAtLeast(0L) })

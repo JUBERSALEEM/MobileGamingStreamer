@@ -76,7 +76,33 @@ internal class IsolatedEncoderSurface(
         producerRetired.countDown()
     }
     fun awaitCompletion() { awaitWorkerExit(worker) }
+    private fun awaitConsumerGpu() {
+        val at = Probe.start()
+        val completion = EGL15.eglCreateSync(display, EGL15.EGL_SYNC_FENCE,
+            longArrayOf(EGL14.EGL_NONE.toLong()), 0)
+        if (completion == EGL15.EGL_NO_SYNC) {
+            // Conservative compatibility fallback, never early slot reuse.
+            GLES20.glFinish()
+            check(GLES20.glGetError() == GLES20.GL_NO_ERROR)
+            Probe.record(Probe.Stage.GPU_FINISH_FALLBACK, at, lane = diagnosticLane)
+            return
+        }
+        try {
+            GLES20.glFlush()
+            check(GpuCompletionWait.await({ timeout ->
+                when (EGL15.eglClientWaitSync(display, completion, 0, timeout)) {
+                    EGL15.EGL_CONDITION_SATISFIED -> GpuCompletionWait.Result.SIGNALED
+                    EGL15.EGL_TIMEOUT_EXPIRED -> GpuCompletionWait.Result.TIMEOUT
+                    else -> GpuCompletionWait.Result.FAILED
+                }
+            }, System::nanoTime)) { "Consumer GPU completion unavailable; slot quarantined" }
+        } finally {
+            EGL15.eglDestroySync(display, completion)
+            Probe.record(Probe.Stage.GPU_COMPLETION_WAIT, at, lane = diagnosticLane)
+        }
+    }
     private fun consume() {
+        Probe.resource(Probe.Resource.ENCODER_PRESENT_WORKER, 1)
         var context = EGL14.EGL_NO_CONTEXT
         val program = OutputGlProgram(false)
         try {
@@ -102,12 +128,14 @@ internal class IsolatedEncoderSurface(
                 val frame = mailbox.take() ?: break
                 try {
                     val sync = checkNotNull(fences[frame.lease.slot])
+                    val waitAt = Probe.start()
                     check(EGL15.eglWaitSync(display, sync, 0))
+                    Probe.record(Probe.Stage.GPU_PRODUCER_WAIT, waitAt, lane = diagnosticLane)
                     // Expired or old-rotation frames are drained, not presented as fresh.
                     if (mailbox.presentable(frame, System.nanoTime())) {
                         program.draw(textures[frame.lease.slot], identity, 0f, 0f, 1f, 1f,
                             width, height, 0, 0, width, height)
-                        GLES20.glFinish() // worker only: slot cannot be overwritten during sampling
+                        awaitConsumerGpu() // fence completion, not an unscoped queue drain
                         check(EGLExt.eglPresentationTimeANDROID(display, window, frame.ptsNs))
                         val swapAt = Probe.start()
                         check(EGL14.eglSwapBuffers(display, window))
@@ -115,10 +143,15 @@ internal class IsolatedEncoderSurface(
                         onPresented(frame.ptsNs)
                     } else {
                         Probe.record(Probe.Stage.ENCODER_STALE, lane = diagnosticLane)
-                        GLES20.glFinish()
+                        awaitConsumerGpu()
                     }
                     EGL15.eglDestroySync(display, sync)
                     fences[frame.lease.slot] = null
+                } catch (error: Throwable) {
+                    // Close BEFORE returning a lease: failed completion must never
+                    // race a producer reacquiring a texture still in GPU use.
+                    mailbox.close()
+                    throw error
                 } finally { mailbox.complete(frame) }
             }
         } catch (error: Throwable) {
@@ -136,12 +169,14 @@ internal class IsolatedEncoderSurface(
                 EGL15.eglDestroySync(display, sync)
             }
             if (context != EGL14.EGL_NO_CONTEXT) {
+                GLES20.glFinish() // teardown only; quarantine retained if driver never completes
                 program.release()
                 GLES20.glDeleteTextures(2, textures, 0)
                 EGL14.eglMakeCurrent(display, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT)
             }
             EGL14.eglDestroySurface(display, window)
             if (context != EGL14.EGL_NO_CONTEXT) EGL14.eglDestroyContext(display, context)
+            Probe.resource(Probe.Resource.ENCODER_PRESENT_WORKER, -1)
         }
     }
 }

@@ -11,8 +11,8 @@ root=Path(__file__).resolve().parents[2]; os.chdir(root)
 out=root/'tools/jvm-harness/out/pipeline';out.mkdir(parents=True,exist_ok=True)
 tools=Path(os.environ.get('MGS_KOTLIN_TOOLS', str(root/'.cache/kotlin-tools'))); java=str(tools/'jdk4py/java-runtime/bin/java'); jars=tools/'run_kotlin_kernel/jars';kernel=glob.glob(str(jars/'*all.jar'))[0];std=glob.glob(str(jars/'kotlin-stdlib*.jar'))[0]
 base=root/'app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture';tb=root/'app/src/test/java/com/jubersaleem/mobilegamingstreamer/capture'
-names=['CaptureSizeMailbox','CaptureResizeReadiness','CaptureFreshnessDeadline','DirectSceneGeometry','SceneBufferGate','CaptureOwnership','CaptureTextureTransform','FramePacing','OutputFramePacing','OutputFrameClock','SessionMediaClock','Pcm16FrameReservoir','MicrophoneAudioDsp','VoiceNoiseReducer','AudioStudioEngine','VideoBacklogPolicy','CaptureFrameGate','PipelineLifecycle','OutputReconnectPolicy','SessionLifecycle','OutputTransform','ResourceCompletion']
-main=[base/(n+'.kt') for n in names];tests=[tb/(n+'Test.kt') for n in names if (tb/(n+'Test.kt')).exists()]+[tb/'OutputClockIsolationTest.kt']
+names=['GpuCompletionWait','CaptureFrameHealth','EncodedWorkloadGovernor','CaptureSizeMailbox','CaptureResizeReadiness','CaptureFreshnessDeadline','DirectSceneGeometry','SceneBufferGate','CaptureOwnership','CaptureTextureTransform','FramePacing','OutputFramePacing','OutputFrameClock','SessionMediaClock','Pcm16FrameReservoir','MicrophoneAudioDsp','VoiceNoiseReducer','AudioStudioEngine','VideoBacklogPolicy','CaptureFrameGate','PipelineLifecycle','OutputReconnectPolicy','SessionLifecycle','OutputTransform','ResourceCompletion']
+main=[base/(n+'.kt') for n in names];tests=[tb/(n+'Test.kt') for n in names if (tb/(n+'Test.kt')).exists()]+[tb/'OutputClockIsolationTest.kt', tb/'AdaptiveOutputClockTest.kt']
 main += [root/'app/src/main/java/com/jubersaleem/mobilegamingstreamer/destinations/DestinationProfile.kt']
 main += [root/'tools/jvm-harness/stubs/DualOutputEngineStub.kt']
 main += [root/'scene-engine/src/main/java/com/jubersaleem/mobilegamingstreamer/sceneengine/VideoPipelineProbe.kt']

@@ -5,7 +5,7 @@ package com.jubersaleem.mobilegamingstreamer.capture
  */
 class ThermalWorkloadPolicy {
     data class Budget(val previewFps: Int = 60, val constrained: Boolean = false,
-        val message: String = "Thermal status unavailable. Output quality unchanged.")
+        val message: String = "Thermal status unavailable. Preview policy only; encoded safety status is reported separately.")
     private var budget = Budget()
     private var pressureSince: Long? = null
     private var recoverySince: Long? = null
@@ -30,20 +30,20 @@ class ThermalWorkloadPolicy {
                 val cap = if (critical) 15 else 30
                 budget = Budget(minOf(budget.previewFps, cap), true,
                     "Thermal pressure: local monitor limited to ${minOf(budget.previewFps, cap)} FPS. " +
-                        "Encoded outputs and audio unchanged. Consider a lower output profile if pressure persists.")
+                        "Encoded admission is governed separately; audio unchanged.")
             }
         } else {
             pressureSince = null
             if (cool && budget.constrained) {
                 if (recoverySince == null) recoverySince = nowMs
                 if (nowMs - recoverySince!! >= 120_000L) {
-                    budget = Budget(60, false, "Thermal pressure recovered for two minutes. Local monitor restored; output quality unchanged.")
+                    budget = Budget(60, false, "Thermal pressure recovered for two minutes. Local monitor restored; encoded safety status is reported separately.")
                     recoverySince = null
                 }
             } else recoverySince = null
         }
         if (budget.constrained) budget = budget.copy(message =
-            "Local preview cap ${budget.previewFps} FPS (not stream FPS). Encoded targets and audio unchanged. " +
+            "Local preview cap ${budget.previewFps} FPS (not stream FPS). See encoded workload safety status; audio unchanged. " +
                 when {
                     pressure -> "Thermal pressure observed; OS status ${validStatus ?: "unavailable"}."
                     cool -> "Waiting for two minutes of stable cool evidence before restoring preview."
@@ -51,9 +51,9 @@ class ThermalWorkloadPolicy {
                     else -> "OS status $validStatus; cool recovery not yet confirmed."
                 })
         if (!budget.constrained) budget = budget.copy(message = when {
-            pressure -> "Thermal pressure observed; monitoring persistence. Output quality unchanged."
-            validStatus == null -> "Thermal status unavailable. Output quality unchanged."
-            else -> "OS thermal status $validStatus. Sustainable 2K/60 is not yet device-verified. Output quality unchanged."
+            pressure -> "Thermal pressure observed; monitoring persistence. Preview policy only; encoded safety status is reported separately."
+            validStatus == null -> "Thermal status unavailable. Preview policy only; encoded safety status is reported separately."
+            else -> "OS thermal status $validStatus. Sustainable 2K/60 is not yet device-verified. Preview policy only; encoded safety status is reported separately."
         })
         return budget
     }

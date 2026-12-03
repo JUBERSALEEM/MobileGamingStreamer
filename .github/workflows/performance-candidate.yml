@@ -58,6 +58,7 @@ jobs:
           "$TOOLS/apksigner" verify --verbose --print-certs "$APK" > candidate-evidence/apk-signature.txt
           "$TOOLS/aapt" dump badging "$APK" > candidate-evidence/apk-badging.txt
           grep -F "package: name='com.jubersaleem.mobilegamingstreamer.debug'" candidate-evidence/apk-badging.txt
+          grep -F 'certificate SHA-256 digest: 9d385472fd3ff39aea1f7925e708808e9c1a1869b849246d16f34fb579974e3b' candidate-evidence/apk-signature.txt
           sha256sum "$APK" > candidate-evidence/apk-sha256.txt
           cp app/build/outputs/apk/debug/output-metadata.json candidate-evidence/
           VERSION=$(python3 -c 'import json; print(json.load(open("candidate-evidence/output-metadata.json"))["elements"][0]["versionName"])')
@@ -134,6 +135,13 @@ jobs:
         with:
           name: performance-candidate-${{ github.sha }}
           path: candidate
+      - name: Download previous verified same-signed app for non-destructive upgrade check
+        uses: actions/download-artifact@v4
+        with:
+          name: performance-candidate-3d7f98f85e4b1149dac5ec50479840f8ccef83b0
+          run-id: 47181790176
+          github-token: ${{ github.token }}
+          path: installed-baseline
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -181,14 +189,19 @@ jobs:
           timeout 240 adb wait-for-device
           timeout 300 bash -c 'until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 2; done'
           echo "::notice title=Emulator stage::boot completed"
+          echo 'eeb3a3128f30ef0f17c2b4ce4d461e622914ddf6810d669d392e0561dfb89ad3  installed-baseline/app/build/outputs/apk/debug/app-debug.apk' | sha256sum -c -
+          adb install installed-baseline/app/build/outputs/apk/debug/app-debug.apk
+          adb shell "run-as com.jubersaleem.mobilegamingstreamer.debug sh -c 'mkdir -p files; echo preserved > files/qualification-upgrade-proof'"
           adb install -r candidate/app/build/outputs/apk/debug/app-debug.apk
+          adb shell run-as com.jubersaleem.mobilegamingstreamer.debug cat files/qualification-upgrade-proof | tr -d '\r' | grep -x preserved
+          echo '::notice title=APK upgrade::Verified install over prior same-signed debug app; application-data sentinel preserved; no uninstall or clear-data'
           adb install -r candidate/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
           adb shell am start -W -n com.jubersaleem.mobilegamingstreamer.debug/com.jubersaleem.mobilegamingstreamer.MainActivity | tee emulator-evidence/launch.txt
           grep -q 'Status: ok' emulator-evidence/launch.txt
           adb shell pidof com.jubersaleem.mobilegamingstreamer.debug > emulator-evidence/launch-pid.txt
           test -s emulator-evidence/launch-pid.txt
           echo "::notice title=Emulator stage::app installed; launch Status ok and live PID verified; starting instrumentation"
-          timeout 600 adb shell am instrument -r -w -e class com.jubersaleem.mobilegamingstreamer.capture.IndependentProjectionStartupTest,com.jubersaleem.mobilegamingstreamer.capture.IsolatedEncoderSurfaceTest,com.jubersaleem.mobilegamingstreamer.capture.EncoderWorkloadStartupTest,com.jubersaleem.mobilegamingstreamer.capture.DirectSceneGpuTest,com.jubersaleem.mobilegamingstreamer.capture.DestinationSceneGpuTest com.jubersaleem.mobilegamingstreamer.debug.test/androidx.test.runner.AndroidJUnitRunner | tee emulator-evidence/instrumentation.txt
+          timeout 600 adb shell am instrument -r -w -e class com.jubersaleem.mobilegamingstreamer.capture.EncodedProjectionFreshnessTest,com.jubersaleem.mobilegamingstreamer.capture.IndependentProjectionStartupTest,com.jubersaleem.mobilegamingstreamer.capture.IsolatedEncoderSurfaceTest,com.jubersaleem.mobilegamingstreamer.capture.EncoderWorkloadStartupTest,com.jubersaleem.mobilegamingstreamer.capture.DirectSceneGpuTest,com.jubersaleem.mobilegamingstreamer.capture.DestinationSceneGpuTest com.jubersaleem.mobilegamingstreamer.debug.test/androidx.test.runner.AndroidJUnitRunner | tee emulator-evidence/instrumentation.txt
           python3 scripts/verify_candidate_instrumentation.py emulator-evidence/instrumentation.txt
           adb logcat -d -s AndroidRuntime > emulator-evidence/runtime.txt
       - uses: actions/upload-artifact@v4

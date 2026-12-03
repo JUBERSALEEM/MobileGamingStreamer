@@ -1,0 +1,67 @@
+"""Source integration guards; native pixel/codec execution is a separate mandatory gate."""
+from pathlib import Path
+import unittest
+ROOT = Path(__file__).resolve().parents[1]
+JAVA = ROOT / 'app/src/main/java/com/jubersaleem/mobilegamingstreamer'
+
+class ConsolidatedStreamingWiring(unittest.TestCase):
+    def test_screen_fast_path_precedes_general_plan_and_keeps_complex_features(self):
+        s = (JAVA/'capture/DirectSceneGlRenderer.kt').read_text()
+        self.assertLess(s.index('strategy.mode == SceneRenderStrategy.Mode.DIRECT_SCREEN'), s.index('val output = savedBinding[0]'))
+        for token in ('sceneengine.nativeScenePlan(scene, width, height, aspect)', 'old.scene === scene',
+                      'effective.toBits() == old.aspects[index]', 'transition.outgoing', 'transition.upcoming',
+                      'BackgroundMode.BLUR', 'layer.crop'):
+            self.assertIn(token, s)
+        self.assertIn('resolved.layers.first { it.layer === layer }.contentAspect.toBits()', s)
+
+    def test_consumer_ack_requires_scoped_gpu_completion_and_failure_closes_before_reuse(self):
+        s = (JAVA/'capture/IsolatedEncoderSurface.kt').read_text()
+        self.assertIn('GpuCompletionWait.await(', s)
+        self.assertIn('EGL15.eglClientWaitSync(display, completion', s)
+        self.assertIn('EGL15.eglDestroySync(display, completion)', s)
+        self.assertIn('GPU_FINISH_FALLBACK', s)
+        consumer = s.split('val frame = mailbox.take()', 1)[1]
+        self.assertLess(consumer.index('awaitConsumerGpu()'), consumer.index('mailbox.complete(frame)'))
+        self.assertLess(consumer.index('mailbox.close()'), consumer.index('mailbox.complete(frame)'))
+
+    def test_preview_swap_is_off_the_render_owner_with_bounded_retirement(self):
+        s = (JAVA/'capture/NativeScenePreview.kt').read_text()
+        draw = s.split('fun draw(texture:', 1)[1].split('private fun closeSurface()', 1)[0]
+        self.assertNotIn('eglSwapBuffers(', draw)
+        self.assertIn('IsolatedEncoderSurface(', draw)
+        self.assertIn('it.mailbox.setLimit(1)', draw)
+        self.assertIn('retiring.any { !it.isDone }', draw)
+        self.assertIn('retiring.forEach { it.join() }', s)
+
+    def test_actual_encoded_admission_is_governed_on_both_routes_and_reported(self):
+        independent = (JAVA/'capture/DualOutputEngine.kt').read_text()
+        shared = (JAVA/'scene/ReferenceSceneSource.kt').read_text()
+        self.assertIn('setFps(encodedBudgets[pipeline.id]?.fps', independent)
+        self.assertIn('clock.setFps(budget.fps)', shared)
+        self.assertIn('publishEncodedCaps', independent)
+        self.assertIn('publishEncodedCaps', shared)
+        service = (JAVA/'capture/RtmpBroadcastService.kt').read_text()
+        self.assertIn('OS thermal emergency: broadcast stopped', service)
+        self.assertIn('ThermalWorkloadMonitor.outputState.value.values', service)
+        self.assertIn('encoderGroupAdmissionFpsCaps', (JAVA/'diagnostics/PipelineRecording.kt').read_text())
+
+    def test_shared_capture_does_not_erase_pending_frames_or_renew_wait_on_every_resize(self):
+        s = (JAVA/'scene/ReferenceSceneSource.kt').read_text()
+        resize = s.split('sizes.take()?.let', 1)[1].split('val fresh = notified', 1)[0]
+        self.assertNotIn('notified = false', resize)
+        self.assertIn('if (!waitingForFresh) startedMs', resize)
+        self.assertIn('readiness.resizing(arrivalCount)', resize)
+        self.assertIn('CaptureSizeMailbox.Requester.PROJECTION_CONTENT', s)
+        self.assertIn('health.acquired(input!!.timestamp', s)
+
+    def test_encoded_pixel_fixture_is_mandatory_not_an_optional_codec_probe(self):
+        s = (ROOT/'scripts/verify_candidate_instrumentation.py').read_text()
+        self.assertIn("REQUIRED.add((PREFIX + 'EncodedProjectionFreshnessTest'", s)
+        fixture = (ROOT/'app/src/androidTest/java/com/jubersaleem/mobilegamingstreamer/capture/EncodedProjectionFreshnessTest.kt').read_text()
+        for token in ('createVirtualDisplay(', 'texture.updateTexImage()', 'renderer.draw(', 'IsolatedEncoderSurface(',
+                      'createEncoderByType(', 'createDecoderByType(', 'getOutputImage(', 'Decoded PTS not monotonic'):
+            self.assertIn(token, fixture)
+        self.assertNotIn('assumeTrue', fixture)
+
+if __name__ == '__main__':
+    unittest.main()

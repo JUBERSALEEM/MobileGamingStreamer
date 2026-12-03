@@ -61,7 +61,7 @@ class ReferenceSceneSource(context: Context, private val projection: MediaProjec
     }
 
     private inner class Session(val libraryTexture: SurfaceTexture, val outWidth: Int, val outHeight: Int,
-        fps: Int, var captureWidth: Int, var captureHeight: Int) {
+        val fps: Int, var captureWidth: Int, var captureHeight: Int) {
         val thread = HandlerThread("MGS-NativeScene").also { it.start() }
         val handler = Handler(thread.looper)
         @Volatile var active = true
@@ -78,6 +78,13 @@ class ReferenceSceneSource(context: Context, private val projection: MediaProjec
         var virtualDisplay: VirtualDisplay? = null
         var texture = 0
         var notified = false
+        var arrivalCount = 0L
+        var waitingForFresh = true
+        val readiness = com.jubersaleem.mobilegamingstreamer.capture.CaptureResizeReadiness()
+        val health = com.jubersaleem.mobilegamingstreamer.capture.CaptureFrameHealth(android.os.SystemClock.elapsedRealtime())
+        val governor = com.jubersaleem.mobilegamingstreamer.capture.EncodedWorkloadGovernor()
+        var nextBudgetMs = 0L
+        var swapPressure = false
         var hasFrame = false
         var callbackRegistered = false
         var counted = false
@@ -91,7 +98,7 @@ class ReferenceSceneSource(context: Context, private val projection: MediaProjec
             override fun onStop() { fail() }
             override fun onCapturedContentResize(width: Int, height: Int) {
                 if (active && width > 0 && height > 0) {
-                    sizes.offer(width, height)
+                    sizes.offer(width, height, CaptureSizeMailbox.Requester.PROJECTION_CONTENT)
                     scheduleTick(0)
                 }
             }
@@ -128,6 +135,7 @@ class ReferenceSceneSource(context: Context, private val projection: MediaProjec
                 source.setOnFrameAvailableListener({
                     if (active) {
                         val firstPending = !notified
+                        arrivalCount++
                         notified = true
                         Probe.record(Probe.Stage.CAPTURE_ARRIVAL)
                         if (firstPending) scheduleTick(0)
@@ -154,20 +162,42 @@ class ReferenceSceneSource(context: Context, private val projection: MediaProjec
                 if (!active) return
                 try {
                     sizes.take()?.let { size ->
-                        hasFrame = false; notified = false
+                        hasFrame = false // pending old buffers must still be drained
+                        readiness.resizing(arrivalCount)
+                        health.resizing()
+                        if (!waitingForFresh) startedMs = android.os.SystemClock.elapsedRealtime()
+                        waitingForFresh = true
                         input?.setDefaultBufferSize(size.width, size.height)
                         virtualDisplay?.resize(size.width, size.height, app.resources.displayMetrics.densityDpi)
                         captureWidth = size.width; captureHeight = size.height
-                        startedMs = android.os.SystemClock.elapsedRealtime()
                     }
                     val fresh = notified
                     if (fresh) {
                         notified = false
                         val at = Probe.start()
-                        input!!.updateTexImage(); input!!.getTransformMatrix(matrix); hasFrame = true
+                        input!!.updateTexImage(); input!!.getTransformMatrix(matrix)
+                        if (health.acquired(input!!.timestamp, android.os.SystemClock.elapsedRealtime(),
+                            readiness.isPostResizeArrival(arrivalCount))) {
+                            hasFrame = true; waitingForFresh = false
+                        }
                         Probe.record(Probe.Stage.CAPTURE_ACQUIRE, at, ptsNs = input!!.timestamp)
                     }
                     check(hasFrame || android.os.SystemClock.elapsedRealtime() - startedMs < 4_000L) { "No capture frames" }
+                    check(health.tick(android.os.SystemClock.elapsedRealtime()) !=
+                        com.jubersaleem.mobilegamingstreamer.capture.CaptureFrameHealth.State.STALLED) { "Producer timestamp stalled" }
+                    val budgetAt = android.os.SystemClock.elapsedRealtime()
+                    if (budgetAt >= nextBudgetMs) {
+                        nextBudgetMs = budgetAt + 2_000
+                        val observation = com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.observation
+                        val budget = governor.update(budgetAt, observation.status, observation.atMs, listOf(
+                            com.jubersaleem.mobilegamingstreamer.capture.EncodedWorkloadGovernor.Signal("shared", fps, swapPressure))).getValue("shared")
+                        clock.setFps(budget.fps)
+                        com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.publishCaptureHealth(health.state)
+                        com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.publishEncodedCaps(listOf(budget.fps))
+                        com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.publishOutputs(mapOf(
+                            "shared" to (budget.message + "; capture=" + health.state)))
+                        swapPressure = false
+                    }
                     val now = com.pedro.common.TimeUtils.getCurrentTimeNano()
                     val scene = ReferenceScenes.programme(profile?.sceneId.orEmpty())
                     val transition = ReferenceScenes.transition(profile?.sceneId.orEmpty())
@@ -192,7 +222,9 @@ class ReferenceSceneSource(context: Context, private val projection: MediaProjec
                         lastPts = SessionMediaClock.videoPresentationNs(now, epoch, lastPts)
                         check(EGLExt.eglPresentationTimeANDROID(display, output, lastPts))
                         val swapAt = Probe.start()
+                        val presentAt = System.nanoTime()
                         check(EGL14.eglSwapBuffers(display, output))
+                        swapPressure = swapPressure || System.nanoTime() - presentAt > 1_000_000_000L / fps
                         Probe.record(Probe.Stage.EGL_PRESENT, swapAt, ptsNs = lastPts)
                         preview.draw(texture, matrix, captureWidth, captureHeight)
                     }

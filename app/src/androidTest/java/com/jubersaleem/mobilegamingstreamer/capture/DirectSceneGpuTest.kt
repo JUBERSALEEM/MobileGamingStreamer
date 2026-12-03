@@ -62,6 +62,11 @@ class DirectSceneGpuTest {
                 // Retiring/resizing one output cannot invalidate its sibling's texture/cache.
                 assertTrue(renderer.draw("b", h, w, green, null, 0, FloatArray(16).also { android.opengl.Matrix.setIdentityM(it, 0) }, h, w))
                 assertTrue(pixel(5, 5)[1] > 245)
+                val planCache = renderer.javaClass.getDeclaredField("plans").apply { isAccessible = true }.get(renderer) as Map<*, *>
+                val unchanged = planCache["b"]
+                assertNotNull(unchanged)
+                assertTrue(renderer.draw("b", h, w, green, null, 0, FloatArray(16).also { android.opengl.Matrix.setIdentityM(it, 0) }, h, w))
+                assertSame("Unchanged geometry rebuilt a scene plan", unchanged, planCache["b"])
             }
             renderer.releaseOutput("b")
             renderer.releaseOutput("b")
@@ -98,10 +103,20 @@ class DirectSceneGpuTest {
                     assertTrue(if (red) b[0] > 245 else b[2] > 245)
                     if (revision == 60) renderer.releaseOutput("screen-a")
                 }
+                // The real direct OES path must not allocate/cache scene backgrounds or FBO targets.
+                for (name in listOf("images", "backgrounds", "buffers", "plans")) {
+                    val cache = renderer.javaClass.getDeclaredField(name).apply { isAccessible = true }.get(renderer) as Map<*, *>
+                    assertTrue("Screen-only retained expensive $name cache", cache.isEmpty())
+                }
                 val fade = TransitionFrame(green, screenScene, SceneTransition.FADE, 0.5f, 1f, 0.5f, false)
                 assertTrue(renderer.draw("mix", 96, 64, green, fade, sourceNames[0], transform, 96, 64))
                 val mixed = pixel(48, 32)
                 assertTrue(mixed[1] in 115..140 && mixed[2] in 115..140)
+                assertTrue(renderer.draw("mix", 96, 64, screenScene, null, sourceNames[0], transform, 96, 64))
+                val targets = renderer.javaClass.getDeclaredField("buffers").apply { isAccessible = true }.get(renderer) as Map<*, *>
+                assertTrue("Completed transition retained full-size intermediates", targets.isEmpty())
+                assertTrue(pixel(48, 32)[2] > 245)
+
             } finally {
                 renderer.releaseOutput("screen-a"); renderer.releaseOutput("screen-b"); renderer.releaseOutput("mix")
                 source.setOnFrameAvailableListener(null); producer.release(); source.release()
