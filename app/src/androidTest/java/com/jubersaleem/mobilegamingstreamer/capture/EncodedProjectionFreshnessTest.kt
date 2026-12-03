@@ -21,6 +21,7 @@ import androidx.test.uiautomator.UiDevice
 import com.arcstream.studio.ui.model.*
 import com.jubersaleem.mobilegamingstreamer.scene.ProjectionProbeActivity
 import com.jubersaleem.mobilegamingstreamer.scene.ProjectionProbeService
+import com.jubersaleem.mobilegamingstreamer.scene.ProjectionConsentProbe
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
