@@ -92,6 +92,7 @@ jobs:
           done
           python3 -c 'import json, pathlib; files=list(pathlib.Path("candidate-evidence").glob("chat-repeat-*.json")); rows=[r for f in files for r in json.loads(f.read_text())]; print("::notice title=Chat repetition totals::"+json.dumps(dict(iterations=len(files), tests=sum(r["tests"] for r in rows), failures=sum(r["failures"]+r["errors"] for r in rows), skipped=sum(r["skipped"] for r in rows))))'
       - name: Android unit tests and lint
+        if: ${{ always() && steps.apk.outputs.ready == 'true' }}
         shell: bash
         run: |
           set -o pipefail
@@ -155,6 +156,7 @@ jobs:
           diagnostics() {
             RESULT=$?
             adb logcat -d -s AndroidRuntime DEBUG libc > emulator-evidence/failure-runtime.txt || true
+            adb logcat -d -s MGS-DualEngine MediaProjectionManagerService VirtualDisplayAdapter DisplayManagerService > emulator-evidence/capture-platform.txt || true
             python3 -c 'from pathlib import Path; t=Path("emulator-evidence/failure-runtime.txt").read_text()[-7000:]; [print("::notice title=Native runtime diagnostic::"+t[i:i+2500].replace("%","%25").replace("\n","%0A").replace("\r","%0D")) for i in range(0,len(t),2500)]'
             {
               echo '## Emulator execution evidence'
