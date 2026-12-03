@@ -520,9 +520,7 @@ class OutputPipeline(
                                     // MediaCodec contract guarantees before
                                     // the first frame; that path sends them.
                                 } else {
-                                    for (member in consumers) {
-                                        if (!member.closed) member.acceptEncoded(buffer.duplicate(), info)
-                                    }
+                                    fanout { member -> member.acceptEncoded(buffer.duplicate(), info) }
                                 }
                             }
                         }
@@ -564,7 +562,7 @@ class OutputPipeline(
                                     member.cachedSps = cachedSps; member.cachedPps = cachedPps
                                 } }
                             }
-                            for (member in configured) if (!member.closed) {
+                            fanout(configured) { member ->
                                 member.activeClient.setVideoInfo(sps.duplicate(), pps.duplicate(), null)
                             }
                             if (!sentSpsPps) {
@@ -585,6 +583,16 @@ class OutputPipeline(
                 break
             }
         }
+    }
+
+    private inline fun fanout(members: Iterable<OutputPipeline> = consumers, send: (OutputPipeline) -> Unit) {
+        val failures = DestinationDeliveryIsolation.deliver(members,
+            { member -> if (!member.closed) send(member) },
+            { member, error ->
+                member.lastError = "destination delivery failed: ${error.javaClass.simpleName}"
+                member.onFatal?.invoke(checkNotNull(member.lastError))
+            })
+        if (failures > 0) Probe.record(Probe.Stage.STAGE_ERROR, lane = diagnosticLane)
     }
 
     private var seenTransportGeneration = INITIAL_GENERATION
