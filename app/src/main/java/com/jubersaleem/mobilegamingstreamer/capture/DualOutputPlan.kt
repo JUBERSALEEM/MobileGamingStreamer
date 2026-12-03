@@ -82,10 +82,8 @@ object DualOutputPlan {
      * framing, which is exactly the dishonesty this phase forbids.
      */
     fun sameRendering(a: DestinationProfile, b: DestinationProfile): Boolean =
-        DestinationProfileRules.sameOutput(a, b) &&
-            a.scaling == b.scaling &&
-            a.cropPanPercent == b.cropPanPercent &&
-            a.cropTiltPercent == b.cropTiltPercent
+        EncoderGroupPlan.key(EncoderGroupPlan.Member("", a, EncoderConfig.DEFAULT_IFRAME_SECONDS)) ==
+            EncoderGroupPlan.key(EncoderGroupPlan.Member("", b, EncoderConfig.DEFAULT_IFRAME_SECONDS))
 
     /** Why a requested configuration cannot be honoured, or null. */
     sealed interface Blocker {
@@ -157,11 +155,12 @@ object DualOutputPlan {
 
         // Differing outputs: each destination gets its own encoder and socket,
         // so the ceiling counts destinations (the same rule as DestinationRouting).
-        if (assignments.size > MAX_INDEPENDENT_PIPELINES) {
+        val groupCount = EncoderGroupPlan.groups(assignments.map { EncoderGroupPlan.Member(it.destinationId, it.profile, EncoderConfig.DEFAULT_IFRAME_SECONDS) }).size
+        if (groupCount > MAX_INDEPENDENT_PIPELINES) {
             return Result.failure(
                 IllegalArgumentException(
                     Blocker.TooManyIndependentOutputs(
-                        assignments.size, MAX_INDEPENDENT_PIPELINES
+                        groupCount, MAX_INDEPENDENT_PIPELINES
                     ).describe()
                 )
             )

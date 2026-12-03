@@ -171,7 +171,7 @@ jobs:
           adb install -r candidate/app/build/outputs/apk/debug/app-debug.apk
           adb install -r candidate/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
           adb shell am start -W -n com.jubersaleem.mobilegamingstreamer.debug/com.jubersaleem.mobilegamingstreamer.MainActivity | tee emulator-evidence/launch.txt
-          timeout 600 adb shell am instrument -w -e class com.jubersaleem.mobilegamingstreamer.capture.EncoderWorkloadStartupTest,com.jubersaleem.mobilegamingstreamer.capture.DirectSceneGpuTest,com.jubersaleem.mobilegamingstreamer.capture.DestinationSceneGpuTest com.jubersaleem.mobilegamingstreamer.debug.test/androidx.test.runner.AndroidJUnitRunner | tee emulator-evidence/instrumentation.txt
+          timeout 600 adb shell am instrument -w -e class com.jubersaleem.mobilegamingstreamer.capture.IsolatedEncoderSurfaceTest,com.jubersaleem.mobilegamingstreamer.capture.EncoderWorkloadStartupTest,com.jubersaleem.mobilegamingstreamer.capture.DirectSceneGpuTest,com.jubersaleem.mobilegamingstreamer.capture.DestinationSceneGpuTest com.jubersaleem.mobilegamingstreamer.debug.test/androidx.test.runner.AndroidJUnitRunner | tee emulator-evidence/instrumentation.txt
           python3 -c 'from pathlib import Path; t=Path("emulator-evidence/instrumentation.txt").read_text(); assert "OK (" in t and "FAILURES!!!" not in t and "INSTRUMENTATION_FAILED" not in t, t'
           adb logcat -d -s AndroidRuntime > emulator-evidence/runtime.txt
       - uses: actions/upload-artifact@v4

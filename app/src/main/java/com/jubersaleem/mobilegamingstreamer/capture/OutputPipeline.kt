@@ -98,6 +98,24 @@ class OutputPipeline(
     /** The interval this encoder is configured with (1–4 s, default 2). */
     val iframeSeconds: Int = EncoderConfig.iframeOrDefault(requestedIframeSeconds)
 
+    // One codec producer, independent bounded RTMP/keyframe/generation state per member.
+    private var encoderParent: OutputPipeline? = null
+    private val consumers = java.util.concurrent.CopyOnWriteArrayList<OutputPipeline>().apply { add(this@OutputPipeline) }
+    fun attachConsumer(child: OutputPipeline) {
+        check(child !== this && child.encoderParent == null && !closed)
+        check(child.width == width && child.height == height && child.fps == fps && child.bitrateBps == bitrateBps && child.iframeSeconds == iframeSeconds)
+        child.encoderParent = this
+        child.startedAtMs = startedAtMs
+        child.running.set(true)
+        child.cachedSps = cachedSps; child.cachedPps = cachedPps
+        consumers.add(child)
+    }
+    /** Ends only this destination; group encoder remains until its final member retires. */
+    fun releaseDestination() {
+        synchronized(transportLock) { closed = true; suspended = true; generation++ }
+        activeClient.disconnect()
+    }
+
     /** Drain-thread only. Makes the media callback fire once per transport generation. */
     private var mediaReported = false
 
@@ -400,6 +418,7 @@ class OutputPipeline(
 
     /** Runtime retune: no projection, reconnect or YouTube API dependency. */
     fun setVideoBitrate(bps: Int): Boolean {
+        encoderParent?.let { return it.setVideoBitrate(bps) }
         val active = codec ?: return false
         return try {
             active.setParameters(android.os.Bundle().apply {
@@ -414,6 +433,7 @@ class OutputPipeline(
 
     /** Ask the codec for a keyframe (used when a transport reconnects). */
     fun requestKeyframe() {
+        encoderParent?.let { it.requestKeyframe(); return }
         try {
             codec?.setParameters(android.os.Bundle().apply {
                 putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0)
@@ -503,45 +523,8 @@ class OutputPipeline(
                                     // MediaCodec contract guarantees before
                                     // the first frame; that path sends them.
                                 } else {
-                                    frameCount++
-                                    Probe.record(Probe.Stage.ENCODED_VIDEO, lane = diagnosticLane, ptsNs = info.presentationTimeUs * 1000)
-                                    val isKeyframe = (info.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME) != 0
-                                    if (!suspended && keyframeCadence.onFrame(info.presentationTimeUs, isKeyframe)) requestKeyframe()
-                                    if (isKeyframe && (keyframeCadence.lastGapUs ?: 0L) > KeyframeCadence.WARNING_GAP_US) {
-                                        Log.w(TAG, "[$id] observed keyframe gap exceeds 4 seconds")
-                                    }
-                                    if (suspended) {
-                                        Probe.record(Probe.Stage.TRANSPORT_WITHHELD, lane = diagnosticLane)
-                                        // Withheld during an outage. Nothing is queued for a dead socket.
-                                    } else if (awaitingKeyframe && !isKeyframe) {
-                                        Probe.record(Probe.Stage.TRANSPORT_WITHHELD, lane = diagnosticLane)
-                                        // A new transport starts only on a keyframe.
-                                    } else {
-                                        val client = synchronized(transportLock) {
-                                            if (closed || suspended || generation != current) null else activeClient
-                                        }
-                                        // Bounded backlog: a stalled transport must not flush
-                                        // seconds of stale video in a burst after it recovers.
-                                        if (client != null) when (backlog.onVideoFrame(client.getItemsInCache(), isKeyframe)) {
-                                            VideoBacklogPolicy.Action.SEND -> {
-                                                awaitingKeyframe = false
-                                                buffer.position(info.offset)
-                                                buffer.limit(info.offset + info.size)
-                                                val sendAt = Probe.start()
-                                                client.sendVideo(buffer, info)
-                                                Probe.record(Probe.Stage.TRANSPORT_ENQUEUE, sendAt, lane = diagnosticLane, queue = client.getItemsInCache())
-                                                if (!mediaReported && client.sentVideoFrames > 0L && client.bytesSend > 0L) {
-                                                    mediaReported = true
-                                                    onMediaSent?.invoke(current)
-                                                }
-                                            }
-                                            VideoBacklogPolicy.Action.DROP -> Probe.record(Probe.Stage.TRANSPORT_DROP, lane = diagnosticLane)
-                                            VideoBacklogPolicy.Action.DROP_AND_REQUEST_KEYFRAME -> {
-                                                Probe.record(Probe.Stage.TRANSPORT_DROP, lane = diagnosticLane)
-                                                requestKeyframe()
-                                                Log.w(TAG, "[$id] transport backlog: video withheld until a keyframe")
-                                            }
-                                        }
+                                    for (member in consumers) {
+                                        if (!member.closed) member.acceptEncoded(buffer.duplicate(), info)
                                     }
                                 }
                             }
@@ -565,7 +548,7 @@ class OutputPipeline(
                         val actualHeight = dimension("crop-bottom", rawHeight - 1) - dimension("crop-top") + 1
                         val rotation = dimension(MediaFormat.KEY_ROTATION)
                         val geometryError = OutputOrientationContract.mismatch(width, height, actualWidth, actualHeight, rotation)
-                        onVideoFormat?.invoke(actualWidth, actualHeight, geometryError)
+                        for (member in consumers) member.onVideoFormat?.invoke(actualWidth, actualHeight, geometryError)
                         if (geometryError != null) {
                             reportDrainDeath(geometryError)
                             break
@@ -574,6 +557,11 @@ class OutputPipeline(
                         val pps = format?.getByteBuffer("csd-1")
                         if (sps != null && pps != null) {
                             // Cache this encoder's own SPS/PPS for every later transport.
+                            for (member in consumers) {
+                                member.cachedSps = copyOf(sps)
+                                member.cachedPps = copyOf(pps)
+                                if (!member.closed) member.activeClient.setVideoInfo(sps.duplicate(), pps.duplicate(), null)
+                            }
                             cachedSps = copyOf(sps)
                             cachedPps = copyOf(pps)
                             if (!sentSpsPps) {
@@ -596,6 +584,54 @@ class OutputPipeline(
         }
     }
 
+    private var seenTransportGeneration = INITIAL_GENERATION
+    private fun acceptEncoded(buffer: ByteBuffer, info: MediaCodec.BufferInfo) {
+        val current = generation
+        if (current != seenTransportGeneration) {
+            seenTransportGeneration = current; mediaReported = false; awaitingKeyframe = true
+        }
+        frameCount++
+        Probe.record(Probe.Stage.ENCODED_VIDEO, lane = diagnosticLane, ptsNs = info.presentationTimeUs * 1000)
+        val isKeyframe = (info.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME) != 0
+        if (!suspended && keyframeCadence.onFrame(info.presentationTimeUs, isKeyframe)) requestKeyframe()
+        if (isKeyframe && (keyframeCadence.lastGapUs ?: 0L) > KeyframeCadence.WARNING_GAP_US) {
+            Log.w(TAG, "[$id] observed keyframe gap exceeds 4 seconds")
+        }
+        if (suspended) {
+            Probe.record(Probe.Stage.TRANSPORT_WITHHELD, lane = diagnosticLane)
+            // Withheld during an outage. Nothing is queued for a dead socket.
+        } else if (awaitingKeyframe && !isKeyframe) {
+            Probe.record(Probe.Stage.TRANSPORT_WITHHELD, lane = diagnosticLane)
+            // A new transport starts only on a keyframe.
+        } else {
+            val client = synchronized(transportLock) {
+                if (closed || suspended || generation != current) null else activeClient
+            }
+            // Bounded backlog: a stalled transport must not flush
+            // seconds of stale video in a burst after it recovers.
+            if (client != null) when (backlog.onVideoFrame(client.getItemsInCache(), isKeyframe)) {
+                VideoBacklogPolicy.Action.SEND -> {
+                    awaitingKeyframe = false
+                    buffer.position(info.offset)
+                    buffer.limit(info.offset + info.size)
+                    val sendAt = Probe.start()
+                    client.sendVideo(buffer, info)
+                    Probe.record(Probe.Stage.TRANSPORT_ENQUEUE, sendAt, lane = diagnosticLane, queue = client.getItemsInCache())
+                    if (!mediaReported && client.sentVideoFrames > 0L && client.bytesSend > 0L) {
+                        mediaReported = true
+                        onMediaSent?.invoke(current)
+                    }
+                }
+                VideoBacklogPolicy.Action.DROP -> Probe.record(Probe.Stage.TRANSPORT_DROP, lane = diagnosticLane)
+                VideoBacklogPolicy.Action.DROP_AND_REQUEST_KEYFRAME -> {
+                    Probe.record(Probe.Stage.TRANSPORT_DROP, lane = diagnosticLane)
+                    requestKeyframe()
+                    Log.w(TAG, "[$id] transport backlog: video withheld until a keyframe")
+                }
+            }
+        }
+    }
+
     private fun copyOf(buffer: ByteBuffer): ByteArray {
         val bytes = ByteArray(buffer.remaining())
         buffer.duplicate().get(bytes)
@@ -607,7 +643,7 @@ class OutputPipeline(
         // false first, so an orderly stop never reaches the callback.
         if (!running.get()) return
         lastError = message
-        onFatal?.invoke(message)
+        for (member in consumers) if (!member.closed) member.onFatal?.invoke(message)
     }
 
     /**
@@ -618,6 +654,9 @@ class OutputPipeline(
      * codec and surface.
      */
     fun release() {
+        encoderParent?.let { parent ->
+            releaseDestination(); running.set(false); parent.consumers.remove(this); return
+        }
         check(Thread.currentThread() !== drainThread) { "drain thread cannot synchronously release itself" }
         releaseCompletion.runOnce {
             synchronized(transportLock) {

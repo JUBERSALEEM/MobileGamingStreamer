@@ -22,6 +22,7 @@ internal class IsolatedEncoderSurface(
     private val ready = CountDownLatch(1)
     private val producerRetired = CountDownLatch(1)
     @Volatile private var setupError: Throwable? = null
+    private var producerClosed = false
     private val worker: Thread
     init {
         GLES20.glGenTextures(2, textures, 0)
@@ -66,6 +67,8 @@ internal class IsolatedEncoderSurface(
     fun invalidate() = mailbox.invalidate()
     /** Parent FBO names are context-local; textures remain alive until consumer exit. */
     fun retireProducer() {
+        if (producerClosed) return
+        producerClosed = true
         mailbox.close()
         GLES20.glDeleteFramebuffers(2, fbos, 0)
         producerRetired.countDown()

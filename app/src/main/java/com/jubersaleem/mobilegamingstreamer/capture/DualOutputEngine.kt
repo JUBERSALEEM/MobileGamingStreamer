@@ -160,6 +160,10 @@ internal class DualOutputEngine(
      */
     @Volatile
     private var refusal: String = ""
+    private val encodeGroups = EncoderGroupPlan.groups(inputs.map { EncoderGroupPlan.Member(it.id, it.profile, it.iframeSeconds) })
+    private fun groupFor(id: String) = encodeGroups.first { group -> group.any { it.id == id } }
+    private fun groupAlive(id: String) = groupFor(id).any { state.byId(it.id)?.state?.isTerminal == false }
+    private val retiredDestinations = HashSet<String>()
     private var admittedEncoders: Map<String, String> = emptyMap()
 
     /** Human-readable refusal from the last failed start(), for the status line. */
@@ -356,7 +360,8 @@ internal class DualOutputEngine(
         // An empty input list is the capture-only instrumentation fixture;
         // it creates no codec and must not depend on encoder availability.
         if (inputs.isNotEmpty()) {
-            val admission = EncoderWorkloadReader.evaluate(inputs.map { input ->
+            val admission = EncoderWorkloadReader.evaluate(encodeGroups.map { group ->
+                val input = inputs.first { it.id == group.first().id }
                 val (w, h) = input.profile.dimensions()
                 EncoderWorkloadAdmission.Request(input.id, w, h, input.profile.fps,
                     input.profile.effectiveVideoBitrateKbps() * 1000, input.profile.encoderName)
@@ -577,7 +582,7 @@ internal class DualOutputEngine(
             fps = com.jubersaleem.mobilegamingstreamer.destinations
                 .DestinationProfileRules.snapFps(input.profile.fps),
             bitrateBps = input.profile.effectiveVideoBitrateKbps() * 1000,
-            encoderName = admittedEncoders.getValue(input.id),
+            encoderName = admittedEncoders.getValue(groupFor(input.id).first().id),
             transport = pipelineTransport(input.id),
             onFatal = { message -> outputFaulted(input.id, message) },
             onMediaSent = { generation -> promoteToLive(input.id, generation) },
@@ -587,6 +592,18 @@ internal class DualOutputEngine(
             diagnosticLane = inputs.indexOf(input) + 1,
             onVideoFormat = { width, height, error -> callbacks.onVideoFormat(input.id, width, height, error) }
         )
+
+        val leader = groupFor(input.id).first().id
+        if (leader != input.id) {
+            val parent = outputs[leader]
+            if (parent == null) {
+                output.release(); failOutput(input.id, FailureReason.ENCODER_UNAVAILABLE); return
+            }
+            parent.attachConsumer(output)
+            outputs[input.id] = output
+            connectPipeline(input, output)
+            return
+        }
 
         val encoderSurface = output.startEncoder()
         if (encoderSurface == null) {
@@ -638,6 +655,10 @@ internal class DualOutputEngine(
             presentation.awaitCompletion()
             return
         }
+        connectPipeline(input, output)
+    }
+
+    private fun connectPipeline(input: PipelineInput, output: OutputPipeline) {
         output.connect(input.url)
         synchronized(stateLock) {
             // Connection callbacks may already have installed the media deadline.
@@ -1116,10 +1137,10 @@ internal class DualOutputEngine(
 
     private fun snapshot(): List<Pipeline> = synchronized(frameLock) {
         pipelines.filter { pipeline ->
-            val lifecycle = state.byId(pipeline.id)
-            // A recovering output has no transport. Its frames are withheld, not queued.
-            lifecycle != null && lifecycle.state.isActive &&
-                lifecycle.state != PipelineState.RECONNECTING
+            groupFor(pipeline.id).any { member ->
+                val lifecycle = state.byId(member.id)
+                lifecycle != null && lifecycle.state.isActive && lifecycle.state != PipelineState.RECONNECTING
+            }
         }
     }
 
@@ -1338,8 +1359,16 @@ internal class DualOutputEngine(
 
     /** Only the render owner retires window surfaces, between frame passes. */
     private fun retireTerminalPipelinesOnRenderThread() {
+        for (input in inputs) {
+            if (state.byId(input.id)?.state?.isTerminal == true && retiredDestinations.add(input.id)) {
+                val output = outputs[input.id] ?: continue
+                retiredReleases["destination:${input.id}"] = ResourceCompletion().submitOnce(java.util.concurrent.Executor { task ->
+                    Thread(task, "MGS-destination-retire").apply { isDaemon = true; start() }
+                }) { output.releaseDestination() }
+            }
+        }
         val retired = synchronized(frameLock) {
-            val terminal = pipelines.filter { state.byId(it.id)?.state?.isTerminal == true }
+            val terminal = pipelines.filter { !groupAlive(it.id) }
             pipelines.removeAll(terminal.toSet())
             terminal
         }
@@ -1352,6 +1381,9 @@ internal class DualOutputEngine(
             val completion = ResourceCompletion().submitOnce(java.util.concurrent.Executor { task ->
                 Thread(task, "MGS-retire-${pipeline.id}").apply { isDaemon = true; start() }
             }) {
+                for (member in groupFor(pipeline.id)) {
+                    if (member.id != pipeline.id) outputs.remove(member.id)?.release()
+                }
                 pipeline.output.release() // stopping codec releases native swap backpressure
                 pipeline.presentation.awaitCompletion()
             }
@@ -1498,6 +1530,8 @@ internal class DualOutputEngine(
             }
         }
 
+        for (output in outputs.values) retirementSteps.attempt { output.release() }
+        outputs.clear()
         retirementSteps.attempt { captureSurface?.release() }
         captureSurface = null
         retirementSteps.attempt { surfaceTexture?.setOnFrameAvailableListener(null) }

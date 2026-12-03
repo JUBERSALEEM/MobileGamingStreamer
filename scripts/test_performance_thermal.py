@@ -24,9 +24,9 @@ classes = Path(tempfile.mkdtemp(prefix='classes-', dir=out))
 base = root / 'app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture'
 test = root / 'app/src/test/java/com/jubersaleem/mobilegamingstreamer/capture'
 names = ['FramePacing', 'OutputFramePacing', 'OutputFrameClock', 'DirectSceneGeometry',
-         'ThermalWorkloadPolicy', 'EncoderWorkloadAdmission', 'OutputFrameMailbox']
+         'ThermalWorkloadPolicy', 'EncoderWorkloadAdmission', 'OutputFrameMailbox', 'EncoderConfig', 'EncoderGroupPlan', 'DualOutputPlan', 'DestinationRouting', 'PipelineLifecycle', 'OutputReconnectPolicy']
 tests = ['OutputClockIsolationTest', 'DirectSceneGeometryTest', 'ThermalWorkloadPolicyTest',
-         'EncoderWorkloadAdmissionTest', 'OutputFrameMailboxTest']
+         'EncoderWorkloadAdmissionTest', 'OutputFrameMailboxTest', 'EncoderGroupPlanTest', 'DualOutputPipelineTest', 'DestinationRoutingTest']
 # Existing assertion bridge requires explicit imports, not wildcard. Bodies unchanged.
 imports = '\n'.join('import org.junit.Assert.' + x for x in
     ['assertEquals', 'assertTrue', 'assertFalse', 'assertNull', 'assertNotNull', 'assertArrayEquals', 'fail'])
@@ -35,7 +35,7 @@ for name in tests:
     path = classes.parent / (name + '.kt')
     path.write_text((test / (name + '.kt')).read_text().replace('import org.junit.Assert.*', imports))
     copies.append(path)
-main = [base / (name + '.kt') for name in names] + [base / 'VideoBacklogPolicy.kt']
+main = [base / (name + '.kt') for name in names] + [base / 'VideoBacklogPolicy.kt', base.parent / 'destinations/DestinationProfile.kt']
 bridge = root / 'tools/jvm-harness'
 command = [str(java), '-Xmx1g', '-cp', kernel[0], 'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler',
     '-no-stdlib', '-no-reflect', '-cp', std[0], '-d', str(classes)]

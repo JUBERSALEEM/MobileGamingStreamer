@@ -198,11 +198,11 @@ object DestinationRouting {
         // encoder and one socket PER DESTINATION, so the ceiling counts
         // destinations, not distinct profiles. Only the verified number runs.
         val max = DualOutputPlan.MAX_INDEPENDENT_PIPELINES
-        if (requested.size > max) {
-            val extras = requested.drop(max).map { it.label }
+        if (groups.size > max) {
+            val extras = groups.drop(max).flatten().map { it.label }
             return Routed(
                 emptyList(),
-                Refusal.TooManyOutputs(requested.size, max, extras)
+                Refusal.TooManyOutputs(groups.size, max, extras)
             )
         }
 
