@@ -20,7 +20,7 @@ class PerformanceThermalWiring(unittest.TestCase):
         self.assertIn('frameAvailableLock.wait(waitMs)', s)
         self.assertIn('nextWakeDelayMs(wakeNowNs, pipeline.id in continuousOutputs)', s)
         self.assertLess(s.index('EncoderWorkloadReader.evaluate'), s.index('if (!initEgl())'))
-        self.assertIn('encoderName = admittedEncoders.getValue(input.id)', s)
+        self.assertIn('encoderName = admittedEncoders.getValue(groupFor(input.id).first().id)' , s)
         self.assertIn('if (!hasLatchedFrame)', s)
         self.assertIn('texture.updateTexImage()', s)
 
