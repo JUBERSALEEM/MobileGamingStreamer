@@ -43,7 +43,8 @@ object DestinationRouting {
         val destinationId: String,
         val label: String,
         val profile: DestinationProfile,
-        val route: Route
+        val route: Route,
+        val encoderGroupId: String? = null
     ) {
         val orientationWord: String
             get() = if (profile.orientation.name == "PORTRAIT") "PORTRAIT" else "LANDSCAPE"
@@ -53,7 +54,8 @@ object DestinationRouting {
         /** Honest one-liner. Never contains a URL or key. */
         fun describe(): String {
             val (w, h) = dimensions()
-            val how = if (route == Route.INDEPENDENT_PIPELINE) "own encoder" else "shared encoder"
+            val how = if (route == Route.SHARED_ENCODER) "shared encoder"
+                else encoderGroupId?.let { "shared subgroup $it" } ?: "own encoder"
             return "$label $orientationWord ${w}x$h · $how"
         }
     }
@@ -194,9 +196,8 @@ object DestinationRouting {
             return Routed(bound, null)
         }
 
-        // Several distinct outputs: independent pipelines. The engine opens one
-        // encoder and one socket PER DESTINATION, so the ceiling counts
-        // destinations, not distinct profiles. Only the verified number runs.
+        // Several distinct outputs: one encoder per compatible subgroup, but
+        // one independent transport per destination. The ceiling counts codecs.
         val max = DualOutputPlan.MAX_INDEPENDENT_PIPELINES
         if (groups.size > max) {
             val extras = groups.drop(max).flatten().map { it.label }
@@ -221,9 +222,10 @@ object DestinationRouting {
             }
         }
 
-        val bound = groups.flatten().map {
-            Bound(it.destinationId, it.label, it.profile, Route.INDEPENDENT_PIPELINE)
-        }
+        val bound = groups.flatMap { group -> group.map {
+            Bound(it.destinationId, it.label, it.profile, Route.INDEPENDENT_PIPELINE,
+                if (group.size > 1) group.first().destinationId else null)
+        } }
         return Routed(bound, null)
     }
 

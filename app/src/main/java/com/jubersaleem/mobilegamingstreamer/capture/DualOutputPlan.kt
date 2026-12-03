@@ -153,8 +153,8 @@ object DualOutputPlan {
             )
         }
 
-        // Differing outputs: each destination gets its own encoder and socket,
-        // so the ceiling counts destinations (the same rule as DestinationRouting).
+        // Differing outputs share only complete compatible subgroup keys.
+        // Admission counts codecs; all destination transports stay represented.
         val groupCount = EncoderGroupPlan.groups(assignments.map { EncoderGroupPlan.Member(it.destinationId, it.profile, EncoderConfig.DEFAULT_IFRAME_SECONDS) }).size
         if (groupCount > MAX_INDEPENDENT_PIPELINES) {
             return Result.failure(
