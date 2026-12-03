@@ -390,9 +390,9 @@ class RtmpBroadcastService : Service() {
     private val sessionHeartbeat = object : Runnable {
         override fun run() {
             if (display != null || activeDualEngine != null) {
-                val oldPreviewBudget = ThermalWorkloadMonitor.previewFps
+                val oldPreviewBudget = ThermalWorkloadMonitor.state.value
                 ThermalWorkloadMonitor.sample()
-                if (oldPreviewBudget != ThermalWorkloadMonitor.previewFps) {
+                if (oldPreviewBudget != ThermalWorkloadMonitor.state.value) {
                     // Update notification explanation, not publication/LIVE state.
                     try { notifications.notify(NOTIFICATION_ID, notification(currentMessage)) } catch (_: RuntimeException) { }
                 }

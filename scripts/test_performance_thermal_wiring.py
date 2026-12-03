@@ -50,5 +50,17 @@ class PerformanceThermalWiring(unittest.TestCase):
         for token in ('transition.outgoing', 'transition.upcoming', 'BackgroundMode.BLUR', 'layer.crop'):
             self.assertIn(token, s)
 
+    def test_detached_preview_has_no_egl_query_fast_path_and_keeps_retirement(self):
+        text = (APP / 'capture/NativeScenePreview.kt').read_text()
+        draw = text.split('fun draw(texture:', 1)[1].split('private fun closeSurface()', 1)[0]
+        fast = 'if (acquired == null && request == null) return'
+        self.assertIn(fast, draw)
+        self.assertLess(draw.index(fast), draw.index('EGL14.eglGetCurrentDisplay()'))
+        self.assertIn('if (acquired !== request)', draw)
+        self.assertIn('closeSurface()', draw)
+        publish = text.split('fun publishCapture(', 1)[1].split('fun endCapture(', 1)[0]
+        self.assertLess(publish.index('if (epoch != captureEpoch) return'), publish.index('val previous'))
+        self.assertLess(publish.index('previous.height == height) return'), publish.index('captureSession.value ='))
+
 if __name__ == '__main__':
     unittest.main()

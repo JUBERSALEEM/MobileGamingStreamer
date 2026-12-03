@@ -18,7 +18,8 @@ object ThermalWorkloadMonitor {
     private var policy = ThermalWorkloadPolicy()
     private var power: PowerManager? = null
     @Volatile private var status: Int? = null
-    data class Observation(val status: Int?, val atMs: Long)
+    data class Observation(val status: Int?, val atMs: Long,
+        val headroom: Float? = null, val headroomAtMs: Long? = null)
     @Volatile var observation = Observation(null, 0L); private set
     private val outputMutable = MutableStateFlow<Map<String, String>>(emptyMap())
     val outputState = outputMutable.asStateFlow()
@@ -52,7 +53,7 @@ object ThermalWorkloadMonitor {
             headroom = try { power?.getThermalHeadroom(10)?.takeIf { it.isFinite() } }
                 catch (_: RuntimeException) { null }
         }
-        observation = Observation(status, now)
+        observation = Observation(status, now, headroom, lastHeadroomMs.takeIf { it >= 0L })
         val next = policy.update(now, status, headroom)
         previewFps = next.previewFps
         if (mutable.value != next) mutable.value = next

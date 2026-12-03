@@ -184,6 +184,8 @@ object PipelineRecording {
         val memory = Debug.MemoryInfo().also { Debug.getMemoryInfo(it) }
         val thermal = if (Build.VERSION.SDK_INT >= 29)
             app?.getSystemService(PowerManager::class.java)?.currentThermalStatus else null
+        val monitor = com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.observation
+        val monitorNow = SystemClock.elapsedRealtime()
         val capture = com.arcstream.studio.capture.ScreenCaptureRegistry.diagnostics.value
         val captureHealth = JSONObject().put("state", capture.sessionState)
             .put("projectionActive", capture.projectionActive).put("virtualDisplayActive", capture.virtualDisplayActive)
@@ -197,6 +199,11 @@ object PipelineRecording {
             .putNullable("destinationStatusAgeMs", snapshot.atMs.takeIf { it > 0L }?.let { SystemClock.elapsedRealtime() - it })
             .put("resources", resources).put("processCpuMs", Process.getElapsedCpuTime())
             .put("pssKb", memory.totalPss).put("gcCumulative", gc).putNullable("thermalStatus", thermal)
+            .putNullable("thermalHeadroom", monitor.headroom)
+            .put("thermalHeadroomForecastSeconds", 10)
+            .putNullable("thermalHeadroomSampleAgeMs", monitor.headroomAtMs?.let { (monitorNow - it).coerceAtLeast(0L) })
+            .putNullable("thermalMonitorObservationAgeMs", monitor.atMs.takeIf { it > 0L }?.let { (monitorNow - it).coerceAtLeast(0L) })
+            .put("localMonitorPolicy", com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.state.value.message)
             .put("localMonitorBudgetFps", com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.previewFps)
             .put("localMonitorThermallyConstrained", com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.state.value.constrained)
             .put("receiverPlaybackFps", JSONObject.NULL).put("wireTransmissionFps", JSONObject.NULL))

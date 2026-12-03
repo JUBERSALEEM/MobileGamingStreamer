@@ -42,6 +42,14 @@ class ThermalWorkloadPolicy {
                 }
             } else recoverySince = null
         }
+        if (budget.constrained) budget = budget.copy(message =
+            "Local preview cap ${budget.previewFps} FPS (not stream FPS). Encoded targets and audio unchanged. " +
+                when {
+                    pressure -> "Thermal pressure observed; OS status ${validStatus ?: "unavailable"}."
+                    cool -> "Waiting for two minutes of stable cool evidence before restoring preview."
+                    validStatus == null -> "Thermal status unavailable; cool recovery not confirmed."
+                    else -> "OS status $validStatus; cool recovery not yet confirmed."
+                })
         if (!budget.constrained) budget = budget.copy(message = when {
             pressure -> "Thermal pressure observed; monitoring persistence. Output quality unchanged."
             validStatus == null -> "Thermal status unavailable. Output quality unchanged."
@@ -61,11 +69,28 @@ class ThermalWorkloadPolicy {
 /** Owner-thread pacing for the optional local monitor only. No clock advances on a skipped draw. */
 internal class PreviewFrameClock {
     private var lastNs: Long? = null
+    private var nextDueNs = 0L
+    private var previousFps = 0
+
     fun take(nowNs: Long, fps: Int): Boolean {
+        val cap = fps.coerceIn(1, 60)
+        val period = 1_000_000_000L / cap
         val previous = lastNs
-        if (previous != null && nowNs >= previous && nowNs - previous < 1_000_000_000L / fps.coerceIn(1, 60)) return false
+        // Rebase to the last actual draw on budget changes: reducing a cap
+        // cannot admit an extra immediate frame; recovery does not replay debt.
+        if (cap != previousFps) {
+            nextDueNs = previous?.plus(period) ?: nowNs
+            previousFps = cap
+        }
+        if (previous == null || nowNs < previous) nextDueNs = nowNs
+        val slack = minOf(1_000_000L, period / 10)
+        if (nowNs + slack < nextDueNs) return false
+        // Advance the target phase, not lastDraw+period: that minimum-gap
+        // scheme quantized a60fps preview to45fps on90Hz and48fps on144Hz.
+        nextDueNs = if (nowNs - nextDueNs > period * 4) nowNs + period
+            else nextDueNs + ((nowNs + slack - nextDueNs) / period + 1) * period
         lastNs = nowNs
         return true
     }
-    fun reset() { lastNs = null }
+    fun reset() { lastNs = null; nextDueNs = 0; previousFps = 0 }
 }

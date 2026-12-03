@@ -1,0 +1,5 @@
+test classes: 2
+FAIL com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadPolicyTest.previewSixtyKeepsTargetPhaseAcrossHighRefreshSources: java.lang.AssertionError: 90 Hz source admitted 450 preview frames instead of600 @ com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadPolicyTest(ThermalWorkloadPolicyTest.kt:62)
+FAIL com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadPolicyTest.previewThermalCapsAndRecoveryNeverReplayMissedWork: java.lang.AssertionError: expected true @ com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadPolicyTest(ThermalWorkloadPolicyTest.kt:69)
+FAIL com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadPolicyTest.retainedCriticalCapDoesNotMisreportStreamFpsOrCurrentCriticalPressure: java.lang.AssertionError: expected true @ com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadPolicyTest(ThermalWorkloadPolicyTest.kt:86)
+=== 5 passed, 3 failed ===

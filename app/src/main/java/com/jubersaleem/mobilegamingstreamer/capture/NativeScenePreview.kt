@@ -18,8 +18,11 @@ internal object NativeScenePreviewRegistry {
     }
     @Synchronized fun publishCapture(epoch: Long, width: Int, height: Int) {
         if (epoch != captureEpoch) return
-        val next = com.arcstream.studio.capture.ScreenCapture.Session(com.arcstream.studio.capture.ScreenCapture.State.LIVE, width, height)
-        if (captureSession.value != next) captureSession.value = next
+        val previous = captureSession.value
+        if (previous.state == com.arcstream.studio.capture.ScreenCapture.State.LIVE &&
+            previous.width == width && previous.height == height) return
+        captureSession.value = com.arcstream.studio.capture.ScreenCapture.Session(
+            com.arcstream.studio.capture.ScreenCapture.State.LIVE, width, height)
     }
     @Synchronized fun endCapture(epoch: Long) {
         if (epoch != captureEpoch) return
@@ -58,11 +61,14 @@ internal class NativeScenePreview {
 
     fun draw(texture: Int, matrix: FloatArray, width: Int, height: Int) {
         NativeScenePreviewRegistry.publishCapture(captureEpoch, width, height)
+        val acquired = NativeScenePreviewRegistry.acquire()
+        // Background gameplay commonly has no local monitor. Avoid four EGL
+        // driver queries per frame, but still retire a previously attached view.
+        if (acquired == null && request == null) return
         val display = EGL14.eglGetCurrentDisplay()
         val context = EGL14.eglGetCurrentContext()
         val previousDraw = EGL14.eglGetCurrentSurface(EGL14.EGL_DRAW)
         val previousRead = EGL14.eglGetCurrentSurface(EGL14.EGL_READ)
-        val acquired = NativeScenePreviewRegistry.acquire()
         try {
             if (acquired !== request) {
                 closeSurface()
