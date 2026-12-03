@@ -227,7 +227,7 @@ internal class DualOutputEngine(
         }
         override fun onCapturedContentResize(width: Int, height: Int) {
             if (released.get() || !running.get()) return
-            captureSizes.offer(width, height)
+            captureSizes.offer(width, height, CaptureSizeMailbox.Requester.PROJECTION_CONTENT)
             synchronized(frameAvailableLock) { frameAvailableLock.notifyAll() }
         }
     }
@@ -1110,7 +1110,7 @@ internal class DualOutputEngine(
         hasLatchedFrame = false
         synchronized(frameAvailableLock) { frameAvailable = false }
         captureGeneration.incrementAndGet()
-        captureEvent("resize_begin", "requested=${size.width}x${size.height}")
+        captureEvent("resize_begin", "requested=${size.width}x${size.height} requester=${size.requester}")
         texture.setDefaultBufferSize(size.width, size.height)
         capture.resize(size.width, size.height, densityDpi)
         sourceWidth = size.width

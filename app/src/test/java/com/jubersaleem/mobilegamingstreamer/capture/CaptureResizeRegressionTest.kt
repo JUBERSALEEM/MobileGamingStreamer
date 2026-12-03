@@ -37,6 +37,14 @@ class CaptureResizeRegressionTest {
         assertTrue(scene.contains("current.resize(width, height, densityDpi)"))
     }
 
+    @Test fun coalescedSizeRetainsActualRequestProvenance() {
+        val sizes = CaptureSizeMailbox()
+        sizes.offer(640, 360)
+        sizes.offer(1080, 2400, CaptureSizeMailbox.Requester.PROJECTION_CONTENT)
+        assertEquals(CaptureSizeMailbox.Size(1080, 2400, CaptureSizeMailbox.Requester.PROJECTION_CONTENT), sizes.take())
+        assertNull(sizes.take())
+    }
+
     @Test fun rotationBurstKeepsNewestSizeAndStopDropsIt() {
         repeat(120) {
             val sizes = CaptureSizeMailbox()

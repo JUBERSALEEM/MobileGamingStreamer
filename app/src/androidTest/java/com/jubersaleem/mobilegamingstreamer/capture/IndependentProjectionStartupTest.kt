@@ -84,16 +84,19 @@ class IndependentProjectionStartupTest {
                     events.clear()
                     capture.onDisplaySizeChanged(w,h)
                     val until = SystemClock.elapsedRealtime() + 7_000
+                    val observed = java.util.ArrayDeque<String>()
                     var applied = false
                     var acquiredAfter = false
                     while (SystemClock.elapsedRealtime() < until && !acquiredAfter) {
                         val event = events.poll(100, TimeUnit.MILLISECONDS) ?: continue
+                        if (observed.size == 8) observed.removeFirst()
+                        observed.addLast(event)
                         if (event.contains("stage=resize_applied ") && event.contains("source=${w}x$h ")) applied = true
                         if (applied && event.contains("stage=first_frame_after_resize ")) acquiredAfter = true
                         assertTrue("Capture deadline or acquisition failure: $event",
                             !event.contains("stage=frame_deadline ") && !event.contains("stage=latch_failed "))
                     }
-                    assertTrue("No applied ${w}x$h resize followed by real capture acquisition", applied && acquiredAfter)
+                    assertTrue("No applied ${w}x$h resize followed by real capture acquisition; applied=$applied running=${capture.isRunning}; events=" + observed.joinToString(";"), applied && acquiredAfter)
                     assertTrue("Capture worker terminated during resize", capture.isRunning)
                 }
             }
