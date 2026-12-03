@@ -27,25 +27,22 @@ internal class IsolatedEncoderSurface(
     private var producerClosed = false
     private val worker: Thread
     init {
-        GLES20.glGenTextures(2, textures, 0)
-        GLES20.glGenFramebuffers(2, fbos, 0)
-        for (i in textures.indices) {
-            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, textures[i])
-            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
-            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
-            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
-            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
-            GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D, 0, GLES20.GL_RGBA, width, height, 0, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, null)
-            GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, fbos[i])
-            GLES20.glFramebufferTexture2D(GLES20.GL_FRAMEBUFFER, GLES20.GL_COLOR_ATTACHMENT0, GLES20.GL_TEXTURE_2D, textures[i], 0)
-            check(GLES20.glCheckFramebufferStatus(GLES20.GL_FRAMEBUFFER) == GLES20.GL_FRAMEBUFFER_COMPLETE)
-        }
-        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
         worker = Thread(::consume, "MGS-encoder-present").apply { isDaemon = true; start() }
-        if (!ready.await(2, TimeUnit.SECONDS) || setupError != null) {
+        try {
+            check(ready.await(2, TimeUnit.SECONDS) && setupError == null) { "Encoder EGL worker unavailable: ${setupError?.javaClass?.simpleName}" }
+            GLES20.glGenFramebuffers(2, fbos, 0)
+            for (i in textures.indices) {
+                GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, fbos[i])
+                GLES20.glFramebufferTexture2D(GLES20.GL_FRAMEBUFFER, GLES20.GL_COLOR_ATTACHMENT0, GLES20.GL_TEXTURE_2D, textures[i], 0)
+                check(GLES20.glCheckFramebufferStatus(GLES20.GL_FRAMEBUFFER) == GLES20.GL_FRAMEBUFFER_COMPLETE)
+            }
+        } catch (error: Throwable) {
             retireProducer()
-            throw IllegalStateException("Encoder EGL worker unavailable", setupError)
-        }
+            // Startup only. Native completion retains the parent/capture lease even
+            // if the outer startup deadline has already refused the session.
+            awaitCompletion()
+            throw error
+        } finally { GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0) }
     }
     /** Called only on the producer owner. Never waits for a consumer or a free slot. */
     fun submit(ptsNs: Long, draw: () -> Boolean): Boolean {
@@ -86,6 +83,19 @@ internal class IsolatedEncoderSurface(
             context = EGL14.eglCreateContext(display, config, parent, intArrayOf(EGL14.EGL_CONTEXT_CLIENT_VERSION, 2, EGL14.EGL_NONE), 0)
             check(context != EGL14.EGL_NO_CONTEXT && EGL14.eglMakeCurrent(display, window, window, context))
             check(program.build())
+            // Shared textures are created AND destroyed on this worker's context.
+            // A failed context creation therefore cannot leak producer allocations.
+            GLES20.glGenTextures(2, textures, 0)
+            for (texture in textures) {
+                GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, texture)
+                GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
+                GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
+                GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
+                GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
+                GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D, 0, GLES20.GL_RGBA, width, height, 0, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, null)
+            }
+            check(GLES20.glGetError() == GLES20.GL_NO_ERROR)
+            GLES20.glFinish() // startup allocation visibility, never the producer frame loop
             ready.countDown()
             val identity = FloatArray(16).also { android.opengl.Matrix.setIdentityM(it, 0) }
             while (true) {
