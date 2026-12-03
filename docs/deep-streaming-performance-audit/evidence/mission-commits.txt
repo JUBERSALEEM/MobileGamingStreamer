@@ -1,3 +1,18 @@
-9bd1ae737380f71aecbe45ce6f5a2390acc46b55 test: keep projection fixture awake and retain consent and capture failure evidence
-f09e8e778d9253ed5b30e5283b328e6d710e0efa docs: preserve deep streaming regression matrix and retrieve first candidate failure
 cef7f6a4ccb7bd679a9b320543271dc57c116b25 fix: bound capture freshness across repeated resize and exercise real projection in CI
+f09e8e778d9253ed5b30e5283b328e6d710e0efa docs: preserve deep streaming regression matrix and retrieve first candidate failure
+9bd1ae737380f71aecbe45ce6f5a2390acc46b55 test: keep projection fixture awake and retain consent and capture failure evidence
+5a4ca7c5b143af84e23431686bb9f39ce5901520 ci: retrieve exact deep-audit candidate identity full failures and native statuses
+463cd9ed2c7e23a04b3cfd9f937e57076ae1b854 fix: evaluate acquisition and deadline even while resize requests keep arriving
+11de5541b1b385d53cbd52430107a7aadfae6b38 ci: retain capture platform evidence and run full suites even after repeat failure
+a3e5875c613223ca8b0119d436b5a54d36097b79 test: verify corrected resize freshness wiring and forbid deadline-starving continue
+5c2c35ab4d27608c8e734e2767013a92dbd4736c test: scroll real landscape consent dialog to its offscreen affirmative control
+02f5e914d8405a64616fd1d43e7790f83a32df88 docs: preserve failed runs and evidence-based consent fixture diagnosis
+4c237df049be1cbabe14a563d299a3fff1b7de3e test: preserve resize requester provenance and last acquisition lifecycle edges on failure
+6f2bc720f5491fa371c625c68a2500bea354b2d9 test: compare static and changing capture sources without weakening resize regression
+6958f9fea53489a7a0896ab5a7cad1e5cf5d4591 docs: preserve real repeated-resize failure rather than accepting green unit suites
+c8e7c58d128084f4f1833cca6e6ad2562aa9df7a test: drive authoritative content rotations rather than superseded fallback sizes on Android34+
+de7024bb8d1fe93ba55f2781ba29288e17e955ad docs: reject synthetic size false failure using actual fresh-acquisition trace
+2d2dcb8591e34625362bd8024e6982d36b2fed9b fix: drain pending capture buffers across resize without accepting stale readiness
+1426fcd3542fcd0528097d9fbd1868782f7d5638 docs: record actual content-rotation failure and pending-buffer ownership correction
+3dd604d91ee0a8587f93e8df336c350e1eac8435 ci: publish separate scoped subsystem counts for exact deep-audit source
+918115398c5f1197722984a200bae5fcc0a14ac2 ci: pin final deep-audit evidence default and independently retrieve binary identity

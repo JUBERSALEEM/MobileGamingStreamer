@@ -30,3 +30,25 @@ Android full app2777/0/0/0, scene231/0/0/0, RTMP67/0/0/0,20chatiterations80tests
 ## Run47128850713/sourcec8e7c58 — real orientation failure retained
 
 Android app2777/0/0/0,scene231/0/0/0,RTMP67/0/0/0,chat80/0/0/0,compile/package/signature/lint/install/launch PASS. Native6PASS/1FAIL/3SKIP: initial orientation cases and repeated STATIC real rotations pass; repeated MOVING real rotations fails after applied2400x1080, pending arrival19/acquisition18. No superseded-size ambiguity in this failure. Overall FAIL. Source2d2dcb8 corrects pending-notification loss and strengthens both rotation arms to12transitions each. Local focused107PASS; final intended run47132165079 pending. Historical statuses/stack preserved in evidence/orientation-native.json and real-orientation-extracted.json.
+
+## Final exact-source result:47132165079/source2d2dcb8 — SUCCESS
+
+| Gate | Result |
+|---|---|
+| Compile production/instrumentation and affected modules | PASS |
+| Full app unit suite |2780tests/0fail/0error/0skip|
+| Full scene-engine |231/0/0/0|
+| Full RTMP transport |67/0/0/0|
+| Original chat class20forced repetitions |80tests/0fail/0skip|
+| Lint (app, scene-engine, RTMP) |PASS|
+| APK signature/package/version |PASS|
+| Emulator install / Activity Status:ok / live PID |PASS|
+| Native instrumentation |7PASS/0FAIL/3assumption skips|
+| Local focused pure policies |107PASS/0FAIL,14classes|
+| Local pipeline harness |214PASS/0FAIL,25classes|
+
+Native passes: two initial real projection/orientation cases, STATIC12real rotations, MOVING12real rotations, fenced stalled-consumer/sibling/pixel-integrity case, two independent GPU scene resize/retire cases. Each requested rotation requires actual Android content requester, matching-orientation size application, then real acquisition within unchanged7s; engine alive, no deadline/read-failure event. Capture fixture uses NO encoder/network, so this does not prove capture-to-real-encoder/receiver performance. Three encoder1440p60 capacity cases are assumption skips due to absent capable hardware codec; never count them as passes.
+
+Separate explicitly scoped UNIT selections from final current-junit.json (overlap; do not sum): EGL/render/scene/mailbox1097; capture resize/freshness14; encoder/group/profile/routing104; thermal15; AV/audio/clock/drift89; RTMP/transport/delivery-isolation97. Each0fail/0error/0skip. Selector terms/class counts preserved in delivery-extracted.json and evidence workflow. Class-name census is not comprehensive native/device subsystem certification.
+
+Evidence retrieval dispatch47133937441 targets EXACT47132165079 (push47133941051 instead used its historical default; not used as delivery evidence). Source2d2dcb8 was compiled and packaged before instrumentation; later commits are evidence/documents only. All historical failures above remain failures; no old APK substituted.

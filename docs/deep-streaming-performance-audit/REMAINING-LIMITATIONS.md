@@ -11,3 +11,7 @@
 - Thermal policy limits speculative work, not encoded-quality adaptation; physical benefit unmeasured.
 
 Mission remains IN PROGRESS until root cause/correction and requested verification gates are established. No audit-only completion claim.
+
+## Final checkpoint update
+
+New exact-source Android/native verification PASS for2d2dcb8, including24actual rotations. This replaces the earlier pending new-CI bullet, NOT physical acceptance. The pending-notification discard and deadline-renewal/starvation hazards are corrected/tested. Original Samsung incident causal equivalence is still unconfirmed without its binary hash/trace and device reproduction. No actual GPU/CPU/thermal/endurance/receiver/AV measurements, supported-concurrency proof, platform context-loss recovery, fresh-consent VD recreation stress or complete real-network partial-failure test was performed. No unconditional mission completion claim.
