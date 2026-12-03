@@ -171,15 +171,21 @@ jobs:
               fi
               test ! -f emulator-evidence/launch.txt || cat emulator-evidence/launch.txt
               test ! -f emulator-evidence/instrumentation.txt || cat emulator-evidence/instrumentation.txt
+              if [ "$RESULT" != 0 ] && [ -f emulator-evidence/instrumentation.txt ]; then
+                TEST_DETAIL=$(tail -c 2500 emulator-evidence/instrumentation.txt | tr '\n' ' ')
+                echo "::warning title=Instrumentation failure output::$TEST_DETAIL" >&2
+              fi
             } >> "$GITHUB_STEP_SUMMARY"
             kill "$EMULATOR_PID" || true
           }
           trap diagnostics EXIT
           timeout 240 adb wait-for-device
           timeout 300 bash -c 'until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 2; done'
+          echo "::notice title=Emulator stage::boot completed"
           adb install -r candidate/app/build/outputs/apk/debug/app-debug.apk
           adb install -r candidate/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
           adb shell am start -W -n com.jubersaleem.mobilegamingstreamer.debug/com.jubersaleem.mobilegamingstreamer.MainActivity | tee emulator-evidence/launch.txt
+          echo "::notice title=Emulator stage::app installed and launch command completed; starting instrumentation"
           timeout 600 adb shell am instrument -w -e class com.jubersaleem.mobilegamingstreamer.capture.IsolatedEncoderSurfaceTest,com.jubersaleem.mobilegamingstreamer.capture.EncoderWorkloadStartupTest,com.jubersaleem.mobilegamingstreamer.capture.DirectSceneGpuTest,com.jubersaleem.mobilegamingstreamer.capture.DestinationSceneGpuTest com.jubersaleem.mobilegamingstreamer.debug.test/androidx.test.runner.AndroidJUnitRunner | tee emulator-evidence/instrumentation.txt
           python3 -c 'from pathlib import Path; t=Path("emulator-evidence/instrumentation.txt").read_text(); assert "OK (" in t and "FAILURES!!!" not in t and "INSTRUMENTATION_FAILED" not in t, t'
           python3 -c 'from pathlib import Path; import re; t=Path("emulator-evidence/instrumentation.txt").read_text(); print("::notice title=Instrumentation counts::"+str(re.findall(r"OK \(.*?\)",t)))'
