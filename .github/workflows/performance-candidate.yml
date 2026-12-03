@@ -188,9 +188,9 @@ jobs:
           adb install -r candidate/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
           adb shell am start -W -n com.jubersaleem.mobilegamingstreamer.debug/com.jubersaleem.mobilegamingstreamer.MainActivity | tee emulator-evidence/launch.txt
           echo "::notice title=Emulator stage::app installed and launch command completed; starting instrumentation"
-          timeout 600 adb shell am instrument -w -e class com.jubersaleem.mobilegamingstreamer.capture.IsolatedEncoderSurfaceTest,com.jubersaleem.mobilegamingstreamer.capture.EncoderWorkloadStartupTest,com.jubersaleem.mobilegamingstreamer.capture.DirectSceneGpuTest,com.jubersaleem.mobilegamingstreamer.capture.DestinationSceneGpuTest com.jubersaleem.mobilegamingstreamer.debug.test/androidx.test.runner.AndroidJUnitRunner | tee emulator-evidence/instrumentation.txt
+          timeout 600 adb shell am instrument -r -w -e class com.jubersaleem.mobilegamingstreamer.capture.IsolatedEncoderSurfaceTest,com.jubersaleem.mobilegamingstreamer.capture.EncoderWorkloadStartupTest,com.jubersaleem.mobilegamingstreamer.capture.DirectSceneGpuTest,com.jubersaleem.mobilegamingstreamer.capture.DestinationSceneGpuTest com.jubersaleem.mobilegamingstreamer.debug.test/androidx.test.runner.AndroidJUnitRunner | tee emulator-evidence/instrumentation.txt
           python3 -c 'from pathlib import Path; t=Path("emulator-evidence/instrumentation.txt").read_text(); assert "OK (" in t and "FAILURES!!!" not in t and "INSTRUMENTATION_FAILED" not in t, t'
-          python3 -c 'from pathlib import Path; import re; t=Path("emulator-evidence/instrumentation.txt").read_text(); print("::notice title=Instrumentation counts::"+str(re.findall(r"OK \(.*?\)",t)))'
+          python3 -c 'from pathlib import Path; import re,json; t=Path("emulator-evidence/instrumentation.txt").read_text(); c=[int(x) for x in re.findall(r"INSTRUMENTATION_STATUS_CODE: (-?\d+)",t)]; passed=c.count(0); skipped=c.count(-3)+c.count(-4); failed=c.count(-1)+c.count(-2); print("::notice title=Instrumentation counts::"+json.dumps(dict(passed=passed,skipped=skipped,failed=failed))); assert passed>0 and failed==0'
           adb logcat -d -s AndroidRuntime > emulator-evidence/runtime.txt
       - uses: actions/upload-artifact@v4
         if: always()
