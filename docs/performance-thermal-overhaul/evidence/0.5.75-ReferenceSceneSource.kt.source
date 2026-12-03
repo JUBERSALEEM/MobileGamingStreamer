@@ -1,0 +1,209 @@
+package com.jubersaleem.mobilegamingstreamer.scene
+
+import android.content.Context
+import android.graphics.SurfaceTexture
+import android.hardware.display.DisplayManager
+import android.hardware.display.VirtualDisplay
+import android.media.projection.MediaProjection
+import android.opengl.*
+import android.os.Handler
+import android.os.HandlerThread
+import android.os.Looper
+import android.view.Surface
+import android.view.WindowManager
+import com.jubersaleem.mobilegamingstreamer.capture.DirectSceneGlRenderer
+import com.jubersaleem.mobilegamingstreamer.capture.OutputFrameClock
+import com.jubersaleem.mobilegamingstreamer.capture.CaptureSizeMailbox
+import com.jubersaleem.mobilegamingstreamer.capture.SessionMediaClock
+import com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfile
+import com.jubersaleem.mobilegamingstreamer.sceneengine.VideoPipelineProbe as Probe
+import com.pedro.encoder.input.sources.OrientationConfig
+import com.pedro.encoder.input.sources.OrientationForced
+import com.pedro.encoder.input.sources.video.VideoSource
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+
+/** Shared-encoder Scene source. One native projection/OES owner; library surface is borrowed.
+ * The only BufferQueue after composition is the library's existing input, not an HWUI scene queue.
+ */
+class ReferenceSceneSource(context: Context, private val projection: MediaProjection,
+    private val profile: DestinationProfile? = null,
+    private val onCaptureError: () -> Unit = {}) : VideoSource() {
+    private val app = context.applicationContext
+    private var session: Session? = null
+    private var shutdown = CompletableFuture.completedFuture(Unit)
+    @Synchronized fun releaseCompletion(): CompletableFuture<Unit> = shutdown
+
+    override fun create(width: Int, height: Int, fps: Int, rotation: Int) =
+        width > 0 && height > 0 && width % 2 == 0 && height % 2 == 0 && fps > 0
+
+    @Synchronized override fun start(librarySurfaceTexture: SurfaceTexture) {
+        if (session?.active == true) return
+        check(shutdown.isDone && !shutdown.isCompletedExceptionally) { "Previous GPU source is still releasing" }
+        check(created)
+        surfaceTexture = librarySurfaceTexture
+        val bounds = if (android.os.Build.VERSION.SDK_INT >= 30)
+            app.getSystemService(WindowManager::class.java).maximumWindowMetrics.bounds
+        else android.graphics.Rect(0, 0, app.resources.displayMetrics.widthPixels, app.resources.displayMetrics.heightPixels)
+        val next = Session(librarySurfaceTexture, width, height, fps, bounds.width(), bounds.height())
+        session = next
+        val done = CountDownLatch(1)
+        next.handler.post {
+            try { next.initialize() } catch (error: Throwable) { next.failure = error; next.active = false }
+            finally { done.countDown() }
+        }
+        if (!done.await(5, TimeUnit.SECONDS) || next.failure != null) {
+            stop()
+            throw IllegalStateException("Native Scene source initialization failed", next.failure)
+        }
+        next.handler.post(next.tick)
+    }
+
+    private inner class Session(val libraryTexture: SurfaceTexture, val outWidth: Int, val outHeight: Int,
+        fps: Int, var captureWidth: Int, var captureHeight: Int) {
+        val thread = HandlerThread("MGS-NativeScene").also { it.start() }
+        val handler = Handler(thread.looper)
+        @Volatile var active = true
+        @Volatile var failure: Throwable? = null
+        val completion = CompletableFuture<Unit>()
+        val sizes = CaptureSizeMailbox()
+        val clock = OutputFrameClock(fps)
+        var display: EGLDisplay = EGL14.EGL_NO_DISPLAY
+        var context: EGLContext = EGL14.EGL_NO_CONTEXT
+        var output: EGLSurface = EGL14.EGL_NO_SURFACE
+        var outputSurface: Surface? = null
+        var inputSurface: Surface? = null
+        var input: SurfaceTexture? = null
+        var virtualDisplay: VirtualDisplay? = null
+        var texture = 0
+        var notified = false
+        var hasFrame = false
+        var callbackRegistered = false
+        var counted = false
+        var epoch = 0L
+        var lastPts = 0L
+        var startedMs = 0L
+        val matrix = FloatArray(16)
+        val renderer = DirectSceneGlRenderer()
+        val preview = com.jubersaleem.mobilegamingstreamer.capture.NativeScenePreview()
+        val callback = object : MediaProjection.Callback() {
+            override fun onStop() { fail() }
+            override fun onCapturedContentResize(width: Int, height: Int) {
+                if (active && width > 0 && height > 0) sizes.offer(width, height)
+            }
+        }
+        fun initialize() {
+            check(active)
+            Probe.resource(Probe.Resource.SHARED_RENDER_WORKER, 1); counted = true
+            libraryTexture.setDefaultBufferSize(outWidth, outHeight)
+            display = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY)
+            val version = IntArray(2)
+            check(EGL14.eglInitialize(display, version, 0, version, 1))
+            val configs = arrayOfNulls<EGLConfig>(1); val count = IntArray(1)
+            check(EGL14.eglChooseConfig(display, intArrayOf(EGL14.EGL_SURFACE_TYPE, EGL14.EGL_WINDOW_BIT,
+                EGL14.EGL_RENDERABLE_TYPE, EGL14.EGL_OPENGL_ES2_BIT, EGL14.EGL_RED_SIZE, 8,
+                EGL14.EGL_GREEN_SIZE, 8, EGL14.EGL_BLUE_SIZE, 8, 0x3142, 1, EGL14.EGL_NONE),
+                0, configs, 0, 1, count, 0) && count[0] > 0)
+            context = EGL14.eglCreateContext(display, configs[0], EGL14.EGL_NO_CONTEXT,
+                intArrayOf(EGL14.EGL_CONTEXT_CLIENT_VERSION, 2, EGL14.EGL_NONE), 0)
+            check(context != EGL14.EGL_NO_CONTEXT)
+            outputSurface = Surface(libraryTexture)
+            output = EGL14.eglCreateWindowSurface(display, configs[0], outputSurface,
+                intArrayOf(EGL14.EGL_NONE), 0)
+            check(output != EGL14.EGL_NO_SURFACE && EGL14.eglMakeCurrent(display, output, output, context))
+            check(renderer.build())
+            texture = IntArray(1).also { GLES20.glGenTextures(1, it, 0) }[0]
+            check(texture != 0)
+            GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, texture)
+            for (key in intArrayOf(GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_TEXTURE_MAG_FILTER))
+                GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, key, GLES20.GL_LINEAR)
+            for (key in intArrayOf(GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_TEXTURE_WRAP_T))
+                GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, key, GLES20.GL_CLAMP_TO_EDGE)
+            input = SurfaceTexture(texture).also { source ->
+                source.setDefaultBufferSize(captureWidth, captureHeight)
+                source.setOnFrameAvailableListener({
+                    if (active) { notified = true; Probe.record(Probe.Stage.CAPTURE_ARRIVAL) }
+                }, handler)
+            }
+            inputSurface = Surface(input)
+            projection.registerCallback(callback, handler); callbackRegistered = true
+            virtualDisplay = checkNotNull(projection.createVirtualDisplay("MGS-NativeScene", captureWidth,
+                captureHeight, app.resources.displayMetrics.densityDpi, DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
+                inputSurface, null, handler))
+            Probe.resource(Probe.Resource.VIRTUAL_DISPLAY, 1)
+            epoch = com.pedro.common.TimeUtils.getCurrentTimeNano()
+            startedMs = android.os.SystemClock.elapsedRealtime()
+        }
+        val tick = object : Runnable {
+            override fun run() {
+                if (!active) return
+                try {
+                    sizes.take()?.let { size ->
+                        hasFrame = false; notified = false
+                        input?.setDefaultBufferSize(size.width, size.height)
+                        virtualDisplay?.resize(size.width, size.height, app.resources.displayMetrics.densityDpi)
+                        captureWidth = size.width; captureHeight = size.height
+                        startedMs = android.os.SystemClock.elapsedRealtime()
+                    }
+                    val fresh = notified
+                    if (fresh) {
+                        notified = false
+                        val at = Probe.start()
+                        input!!.updateTexImage(); input!!.getTransformMatrix(matrix); hasFrame = true
+                        Probe.record(Probe.Stage.CAPTURE_ACQUIRE, at, ptsNs = input!!.timestamp)
+                    }
+                    check(hasFrame || android.os.SystemClock.elapsedRealtime() - startedMs < 4_000L) { "No capture frames" }
+                    val now = com.pedro.common.TimeUtils.getCurrentTimeNano()
+                    if (hasFrame && clock.take(now, true)) {
+                        val at = Probe.start()
+                        renderer.draw("shared", outWidth, outHeight, ReferenceScenes.programme(profile?.sceneId.orEmpty()),
+                            ReferenceScenes.transition(profile?.sceneId.orEmpty()), texture, matrix, captureWidth, captureHeight)
+                        Probe.record(Probe.Stage.SCENE_DRAW, at)
+                        lastPts = SessionMediaClock.videoPresentationNs(now, epoch, lastPts)
+                        check(EGLExt.eglPresentationTimeANDROID(display, output, lastPts))
+                        val swapAt = Probe.start()
+                        check(EGL14.eglSwapBuffers(display, output))
+                        Probe.record(Probe.Stage.EGL_PRESENT, swapAt, ptsNs = lastPts)
+                        preview.draw(texture, matrix, captureWidth, captureHeight)
+                    }
+                    if (active) handler.postDelayed(this, clock.nextWakeDelayMs(com.pedro.common.TimeUtils.getCurrentTimeNano()))
+                } catch (_: Throwable) { fail() }
+            }
+        }
+        fun fail() { if (active) { active = false; Probe.record(Probe.Stage.STAGE_ERROR); onCaptureError() } }
+        fun cleanup() {
+            val steps = com.jubersaleem.mobilegamingstreamer.capture.CleanupSteps()
+            try {
+                if (callbackRegistered) steps.attempt { projection.unregisterCallback(callback) }
+                virtualDisplay?.let { vd -> steps.attempt { vd.release(); Probe.resource(Probe.Resource.VIRTUAL_DISPLAY, -1) } }
+                steps.attempt { input?.setOnFrameAvailableListener(null) }
+                steps.attempt { inputSurface?.release() }; steps.attempt { input?.release() }
+                steps.attempt { preview.release() }
+                steps.attempt { renderer.release() }
+                if (texture != 0) steps.attempt { GLES20.glDeleteTextures(1, intArrayOf(texture), 0) }
+                steps.attempt { EGL14.eglMakeCurrent(display, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT) }
+                if (output != EGL14.EGL_NO_SURFACE) steps.attempt { EGL14.eglDestroySurface(display, output) }
+                if (context != EGL14.EGL_NO_CONTEXT) steps.attempt { EGL14.eglDestroyContext(display, context) }
+                steps.attempt { outputSurface?.release() }
+                if (display != EGL14.EGL_NO_DISPLAY) steps.attempt { EGL14.eglTerminate(display) }
+                steps.attempt { EGL14.eglReleaseThread() }
+                steps.finish(); completion.complete(Unit)
+            } catch (error: Throwable) { completion.completeExceptionally(error) }
+            finally { if (counted) Probe.resource(Probe.Resource.SHARED_RENDER_WORKER, -1); thread.quitSafely() }
+        }
+    }
+    fun onDisplaySizeChanged(width: Int, height: Int) { session?.sizes?.offer(width, height) }
+    @Synchronized override fun stop() {
+        val previous = session ?: return
+        session = null; previous.active = false
+        previous.handler.removeCallbacks(previous.tick)
+        shutdown = previous.completion
+        if (Looper.myLooper() == previous.thread.looper) previous.cleanup()
+        else if (!previous.handler.post { previous.cleanup() })
+            previous.completion.completeExceptionally(IllegalStateException("GPU source owner unavailable"))
+    }
+    override fun release() { stop() }
+    override fun isRunning() = session?.active == true
+    override fun getOrientationConfig() = OrientationConfig(0, height >= width, OrientationForced.NONE)
+}

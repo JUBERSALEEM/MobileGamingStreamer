@@ -1,0 +1,8 @@
+Collecting jdk4py
+  Downloading jdk4py-25.0.5.1-py3-none-manylinux_2_17_x86_64.whl (35.7 MB)
+     ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 35.7/35.7 MB 76.1 MB/s eta 0:00:00
+Collecting kotlin-jupyter-kernel
+  Downloading kotlin_jupyter_kernel-0.19.0.944-py3-none-any.whl (80.6 MB)
+     ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 80.6/80.6 MB 32.9 MB/s eta 0:00:00
+Installing collected packages: kotlin-jupyter-kernel, jdk4py
+Successfully installed jdk4py-25.0.5.1 kotlin-jupyter-kernel-0.19.0.944
