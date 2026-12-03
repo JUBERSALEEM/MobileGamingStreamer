@@ -1,0 +1,2 @@
+3d7f98f85e4b1149dac5ec50479840f8ccef83b0 Require exact mandatory capture and graphics instrumentation identities
+b4d8e9bc820502a94ccc2af2c2387f86ec1a1cc2 Preserve projection content-size authority across configuration races

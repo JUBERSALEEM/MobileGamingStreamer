@@ -1,0 +1,8 @@
+.github/workflows/performance-candidate.yml
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/CaptureSizeMailbox.kt
+app/src/test/java/com/jubersaleem/mobilegamingstreamer/capture/CaptureSizeMailboxTest.kt
+docs/deep-streaming-performance-audit/MASTER-STABILIZATION-BASELINE.md
+scripts/test_verify_candidate_instrumentation.py
+scripts/test_youtube_ingest_reservation.py
+scripts/verify_candidate_instrumentation.py
+tools/jvm-harness/run-pipeline.py

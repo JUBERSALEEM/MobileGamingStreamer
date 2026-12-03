@@ -1,5 +1,7 @@
 # Deep streaming mission — delivery status
 
+**Latest bounded stabilization candidate:** [MASTER-STABILIZATION-PROGRESS.md](MASTER-STABILIZATION-PROGRESS.md), source `3d7f98f`, exact CI [47181790176 SUCCESS](https://github.com/JUBERSALEEM/MobileGamingStreamer/actions/runs/47181790176), APK artifact `15764561430`. Fixes projection-content size authority and requires seven mandatory native test identities. Full architecture/performance mission remains **PARTIALLY VERIFIED / NOT RELEASE APPROVED**; capture recovery and GPU/encoded-workload thermal engineering remain incomplete, physical/endurance gates BLOCKED. Older follow-ups below remain historical.
+
 **Latest preview/thermal follow-up:** [PREVIEW-FRAME-PACING-FOLLOWUP.md](PREVIEW-FRAME-PACING-FOLLOWUP.md), sourceada42be, CI47148127962PASS, new APK artifact15747073371. The immutable capture-repair checkpoint below is retained as historical delivery, not the newest APK. Physical performance acceptance still PENDING.
 
 **PARTIAL / physical acceptance PENDING.** Verified installable engineering candidate delivered; original Samsung incident equivalence and the full performance mission are NOT declared complete.
