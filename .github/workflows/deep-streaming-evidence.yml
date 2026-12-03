@@ -8,7 +8,7 @@ on:
       run_id:
         description: Exact candidate verification run
         required: true
-        default: '47132165079'
+        default: '47190695222'
 permissions:
   actions: read
   contents: read
@@ -20,7 +20,7 @@ jobs:
       - name: Retrieve exact candidate without rebuilding
         env:
           GH_TOKEN: ${{ github.token }}
-          RUN_ID: ${{ inputs.run_id || '47132165079' }}
+          RUN_ID: ${{ inputs.run_id || '47190695222' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -36,6 +36,10 @@ jobs:
               for i in range(0,len(text),2700):
                   s=text[i:i+2700].replace('%','%25').replace('\n','%0A').replace('\r','%0D')
                   print(f'::notice title={title} part {i//2700+1}::{s}')
+          for p in root.rglob('build.log'):
+              lines=p.read_text().splitlines()
+              selected=[line for line in lines if any(x in line for x in ('e: file:', 'error:', 'What went wrong:', 'Execution failed for task', 'Compilation error'))]
+              emit('Candidate compile diagnostics', '\n'.join(selected)[-18000:])
           for p in root.rglob('current-junit.json'):
               rows=json.loads(p.read_text());counts={}
               for r in rows:
@@ -67,7 +71,7 @@ jobs:
       - name: Retrieve exact binary identity explicitly
         env:
           GH_TOKEN: ${{ github.token }}
-          RUN_ID: ${{ inputs.run_id || '47132165079' }}
+          RUN_ID: ${{ inputs.run_id || '47190695222' }}
         run: |
           gh run download "$RUN_ID" -R "$GITHUB_REPOSITORY" -p 'performance-candidate-*' -D exact-identity
           python3 - <<'PY'
