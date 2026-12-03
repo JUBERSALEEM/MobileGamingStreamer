@@ -23,4 +23,4 @@ tools/jvm-harness/out/performance-thermal/DestinationRoutingTest.kt:292:37: warn
         val message = routed.refusal!!.describe()
                                     ^^
 test classes: 11
-=== 95 passed, 0 failed ===
+=== 96 passed, 0 failed ===

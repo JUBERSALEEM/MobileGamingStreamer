@@ -12,6 +12,13 @@ class PerOutputThermalPolicyTest {
         val p=PerOutputThermalPolicy();assertEquals(2,p.update(0,3,0,signals()).getValue("heavy").slots)
         val d=p.update(10000,3,10000,signals());assertEquals(1,d.getValue("heavy").slots);assertEquals(2,d.getValue("light").slots)
     }
+    @Test fun dormantHigherProfileDoesNotConsumeActiveGroupsThermalBudget() {
+        val p=PerOutputThermalPolicy()
+        val demand=listOf(PerOutputThermalPolicy.Signal("dormant-high-profile",0,false),PerOutputThermalPolicy.Signal("active",100,false))
+        p.update(0,3,0,demand)
+        val d=p.update(10000,3,10000,demand)
+        assertEquals(2,d.getValue("dormant-high-profile").slots);assertEquals(1,d.getValue("active").slots)
+    }
     @Test fun criticalPressureImmediatelyConstrainsAvoidableWorkNotQuality() {
         val d=PerOutputThermalPolicy().update(0,4,0,signals());assertTrue(d.values.all { it.slots==1 && it.qualityChangeAdvisory })
         assertTrue(d.values.all { it.reason.contains("encoded profile unchanged") })

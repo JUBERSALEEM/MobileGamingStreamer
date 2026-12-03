@@ -178,7 +178,12 @@ internal class DualOutputEngine(
         val decisions = thermalBudget.update(now, observation.status, observation.atMs, active.map { pipeline ->
             val count = pipeline.presentation.mailbox.backpressured
             val previous = previousBackpressure.put(pipeline.id, count) ?: count
-            PerOutputThermalPolicy.Signal(pipeline.id, pipeline.output.width.toLong() * pipeline.output.height * pipeline.output.fps, count > previous)
+            val producing = groupFor(pipeline.id).any { member ->
+                val lifecycle = state.byId(member.id)
+                lifecycle != null && lifecycle.state.isActive && lifecycle.state != PipelineState.RECONNECTING
+            }
+            val workload = if (producing) pipeline.output.width.toLong() * pipeline.output.height * pipeline.output.fps else 0L
+            PerOutputThermalPolicy.Signal(pipeline.id, workload, producing && count > previous)
         })
         for (pipeline in active) decisions[pipeline.id]?.let { pipeline.presentation.mailbox.setLimit(it.slots) }
         ThermalWorkloadMonitor.publishOutputs(decisions.flatMap { (id, decision) ->
