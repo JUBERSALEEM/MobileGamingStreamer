@@ -384,7 +384,8 @@ internal class DualOutputEngine(
             val admission = EncoderWorkloadReader.evaluate(encodeGroups.map { group ->
                 val input = inputs.first { it.id == group.first().id }
                 val (w, h) = input.profile.dimensions()
-                EncoderWorkloadAdmission.Request(input.id, w, h, input.profile.fps,
+                EncoderWorkloadAdmission.Request(input.id, w, h,
+                    com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfileRules.snapFps(input.profile.fps),
                     input.profile.effectiveVideoBitrateKbps() * 1000, input.profile.encoderName)
             }, referenceContext?.let { DeviceVitals.readThermal(it) })
             if (!admission.admitted) {
