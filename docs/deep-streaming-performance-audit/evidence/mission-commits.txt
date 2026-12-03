@@ -1,0 +1,3 @@
+9bd1ae737380f71aecbe45ce6f5a2390acc46b55 test: keep projection fixture awake and retain consent and capture failure evidence
+f09e8e778d9253ed5b30e5283b328e6d710e0efa docs: preserve deep streaming regression matrix and retrieve first candidate failure
+cef7f6a4ccb7bd679a9b320543271dc57c116b25 fix: bound capture freshness across repeated resize and exercise real projection in CI

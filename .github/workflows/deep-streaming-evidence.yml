@@ -8,7 +8,7 @@ on:
       run_id:
         description: Exact candidate verification run
         required: true
-        default: '47118568849'
+        default: '47121488248'
 permissions:
   actions: read
   contents: read
@@ -20,7 +20,7 @@ jobs:
       - name: Retrieve exact candidate without rebuilding
         env:
           GH_TOKEN: ${{ github.token }}
-          RUN_ID: ${{ inputs.run_id || '47118568849' }}
+          RUN_ID: ${{ inputs.run_id || '47121488248' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -46,10 +46,13 @@ jobs:
               emit('Deep full suite counts',json.dumps(counts))
           for pattern in ('instrumentation.txt','output-metadata.json','apk-sha256.txt','apk-signature.txt','source-commit.txt','source-tree.txt','build-start-utc.txt'):
               for p in root.rglob(pattern):
-                  t=p.read_text();emit('Deep '+pattern,t)
+                  t=p.read_text()
+                  if pattern!='instrumentation.txt':emit('Deep '+pattern,t)
                   if pattern=='instrumentation.txt':
                       codes=[int(x) for x in re.findall(r'INSTRUMENTATION_STATUS_CODE: (-?\d+)',t)]
                       emit('Deep native counts',json.dumps(dict(passed=codes.count(0),failed=codes.count(-1)+codes.count(-2),skipped=codes.count(-3)+codes.count(-4))))
+                      lines=[line[:1800] for line in t.splitlines() if line.startswith(('INSTRUMENTATION_STATUS: test=', 'INSTRUMENTATION_STATUS: stack=', 'INSTRUMENTATION_STATUS_CODE:', 'INSTRUMENTATION_RESULT:', 'FAILURES!!!', 'OK ('))]
+                      emit('Deep native statuses', '\n'.join(lines))
           for p in root.rglob('chat-repeat-*.json'):
               rows=json.loads(p.read_text())
               emit('Deep '+p.name,json.dumps({k:sum(r[k] for r in rows) for k in ('tests','failures','errors','skipped')}))

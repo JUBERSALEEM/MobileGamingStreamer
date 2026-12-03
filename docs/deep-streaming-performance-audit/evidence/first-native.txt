@@ -1,0 +1,262 @@
+INSTRUMENTATION_STATUS: class=com.jubersaleem.mobilegamingstreamer.capture.IndependentProjectionStartupTest
+INSTRUMENTATION_STATUS: current=1
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=9
+INSTRUMENTATION_STATUS: stream=
+com.jubersaleem.mobilegamingstreamer.capture.IndependentProjectionStartupTest:
+INSTRUMENTATION_STATUS: test=landscapeCaptureStartsWhenInitialSceneSizeIsPortrait
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=com.jubersaleem.mobilegamingstreamer.capture.IndependentProjectionStartupTest
+INSTRUMENTATION_STATUS: current=1
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=9
+INSTRUMENTATION_STATUS: stack=java.lang.AssertionError: System capture-consent button missing; synthetic test UI: Start recording or casting with Mobile Gaming Streamer? | Entire screen | When you’re sharing, recording, or casting, Mobile Gaming Streamer has access to anything visible on your screen or played on your device. So be careful with things like passwords, payment details, messages, photos, and audio and video.
+	at com.jubersaleem.mobilegamingstreamer.scene.ProjectionConsentProbe.approve(ProjectionConsentProbe.kt:22)
+	at com.jubersaleem.mobilegamingstreamer.capture.IndependentProjectionStartupTest.probe(IndependentProjectionStartupTest.kt:46)
+	at com.jubersaleem.mobilegamingstreamer.capture.IndependentProjectionStartupTest.probe$default(IndependentProjectionStartupTest.kt:34)
+	at com.jubersaleem.mobilegamingstreamer.capture.IndependentProjectionStartupTest.landscapeCaptureStartsWhenInitialSceneSizeIsPortrait(IndependentProjectionStartupTest.kt:29)
+
+INSTRUMENTATION_STATUS: stream=
+Error in landscapeCaptureStartsWhenInitialSceneSizeIsPortrait(com.jubersaleem.mobilegamingstreamer.capture.IndependentProjectionStartupTest):
+java.lang.AssertionError: System capture-consent button missing; synthetic test UI: Start recording or casting with Mobile Gaming Streamer? | Entire screen | When you’re sharing, recording, or casting, Mobile Gaming Streamer has access to anything visible on your screen or played on your device. So be careful with things like passwords, payment details, messages, photos, and audio and video.
+	at com.jubersaleem.mobilegamingstreamer.scene.ProjectionConsentProbe.approve(ProjectionConsentProbe.kt:22)
+	at com.jubersaleem.mobilegamingstreamer.capture.IndependentProjectionStartupTest.probe(IndependentProjectionStartupTest.kt:46)
+	at com.jubersaleem.mobilegamingstreamer.capture.IndependentProjectionStartupTest.probe$default(IndependentProjectionStartupTest.kt:34)
+	at com.jubersaleem.mobilegamingstreamer.capture.IndependentProjectionStartupTest.landscapeCaptureStartsWhenInitialSceneSizeIsPortrait(IndependentProjectionStartupTest.kt:29)
+
+INSTRUMENTATION_STATUS: test=landscapeCaptureStartsWhenInitialSceneSizeIsPortrait
+INSTRUMENTATION_STATUS_CODE: -2
+INSTRUMENTATION_STATUS: class=com.jubersaleem.mobilegamingstreamer.capture.IndependentProjectionStartupTest
+INSTRUMENTATION_STATUS: current=2
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=9
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: test=repeatedNativeDisplayResizeResumesFreshAcquisition
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=com.jubersaleem.mobilegamingstreamer.capture.IndependentProjectionStartupTest
+INSTRUMENTATION_STATUS: current=2
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=9
+INSTRUMENTATION_STATUS: stack=java.lang.AssertionError: System capture-consent button missing; synthetic test UI: Start recording or casting with Mobile Gaming Streamer? | Entire screen | When you’re sharing, recording, or casting, Mobile Gaming Streamer has access to anything visible on your screen or played on your device. So be careful with things like passwords, payment details, messages, photos, and audio and video.
+	at com.jubersaleem.mobilegamingstreamer.scene.ProjectionConsentProbe.approve(ProjectionConsentProbe.kt:22)
+	at com.jubersaleem.mobilegamingstreamer.capture.IndependentProjectionStartupTest.probe(IndependentProjectionStartupTest.kt:46)
+	at com.jubersaleem.mobilegamingstreamer.capture.IndependentProjectionStartupTest.repeatedNativeDisplayResizeResumesFreshAcquisition(IndependentProjectionStartupTest.kt:32)
+
+INSTRUMENTATION_STATUS: stream=
+Error in repeatedNativeDisplayResizeResumesFreshAcquisition(com.jubersaleem.mobilegamingstreamer.capture.IndependentProjectionStartupTest):
+java.lang.AssertionError: System capture-consent button missing; synthetic test UI: Start recording or casting with Mobile Gaming Streamer? | Entire screen | When you’re sharing, recording, or casting, Mobile Gaming Streamer has access to anything visible on your screen or played on your device. So be careful with things like passwords, payment details, messages, photos, and audio and video.
+	at com.jubersaleem.mobilegamingstreamer.scene.ProjectionConsentProbe.approve(ProjectionConsentProbe.kt:22)
+	at com.jubersaleem.mobilegamingstreamer.capture.IndependentProjectionStartupTest.probe(IndependentProjectionStartupTest.kt:46)
+	at com.jubersaleem.mobilegamingstreamer.capture.IndependentProjectionStartupTest.repeatedNativeDisplayResizeResumesFreshAcquisition(IndependentProjectionStartupTest.kt:32)
+
+INSTRUMENTATION_STATUS: test=repeatedNativeDisplayResizeResumesFreshAcquisition
+INSTRUMENTATION_STATUS_CODE: -2
+INSTRUMENTATION_STATUS: class=com.jubersaleem.mobilegamingstreamer.capture.IndependentProjectionStartupTest
+INSTRUMENTATION_STATUS: current=3
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=9
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: test=portraitCaptureStartsWhenInitialSceneSizeIsLandscape
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=com.jubersaleem.mobilegamingstreamer.capture.IndependentProjectionStartupTest
+INSTRUMENTATION_STATUS: current=3
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=9
+INSTRUMENTATION_STATUS: stack=java.lang.AssertionError: Independent projection never latched real frames; stages=CAPTURE_ARRIVAL:0, RENDER_WAIT:92
+	at org.junit.Assert.fail(Assert.java:89)
+	at org.junit.Assert.assertTrue(Assert.java:42)
+	at com.jubersaleem.mobilegamingstreamer.capture.IndependentProjectionStartupTest.probe(IndependentProjectionStartupTest.kt:76)
+	at com.jubersaleem.mobilegamingstreamer.capture.IndependentProjectionStartupTest.probe$default(IndependentProjectionStartupTest.kt:34)
+	at com.jubersaleem.mobilegamingstreamer.capture.IndependentProjectionStartupTest.portraitCaptureStartsWhenInitialSceneSizeIsLandscape(IndependentProjectionStartupTest.kt:30)
+
+INSTRUMENTATION_STATUS: stream=
+Error in portraitCaptureStartsWhenInitialSceneSizeIsLandscape(com.jubersaleem.mobilegamingstreamer.capture.IndependentProjectionStartupTest):
+java.lang.AssertionError: Independent projection never latched real frames; stages=CAPTURE_ARRIVAL:0, RENDER_WAIT:92
+	at org.junit.Assert.fail(Assert.java:89)
+	at org.junit.Assert.assertTrue(Assert.java:42)
+	at com.jubersaleem.mobilegamingstreamer.capture.IndependentProjectionStartupTest.probe(IndependentProjectionStartupTest.kt:76)
+	at com.jubersaleem.mobilegamingstreamer.capture.IndependentProjectionStartupTest.probe$default(IndependentProjectionStartupTest.kt:34)
+	at com.jubersaleem.mobilegamingstreamer.capture.IndependentProjectionStartupTest.portraitCaptureStartsWhenInitialSceneSizeIsLandscape(IndependentProjectionStartupTest.kt:30)
+
+INSTRUMENTATION_STATUS: test=portraitCaptureStartsWhenInitialSceneSizeIsLandscape
+INSTRUMENTATION_STATUS_CODE: -2
+INSTRUMENTATION_STATUS: class=com.jubersaleem.mobilegamingstreamer.capture.IsolatedEncoderSurfaceTest
+INSTRUMENTATION_STATUS: current=4
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=9
+INSTRUMENTATION_STATUS: stream=
+com.jubersaleem.mobilegamingstreamer.capture.IsolatedEncoderSurfaceTest:
+INSTRUMENTATION_STATUS: test=fencedPixelsAndBlockedPresentationDoNotStopSiblingOrProducer
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=com.jubersaleem.mobilegamingstreamer.capture.IsolatedEncoderSurfaceTest
+INSTRUMENTATION_STATUS: current=4
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=9
+INSTRUMENTATION_STATUS: stream=.
+INSTRUMENTATION_STATUS: test=fencedPixelsAndBlockedPresentationDoNotStopSiblingOrProducer
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: class=com.jubersaleem.mobilegamingstreamer.capture.EncoderWorkloadStartupTest
+INSTRUMENTATION_STATUS: current=5
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=9
+INSTRUMENTATION_STATUS: stream=
+com.jubersaleem.mobilegamingstreamer.capture.EncoderWorkloadStartupTest:
+INSTRUMENTATION_STATUS: test=portrait1440p60RepeatedStartStop
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=com.jubersaleem.mobilegamingstreamer.capture.EncoderWorkloadStartupTest
+INSTRUMENTATION_STATUS: current=5
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=9
+INSTRUMENTATION_STATUS: stack=org.junit.AssumptionViolatedException: No readable hardware surface AVC encoder supports every requested size/rate/bitrate or named encoder. Nothing was lowered.
+	at org.junit.Assume.assumeTrue(Assume.java:68)
+	at com.jubersaleem.mobilegamingstreamer.capture.EncoderWorkloadStartupTest.exercise(EncoderWorkloadStartupTest.kt:27)
+	at com.jubersaleem.mobilegamingstreamer.capture.EncoderWorkloadStartupTest.portrait1440p60RepeatedStartStop(EncoderWorkloadStartupTest.kt:19)
+	at java.lang.reflect.Method.invoke(Native Method)
+	at org.junit.runners.model.FrameworkMethod$1.runReflectiveCall(FrameworkMethod.java:59)
+	at org.junit.internal.runners.model.ReflectiveCallable.run(ReflectiveCallable.java:12)
+	at org.junit.runners.model.FrameworkMethod.invokeExplosively(FrameworkMethod.java:56)
+	at org.junit.internal.runners.statements.InvokeMethod.evaluate(InvokeMethod.java:17)
+	at org.junit.runners.ParentRunner$3.evaluate(ParentRunner.java:306)
+	at org.junit.runners.BlockJUnit4ClassRunner$1.evaluate(BlockJUnit4ClassRunner.java:100)
+	at org.junit.runners.ParentRunner.runLeaf(ParentRunner.java:366)
+	at org.junit.runners.BlockJUnit4ClassRunner.runChild(BlockJUnit4ClassRunner.java:103)
+	at org.junit.runners.BlockJUnit4ClassRunner.runChild(BlockJUnit4ClassRunner.java:63)
+	at org.junit.runners.ParentRunner$4.run(ParentRunner.java:331)
+	at org.junit.runners.ParentRunner$1.schedule(ParentRunner.java:79)
+	at org.junit.runners.ParentRunner.runChildren(ParentRunner.java:329)
+	at org.junit.runners.ParentRunner.access$100(ParentRunner.java:66)
+	at org.junit.runners.ParentRunner$2.evaluate(ParentRunner.java:293)
+	at org.junit.runners.ParentRunner$3.evaluate(ParentRunner.java:306)
+	at org.junit.runners.ParentRunner.run(ParentRunner.java:413)
+	at androidx.test.ext.junit.runners.AndroidJUnit4.run(AndroidJUnit4.java:162)
+	at org.junit.runners.Suite.runChild(Suite.java:128)
+	at org.junit.runners.Suite.runChild(Suite.java:27)
+	at org.junit.runners.ParentRunner$4.run(ParentRunner.java:331)
+	at org.junit.runners.ParentRunner$1.schedule(ParentRunner.java:79)
+	at org.junit.runners.ParentRunner.runChildren(ParentRunner.java:329)
+	at org.junit.runners.ParentRunner.access$100(ParentRunner.java:66)
+	at org.junit.runners.ParentRunner$2.evaluate(ParentRunner.java:293)
+	at org.junit.runners.ParentRunner$3.evaluate(ParentRunner.java:306)
+	at org.junit.runners.ParentRunner.run(ParentRunner.java:413)
+	at org.junit.runner.JUnitCore.run(JUnitCore.java:137)
+	at org.junit.runner.JUnitCore.run(JUnitCore.java:115)
+	at androidx.test.internal.runner.TestExecutor.execute(TestExecutor.java:68)
+	at androidx.test.internal.runner.TestExecutor.execute(TestExecutor.java:59)
+	at androidx.test.runner.AndroidJUnitRunner.onStart(AndroidJUnitRunner.java:463)
+	at android.app.Instrumentation$InstrumentationThread.run(Instrumentation.java:2594)
+
+INSTRUMENTATION_STATUS: stream=
+com.jubersaleem.mobilegamingstreamer.capture.EncoderWorkloadStartupTest:
+INSTRUMENTATION_STATUS: test=portrait1440p60RepeatedStartStop
+INSTRUMENTATION_STATUS_CODE: -4
+INSTRUMENTATION_STATUS: class=com.jubersaleem.mobilegamingstreamer.capture.EncoderWorkloadStartupTest
+INSTRUMENTATION_STATUS: current=6
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=9
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: test=landscape1440p60RepeatedStartStop
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=com.jubersaleem.mobilegamingstreamer.capture.EncoderWorkloadStartupTest
+INSTRUMENTATION_STATUS: current=6
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=9
+INSTRUMENTATION_STATUS: stack=org.junit.AssumptionViolatedException: No readable hardware surface AVC encoder supports every requested size/rate/bitrate or named encoder. Nothing was lowered.
+	at org.junit.Assume.assumeTrue(Assume.java:68)
+	at com.jubersaleem.mobilegamingstreamer.capture.EncoderWorkloadStartupTest.exercise(EncoderWorkloadStartupTest.kt:27)
+	at com.jubersaleem.mobilegamingstreamer.capture.EncoderWorkloadStartupTest.landscape1440p60RepeatedStartStop(EncoderWorkloadStartupTest.kt:18)
+	at java.lang.reflect.Method.invoke(Native Method)
+	at org.junit.runners.model.FrameworkMethod$1.runReflectiveCall(FrameworkMethod.java:59)
+	at org.junit.internal.runners.model.ReflectiveCallable.run(ReflectiveCallable.java:12)
+	at org.junit.runners.model.FrameworkMethod.invokeExplosively(FrameworkMethod.java:56)
+	at org.junit.internal.runners.statements.InvokeMethod.evaluate(InvokeMethod.java:17)
+	at org.junit.runners.ParentRunner$3.evaluate(ParentRunner.java:306)
+	at org.junit.runners.BlockJUnit4ClassRunner$1.evaluate(BlockJUnit4ClassRunner.java:100)
+	at org.junit.runners.ParentRunner.runLeaf(ParentRunner.java:366)
+	at org.junit.runners.BlockJUnit4ClassRunner.runChild(BlockJUnit4ClassRunner.java:103)
+	at org.junit.runners.BlockJUnit4ClassRunner.runChild(BlockJUnit4ClassRunner.java:63)
+	at org.junit.runners.ParentRunner$4.run(ParentRunner.java:331)
+	at org.junit.runners.ParentRunner$1.schedule(ParentRunner.java:79)
+	at org.junit.runners.ParentRunner.runChildren(ParentRunner.java:329)
+	at org.junit.runners.ParentRunner.access$100(ParentRunner.java:66)
+	at org.junit.runners.ParentRunner$2.evaluate(ParentRunner.java:293)
+	at org.junit.runners.ParentRunner$3.evaluate(ParentRunner.java:306)
+	at org.junit.runners.ParentRunner.run(ParentRunner.java:413)
+	at androidx.test.ext.junit.runners.AndroidJUnit4.run(AndroidJUnit4.java:162)
+	at org.junit.runners.Suite.runChild(Suite.java:128)
+	at org.junit.runners.Suite.runChild(Suite.java:27)
+	at org.junit.runners.ParentRunner$4.run(ParentRunner.java:331)
+	at org.junit.runners.ParentRunner$1.schedule(ParentRunner.java:79)
+	at org.junit.runners.ParentRunner.runChildren(ParentRunner.java:329)
+	at org.junit.runners.ParentRunner.access$100(ParentRunner.java:66)
+	at org.junit.runners.ParentRunner$2.evaluate(ParentRunner.java:293)
+	at org.junit.runners.ParentRunner$3.evaluate(ParentRunner.java:306)
+	at org.junit.runners.ParentRunner.run(ParentRunner.java:413)
+	at org.junit.runner.JUnitCore.run(JUnitCore.java:137)
+	at org.junit.runner.JUnitCore.run(JUnitCore.java:115)
+	at androidx.test.internal.runner.TestExecutor.execute(TestExecutor.java:68)
+	at androidx.test.internal.runner.TestExecutor.execute(TestExecutor.java:59)
+	at androidx.test.runner.AndroidJUnitRunner.onStart(AndroidJUnitRunner.java:463)
+	at android.app.Instrumentation$InstrumentationThread.run(Instrumentation.java:2594)
+
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: test=landscape1440p60RepeatedStartStop
+INSTRUMENTATION_STATUS_CODE: -4
+INSTRUMENTATION_STATUS: class=com.jubersaleem.mobilegamingstreamer.capture.EncoderWorkloadStartupTest
+INSTRUMENTATION_STATUS: current=7
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=9
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: test=landscapeAndPortrait1440p60ConcurrentAllocation
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=com.jubersaleem.mobilegamingstreamer.capture.EncoderWorkloadStartupTest
+INSTRUMENTATION_STATUS: current=7
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=9
+INSTRUMENTATION_STATUS: stack=org.junit.AssumptionViolatedException: No readable hardware surface AVC encoder supports every requested size/rate/bitrate or named encoder. Nothing was lowered.
+	at org.junit.Assume.assumeTrue(Assume.java:68)
+	at com.jubersaleem.mobilegamingstreamer.capture.EncoderWorkloadStartupTest.exercise(EncoderWorkloadStartupTest.kt:27)
+	at com.jubersaleem.mobilegamingstreamer.capture.EncoderWorkloadStartupTest.landscapeAndPortrait1440p60ConcurrentAllocation(EncoderWorkloadStartupTest.kt:20)
+	at java.lang.reflect.Method.invoke(Native Method)
+	at org.junit.runners.model.FrameworkMethod$1.runReflectiveCall(FrameworkMethod.java:59)
+	at org.junit.internal.runners.model.ReflectiveCallable.run(ReflectiveCallable.java:12)
+	at org.junit.runners.model.FrameworkMethod.invokeExplosively(FrameworkMethod.java:56)
+	at org.junit.internal.runners.statements.InvokeMethod.evaluate(InvokeMethod.java:17)
+	at org.junit.runners.ParentRunner$3.evaluate(ParentRunner.java:306)
+	at org.junit.runners.BlockJUnit4ClassRunner$1.evaluate(BlockJUnit4ClassRunner.java:100)
+	at org.junit.runners.ParentRunner.runLeaf(ParentRunner.java:366)
+	at org.junit.runners.BlockJUnit4ClassRunner.runChild(BlockJUnit4ClassRunner.java:103)
+	at org.junit.runners.BlockJUnit4ClassRunner.runChild(BlockJUnit4ClassRunner.java:63)
+	at org.junit.runners.ParentRunner$4.run(ParentRunner.java:331)
+	at org.junit.runners.ParentRunner$1.schedule(ParentRunner.java:79)
+	at org.junit.runners.ParentRunner.runChildren(ParentRunner.java:329)
+	at org.junit.runners.ParentRunner.access$100(ParentRunner.java:66)
+	at org.junit.runners.ParentRunner$2.evaluate(ParentRunner.java:293)
+	at org.junit.runners.ParentRunner$3.evaluate(ParentRunner.java:306)
+	at org.junit.runners.ParentRunner.run(ParentRunner.java:413)
+	at androidx.test.ext.junit.runners.AndroidJUnit4.run(AndroidJUnit4.java:162)
+	at org.junit.runners.Suite.runChild(Suite.java:128)
+	at org.junit.runners.Suite.runChild(Suite.java:27)
+	at org.junit.runners.ParentRunner$4.run(ParentRunner.java:331)
+	at org.junit.runners.ParentRunner$1.schedule(ParentRunner.java:79)
+	at org.junit.runners.ParentRunner.runChildren(ParentRunner.java:329)
+	at org.junit.runners.ParentRunner.access$100(ParentRunner.java:66)
+	at org.junit.runners.ParentRunner$2.evaluate(ParentRunner.java:293)
+	at org.junit.runners.ParentRunner$3.evaluate(ParentRunner.java:306)
+	at org.junit.runners.ParentRunner.run(ParentRunner.java:413)
+	at org.junit.runner.JUnitCore.run(JUnitCore.java:137)
+	at org.junit.runner.JUnitCore.run(JUnitCore.java:115)
+	at androidx.test.internal.runner.TestExecutor.execute(TestExecutor.java:68)
+	at androidx.test.internal.runner.TestExecutor.execute(TestExecutor.java:59)
+	at androidx.test.runner.AndroidJUnitRunner.onStart(AndroidJUnitRunner.java:463)
+	at android.app.Instrumentation$InstrumentationThread.run(Instrumentation.java:2594)
+
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: test=landscapeAndPortrait1440p60ConcurrentAllocation
+INSTRUMENTATION_STATUS_CODE: -4
+INSTRUMENTATION_STATUS: class=com.jubersaleem.mobilegamingstreamer.capture.DirectSceneGpuTest
+INSTRUMENTATION_STATUS: current=8
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=9
+INSTRUMENTATION_STATUS: stream=
+com.jubersaleem.mobilegamingstreamer.capture.DirectSceneGpuTest:
+INSTRUMENTATION_STATUS: test=independentLandscapePortraitGpuScenesResizeAndReti

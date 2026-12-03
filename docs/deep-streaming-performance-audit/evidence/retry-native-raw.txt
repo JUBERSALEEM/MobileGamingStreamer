@@ -1,0 +1,84 @@
+INSTRUMENTATION_STATUS: class=com.jubersaleem.mobilegamingstreamer.capture.IndependentProjectionStartupTest
+INSTRUMENTATION_STATUS: current=1
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=9
+INSTRUMENTATION_STATUS: stream=
+com.jubersaleem.mobilegamingstreamer.capture.IndependentProjectionStartupTest:
+INSTRUMENTATION_STATUS: test=landscapeCaptureStartsWhenInitialSceneSizeIsPortrait
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=com.jubersaleem.mobilegamingstreamer.capture.IndependentProjectionStartupTest
+INSTRUMENTATION_STATUS: current=1
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=9
+INSTRUMENTATION_STATUS: stack=java.lang.AssertionError: System capture-consent button missing; synthetic test UI: Start recording or casting with Mobile Gaming Streamer? | Entire screen | When you’re sharing, recording, or casting, Mobile Gaming Streamer has access to anything visible on your screen or played on your device. So be careful with things like passwords, payment details, messages, photos, and audio and video.; hierarchy=<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>
+<hierarchy rotation="1">
+  <node index="0" text="" resource-id="" class="android.widget.FrameLayout" package="com.android.systemui" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" *** selected="false" visible-to-user="true" bounds="[769,0][1767,1017]" drawing-order="0" hint="" display-id="0">
+    <node index="0" text="" resource-id="" class="android.widget.FrameLayout" package="com.android.systemui" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" *** selected="false" visible-to-user="true" bounds="[811,42][1725,975]" drawing-order="1" hint="" display-id="0">
+      <node index="0" text="" resource-id="android:id/content" class="android.widget.FrameLayout" package="com.android.systemui" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" *** selected="false" visible-to-user="true" bounds="[811,42][1725,975]" drawing-order="1" hint="" display-id="0">
+        <node index="0" text="" resource-id="com.android.systemui:id/screen_share_permission_dialog" class="android.widget.ScrollView" package="com.android.systemui" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="true" focused="false" scrollable="true" long-clickable="false" *** selected="false" visible-to-user="true" bounds="[811,42][1725,975]" drawing-order="1" hint="" display-id="0">
+          <node index="0" text="" resource-id="" class="android.widget.LinearLayout" package="com.android.systemui" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" *** selected="false" visible-to-user="true" bounds="[811,42][1725,975]" drawing-order="1" hint="" display-id="0">
+            <node index="0" text="" resource-id="com.android.systemui:id/screen_share_dialog_icon" class="android.widget.ImageView" package="com.android.systemui" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" *** selected="false" visible-to-user="true" bounds="[1228,105][1307,184]" drawing-order="1" hint="" display-id="0" />
+            <node index="1" text="Start recording or casting with Mobile Gaming Streamer?" resource-id="com.android.systemui:id/screen_share_dialog_title" class="android.widget.TextView" package="com.android.systemui" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" *** selected="false" visible-to-user="true" bounds="[874,237][1662,468]" drawing-order="2" hint="" display-id="0" />
+            <node index="2" text="" resource-id="com.android.systemui:id/screen_share_mode_spinner" class="android.widget.Spinner" package="com.android.systemui" content-desc="" checkable="false" checked="false" clickable="true" enabled="true" focusable="true" focused="false" scrollable="true" long-clickable="false" *** selected="false" visible-to-user="true" bounds="[874,531][1662,720]" drawing-order="3" hint="" display-id="0">
+              <node index="0" text="Entire screen" resource-id="" class="android.widget.TextView" package="com.android.systemui" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" *** selected="false" visible-to-user="true" bounds="[874,531][1662,720]" drawing-order="1" hint="" display-id="0" />
+            </node>
+            <node index="3" text="When you’re sharing, recording, or casting, Mobile Gaming Streamer has access to anything visible on your screen or played on your device. So be careful with things like passwords, payment details, messages, photos, and audio and video." resource-id="com.android.systemui:id/text_warning" class="android.widget.TextView" package="com.android.systemui" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" *** selected="false" visible-to-user="true" bounds="[874,783][1662,975]" drawing-order="5" hint="" display-id="0" />
+          </node>
+        </node>
+      </node>
+    </node>
+  </node>
+</hierarchy>
+	at com.jubersaleem.mobilegamingstreamer.scene.ProjectionConsentProbe.approve(ProjectionConsentProbe.kt:27)
+	at com.jubersaleem.mobilegamingstreamer.capture.IndependentProjectionStartupTest.probe(IndependentProjectionStartupTest.kt:47)
+	at com.jubersaleem.mobilegamingstreamer.capture.IndependentProjectionStartupTest.probe$default(IndependentProjectionStartupTest.kt:34)
+	at com.jubersaleem.mobilegamingstreamer.capture.IndependentProjectionStartupTest.landscapeCaptureStartsWhenInitialSceneSizeIsPortrait(IndependentProjectionStartupTest.kt:29)
+
+INSTRUMENTATION_STATUS: stream=
+Error in landscapeCaptureStartsWhenInitialSceneSizeIsPortrait(com.jubersaleem.mobilegamingstreamer.capture.IndependentProjectionStartupTest):
+java.lang.AssertionError: System capture-consent button missing; synthetic test UI: Start recording or casting with Mobile Gaming Streamer? | Entire screen | When you’re sharing, recording, or casting, Mobile Gaming Streamer has access to anything visible on your screen or played on your device. So be careful with things like passwords, payment details, messages, photos, and audio and video.; hierarchy=<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>
+<hierarchy rotation="1">
+  <node index="0" text="" resource-id="" class="android.widget.FrameLayout" package="com.android.systemui" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" *** selected="false" visible-to-user="true" bounds="[769,0][1767,1017]" drawing-order="0" hint="" display-id="0">
+    <node index="0" text="" resource-id="" class="android.widget.FrameLayout" package="com.android.systemui" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" *** selected="false" visible-to-user="true" bounds="[811,42][1725,975]" drawing-order="1" hint="" display-id="0">
+      <node index="0" text="" resource-id="android:id/content" class="android.widget.FrameLayout" package="com.android.systemui" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" *** selected="false" visible-to-user="true" bounds="[811,42][1725,975]" drawing-order="1" hint="" display-id="0">
+        <node index="0" text="" resource-id="com.android.systemui:id/screen_share_permission_dialog" class="android.widget.ScrollView" package="com.android.systemui" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="true" focused="false" scrollable="true" long-clickable="false" *** selected="false" visible-to-user="true" bounds="[811,42][1725,975]" drawing-order="1" hint="" display-id="0">
+          <node index="0" text="" resource-id="" class="android.widget.LinearLayout" package="com.android.systemui" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" *** selected="false" visible-to-user="true" bounds="[811,42][1725,975]" drawing-order="1" hint="" display-id="0">
+            <node index="0" text="" resource-id="com.android.systemui:id/screen_share_dialog_icon" class="android.widget.ImageView" package="com.android.systemui" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" *** selected="false" visible-to-user="true" bounds="[1228,105][1307,184]" drawing-order="1" hint="" display-id="0" />
+            <node index="1" text="Start recording or casting with Mobile Gaming Streamer?" resource-id="com.android.systemui:id/screen_share_dialog_title" class="android.widget.TextView" package="com.android.systemui" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" *** selected="false" visible-to-user="true" bounds="[874,237][1662,468]" drawing-order="2" hint="" display-id="0" />
+            <node index="2" text="" resource-id="com.android.systemui:id/screen_share_mode_spinner" class="android.widget.Spinner" package="com.android.systemui" content-desc="" checkable="false" checked="false" clickable="true" enabled="true" focusable="true" focused="false" scrollable="true" long-clickable="false" *** selected="false" visible-to-user="true" bounds="[874,531][1662,720]" drawing-order="3" hint="" display-id="0">
+              <node index="0" text="Entire screen" resource-id="" class="android.widget.TextView" package="com.android.systemui" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" *** selected="false" visible-to-user="true" bounds="[874,531][1662,720]" drawing-order="1" hint="" display-id="0" />
+            </node>
+            <node index="3" text="When you’re sharing, recording, or casting, Mobile Gaming Streamer has access to anything visible on your screen or played on your device. So be careful with things like passwords, payment details, messages, photos, and audio and video." resource-id="com.android.systemui:id/text_warning" class="android.widget.TextView" package="com.android.systemui" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" *** selected="false" visible-to-user="true" bounds="[874,783][1662,975]" drawing-order="5" hint="" display-id="0" />
+          </node>
+        </node>
+      </node>
+    </node>
+  </node>
+</hierarchy>
+	at com.jubersaleem.mobilegamingstreamer.scene.ProjectionConsentProbe.approve(ProjectionConsentProbe.kt:27)
+	at com.jubersaleem.mobilegamingstreamer.capture.IndependentProjectionStartupTest.probe(IndependentProjectionStartupTest.kt:47)
+	at com.jubersaleem.mobilegamingstreamer.capture.IndependentProjectionStartupTest.probe$default(IndependentProjectionStartupTest.kt:34)
+	at com.jubersaleem.mobilegamingstreamer.capture.IndependentProjectionStartupTest.landscapeCaptureStartsWhenInitialSceneSizeIsPortrait(IndependentProjectionStartupTest.kt:29)
+
+INSTRUMENTATION_STATUS: test=landscapeCaptureStartsWhenInitialSceneSizeIsPortrait
+INSTRUMENTATION_STATUS_CODE: -2
+INSTRUMENTATION_STATUS: class=com.jubersaleem.mobilegamingstreamer.capture.IndependentProjectionStartupTest
+INSTRUMENTATION_STATUS: current=2
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=9
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: test=repeatedNativeDisplayResizeResumesFreshAcquisition
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=com.jubersaleem.mobilegamingstreamer.capture.IndependentProjectionStartupTest
+INSTRUMENTATION_STATUS: current=2
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=9
+INSTRUMENTATION_STATUS: stack=java.lang.AssertionError: System capture-consent button missing; synthetic test UI: Start recording or casting with Mobile Gaming Streamer? | Entire screen | When you’re sharing, recording, or casting, Mobile Gaming Streamer has access to anything visible on your screen or played on your device. So be careful with things like passwords, payment details, messages, photos, and audio and video.; hierarchy=<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>
+<hierarchy rotation="1">
+  <node index="0" text="" resource-id="" class="android.widget.FrameLayout" package="com.android.systemui" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" *** selected="false" visible-to-user="true" bounds="[769,0][1767,1017]" drawing-order="0" hint="" display-id="0">
+    <node index="0" text="" resource-id="" class="android.widget.FrameLayout" package="com.android.systemui" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" *** selected="false" visible-to-user="true" bounds="[811,42][1725,975]" drawing-order="1" hint="" display-id="0">
+      <node index="0" text="" resource-id="android:id/content" class="android.widget.FrameLayout" package="com.android.systemui" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" *** selected="false" visible-to-user="true" bounds="[811,42][1725,975]" drawing-order="1" hint="" display-id="0">
+        <node index="0" text="" resource-id="com.android.systemui:id/screen_share_permission_dialog" class="android.widget.ScrollView" package="com.android.systemui" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="true" focused="false" scrollable="true" long-clickable="false" *** selected="false" visible-to-user="true" bounds="[811,42][1725,975]" drawing-order="1" hint="" display-id="0">
+          <node index="0" text="" resource-id="" class="android.widget.LinearLayout" package="com.android.systemui" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" *** selected="false" visible-to-user="true" bounds="[811,42][1725,975]" drawing-order="1" hint="" display-id="0">
+            <node index="0" text="" resource-id="com.android.systemui:id/screen_share_dialog_icon" class="android.widget.ImageView" package="com.android.systemui" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" *** selected="false" visible-to-user="true" bounds="[1228,105][1307,184]" drawing-order="1" hint="" display-id="0" />
+            <node index="1" text="Start recording or casting with Mobile Gaming Streamer?" resource-id="com.android.systemui:id/screen_share_dialog_title" class="android.widget.TextView" package="com.android.sys
