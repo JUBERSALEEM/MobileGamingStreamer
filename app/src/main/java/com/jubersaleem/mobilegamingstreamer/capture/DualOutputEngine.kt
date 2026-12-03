@@ -228,7 +228,7 @@ internal class DualOutputEngine(
         val profile: DestinationProfile,
         val url: String,
         val output: OutputPipeline,
-        val eglSurface: EGLSurface,
+        val presentation: IsolatedEncoderSurface,
         var placement: OutputTransform.Placement,
         var sourceWidth: Int,
         var sourceHeight: Int
@@ -608,9 +608,19 @@ internal class DualOutputEngine(
             return
         }
 
+        val presentation = try {
+            IsolatedEncoderSurface(eglDisplay, checkNotNull(eglConfig), eglContext, windowSurface, outW, outH,
+                onPresented = { pts ->
+                    Probe.record(Probe.Stage.ENCODER_INPUT, lane = output.diagnosticLane, ptsNs = pts)
+                }, onFailure = { failOutput(input.id, FailureReason.INTERNAL) })
+        } catch (error: Exception) {
+            output.release()
+            failOutput(input.id, FailureReason.ENCODER_UNAVAILABLE)
+            return
+        }
         val pipeline = Pipeline(
             id = input.id, label = input.label, profile = input.profile,
-            url = input.url, output = output, eglSurface = windowSurface,
+            url = input.url, output = output, presentation = presentation,
             placement = placement, sourceWidth = sourceWidth, sourceHeight = sourceHeight
         )
         val registered = synchronized(stateLock) {
@@ -623,8 +633,9 @@ internal class DualOutputEngine(
             }
         }
         if (!registered) {
-            EGL14.eglDestroySurface(eglDisplay, windowSurface)
+            presentation.retireProducer()
             output.release()
+            presentation.awaitCompletion()
             return
         }
         output.connect(input.url)
@@ -971,34 +982,14 @@ internal class DualOutputEngine(
             // 3. Present into every due pipeline with its own transform.
             var drewAny = false
             for (pipeline in due) {
-                val bindAt = Probe.start()
-                if (EGL14.eglMakeCurrent(
-                        eglDisplay, pipeline.eglSurface, pipeline.eglSurface, eglContext
-                    )
-                ) {
-                    Probe.record(Probe.Stage.EGL_BIND, bindAt, lane = pipeline.output.diagnosticLane)
-                    val completeFrame = try { drawPipeline(pipeline) } catch (error: Exception) {
-                        Log.e(TAG, "[${pipeline.id}] Scene/GPU presentation failed (${error.javaClass.simpleName})")
-                        failOutput(pipeline.id, FailureReason.INTERNAL)
-                        Probe.record(Probe.Stage.STAGE_ERROR, lane = pipeline.output.diagnosticLane)
-                        false
-                    }
-                    if (!completeFrame) continue
-                    val swapAt = Probe.start()
-                    val timestampAt = Probe.start()
-                    EGLExt.eglPresentationTimeANDROID(eglDisplay, pipeline.eglSurface, ptsNs)
-                    Probe.record(Probe.Stage.EGL_TIMESTAMP, timestampAt, lane = pipeline.output.diagnosticLane, ptsNs = ptsNs)
-                    if (!EGL14.eglSwapBuffers(eglDisplay, pipeline.eglSurface)) {
-                        Log.w(TAG, "[${pipeline.id}] swapBuffers failed")
-                        failOutput(pipeline.id, FailureReason.INTERNAL)
-                        Probe.record(Probe.Stage.STAGE_ERROR, lane = pipeline.output.diagnosticLane)
-                    } else {
-                        Probe.record(Probe.Stage.EGL_PRESENT, swapAt, lane = pipeline.output.diagnosticLane, ptsNs = ptsNs)
-                        Probe.record(Probe.Stage.ENCODER_INPUT, swapAt, lane = pipeline.output.diagnosticLane, ptsNs = ptsNs)
-                    }
-                    drewAny = true
-                } else {
+                // Composition stays on its single owner. The codec window is NEVER
+                // current here; bounded immutable RGBA slots cross to its EGL worker.
+                try {
+                    EGL14.eglMakeCurrent(eglDisplay, scratchSurface, scratchSurface, eglContext)
+                    if (pipeline.presentation.submit(ptsNs) { drawPipeline(pipeline) }) drewAny = true
+                } catch (error: Exception) {
                     failOutput(pipeline.id, FailureReason.INTERNAL)
+                    Probe.record(Probe.Stage.STAGE_ERROR, lane = pipeline.output.diagnosticLane)
                 }
             }
             if (drewAny) {
@@ -1064,6 +1055,7 @@ internal class DualOutputEngine(
         captureEvent("resize_applied")
         synchronized(frameLock) {
             for (pipeline in pipelines) {
+                pipeline.presentation.invalidate()
                 pipeline.placement = (OutputTransform.resolveFor(
                     sourceWidth, sourceHeight, pipeline.profile
                 ) as OutputTransform.Result.Success).placement
@@ -1354,12 +1346,15 @@ internal class DualOutputEngine(
         for (pipeline in retired) {
             outputs.remove(pipeline.id, pipeline.output)
             EGL14.eglMakeCurrent(eglDisplay, scratchSurface, scratchSurface, eglContext)
-            EGL14.eglDestroySurface(eglDisplay, pipeline.eglSurface)
+            pipeline.presentation.retireProducer()
             sceneRenderer.releaseOutput(pipeline.id)
             // Codec/socket shutdown can block; do not freeze a healthy sibling's renderer.
             val completion = ResourceCompletion().submitOnce(java.util.concurrent.Executor { task ->
                 Thread(task, "MGS-retire-${pipeline.id}").apply { isDaemon = true; start() }
-            }) { pipeline.output.release() }
+            }) {
+                pipeline.output.release() // stopping codec releases native swap backpressure
+                pipeline.presentation.awaitCompletion()
+            }
             retiredReleases[pipeline.id] = completion
         }
         if (retired.isNotEmpty() && synchronized(frameLock) { pipelines.isEmpty() }) {
@@ -1476,8 +1471,9 @@ internal class DualOutputEngine(
                 retirementSteps.attempt { check(current) { "Cleanup EGL context unavailable: " + EGL14.eglGetError() } }
                 synchronized(frameLock) {
                     for (pipeline in pipelines) {
-                        retirementSteps.attempt { check(EGL14.eglDestroySurface(eglDisplay, pipeline.eglSurface)) { "Encoder EGL surface release failed" } }
+                        retirementSteps.attempt { pipeline.presentation.retireProducer() }
                         retirementSteps.attempt { pipeline.output.release() }
+                        retirementSteps.attempt { pipeline.presentation.awaitCompletion() }
                     }
                     pipelines.clear()
                 }
