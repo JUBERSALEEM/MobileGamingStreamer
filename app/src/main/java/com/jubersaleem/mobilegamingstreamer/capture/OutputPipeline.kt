@@ -99,16 +99,22 @@ class OutputPipeline(
     val iframeSeconds: Int = EncoderConfig.iframeOrDefault(requestedIframeSeconds)
 
     // One codec producer, independent bounded RTMP/keyframe/generation state per member.
-    private var encoderParent: OutputPipeline? = null
+    @Volatile private var encoderParent: OutputPipeline? = null
+    private val groupLock = Any()
+    private var actualFormat: Triple<Int, Int, String?>? = null
     private val consumers = java.util.concurrent.CopyOnWriteArrayList<OutputPipeline>().apply { add(this@OutputPipeline) }
     fun attachConsumer(child: OutputPipeline) {
         check(child !== this && child.encoderParent == null && !closed)
         check(child.width == width && child.height == height && child.fps == fps && child.bitrateBps == bitrateBps && child.iframeSeconds == iframeSeconds)
-        child.encoderParent = this
-        child.startedAtMs = startedAtMs
-        child.running.set(true)
-        child.cachedSps = cachedSps; child.cachedPps = cachedPps
-        consumers.add(child)
+        val format = synchronized(groupLock) {
+            child.encoderParent = this
+            child.startedAtMs = startedAtMs
+            child.running.set(true)
+            child.cachedSps = cachedSps; child.cachedPps = cachedPps
+            consumers.add(child)
+            actualFormat
+        }
+        format?.let { child.onVideoFormat?.invoke(it.first, it.second, it.third) }
     }
     /** Ends only this destination; group encoder remains until its final member retires. */
     fun releaseDestination() {
@@ -490,17 +496,8 @@ class OutputPipeline(
     private fun isCurrent(gen: Long): Boolean = !closed && generation == gen
 
     private fun drain(active: MediaCodec) {
-        // Drain-thread view of the transport generation.
-        var seenGeneration = generation
         while (running.get()) {
             try {
-                val current = generation
-                if (current != seenGeneration) {
-                    // A new transport: its own LIVE proof and its own keyframe gate.
-                    seenGeneration = current
-                    mediaReported = false
-                    awaitingKeyframe = true
-                }
                 val drainAt = Probe.start()
                 val index = active.dequeueOutputBuffer(info, 10_000)
                 Probe.record(Probe.Stage.ENCODER_DRAIN_WAIT, drainAt, lane = diagnosticLane)
@@ -548,7 +545,11 @@ class OutputPipeline(
                         val actualHeight = dimension("crop-bottom", rawHeight - 1) - dimension("crop-top") + 1
                         val rotation = dimension(MediaFormat.KEY_ROTATION)
                         val geometryError = OutputOrientationContract.mismatch(width, height, actualWidth, actualHeight, rotation)
-                        for (member in consumers) member.onVideoFormat?.invoke(actualWidth, actualHeight, geometryError)
+                        val formatConsumers = synchronized(groupLock) {
+                            actualFormat = Triple(actualWidth, actualHeight, geometryError)
+                            consumers.toList()
+                        }
+                        for (member in formatConsumers) member.onVideoFormat?.invoke(actualWidth, actualHeight, geometryError)
                         if (geometryError != null) {
                             reportDrainDeath(geometryError)
                             break
@@ -557,13 +558,15 @@ class OutputPipeline(
                         val pps = format?.getByteBuffer("csd-1")
                         if (sps != null && pps != null) {
                             // Cache this encoder's own SPS/PPS for every later transport.
-                            for (member in consumers) {
-                                member.cachedSps = copyOf(sps)
-                                member.cachedPps = copyOf(pps)
-                                if (!member.closed) member.activeClient.setVideoInfo(sps.duplicate(), pps.duplicate(), null)
+                            val configured = synchronized(groupLock) {
+                                cachedSps = copyOf(sps); cachedPps = copyOf(pps)
+                                consumers.toList().also { members -> members.forEach { member ->
+                                    member.cachedSps = cachedSps; member.cachedPps = cachedPps
+                                } }
                             }
-                            cachedSps = copyOf(sps)
-                            cachedPps = copyOf(pps)
+                            for (member in configured) if (!member.closed) {
+                                member.activeClient.setVideoInfo(sps.duplicate(), pps.duplicate(), null)
+                            }
                             if (!sentSpsPps) {
                                 // H.264 requires both; 2.8.1 throws if pps is null.
                                 activeClient.setVideoInfo(sps, pps, null)
