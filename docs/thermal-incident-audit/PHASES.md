@@ -64,11 +64,14 @@ UI work so performance changes can be attributed.
   bounded; do not treat it as uncapped 60-FPS full-resolution capture.
 
 ## Phase 5 — Physical-device acceptance
-- Safe repeated matched comparisons, game frame times, receiver output, thermal trajectory and
-  energy/power proxies with limitations.
-- Produce a recommended / unverified / unsupported profile matrix across device classes.
-- **Status**: not started. No physical-device evidence has been collected. This is the
-  prerequisite for any claim that heating is actually reduced.
+- **Test plan written — NOT EXECUTED.** See `PHASE5-THERMAL-ACCEPTANCE.md`. It defines the
+  matched-comparison protocol (baseline vs candidate, identical workload/duration/conditions,
+  never deliberately overheating), the test matrix (T5-1…T5-7, with T5-3/T5-4 as the headline
+  incident-shape comparison), the per-run records required, and the recommended / unverified /
+  unsupported profile matrix across device classes (T06).
+- **Status**: plan complete, no physical-device evidence collected. This is the prerequisite
+  for any claim that heating is actually reduced. The Phase 1–3 corrections remain
+  source-verified and contract-verified only until Phase 5 passes.
 
 ## Likely incident sequence
 **0 → 1 → 2 → targeted 3 → 5**
