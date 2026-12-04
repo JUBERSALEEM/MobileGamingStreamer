@@ -1,5 +1,12 @@
 package com.jubersaleem.mobilegamingstreamer
 
+import com.jubersaleem.mobilegamingstreamer.sceneengine.CompactUiMetrics
+
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -7,18 +14,24 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.Popup
 
 /** Reference hierarchy: one brand/back capsule and one three-finish selector.
  * Overflow preserves settings and light/dark actions without a competing icon row.
@@ -51,12 +64,26 @@ internal fun StudioTopPanel(page: String, status: String, onBack: () -> Unit,
                     IconButton(onClick = { haptics.click(); actionsOpen = true }, modifier = Modifier.size(48.dp)) {
                         Icon(Icons.Rounded.MoreHoriz, "App actions", tint = p.primaryInk, modifier = Modifier.size(20.dp))
                     }
-                    DropdownMenu(actionsOpen, { actionsOpen = false },
-                        shape = RoundedCornerShape(20.dp), containerColor = p.surface) {
-                        DropdownMenuItem(text = { Text("Settings", color = p.text) },
-                            onClick = { actionsOpen = false; onSettings() })
-                        DropdownMenuItem(text = { Text(modeLabel, color = p.text) },
-                            onClick = { actionsOpen = false; onToggleMode() })
+                    // Surfaced clay action cards, not plain unstructured menu items: each action
+                    // is its own raised clay pill with an icon and label on a 48dp touch target.
+                    if (actionsOpen) {
+                        Popup(
+                            onDismissRequest = { actionsOpen = false },
+                            properties = DialogProperties(usePlatformDefaultWidth = false)
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .padding(horizontal = 12.dp)
+                                    .then(clayRaisedModifier(RoundedCornerShape(24.dp), ClayDepth.Deep))
+                                    .padding(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                ClayMenuAction(icon = Icons.Rounded.Settings, label = "Settings",
+                                    p = p, onClick = { actionsOpen = false; onSettings() })
+                                ClayMenuAction(icon = if (p.isDark) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
+                                    label = modeLabel, p = p, onClick = { actionsOpen = false; onToggleMode() })
+                            }
+                        }
                     }
                 }
             }
@@ -95,11 +122,55 @@ private fun StudioMaterialSelector(onMaterial: (MgsMaterial) -> Unit, modifier: 
                             rank = ClayRank.Control, state = MgsSurfaceState(selected = true)) else Modifier)
                         .clip(shape).padding(horizontal = 2.dp, vertical = 6.dp),
                         contentAlignment = Alignment.Center) {
-                        Text(label, color = if (selected) p.onPrimary else p.text,
-                            fontSize = 11.sp, lineHeight = 16.sp, fontWeight = FontWeight.Bold)
+                    Text(label, color = if (selected) p.onPrimary else p.text,
+                        fontSize = 11.sp, lineHeight = 16.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }
         }
+    }
+}
+
+/**
+ * One surfaced clay action card for the three-dot header menu. Each action is its own
+ * raised clay pill (48dp touch target) with a tinted icon well and label, so the menu reads
+ * as structured sculpted cards rather than plain unstructured menu items.
+ */
+@Composable
+private fun ClayMenuAction(icon: ImageVector, label: String, p: MgsPalette, onClick: () -> Unit) {
+    val haptics = rememberStudioHaptics()
+    val shape = RoundedCornerShape(20.dp)
+    val source = remember { MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
+    val pressFraction by animateFloatAsState(
+        targetValue = if (pressed) 1f else 0f,
+        animationSpec = tween(durationMillis = CompactUiMetrics.PRESS_MS),
+        label = "clayMenuActionPress"
+    )
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(clayRaisedModifier(shape, ClayDepth.Subtle, MgsSurfaceState(pressed = pressFraction)))
+            .clickable(
+                interactionSource = source,
+                indication = null,
+                onClickLabel = label,
+                role = Role.Button,
+                onClick = { haptics.click(); onClick() }
+            )
+            .heightIn(min = 48.dp)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .then(clayInsetModifier(RoundedCornerShape(12.dp))),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(imageVector = icon, contentDescription = null, modifier = Modifier.size(18.dp), tint = p.primary)
+        }
+        Text(label, color = p.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
     }
 }

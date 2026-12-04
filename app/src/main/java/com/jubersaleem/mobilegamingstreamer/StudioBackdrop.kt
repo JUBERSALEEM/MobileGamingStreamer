@@ -14,8 +14,10 @@ import kotlin.math.max
 internal fun DrawScope.drawStudioBackdrop(p: MgsPalette, extent: Size, style: MgsStyleSettings) {
     val neu = p.material == MgsMaterial.NEUMORPHISM
     val glass = p.material == MgsMaterial.GLASS || p.material == MgsMaterial.HYBRID
-    // Wallpaper and surfaces have independent colour roles, so a palette switch is visible.
-    val base = if (p.isDark) Color(0xFF101C28) else Color(0xFFE5EDF1)
+    // Wallpaper base derives from the palette so switching colour families visibly changes
+    // the wallpaper instead of a fixed blue-grey washing every palette out. Dark roots are
+    // true black; the tinted surface carries the hue into the wallpaper.
+    val base = if (p.isDark) p.surface else p.background
     if (style.wallpaper == MgsWallpaper.CONTOUR_SILK || style.wallpaper == MgsWallpaper.PRISM_BLOOM) {
         drawRect(Brush.verticalGradient(listOf(base, if (p.isDark) Color(0xFF242037) else Color(0xFFF4EDE4))), size = extent)
         val prism = style.wallpaper == MgsWallpaper.PRISM_BLOOM

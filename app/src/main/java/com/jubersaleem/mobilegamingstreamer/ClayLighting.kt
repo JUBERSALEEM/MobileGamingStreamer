@@ -307,14 +307,19 @@ internal val ClayLightTokens = ClayTokens(
     liftShadow = ClayShadowLayer(18.0, 5.0, 315.0, 0.24)
 )
 
-/** ProGlass Claymorphism Dark tokens (ThemeClaymorphism.Dark.Extras.xaml). */
+/**
+ * ProGlass Claymorphism Dark tokens, cooled for the true-black dark root. The shadow is a
+ * near-black cool value so clay bevels read against the black background, and the highlight
+ * and edge are cool greys instead of the previous warm tan, matching the Lavender Clay dark
+ * identity. Lighting maths is unchanged; only the colour tokens are cooled.
+ */
 internal val ClayDarkTokens = ClayTokens(
-    shadowColor = 0xFF140E0C.toInt(),
-    highlightColor = 0xFFC4A990.toInt(),
-    shadeColor = 0xFF140E0C.toInt(),
-    edgeColor = 0xFFC8B8A8.toInt(),
-    highlight = 0.22,
-    shade = 0.35,
+    shadowColor = 0xFF050507.toInt(),
+    highlightColor = 0xFF3A3A48.toInt(),
+    shadeColor = 0xFF050507.toInt(),
+    edgeColor = 0xFF3A3A48.toInt(),
+    highlight = 0.26,
+    shade = 0.40,
     lightAngle = 135.0,
     lightElevation = 45.0,
     curvature = 1.2,
@@ -325,9 +330,9 @@ internal val ClayDarkTokens = ClayTokens(
     insetCard = 12.0,
     insetControl = 5.0,
     insetChip = 2.0,
-    cardAmbient = ClayShadowLayer(24.0, 0.0, 0.0, 0.28),
-    cardShadow = ClayShadowLayer(14.0, 3.0, 315.0, 0.40),
-    controlAmbient = ClayShadowLayer(14.0, 0.0, 0.0, 0.20),
-    controlShadow = ClayShadowLayer(10.0, 2.0, 315.0, 0.32),
-    liftShadow = ClayShadowLayer(18.0, 5.0, 315.0, 0.48)
+    cardAmbient = ClayShadowLayer(24.0, 0.0, 0.0, 0.30),
+    cardShadow = ClayShadowLayer(14.0, 3.0, 315.0, 0.42),
+    controlAmbient = ClayShadowLayer(14.0, 0.0, 0.0, 0.22),
+    controlShadow = ClayShadowLayer(10.0, 2.0, 315.0, 0.34),
+    liftShadow = ClayShadowLayer(18.0, 5.0, 315.0, 0.50)
 )

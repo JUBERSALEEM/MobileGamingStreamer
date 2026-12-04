@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -346,6 +347,93 @@ fun ClayOptionGroup(
 }
 
 /**
+ * Sculpted clay switch with explicit enabled / disabled / selected states.
+ *
+ * Unlike the plain Material3 Switch, the track is a clay pill: the thumb rides a convex
+ * raised rail when ON (primary fill, ink thumb) and sinks into a concave recessed well when
+ * OFF (surface-deep fill, highlight thumb). Disabled dims the whole control and removes the
+ * touch target without changing the sculpted geometry. The 48dp slab meets the minimum
+ * touch target and the whole control is a single toggleable node for accessibility.
+ */
+@Composable
+fun ClaySwitch(
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true
+) {
+    val haptics = rememberStudioHaptics()
+    val p = LocalMgsPalette.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed && enabled) 0.96f else 1f,
+        animationSpec = tween(durationMillis = CompactUiMetrics.PRESS_MS),
+        label = "claySwitchScale"
+    )
+    val trackW = 54.dp
+    val trackH = 30.dp
+    val thumb = 24.dp
+    val padding = (trackH - thumb) / 2
+    val shape = RoundedCornerShape(50)
+    Box(
+        modifier = modifier
+            .size(width = trackW, height = trackH)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+                alpha = if (enabled) 1f else 0.45f
+            }
+            .toggleable(
+                value = checked,
+                interactionSource = interactionSource,
+                indication = null,
+                role = Role.Switch,
+                enabled = enabled,
+                onValueChange = { haptics.selection(); onCheckedChange(it) }
+            )
+            .then(
+                if (checked) {
+                    Modifier.clayMaterial(
+                        palette = p, shape = shape, fill = p.primary,
+                        relief = ClayRelief.Convex, rank = ClayRank.Control,
+                        state = MgsSurfaceState(selected = checked, pressed = if (pressed) 1f else 0f)
+                    )
+                } else {
+                    Modifier.clayMaterial(
+                        palette = p, shape = shape, fill = p.surfaceDeep,
+                        relief = ClayRelief.Concave, rank = ClayRank.Control,
+                        drop = false, state = MgsSurfaceState(selected = checked)
+                    )
+                }
+            )
+            .clip(shape)
+    ) {
+        Box(
+            modifier = Modifier
+                .offset(x = if (checked) (trackW - thumb - padding) else padding)
+                .size(thumb)
+                .then(
+                    if (checked) {
+                        Modifier.clayMaterial(
+                            palette = p, shape = CircleShape, fill = p.onPrimary,
+                            relief = ClayRelief.Convex, rank = ClayRank.Chip,
+                            state = MgsSurfaceState(selected = true)
+                        )
+                    } else {
+                        Modifier.clayMaterial(
+                            palette = p, shape = CircleShape, fill = p.highlight,
+                            relief = ClayRelief.Convex, rank = ClayRank.Chip,
+                            state = MgsSurfaceState.REST
+                        )
+                    }
+                )
+                .clip(CircleShape)
+        )
+    }
+}
+
+/**
  * Recessed clay switch row with an explanatory caption. The whole row is a
  * single switch control for accessibility services, so TalkBack announces
  * the title together with the on/off state.
@@ -378,18 +466,7 @@ fun ClayToggleRow(
             Text(title, color = p.text, fontSize = 12.compactSp, fontWeight = FontWeight.SemiBold)
             Text(description, color = p.muted, fontSize = 10.compactSp, lineHeight = 14.compactLineSp)
         }
-        Switch(
-            checked = checked,
-            onCheckedChange = null,
-            colors = SwitchDefaults.colors(
-                checkedThumbColor = Color.White,
-                checkedTrackColor = if (p.material == MgsMaterial.NEUMORPHISM) p.success else p.primary,
-                checkedBorderColor = if (p.material == MgsMaterial.NEUMORPHISM) Color.Transparent else p.primaryDeep,
-                uncheckedThumbColor = p.highlight,
-                uncheckedTrackColor = p.surfaceDeep,
-                uncheckedBorderColor = if (p.material == MgsMaterial.NEUMORPHISM) Color.Transparent else p.clayEdge
-            )
-        )
+        ClaySwitch(checked = checked, onCheckedChange = { _ -> }, modifier = Modifier)
     }
 }
 

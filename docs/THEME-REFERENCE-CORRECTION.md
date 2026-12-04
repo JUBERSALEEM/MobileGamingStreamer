@@ -31,9 +31,11 @@ Source-confirmed causes:
 | Icon well | centred glass lens | centred raised/inset cushion | centred carved well |
 | Ink | dark plum in light mode | dark plum in light mode | dark plum in light mode |
 
-Colour choices: Lavender Bloom, Arctic Pearl, Periwinkle, Mint Opal, Peach Glow,
-Rose Quartz. Saved enum values remain unchanged; no forced preference reset.
-Dark mode remains supported. Material does not change auth, permissions, telemetry
+Colour choices: Lavender Clay, Sky Blue, Periwinkle, Mint Frost, Peach Glow,
+Rose Quartz, Amber Clay, Iris Clay. Saved enum values remain unchanged; no forced
+preference reset. Dark mode is a true-black root with designed readable dark cards
+(not a dimmed light UI), and the default dark identity is Lavender Clay.
+Material does not change auth, permissions, telemetry
 or streaming decisions. The real dock remains Stream / Scenes / Audio / Settings.
 
 ## Ten root PNGs

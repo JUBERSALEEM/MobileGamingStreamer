@@ -8,9 +8,9 @@ import androidx.compose.ui.graphics.toArgb
  * Light/Dark/System; persisted enum keys remain compatible with previous builds.
  */
 enum class StudioPalette(val label: String, val spec: StudioSpec?) {
-    DEFAULT("Lavender Bloom", null),
+    DEFAULT("Lavender Clay", null),
     SLATE(
-        "Arctic Pearl",
+        "Sky Blue",
         StudioSpec(
             surface = Color(0xFF1E2638), highlight = Color(0xFFFFFFFF), shadow = Color(0xFF070A12),
             accent = Color(0xFF22D3EE), text = Color(0xFFF8FAFC), muted = Color(0xFF94A3B8), isDark = true
@@ -24,7 +24,7 @@ enum class StudioPalette(val label: String, val spec: StudioSpec?) {
         )
     ),
     EMERALD(
-        "Mint Opal",
+        "Mint Frost",
         StudioSpec(
             surface = Color(0xFF0E2A26), highlight = Color(0xFFA7F3D0), shadow = Color(0xFF040F0D),
             accent = Color(0xFF10B981), text = Color(0xFFECFDF5), muted = Color(0xFF6EE7B7), isDark = true
@@ -43,6 +43,20 @@ enum class StudioPalette(val label: String, val spec: StudioSpec?) {
             surface = Color(0xFF16161A), highlight = Color(0xFFFFFFFF), shadow = Color(0xFF000000),
             accent = Color(0xFFA78BFA), text = Color(0xFFFAFAFA), muted = Color(0xFFA1A1AA), isDark = true
         )
+    ),
+    AMBER(
+        "Amber Clay",
+        StudioSpec(
+            surface = Color(0xFF2A2010), highlight = Color(0xFFFFD9A0), shadow = Color(0xFF0A0600),
+            accent = Color(0xFFA86200), text = Color(0xFFFFF3E0), muted = Color(0xFFD9B27A), isDark = true
+        )
+    ),
+    IRIS(
+        "Iris Clay",
+        StudioSpec(
+            surface = Color(0xFF1A1430), highlight = Color(0xFFD9C2FF), shadow = Color(0xFF080414),
+            accent = Color(0xFF7C3AED), text = Color(0xFFF3EAFF), muted = Color(0xFFB8A0E8), isDark = true
+        )
     );
 
     /** Resolve both modes explicitly; no colour family silently forces dark UI. */
@@ -54,6 +68,8 @@ enum class StudioPalette(val label: String, val spec: StudioSpec?) {
             EMERALD -> Color(0xFFBEECDD)
             CORAL -> Color(0xFFFFD3C5)
             OBSIDIAN -> Color(0xFFF5CAE4)
+            AMBER -> Color(0xFFFFD9A0)
+            IRIS -> Color(0xFFD9C2FF)
             DEFAULT -> Color(0xFFE3D6FF)
         }
         val accent = when (this) {
@@ -62,6 +78,8 @@ enum class StudioPalette(val label: String, val spec: StudioSpec?) {
             EMERALD -> Color(0xFF006C52)
             CORAL -> Color(0xFFA64131)
             OBSIDIAN -> Color(0xFF903A76)
+            AMBER -> Color(0xFFA86200)
+            IRIS -> Color(0xFF7C3AED)
             DEFAULT -> Color(0xFF7030D9)
         }
         return buildStudioPalette(saved.copy(
@@ -108,10 +126,12 @@ internal fun buildStudioPalette(sp: StudioSpec): MgsPalette {
     val t = sp.text
     val m = sp.muted
 
-    val background = if (sp.isDark) mixColor(s, d, 0.45f) else mixColor(s, Color.White, 0.5f)
-    val surfaceDeep = mixColor(s, d, 0.2f)
-    val elevated = if (sp.isDark) mixColor(s, h, 0.12f) else mixColor(s, h, 0.5f)
-    val inset = mixColor(s, d, 0.35f)
+    // Dark root is true black; the tinted surface carries the palette hue so a palette
+    // switch is visible on cards/controls rather than washing out a dimmed tinted root.
+    val background = if (sp.isDark) Color(0xFF060608) else mixColor(s, Color.White, 0.5f)
+    val surfaceDeep = if (sp.isDark) mixColor(s, d, 0.2f) else mixColor(s, d, 0.2f)
+    val elevated = if (sp.isDark) mixColor(s, h, 0.14f) else mixColor(s, h, 0.5f)
+    val inset = if (sp.isDark) mixColor(s, d, 0.4f) else mixColor(s, d, 0.35f)
     val primarySoft = mixColor(a, s, 0.82f)
 
     // Status and info hues come from the base family for this mode, so they keep their meaning.

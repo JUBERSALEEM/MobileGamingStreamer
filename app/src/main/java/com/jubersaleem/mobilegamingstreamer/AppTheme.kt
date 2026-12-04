@@ -116,43 +116,51 @@ val ClayPalette = MgsPalette(
     clay = ClayLightTokens
 )
 
-/** ProGlass Claymorphism Dark. Sources: ThemeClaymorphism.Dark.xaml and .Dark.Extras.xaml. */
+/**
+ * ProGlass Claymorphism Dark, reworked for a true-black root with designed, readable
+ * dark cards — not a dimmed light UI. The root background is a true-black cool near-black
+ * (0x060608), and every card/control surface is a designed dark step clearly above it so
+ * clay bevels and shadows read in 3D. The default dark identity is Lavender Clay: a rich
+ * lavender primary instead of the previous warm coral, matching the requested sculpted
+ * pastel Clay look. All inks stay light enough to clear WCAG 4.5:1 on every surface
+ * (asserted by ClayContrastTest). Status hues remain semantically distinct.
+ */
 val ClayDarkPalette = MgsPalette(
     isDark = true,
-    background = Color(0xFF32241C),        // ApplicationBackground
-    backgroundDeep = Color(0xFF281C16),    // SurfaceSecondary
-    surface = Color(0xFF3E3028),           // SurfacePrimary
-    surfaceDeep = Color(0xFF281C16),       // SurfaceSecondary
-    elevated = Color(0xFF463830),          // SurfaceElevated
-    inset = Color(0xFF281C16),             // SurfaceSecondary (wells)
-    highlight = Color(0xFFC4A990),         // ClayHighlightColor
-    text = Color(0xFFF6EDE4),              // TextPrimary
-    muted = Color(0xFFE2D4C6),             // TextSecondary
-    disabled = Color(0xFFB8A798),          // DisabledText, lightened for 4.5:1
-    primary = Color(0xFFFF8A80),           // AccentPrimary
-    primaryDeep = Color(0xFFE07068),       // AccentPressed
-    primaryInk = Color(0xFFFF8A80),        // AccentPrimary
-    primarySoft = Color(0xFF4A342C),       // AccentSoft
-    onPrimary = Color(0xFF2A1814),         // TextOnAccent
-    secondary = Color(0xFF5EE0C0),         // AccentSecondary
+    background = Color(0xFF060608),        // true-black root (cool near-black)
+    backgroundDeep = Color(0xFF020203),    // deeper root
+    surface = Color(0xFF16161C),           // designed dark card, clearly above black
+    surfaceDeep = Color(0xFF0E0E12),       // recessed well
+    elevated = Color(0xFF1E1E26),          // raised surface
+    inset = Color(0xFF0A0A0E),             // well fill
+    highlight = Color(0xFF2E2E3A),         // cool clay highlight
+    text = Color(0xFFF5F5FA),              // high-contrast primary text
+    muted = Color(0xFF9AA0B0),             // readable secondary
+    disabled = Color(0xFF828898),          // 4.5:1 on the true-black root
+    primary = Color(0xFFB79CFF),           // Lavender Clay accent
+    primaryDeep = Color(0xFF8E6FE0),       // pressed lavender
+    primaryInk = Color(0xFFD4C2FF),        // lavender ink for text on dark surfaces
+    primarySoft = Color(0xFF1E1630),       // dark lavender container
+    onPrimary = Color(0xFF1A0F2E),         // dark ink on lavender fill
+    secondary = Color(0xFF5EE0C0),         // mint secondary
     secondaryDeep = Color(0xFF5EE0C0),
     secondaryInk = Color(0xFF5EE0C0),
-    accent = Color(0xFFB8A8FF),            // StatusInformation
-    accentDeep = Color(0xFFB8A8FF),
-    accentSoft = Color(0xFF2A2450),        // StatusInformationSurface
-    success = Color(0xFF5EE0A8),           // StatusSuccess
+    accent = Color(0xFF7CB4FF),            // sky-blue information
+    accentDeep = Color(0xFF7CB4FF),
+    accentSoft = Color(0xFF122036),        // sky-blue container
+    success = Color(0xFF5EE0A8),           // mint success
     successDeep = Color(0xFF5EE0A8),
-    successSoft = Color(0xFF1A3A30),       // StatusSuccessSurface
-    warning = Color(0xFFF0C060),           // StatusWarning
+    successSoft = Color(0xFF0E2A20),       // mint container
+    warning = Color(0xFFF0C060),           // amber warning
     warningDeep = Color(0xFFF0C060),
-    warningSoft = Color(0xFF3A3020),       // StatusWarningSurface
-    danger = Color(0xFFFF8A94),            // StatusError
+    warningSoft = Color(0xFF2A2010),       // amber container
+    danger = Color(0xFFFF8A94),            // red danger
     dangerDeep = Color(0xFFFF8A94),
-    dangerSoft = Color(0xFF3A1E28),        // StatusErrorSurface
-    edge = Color(0xFF4A3A32),              // BorderSubtle
-    clayShadow = Color(0xFF140E0C),        // ClayShadowColor
-    clayEdge = Color(0xFFC8B8A8),          // ClayEdge
-    clayHighlight = Color(0xFFC4A990),     // ClayHighlightColor
+    dangerSoft = Color(0xFF2A1418),        // red container
+    edge = Color(0xFF26262E),              // subtle cool border
+    clayShadow = Color(0xFF050507),        // near-black clay shadow on the black root
+    clayEdge = Color(0xFF3A3A48),          // cool clay edge
+    clayHighlight = Color(0xFF3A3A48),     // cool clay highlight
     clay = ClayDarkTokens
 )
 
