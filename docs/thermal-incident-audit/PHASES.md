@@ -21,15 +21,28 @@ UI work so performance changes can be attributed.
   This is a contract-level correction, **not** a device-thermal measurement.
 
 ## Phase 2 — Small verified waste corrections
-- Packet logging (T14): measure volume; disable normal per-packet logs with bounded diagnostics
-  only if confirmed.
-- Backlog/keyframe asymmetry (T15): align shared-path app policy with native path.
-- Static invalidation and lifecycle coupling (T10/T11): use source revisions/deadlines plus a
-  valid repeat/keyframe floor; narrow global invalidation without merging unrelated outputs.
-- Encoder grouping (T18): split audio policy from true video picture/bitstream compatibility
-  without merging different scenes/crops/orientations.
-- Measured audio/persistence work (T16/T17): measure before optimizing; preserve quality and
-  clocks.
+- **T14 packet logging — DONE.** RootEncoder BaseSender logs every video/audio packet by
+  default (`isEnableLogs = true`); the app never disabled it. All RTMP client creation sites
+  in `MultiRtmpStream` (primary, secondary, extra outputs) now call `setLogs(false)`.
+  Genuine send failures still log via BaseSender's error path. Contract suites unaffected.
+- **T18 encoder grouping — DONE.** `EncoderGroupPlan` key now includes only video
+  picture/bitstream-compatibility fields (scene, orientation, quality, snapped fps,
+  effective video bitrate, codec, encoder name, scaling, crop, iframe). Audio-only fields
+  are excluded because audio is a single shared session-level AAC encoder — an audio-only
+  difference no longer forces an unnecessary second video encoder group. User-facing
+  compatibility messages still report the full profile. Verified: 111 thermal/performance
+  + 246 pipeline contracts pass (new audio-grouping test).
+- **T10 still-image scheduling — DEFERRED (documented).** `ReferenceSceneSource` forces
+  `continuous=true` for any visible IMAGE source. The audit warns IMAGE stays conservative
+  until animated-image decodes have a generation notification; no animation/widget feature
+  is disabled. Removing it needs source-revision/generation tracking that does not exist,
+  and risks freshness of still images that do update. Impact is also small while the game
+  changes every frame. Not changed without device measurement.
+- **T17 secondary overhead — DEFERRED (measure-first).** The session heartbeat already uses
+  async `SharedPreferences.apply()` (non-blocking in-memory + scheduled disk write), so it
+  is not a blocking I/O cost. The audit prescribes measure before optimizing; the heartbeat
+  freshness signal is read elsewhere. Not changed blindly.
+- T15 backlog asymmetry, T16 audio — deferred to Phase 3/5 where measurements justify them.
 
 ## Phase 3 — Targeted capture/GPU/effect optimization
 - Only where measurements justify it. Trace actual codec consumption/PTS before claiming a

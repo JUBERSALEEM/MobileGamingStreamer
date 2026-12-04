@@ -21,7 +21,16 @@ Harness:   tools/jvm-harness (pure-Kotlin main + test sources, Android media stu
         246 passed, 0 failed
         (241 pre-existing + 5 new EncodedWorkloadGovernor T02/T03 regression tests)
    b. Thermal/performance contracts (scripts/test_performance_thermal.py)
-        110 passed, 0 failed
+        111 passed, 0 failed
+        (110 Phase-1 + 1 new EncoderGroupPlan T18 audio-grouping test)
+
+2b. Phase 2 targeted corrections (T14 packet logging, T18 encoder grouping)
+   T14: MultiRtmpStream disables per-packet logging at every RTMP client creation site
+        (primary, secondary, extra outputs) via setLogs(false). Contract suites unaffected
+        (transport-layer concern, not a pure-Kotlin policy).
+   T18: EncoderGroupPlan key now excludes audio-only fields. Reproduced and asserted:
+        audio-only differences (bitrate/sample-rate/stereo/codec) do NOT split the video
+        encoder group. 111 thermal/performance + 246 pipeline contracts pass.
 
 3. What these results establish and do NOT establish
    ESTABLISH:
@@ -30,6 +39,10 @@ Harness:   tools/jvm-harness (pure-Kotlin main + test sources, Android media stu
    - The T03 forecast-headroom gap is corrected in source: a >= 0.9f forecast now constrains
      the encoded target (matching the preview policy threshold) without escalating to CRITICAL.
    - Both call sites (DualOutputEngine, ReferenceSceneSource) pass the headroom observation.
+   - T14: normal per-packet RTMP logs are disabled at all client-creation sites; genuine send
+     failures still log via the library error path.
+   - T18: an audio-only profile difference no longer forces an unnecessary second video
+     encoder group; video-picture differences still each open their own group.
    - No existing thermal/performance or pipeline contract regressed.
 
    DO NOT ESTABLISH:

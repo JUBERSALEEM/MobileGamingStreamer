@@ -60,8 +60,12 @@ class MultiRtmpStream(
         }
     }
     private val keyframeCadence = KeyframeCadence()
-    private val primaryClient = RtmpClient(primaryChecker)
-    private val secondaryClient = RtmpClient(secondaryChecker)
+    // Phase-2 (T14): RootEncoder BaseSender logs every video/audio packet by default
+    // (isEnableLogs = true). At 30 FPS + ~100 audio packets/s this is real per-packet CPU
+    // work on the send thread during multistream. Disable normal per-packet logging at
+    // creation; genuine send failures still log via BaseSender's error path regardless.
+    private val primaryClient = RtmpClient(primaryChecker).also { it.setLogs(false) }
+    private val secondaryClient = RtmpClient(secondaryChecker).also { it.setLogs(false) }
     private val primaryStreamClient = RtmpStreamClient(primaryClient, keyframeListener)
     private val secondaryStreamClient = RtmpStreamClient(secondaryClient, keyframeListener)
     private val dualClient = DualRtmpStreamClient(primaryStreamClient, secondaryStreamClient)
@@ -151,7 +155,7 @@ class MultiRtmpStream(
      */
     @Synchronized
     fun addExtraOutput(checker: ConnectChecker): Int {
-        val client = RtmpClient(checker)
+        val client = RtmpClient(checker).also { it.setLogs(false) }
         client.setVideoCodec(latestVideoCodec)
         client.setAudioCodec(latestAudioCodec)
         latestAudioInfo?.let { (sampleRate, stereo) -> client.setAudioInfo(sampleRate, stereo) }
