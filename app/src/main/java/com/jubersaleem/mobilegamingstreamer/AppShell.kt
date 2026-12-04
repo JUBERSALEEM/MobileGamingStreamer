@@ -378,6 +378,11 @@ fun StudioShell(
     val sceneHostContext = androidx.compose.ui.platform.LocalContext.current
     val palette = LocalMgsPalette.current
     val style = LocalMgsStyle.current
+    // UI scroll positions only: never retain an outgoing page or a capture owner.
+    val routeScrolls = remember { mutableMapOf<String, androidx.compose.foundation.ScrollState>() }
+    val routeScroll = remember(state.page) {
+        routeScrolls.getOrPut(state.page) { androidx.compose.foundation.ScrollState(0) }
+    }
     if (state.startupGuideVisible && state.broadcastConsentSummary == null &&
         !state.showAccessibilityDisclosure && state.crashReport == null) {
         StartupPipelineDialog(state, actions)
@@ -575,7 +580,8 @@ fun StudioShell(
                 Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
+                    .studioPageEntrance(state.page, allowMotion = !state.broadcastActive)
+                    .verticalScroll(routeScroll)
                     .padding(horizontal = pageGutter, vertical = sectionGap),
                 verticalArrangement = Arrangement.spacedBy(sectionGap)
             ) {
@@ -755,7 +761,8 @@ fun StudioShell(
                     )
                     "ABOUT" -> AboutPage(
                         onTerms = { actions.onPageChange("TERMS") },
-                        onPrivacy = { actions.onPageChange("PRIVACY") }
+                        onPrivacy = { actions.onPageChange("PRIVACY") },
+                        onBack = { actions.onPageChange("SETTINGS") }
                     )
                     "TERMS" -> LegalPage(
                         title = "Terms & Conditions",

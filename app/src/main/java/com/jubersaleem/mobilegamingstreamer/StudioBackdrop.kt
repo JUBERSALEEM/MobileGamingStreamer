@@ -5,6 +5,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.unit.dp
 import kotlin.math.max
 
 /** One deterministic field for the page and Glass sampler. Every wallpaper choice
@@ -13,7 +14,30 @@ import kotlin.math.max
 internal fun DrawScope.drawStudioBackdrop(p: MgsPalette, extent: Size, style: MgsStyleSettings) {
     val neu = p.material == MgsMaterial.NEUMORPHISM
     val glass = p.material == MgsMaterial.GLASS || p.material == MgsMaterial.HYBRID
-    val base = p.background
+    // Wallpaper and surfaces have independent colour roles, so a palette switch is visible.
+    val base = if (p.isDark) Color(0xFF101C28) else Color(0xFFE5EDF1)
+    if (style.wallpaper == MgsWallpaper.CONTOUR_SILK || style.wallpaper == MgsWallpaper.PRISM_BLOOM) {
+        drawRect(Brush.verticalGradient(listOf(base, if (p.isDark) Color(0xFF242037) else Color(0xFFF4EDE4))), size = extent)
+        val prism = style.wallpaper == MgsWallpaper.PRISM_BLOOM
+        if (prism) {
+            listOf(Color(0xFF22B8C9), Color(0xFFF2A45C), Color(0xFF9F80ED)).forEachIndexed { i, colour ->
+                val at = Offset(extent.width * (.1f + i * .4f), extent.height * (.15f + i * .32f))
+                val radius = extent.width * .95f
+                drawCircle(Brush.radialGradient(listOf(colour.copy(alpha = if (p.isDark) .28f else .38f), Color.Transparent), at, radius), radius, at)
+            }
+        }
+        repeat(12) { index ->
+            val y = extent.height * (index - 2) / 8f
+            val path = androidx.compose.ui.graphics.Path().apply {
+                moveTo(-extent.width * .1f, y)
+                cubicTo(extent.width * .25f, y - extent.height * .18f,
+                    extent.width * .65f, y + extent.height * .22f, extent.width * 1.1f, y + extent.height * .04f)
+            }
+            drawPath(path, (if (p.isDark) Color.White else Color(0xFF425B70)).copy(alpha = if (prism) .09f else .12f),
+                style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.dp.toPx()))
+        }
+        return
+    }
     if (style.wallpaper == MgsWallpaper.SOFT_MATTE || style.wallpaper == MgsWallpaper.TACTICAL_GRID) {
         if (neu) drawRect(Brush.verticalGradient(listOf(p.background, p.backgroundDeep)), size = extent)
         else drawRect(base, size = extent)
@@ -66,7 +90,7 @@ internal fun DrawScope.drawStudioBackdrop(p: MgsPalette, extent: Size, style: Mg
         else -> if (aurora) .22f else .09f
     }
     positions.forEachIndexed { index, fraction ->
-        val colour = if (glass || aurora) colours[index % colours.size] else p.primary
+        val colour = colours[index % colours.size]
         val at = Offset(fraction.x * extent.width, fraction.y * extent.height)
         drawCircle(Brush.radialGradient(listOf(colour.copy(alpha = alpha), colour.copy(alpha = 0f)), at, radius),
             radius, at)

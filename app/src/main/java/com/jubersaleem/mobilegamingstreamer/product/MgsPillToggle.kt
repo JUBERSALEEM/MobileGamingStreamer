@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.sp
 import com.jubersaleem.mobilegamingstreamer.ClayRank
 import com.jubersaleem.mobilegamingstreamer.ClayRelief
 import com.jubersaleem.mobilegamingstreamer.clayMaterial
+import com.jubersaleem.mobilegamingstreamer.rememberStudioHaptics
 import com.jubersaleem.mobilegamingstreamer.LocalMgsPalette
 
 /**
@@ -68,6 +69,7 @@ fun MgsPillToggle(
     enabled: Boolean = true
 ) {
     val p = LocalMgsPalette.current
+    val haptics = rememberStudioHaptics()
     val trackWidth = 52.dp
     val trackHeight = 32.dp
     val knobSize = 26.dp
@@ -115,7 +117,7 @@ fun MgsPillToggle(
                 interactionSource = remember { MutableInteractionSource() }
             ) {
                 // Guarded as well as disabled: belt and braces.
-                if (enabled) onCheckedChange(!checked)
+                if (enabled) { haptics.selection(); onCheckedChange(!checked) }
             },
         contentAlignment = Alignment.CenterStart
     ) {

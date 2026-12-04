@@ -125,14 +125,7 @@ internal fun Modifier.glassMaterial(
                 addPath(outlinePath(shape.createOutline(innerSize, layoutDirection, this@drawWithCache)),
                     Offset(edgeWidth, edgeWidth))
             }
-            // A narrow iridescent reflection belongs to the curved edge, never the text/body.
             val paneCenter = Offset(size.width / 2f, size.height / 2f)
-            val edgeReflection = Brush.sweepGradient(listOf(
-                palette.highlight.copy(alpha = .65f),
-                Color(0xFF87DCEB).copy(alpha = .18f),
-                Color.Transparent,
-                Color(0xFFE7A0EA).copy(alpha = .24f),
-                palette.highlight.copy(alpha = .65f)), center = paneCenter)
             val canvasSize = Size(windowSize.width.toFloat(), windowSize.height.toFloat())
             onDrawBehind {
                 val pos = origin.value
@@ -177,11 +170,6 @@ internal fun Modifier.glassMaterial(
                     clipPath(path) {
                         drawRect(brush = sheenBrush, size = size)
                         drawRect(brush = specularBrush, size = size)
-                    }
-                }
-                if (neutral && !insetWell) {
-                    clipPath(path) {
-                        drawPath(innerPath, brush = edgeReflection, style = Stroke(width = .75.dp.toPx()))
                     }
                 }
                 if (rim) {

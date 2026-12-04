@@ -48,10 +48,11 @@ internal fun Modifier.dismissOnLongDownSwipe(onDismiss: () -> Unit): Modifier = 
 
 /** Shared entrance only; state and validation remain with the dialog owner. */
 internal fun Modifier.studioPopupEntrance(): Modifier = composed {
-    var entered by remember { mutableStateOf(false) }
+    val motion = studioMotionEnabled()
+    var entered by remember { mutableStateOf(!motion) }
     LaunchedEffect(Unit) { entered = true }
     val fraction by animateFloatAsState(if (entered) 1f else 0f,
-        tween(240), label = "studioPopupEntrance")
+        tween(StudioMotionPolicy.duration(motion, popup = true)), label = "studioPopupEntrance")
     graphicsLayer {
         alpha = fraction
         translationY = (1f - fraction) * 42.dp.toPx()

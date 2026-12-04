@@ -76,7 +76,7 @@ class ReferenceRedesignTest(unittest.TestCase):
         self.assertIn('clipPath(innerPath, clipOp = ClipOp.Difference)', renderer)
         self.assertIn('GlassEngineSpec.EDGE_REFRACTION_SCALE', renderer)
         self.assertIn('blurLayer.renderEffect = blur', renderer)
-        self.assertIn('drawPath(innerPath, brush = edgeReflection', renderer)
+        self.assertNotIn('drawPath(innerPath, brush = edgeReflection', renderer)  # single outer contour
         self.assertIn('val softDrop = (4 downTo 1)', renderer)
         self.assertNotIn('.62f else optics.fillAlpha', renderer)
         self.assertNotIn('drawWithContent', renderer)

@@ -164,6 +164,7 @@ fun NeuPillToggle(
     large: Boolean = false,
     contentDescription: String = "Toggle"
 ) {
+    val haptics = rememberStudioHaptics()
     val trackWidth = if (large) 64.dp else 56.dp
     val trackHeight = if (large) 36.dp else 32.dp
     val thumbSize = if (large) 25.dp else 21.dp
@@ -186,7 +187,7 @@ fun NeuPillToggle(
                     Modifier.neuInset(track)
                 }
             )
-            .clickable(enabled = enabled) { onCheckedChange() }
+            .clickable(enabled = enabled) { haptics.selection(); onCheckedChange() }
             .padding(4.dp),
         contentAlignment = Alignment.CenterStart
     ) {
@@ -401,6 +402,7 @@ fun NeuRaisedButton(
     modifier: Modifier = Modifier,
     labelColor: Color = SettingsThemeTokens.ink
 ) {
+    val haptics = rememberStudioHaptics()
     val shape = RoundedCornerShape(50)
     val interactions = remember { MutableInteractionSource() }
     Box(
@@ -409,7 +411,7 @@ fun NeuRaisedButton(
             .clip(shape)
             .legacyNeuWash(shape)
             .neuScaleOnPress(interactions)
-            .clickable(interactionSource = interactions, indication = null) { onClick() }
+            .clickable(interactionSource = interactions, indication = null) { haptics.click(); onClick() }
             .padding(horizontal = 16.dp, vertical = 13.dp),
         contentAlignment = Alignment.Center
     ) {
@@ -425,6 +427,7 @@ fun NeuAccentButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val haptics = rememberStudioHaptics()
     val shape = RoundedCornerShape(50)
     val interactions = remember { MutableInteractionSource() }
     Box(
@@ -432,7 +435,7 @@ fun NeuAccentButton(
             .then(Modifier.clayMaterial(LocalMgsPalette.current, shape, LocalMgsPalette.current.primary, rank = ClayRank.Control))
             .clip(shape)
             .neuScaleOnPress(interactions)
-            .clickable(interactionSource = interactions, indication = null) { onClick() }
+            .clickable(interactionSource = interactions, indication = null) { haptics.click(); onClick() }
             .padding(horizontal = 16.dp, vertical = 13.dp),
         contentAlignment = Alignment.Center
     ) {
@@ -561,6 +564,7 @@ fun NeuNavDock(
     softSelected: Boolean = false,
     selectedState: MgsSurfaceState = MgsSurfaceState(selected = true)
 ) {
+    val haptics = rememberStudioHaptics()
     val p = LocalMgsPalette.current
     val dockShape = RoundedCornerShape(34.dp)
     val itemShape = if (p.material == MgsMaterial.GLASS || p.material == MgsMaterial.HYBRID)
@@ -587,7 +591,9 @@ fun NeuNavDock(
                             drop = true,
                             rank = ClayRank.Control, rim = false, state = selectedState) else Modifier)
                         .clip(itemShape)
-                        .selectable(selected = chosen, role = Role.Tab) { onSelect(item.route) }
+                        .selectable(selected = chosen, role = Role.Tab) {
+                            if (!chosen) { haptics.selection(); onSelect(item.route) }
+                        }
                         .padding(vertical = 9.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(3.dp)

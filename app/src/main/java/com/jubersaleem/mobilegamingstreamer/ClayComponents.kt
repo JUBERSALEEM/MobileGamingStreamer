@@ -105,6 +105,7 @@ fun ClayButton(
     style: ClayButtonStyle = ClayButtonStyle.Filled,
     icon: ImageVector? = null
 ) {
+    val haptics = rememberStudioHaptics()
     val p = LocalMgsPalette.current
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
@@ -142,7 +143,7 @@ fun ClayButton(
                 enabled = enabled,
                 onClickLabel = label,
                 role = Role.Button,
-                onClick = onClick
+                onClick = { haptics.click(); onClick() }
             )
             .minimumInteractiveComponentSize() // Click/semantics encloses the full 48dp layout.
             .graphicsLayer {
@@ -155,7 +156,7 @@ fun ClayButton(
                 shape = shape,
                 fill = fillColor,
                 relief = relief,
-                rank = ClayRank.Control,
+                rank = if (glass && style != ClayButtonStyle.Filled) ClayRank.Chip else ClayRank.Control,
                 drop = style != ClayButtonStyle.Inset,
                 state = MgsSurfaceState(pressed = pressFraction)
             )
@@ -211,7 +212,7 @@ fun ClayTextField(
     val interactionSource = remember { MutableInteractionSource() }
     val focused by interactionSource.collectIsFocusedAsState()
     val glass = p.material == MgsMaterial.GLASS || p.material == MgsMaterial.HYBRID
-    val fieldShape = if (glass && singleLine) RoundedCornerShape(50) else RoundedCornerShape(22.compactCorner)
+    val fieldShape = if (glass && singleLine) RoundedCornerShape(50) else RoundedCornerShape(24.dp)
     // One surface owner: Material supplies editing/selection/IME, never a second border or fill.
     val fieldSurface = if (p.material == MgsMaterial.CLAY) Modifier.clayMaterial(
         p, fieldShape, p.elevated, rank = ClayRank.Control,
@@ -275,6 +276,7 @@ fun ClayOptionGroup(
      */
     enabledOptions: Set<String>? = null
 ) {
+    val haptics = rememberStudioHaptics()
     val p = LocalMgsPalette.current
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.compactSpace)) {
         Text(
@@ -285,15 +287,14 @@ fun ClayOptionGroup(
             letterSpacing = 1.1.sp
         )
         val rows = if (options.size > 4) options.chunked(2) else listOf(options)
-        Column(Modifier.fillMaxWidth().then(clayInsetModifier(RoundedCornerShape(20.compactCorner)))
+        Column(Modifier.fillMaxWidth().then(clayInsetModifier(RoundedCornerShape(28.dp)))
             .selectableGroup().padding(5.compactSpace), verticalArrangement = Arrangement.spacedBy(4.compactSpace)) {
             rows.forEach { row ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.compactSpace)) {
                     row.forEach { option ->
                 val chosen = option == selected
                 val enabled = enabledOptions?.contains(option) ?: true
-                val itemShape = if (p.material == MgsMaterial.GLASS || p.material == MgsMaterial.HYBRID)
-                    RoundedCornerShape(50) else RoundedCornerShape(16.compactCorner)
+                val itemShape = RoundedCornerShape(50)
                 Box(
                     modifier = Modifier
                         .weight(1f)
@@ -317,7 +318,11 @@ fun ClayOptionGroup(
                             selected = chosen,
                             enabled = enabled,
                             role = Role.RadioButton
-                        ) { onSelect(option) },
+                        ) {
+                            if (StudioMotionPolicy.selectionFeedback(enabled, chosen)) {
+                                haptics.selection(); onSelect(option)
+                            }
+                        },
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
@@ -353,14 +358,15 @@ fun ClayToggleRow(
     onCheckedChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val haptics = rememberStudioHaptics()
     val p = LocalMgsPalette.current
     Row(
         modifier = modifier
             .fillMaxWidth()
             .then(if (p.material == MgsMaterial.NEUMORPHISM)
                 Modifier.clayMaterial(p, RoundedCornerShape(24.compactCorner), p.elevated, rank = ClayRank.Control)
-                else clayInsetModifier(RoundedCornerShape(20.compactCorner), state = MgsSurfaceState(selected = checked)))
-            .toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange)
+                else clayInsetModifier(RoundedCornerShape(28.dp), state = MgsSurfaceState(selected = checked)))
+            .toggleable(value = checked, role = Role.Switch, onValueChange = { haptics.selection(); onCheckedChange(it) })
             .padding(horizontal = 14.compactSpace, vertical = 12.compactSpace),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.compactSpace)
@@ -548,8 +554,9 @@ fun ClayMenuRow(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val haptics = rememberStudioHaptics()
     val p = LocalMgsPalette.current
-    val shape = RoundedCornerShape(22.compactCorner)
+    val shape = RoundedCornerShape(50)
     val source = remember { MutableInteractionSource() }
     val rowPressed by source.collectIsPressedAsState()
     val pressFraction by animateFloatAsState(
@@ -566,7 +573,7 @@ fun ClayMenuRow(
                 indication = null,
                 onClickLabel = title,
                 role = Role.Button,
-                onClick = onClick
+                onClick = { haptics.click(); onClick() }
             )
             .heightIn(min = 48.dp)
             .padding(horizontal = 14.compactSpace, vertical = 13.compactSpace),
@@ -613,6 +620,7 @@ fun ClayIconButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val haptics = rememberStudioHaptics()
     val p = LocalMgsPalette.current
     val shape = RoundedCornerShape(16.compactCorner)
     val source = remember { MutableInteractionSource() }
@@ -631,7 +639,7 @@ fun ClayIconButton(
                 indication = null,
                 onClickLabel = contentDescription,
                 role = Role.Button,
-                onClick = onClick
+                onClick = { haptics.click(); onClick() }
             ),
         contentAlignment = Alignment.Center
     ) {

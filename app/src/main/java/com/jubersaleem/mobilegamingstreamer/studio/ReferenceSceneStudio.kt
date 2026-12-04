@@ -1,5 +1,6 @@
 package com.jubersaleem.mobilegamingstreamer.studio
 
+import com.jubersaleem.mobilegamingstreamer.studioPageEntrance
 import com.jubersaleem.mobilegamingstreamer.sceneengine.compactSpace
 
 import android.Manifest
@@ -151,7 +152,8 @@ fun ReferenceSceneStudio(broadcastActive: Boolean, onClose: () -> Unit, onOrient
         engineStyle = if (hostPalette.material == com.jubersaleem.mobilegamingstreamer.MgsMaterial.NEUMORPHISM)
             com.arcstream.studio.ui.theme.SurfaceEngineStyle.NEUMORPHISM
         else com.arcstream.studio.ui.theme.SurfaceEngineStyle.CLAYMORPHISM) {
-        Surface(Modifier.fillMaxSize().drawBehind {
+        Surface(Modifier.fillMaxSize().studioPageEntrance(
+            if (editor == null) "SCENES" else "SCENE_EDITOR", animateInitial = true, allowMotion = !broadcastActive).drawBehind {
             drawMgsRootBackground(hostPalette, size, hostBackdropStyle)
         }, color = Color.Transparent) {
             if (editor != null) Box(Modifier.fillMaxSize().testTag("reference_scene_editor")) { SceneEngineEditor(

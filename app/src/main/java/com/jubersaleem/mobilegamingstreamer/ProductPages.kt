@@ -5,6 +5,9 @@ import com.jubersaleem.mobilegamingstreamer.sceneengine.compactCorner
 import com.jubersaleem.mobilegamingstreamer.sceneengine.compactSp
 import com.jubersaleem.mobilegamingstreamer.sceneengine.compactLineSp
 
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -35,111 +38,102 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-/** About page: product identity, approach and legal shortcuts. */
+/** Real identity and legal routes, arranged like the reference's grouped About sheet. */
 @Composable
-fun AboutPage(onTerms: () -> Unit, onPrivacy: () -> Unit) {
+fun AboutPage(onTerms: () -> Unit, onPrivacy: () -> Unit, onBack: (() -> Unit)? = null) {
     val p = LocalMgsPalette.current
-    Column(verticalArrangement = Arrangement.spacedBy(14.compactSpace)) {
-        ClayPageHeader(
-            eyebrow = "About the app",
-            title = "Built for mobile gamers who stream",
-            subtitle = "An independent studio app, crafted on a Galaxy S25 Ultra."
-        )
-
-        ClaySurface(shape = RoundedCornerShape(28.compactCorner), depth = ClayDepth.Deep) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.compactSpace),
-                verticalArrangement = Arrangement.spacedBy(10.compactSpace)
-            ) {
-                Text(
-                    text = "MOBILE GAMING",
-                    color = p.muted,
-                    fontSize = 10.compactSp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 2.sp
-                )
-                Text(
-                    text = "STREAMER",
-                    color = p.text,
-                    fontSize = 28.compactSp,
-                    fontWeight = FontWeight.Black,
-                    letterSpacing = 1.sp
-                )
-                Text(
-                    text = "A mobile-first RTMP streaming studio for sharing gameplay with your community.",
-                    color = p.muted,
-                    fontSize = 13.compactSp,
-                    lineHeight = 19.compactLineSp
-                )
-                Spacer(Modifier.height(3.dp))
-                ClayGroove()
-                Text(
-                    text = "DEVELOPED BY",
-                    color = p.primaryInk,
-                    fontSize = 10.compactSp,
-                    fontWeight = FontWeight.ExtraBold,
-                    letterSpacing = 1.5.sp
-                )
-                Text(
-                    text = "Juber Saleem",
-                    color = p.text,
-                    fontSize = 22.compactSp,
-                    fontWeight = FontWeight.ExtraBold
-                )
-                Text(
-                    text = "Independent Android app developer • BGMI / PUBG Mobile streamer",
-                    color = p.muted,
-                    fontSize = 12.compactSp,
-                    lineHeight = 17.compactLineSp
-                )
+    val engine = when (p.material) {
+        MgsMaterial.CLAY -> "Claymorphism"
+        MgsMaterial.NEUMORPHISM -> "Neumorphism"
+        else -> "Liquid Glass"
+    }
+    val colour = "#%06X".format(p.primary.toArgb() and 0xFFFFFF)
+    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        ClayPageHeader("About", "Built for mobile gamers who stream",
+            "An independent mobile broadcast studio. Real controls, clear session status.")
+        ClaySurface(depth = ClayDepth.Deep) {
+            Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    ClayIconBadge(Icons.Rounded.PlayArrow, p.primarySoft, p.primaryInk, Modifier.size(56.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("MGS STUDIO", color = p.text, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
+                        Text("Mobile broadcast studio", color = p.muted, fontSize = 12.sp)
+                    }
+                }
+                Text("Share gameplay with your community. Arrange scenes, balance audio and choose your streaming destinations — with explicit Android capture consent.",
+                    color = p.text, fontSize = 13.sp, lineHeight = 19.sp)
+                val details = listOf("VERSION" to BuildConfig.VERSION_NAME,
+                    "BUILD" to BuildConfig.VERSION_CODE.toString(), "ENGINE" to engine,
+                    "ACCENT" to colour, "APPEARANCE" to if (p.isDark) "Dark" else "Light",
+                    "SETTINGS" to "On device")
+                val fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale
+                BoxWithConstraints(Modifier.fillMaxWidth()) {
+                    val columns = if (maxWidth < 280.dp || fontScale >= 1.5f) 1
+                        else if (maxWidth >= 340.dp && fontScale < 1.2f) 3 else 2
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        details.chunked(columns).forEach { row ->
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                row.forEach { (label, value) -> AboutInfoTile(label, value, Modifier.weight(1f)) }
+                                if (row.size < columns) Spacer(Modifier.weight((columns - row.size).toFloat()))
+                            }
+                        }
+                    }
+                }
             }
         }
-
-        ClaySurface(shape = RoundedCornerShape(30.compactCorner)) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(14.compactSpace),
-                verticalArrangement = Arrangement.spacedBy(10.compactSpace)
-            ) {
-                ClaySectionLabel("Our approach")
-                Text(
-                    text = "Simple controls, clear capture consent and transparent streaming status. The app is under active development; compatibility and audio capture depend on Android, the device, the game and the streaming platform.",
-                    color = p.text,
-                    fontSize = 12.compactSp,
-                    lineHeight = 18.compactLineSp
-                )
-                Text(
-                    text = "Mobile Gaming Streamer is an independent product and is not affiliated with, endorsed by or sponsored by Krafton, Tencent, BGMI, PUBG MOBILE or Google. All third-party names and marks belong to their respective owners.",
-                    color = p.muted,
-                    fontSize = 10.compactSp,
-                    lineHeight = 15.compactLineSp
-                )
+        ClaySectionLabel("Our approach")
+        AboutApproachRow(Icons.Rounded.PlayArrow, "Broadcast first",
+            "Choose real outputs and review the plan before publishing. Configuration is not proof that a broadcast is live.")
+        AboutApproachRow(Icons.Rounded.Info, "Nothing simulated",
+            "Unavailable measurements stay visibly unavailable. Android, your game and the receiving platform determine compatibility.")
+        AboutApproachRow(Icons.Rounded.VerifiedUser, "Local control",
+            "Settings and layouts are saved on this device. Account connections, capture and sharing use explicit actions and platform permissions.")
+        Text("Mobile Gaming Streamer is an independent product. It is not affiliated with, endorsed by or sponsored by any game publisher or streaming platform. Third-party names and marks belong to their respective owners.",
+            color = p.muted, fontSize = 12.sp, lineHeight = 18.sp, modifier = Modifier.padding(horizontal = 6.dp))
+        ClaySectionLabel("Documents")
+        ClayMenuRow(Icons.Rounded.Lock, "Privacy Policy", "What the app captures, stores and shares.", onPrivacy)
+        ClayMenuRow(Icons.Rounded.VerifiedUser, "Terms & Conditions", "The rules that apply when you broadcast.", onTerms)
+        ClaySectionLabel("Developed by")
+        ClaySurface {
+            Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    ClayIconBadge(Icons.Rounded.Person, p.primarySoft, p.primaryInk, Modifier.size(48.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("Juber Saleem", color = p.text, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                        Text("Independent Android app developer • BGMI / PUBG Mobile streamer",
+                            color = p.muted, fontSize = 12.sp, lineHeight = 17.sp)
+                    }
+                }
+                Text("Developer project: github.com/JUBERSALEEM/MobileGamingStreamer", color = p.muted,
+                    fontSize = 11.sp, lineHeight = 16.sp)
             }
         }
+        if (onBack != null) ClayButton("DONE", onBack, Modifier.fillMaxWidth(), style = ClayButtonStyle.Raised)
+    }
+}
 
-        Column(verticalArrangement = Arrangement.spacedBy(10.compactSpace)) {
-            ClayMenuRow(
-                icon = Icons.Rounded.Lock,
-                title = "Privacy Policy",
-                subtitle = "What the app captures, stores and shares.",
-                onClick = onPrivacy
-            )
-            ClayMenuRow(
-                icon = Icons.Rounded.VerifiedUser,
-                title = "Terms & Conditions",
-                subtitle = "The rules that apply when you broadcast.",
-                onClick = onTerms
-            )
+@Composable
+private fun AboutInfoTile(label: String, value: String, modifier: Modifier) {
+    val p = LocalMgsPalette.current
+    Column(modifier.clayMaterial(p, RoundedCornerShape(24.dp), p.elevated, rank = ClayRank.Control, drop = false)
+        .padding(horizontal = 10.dp, vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(label, color = p.muted, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = .7.sp)
+        Text(value, color = p.text, fontSize = 12.sp, fontWeight = FontWeight.Bold,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+    }
+}
+
+@Composable
+private fun AboutApproachRow(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, detail: String) {
+    val p = LocalMgsPalette.current
+    Row(Modifier.fillMaxWidth().clayMaterial(p, RoundedCornerShape(32.dp), p.surface, rank = ClayRank.Card)
+        .padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        ClayIconBadge(icon, p.primarySoft, p.primaryInk, Modifier.size(44.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(title, color = p.text, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+            Text(detail, color = p.muted, fontSize = 12.sp, lineHeight = 17.sp)
         }
-
-        Text(
-            text = "Developer project: github.com/JUBERSALEEM/MobileGamingStreamer",
-            color = p.muted,
-            fontSize = 10.compactSp
-        )
     }
 }
 

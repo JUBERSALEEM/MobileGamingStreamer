@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.sp
 internal fun StudioTopPanel(page: String, status: String, onBack: () -> Unit,
     onToggleMode: () -> Unit, onSettings: () -> Unit, compact: Boolean = false,
     onMaterial: ((MgsMaterial) -> Unit)? = null) {
+    val haptics = rememberStudioHaptics()
     val p = LocalMgsPalette.current
     var actionsOpen by remember { mutableStateOf(false) }
     val modeLabel = if (p.isDark) "Switch to light mode" else "Switch to dark mode"
@@ -37,7 +38,7 @@ internal fun StudioTopPanel(page: String, status: String, onBack: () -> Unit,
         val brand: @Composable (Modifier) -> Unit = { modifier ->
             Row(modifier.then(clayRaisedModifier(RoundedCornerShape(50))),
                 verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
+                IconButton(onClick = { haptics.click(); onBack() }, modifier = Modifier.size(48.dp)) {
                     Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", tint = p.text, modifier = Modifier.size(22.dp))
                 }
                 Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
@@ -47,7 +48,7 @@ internal fun StudioTopPanel(page: String, status: String, onBack: () -> Unit,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 Box {
-                    IconButton(onClick = { actionsOpen = true }, modifier = Modifier.size(48.dp)) {
+                    IconButton(onClick = { haptics.click(); actionsOpen = true }, modifier = Modifier.size(48.dp)) {
                         Icon(Icons.Rounded.MoreHoriz, "App actions", tint = p.primaryInk, modifier = Modifier.size(20.dp))
                     }
                     DropdownMenu(actionsOpen, { actionsOpen = false },
@@ -74,6 +75,7 @@ internal fun StudioTopPanel(page: String, status: String, onBack: () -> Unit,
 /** Persisted host callback is the only state owner; no second preference store. */
 @Composable
 private fun StudioMaterialSelector(onMaterial: (MgsMaterial) -> Unit, modifier: Modifier = Modifier) {
+    val haptics = rememberStudioHaptics()
     val p = LocalMgsPalette.current
     val shape = RoundedCornerShape(50)
     // The reference track is 34dp high, inside a separate 48dp touch row.
@@ -87,7 +89,7 @@ private fun StudioMaterialSelector(onMaterial: (MgsMaterial) -> Unit, modifier: 
                 val selected = p.material == material
                 Box(Modifier.weight(1f).heightIn(min = 48.dp)
                     .selectable(selected = selected, role = Role.Tab,
-                        onClick = { onMaterial(material) }), contentAlignment = Alignment.Center) {
+                        onClick = { if (!selected) { haptics.selection(); onMaterial(material) } }), contentAlignment = Alignment.Center) {
                     Box(Modifier.fillMaxWidth().heightIn(min = 30.dp)
                         .then(if (selected) Modifier.clayMaterial(p, shape, p.primary,
                             rank = ClayRank.Control, state = MgsSurfaceState(selected = true)) else Modifier)

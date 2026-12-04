@@ -21,7 +21,9 @@ enum class MgsWallpaper(
     AMBIENT("Ambient", spotRadiusScale = 1f, spots = true, grid = false),
     AURORA("Aurora Mesh", spotRadiusScale = 1.6f, spots = true, grid = false),
     SOFT_MATTE("Soft Matte", spotRadiusScale = 1f, spots = false, grid = false),
-    TACTICAL_GRID("Tactical Grid", spotRadiusScale = 1f, spots = true, grid = true);
+    TACTICAL_GRID("Tactical Grid", spotRadiusScale = 1f, spots = true, grid = true),
+    CONTOUR_SILK("Contour Silk", spotRadiusScale = 1f, spots = true, grid = false),
+    PRISM_BLOOM("Prism Bloom", spotRadiusScale = 1f, spots = true, grid = false);
 
     companion object {
         /** Wallpaper choices in picker order. */
