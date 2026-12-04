@@ -46,3 +46,23 @@ snapshots, frame delays, duplicate live composition, capture reconfiguration or
 quality reduction. Patterns are static. This is bounded implementation design,
 not proof of constant60/120FPS, lowGPU, physical-device smoothness or thermal
 stability. Android emulator/native results and skips must be reported separately.
+
+## Implementation / qualification
+
+Implemented in c9aea83 plus packaged BuildConfig correction d223eb1.
+Local:159 Python +110 focused Kotlin checks passed; diff check passed.
+Exact-source Android qualification:
+https://github.com/JUBERSALEEM/MobileGamingStreamer/actions/runs/47383156815
+SUCCESS: compile/package, lint; app2846 / Scene231 / RTMP67 tests; repeated
+chat80 tests across20 iterations. Emulator8 mandatory passed,3 capacity skips,
+0 failures; same-signed upgrade preserved the data sentinel. Capacity skips
+are not passes. Initial c9aea83 compile failed because BuildConfig generation
+was disabled; corrected candidate d223eb1 generated it and passed.
+APK artifact15866325276, source d223eb18db9b67c32395333724668901670198fd,
+version0.5.77-debug, SHA256
+46cbc2d162e92cf05d9a962f56231e13b58faf5a02fb027b66657cf07c2c000a.
+Artifact-only render extractor47386451413 dispatched; screenshots are not
+committed. No local visual review or physical-device frame/thermal/haptic
+validation claimed. Existing emulator suite is not a dedicated new-transition
+frame pacing or haptic test. New tests are source boundaries; planned dedicated
+interaction/reduced-motion device tests remain follow-up work.
