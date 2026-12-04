@@ -67,14 +67,16 @@ internal fun SceneStudioHome(
     val backdropStyle = LocalMgsStyle.current
     Column(Modifier.fillMaxSize().drawBehind { drawMgsRootBackground(p, size, backdropStyle) }
         .safeDrawingPadding().testTag("reference_scenes_home")) {
-        Box(Modifier.fillMaxWidth().padding(horizontal = 16.compactSpace, vertical = 16.compactSpace)) {
+        val liquidGlass = p.material == MgsMaterial.GLASS || p.material == MgsMaterial.HYBRID
+        Box(Modifier.fillMaxWidth().padding(horizontal = if (liquidGlass) 16.dp else 16.compactSpace,
+            vertical = if (liquidGlass) 16.dp else 16.compactSpace)) {
             CompositionLocalProvider(LocalMgsPalette provides chrome) {
                 StudioTopPanel("SCENES", status, onClose, onToggleMode, onSettings, onMaterial = onMaterial)
             }
         }
         LazyColumn(Modifier.weight(1f).fillMaxWidth().testTag("reference_scene_list"),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 18.dp),
-            verticalArrangement = Arrangement.spacedBy(16.compactSpace)) {
+            verticalArrangement = Arrangement.spacedBy(if (liquidGlass) 16.dp else 16.compactSpace)) {
             item("page_heading") {
                 Column(verticalArrangement = Arrangement.spacedBy(4.compactSpace)) {
                     Text("STUDIO", color = p.primaryInk, fontSize = 11.compactSp, lineHeight = 16.compactLineSp,

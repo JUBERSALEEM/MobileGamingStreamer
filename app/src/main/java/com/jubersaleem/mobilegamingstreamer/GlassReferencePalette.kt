@@ -7,20 +7,25 @@ import androidx.compose.ui.graphics.Color
  * No palette from Clay/Neu is changed by this finish.
  */
 internal fun glassReferencePalette(base: MgsPalette): MgsPalette = if (base.isDark) base.copy(
-    background = Color(0xFF17132D), backgroundDeep = Color(0xFF21163C),
-    surface = Color(0xFF292344), surfaceDeep = Color(0xFF201A38),
-    elevated = Color(0xFF393052), inset = Color(0xFF251D40),
-    text = Color(0xFFF7F3FF), muted = Color(0xFFD8D0EE),
-    highlight = Color(0xFFF4E9FF), edge = Color(0xFFA895CD),
-    primary = Color(0xFFB8A0FF), primaryDeep = Color(0xFF7050BA),
-    primaryInk = Color(0xFFD5C5FF), onPrimary = Color(0xFF21143C)
+    background = Color(0xFF0E1828), backgroundDeep = Color(0xFF182D43),
+    surface = Color(0xFF23384E), surfaceDeep = Color(0xFF192D42),
+    elevated = Color(0xFF344B62), inset = Color(0xFF192A3E),
+    text = Color(0xFFF4F8FF), muted = Color(0xFFC2D1E0),
+    highlight = Color(0xFFF1FAFF), edge = Color(0xFF91B3D0),
+    primary = Color(0xFFAFD3FF), primaryDeep = Color(0xFF80ADE4),
+    primaryInk = Color(0xFFC8E2FF), primarySoft = Color(0xFF294765),
+    accent = Color(0xFFB9DCFF), accentDeep = Color(0xFFD6EAFF), accentSoft = Color(0xFF284663),
+    clayShadow = Color(0xFF050C17), clayEdge = Color(0xFF7592AE),
+    onPrimary = Color(0xFF10233E)
 ) else base.copy(
-    background = Color(0xFFE9DFFD), backgroundDeep = Color(0xFFC4C5FA),
-    surface = Color(0xFFE8DDFB), surfaceDeep = Color(0xFFCDBAF5),
-    elevated = Color(0xFFFAF4FF), inset = Color(0xFFEEE7FC),
-    text = Color(0xFF201238), muted = Color(0xFF48355E),
-    highlight = Color.White, edge = Color(0xFFAE91DA),
-    primary = Color(0xFF7534DC), primaryDeep = Color(0xFF4C2199),
-    primaryInk = Color(0xFF53258E), primarySoft = Color(0xFFE6D8FA),
+    background = Color(0xFFF1F6FC), backgroundDeep = Color(0xFFDCE8F4),
+    surface = Color(0xFFF2F7FC), surfaceDeep = Color(0xFFDCE7F1),
+    elevated = Color(0xFFFCFDFF), inset = Color(0xFFE2ECF5),
+    text = Color(0xFF14283E), muted = Color(0xFF40566D),
+    highlight = Color.White, edge = Color(0xFFB1C6D9),
+    primary = Color(0xFF235DAB), primaryDeep = Color(0xFF184784),
+    primaryInk = Color(0xFF18487F), primarySoft = Color(0xFFDCEBFA),
+    accent = Color(0xFF245A91), accentDeep = Color(0xFF194776), accentSoft = Color(0xFFDCEBFA),
+    clayShadow = Color(0xFF344F6E), clayEdge = Color(0xFF6B85A0),
     onPrimary = Color.White
 )

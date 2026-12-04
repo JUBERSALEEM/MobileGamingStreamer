@@ -119,7 +119,7 @@ fun ClayButton(
         label = "clayButtonPress"
     )
     val glass = p.material == MgsMaterial.GLASS || p.material == MgsMaterial.HYBRID
-    val shape = RoundedCornerShape(if (p.material == MgsMaterial.CLAY || p.material == MgsMaterial.NEUMORPHISM) 26.compactCorner else 20.compactCorner)
+    val shape = if (glass) RoundedCornerShape(50) else RoundedCornerShape(26.compactCorner)
     val contentColor = if (style == ClayButtonStyle.Filled) p.onPrimary else p.text
     // ProGlass button template: Control rank, concave while pressed (press inverts the bevel).
     // Clay inverts the bevel on press. Glass and Neumorphism use [pressFraction] instead.
@@ -210,7 +210,8 @@ fun ClayTextField(
     val p = LocalMgsPalette.current
     val interactionSource = remember { MutableInteractionSource() }
     val focused by interactionSource.collectIsFocusedAsState()
-    val fieldShape = RoundedCornerShape(22.compactCorner)
+    val glass = p.material == MgsMaterial.GLASS || p.material == MgsMaterial.HYBRID
+    val fieldShape = if (glass && singleLine) RoundedCornerShape(50) else RoundedCornerShape(22.compactCorner)
     // One surface owner: Material supplies editing/selection/IME, never a second border or fill.
     val fieldSurface = if (p.material == MgsMaterial.CLAY) Modifier.clayMaterial(
         p, fieldShape, p.elevated, rank = ClayRank.Control,
@@ -291,7 +292,8 @@ fun ClayOptionGroup(
                     row.forEach { option ->
                 val chosen = option == selected
                 val enabled = enabledOptions?.contains(option) ?: true
-                val itemShape = RoundedCornerShape(16.compactCorner)
+                val itemShape = if (p.material == MgsMaterial.GLASS || p.material == MgsMaterial.HYBRID)
+                    RoundedCornerShape(50) else RoundedCornerShape(16.compactCorner)
                 Box(
                     modifier = Modifier
                         .weight(1f)
@@ -744,6 +746,7 @@ fun ClayKeyValueRow(
     modifier: Modifier = Modifier
 ) {
     val p = LocalMgsPalette.current
+    val glass = p.material == MgsMaterial.GLASS || p.material == MgsMaterial.HYBRID
     val dotAlpha by animateFloatAsState(
         targetValue = if (accent) 1f else 0.55f,
         animationSpec = tween(durationMillis = 350),
@@ -763,8 +766,8 @@ fun ClayKeyValueRow(
             fontSize = 12.compactSp, lineHeight = 18.compactLineSp,
             modifier = Modifier.weight(1f))
         Row(
-            modifier = Modifier.weight(1f, fill = false)
-                .then(if (p.material == MgsMaterial.GLASS || p.material == MgsMaterial.HYBRID)
+            modifier = (if (glass) Modifier.widthIn(max = 180.dp) else Modifier.weight(1f, fill = false))
+                .then(if (glass)
                     Modifier.clayMaterial(p, RoundedCornerShape(50), p.inset,
                         relief = ClayRelief.Concave, rank = ClayRank.Chip, drop = false)
                     else Modifier)
@@ -780,7 +783,7 @@ fun ClayKeyValueRow(
             )
             Text(
                 text = value,
-                modifier = Modifier.weight(1f, fill = false),
+                modifier = if (glass) Modifier.widthIn(max = 150.dp) else Modifier.weight(1f, fill = false),
                 textAlign = androidx.compose.ui.text.style.TextAlign.End,
                 color = if (accent) p.accentDeep else p.text,
                 fontSize = 12.sp,

@@ -47,7 +47,6 @@ internal fun Modifier.glassMaterial(
     neutralFill: Boolean? = null
 ): Modifier {
     val isDark = palette.isDark
-    val recipe = MgsStyleEngine.recipe(palette)
     val style = LocalMgsStyle.current
     val frostDp = style.frostBlurDp
     val windowSize = LocalWindowInfo.current.containerSize
@@ -78,33 +77,34 @@ internal fun Modifier.glassMaterial(
             val fillAlpha = if (selected && neutral && !isDark) .62f else optics.fillAlpha
             // Neutral plates are luminous rather than grey slabs. Semantic fills retain colour.
             val fillColor = (if (neutral && !isDark) mixColor(Color.White, fill, .64f) else fill).copy(alpha = fillAlpha)
-            val plateBrush = style.gradient.brush(listOf(
-                Color(GlassEngineSpec.LIGHT_PINK_ARGB).copy(alpha = optics.plateAlpha),
-                palette.primary.copy(alpha = optics.plateAlpha * .65f),
-                Color(GlassEngineSpec.LIGHT_CYAN_ARGB).copy(alpha = optics.plateAlpha)))
-            val actionBrush = style.gradient.brush(listOf(palette.primary.copy(alpha = optics.fillAlpha),
-                if (isDark) mixColor(palette.primary, palette.elevated, .16f)
-                else Color(GlassEngineSpec.ACTION_BLUE_ARGB).copy(alpha = optics.fillAlpha)))
+            // Neutral liquid glass takes colour from the aligned ambient field,
+            // not a repeated per-control rainbow. Only the primary action is tinted.
+            val plateBrush = Brush.verticalGradient(listOf(
+                palette.highlight.copy(alpha = optics.plateAlpha),
+                palette.highlight.copy(alpha = optics.plateAlpha * .22f)))
+            val actionBrush = Brush.verticalGradient(listOf(
+                palette.primary.copy(alpha = optics.fillAlpha),
+                palette.primaryDeep.copy(alpha = optics.fillAlpha)))
             val softDrop = (8 downTo 1).map { step ->
-                palette.primaryDeep.copy(alpha = if (isDark) .018f else .014f) to
+                Color.Black.copy(alpha = if (isDark) .022f else .008f) to
                     Stroke(width = (step * 2.4f).dp.toPx())
             }
             val sheen = optics.sheenAlpha
             val rimWidth = GlassEngineSpec.RIM_DP.dp.toPx()
-            val transmittedColour = Brush.linearGradient(listOf(
-                Color(GlassEngineSpec.LIGHT_PINK_ARGB).copy(alpha = optics.colourTransmission),
-                palette.primary.copy(alpha = optics.colourTransmission * .50f),
-                Color(GlassEngineSpec.LIGHT_CYAN_ARGB).copy(alpha = optics.colourTransmission)),
-                start = Offset.Zero, end = Offset(size.width, size.height))
+            val transmittedColour = Brush.verticalGradient(listOf(
+                palette.highlight.copy(alpha = optics.colourTransmission * .35f),
+                palette.primarySoft.copy(alpha = optics.colourTransmission * .12f)))
             val rimBrush = Brush.linearGradient(
                 colors = listOf(
                     palette.highlight.copy(alpha = minOf(1f, optics.rimAlpha + 0.1f * pressed)),
-                    palette.edge.copy(alpha = 0.12f)
+                    palette.highlight.copy(alpha = .12f),
+                    palette.edge.copy(alpha = .24f),
+                    palette.highlight.copy(alpha = if (isDark) .28f else .62f)
                 ),
                 start = Offset.Zero,
                 end = Offset(size.width * 0.7f, size.height * 0.7f)
             )
-            val selectedRim = recipe.accent.copy(alpha = 0.9f)
+            val selectedRim = palette.highlight.copy(alpha = if (isDark) .65f else .92f)
             val sheenBrush = Brush.verticalGradient(
                 colors = listOf(Color.White.copy(alpha = sheen), Color.Transparent),
                 startY = 0f,

@@ -43,6 +43,34 @@ class ReferenceRedesignTest(unittest.TestCase):
         self.assertNotIn('StudioPlate(lavender, inner = true)', home)
         self.assertNotIn('StudioPlate(blue, Modifier.fillMaxWidth(), inner = true)', home)
 
+    def test_liquid_glass_has_one_ambient_field_and_pill_controls(self):
+        renderer = (APP/'GlassMaterial.kt').read_text()
+        self.assertNotIn('GlassEngineSpec.LIGHT_PINK_ARGB', renderer)
+        self.assertNotIn('GlassEngineSpec.LIGHT_CYAN_ARGB', renderer)
+        self.assertIn('palette.highlight.copy(alpha = optics.plateAlpha)', renderer)
+        self.assertIn('coords.positionInWindow()', renderer)
+        self.assertIn('Build.VERSION.SDK_INT >= 31', renderer)
+        controls = (APP/'ClayComponents.kt').read_text()
+        self.assertIn('if (glass) RoundedCornerShape(50)', controls)
+        self.assertIn('if (glass) Modifier.widthIn(max = 180.dp)', controls)
+        shell = (APP/'AppShell.kt').read_text()
+        self.assertIn('if (liquidGlass) 16.dp else 18.compactSpace', shell)
+
+    def test_liquid_glass_default_palette_contrast(self):
+        source = (APP/'GlassReferencePalette.kt').read_text()
+        def luminance(hex_value):
+            channels = [int(hex_value[i:i+2], 16)/255 for i in (0,2,4)]
+            return sum((c/12.92 if c <= .04045 else ((c+.055)/1.055)**2.4)*w
+                       for c,w in zip(channels, (.2126,.7152,.0722)))
+        for mode in source.split(') else base.copy('):
+            colors = dict(re.findall(r'(\w+) = Color\(0xFF([0-9A-F]{6})\)', mode))
+            for ink in ('text', 'muted', 'primaryInk'):
+                for body in ('background', 'surface', 'inset'):
+                    a,b = sorted((luminance(colors[ink]), luminance(colors[body])))
+                    self.assertGreaterEqual((b+.05)/(a+.05), 4.5, (ink, body))
+            a,b = sorted((luminance(colors['primary']), luminance(colors.get('onPrimary', 'FFFFFF'))))
+            self.assertGreaterEqual((b+.05)/(a+.05), 4.5)
+
     def test_scene_uses_host_skin_without_replacing_model(self):
         source = (APP/'studio/ReferenceSceneStudio.kt').read_text()
         self.assertIn('LocalSceneSurfaceSkin provides sceneSkin', source)

@@ -551,8 +551,11 @@ fun StudioShell(
                 onSelect = actions.onPageChange)
             .drawBehind { drawMgsRootBackground(palette, size, style) }
     ) {
+        val liquidGlass = palette.material == MgsMaterial.GLASS || palette.material == MgsMaterial.HYBRID
+        val pageGutter = if (liquidGlass) 16.dp else 18.compactSpace
+        val sectionGap = if (liquidGlass) 16.dp else 14.compactSpace
         Column(Modifier.fillMaxSize().safeDrawingPadding()) {
-            Box(Modifier.fillMaxWidth().padding(horizontal = 18.compactSpace, vertical = 14.compactSpace)) {
+            Box(Modifier.fillMaxWidth().padding(horizontal = pageGutter, vertical = sectionGap)) {
                 StudioTopPanel(
                     page = state.page,
                     status = classifyBroadcastStatus(state.status, state.broadcastActive, state.broadcastStarting).name,
@@ -573,8 +576,8 @@ fun StudioShell(
                     .weight(1f)
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 18.compactSpace, vertical = 14.compactSpace),
-                verticalArrangement = Arrangement.spacedBy(14.compactSpace)
+                    .padding(horizontal = pageGutter, vertical = sectionGap),
+                verticalArrangement = Arrangement.spacedBy(sectionGap)
             ) {
                 // One quality page, two sections. Stream > Video quality is the
                 // simple page; Settings > Advanced hosts the detailed section.

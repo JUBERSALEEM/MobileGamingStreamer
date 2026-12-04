@@ -1,0 +1,58 @@
+# Liquid Glass rebuild
+
+## Baseline preservation
+
+The workspace had returned to base e1dc6cb with 528 changed paths representing an
+older restored snapshot. User selected **Latest verified branch**. Preserved that
+snapshot with `git stash push --include-untracked`, description:
+`Preserved restored snapshot before user-authorized verified-baseline liquid glass rebuild`.
+The stash is retained, not reapplied/deleted. Fast-forwarded the same active branch
+to ef7d622, containing the verified d4dc644 surface fixes and their audit records.
+No reset, clean, branch switch, force push or overwrite of the preserved snapshot.
+
+## New direction supersedes the previous Glass rainbow style
+
+- Default Glass light: ice/silver-blue frosted surfaces, navy ink, blue action.
+- Default Glass dark: deep navy field, cool translucent plates, pale blue action
+  with dark readable ink. Real success/error state colours are retained.
+- A single restrained blue/teal/lilac ambient field is sampled in window coordinates.
+  Removed repeated pink/cyan colour ramps from individual cards, fields and buttons.
+- Neutral plates use a white/cool sheen, multi-stop reflective rim and neutral cast
+  shadow. Primary actions alone have a distinct tinted vertical treatment.
+- Fully rounded pill action buttons, segmented selections, single-line fields and
+  selected dock items. Multiline fields and large cards stay rounded rectangles
+  rather than giant capsules. Existing 48dp button hit/semantics region retained.
+- Main pages use 16dp gutters/section spacing in Glass; Scene home header and section
+  gaps follow the same spacing. Existing scroll/large-font fallback remains.
+- Glass Telemetry value pills use content-sized, trailing-aligned wells, not an
+  artificial half-row weighted layout. Long values have bounded widths and wrap.
+- Floating Android controls use the same resolved palette, vertical sheen and
+  capsule geometry for short controls. Large HUD plates cap radius at 28dp.
+
+Clay and Neu palette/renderer implementations are not edited. Shared components
+branch shape/spacing changes on Glass/Hybrid; Neu retains its legacy same-tone wash.
+Saved alternative palette selections, wallpaper choices, frost setting and dark
+mode survive. All navigation/edit/capture/audio/streaming actions stay real.
+
+## Optical honesty
+
+This is an app-owned liquid-glass visual treatment, not a claim to implement a
+proprietary OS compositor or physically simulated moving liquid. API31+ blurs the
+app's ambient field only. It does not sample/blur game frames or live content.
+Older Android/frost0 retains the aligned field, transparency and highlights without
+blur. Native floating controls are translucent/readable over arbitrary content;
+they do not gain backdrop blur. No FPS/GPU/thermal claim from style changes.
+
+## Verification
+
+Local151 Python tests,110 focused Kotlin contracts and241 pipeline contracts pass.
+Added Glass-only surface/pill/spacing contracts and light/dark default palette
+contrast checks. Existing minimum48dp field-control assertions unchanged.
+Expanded actual production-page screenshots to dark Glass Live, Telemetry and
+Account; added dark Glass field render/edit/focus/password/click coverage. Existing
+light routes, Scene hosts, native Glass overlay render tests remain in place.
+
+Android/Compose compilation, native emulator checks, exact-source fresh captures
+and visual review are pending the single consolidated qualification. Older APKs
+and old reference screenshots do not prove this new design. No new APK identity or
+100-percent visual-match approval until that source completes qualification.

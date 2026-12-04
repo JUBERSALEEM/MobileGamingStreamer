@@ -26,11 +26,11 @@ import org.robolectric.annotation.GraphicsMode
 class MaterialFieldSurfaceTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
-    private fun fields(material: MgsMaterial) {
+    private fun fields(material: MgsMaterial, dark: Boolean = false) {
         var edited = "Fixture title"
         var secret = ""
         var clicks = 0
-        compose.setContent { MgsTheme(darkTheme = false, material = material) {
+        compose.setContent { MgsTheme(darkTheme = dark, material = material) {
             val p = LocalMgsPalette.current
             var title by remember { mutableStateOf(edited) }
             var description by remember { mutableStateOf("") }
@@ -44,7 +44,7 @@ class MaterialFieldSurfaceTest {
                 ClayButton("Edit", {}, style = ClayButtonStyle.Raised)
             }
         } }
-        compose.onRoot().captureRoboImage("build/outputs/roborazzi/reference_${material.name.lowercase()}_field_surfaces.png")
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/reference_${material.name.lowercase()}_field_surfaces${if (dark) "_dark" else ""}.png")
         compose.onNodeWithTag("title").performTextReplacement("Updated fixture")
         compose.onNodeWithTag("title").assertIsFocused()
         assertEquals("Updated fixture", edited)
@@ -55,6 +55,7 @@ class MaterialFieldSurfaceTest {
     }
 
     @Test fun clayFieldsRenderAndEdit() = fields(MgsMaterial.CLAY)
+    @Test fun darkLiquidGlassFieldsRenderAndEdit() = fields(MgsMaterial.GLASS, dark = true)
     @Test fun glassFieldsRenderAndEdit() = fields(MgsMaterial.GLASS)
     @Test fun neuFieldsRenderAndEdit() = fields(MgsMaterial.NEUMORPHISM)
 }

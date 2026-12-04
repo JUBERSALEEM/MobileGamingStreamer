@@ -32,7 +32,7 @@ internal class OverlayStudioDrawable(
     private val neu = palette.material == MgsMaterial.NEUMORPHISM
 
     init {
-        orientation = Orientation.TL_BR
+        orientation = if (glass) Orientation.TOP_BOTTOM else Orientation.TL_BR
         val top = if (destructive) palette.danger else if (active) palette.primary else if (neu) palette.surface else palette.elevated
         val bottom = if (destructive) palette.dangerDeep else if (active) palette.primaryDeep else if (neu) palette.surface else palette.surfaceDeep
         val alpha = if (glass) 0.94f else 1f // Readability over arbitrary games; not backdrop blur.
@@ -45,6 +45,7 @@ internal class OverlayStudioDrawable(
         super.onBoundsChange(bounds)
         frame.set(bounds)
         clip.reset()
+        if (glass) cornerRadius = minOf(frame.height() / 2f, 28f * density)
         clip.addRoundRect(frame, cornerRadius, cornerRadius, Path.Direction.CW)
         if (frame.isEmpty) return
         val clear = palette.highlight.copy(alpha = 0f).toArgb()
@@ -56,7 +57,7 @@ internal class OverlayStudioDrawable(
             null, Shader.TileMode.CLAMP)
         lowerShade.shader = LinearGradient(frame.left, frame.top, frame.left, frame.bottom,
             intArrayOf(palette.clayShadow.copy(alpha = 0f).toArgb(),
-                palette.clayShadow.copy(alpha = if (neu) 0.12f else 0.22f).toArgb()), null, Shader.TileMode.CLAMP)
+                palette.clayShadow.copy(alpha = if (glass) .08f else if (neu) 0.12f else 0.22f).toArgb()), null, Shader.TileMode.CLAMP)
     }
 
     override fun draw(canvas: Canvas) {

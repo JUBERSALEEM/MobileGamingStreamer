@@ -19,6 +19,22 @@ internal fun DrawScope.drawStudioBackdrop(p: MgsPalette, extent: Size, style: Mg
         else drawRect(base, size = extent)
         return // Grid is drawn once by drawMgsRootBackground, including inside Glass.
     }
+    if (glass) {
+        // A single cool ambient field. All app plates sample this same coordinate
+        // system; no card restarts a loud pink/cyan gradient at its own top-left.
+        drawRect(style.gradient.brush(listOf(base, p.backgroundDeep)), size = extent)
+        val aurora = style.wallpaper == MgsWallpaper.AURORA
+        val pools = listOf(Offset(.08f, .12f), Offset(.92f, .48f), Offset(.24f, .94f))
+        val colours = listOf(Color(0xFF9DBFE5), Color(0xFFA4DDDE), Color(0xFFBBBDE5))
+        val radius = minOf(extent.width, extent.height) * 1.15f
+        pools.forEachIndexed { index, location ->
+            val at = Offset(location.x * extent.width, location.y * extent.height)
+            val alpha = if (p.isDark) .18f else if (aurora) .42f else .26f
+            val colour = colours[index]
+            drawCircle(Brush.radialGradient(listOf(colour.copy(alpha = alpha), Color.Transparent), at, radius), radius, at)
+        }
+        return
+    }
     drawRect(style.gradient.brush(listOf(base,
         mixColor(base, p.backgroundDeep, if (glass) .65f else .28f))), size = extent)
     val aurora = style.wallpaper == MgsWallpaper.AURORA

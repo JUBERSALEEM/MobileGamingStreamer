@@ -26,10 +26,10 @@ import org.robolectric.annotation.GraphicsMode
 @Config(qualifiers = "w411dp-h880dp", sdk = [34])
 class MaterialReferenceScreenshotTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
-    private fun show(material: MgsMaterial, appearance: Boolean, rose: Boolean = false, landscape: Boolean = false, page: String = "AUDIO") {
+    private fun show(material: MgsMaterial, appearance: Boolean, rose: Boolean = false, landscape: Boolean = false, page: String = "AUDIO", dark: Boolean = false) {
         val palette = if (rose) StudioPalette.OBSIDIAN else StudioPalette.DEFAULT
         compose.setContent {
-            MgsTheme(darkTheme = false, material = material, studio = palette,
+            MgsTheme(darkTheme = dark, material = material, studio = palette,
                 style = MgsStyleSettings(wallpaper = MgsWallpaper.AMBIENT)) {
                 val p = LocalMgsPalette.current
                 val style = LocalMgsStyle.current
@@ -49,8 +49,11 @@ class MaterialReferenceScreenshotTest {
                     ) else emptyList()), StudioActions())
             }
         }
-        compose.onRoot().captureRoboImage("build/outputs/roborazzi/reference_${material.name.lowercase()}_${if (appearance) "appearance" else page.lowercase()}_${if (rose) "rose" else "lavender"}_${if (landscape) "wide" else "phone"}.png")
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/reference_${material.name.lowercase()}_${if (appearance) "appearance" else page.lowercase()}_${if (rose) "rose" else "lavender"}_${if (landscape) "wide" else "phone"}${if (dark) "_dark" else ""}.png")
     }
+    @Test fun liquidGlassDarkLive() = show(MgsMaterial.GLASS, false, page = "STREAM", dark = true)
+    @Test fun liquidGlassDarkTelemetry() = show(MgsMaterial.GLASS, false, page = SettingsRoutes.DIAGNOSTICS, dark = true)
+    @Test fun liquidGlassDarkAccount() = show(MgsMaterial.GLASS, false, page = "SETTINGS", dark = true)
     @Test fun glassAudioLavender() = show(MgsMaterial.GLASS, false)
     @Test fun glassAppearanceLavender() = show(MgsMaterial.GLASS, true)
     @Test fun glassStreamLavender() = show(MgsMaterial.GLASS, false, page = "STREAM")

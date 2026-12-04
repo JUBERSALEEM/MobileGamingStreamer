@@ -563,7 +563,8 @@ fun NeuNavDock(
 ) {
     val p = LocalMgsPalette.current
     val dockShape = RoundedCornerShape(34.dp)
-    val itemShape = RoundedCornerShape(26.dp)
+    val itemShape = if (p.material == MgsMaterial.GLASS || p.material == MgsMaterial.HYBRID)
+        RoundedCornerShape(50) else RoundedCornerShape(26.dp)
     NeuRaisedPlate(dockShape, modifier = modifier.fillMaxWidth()) {
         Row(
             Modifier
