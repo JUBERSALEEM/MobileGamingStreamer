@@ -372,68 +372,7 @@ fun ClayNavDock(
     onSelect: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val p = LocalMgsPalette.current
-    val dockShape = RoundedCornerShape(30.compactCorner)
-    val neu = p.material == MgsMaterial.NEUMORPHISM
-    val itemShape = RoundedCornerShape(if (neu) 28.compactCorner else 20.compactCorner)
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .then(clayRaisedModifier(dockShape, ClayDepth.Medium))
-            .padding(horizontal = 9.compactSpace, vertical = 8.compactSpace),
-        verticalArrangement = Arrangement.spacedBy(6.compactSpace)
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .then(if (neu) Modifier else clayInsetModifier(RoundedCornerShape(24.compactCorner)))
-                .selectableGroup()
-                .padding(5.compactSpace),
-            horizontalArrangement = Arrangement.spacedBy(4.compactSpace)
-        ) {
-            items.forEach { item ->
-                val chosen = item.route == selected
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .then(
-                            if (chosen) {
-                                Modifier.clayMaterial(
-                                    palette = p,
-                                    shape = itemShape,
-                                    fill = if (neu) p.primarySoft else p.surface,
-                                    relief = if (neu) ClayRelief.Concave else ClayRelief.Convex,
-                                    rank = ClayRank.Control,
-                                    drop = !neu,
-                                    state = MgsSurfaceState(selected = true)
-                                )
-                            } else {
-                                Modifier
-                            }
-                        )
-                        .clip(itemShape)
-                        .selectable(selected = chosen, role = Role.Tab) { onSelect(item.route) }
-                        .padding(vertical = 9.compactSpace),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(3.compactSpace)
-                ) {
-                    Icon(
-                        imageVector = item.icon,
-                        contentDescription = null,
-                        modifier = Modifier.size(20.dp),
-                        tint = if (chosen) p.primaryInk else p.muted
-                    )
-                    Text(
-                        text = item.label,
-                        color = if (chosen) p.primaryInk else p.muted,
-                        fontSize = 9.compactSp,
-                        fontWeight = if (chosen) FontWeight.ExtraBold else FontWeight.SemiBold,
-                        maxLines = 1
-                    )
-                }
-            }
-        }
-    }
+    NeuNavDock(items = items, selected = selected, onSelect = onSelect, modifier = modifier)
 }
 
 /** Sculpted clay dialog used for every modal prompt. */

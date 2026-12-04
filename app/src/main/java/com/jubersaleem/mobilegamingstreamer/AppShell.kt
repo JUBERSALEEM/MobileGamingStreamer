@@ -747,7 +747,8 @@ fun StudioShell(
                         encoderOk = state.diagEncoderOk,
                         networkOk = state.diagNetworkOk,
                         health = state.diagHealth,
-                        onBack = { actions.onPageChange("SETTINGS") }
+                        onBack = { actions.onPageChange("SETTINGS") },
+                        onPreview = { actions.onPageChange("STREAM") }
                     )
                     "ABOUT" -> AboutPage(
                         onTerms = { actions.onPageChange("TERMS") },
@@ -807,11 +808,9 @@ fun StudioShell(
                         onMatchSelectedOutputs = actions.onMatchSelectedOutputs,
                         onOpenStartupGuide = actions.onOpenStartupGuide,
                         startupStage = state.startupStage,
-                        qualityContent = if (palette.material == MgsMaterial.NEUMORPHISM) ({
-                            NeuLiveQualityCard(state.streamingMode, actions.onSelectStreamingMode,
-                                state.quality, state.fps,
-                                onCustomize = { actions.onPageChange(SettingsRoutes.OUTPUT_ENGINEERING) })
-                        }) else null
+                        // Quality/mode controls live in the Encoder tab for EVERY finish.
+                        // Do not insert a Neu-only page before the primary broadcast action.
+                        qualityContent = null
                     )
                     SettingsRoutes.OUTPUT_ENGINEERING -> streamWorkspace(true)
                     "AUDIO" -> AudioMixerPage(

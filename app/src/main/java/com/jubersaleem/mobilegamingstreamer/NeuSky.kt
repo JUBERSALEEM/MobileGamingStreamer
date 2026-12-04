@@ -573,11 +573,11 @@ fun NeuNavDock(
                             when (p.material) {
                                 MgsMaterial.CLAY -> p.primary
                                 MgsMaterial.NEUMORPHISM -> p.primarySoft
-                                else -> p.surface
+                                else -> p.elevated
                             },
                             relief = ClayRelief.Convex,
                             drop = true,
-                            rank = ClayRank.Control, state = MgsSurfaceState(selected = true)) else Modifier)
+                            rank = ClayRank.Control, state = MgsSurfaceState.REST) else Modifier)
                         .clip(itemShape)
                         .selectable(selected = chosen, role = Role.Tab) { onSelect(item.route) }
                         .padding(vertical = 9.dp),

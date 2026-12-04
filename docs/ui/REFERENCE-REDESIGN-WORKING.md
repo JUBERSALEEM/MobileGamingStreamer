@@ -141,3 +141,26 @@ no transport source has been changed or silently rehashed for this UI work.
 The consolidated workflow now retains actual generated production-page PNGs and
 exposes compile/test errors directly. CI results and image review remain pending;
 no 100-percent visual claim is made from source or test counts.
+
+### First Android qualification and reviewed corrections
+
+Run 47277137551, runtime bd30154, compiled/packaged and executed 2,832 app tests:
+**2 failed**, both existing native-overlay tests finding the new font holder's
+initializer-order bug. Scene 231 and RTMP 67 passed; native mandatory 8 passed,
+three existing capacity probes skipped. This is NOT a qualified candidate.
+Read-only extraction 47278354789 preserved 60 exact-source PNGs under
+`audit/ui-reference-upgrade/bd30154...`; those are actual renders, not proof that
+the failed runtime is safe to install. History was preserved and joined without
+force-push or changing the reviewed tree; clean fast-forward retrieved evidence.
+
+Reviewed actual Glass Live/Telemetry, Clay Audio/Scene home, Neu Live/editor
+renders against original references. Corrections batched before the next run:
+font holder initialization moved before dependent TextViews; semantic success and
+white fills use strong Glass opacity (ON switches/knobs must not disappear);
+selected Glass dock uses a light plate rather than an accent outline; shared
+legacy dock delegates to production dock; removed Neu-only duplicate quality
+section before Go Live (same controls remain in Encoder); Telemetry header uses
+Preview live rather than a redundant full-width Settings-back button. Added
+Glass Scene home/editor fixtures and a source regression check for initialization.
+Latest local suite: **147 Python / 110 focused Kotlin pass**, diff-check clean.
+No assertions removed or failing overlay tests disabled.

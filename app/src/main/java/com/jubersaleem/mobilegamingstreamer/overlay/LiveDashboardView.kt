@@ -39,6 +39,9 @@ class LiveDashboardView(
     private val onExpand: () -> Unit,
     private val onFold: () -> Unit
 ) {
+    // Must precede statusView/text() initialization; even a lazy delegate is null
+    // until its own property initializer has run.
+    private val studioTypography = OverlayTypography(context)
     private val density = context.resources.displayMetrics.density
 
     private val iconView: View = buildAppIcon()
@@ -218,8 +221,6 @@ class LiveDashboardView(
         view.setOnClickListener { onExpand() }
         return view
     }
-
-    private val studioTypography by lazy { OverlayTypography(context) }
 
     private fun text(value: String, sp: Int, bold: Boolean): TextView {
         return TextView(context).apply {

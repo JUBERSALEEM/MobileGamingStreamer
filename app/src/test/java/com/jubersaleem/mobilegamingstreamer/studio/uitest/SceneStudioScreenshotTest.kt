@@ -57,4 +57,8 @@ class SceneStudioScreenshotTest {
     @Test @Config(qualifiers = "w880dp-h411dp", sdk = [34])
     fun sceneHomeReferenceWide() = show("home_reference_wide", SceneAspect.HORIZONTAL, false, true)
 
+    @Test fun sceneEditorGlassPortrait() = show("editor_glass_portrait", SceneAspect.VERTICAL, true, true, material = MgsMaterial.GLASS)
+    @Test @Config(qualifiers = "w411dp-h880dp", sdk = [34])
+    fun sceneHomeReferenceGlass() = show("home_reference_glass", SceneAspect.VERTICAL, false, true, 4, material = MgsMaterial.GLASS)
+
 }

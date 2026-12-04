@@ -7,6 +7,8 @@ import com.jubersaleem.mobilegamingstreamer.sceneengine.compactLineSp
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -45,23 +47,23 @@ fun DiagnosticsPage(
     encoderOk: Boolean,
     networkOk: Boolean,
     health: String,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onPreview: () -> Unit = onBack
 ) {
     val p = LocalMgsPalette.current
     val neu = p.material == MgsMaterial.NEUMORPHISM
     Column(verticalArrangement = Arrangement.spacedBy(12.compactSpace)) {
-        ClayButton(
-            label = "BACK TO SETTINGS",
-            onClick = onBack,
-            style = ClayButtonStyle.Raised,
-            icon = Icons.AutoMirrored.Rounded.ArrowBack,
-            modifier = Modifier.fillMaxWidth()
-        )
-        ClayPageHeader(
-            eyebrow = "Settings · Diagnostics",
-            title = "Stream diagnostics",
-            subtitle = "Measured values from the live session. Unavailable metrics show NOT MEASURED."
-        )
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.compactSpace)) {
+            Column(Modifier.weight(1f)) {
+                ClayPageHeader(
+                    eyebrow = "Measured telemetry",
+                    title = "Stream diagnostics",
+                    subtitle = "Real-time metrics. Unavailable values show NOT MEASURED."
+                )
+            }
+            ClayButton("Preview live", onPreview, style = ClayButtonStyle.Raised)
+        }
         ClaySurface(shape = RoundedCornerShape(28.compactCorner)) {
             Column(
                 modifier = Modifier.fillMaxWidth().padding(16.compactSpace),

@@ -68,10 +68,12 @@ internal fun Modifier.glassMaterial(
                 null
             }
             val action = fill == palette.primary || fill == palette.primaryDeep
+            val semantic = fill == palette.success || fill == palette.successDeep ||
+                fill == palette.danger || fill == palette.dangerDeep || fill == Color.White
             val neutral = neutralFill ?: (fill == palette.surface || fill == palette.elevated ||
                 fill == palette.inset || fill == palette.surfaceDeep)
             val level = when (rank) { ClayRank.Chip -> 0; ClayRank.Control -> 1; ClayRank.Card -> 2 }
-            val optics = GlassEngineSpec.resolve(isDark, action, insetWell, pressed,
+            val optics = GlassEngineSpec.resolve(isDark, action || semantic, insetWell, pressed,
                 palette.material == MgsMaterial.HYBRID, level)
             val fillAlpha = optics.fillAlpha
             // Neutral plates are luminous rather than grey slabs. Semantic fills retain colour.

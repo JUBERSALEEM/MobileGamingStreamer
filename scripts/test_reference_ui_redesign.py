@@ -69,6 +69,17 @@ class ReferenceRedesignTest(unittest.TestCase):
         self.assertIn('Role.Tab', header)
         self.assertIn('heightIn(min = 48.dp)', header)
 
+    def test_floating_font_is_initialized_before_dependent_fields(self):
+        source = (APP/'overlay/LiveDashboardView.kt').read_text()
+        self.assertLess(source.index('private val studioTypography = OverlayTypography(context)'),
+                        source.index('private val statusView'))
+        glass = (APP/'GlassMaterial.kt').read_text()
+        self.assertIn('fill == palette.success', glass)
+        self.assertIn('fill == Color.White', glass)
+        self.assertIn('action || semantic', glass)
+        shell = (APP/'AppShell.kt').read_text()
+        self.assertNotIn('qualityContent = if (palette.material', shell)
+
     def test_native_hud_preserves_opaque_readability_and_neu_body(self):
         source = (APP/'overlay/OverlayStudioDrawable.kt').read_text()
         self.assertIn('if (glass) 0.94f else 1f',source)
