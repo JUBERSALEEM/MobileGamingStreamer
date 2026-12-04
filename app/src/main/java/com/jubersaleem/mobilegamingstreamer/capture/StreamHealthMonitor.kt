@@ -75,7 +75,9 @@ class StreamHealthMonitor {
     private var lastSentAudio = 0L
     private var lastDroppedVideo = 0L
     private var lastDroppedAudio = 0L
-    private var lastProgressMs = 0L
+    /** Latest accepted socket-byte or actual bitrate-callback evidence. */
+    var lastTransmissionProgressMs = 0L
+        private set
     private var lastSenderProgressMs = 0L
     private var lastEncoderProgressMs = 0L
     private var prevPositiveBitrateMs = 0L
@@ -96,7 +98,7 @@ class StreamHealthMonitor {
         lastSentAudio = 0L
         lastDroppedVideo = 0L
         lastDroppedAudio = 0L
-        lastProgressMs = 0L
+        lastTransmissionProgressMs = 0L
         lastSenderProgressMs = 0L
         lastEncoderProgressMs = 0L
         prevPositiveBitrateMs = 0L
@@ -160,8 +162,8 @@ class StreamHealthMonitor {
         val newPositiveBitrate = sample.lastPositiveBitrateMs > prevPositiveBitrateMs
         prevPositiveBitrateMs = max(prevPositiveBitrateMs, sample.lastPositiveBitrateMs)
         val progressOnTick = byteDelta > 0L || newPositiveBitrate
-        if (byteDelta > 0L) lastProgressMs = max(lastProgressMs, now)
-        lastProgressMs = max(lastProgressMs, sample.lastPositiveBitrateMs)
+        if (byteDelta > 0L) lastTransmissionProgressMs = max(lastTransmissionProgressMs, now)
+        lastTransmissionProgressMs = max(lastTransmissionProgressMs, sample.lastPositiveBitrateMs)
         if (sentVideoDelta > 0L || sentAudioDelta > 0L) {
             lastSenderProgressMs = max(lastSenderProgressMs, now)
         }
@@ -177,8 +179,8 @@ class StreamHealthMonitor {
         consecutiveGood = if (!badTick && progressOnTick) consecutiveGood + 1 else 0
         consecutiveProgress = if (progressOnTick) consecutiveProgress + 1 else 0
 
-        transmissionProgressing = lastProgressMs > 0L &&
-            now - lastProgressMs < StreamHealthThresholds.STALL_NO_PROGRESS_MS
+        transmissionProgressing = lastTransmissionProgressMs > 0L &&
+            now - lastTransmissionProgressMs < StreamHealthThresholds.STALL_NO_PROGRESS_MS
         senderProgressing = lastSenderProgressMs > 0L &&
             now - lastSenderProgressMs < StreamHealthThresholds.STALL_NO_PROGRESS_MS
         encoderProgressing = lastEncoderProgressMs > 0L &&
@@ -197,8 +199,8 @@ class StreamHealthMonitor {
         val inStartupGrace = now - sessionStartMs < StreamHealthThresholds.STARTUP_GRACE_MS
         val inReconnectGrace = recoveringEndMs > 0L &&
             now - recoveringEndMs < StreamHealthThresholds.RECONNECT_GRACE_MS
-        val stalledByWindow = lastProgressMs > 0L &&
-            now - lastProgressMs >= StreamHealthThresholds.STALL_NO_PROGRESS_MS
+        val stalledByWindow = lastTransmissionProgressMs > 0L &&
+            now - lastTransmissionProgressMs >= StreamHealthThresholds.STALL_NO_PROGRESS_MS
 
         // A confirmed stall only exits on consecutive progress; anything else
         // holds the verdict so a single stray tick cannot clear it.

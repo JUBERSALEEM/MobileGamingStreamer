@@ -1,0 +1,29 @@
+{
+  "baseline": "f2bff8e561516eafd179af4799cc37111fe25b8b",
+  "candidate": "3d7f98f85e4b1149dac5ec50479840f8ccef83b0",
+  "commands": [
+    {
+      "command": "python tools/jvm-harness/run-pipeline.py (new regressions before runtime change)",
+      "passed": 223,
+      "failed": 3,
+      "classes": 28
+    },
+    {
+      "command": "python tools/jvm-harness/run-pipeline.py (after runtime change)",
+      "passed": 226,
+      "failed": 0,
+      "classes": 28
+    },
+    {
+      "command": "python -B -m unittest discover -s scripts -p 'test_*.py'",
+      "passed": 132,
+      "failed": 0,
+      "runnerSeconds": 0.059
+    }
+  ],
+  "limitations": [
+    "Pure Kotlin bridge excludes Android and native behavior",
+    "Focused policy harness 110/0 overlaps; do not sum coverage",
+    "No physical GPU/thermal/receiver measurements"
+  ]
+}

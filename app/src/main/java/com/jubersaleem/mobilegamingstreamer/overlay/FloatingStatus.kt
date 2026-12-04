@@ -9,7 +9,7 @@ import com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle
  * source: the service's broadcast status (active flag and status message)
  * or a stop the user has confirmed. Nothing is inferred from a timer.
  */
-enum class FloatingStatus { IDLE, STARTING, RECONNECTING, LIVE, PARTIAL, STOPPING, ERROR }
+enum class FloatingStatus { IDLE, STARTING, RECONNECTING, LIVE, DEGRADED, PARTIAL, STOPPING, ERROR }
 
 /**
  * Maps the broadcast status to a floating state.
@@ -28,6 +28,7 @@ fun floatingStatusFor(
     stopRequested: Boolean
 ): FloatingStatus = when {
     active && stopRequested -> FloatingStatus.STOPPING
+    message.startsWith(BroadcastStatusMessages.DEGRADED_PREFIX) -> FloatingStatus.DEGRADED
     active -> FloatingStatus.LIVE
     // A dual session with some outputs live and some not. It is never LIVE, and
     // it keeps a stop control because it is still on the air. Matched by the
@@ -98,6 +99,7 @@ fun FloatingStatus.label(): String = when (this) {
     FloatingStatus.IDLE -> "IDLE"
     FloatingStatus.STARTING -> "STARTING"
     FloatingStatus.RECONNECTING -> "RECONNECTING"
+    FloatingStatus.DEGRADED -> "DEGRADED"
     FloatingStatus.LIVE -> "LIVE"
     FloatingStatus.PARTIAL -> "PARTLY LIVE"
     FloatingStatus.STOPPING -> "STOPPING"

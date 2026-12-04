@@ -1,0 +1,34 @@
+{
+  "sources": [
+    {
+      "source": "f9a3db4c733a5d08d74b1523a89b642fba9bfb53",
+      "qualified": true,
+      "status": "New neutral Liquid Glass direction (supersedes old Glass rainbow refs). CI passed app2845/Scene231/RTMP67; native8pass/3capacity skips;84 captures. Light/dark Live and light telemetry directly reviewed. Visual preference remains user judgment."
+    },
+    {
+      "source": "d4dc6443fd66020929df0ccbcdd11dd5f6cf2528",
+      "qualified": true,
+      "status": "Corrected candidate: app2841/Scene231/RTMP67 pass; native8 pass /3 capacity skips. 80 actual captures. Reviewed fields/mixer/Glass telemetry; CI success is not exact-reference visual approval."
+    },
+    {
+      "source": "47146378d84b49f437bd406fafe00961c6a72370",
+      "qualified": false,
+      "status": "Surface correction renders reviewed: fields have no double outline; Glass controls compact. One accessibility-boundary test failed; corrected successor pending."
+    },
+    {
+      "source": "eac08151e2d1e5f94068c8663cac6ed9dd4ceabe",
+      "qualified": true,
+      "status": "Previous source: Android CI passed, native 8 pass / 3 capacity skips. Visual mismatches remain; NOT visual approval of the correction batch."
+    },
+    {
+      "source": "1b3143ecfcc756e9499f2369e34362d38e8cfa57",
+      "qualified": false,
+      "status": "Second attempt: one selected-state contract failure. 62 actual renders; not final visual acceptance."
+    },
+    {
+      "source": "bd30154cf9412c90f78130207dae3dc0ae19ead6",
+      "qualified": false,
+      "status": "Historical first UI attempt: 2 overlay tests failed. Renders are for diagnosis only."
+    }
+  ]
+}

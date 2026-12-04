@@ -35,7 +35,7 @@ import com.jubersaleem.mobilegamingstreamer.chat.YouTubeChatApi
  */
 object DirectStats {
     /** Crawl pace: 1 unit/minute keeps a 2h session under 130 units. */
-    const val POLL_INTERVAL_MS = 60_000L
+    const val POLL_INTERVAL_MS = 300_000L
     const val COST = 1
 
     data class Stats(

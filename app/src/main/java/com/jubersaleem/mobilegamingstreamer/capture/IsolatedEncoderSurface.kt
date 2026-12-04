@@ -1,0 +1,182 @@
+package com.jubersaleem.mobilegamingstreamer.capture
+
+import android.opengl.*
+import com.jubersaleem.mobilegamingstreamer.sceneengine.VideoPipelineProbe as Probe
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+
+/** One bounded presentation worker per actual encoder. Parent composes immutable RGBA
+ * slots; EGL fences transfer GPU ownership. Only this worker binds/swaps the codec
+ * window. A blocked swap owns no parent EGL context and holds no mailbox monitor.
+ * Native cleanup waits for the worker; it never destroys a still-current context.
+ */
+internal class IsolatedEncoderSurface(
+    private val display: EGLDisplay, private val config: EGLConfig,
+    private val parent: EGLContext, private val window: EGLSurface,
+    private val width: Int, private val height: Int,
+    private val onPresented: (Long) -> Unit, private val onFailure: () -> Unit,
+    private val diagnosticLane: Int = 1
+) {
+    val mailbox = OutputFrameMailbox()
+    private val textures = IntArray(2)
+    private val fbos = IntArray(2)
+    private val fences = arrayOfNulls<EGLSync>(2)
+    private val ready = CountDownLatch(1)
+    private val producerRetired = CountDownLatch(1)
+    @Volatile private var setupError: Throwable? = null
+    private var producerClosed = false
+    private val worker: Thread
+    init {
+        worker = Thread(::consume, "MGS-encoder-present").apply { isDaemon = true; start() }
+        try {
+            check(ready.await(2, TimeUnit.SECONDS) && setupError == null) { "Encoder EGL worker unavailable: ${setupError?.javaClass?.simpleName}" }
+            GLES20.glGenFramebuffers(2, fbos, 0)
+            for (i in textures.indices) {
+                GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, fbos[i])
+                GLES20.glFramebufferTexture2D(GLES20.GL_FRAMEBUFFER, GLES20.GL_COLOR_ATTACHMENT0, GLES20.GL_TEXTURE_2D, textures[i], 0)
+                check(GLES20.glCheckFramebufferStatus(GLES20.GL_FRAMEBUFFER) == GLES20.GL_FRAMEBUFFER_COMPLETE)
+            }
+        } catch (error: Throwable) {
+            retireProducer()
+            // Startup only. Native completion retains the parent/capture lease even
+            // if the outer startup deadline has already refused the session.
+            awaitCompletion()
+            throw error
+        } finally { GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0) }
+    }
+    /** Called only on the producer owner. Never waits for a consumer or a free slot. */
+    fun submit(ptsNs: Long, draw: () -> Boolean): Boolean {
+        val lease = mailbox.acquire() ?: run {
+            Probe.record(Probe.Stage.ENCODER_BACKPRESSURED, lane = diagnosticLane)
+            return false
+        }
+        var published = false
+        try {
+            GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, fbos[lease.slot])
+            if (!draw()) return false
+            val fence = EGL15.eglCreateSync(display, EGL15.EGL_SYNC_FENCE, longArrayOf(EGL14.EGL_NONE.toLong()), 0)
+            check(fence != EGL15.EGL_NO_SYNC) { "Encoder handoff fence unavailable" }
+            fences[lease.slot] = fence
+            GLES20.glFlush()
+            mailbox.publish(lease, ptsNs, System.nanoTime())
+            published = true
+            return true
+        } finally {
+            GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
+            if (!published) mailbox.abandon(lease)
+        }
+    }
+    fun invalidate() = mailbox.invalidate()
+    /** Parent FBO names are context-local; textures remain alive until consumer exit. */
+    fun retireProducer() {
+        if (producerClosed) return
+        producerClosed = true
+        mailbox.close()
+        GLES20.glDeleteFramebuffers(2, fbos, 0)
+        producerRetired.countDown()
+    }
+    fun awaitCompletion() { awaitWorkerExit(worker) }
+    private fun awaitConsumerGpu() {
+        val at = Probe.start()
+        val completion = EGL15.eglCreateSync(display, EGL15.EGL_SYNC_FENCE,
+            longArrayOf(EGL14.EGL_NONE.toLong()), 0)
+        if (completion == EGL15.EGL_NO_SYNC) {
+            // Conservative compatibility fallback, never early slot reuse.
+            GLES20.glFinish()
+            check(GLES20.glGetError() == GLES20.GL_NO_ERROR)
+            Probe.record(Probe.Stage.GPU_FINISH_FALLBACK, at, lane = diagnosticLane)
+            return
+        }
+        try {
+            GLES20.glFlush()
+            check(GpuCompletionWait.await({ timeout ->
+                when (EGL15.eglClientWaitSync(display, completion, 0, timeout)) {
+                    EGL15.EGL_CONDITION_SATISFIED -> GpuCompletionWait.Result.SIGNALED
+                    EGL15.EGL_TIMEOUT_EXPIRED -> GpuCompletionWait.Result.TIMEOUT
+                    else -> GpuCompletionWait.Result.FAILED
+                }
+            }, System::nanoTime)) { "Consumer GPU completion unavailable; slot quarantined" }
+        } finally {
+            EGL15.eglDestroySync(display, completion)
+            Probe.record(Probe.Stage.GPU_COMPLETION_WAIT, at, lane = diagnosticLane)
+        }
+    }
+    private fun consume() {
+        Probe.resource(Probe.Resource.ENCODER_PRESENT_WORKER, 1)
+        var context = EGL14.EGL_NO_CONTEXT
+        val program = OutputGlProgram(false)
+        try {
+            context = EGL14.eglCreateContext(display, config, parent, intArrayOf(EGL14.EGL_CONTEXT_CLIENT_VERSION, 2, EGL14.EGL_NONE), 0)
+            check(context != EGL14.EGL_NO_CONTEXT && EGL14.eglMakeCurrent(display, window, window, context))
+            check(program.build())
+            // Shared textures are created AND destroyed on this worker's context.
+            // A failed context creation therefore cannot leak producer allocations.
+            GLES20.glGenTextures(2, textures, 0)
+            for (texture in textures) {
+                GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, texture)
+                GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
+                GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
+                GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
+                GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
+                GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D, 0, GLES20.GL_RGBA, width, height, 0, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, null)
+            }
+            check(GLES20.glGetError() == GLES20.GL_NO_ERROR)
+            GLES20.glFinish() // startup allocation visibility, never the producer frame loop
+            ready.countDown()
+            val identity = FloatArray(16).also { android.opengl.Matrix.setIdentityM(it, 0) }
+            while (true) {
+                val frame = mailbox.take() ?: break
+                try {
+                    val sync = checkNotNull(fences[frame.lease.slot])
+                    val waitAt = Probe.start()
+                    check(EGL15.eglWaitSync(display, sync, 0))
+                    Probe.record(Probe.Stage.GPU_PRODUCER_WAIT, waitAt, lane = diagnosticLane)
+                    // Expired or old-rotation frames are drained, not presented as fresh.
+                    if (mailbox.presentable(frame, System.nanoTime())) {
+                        program.draw(textures[frame.lease.slot], identity, 0f, 0f, 1f, 1f,
+                            width, height, 0, 0, width, height)
+                        awaitConsumerGpu() // fence completion, not an unscoped queue drain
+                        check(EGLExt.eglPresentationTimeANDROID(display, window, frame.ptsNs))
+                        val swapAt = Probe.start()
+                        check(EGL14.eglSwapBuffers(display, window))
+                        Probe.record(Probe.Stage.EGL_PRESENT, swapAt, lane = diagnosticLane, ptsNs = frame.ptsNs)
+                        onPresented(frame.ptsNs)
+                    } else {
+                        Probe.record(Probe.Stage.ENCODER_STALE, lane = diagnosticLane)
+                        awaitConsumerGpu()
+                    }
+                    EGL15.eglDestroySync(display, sync)
+                    fences[frame.lease.slot] = null
+                } catch (error: Throwable) {
+                    // Close BEFORE returning a lease: failed completion must never
+                    // race a producer reacquiring a texture still in GPU use.
+                    mailbox.close()
+                    throw error
+                } finally { mailbox.complete(frame) }
+            }
+        } catch (error: Throwable) {
+            setupError = error
+            mailbox.close()
+            onFailure()
+        } finally {
+            ready.countDown()
+            // Failure can race a producer draw. Only the producer owner retires its
+            // FBOs and acknowledges it will never submit into these textures again.
+            producerRetired.await()
+            // Wait for producer GPU work before deleting shared textures, even on failure.
+            for (sync in fences.filterNotNull()) {
+                EGL15.eglClientWaitSync(display, sync, 0, EGL15.EGL_FOREVER)
+                EGL15.eglDestroySync(display, sync)
+            }
+            if (context != EGL14.EGL_NO_CONTEXT) {
+                GLES20.glFinish() // teardown only; quarantine retained if driver never completes
+                program.release()
+                GLES20.glDeleteTextures(2, textures, 0)
+                EGL14.eglMakeCurrent(display, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT)
+            }
+            EGL14.eglDestroySurface(display, window)
+            if (context != EGL14.EGL_NO_CONTEXT) EGL14.eglDestroyContext(display, context)
+            Probe.resource(Probe.Resource.ENCODER_PRESENT_WORKER, -1)
+        }
+    }
+}

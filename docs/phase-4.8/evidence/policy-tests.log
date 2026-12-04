@@ -1,0 +1,26 @@
+WARNING: A restricted method in java.lang.System has been called
+WARNING: java.lang.System::load has been called by org.jetbrains.kotlin.org.fusesource.jansi.internal.JansiLoader in an unnamed module (file:/home/user/MobileGamingStreamer/.cache/kotlin-tools/run_kotlin_kernel/jars/kotlin-jupyter-kernel-0.19.0-944-all.jar)
+WARNING: Use --enable-native-access=ALL-UNNAMED to avoid a warning for callers in this module
+WARNING: Restricted methods will be blocked in a future release unless native access is enabled
+
+WARNING: A terminally deprecated method in sun.misc.Unsafe has been called
+WARNING: sun.misc.Unsafe::invokeCleaner has been called by org.jetbrains.kotlin.cli.jvm.compiler.jarfs.FastJarFileSystemKt (file:/home/user/MobileGamingStreamer/.cache/kotlin-tools/run_kotlin_kernel/jars/kotlin-jupyter-kernel-0.19.0-944-all.jar)
+WARNING: Please consider reporting this to the maintainers of class org.jetbrains.kotlin.cli.jvm.compiler.jarfs.FastJarFileSystemKt
+WARNING: sun.misc.Unsafe::invokeCleaner will be removed in a future release
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/OutputFrameMailbox.kt:32:61: warning: this class is not recommended for use in Kotlin. Use 'kotlin.Any' instead.
+        queue.addLast(Frame(lease, ptsNs, nowNs)); (this as java.lang.Object).notifyAll()
+                                                            ^^^^^^^^^^^^^^^^
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/OutputFrameMailbox.kt:38:50: warning: this class is not recommended for use in Kotlin. Use 'kotlin.Any' instead.
+        while (queue.isEmpty() && open) (this as java.lang.Object).wait()
+                                                 ^^^^^^^^^^^^^^^^
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/OutputFrameMailbox.kt:50:65: warning: this class is not recommended for use in Kotlin. Use 'kotlin.Any' instead.
+    @Synchronized fun close() { open = false; epoch++; (this as java.lang.Object).notifyAll() }
+                                                                ^^^^^^^^^^^^^^^^
+tools/jvm-harness/out/performance-thermal/DestinationRoutingTest.kt:239:37: warning: unnecessary non-null assertion (!!) on a non-null receiver of type 'DestinationRouting.Refusal.TooManyOutputs'.
+        val message = routed.refusal!!.describe()
+                                    ^^
+tools/jvm-harness/out/performance-thermal/DestinationRoutingTest.kt:292:37: warning: unnecessary non-null assertion (!!) on a non-null receiver of type 'DestinationRouting.Refusal.UnsupportedOutput'.
+        val message = routed.refusal!!.describe()
+                                    ^^
+test classes: 11
+=== 96 passed, 0 failed ===

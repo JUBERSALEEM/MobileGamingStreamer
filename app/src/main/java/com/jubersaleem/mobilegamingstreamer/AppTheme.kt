@@ -1,5 +1,7 @@
 package com.jubersaleem.mobilegamingstreamer
 
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactCorner
+
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -11,6 +13,9 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -167,10 +172,28 @@ fun MgsTheme(
     style: MgsStyleSettings = MgsStyleSettings(),
     content: @Composable () -> Unit
 ) {
-    // A fixed studio palette sets its own light or dark base, so the scheme follows it.
-    val base = studio.palette(darkTheme)
-    val dark = base.isDark
-    val p = base.withMaterial(material)
+    val p = resolveStudioPalette(studio, darkTheme, material)
+    val dark = p.isDark
+    val view = LocalView.current
+    if (!view.isInEditMode) SideEffect {
+        var context = view.context
+        while (context is android.content.ContextWrapper && context !is android.app.Activity) {
+            val baseContext = context.baseContext
+            if (baseContext === context) break
+            context = baseContext
+        }
+        (context as? android.app.Activity)?.window?.let { window ->
+            val bars = androidx.core.view.WindowCompat.getInsetsController(window, view)
+            bars.isAppearanceLightStatusBars = !p.isDark
+            bars.isAppearanceLightNavigationBars = !p.isDark
+            if (android.os.Build.VERSION.SDK_INT < 35) {
+                @Suppress("DEPRECATION")
+                window.statusBarColor = p.background.toArgb()
+                @Suppress("DEPRECATION")
+                window.navigationBarColor = p.background.toArgb()
+            }
+        }
+    }
     val scheme = if (dark) {
         darkColorScheme(
             primary = p.primary,
@@ -226,12 +249,13 @@ fun MgsTheme(
     ) {
         MaterialTheme(
             colorScheme = scheme,
+            typography = studioTypography(material),
             shapes = Shapes(
-                extraSmall = RoundedCornerShape(14.dp),
-                small = RoundedCornerShape(18.dp),
-                medium = RoundedCornerShape(24.dp),
-                large = RoundedCornerShape(30.dp),
-                extraLarge = RoundedCornerShape(36.dp)
+                extraSmall = RoundedCornerShape(14.compactCorner),
+                small = RoundedCornerShape(18.compactCorner),
+                medium = RoundedCornerShape(24.compactCorner),
+                large = RoundedCornerShape(30.compactCorner),
+                extraLarge = RoundedCornerShape(36.compactCorner)
             ),
             content = content
         )
@@ -241,7 +265,7 @@ fun MgsTheme(
 /** Convex clay surface. The shadow is cast from the shape only, never from the content. */
 @Composable
 fun clayRaisedModifier(
-    shape: RoundedCornerShape = RoundedCornerShape(24.dp),
+    shape: RoundedCornerShape = RoundedCornerShape(24.compactCorner),
     depth: ClayDepth = ClayDepth.Medium,
     state: MgsSurfaceState = MgsSurfaceState.REST
 ): Modifier {
@@ -263,7 +287,7 @@ fun clayRaisedModifier(
 /** Concave clay well (ProGlass Relief.Inset): no outer drop, bevel inverted. */
 @Composable
 fun clayInsetModifier(
-    shape: RoundedCornerShape = RoundedCornerShape(16.dp),
+    shape: RoundedCornerShape = RoundedCornerShape(16.compactCorner),
     rim: Boolean = true,
     state: MgsSurfaceState = MgsSurfaceState.REST
 ): Modifier {
@@ -285,12 +309,17 @@ fun clayInsetModifier(
 @Composable
 fun ClaySurface(
     modifier: Modifier = Modifier.fillMaxWidth(),
-    shape: RoundedCornerShape = RoundedCornerShape(28.dp),
+    shape: RoundedCornerShape = RoundedCornerShape(28.compactCorner),
     depth: ClayDepth = ClayDepth.Medium,
+    subtone: ClaySubtone = ClaySubtone.LAVENDER,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    Column(
-        modifier = modifier.then(clayRaisedModifier(shape, depth)),
-        content = content
-    )
+    val p = LocalMgsPalette.current
+    val surfaceShape = if (depth != ClayDepth.Subtle) RoundedCornerShape(32.dp) else shape
+    val surface = if (p.material == MgsMaterial.CLAY) Modifier.clayMaterial(
+        palette = p, shape = surfaceShape, fill = claySubtoneFill(p, subtone),
+        rank = if (depth == ClayDepth.Subtle) ClayRank.Control else ClayRank.Card,
+        lift = depth == ClayDepth.Deep
+    ).clip(surfaceShape) else clayRaisedModifier(surfaceShape, depth)
+    Column(modifier = modifier.then(surface), content = content)
 }

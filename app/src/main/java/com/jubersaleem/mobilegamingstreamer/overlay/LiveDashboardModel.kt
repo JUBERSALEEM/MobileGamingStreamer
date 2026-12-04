@@ -81,6 +81,7 @@ data class LiveDashboardState(
     /** Compact destination/status line for the info column. */
     fun statusLine(): String = when {
         floatingStatus == FloatingStatus.STOPPING -> "STOPPING"
+        floatingStatus == FloatingStatus.DEGRADED -> "DEGRADED"
         floatingStatus == FloatingStatus.ERROR -> "ERROR"
         floatingStatus == FloatingStatus.RECONNECTING -> "RECONNECTING"
         floatingStatus == FloatingStatus.PARTIAL -> "PARTLY LIVE"

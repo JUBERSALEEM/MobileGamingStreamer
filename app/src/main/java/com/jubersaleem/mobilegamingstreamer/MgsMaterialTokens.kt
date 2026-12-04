@@ -227,10 +227,5 @@ fun MgsPalette.withMaterial(material: MgsMaterial): MgsPalette = when (material)
             warningDeep = ink(warningDeep)
         )
     }
-    MgsMaterial.NEUMORPHISM -> copy(
-        material = MgsMaterial.NEUMORPHISM,
-        surface = background,
-        elevated = background,
-        inset = background
-    )
+    MgsMaterial.NEUMORPHISM -> copy(material = MgsMaterial.NEUMORPHISM)
 }

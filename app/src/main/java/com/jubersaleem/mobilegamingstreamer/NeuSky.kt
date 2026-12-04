@@ -12,6 +12,9 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -72,66 +75,8 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.delay
 
-/**
- * AetherCast sky-neumorphic design system (the Streaming Settings
- * redesign). This is a FIXED light sky-blue surface language, ported
- * 1:1 from the approved design spec: raised plates lit from the
- * top-left, carved inset wells, tactile pill states, iOS-style pill
- * toggles, bottom sheets and top toasts. The existing clay theme
- * engine is untouched — other pages keep their look.
- *
- * Shadows never use Paint.setShadowLayer (ignored for shapes under
- * hardware rendering) or BlurMaskFilter (observed on-device to be
- * skipped by the hardware canvas, leaving opaque silhouettes over
- * content). Raised plates use the render system's real elevation
- * shadow; inset wells use gradient inner strokes — both HW-safe.
- */
+/** Shared reference easing only. All surface/ink roles come from the active palette. */
 object NeuSky {
-    // ---- Ink ----
-    val ink = Color(0xFF0F2942)
-    val inkDeep = Color(0xFF1B3650)
-    val inkSecondary = Color(0xFF486885)
-    val inkMuted = Color(0xFF53718E)
-    val inkFaint = Color(0xFF5B7B98)
-
-    // ---- Accent hues ----
-    val rose = Color(0xFFE11D48)
-    val emerald = Color(0xFF059669)
-    val emeraldDot = Color(0xFF16A34A)
-    val emeraldBadge = Color(0xFF047857)
-    val amber = Color(0xFFD97706)
-    val amberText = Color(0xFFB45309)
-    val sky = Color(0xFF0284C7)
-    val skyEyebrow = Color(0xFF0369A1)
-    val slateDot = Color(0xFF64748B)
-    val soonDot = Color(0xFF94A3B8)
-
-    // ---- Surfaces (145–155° gradients, exactly as specified) ----
-    val raisedBrush = Brush.linearGradient(
-        listOf(Color(0xFFFAFDFF), Color(0xFFD6E8F7)),
-        start = Offset.Zero, end = Offset.Infinite
-    )
-    val insetBrush = Brush.linearGradient(
-        listOf(Color(0xFFC7DDF0), Color(0xFFEFF8FF)),
-        start = Offset.Zero, end = Offset.Infinite
-    )
-    val pageBrush = Brush.linearGradient(
-        listOf(Color(0xFFF1F8FF), Color(0xFFE7F2FC), Color(0xFFDCECF9))
-    )
-    val sheetBrush = Brush.verticalGradient(listOf(Color(0xFFF7FBFF), Color(0xFFDCECF9)))
-    val toggleOnBrush = Brush.linearGradient(listOf(Color(0xFF22C55E), Color(0xFF15803D)))
-    val brandBrush = Brush.linearGradient(listOf(Color(0xFF0EA5E9), Color(0xFF2563EB), Color(0xFF4338CA)))
-    val signInBrush = Brush.linearGradient(listOf(Color(0xFF0EA5E9), Color(0xFF2563EB)))
-    val saveBrush = Brush.linearGradient(listOf(Color(0xFF10B981), Color(0xFF059669)))
-
-    // ---- Shadows (rgba from the spec) ----
-    val shadowDark = Color(0xB08AB1D3)   // rgba(138,177,211,0.68)
-    val shadowLight = Color(0xFAFFFFFF)  // rgba(255,255,255,0.98)
-    val insetDark = Color(0xD1729CC1)    // rgba(114,156,193,0.82)
-    val insetLight = Color(0xFCFFFFFF)
-    val scrim = Color(0x470F2942)        // rgba(15,41,66,0.28)
-
-    /** The mockup's sheet easing: cubic-bezier(0.22, 1, 0.36, 1). */
     val sheetEasing = androidx.compose.animation.core.CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
 }
 
@@ -149,51 +94,16 @@ private fun DrawScope.outlinePath(shape: Shape): Path =
  * light ambient wash (the mockup's lit-from-top-left plate). HW-safe
  * on every supported device — no custom blur is involved.
  */
-fun Modifier.neuRaised(shape: Shape, blur: Dp = 11.dp, distance: Dp = 5.dp): Modifier =
-    shadow(
-        elevation = blur * 0.72f,
-        shape = shape,
-        clip = false,
-        ambientColor = NeuSky.shadowLight,
-        spotColor = NeuSky.shadowDark
-    )
+fun Modifier.neuRaised(shape: Shape, blur: Dp = 11.dp, distance: Dp = 5.dp): Modifier = composed {
+    val rank = if (blur.value >= 11f) ClayRank.Card else if (blur.value >= 8f) ClayRank.Control else ClayRank.Chip
+    this.then(Modifier.clayMaterial(LocalMgsPalette.current, shape, LocalMgsPalette.current.surface, rank = rank))
+}
 
-/**
- * Carved inset well: the inset gradient plus soft inner shadows as two
- * gradient strokes clipped inside the shape (dark fading from the
- * top-left, light fading from the bottom-right). Pure DrawScope
- * rendering — no MaskFilter, no native canvas state — so the content
- * drawn above always stays visible on hardware.
- */
-fun Modifier.neuInset(shape: Shape, blur: Dp = 9.dp, distance: Dp = 3.dp): Modifier =
-    this
-        .clip(shape)
-        .background(NeuSky.insetBrush, shape)
-        .drawWithContent {
-            drawContent()
-            val path = outlinePath(shape)
-            val w = blur.toPx() * 1.4f
-            clipPath(path) {
-                drawPath(
-                    path,
-                    Brush.linearGradient(
-                        listOf(NeuSky.insetDark, Color.Transparent),
-                        start = Offset.Zero,
-                        end = Offset(size.width * 0.72f, size.height * 0.72f)
-                    ),
-                    style = Stroke(w)
-                )
-                drawPath(
-                    path,
-                    Brush.linearGradient(
-                        listOf(NeuSky.insetLight, Color.Transparent),
-                        start = Offset(size.width, size.height),
-                        end = Offset(size.width * 0.28f, size.height * 0.28f)
-                    ),
-                    style = Stroke(w)
-                )
-            }
-        }
+/** Shared pressed/well material for Settings fields, icons and off toggles. */
+fun Modifier.neuInset(shape: Shape, blur: Dp = 9.dp, distance: Dp = 3.dp): Modifier = composed {
+    this.then(Modifier.clayMaterial(LocalMgsPalette.current, shape,
+        LocalMgsPalette.current.inset, relief = ClayRelief.Concave, rank = ClayRank.Control, drop = false))
+}
 
 /**
  * Tactile press: scales the plate down while pressed (the mockup's
@@ -211,6 +121,12 @@ fun Modifier.neuScaleOnPress(
     }
 }
 
+/** Only Neu retains its legacy same-tone wash; Clay/Glass have one renderer-owned finish. */
+@Composable
+private fun Modifier.legacyNeuWash(shape: Shape): Modifier =
+    if (LocalMgsPalette.current.material == MgsMaterial.NEUMORPHISM)
+        background(SettingsThemeTokens.raisedBrush, shape) else this
+
 /** The raised gradient plate (duotone shadow + gradient). */
 @Composable
 fun NeuRaisedPlate(
@@ -220,9 +136,9 @@ fun NeuRaisedPlate(
 ) {
     Box(
         modifier
-            .clip(shape)
             .neuRaised(shape)
-            .background(NeuSky.raisedBrush, shape)
+            .clip(shape)
+            .legacyNeuWash(shape)
     ) { content() }
 }
 
@@ -233,7 +149,9 @@ fun NeuInsetWell(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit
 ) {
-    Box(modifier.neuInset(shape)) { content() }
+    val material = if (LocalMgsPalette.current.material == MgsMaterial.CLAY)
+        modifier.neuRaised(shape) else modifier.neuInset(shape)
+    Box(material, contentAlignment = Alignment.Center) { content() }
 }
 
 /** iOS-style pill switch with the deep dug-out track (56x32, lg 64x36). */
@@ -246,6 +164,7 @@ fun NeuPillToggle(
     large: Boolean = false,
     contentDescription: String = "Toggle"
 ) {
+    val haptics = rememberStudioHaptics()
     val trackWidth = if (large) 64.dp else 56.dp
     val trackHeight = if (large) 36.dp else 32.dp
     val thumbSize = if (large) 25.dp else 21.dp
@@ -263,12 +182,12 @@ fun NeuPillToggle(
             .clip(track)
             .then(
                 if (checked) {
-                    Modifier.background(NeuSky.toggleOnBrush, track)
+                    Modifier.background(SettingsThemeTokens.toggleOnBrush, track)
                 } else {
                     Modifier.neuInset(track)
                 }
             )
-            .clickable(enabled = enabled) { onCheckedChange() }
+            .clickable(enabled = enabled) { haptics.selection(); onCheckedChange() }
             .padding(4.dp),
         contentAlignment = Alignment.CenterStart
     ) {
@@ -279,9 +198,9 @@ fun NeuPillToggle(
                 .clip(CircleShape)
                 .background(
                     if (checked) {
-                        Brush.linearGradient(listOf(Color(0xFFFFFFFF), Color(0xFFF0FDF4)))
+                        SettingsThemeTokens.thumbBrush
                     } else {
-                        Brush.linearGradient(listOf(Color(0xFFFFFFFF), Color(0xFFE1EFFA)))
+                        SettingsThemeTokens.thumbBrush
                     }
                 )
         )
@@ -295,9 +214,9 @@ fun NeuPlatformMark(badge: String, tint: Color, modifier: Modifier = Modifier) {
     Box(
         modifier
             .size(46.dp)
-            .clip(shape)
             .neuRaised(shape, blur = 7.dp, distance = 3.dp)
-            .background(Brush.linearGradient(listOf(Color(0xFFFFFFFF), Color(0xFFDCECF9))), shape),
+            .clip(shape)
+            .background(SettingsThemeTokens.sheetBrush, shape),
         contentAlignment = Alignment.Center
     ) {
         Text(
@@ -320,7 +239,7 @@ fun NeuStateLabel(text: String, color: Color) {
         letterSpacing = 0.8.sp,
         modifier = Modifier
             .clip(RoundedCornerShape(50))
-            .background(Color.White.copy(alpha = 0.52f))
+            .background(LocalMgsPalette.current.primarySoft)
             .padding(horizontal = 8.dp, vertical = 2.dp)
     )
 }
@@ -330,7 +249,7 @@ fun NeuStateLabel(text: String, color: Color) {
 fun NeuSectionEyebrow(text: String, modifier: Modifier = Modifier) {
     Text(
         text = text,
-        color = NeuSky.skyEyebrow,
+        color = SettingsThemeTokens.skyEyebrow,
         fontSize = 11.sp,
         fontWeight = FontWeight.ExtraBold,
         letterSpacing = 1.7.sp,
@@ -352,9 +271,9 @@ fun NeuRowCard(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(shape)
             .neuRaised(shape, blur = 10.dp, distance = 4.dp)
-            .background(NeuSky.raisedBrush, shape)
+            .clip(shape)
+            .legacyNeuWash(shape)
             .neuScaleOnPress(interactions, 0.98f)
             .clickable(interactionSource = interactions, indication = null) { onClick() }
             .padding(start = 12.dp, end = 16.dp, top = 11.dp, bottom = 11.dp),
@@ -367,17 +286,17 @@ fun NeuRowCard(
         Column(Modifier.weight(1f)) {
             Text(
                 title,
-                color = NeuSky.ink,
+                color = SettingsThemeTokens.ink,
                 fontSize = 13.5.sp,
                 fontWeight = FontWeight.ExtraBold,
                 maxLines = 1
             )
-            Text(subtitle, color = NeuSky.inkSecondary, fontSize = 11.5.sp, maxLines = 1)
+            Text(subtitle, color = SettingsThemeTokens.inkSecondary, fontSize = 11.5.sp, maxLines = 1)
         }
         Icon(
             Icons.Rounded.ChevronRight,
             contentDescription = null,
-            tint = NeuSky.inkMuted,
+            tint = SettingsThemeTokens.inkMuted,
             modifier = Modifier.size(16.dp)
         )
     }
@@ -403,12 +322,12 @@ fun NeuSwatchPill(
                     Modifier.neuInset(shape)
                 } else {
                     Modifier.neuRaised(shape, blur = 6.dp, distance = 2.dp)
-                        .background(NeuSky.raisedBrush, shape)
+                        .legacyNeuWash(shape)
                 }
             )
             .border(
                 1.5.dp,
-                if (selected) Color(0xFF0284C7).copy(alpha = 0.65f) else Color.White.copy(alpha = 0.95f),
+                if (selected) SettingsThemeTokens.sky.copy(alpha = 0.65f) else LocalMgsPalette.current.edge,
                 shape
             )
             .neuScaleOnPress(interactions, if (selected) 0.96f else 0.94f)
@@ -440,7 +359,7 @@ fun NeuPillInput(
             onValueChange = onValueChange,
             singleLine = true,
             textStyle = TextStyle(
-                color = NeuSky.ink,
+                color = SettingsThemeTokens.ink,
                 fontSize = 13.5.sp,
                 fontWeight = FontWeight.Medium
             ),
@@ -458,7 +377,7 @@ fun NeuPillInput(
                     if (value.isEmpty()) {
                         Text(
                             hint,
-                            color = NeuSky.inkFaint,
+                            color = SettingsThemeTokens.inkFaint,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Medium,
                             maxLines = 1
@@ -481,17 +400,18 @@ fun NeuRaisedButton(
     label: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    labelColor: Color = NeuSky.ink
+    labelColor: Color = SettingsThemeTokens.ink
 ) {
+    val haptics = rememberStudioHaptics()
     val shape = RoundedCornerShape(50)
     val interactions = remember { MutableInteractionSource() }
     Box(
         modifier
-            .clip(shape)
             .neuRaised(shape, blur = 9.dp, distance = 3.dp)
-            .background(NeuSky.raisedBrush, shape)
+            .clip(shape)
+            .legacyNeuWash(shape)
             .neuScaleOnPress(interactions)
-            .clickable(interactionSource = interactions, indication = null) { onClick() }
+            .clickable(interactionSource = interactions, indication = null) { haptics.click(); onClick() }
             .padding(horizontal = 16.dp, vertical = 13.dp),
         contentAlignment = Alignment.Center
     ) {
@@ -507,18 +427,19 @@ fun NeuAccentButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val haptics = rememberStudioHaptics()
     val shape = RoundedCornerShape(50)
     val interactions = remember { MutableInteractionSource() }
     Box(
         modifier
+            .then(Modifier.clayMaterial(LocalMgsPalette.current, shape, LocalMgsPalette.current.primary, rank = ClayRank.Control))
             .clip(shape)
-            .background(brush, shape)
             .neuScaleOnPress(interactions)
-            .clickable(interactionSource = interactions, indication = null) { onClick() }
+            .clickable(interactionSource = interactions, indication = null) { haptics.click(); onClick() }
             .padding(horizontal = 16.dp, vertical = 13.dp),
         contentAlignment = Alignment.Center
     ) {
-        Text(label, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
+        Text(label, color = LocalMgsPalette.current.onPrimary, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
     }
 }
 
@@ -541,13 +462,13 @@ fun NeuToastHost(message: String?, tone: Color, onShown: () -> Unit) {
             modifier = Modifier
                 .clip(RoundedCornerShape(50))
                 .neuRaised(RoundedCornerShape(50), blur = 9.dp, distance = 3.dp)
-                .background(Brush.linearGradient(listOf(Color(0xFFFFFFFF), Color(0xFFDCECF9))))
+                .background(SettingsThemeTokens.sheetBrush)
                 .padding(horizontal = 18.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Box(Modifier.size(10.dp).clip(CircleShape).background(tone))
-            Text(message.orEmpty(), color = NeuSky.ink, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+            Text(message.orEmpty(), color = SettingsThemeTokens.ink, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
         }
     }
 }
@@ -576,7 +497,7 @@ fun NeuBottomSheet(visible: Boolean, onDismiss: () -> Unit, content: @Composable
         Box(
             Modifier
                 .fillMaxSize()
-                .background(NeuSky.scrim)
+                .background(SettingsThemeTokens.scrim)
                 .clickable(
                     interactionSource = scrimInteractions, indication = null
                 ) { onDismiss() },
@@ -585,15 +506,16 @@ fun NeuBottomSheet(visible: Boolean, onDismiss: () -> Unit, content: @Composable
             Column(
                 Modifier
                     .fillMaxWidth()
+                    .dismissOnLongDownSwipe(onDismiss)
                     .graphicsLayer {
                         translationY = (1f - progress) * size.height
                         alpha = 0.4f + 0.6f * progress
                     }
                     .clip(RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp))
-                    .background(NeuSky.sheetBrush)
+                    .background(SettingsThemeTokens.sheetBrush)
                     .border(
                         1.5.dp,
-                        Color.White.copy(alpha = 0.96f),
+                        LocalMgsPalette.current.edge,
                         RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp)
                     )
                     .clickable(
@@ -607,7 +529,7 @@ fun NeuBottomSheet(visible: Boolean, onDismiss: () -> Unit, content: @Composable
                         .width(44.dp)
                         .height(6.dp)
                         .clip(RoundedCornerShape(50))
-                        .background(Color(0xFF9BB9D4))
+                        .background(LocalMgsPalette.current.muted)
                 )
                 Spacer(Modifier.height(14.dp))
                 content()
@@ -617,46 +539,14 @@ fun NeuBottomSheet(visible: Boolean, onDismiss: () -> Unit, content: @Composable
     }
 }
 
-/** The AetherCast emblem: hexagon ring + play + signal dot on the brand gradient tile. */
+/** Shared Mobile Gaming Streamer controller/broadcast mark. */
 @Composable
 fun NeuBrandEmblem(modifier: Modifier = Modifier, tile: Dp = 44.dp) {
-    Box(
-        modifier
-            .size(tile)
-            .clip(RoundedCornerShape(16.dp))
-            .background(NeuSky.brandBrush)
-            .border(1.5.dp, Color.White.copy(alpha = 0.95f), RoundedCornerShape(16.dp)),
-        contentAlignment = Alignment.Center
-    ) {
-        Canvas(Modifier.size(tile * 0.62f)) {
-            val stroke = 1.9f * (size.minDimension / 28f)
-            val r = size.minDimension / 2f - stroke * 1.2f
-            val cx = size.width / 2f
-            val cy = size.height / 2f
-            val hexPath = Path().apply {
-                for (i in 0 until 6) {
-                    val angle = Math.toRadians((90 + 60 * i).toDouble())
-                    val px = cx + (r * Math.cos(angle)).toFloat()
-                    val py = cy - (r * Math.sin(angle)).toFloat()
-                    if (i == 0) moveTo(px, py) else lineTo(px, py)
-                }
-                close()
-            }
-            drawPath(hexPath, Color.White.copy(alpha = 0.78f), style = Stroke(width = stroke))
-            val play = Path().apply {
-                moveTo(cx - r * 0.32f, cy - r * 0.42f)
-                lineTo(cx + r * 0.42f, cy)
-                lineTo(cx - r * 0.32f, cy + r * 0.42f)
-                close()
-            }
-            drawPath(play, Color.White)
-            drawCircle(
-                Color(0xFF6EE7B7),
-                radius = r * 0.16f,
-                center = Offset(cx + r * 0.92f, cy - r * 0.92f)
-            )
-        }
-    }
+    androidx.compose.foundation.Image(
+        painter = androidx.compose.ui.res.painterResource(R.drawable.ic_mgs_clay_mark),
+        contentDescription = null,
+        modifier = modifier.size(tile)
+    )
 }
 
 /**
@@ -670,15 +560,20 @@ fun NeuNavDock(
     items: List<ClayNavItem>,
     selected: String,
     onSelect: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    softSelected: Boolean = false,
+    selectedState: MgsSurfaceState = MgsSurfaceState(selected = true)
 ) {
+    val haptics = rememberStudioHaptics()
+    val p = LocalMgsPalette.current
     val dockShape = RoundedCornerShape(34.dp)
-    val itemShape = RoundedCornerShape(26.dp)
+    val itemShape = if (p.material == MgsMaterial.GLASS || p.material == MgsMaterial.HYBRID)
+        RoundedCornerShape(50) else RoundedCornerShape(26.dp)
     NeuRaisedPlate(dockShape, modifier = modifier.fillMaxWidth()) {
         Row(
             Modifier
                 .fillMaxWidth()
-                .padding(6.dp),
+                .padding(6.dp).selectableGroup(),
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             items.forEach { item ->
@@ -686,9 +581,19 @@ fun NeuNavDock(
                 Column(
                     modifier = Modifier
                         .weight(1f)
+                        .then(if (chosen) Modifier.clayMaterial(p, itemShape,
+                            when (p.material) {
+                                MgsMaterial.CLAY -> p.primary
+                                MgsMaterial.NEUMORPHISM -> p.primarySoft
+                                else -> p.elevated
+                            },
+                            relief = ClayRelief.Convex,
+                            drop = true,
+                            rank = ClayRank.Control, rim = false, state = selectedState) else Modifier)
                         .clip(itemShape)
-                        .then(if (chosen) Modifier.neuInset(itemShape) else Modifier)
-                        .clickable { onSelect(item.route) }
+                        .selectable(selected = chosen, role = Role.Tab) {
+                            if (!chosen) { haptics.selection(); onSelect(item.route) }
+                        }
                         .padding(vertical = 9.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(3.dp)
@@ -696,13 +601,13 @@ fun NeuNavDock(
                     Icon(
                         item.icon,
                         contentDescription = null,
-                        tint = if (chosen) Color(0xFF075985) else NeuSky.inkSecondary,
-                        modifier = Modifier.size(17.dp)
+                        tint = if (chosen && p.material == MgsMaterial.CLAY) p.onPrimary else if (chosen) p.primaryInk else p.muted,
+                        modifier = Modifier.size(21.dp)
                     )
                     Text(
                         text = item.label,
-                        color = if (chosen) Color(0xFF075985) else NeuSky.inkSecondary,
-                        fontSize = 10.5.sp,
+                        color = if (chosen && p.material == MgsMaterial.CLAY) p.onPrimary else if (chosen) p.primaryInk else p.muted,
+                        fontSize = 11.sp,
                         fontWeight = if (chosen) FontWeight.ExtraBold else FontWeight.Bold,
                         maxLines = 1
                     )

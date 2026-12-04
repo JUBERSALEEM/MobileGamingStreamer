@@ -303,9 +303,9 @@ class YouTubeChannelConnectTest {
         val start = text.indexOf("\"mgs-yt-unlink\"")
         val blockStart = text.lastIndexOf("Thread({", start)
         val block = text.substring(blockStart, start)
-        val revokeAt = block.indexOf("tokens.revokeGrant()")
+        val revokeAt = block.indexOf("tokens.revokeGrant(stale)")
         val dropAt = block.indexOf("tokens.dropCached(")
-        assertTrue("unlink must revoke", revokeAt >= 0)
+        assertTrue("unlink must revoke the token captured before a possible relink", revokeAt >= 0)
         assertTrue("unlink must still drop the cache", dropAt >= 0)
         assertTrue("revoke must run BEFORE the cache drop", revokeAt < dropAt)
     }
@@ -321,13 +321,16 @@ class YouTubeChannelConnectTest {
             provider.onInteractiveGrant("live-token")
             awaitState(host, ChatConnectionState.CONNECTING, ChatConnectionState.RECONNECTING,
                 ChatConnectionState.LIVE, ChatConnectionState.ERROR)
+            // Cold start may legitimately authorize before the interactive
+            // grant. Measure calls AFTER unlink, not a racy lifetime total.
+            val silentBeforeDisconnect = supplier.silentCalls
             provider.unlink()
             assertTrue(provider.authState is ChatDeviceAuth.State.Idle)
             // A stopped/idle worker must not silently re-mint the
             // grant the user just removed.
             assertEquals(
                 "no silent re-authorize after an explicit disconnect",
-                0,
+                silentBeforeDisconnect,
                 supplier.silentCalls
             )
             // Linking again takes the interactive path: an armed

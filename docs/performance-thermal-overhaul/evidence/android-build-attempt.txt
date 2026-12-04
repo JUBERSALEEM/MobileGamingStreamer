@@ -1,0 +1,2 @@
+NOT EXECUTED: [Errno 2] No such file or directory: 'gradle'
+No Gradle executable or wrapper in checkout.

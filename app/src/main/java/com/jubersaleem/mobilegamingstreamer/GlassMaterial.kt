@@ -12,6 +12,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ClipOp
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.RenderEffect
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asComposeRenderEffect
@@ -19,6 +21,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -28,26 +31,11 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import kotlin.math.max
 
-/**
- * Glass surface: a blurred copy of the ambient backdrop, with light on the edges.
- * The surface is fully clear (GlassTokens.fillAlpha is 0), like iOS Liquid Glass.
- *
- * Layers, back to front:
- *  1. backdrop blur (API 31+): a RenderEffect layer that redraws the root backdrop
- *     at this surface's window position, so the blur samples the same field the
- *     root shows, not the card's own content. Below API 31 this layer is skipped,
- *     and the surface is clear with only the sheen and rim.
- *  2. fill: zero by default. The fill is drawn only if a token sets it above zero.
- *  3. selected: accent tint (light mode only, see GlassTokens).
- *  4. sheen and specular highlight, light mode only, dimmed while pressed.
- *  5. rim: a gradient edge that catches light top-left and fades bottom-right.
- *     Selected surfaces get a solid accent rim instead.
- *
- * Limits, recorded in docs/THEME_ENGINE.md: the blur samples the static ambient
- * field, not content that scrolls behind the card. A surface inside a separate
- * window (dialog, sheet) samples that window's ambient field.
- *
- * Drawn in drawWithCache, behind the content, so text is never inside the effect.
+/** Dedicated Glass renderer. The platform-neutral GlassEngineSpec supplies the
+ * optical recipe. Ambient sampling, translucent colour transmission, sheen and
+ * rim are drawn behind sharp content. No Clay dome or Neu ring shadows are used.
+ * API 31+ blurs only the app's ambient field, never game pixels/scrolling content.
+ * Older Android uses the same unblurred field, tint and highlights as a fallback.
  */
 @Composable
 internal fun Modifier.glassMaterial(
@@ -57,10 +45,10 @@ internal fun Modifier.glassMaterial(
     relief: ClayRelief,
     rank: ClayRank,
     rim: Boolean,
-    state: MgsSurfaceState
+    state: MgsSurfaceState,
+    neutralFill: Boolean? = null
 ): Modifier {
     val isDark = palette.isDark
-    val recipe = MgsStyleEngine.recipe(palette)
     val style = LocalMgsStyle.current
     val frostDp = style.frostBlurDp
     val windowSize = LocalWindowInfo.current.containerSize
@@ -80,50 +68,101 @@ internal fun Modifier.glassMaterial(
             } else {
                 null
             }
-            val fillAlpha = when {
-                palette.material == MgsMaterial.HYBRID -> GlassTokens.HYBRID_FILL_ALPHA
-                insetWell -> GlassTokens.WELL_ALPHA
-                else -> GlassTokens.fillAlpha(rank, isDark)
+            val action = fill == palette.primary || fill == palette.primaryDeep
+            val semantic = fill == palette.success || fill == palette.successDeep ||
+                fill == palette.danger || fill == palette.dangerDeep || fill == Color.White
+            val neutral = neutralFill ?: (fill == palette.surface || fill == palette.elevated ||
+                fill == palette.inset || fill == palette.surfaceDeep)
+            val level = when (rank) { ClayRank.Chip -> 0; ClayRank.Control -> 1; ClayRank.Card -> 2 }
+            val optics = GlassEngineSpec.resolve(isDark, action || semantic, insetWell, pressed,
+                palette.material == MgsMaterial.HYBRID, level)
+            val fillAlpha = if (selected && neutral && !isDark) .18f else optics.fillAlpha
+            // Neutral plates are luminous rather than grey slabs. Semantic fills retain colour.
+            val fillColor = (if (neutral && !isDark) mixColor(Color.White, fill, .64f) else fill).copy(alpha = fillAlpha)
+            // Neutral liquid glass takes colour from the aligned ambient field,
+            // not a repeated per-control rainbow. Only the primary action is tinted.
+            val plateBrush = Brush.verticalGradient(listOf(
+                palette.highlight.copy(alpha = optics.plateAlpha),
+                palette.highlight.copy(alpha = optics.plateAlpha * .22f)))
+            val actionBrush = Brush.verticalGradient(listOf(
+                palette.primary.copy(alpha = optics.fillAlpha),
+                palette.primaryDeep.copy(alpha = optics.fillAlpha)))
+            val softDrop = (4 downTo 1).map { step ->
+                Color.Black.copy(alpha = if (isDark) .018f else .005f) to
+                    Stroke(width = (step * 2.4f).dp.toPx())
             }
-            val fillColor = fill.copy(alpha = fillAlpha)
-            val sheen = recipe.glassSheenAlpha * GlassTokens.pressedSheenScale(pressed)
-            val rimWidth = 1.dp.toPx()
+            val sheen = optics.sheenAlpha
+            val rimWidth = GlassEngineSpec.RIM_DP.dp.toPx()
+            val transmittedColour = Brush.verticalGradient(listOf(
+                palette.highlight.copy(alpha = optics.colourTransmission * .35f),
+                palette.primarySoft.copy(alpha = optics.colourTransmission * .12f)))
             val rimBrush = Brush.linearGradient(
                 colors = listOf(
-                    palette.highlight.copy(alpha = minOf(1f, GlassTokens.rimAlpha(isDark) + 0.1f * pressed)),
-                    palette.edge.copy(alpha = 0.12f)
+                    palette.highlight.copy(alpha = minOf(1f, optics.rimAlpha + 0.1f * pressed)),
+                    palette.highlight.copy(alpha = .12f),
+                    palette.edge.copy(alpha = .24f),
+                    palette.highlight.copy(alpha = if (isDark) .28f else .62f)
                 ),
                 start = Offset.Zero,
                 end = Offset(size.width * 0.7f, size.height * 0.7f)
             )
-            val selectedRim = recipe.accent.copy(alpha = 0.9f)
+            val selectedRim = palette.highlight.copy(alpha = if (isDark) .65f else .92f)
             val sheenBrush = Brush.verticalGradient(
                 colors = listOf(Color.White.copy(alpha = sheen), Color.Transparent),
                 startY = 0f,
-                endY = size.height * 0.55f
+                endY = size.height * GlassEngineSpec.SHEEN_EXTENT
             )
             val specularBrush = Brush.radialGradient(
                 colors = listOf(Color.White.copy(alpha = sheen * 0.8f), Color.Transparent),
-                center = Offset(size.width * 0.2f, 0f),
-                radius = max(size.width, size.height) * 0.6f
+                center = Offset(size.width * GlassEngineSpec.SPECULAR_X, 0f),
+                radius = max(size.width, size.height) * GlassEngineSpec.SPECULAR_RADIUS
             )
-            val tint = recipe.glassSelectedTint
+            val tint = palette.primary.copy(alpha = if (selected && neutral && !isDark) .025f else optics.selectionAlpha)
+            val edgeWidth = minOf(GlassEngineSpec.edgeBandDp(level).dp.toPx(), size.minDimension * .18f)
+            val innerSize = Size((size.width - edgeWidth * 2).coerceAtLeast(1f),
+                (size.height - edgeWidth * 2).coerceAtLeast(1f))
+            val innerPath = Path().apply {
+                addPath(outlinePath(shape.createOutline(innerSize, layoutDirection, this@drawWithCache)),
+                    Offset(edgeWidth, edgeWidth))
+            }
+            val paneCenter = Offset(size.width / 2f, size.height / 2f)
             val canvasSize = Size(windowSize.width.toFloat(), windowSize.height.toFloat())
             onDrawBehind {
                 val pos = origin.value
                 val w = size.width
                 val h = size.height
-                if (blur != null && w >= 1f && h >= 1f) {
+                if (!insetWell && rank != ClayRank.Chip) {
+                    clipPath(path, clipOp = ClipOp.Difference) {
+                        translate(top = 5.dp.toPx()) {
+                            softDrop.forEach { (colour, stroke) -> drawPath(path, colour, style = stroke) }
+                        }
+                    }
+                }
+                if (w >= 1f && h >= 1f) {
                     blurLayer.renderEffect = blur
                     blurLayer.record(this, layoutDirection, IntSize(w.toInt(), h.toInt())) {
-                        // Re-draw the root backdrop shifted so this surface's window area lines up.
                         translate(left = -pos.x, top = -pos.y) {
                             drawMgsRootBackground(palette, canvasSize, style)
                         }
                     }
-                    clipPath(path) { drawLayer(blurLayer) }
+                    clipPath(path) {
+                        drawLayer(blurLayer)
+                        if (neutral && !insetWell) {
+                            // Magnify only the edge band of the same ambient sample.
+                            // Central content and labels are never distorted or blurred.
+                            clipPath(innerPath, clipOp = ClipOp.Difference) {
+                                scale(GlassEngineSpec.EDGE_REFRACTION_SCALE,
+                                    GlassEngineSpec.EDGE_REFRACTION_SCALE, pivot = paneCenter) { drawLayer(blurLayer) }
+                            }
+                        }
+                    }
                 }
-                if (fillAlpha > 0f) drawPath(path, color = fillColor)
+                if (action) drawPath(path, brush = actionBrush)
+                else {
+                    if (fillAlpha > 0f) drawPath(path, color = fillColor)
+                    if (neutral && optics.plateAlpha > 0f) drawPath(path, brush = plateBrush)
+                }
+                if (optics.colourTransmission > 0f) drawPath(path, brush = transmittedColour)
                 if (selected && tint.alpha > 0f) {
                     drawPath(path, color = tint)
                 }
@@ -135,7 +174,7 @@ internal fun Modifier.glassMaterial(
                 }
                 if (rim) {
                     if (selected) {
-                        drawPath(path, color = selectedRim, style = Stroke(width = MgsStyleEngine.SELECTED_BORDER_DP.dp.toPx()))
+                        drawPath(path, color = selectedRim, style = Stroke(width = GlassEngineSpec.SELECTED_RIM_DP.dp.toPx()))
                     } else {
                         drawPath(path, brush = rimBrush, style = Stroke(width = rimWidth))
                     }
@@ -156,41 +195,8 @@ fun DrawScope.drawMgsRootBackground(
     canvasSize: Size = size,
     style: MgsStyleSettings = MgsStyleSettings()
 ) {
-    when (palette.material) {
-        MgsMaterial.NEUMORPHISM -> drawRect(color = palette.background, size = canvasSize)
-        MgsMaterial.CLAY -> drawRect(
-            brush = Brush.verticalGradient(listOf(palette.background, palette.surfaceDeep)),
-            size = canvasSize
-        )
-        MgsMaterial.GLASS, MgsMaterial.HYBRID -> {
-            drawRect(
-                brush = Brush.verticalGradient(listOf(palette.background, palette.surfaceDeep)),
-                size = canvasSize
-            )
-            val alpha = GlassTokens.spotAlpha(palette.isDark)
-            val wallpaper = style.wallpaper
-            val spots = if (wallpaper.spots) GlassTokens.SPOTS else emptyList()
-            for (spot in spots) {
-                val tint = when (spot.role) {
-                    GlassSpotRole.PRIMARY -> palette.primary
-                    GlassSpotRole.ACCENT -> palette.accent
-                    GlassSpotRole.SECONDARY -> palette.secondary
-                }
-                val center = Offset(canvasSize.width * spot.fx, canvasSize.height * spot.fy)
-                val radius = max(canvasSize.width, canvasSize.height) * spot.radiusFrac * wallpaper.spotRadiusScale
-                // Fade the tint to its own colour at zero alpha, not to black, so no dark fringe.
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(tint.copy(alpha = alpha), tint.copy(alpha = 0f)),
-                        center = center,
-                        radius = radius
-                    ),
-                    radius = radius,
-                    center = center
-                )
-            }
-        }
-    }
+    drawStudioBackdrop(palette, canvasSize, style)
+
     if (style.wallpaper.grid) drawWallpaperGrid(palette, canvasSize)
 }
 

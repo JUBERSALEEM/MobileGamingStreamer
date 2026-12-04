@@ -1,0 +1,16 @@
+{
+  "date": "2026-11-25",
+  "protected_verified": 1095,
+  "mismatches": [],
+  "master_original_prefix_verified": "36030be513b3fae4b5b3c46fccd5e36e7a3ef4fb5606842a93b7923d6ac95a98",
+  "branch": "arena/335c0c6e-mobilegamingstreamer",
+  "HEAD": "e1dc6cb372e28c9e91da9b5d046bc623487db47f",
+  "counts": {
+    "NOT REVIEWED": 650,
+    "FULL REVIEW": 102,
+    "PARTIAL REVIEW": 16
+  },
+  "unique_original_paths": 768,
+  "checkpoint_sha256": "e6dd84a08f0cd016ce2da6487c80a714a4f993476e7d210843e7e41b15d075af",
+  "status": "OPEN; no source remediation/build/test execution in B05-B06"
+}

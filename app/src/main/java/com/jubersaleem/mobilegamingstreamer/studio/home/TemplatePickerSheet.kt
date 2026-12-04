@@ -1,5 +1,10 @@
 package com.jubersaleem.mobilegamingstreamer.studio.home
 
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactSpace
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactCorner
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactSp
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactLineSp
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -49,14 +54,14 @@ fun TemplatePickerSheet(
         containerColor = p.surface
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            modifier = Modifier.padding(horizontal = 16.compactSpace).padding(bottom = 24.compactSpace),
+            verticalArrangement = Arrangement.spacedBy(10.compactSpace)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = "NEW SCENE — START FRESH OR FROM A TEMPLATE",
                     color = p.muted,
-                    fontSize = 9.sp,
+                    fontSize = 9.compactSp,
                     fontWeight = FontWeight.ExtraBold,
                     letterSpacing = 1.1.sp,
                     modifier = Modifier.weight(1f)
@@ -70,10 +75,10 @@ fun TemplatePickerSheet(
             Text(
                 text = "Templates build real scenes — every layer is editable, duplicable, and persisted like any other.",
                 color = p.muted,
-                fontSize = 11.sp,
-                lineHeight = 16.sp
+                fontSize = 11.compactSp,
+                lineHeight = 16.compactLineSp
             )
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(10.compactSpace)) {
                 item {
                     TemplateRow(
                         name = "Blank scene",
@@ -106,24 +111,24 @@ private fun TemplateRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(22.dp))
-            .then(clayInsetModifier(RoundedCornerShape(22.dp), rim = false))
-            .padding(12.dp),
+            .clip(RoundedCornerShape(22.compactCorner))
+            .then(clayInsetModifier(RoundedCornerShape(22.compactCorner), rim = false))
+            .padding(12.compactSpace),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
+        horizontalArrangement = Arrangement.spacedBy(10.compactSpace)
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = name,
                 color = p.text,
-                fontSize = 13.sp,
+                fontSize = 13.compactSp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1
             )
             Text(
                 text = description,
                 color = p.muted,
-                fontSize = 11.sp
+                fontSize = 11.compactSp
             )
         }
         ClayButton(

@@ -1,5 +1,10 @@
 package com.jubersaleem.mobilegamingstreamer
 
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactSpace
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactCorner
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactSp
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactLineSp
+
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
@@ -105,13 +110,13 @@ internal fun CaptureInterruptionBanner(
 ) {
     val p = LocalMgsPalette.current
     val recovering = capturePhase == CapturePhase.RECOVERING.name
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.compactSpace)) {
         ClaySectionLabel("Screen capture ended")
         Text(
             text = CaptureSessionPolicy.CAPTURE_INTERRUPTED_MESSAGE,
             color = p.text,
-            fontSize = 13.sp,
-            lineHeight = 18.sp,
+            fontSize = 13.compactSp,
+            lineHeight = 18.compactLineSp,
             fontWeight = FontWeight.SemiBold
         )
         ClayButton(
@@ -144,6 +149,7 @@ fun StudioHomePage(
     val kind = classifyBroadcastStatus(status, broadcastActive, broadcastStarting)
     val active = broadcastActive || broadcastStarting || captureActive
     val tone = when {
+        kind == BroadcastStatusKind.DEGRADED -> ClayTone.Warning
         broadcastActive -> ClayTone.Live
         kind == BroadcastStatusKind.PARTIAL || kind == BroadcastStatusKind.RECONNECTING -> ClayTone.Warning
         broadcastStarting || captureActive -> ClayTone.Active
@@ -151,6 +157,7 @@ fun StudioHomePage(
         else -> ClayTone.Idle
     }
     val stateLabel = when {
+        kind == BroadcastStatusKind.DEGRADED -> "DEGRADED"
         broadcastActive -> "ON AIR"
         kind == BroadcastStatusKind.PARTIAL -> "PARTLY LIVE"
         kind == BroadcastStatusKind.RECONNECTING -> "RECONNECTING"
@@ -159,8 +166,8 @@ fun StudioHomePage(
         kind == BroadcastStatusKind.ERROR -> "ERROR"
         else -> "STANDBY"
     }
-    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        ClaySurface(shape = RoundedCornerShape(34.dp), depth = ClayDepth.Deep) {
+    Column(verticalArrangement = Arrangement.spacedBy(14.compactSpace)) {
+        ClaySurface(shape = RoundedCornerShape(28.compactCorner), depth = ClayDepth.Deep) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -169,29 +176,29 @@ fun StudioHomePage(
                             listOf(p.elevated, p.primarySoft, p.accentSoft)
                         )
                     )
-                    .padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+                    .padding(16.compactSpace),
+                verticalArrangement = Arrangement.spacedBy(14.compactSpace)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(10.compactSpace)
                 ) {
                     Column(
                         modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                        verticalArrangement = Arrangement.spacedBy(3.compactSpace)
                     ) {
                         Text(
                             text = "STREAMING CONTROL CENTRE",
                             color = p.muted,
-                            fontSize = 9.sp,
+                            fontSize = 9.compactSp,
                             letterSpacing = 1.5.sp,
                             fontWeight = FontWeight.ExtraBold
                         )
                         Text(
                             text = "Your game. Your stage.",
                             color = p.text,
-                            fontSize = 21.sp,
+                            fontSize = 21.compactSp,
                             fontWeight = FontWeight.Black
                         )
                     }
@@ -199,6 +206,7 @@ fun StudioHomePage(
                 }
                 Text(
                     text = when {
+                        kind == BroadcastStatusKind.DEGRADED -> "VIDEO DELIVERY DEGRADED"
                         broadcastActive -> "YOU'RE LIVE"
                         kind == BroadcastStatusKind.PARTIAL -> "PARTLY LIVE"
                         kind == BroadcastStatusKind.RECONNECTING -> "RECONNECTING"
@@ -212,8 +220,8 @@ fun StudioHomePage(
                         kind == BroadcastStatusKind.ERROR -> p.dangerDeep
                         else -> p.text
                     },
-                    fontSize = 29.sp,
-                    lineHeight = 33.sp,
+                    fontSize = 29.compactSp,
+                    lineHeight = 33.compactLineSp,
                     fontWeight = FontWeight.Black,
                     letterSpacing = (-0.5).sp
                 )
@@ -221,13 +229,13 @@ fun StudioHomePage(
                     Text(
                         text = animatedStatus,
                         color = p.muted,
-                        fontSize = 12.sp,
-                        lineHeight = 17.sp
+                        fontSize = 12.compactSp,
+                        lineHeight = 17.compactLineSp
                     )
                 }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.compactSpace)
                 ) {
                     ClayStat("Screen", "Capture", active, Modifier.weight(1f))
                     ClayStat("Video", "H.264", active, Modifier.weight(1f))
@@ -236,29 +244,29 @@ fun StudioHomePage(
             }
         }
 
-        ClaySurface(shape = RoundedCornerShape(30.dp)) {
+        ClaySurface(shape = RoundedCornerShape(30.compactCorner)) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .animateContentSize()
-                    .padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                    .padding(14.compactSpace),
+                verticalArrangement = Arrangement.spacedBy(12.compactSpace)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(10.compactSpace)
                 ) {
                     Column(
                         modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                        verticalArrangement = Arrangement.spacedBy(4.compactSpace)
                     ) {
                         ClaySectionLabel("Live session")
                         Text(
                             text = if (broadcastActive || broadcastStarting) status else "No active broadcast",
                             color = if (broadcastActive) p.accentDeep else p.muted,
-                            fontSize = 13.sp,
-                            lineHeight = 18.sp,
+                            fontSize = 13.compactSp,
+                            lineHeight = 18.compactLineSp,
                             fontWeight = FontWeight.SemiBold
                         )
                     }
@@ -269,7 +277,7 @@ fun StudioHomePage(
                             else -> "0 kbps"
                         },
                         color = p.text,
-                        fontSize = 24.sp,
+                        fontSize = 24.compactSp,
                         fontWeight = FontWeight.Black,
                         fontFamily = FontFamily.Monospace
                     )
@@ -288,7 +296,7 @@ fun StudioHomePage(
                     style = ClayButtonStyle.Raised,
                     modifier = Modifier.fillMaxWidth()
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.compactSpace)) {
                     ClayButton(
                         label = "GO LIVE",
                         onClick = onGoLive,
@@ -309,19 +317,19 @@ fun StudioHomePage(
         }
 
         if (!notificationsAllowed) {
-            ClaySurface(shape = RoundedCornerShape(26.dp)) {
+            ClaySurface(shape = RoundedCornerShape(26.compactCorner)) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                        .padding(16.compactSpace),
+                    verticalArrangement = Arrangement.spacedBy(10.compactSpace)
                 ) {
                     ClaySectionLabel("Enable notifications")
                     Text(
                         text = "Android notifications show capture and live-stream status, with a stop control.",
                         color = p.muted,
-                        fontSize = 12.sp,
-                        lineHeight = 17.sp
+                        fontSize = 12.compactSp,
+                        lineHeight = 17.compactLineSp
                     )
                     ClayButton(
                         label = "ALLOW NOTIFICATIONS",
@@ -335,7 +343,7 @@ fun StudioHomePage(
         Text(
             text = "Made for mobile gameplay • Screen video • Microphone / game audio",
             color = p.muted,
-            fontSize = 10.sp
+            fontSize = 10.compactSp
         )
     }
 }
@@ -442,7 +450,7 @@ fun StreamWorkspacePage(
 ) {
     val p = LocalMgsPalette.current
     val fpsInt = fps.toIntOrNull() ?: 30
-    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(14.compactSpace)) {
         if (showSimple) {
             ClayPageHeader(
                 eyebrow = "Stream quality",
@@ -463,8 +471,8 @@ fun StreamWorkspacePage(
         Text(
             text = modeDescription(streamingMode),
             color = p.muted,
-            fontSize = 11.sp,
-            lineHeight = 15.sp
+            fontSize = 11.compactSp,
+            lineHeight = 15.compactLineSp
         )
         }
 
@@ -489,23 +497,23 @@ fun StreamWorkspacePage(
         }
 
         if (showSimple) {
-            ClaySurface(shape = RoundedCornerShape(30.dp)) {
+            ClaySurface(shape = RoundedCornerShape(30.compactCorner)) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                        .padding(14.compactSpace),
+                    verticalArrangement = Arrangement.spacedBy(14.compactSpace)
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(
                             modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                            verticalArrangement = Arrangement.spacedBy(3.compactSpace)
                         ) {
                             ClaySectionLabel("Video profile")
                             Text(
                                 text = "Resolution and frame rate",
                                 color = p.text,
-                                fontSize = 18.sp,
+                                fontSize = 18.compactSp,
                                 fontWeight = FontWeight.Black
                             )
                         }
@@ -515,6 +523,11 @@ fun StreamWorkspacePage(
                             contentColor = p.accentDeep
                         )
                     }
+                    Text(
+                        "Applies to selected destinations for the next stream and selects Custom (exact) mode. " +
+                            "Use per-destination profiles for different output settings.",
+                        color = p.muted, fontSize = 11.compactSp
+                    )
                     val support = qualityUi.profileSupport
                     val comboState = VideoCapabilityGate.stateOf(qualityUi.profileStates, quality, fpsInt)
                     ClayOptionGroup(
@@ -539,11 +552,11 @@ fun StreamWorkspacePage(
                                     "Pick another option."
                             } else {
                                 "$quality @ ${fpsInt}fps is not verified on this device. " +
-                                    "Start is allowed, and the encoder falls back automatically."
+                                    "Start is allowed; an unsupported planned output fails explicitly instead of lowering quality."
                             },
                             color = p.warning,
-                            fontSize = 11.sp,
-                            lineHeight = 16.sp
+                            fontSize = 11.compactSp,
+                            lineHeight = 16.compactLineSp
                         )
                     }
                     ClayToggleRow(
@@ -570,40 +583,40 @@ fun StreamWorkspacePage(
         if (showAdvanced) {
             // Restored from the earlier duplicate removal: read-only here. The
             // mix itself is changed in the Audio tab.
-            ClaySurface(shape = RoundedCornerShape(30.dp)) {
+            ClaySurface(shape = RoundedCornerShape(30.compactCorner)) {
                 Column(
-                    modifier = Modifier.fillMaxWidth().padding(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    modifier = Modifier.fillMaxWidth().padding(14.compactSpace),
+                    verticalArrangement = Arrangement.spacedBy(8.compactSpace)
                 ) {
                     ClaySectionLabel("Audio source")
                     Text(
                         text = audioModeLabel(audioMode),
                         color = p.text,
-                        fontSize = 13.sp,
+                        fontSize = 13.compactSp,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
                         text = audioModeDetail(audioMode),
                         color = p.muted,
-                        fontSize = 10.sp,
-                        lineHeight = 14.sp
+                        fontSize = 10.compactSp,
+                        lineHeight = 14.compactLineSp
                     )
                     Text(
                         text = "Change the mix in the Audio tab.",
                         color = p.muted,
-                        fontSize = 10.sp
+                        fontSize = 10.compactSp
                     )
                 }
             }
         }
 
         if (showAdvanced) {
-            ClaySurface(shape = RoundedCornerShape(30.dp)) {
+            ClaySurface(shape = RoundedCornerShape(30.compactCorner)) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                        .padding(14.compactSpace),
+                    verticalArrangement = Arrangement.spacedBy(14.compactSpace)
                 ) {
                     ClaySectionLabel("Detailed video")
                     ClayOptionGroup("Orientation", listOf("AUTO", "LANDSCAPE", "PORTRAIT"), orientation, onOrientation)
@@ -618,15 +631,15 @@ fun StreamWorkspacePage(
                         text = "Automatic quality steps down after about 15 s of pressure and back up after " +
                             "about 60 s of stability. Every change is shown with its reason.",
                         color = p.muted,
-                        fontSize = 10.sp,
-                        lineHeight = 14.sp
+                        fontSize = 10.compactSp,
+                        lineHeight = 14.compactLineSp
                     )
                     Text(
                         text = "Bitrate is set per output in the destination profile editor above. " +
                             BitratePolicy.guidance(quality, fpsInt),
                         color = p.muted,
-                        fontSize = 10.sp,
-                        lineHeight = 14.sp
+                        fontSize = 10.compactSp,
+                        lineHeight = 14.compactLineSp
                     )
                     if (broadcastActive || broadcastStarting) {
                         Text(
@@ -635,16 +648,16 @@ fun StreamWorkspacePage(
                                 "measured ${mbps1(qualityUi.measuredBitrate)} Mbps out" +
                                 (if (qualityUi.abrProof.isNotBlank()) "\nLast change: ${qualityUi.abrProof}" else ""),
                             color = p.muted,
-                            fontSize = 10.sp,
-                            lineHeight = 14.sp
+                            fontSize = 10.compactSp,
+                            lineHeight = 14.compactLineSp
                         )
                     }
                     Text(
                         text = "Higher resolutions and 60 FPS depend on encoder support, game orientation, network and device temperature. " +
                             "Dimmed options failed the pre-check; lit options can still fall back automatically at start if the encoder rejects them.",
                         color = p.muted,
-                        fontSize = 10.sp,
-                        lineHeight = 14.sp
+                        fontSize = 10.compactSp,
+                        lineHeight = 14.compactLineSp
                     )
                 }
             }
@@ -677,27 +690,27 @@ fun StreamWorkspacePage(
             Text(
                 text = "Stream health: ${telemetry.healthLabel()}",
                 color = p.muted,
-                fontSize = 11.sp
+                fontSize = 11.compactSp
             )
         }
         if (showAdvanced && (broadcastActive || broadcastStarting)) {
-            ClaySurface(shape = RoundedCornerShape(30.dp)) {
+            ClaySurface(shape = RoundedCornerShape(30.compactCorner)) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                        .padding(14.compactSpace),
+                    verticalArrangement = Arrangement.spacedBy(8.compactSpace)
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(
                             modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                            verticalArrangement = Arrangement.spacedBy(3.compactSpace)
                         ) {
                             ClaySectionLabel("Stream health")
                             Text(
                                 text = telemetry.healthLabel(),
                                 color = p.text,
-                                fontSize = 18.sp,
+                                fontSize = 18.compactSp,
                                 fontWeight = FontWeight.Black
                             )
                         }
@@ -711,8 +724,8 @@ fun StreamWorkspacePage(
                         Text(
                             text = line,
                             color = p.muted,
-                            fontSize = 11.sp,
-                            lineHeight = 16.sp
+                            fontSize = 11.compactSp,
+                            lineHeight = 16.compactLineSp
                         )
                     }
                     // N4/N6 session dashboard (measured per-output truth).
@@ -720,8 +733,8 @@ fun StreamWorkspacePage(
                         Text(
                             text = "Outputs: ${qualityUi.outputsLine}",
                             color = p.muted,
-                            fontSize = 11.sp,
-                            lineHeight = 16.sp
+                            fontSize = 11.compactSp,
+                            lineHeight = 16.compactLineSp
                         )
                     }
                     Text(
@@ -736,16 +749,16 @@ fun StreamWorkspacePage(
                                 ""
                             }),
                         color = p.muted,
-                        fontSize = 11.sp,
-                        lineHeight = 16.sp
+                        fontSize = 11.compactSp,
+                        lineHeight = 16.compactLineSp
                     )
                     Text(
                         text = statsDashboardLine(
                             qualityUi.statsConcurrent, qualityUi.statsTotal, qualityUi.statsAt
                         ),
                         color = p.muted,
-                        fontSize = 11.sp,
-                        lineHeight = 16.sp
+                        fontSize = 11.compactSp,
+                        lineHeight = 16.compactLineSp
                     )
                     // Session clock (ticks locally) + chat counters
                     // (exact per-provider session counts) — each
@@ -760,29 +773,29 @@ fun StreamWorkspacePage(
                     Text(
                         text = "Live for " + formatSessionElapsed(qualityUi.sessionWallStart, dashNow),
                         color = p.muted,
-                        fontSize = 11.sp,
-                        lineHeight = 16.sp
+                        fontSize = 11.compactSp,
+                        lineHeight = 16.compactLineSp
                     )
                     Text(
                         text = sessionChatLine(qualityUi.sessionChatYt, qualityUi.sessionChatTw),
                         color = p.muted,
-                        fontSize = 11.sp,
-                        lineHeight = 16.sp
+                        fontSize = 11.compactSp,
+                        lineHeight = 16.compactLineSp
                     )
                     Text(
                         text = "YouTube ingest and viewer-side health aren't visible to the app — " +
                             "confirm them in YouTube Studio. Watching your own stream from the " +
                             "same account doesn't reliably count as a viewer.",
                         color = p.muted,
-                        fontSize = 10.sp,
-                        lineHeight = 14.sp
+                        fontSize = 10.compactSp,
+                        lineHeight = 14.compactLineSp
                     )
                     if (telemetry.surfaceHint) {
                         Text(
                             text = SurfaceRecoveryPolicy.GUIDANCE,
                             color = p.warning,
-                            fontSize = 11.sp,
-                            lineHeight = 16.sp
+                            fontSize = 11.compactSp,
+                            lineHeight = 16.compactLineSp
                         )
                     }
                     val suggestion = BitratePolicy.stepDownSuggestion(
@@ -793,8 +806,8 @@ fun StreamWorkspacePage(
                         Text(
                             text = it,
                             color = p.warning,
-                            fontSize = 11.sp,
-                            lineHeight = 16.sp
+                            fontSize = 11.compactSp,
+                            lineHeight = 16.compactLineSp
                         )
                     }
                 }
@@ -837,7 +850,7 @@ private fun statsDashboardLine(concurrent: Long, total: Long, polledAt: Long): S
  * parameters are exposed.
  */
 @Composable
-private fun VisualQualityCard(
+internal fun VisualQualityCard(
     mode: VisualQualityMode,
     custom: VisualQualitySettings,
     onMode: (VisualQualityMode) -> Unit,
@@ -845,18 +858,18 @@ private fun VisualQualityCard(
     onReset: () -> Unit
 ) {
     val p = LocalMgsPalette.current
-    ClaySurface(shape = RoundedCornerShape(30.dp)) {
+    ClaySurface(shape = RoundedCornerShape(30.compactCorner)) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .padding(14.compactSpace),
+            verticalArrangement = Arrangement.spacedBy(12.compactSpace)
         ) {
             ClaySectionLabel("Picture quality")
             Text(
                 text = "How the game image is graded",
                 color = p.text,
-                fontSize = 18.sp,
+                fontSize = 18.compactSp,
                 fontWeight = FontWeight.Black
             )
             ClayOptionGroup(
@@ -869,8 +882,8 @@ private fun VisualQualityCard(
             Text(
                 text = VisualQualityPolicy.describe(mode),
                 color = p.muted,
-                fontSize = 11.sp,
-                lineHeight = 16.sp
+                fontSize = 11.compactSp,
+                lineHeight = 16.compactLineSp
             )
             if (mode == VisualQualityMode.CUSTOM) {
                 GradeSliderRow(
@@ -938,23 +951,23 @@ private fun GradeSliderRow(
     onChange: (Float) -> Unit
 ) {
     val p = LocalMgsPalette.current
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(2.compactSpace)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 text = label,
                 color = p.text,
-                fontSize = 12.sp,
+                fontSize = 12.compactSp,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.weight(1f)
             )
             Text(
                 text = String.format(java.util.Locale.US, "%.2f", value),
                 color = p.muted,
-                fontSize = 12.sp,
+                fontSize = 12.compactSp,
                 fontFamily = FontFamily.Monospace
             )
         }
-        Slider(
+        StudioMaterialSlider(
             value = value.coerceIn(range.start, range.endInclusive),
             onValueChange = onChange,
             valueRange = range,
@@ -987,20 +1000,22 @@ fun AudioMixerPage(
     micMuted: Boolean = false,
     onMicMuted: (Boolean) -> Unit = {}
 ) {
+    var audioSection by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
     val p = LocalMgsPalette.current
-    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(14.compactSpace)) {
         ClayPageHeader(
             eyebrow = "Audio mixer",
             title = "Choose what your stream hears",
             subtitle = "Balance game playback and your microphone before you go live."
         )
 
-        ClaySurface(shape = RoundedCornerShape(30.dp)) {
+        // The primary mix stays visible. Processing/compatibility are secondary disclosures.
+        ClaySurface(shape = RoundedCornerShape(30.compactCorner)) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+                    .padding(14.compactSpace),
+                verticalArrangement = Arrangement.spacedBy(14.compactSpace)
             ) {
                 ClayOptionGroup(
                     title = "Audio source",
@@ -1011,49 +1026,57 @@ fun AudioMixerPage(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .then(clayInsetModifier(RoundedCornerShape(20.dp)))
-                        .padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                        .padding(top = 2.compactSpace),
+                    verticalArrangement = Arrangement.spacedBy(4.compactSpace)
                 ) {
                     Text(
                         text = audioModeLabel(audioMode),
                         color = p.text,
-                        fontSize = 13.sp,
+                        fontSize = 13.compactSp,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
                         text = audioModeDetail(audioMode),
                         color = p.muted,
-                        fontSize = 11.sp,
-                        lineHeight = 16.sp
+                        fontSize = 11.compactSp,
+                        lineHeight = 16.compactLineSp
                     )
                 }
                 Text(
                     text = "Actual playback capture depends on Android, the game and device support.",
                     color = p.muted,
-                    fontSize = 10.sp,
-                    lineHeight = 14.sp
+                    fontSize = 10.compactSp,
+                    lineHeight = 14.compactLineSp
                 )
             }
         }
-
-        ClaySurface(shape = RoundedCornerShape(30.dp)) {
+        SourceMixControls()
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.compactSpace)) {
+            ClayButton(if (audioSection == "Voice") "HIDE VOICE" else "VOICE PROCESSING",
+                { audioSection = if (audioSection == "Voice") "" else "Voice" },
+                modifier = Modifier.weight(1f), style = ClayButtonStyle.Raised)
+            ClayButton(if (audioSection == "Compatibility") "HIDE OPTIONS" else "COMPATIBILITY",
+                { audioSection = if (audioSection == "Compatibility") "" else "Compatibility" },
+                modifier = Modifier.weight(1f), style = ClayButtonStyle.Raised)
+        }
+        if (audioSection == "Voice") {
+        ClaySurface(shape = RoundedCornerShape(30.compactCorner)) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                    .padding(14.compactSpace),
+                verticalArrangement = Arrangement.spacedBy(12.compactSpace)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(
                         modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                        verticalArrangement = Arrangement.spacedBy(3.compactSpace)
                     ) {
                         ClaySectionLabel("Voice optimization")
                         Text(
                             text = "Studio voice chain",
                             color = p.text,
-                            fontSize = 18.sp,
+                            fontSize = 18.compactSp,
                             fontWeight = FontWeight.Black
                         )
                     }
@@ -1065,12 +1088,12 @@ fun AudioMixerPage(
                 Text(
                     text = "Your microphone is shaped like a broadcast voice: background hum is gated out, quiet commentary is lifted to a steady level, shouts are evened out and speech clarity is lifted over game audio.",
                     color = p.muted,
-                    fontSize = 11.sp,
-                    lineHeight = 16.sp
+                    fontSize = 11.compactSp,
+                    lineHeight = 16.compactLineSp
                 )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.compactSpace)
                 ) {
                     ClayStatusPill(
                         label = if (aecActive) "ECHO CANCELLED" else "ECHO: DEVICE",
@@ -1098,21 +1121,19 @@ fun AudioMixerPage(
                 Text(
                     text = "Echo cancellation and noise suppression attach automatically when Android exposes them on the microphone. Live status appears here while broadcasting with a microphone mode.",
                     color = p.muted,
-                    fontSize = 10.sp,
-                    lineHeight = 14.sp
+                    fontSize = 10.compactSp,
+                    lineHeight = 14.compactLineSp
                 )
                 ClayGroove()
                 ClaySectionLabel("Capture diagnostics")
                 Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .then(clayInsetModifier(RoundedCornerShape(20.dp)))
-                        .padding(horizontal = 14.dp, vertical = 6.dp)
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(12.compactSpace)
                 ) {
                     ClayKeyValueRow("Microphone source", AudioRouteLabels.micSourceLabel(micSource), audioCaptureActive && micSource != AudioRouteLabels.SOURCE_NONE)
                     ClayKeyValueRow("External input", if (headsetConnected) "DETECTED" else "NONE", headsetConnected)
-                    ClayKeyValueRow("Stream audio", if (streamAudioMuted) "MUTED" else "LIVE", !streamAudioMuted && audioCaptureActive)
-                    ClayKeyValueRow("Microphone", if (micMuted) "MUTED" else "LIVE", !micMuted && audioCaptureActive)
+                    ClayKeyValueRow("Stream audio", if (streamAudioMuted) "MUTED" else if (audioCaptureActive) "LIVE" else "UNMUTED", !streamAudioMuted && audioCaptureActive)
+                    ClayKeyValueRow("Microphone", if (micMuted) "MUTED" else if (audioCaptureActive) "LIVE" else "UNMUTED", !micMuted && audioCaptureActive)
                     ClayKeyValueRow("Audio capture", if (audioCaptureActive) "ACTIVE" else "IDLE", audioCaptureActive)
                 }
                 // N6 independent mic mute: the mic leg only — game
@@ -1127,29 +1148,31 @@ fun AudioMixerPage(
                 Text(
                     text = "Values report the running broadcast session. The stream-audio mute silences microphone and game together; the local speaker button on the floating panel never affects the stream.",
                     color = p.muted,
-                    fontSize = 10.sp,
-                    lineHeight = 14.sp
+                    fontSize = 10.compactSp,
+                    lineHeight = 14.compactLineSp
                 )
             }
         }
 
-        ClaySurface(shape = RoundedCornerShape(30.dp)) {
+        }
+        if (audioSection == "Compatibility") {
+        ClaySurface(shape = RoundedCornerShape(30.compactCorner)) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                    .padding(14.compactSpace),
+                verticalArrangement = Arrangement.spacedBy(12.compactSpace)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(
                         modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                        verticalArrangement = Arrangement.spacedBy(3.compactSpace)
                     ) {
                         ClaySectionLabel("BGMI voice chat compatibility")
                         Text(
                             text = "Microphone bridge",
                             color = p.text,
-                            fontSize = 18.sp,
+                            fontSize = 18.compactSp,
                             fontWeight = FontWeight.Black
                         )
                     }
@@ -1165,8 +1188,8 @@ fun AudioMixerPage(
                         "Enable this Android service to let the stream capture your microphone while BGMI is using voice chat. It does not read screen content or perform gestures."
                     },
                     color = if (accessibilityMicEnabled) p.primary else p.muted,
-                    fontSize = 11.sp,
-                    lineHeight = 16.sp
+                    fontSize = 11.compactSp,
+                    lineHeight = 16.compactLineSp
                 )
                 ClayButton(
                     label = if (accessibilityMicEnabled) {
@@ -1179,9 +1202,55 @@ fun AudioMixerPage(
                 )
             }
         }
+        }
     }
 }
 
+
+/** The same source-owned gain snapshots consumed by ProcessedMixAudioSource; no fake alert channel. */
+@Composable
+internal fun SourceMixControls() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val p = LocalMgsPalette.current
+    var mix by remember { mutableStateOf(com.jubersaleem.mobilegamingstreamer.capture.AudioStudioStore.settings) }
+    androidx.compose.runtime.LaunchedEffect(context) {
+        com.jubersaleem.mobilegamingstreamer.capture.AudioStudioStore.load(context)
+        mix = com.jubersaleem.mobilegamingstreamer.capture.AudioStudioStore.settings
+    }
+    fun save(value: com.jubersaleem.mobilegamingstreamer.capture.AudioStudioSettings) {
+        com.jubersaleem.mobilegamingstreamer.capture.AudioStudioStore.save(context, value)
+        mix = com.jubersaleem.mobilegamingstreamer.capture.AudioStudioStore.settings
+    }
+    ClaySurface {
+        Column(Modifier.fillMaxWidth().padding(14.compactSpace), verticalArrangement = Arrangement.spacedBy(16.compactSpace)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    ClaySectionLabel("Audio mixer")
+                    Text("Sound channels", color = p.text, fontSize = 20.compactSp, fontWeight = FontWeight.ExtraBold)
+                }
+                ClayButton("Reset mix", { save(mix.copy(micGain = 1f, gameGain = 1f, masterGain = 1f)) }, style = ClayButtonStyle.Raised)
+            }
+            @Composable fun Gain(label: String, value: Float, maximum: Float, change: (Float) -> Unit) {
+                val channelShape = RoundedCornerShape(28.compactCorner)
+                val channelSurface = if (p.material == MgsMaterial.NEUMORPHISM)
+                    clayInsetModifier(channelShape) else Modifier.clayMaterial(p, channelShape, p.elevated, rank = ClayRank.Control)
+                Column(Modifier.fillMaxWidth().then(channelSurface).padding(horizontal = 16.compactSpace, vertical = 8.compactSpace),
+                    verticalArrangement = Arrangement.spacedBy(0.dp)) {
+                    Row(Modifier.fillMaxWidth()) {
+                        Text(label, modifier = Modifier.weight(1f), color = p.text, fontSize = 13.compactSp, fontWeight = FontWeight.Bold)
+                        Text("${(value * 100).toInt()}%", color = p.primaryInk, fontSize = 13.compactSp, fontWeight = FontWeight.Bold)
+                    }
+                    StudioMaterialSlider(value, change, 0f..maximum, androidx.compose.material3.SliderDefaults.colors(), Modifier.fillMaxWidth())
+                }
+            }
+            Gain("Microphone", mix.micGain, 2f) { save(mix.copy(micGain = it)) }
+            Gain("Game audio", mix.gameGain, 2f) { save(mix.copy(gameGain = it)) }
+            Gain("Stream master", mix.masterGain, 1.5f) { save(mix.copy(masterGain = it)) }
+            Text("Saved source levels apply to the processed stream mix. Capture mode and mute controls remain independent; local speaker volume is unchanged.",
+                color = p.muted, fontSize = 10.compactSp, lineHeight = 14.compactLineSp)
+        }
+    }
+}
 /**
  * Stage 0: per-destination output editor.
  *
@@ -1200,7 +1269,7 @@ fun AudioMixerPage(
  *    LIVE enforces.
  */
 @Composable
-private fun DestinationProfileEditorCard(
+internal fun DestinationProfileEditorCard(
     profiles: Map<String, DestinationProfile>,
     customNames: List<CustomRtmpDestination>,
     planLine: String?,
@@ -1240,24 +1309,26 @@ private fun DestinationProfileEditorCard(
     fun displayName(id: String): String =
         if (id == CustomDestinationPolicy.YOUTUBE_ID) {
             CustomDestinationPolicy.YOUTUBE_LABEL
+        } else if (id == "youtube_vertical") {
+            "YouTube vertical"
         } else {
             customNames.firstOrNull { it.id == id }?.displayName() ?: id
         }
 
-    ClaySurface(shape = RoundedCornerShape(30.dp)) {
+    ClaySurface(shape = RoundedCornerShape(30.compactCorner)) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .padding(14.compactSpace),
+            verticalArrangement = Arrangement.spacedBy(12.compactSpace)
         ) {
             ClaySectionLabel("Output per destination")
             Text(
                 text = "Each destination keeps its own orientation, resolution, " +
                     "frame rate and bitrate. Saving one never changes another.",
                 color = p.muted,
-                fontSize = 11.sp,
-                lineHeight = 15.sp
+                fontSize = 11.compactSp,
+                lineHeight = 15.compactLineSp
             )
 
             for (id in profiles.keys) {
@@ -1275,7 +1346,7 @@ private fun DestinationProfileEditorCard(
                         Text(
                             text = displayName(id),
                             color = if (selected) p.accentDeep else p.text,
-                            fontSize = 13.sp,
+                            fontSize = 13.compactSp,
                             fontWeight = FontWeight.Black
                         )
                         Text(
@@ -1286,8 +1357,8 @@ private fun DestinationProfileEditorCard(
                                     " • ${profile.effectiveVideoBitrateKbps()} kbps (auto)"
                                 },
                             color = p.muted,
-                            fontSize = 11.sp,
-                            lineHeight = 15.sp
+                            fontSize = 11.compactSp,
+                            lineHeight = 15.compactLineSp
                         )
                     }
                     ClayStatusPill(
@@ -1302,7 +1373,7 @@ private fun DestinationProfileEditorCard(
             Text(
                 text = "Editing " + displayName(editingId),
                 color = p.text,
-                fontSize = 12.sp,
+                fontSize = 12.compactSp,
                 fontWeight = FontWeight.Bold
             )
             ClayOptionGroup(
@@ -1335,14 +1406,14 @@ private fun DestinationProfileEditorCard(
                 text = "This destination will encode ${draftW}x$draftH " +
                     "(${draft.label()}).",
                 color = p.text,
-                fontSize = 11.sp,
-                lineHeight = 15.sp
+                fontSize = 11.compactSp,
+                lineHeight = 15.compactLineSp
             )
             problem?.let {
-                Text(text = it, color = p.danger, fontSize = 11.sp, lineHeight = 15.sp)
+                Text(text = it, color = p.danger, fontSize = 11.compactSp, lineHeight = 15.compactLineSp)
             }
             ClayButton(
-                label = if (dirty) "SAVE THIS DESTINATION" else "SAVED",
+                label = if (dirty) "DONE · SAVE THIS DESTINATION" else "SAVED · NOT ENCODER-VERIFIED",
                 enabled = dirty && problem == null,
                 style = ClayButtonStyle.Raised,
                 onClick = { onSave(editingId, draft) },
@@ -1359,8 +1430,8 @@ private fun DestinationProfileEditorCard(
             Text(
                 text = planLine ?: "Selected outputs can share one encoder.",
                 color = p.muted,
-                fontSize = 11.sp,
-                lineHeight = 15.sp
+                fontSize = 11.compactSp,
+                lineHeight = 15.compactLineSp
             )
         }
     }

@@ -9,6 +9,12 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class StudioStatusTest {
+    @Test fun activeButVideoStarvedIsDegradedNotLiveOrDisconnected() {
+        val kind = classifyBroadcastStatus(BroadcastStatusMessages.DEGRADED_PREFIX + "video starved", true, false)
+        assertEquals(BroadcastStatusKind.DEGRADED, kind)
+        assertTrue(broadcastAnnouncement(kind, "video starved").contains("degraded"))
+    }
+
     @Test
     fun liveSessionAlwaysWinsClassification() {
         assertEquals(

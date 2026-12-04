@@ -125,7 +125,11 @@ class PhaseNStructureTest {
         assertTrue(source.contains("fun setMicMuted("))
         val legs = "effectiveMicGain\\(\\)".toRegex().findAll(source).count()
         assertTrue("both mix paths must use the mic gate (found $legs)", legs == 3)
-        assertTrue(source.contains("Pcm16AudioMixer.mix(mic.buffer,game?.buffer,effectiveMicGain(),gameGain)"))
+        // Each reservoir yields a full-duration block (silence when absent),
+        // while the independent mic gate is applied only to the microphone.
+        assertTrue(source.contains("val micData=micPcm.take(tickFrames)"))
+        assertTrue(source.contains("val gameData=gamePcm.take(tickFrames)"))
+        assertTrue(source.contains("micData,gameData,effectiveMicGain(),gameGain * AudioStudioStore.settings.gameGain"))
         val service = src("capture/RtmpBroadcastService.kt")
         assertTrue(service.contains("ACTION_SET_MIC_MUTED"))
         assertTrue(service.contains("fun requestMicMuted("))
@@ -154,16 +158,23 @@ class PhaseNStructureTest {
         assertTrue(activity.contains("DirectProvisioning.provision("))
         assertTrue(activity.contains("provisionCancelled = true"))
         assertTrue(activity.contains("Thread({"))
-        // Key material leaves memory on EVERY startup exit: the
-        // handoff, consent denial, mic denial, STOP, and stale
-        // completions (P1 sinks the last three; all five sites assign
-        // the same field, counted here).
-        val handoffs = "provisioned = null".toRegex().findAll(activity).count()
-        assertTrue(
-            "provisioned must clear after handoff, denials, STOP and stale completions " +
-                "(found $handoffs)",
-            handoffs == 5
+        // Pin the actual required exits, not an exact global assignment count:
+        // additional failure cleanup sites must not make this regression fail.
+        val exits = listOf(
+            activity.substringAfter("private fun onStopLive()").substringBefore("override fun onResume()"),
+            activity.substringAfter("private val microphonePermission =").substringBefore("private val projectionPermission ="),
+            activity.substringAfter("Screen sharing permission was not granted").substringBefore("return@registerForActivityResult"),
+            activity.substringAfter("if (!startupGate.isCurrent(startupToken))").substringBefore("return@registerForActivityResult"),
+            activity.substringAfter("// The provisioned key material leaves memory").substringBefore("startForegroundService(liveIntent)"),
+            activity.substringAfter("if (handoffBlock != null)").substringBefore("return@registerForActivityResult"),
+            activity.substringAfter("routed.refusal?.let").substringBefore("return@registerForActivityResult"),
+            activity.substringAfter("if (!independent && plan == null)").substringBefore("return@registerForActivityResult"),
+            activity.substringAfter("private fun requestProjection()").substringBefore("override fun onPostResume()")
         )
+        exits.forEachIndexed { index, block ->
+            assertTrue("startup exit $index must discard provisioned key material",
+                block.contains("provisioned = null"))
+        }
         assertFalse("never log the provisioned endpoint", activity.contains("provisioned.toString()"))
         // The gate consults linkage now (default preserves old calls).
         assertTrue(activity.contains("isYouTubeLinked()"))
@@ -172,16 +183,17 @@ class PhaseNStructureTest {
     @Test
     fun transitionsAndStatsAreBestEffort() {
         val service = src("capture/RtmpBroadcastService.kt")
-        assertTrue(service.contains("fun fireDirectTransition("))
+        assertTrue(service.contains("val result = startup.poll("))
         assertTrue(service.contains("fun pollDirectStatsOnce("))
         // The segment excludes handleDirectExternalCompletion: stopping
         // on a CONFIRMED external end is legitimate (pinned here) — the
         // rule is that transitions and stats polling never stop on their
         // own errors.
-        val transitions = service.substringAfter("fun fireDirectTransition(")
-            .substringBefore("private fun handleDirectExternalCompletion(")
+        val transitions = service.substringAfter("private fun startDirectLiveVerification(")
+            .substringBefore("private fun requestDirectCompleteAsync(")
         assertFalse("transitions must never stop the session", transitions.contains("stopBroadcast("))
-        assertTrue(transitions.contains("DIRECT_TRANSITION"))
+        assertTrue(service.contains("recordDiagnostic(DiagnosticEventId.DIRECT_TRANSITION"))
+        assertFalse(service.contains("fun fireDirectTransition("))
         // External-end detection rides the SAME combined videos.list
         // response (actualEndTime — quota-optimization task); the
         // dedicated per-cycle lifecycle poll is retired, and the

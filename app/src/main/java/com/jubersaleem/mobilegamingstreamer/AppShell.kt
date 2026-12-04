@@ -1,6 +1,9 @@
 package com.jubersaleem.mobilegamingstreamer
 
-import androidx.compose.foundation.Image
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactSpace
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactSp
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactLineSp
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -30,6 +33,8 @@ import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.MonitorHeart
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -54,7 +59,6 @@ import com.jubersaleem.mobilegamingstreamer.studio.accounts.accountLinkStatus
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -72,7 +76,6 @@ import com.jubersaleem.mobilegamingstreamer.scene.StreamSceneCollection
 import com.jubersaleem.mobilegamingstreamer.scene.LiveApplyStatus
 import com.jubersaleem.mobilegamingstreamer.scene.StreamSceneSource
 import com.jubersaleem.mobilegamingstreamer.scene.StreamSceneTheme
-import com.jubersaleem.mobilegamingstreamer.studio.editor.SceneEditorScreen
 import com.jubersaleem.mobilegamingstreamer.studio.editor.SceneEditorState
 import com.jubersaleem.mobilegamingstreamer.studio.home.ImportPreviewDialog
 import com.jubersaleem.mobilegamingstreamer.studio.home.SceneHomeActions
@@ -81,12 +84,13 @@ import com.jubersaleem.mobilegamingstreamer.studio.accounts.AccountsPage
 import com.jubersaleem.mobilegamingstreamer.studio.home.ScenesHomeScreen
 import com.jubersaleem.mobilegamingstreamer.studio.navigation.SceneStudioRoute
 
-/** The clay navigation dock entries (Stream, Scenes, Audio, Settings). */
-private val clayNavItems = listOf(
-    ClayNavItem("STREAM", "Stream", Icons.Rounded.PlayArrow),
-    ClayNavItem("SCENES", "Scenes", Icons.Rounded.Layers),
-    ClayNavItem("AUDIO", "Audio", Icons.Rounded.GraphicEq),
-    ClayNavItem("SETTINGS", "Settings", Icons.Rounded.Settings)
+/** Reference navigation order; existing feature routes and owners are retained. */
+internal val clayNavItems = listOf(
+    ClayNavItem("STREAM", "Live", Icons.Rounded.PlayArrow),
+    ClayNavItem("SCENES", "Studio", Icons.Rounded.Layers),
+    ClayNavItem("ACCOUNTS", "Account", Icons.Rounded.Person),
+    ClayNavItem("OUTPUT_ENGINEERING", "Encoder", Icons.Rounded.Tune),
+    ClayNavItem("DIAGNOSTICS", "Telemetry", Icons.Rounded.MonitorHeart)
 )
 
 /** Settings sub-routes (not in the dock; reached from Settings). */
@@ -157,6 +161,12 @@ data class StudioUiState(
     val audioMode: String = "BALANCED",
     val showStreamKeyDialog: Boolean = false,
     val showAccessibilityDisclosure: Boolean = false,
+    val broadcastConsentSummary: String? = null,
+    val startupGuideVisible: Boolean = false,
+    val startupStage: String = "DESTINATIONS",
+    val startupDetail: String = "",
+    val startupReview: StartupGuideReview = StartupGuideReview(),
+    val startupEncoderReport: String? = null,
     val crashReport: String? = null,
     val scenes: List<StreamScene> = emptyList(),
     val activeSceneId: String? = null,
@@ -211,6 +221,10 @@ data class StudioUiState(
 data class StudioActions(
     val onPageChange: (String) -> Unit = {},
     val onGoLive: () -> Unit = {},
+    val onOpenStartupGuide: () -> Unit = {},
+    val onDismissStartupGuide: () -> Unit = {},
+    val onContinueStartupGuide: () -> Unit = {},
+    val onBackStartupGuide: () -> Unit = {},
     val onStopLive: () -> Unit = {},
     val onReconnectCapture: () -> Unit = {},
     val onAllowNotifications: () -> Unit = {},
@@ -220,10 +234,13 @@ data class StudioActions(
     val onEnableAccessibility: () -> Unit = {},
     val onDismissAccessibility: () -> Unit = {},
     val onConfirmAccessibility: () -> Unit = {},
+    val onDismissBroadcastConsent: () -> Unit = {},
+    val onConfirmBroadcastConsent: () -> Unit = {},
     val onDismissStreamKey: () -> Unit = {},
     val onConfirmStreamKey: () -> Unit = {},
     val onCopyCrashReport: () -> Unit = {},
     val onDismissCrashReport: () -> Unit = {},
+    val onClearLocalCrashHistory: () -> Boolean = { false },
     val onServerChange: (String) -> Unit = {},
     val onKeyChange: (String) -> Unit = {},
     val onRememberStreamKeyChange: (Boolean) -> Unit = {},
@@ -253,6 +270,7 @@ data class StudioActions(
         String,
         com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfile
     ) -> Unit = { _, _ -> },
+    val onMatchSelectedOutputs: () -> Unit = {},
     /** Step 2: choose Auto, High Quality, Performance or Custom. */
     val onSelectStreamingMode: (com.jubersaleem.mobilegamingstreamer.capture.StreamingMode) -> Unit = {},
     val onVisualModeChange: (VisualQualityMode) -> Unit = {},
@@ -298,6 +316,9 @@ data class StudioActions(
     val onClearLayerOverride: (String, String) -> Unit = { _, _ -> },
     val onUpdateLayerTransform: (String, String, com.jubersaleem.mobilegamingstreamer.scene.SceneLayerTransform) -> Unit = { _, _, _ -> },
     val onSceneTransition: (SceneTransition) -> Unit = { _ -> },
+    val onStartScenePreview: (String) -> Unit = {},
+    val onStopScenePreview: () -> Unit = {},
+    val onSceneScreenLayout: (String, com.jubersaleem.mobilegamingstreamer.scene.SceneScreenLayout) -> Unit = { _, _ -> },
     val onSceneOrientation: (String, com.jubersaleem.mobilegamingstreamer.scene.SceneDesignOrientation) -> Unit = { _, _ -> },
     val onAddLayer: (String) -> Unit = {},
     val onAddImageLayer: (String) -> Unit = {},
@@ -354,45 +375,74 @@ fun StudioShell(
     actions: StudioActions,
     editorState: SceneEditorState = SceneEditorState()
 ) {
+    val sceneHostContext = androidx.compose.ui.platform.LocalContext.current
     val palette = LocalMgsPalette.current
     val style = LocalMgsStyle.current
-    val skyWash = remember { NeuSky.pageBrush }
-    val skyRoute = state.page == "SETTINGS"
+    // UI scroll positions only: never retain an outgoing page or a capture owner.
+    val routeScrolls = remember { mutableMapOf<String, androidx.compose.foundation.ScrollState>() }
+    val routeScroll = remember(state.page) {
+        routeScrolls.getOrPut(state.page) { androidx.compose.foundation.ScrollState(0) }
+    }
+    if (state.startupGuideVisible && state.broadcastConsentSummary == null &&
+        !state.showAccessibilityDisclosure && state.crashReport == null) {
+        StartupPipelineDialog(state, actions)
+    }
     if (state.showAccessibilityDisclosure) {
         ClayDialog(
             title = "Microphone compatibility permission",
             onDismiss = actions.onDismissAccessibility,
             confirmLabel = "CONTINUE TO ANDROID SETTINGS",
+            dismissLabel = "NOT NOW",
             onConfirm = actions.onConfirmAccessibility
         ) {
             Text(
-                text = "Mobile Gaming Streamer uses Android's Accessibility Service to help capture your microphone while BGMI is using voice chat. The service listens for window-state changes only. It does not read screen text, retrieve window content, perform gestures or control other apps. Your microphone audio is included in the live stream you start. You can decline or disable this service at any time in Android settings.",
+                text = PermissionDisclosures.MICROPHONE,
+                modifier = Modifier.heightIn(max = 300.dp).verticalScroll(rememberScrollState()),
                 color = palette.muted,
-                fontSize = 12.sp,
-                lineHeight = 18.sp
+                fontSize = 12.compactSp,
+                lineHeight = 18.compactLineSp
+            )
+        }
+    }
+    if (state.broadcastConsentSummary != null && !state.showAccessibilityDisclosure) {
+        ClayDialog(
+            title = "Review your broadcast",
+            onDismiss = actions.onDismissBroadcastConsent,
+            dismissLabel = "NOT NOW",
+            confirmLabel = "CONTINUE",
+            onConfirm = actions.onConfirmBroadcastConsent
+        ) {
+            Text(
+                text = state.broadcastConsentSummary,
+                modifier = Modifier.heightIn(max = 300.dp).verticalScroll(rememberScrollState()),
+                color = palette.text,
+                fontSize = 12.compactSp,
+                lineHeight = 18.compactLineSp
             )
         }
     }
     if (state.crashReport != null) {
         ClayDialog(
-            title = "The app closed unexpectedly",
+            title = if (state.crashReport.startsWith("Mobile Gaming Streamer critical stream report"))
+                "A stream issue was detected" else "The app closed unexpectedly",
             onDismiss = actions.onDismissCrashReport,
-            confirmLabel = "COPY REPORT",
+            confirmLabel = "COPY LOGS",
             onConfirm = actions.onCopyCrashReport,
             dismissLabel = "CLOSE"
         ) {
             Text(
                 text = "Copy this report and send it to the developer. It names " +
-                    "what failed and where — stream keys, URLs, and tokens are removed.",
+                    "what failed and where. The app attempts to redact keys, URLs and tokens, " +
+                    "but review the report before sharing it. Never post credentials in a public issue.",
                 color = palette.muted,
-                fontSize = 12.sp,
-                lineHeight = 18.sp
+                fontSize = 12.compactSp,
+                lineHeight = 18.compactLineSp
             )
             Text(
                 text = state.crashReport,
                 color = palette.text,
-                fontSize = 11.sp,
-                lineHeight = 15.sp,
+                fontSize = 11.compactSp,
+                lineHeight = 15.compactLineSp,
                 fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -411,8 +461,8 @@ fun StudioShell(
             Text(
                 text = "Delete \"" + state.sceneDeleteTargetName + "\" and all its layers? This cannot be undone.",
                 color = palette.muted,
-                fontSize = 12.sp,
-                lineHeight = 18.sp
+                fontSize = 12.compactSp,
+                lineHeight = 18.compactLineSp
             )
         }
     }
@@ -426,8 +476,8 @@ fun StudioShell(
             Text(
                 text = "Delete \"" + state.collectionDeleteTargetName + "\"? The scenes inside it stay in All Scenes — only the collection is removed.",
                 color = palette.muted,
-                fontSize = 12.sp,
-                lineHeight = 18.sp
+                fontSize = 12.compactSp,
+                lineHeight = 18.compactLineSp
             )
         }
     }
@@ -441,8 +491,8 @@ fun StudioShell(
             Text(
                 text = "Delete \"" + state.sourceDeleteTargetName + "\"? It is not used by any scene.",
                 color = palette.muted,
-                fontSize = 12.sp,
-                lineHeight = 18.sp
+                fontSize = 12.compactSp,
+                lineHeight = 18.compactLineSp
             )
         }
     }
@@ -468,8 +518,8 @@ fun StudioShell(
             Text(
                 text = "Enter your RTMP stream key to start broadcasting. Your key stays private and is not shown on screen.",
                 color = palette.muted,
-                fontSize = 12.sp,
-                lineHeight = 18.sp
+                fontSize = 12.compactSp,
+                lineHeight = 18.compactLineSp
             )
             ClayTextField(
                 value = state.key,
@@ -480,35 +530,61 @@ fun StudioShell(
             )
         }
     }
+    if (state.page == "SCENES") {
+        com.jubersaleem.mobilegamingstreamer.studio.ReferenceSceneStudio(
+            broadcastActive = state.broadcastActive || state.broadcastStarting,
+            onClose = { actions.onPageChange("STREAM") },
+            onOrientation = actions.onOrientationChange,
+            onAudio = { actions.onPageChange("AUDIO") },
+            onSettings = { actions.onPageChange("SETTINGS") },
+            onToggleMode = { actions.onThemeModeChange(if (palette.isDark) ThemeMode.LIGHT else ThemeMode.DARK) },
+            onMaterial = actions.onMaterialChange,
+            status = classifyBroadcastStatus(state.status, state.broadcastActive, state.broadcastStarting).name,
+            bottomNavigation = {
+                NeuNavDock(items = clayNavItems, selected = state.page, onSelect = actions.onPageChange,
+                    modifier = Modifier)
+            }
+        )
+        return
+    }
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .mainTabSwipe(state.page,
+                enabled = state.page in referenceMainTabs &&
+                    state.sceneRoute !is SceneStudioRoute.Editor && !state.startupGuideVisible,
+                onSelect = actions.onPageChange)
             .drawBehind { drawMgsRootBackground(palette, size, style) }
-            .then(if (skyRoute) Modifier.background(skyWash) else Modifier)
     ) {
-        Column(Modifier.fillMaxSize()) {
+        val liquidGlass = palette.material == MgsMaterial.GLASS || palette.material == MgsMaterial.HYBRID
+        val pageGutter = if (liquidGlass) 16.dp else 18.compactSpace
+        val sectionGap = if (liquidGlass) 16.dp else 14.compactSpace
+        Column(Modifier.fillMaxSize().safeDrawingPadding()) {
+            Box(Modifier.fillMaxWidth().padding(horizontal = pageGutter, vertical = sectionGap)) {
+                StudioTopPanel(
+                    page = state.page,
+                    status = classifyBroadcastStatus(state.status, state.broadcastActive, state.broadcastStarting).name,
+                    onBack = {
+                        when {
+                            state.page == "SCENES" && state.sceneRoute is SceneStudioRoute.Editor -> actions.onEditScene(null)
+                            state.page in listOf("AUDIO", "SCENES", "SETTINGS") -> actions.onPageChange("STREAM")
+                            state.page != "STREAM" -> actions.onPageChange("SETTINGS")
+                        }
+                    },
+                    onToggleMode = { actions.onThemeModeChange(if (palette.isDark) ThemeMode.LIGHT else ThemeMode.DARK) },
+                    onSettings = { actions.onPageChange("SETTINGS") },
+                    onMaterial = actions.onMaterialChange
+                )
+            }
             Column(
                 Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .safeDrawingPadding()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 18.dp, vertical = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+                    .studioPageEntrance(state.page, allowMotion = !state.broadcastActive)
+                    .verticalScroll(routeScroll)
+                    .padding(horizontal = pageGutter, vertical = sectionGap),
+                verticalArrangement = Arrangement.spacedBy(sectionGap)
             ) {
-                if (!skyRoute) {
-                    ClayTopBar(
-                        onSettings = { actions.onPageChange("SETTINGS") },
-                        statusPill = when (classifyBroadcastStatus(state.status, state.broadcastActive, state.broadcastStarting)) {
-                            BroadcastStatusKind.LIVE -> "ON AIR" to ClayTone.Live
-                            BroadcastStatusKind.PARTIAL -> "PARTLY LIVE" to ClayTone.Warning
-                            BroadcastStatusKind.RECONNECTING -> "RECONNECTING" to ClayTone.Warning
-                            BroadcastStatusKind.STARTING -> "CONNECTING" to ClayTone.Active
-                            BroadcastStatusKind.ERROR -> "ERROR" to ClayTone.Alert
-                            BroadcastStatusKind.STANDBY -> null
-                        }
-                    )
-                }
                 // One quality page, two sections. Stream > Video quality is the
                 // simple page; Settings > Advanced hosts the detailed section.
                 // Both read the same state, so no control is duplicated.
@@ -585,9 +661,10 @@ fun StudioShell(
                                     )
                                 }
 
-                            var assignments by remember(selected) {
-                                mutableStateOf(seeded())
-                            }
+                            // Controlled by saved profiles only. An optimistic local move
+                            // used to survive rejected saves and show a lane the encoder
+                            // would never receive (for example while live or dual-locked).
+                            val assignments = seeded()
                             val evaluated = OrientationAssignment.evaluate(assignments)
                             OrientationLanesCard(
                                 assignments = assignments,
@@ -597,7 +674,6 @@ fun StudioShell(
                                     val moved = OrientationAssignment.moveTo(
                                         assignments, destinationId, lane
                                     )
-                                    assignments = moved
                                     // Persist so the lane actually drives
                                     // the encoder: GO LIVE reads each
                                     // destination's saved profile through
@@ -608,7 +684,10 @@ fun StudioShell(
                                         ?.let { assignment ->
                                             actions.onSaveDestinationProfile(
                                                 assignment.destinationId,
-                                                assignment.toProfile()
+                                                (state.destinationProfiles[assignment.destinationId] ?: assignment.toProfile()).copy(
+                                                    orientation = assignment.lane.orientation,
+                                                    scaling = assignment.scaling
+                                                )
                                             )
                                         }
                                 }
@@ -677,11 +756,13 @@ fun StudioShell(
                         encoderOk = state.diagEncoderOk,
                         networkOk = state.diagNetworkOk,
                         health = state.diagHealth,
-                        onBack = { actions.onPageChange("SETTINGS") }
+                        onBack = { actions.onPageChange("SETTINGS") },
+                        onPreview = { actions.onPageChange("STREAM") }
                     )
                     "ABOUT" -> AboutPage(
                         onTerms = { actions.onPageChange("TERMS") },
-                        onPrivacy = { actions.onPageChange("PRIVACY") }
+                        onPrivacy = { actions.onPageChange("PRIVACY") },
+                        onBack = { actions.onPageChange("SETTINGS") }
                     )
                     "TERMS" -> LegalPage(
                         title = "Terms & Conditions",
@@ -691,7 +772,8 @@ fun StudioShell(
                     "PRIVACY" -> LegalPage(
                         title = "Privacy Policy",
                         body = PrivacyText,
-                        onBack = { actions.onPageChange("SETTINGS") }
+                        onBack = { actions.onPageChange("SETTINGS") },
+                        onClearLocalCrashHistory = actions.onClearLocalCrashHistory
                     )
                     "STREAM" -> StreamControlCentrePage(
                         status = state.status,
@@ -710,8 +792,15 @@ fun StudioShell(
                         customDestinationKeys = state.customDestinationKeys,
                         broadcastTitle = state.broadcastMetadata.title,
                         gameName = state.broadcastMetadata.gameName,
-                        activeSceneName = state.activeSceneName,
-                        onGoLive = actions.onGoLive,
+                        activeSceneName = runCatching {
+                            state.outputLayoutDestinations.filter { it.enabled }.map { output ->
+                                val scene = if (state.broadcastActive)
+                                    com.jubersaleem.mobilegamingstreamer.scene.ReferenceScenes.programme(output.profile.sceneId)
+                                else com.jubersaleem.mobilegamingstreamer.scene.ReferenceScenes.assigned(sceneHostContext, output.profile.sceneId)
+                                "${output.name}: ${scene?.name ?: "Choose scene"}"
+                            }.joinToString(" · ").ifBlank { "Choose platform scenes in startup" }
+                        }.getOrNull(),
+                        onGoLive = actions.onOpenStartupGuide,
                         onStopLive = actions.onStopLive,
                         onToggleDestination = { id, on ->
                             if (id == CustomDestinationPolicy.YOUTUBE_ID) {
@@ -725,7 +814,13 @@ fun StudioShell(
                         onUpdateCustomDestination = actions.onUpdateCustomDestination,
                         onDeleteCustomDestination = actions.onDeleteCustomDestination,
                         onOpenBroadcastManager = { actions.onPageChange(SettingsRoutes.BROADCAST_MANAGER) },
-                        onOpenAdvanced = { actions.onPageChange(SettingsRoutes.OUTPUT_ENGINEERING) }
+                        onOpenAdvanced = { actions.onPageChange(SettingsRoutes.OUTPUT_ENGINEERING) },
+                        onMatchSelectedOutputs = actions.onMatchSelectedOutputs,
+                        onOpenStartupGuide = actions.onOpenStartupGuide,
+                        startupStage = state.startupStage,
+                        // Quality/mode controls live in the Encoder tab for EVERY finish.
+                        // Do not insert a Neu-only page before the primary broadcast action.
+                        qualityContent = null
                     )
                     SettingsRoutes.OUTPUT_ENGINEERING -> streamWorkspace(true)
                     "AUDIO" -> AudioMixerPage(
@@ -743,64 +838,7 @@ fun StudioShell(
                         micMuted = state.streamQuality.micMuted,
                         onMicMuted = actions.onMicMuteChange
                     )
-                    "SCENES" -> {
-                        // R1: Scenes Home <-> Scene Editor routing. A
-                        // dangling editor target falls back to Home
-                        // (the nav holder validates too — belt and
-                        // braces, never a ghost editor).
-                        val route = state.sceneRoute
-                        val editorScene = (route as? SceneStudioRoute.Editor)?.sceneId
-                            ?.let { id -> state.scenes.firstOrNull { it.id == id } }
-                        if (route is SceneStudioRoute.Editor && editorScene != null) {
-                            SceneEditorScreen(
-                                scene = editorScene,
-                                allScenes = state.scenes,
-                                sceneSources = state.sceneSources,
-                                sceneThemes = state.sceneThemes,
-                                liveApplyStatus = state.liveApplyStatus,
-                                pushLiveInFlight = state.pushLiveInFlight,
-                                isActive = editorScene.id == state.activeSceneId,
-                                sceneTransition = state.sceneTransition,
-                                onSceneTransition = actions.onSceneTransition,
-                                streamOrientation = state.orientation,
-                                broadcastActive = state.broadcastActive,
-                                videoPaused = state.videoPaused,
-                                sceneError = state.sceneError,
-                                onDismissSceneError = actions.onDismissSceneError,
-                                editorState = editorState,
-                                actions = actions
-                            )
-                        } else {
-                            ScenesHomeScreen(
-                                scenes = state.scenes,
-                                activeSceneId = state.activeSceneId,
-                                sceneSources = state.sceneSources,
-                                sceneCollections = state.sceneCollections,
-                                activeCollectionId = state.activeCollectionId,
-                                sceneError = state.sceneError,
-                                onDismissSceneError = actions.onDismissSceneError,
-                                actions = SceneHomeActions(
-                                    onOpenEditor = { actions.onEditScene(it) },
-                                    onCreateScene = actions.onCreateScene,
-                                    onCreateSceneFromTemplate = actions.onCreateSceneFromTemplate,
-                                    onActiveScene = actions.onActiveScene,
-                                    onDuplicateScene = actions.onDuplicateScene,
-                                    onDeleteScene = actions.onDeleteScene,
-                                    onRenameScene = actions.onRenameScene,
-                                    onSelectCollection = actions.onSelectCollection,
-                                    onCreateCollection = actions.onCreateCollection,
-                                    onDeleteCollection = actions.onDeleteCollection,
-                                    onRenameCollection = actions.onRenameCollection,
-                                    onAddSceneToActiveCollection =
-                                        actions.onAddSceneToActiveCollection,
-                                    onRemoveSceneFromActiveCollection =
-                                        actions.onRemoveSceneFromActiveCollection,
-                                    onExportStudio = actions.onExportStudio,
-                                    onImportStudio = actions.onImportStudio
-                                )
-                            )
-                        }
-                    }
+                    "SCENES" -> Unit // Full-screen reference scene route is hosted above the legacy shell.
                     else -> StudioHomePage(
                         status = state.status,
                         captureActive = state.captureActive,
@@ -819,102 +857,13 @@ fun StudioShell(
             }
             NeuNavDock(
                 items = clayNavItems,
-                selected = state.page,
+                selected = if (state.page == "AUDIO") "SCENES" else state.page,
                 onSelect = actions.onPageChange,
-                modifier = Modifier.navigationBarsPadding()
+                modifier = Modifier.padding(horizontal = 12.compactSpace, vertical = 8.compactSpace)
             )
         }
     }
 }
-
-/**
- * Sculpted clay header: studio identity, a live broadcast pill only while a
- * session is getting started, running or faulted, the build badge and the
- * settings shortcut.
- */
-@Composable
-private fun ClayTopBar(onSettings: () -> Unit, statusPill: Pair<String, ClayTone>?) {
-    val palette = LocalMgsPalette.current
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .then(clayRaisedModifier(RoundedCornerShape(28.dp), ClayDepth.Medium))
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(
-            modifier = Modifier
-                .size(48.dp)
-                .then(clayInsetModifier(RoundedCornerShape(18.dp))),
-            contentAlignment = Alignment.Center
-        ) {
-            Image(
-                painter = painterResource(R.drawable.ic_mgs_clay_mark),
-                contentDescription = "Mobile Gaming Streamer",
-                modifier = Modifier.size(34.dp)
-            )
-        }
-        Spacer(Modifier.width(12.dp))
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
-        ) {
-            Text(
-                text = "MOBILE GAMING STREAMER",
-                color = palette.text,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Black,
-                letterSpacing = 0.2.sp
-            )
-            Text(
-                text = "YOUR MOBILE STUDIO",
-                color = palette.muted,
-                fontSize = 9.sp,
-                letterSpacing = 1.6.sp,
-                fontWeight = FontWeight.ExtraBold
-            )
-        }
-        if (statusPill != null) {
-            ClayStatusPill(label = statusPill.first, tone = statusPill.second)
-            Spacer(Modifier.width(10.dp))
-        }
-        ClayBuildBadge(MgsVersionName)
-        Spacer(Modifier.width(10.dp))
-        ClayIconButton(
-            icon = Icons.Rounded.Settings,
-            contentDescription = "Open settings",
-            onClick = onSettings
-        )
-    }
-}
-
-/** Recessed clay badge that shows the current build. */
-@Composable
-private fun ClayBuildBadge(build: String) {
-    val palette = LocalMgsPalette.current
-    Column(
-        modifier = Modifier
-            .then(clayInsetModifier(RoundedCornerShape(14.dp)))
-            .padding(horizontal = 11.dp, vertical = 7.dp),
-        horizontalAlignment = Alignment.End,
-        verticalArrangement = Arrangement.spacedBy(1.dp)
-    ) {
-        Text(
-            text = "BUILD",
-            color = palette.muted,
-            fontSize = 8.sp,
-            fontWeight = FontWeight.Bold,
-            letterSpacing = 1.sp
-        )
-        Text(
-            text = build,
-            color = palette.primaryInk,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.ExtraBold
-        )
-    }
-}
-
 
 /**
  * Bridge between the shell's real state/actions and the AetherCast
@@ -925,6 +874,7 @@ private fun ClayBuildBadge(build: String) {
 private fun AetherSettingsSlot(state: StudioUiState, actions: StudioActions) {
     AetherSettingsPage(
         versionLabel = MgsVersionName,
+        showBrandHeader = false,
         destinations = state.outputDestinations,
         customRecords = state.customDestinations,
         customDestinationKeys = state.customDestinationKeys,

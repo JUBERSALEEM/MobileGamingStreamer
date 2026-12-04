@@ -21,15 +21,15 @@ class DirectStatsBackoffTest {
     }
 
     @Test
-    fun normalPaceIsSixtySecondsAndSaverIsOneHundredTwenty() {
+    fun normalPaceIsFiveMinutesAndSaverIsTen() {
         assertEquals(
-            60_000L,
+            300_000L,
             YouTubeSessionTelemetry.statsIntervalMs(
                 YouTubeSessionTelemetry.StatsMode.NORMAL, 0, false
             )
         )
         assertEquals(
-            120_000L,
+            600_000L,
             YouTubeSessionTelemetry.statsIntervalMs(
                 YouTubeSessionTelemetry.StatsMode.BATTERY_SAVER, 0, false
             )
@@ -39,7 +39,7 @@ class DirectStatsBackoffTest {
     @Test
     fun aFewSoftFailuresKeepTheModePace() {
         assertEquals(
-            60_000L,
+            300_000L,
             YouTubeSessionTelemetry.statsIntervalMs(
                 YouTubeSessionTelemetry.StatsMode.NORMAL,
                 YouTubeSessionTelemetry.MAX_SOFT_FAILS - 1, false
@@ -48,10 +48,10 @@ class DirectStatsBackoffTest {
     }
 
     @Test
-    fun sustainedSoftFailuresBackOffToNinetySeconds() {
-        assertEquals(90_000L, YouTubeSessionTelemetry.FAILURE_BACKOFF_MS)
+    fun sustainedSoftFailuresBackOffToTenMinutes() {
+        assertEquals(600_000L, YouTubeSessionTelemetry.FAILURE_BACKOFF_MS)
         assertEquals(
-            90_000L,
+            600_000L,
             YouTubeSessionTelemetry.statsIntervalMs(
                 YouTubeSessionTelemetry.StatsMode.NORMAL,
                 YouTubeSessionTelemetry.MAX_SOFT_FAILS, false
@@ -61,7 +61,7 @@ class DirectStatsBackoffTest {
         // failing pipe is checked at 90 s regardless of the cadence
         // (the policy's failure branch precedes the mode branch).
         assertEquals(
-            90_000L,
+            600_000L,
             YouTubeSessionTelemetry.statsIntervalMs(
                 YouTubeSessionTelemetry.StatsMode.BATTERY_SAVER,
                 YouTubeSessionTelemetry.MAX_SOFT_FAILS, false

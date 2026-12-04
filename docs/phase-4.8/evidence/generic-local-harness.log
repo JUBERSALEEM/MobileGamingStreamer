@@ -1,0 +1,33 @@
+main files: 190, test files: 238
+--- compiling stubs + main ---
+MAIN COMPILATION FAILED
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/chat/GrpcYouTubeChatStream.kt:92:15: error: unresolved reference 'cancel'.
+        call?.cancel("chat session released", null)
+              ^^^^^^
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/chat/GrpcYouTubeChatStream.kt:94:18: error: unresolved reference 'shutdownNow'.
+        channel?.shutdownNow()
+                 ^^^^^^^^^^^
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/chat/GrpcYouTubeChatStream.kt:101:31: error: unresolved reference 'MethodDescriptor'.
+        internal val METHOD = MethodDescriptor.newBuilder<YouTubeChatWire.LiveChatMessageListRequest, YouTubeChatWire.LiveChatMessageListResponse>()
+                              ^^^^^^^^^^^^^^^^
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/chat/GrpcYouTubeChatStream.kt:101:59: error: unresolved reference 'YouTubeChatWire'.
+        internal val METHOD = MethodDescriptor.newBuilder<YouTubeChatWire.LiveChatMessageListRequest, YouTubeChatWire.LiveChatMessageListResponse>()
+                                                          ^^^^^^^^^^^^^^^
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/chat/GrpcYouTubeChatStream.kt:101:103: error: unresolved reference 'YouTubeChatWire'.
+        internal val METHOD = MethodDescriptor.newBuilder<YouTubeChatWire.LiveChatMessageListRequest, YouTubeChatWire.LiveChatMessageListResponse>()
+                                                                                                      ^^^^^^^^^^^^^^^
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/chat/GrpcYouTubeChatStream.kt:102:22: error: unresolved reference 'MethodDescriptor'.
+            .setType(MethodDescriptor.MethodType.SERVER_STREAMING)
+                     ^^^^^^^^^^^^^^^^
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/chat/GrpcYouTubeChatStream.kt:104:35: error: unresolved reference 'ProtoLiteUtils'.
+            .setRequestMarshaller(ProtoLiteUtils.marshaller(YouTubeChatWire.LiveChatMessageListRequest.getDefaultInstance()))
+                                  ^^^^^^^^^^^^^^
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/chat/GrpcYouTubeChatStream.kt:104:61: error: unresolved reference 'YouTubeChatWire'.
+            .setRequestMarshaller(ProtoLiteUtils.marshaller(YouTubeChatWire.LiveChatMessageListRequest.getDefaultInstance()))
+                                                            ^^^^^^^^^^^^^^^
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/chat/GrpcYouTubeChatStream.kt:105:36: error: unresolved reference 'ProtoLiteUtils'.
+            .setResponseMarshaller(ProtoLiteUtils.marshaller(YouTubeChatWire.LiveChatMessageListResponse.getDefaultInstance()))
+                                   ^^^^^^^^^^^^^^
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/chat/GrpcYouTubeChatStream.kt:105:62: error: unresolved reference 'YouTubeChatWire'.
+            .setResponseMarshaller(ProtoLiteUtils.marshaller(YouTubeChatWire.LiveChatMessageListResponse.getDefaultInstance()))
+                                                             ^^^^^^^^^^^^^^^

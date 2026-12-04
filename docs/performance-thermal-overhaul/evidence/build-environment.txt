@@ -1,0 +1,17 @@
+=== Initial command availability: java javac gradle adb sdkmanager kotlinc absent (see baseline narrative) ===
+=== Installed audit-independent pure JVM toolchain ===
+openjdk version "25.0.5.1" 2026-11-17 LTS
+OpenJDK Runtime Environment Temurin-25.0.5.1+2 (build 25.0.5.1+2-LTS)
+OpenJDK 64-Bit Server VM Temurin-25.0.5.1+2 (build 25.0.5.1+2-LTS, mixed mode)
+=== Android tool availability ===
+gradle: NOT INSTALLED
+adb: NOT INSTALLED
+sdkmanager: NOT INSTALLED
+=== Android SDK env ===
+ANDROID_HOME=
+ANDROID_SDK_ROOT=
+=== APK candidates (non-cache) ===
+=== Gradle wrapper ===
+absent
+=== Pinned signing key availability ===
+present

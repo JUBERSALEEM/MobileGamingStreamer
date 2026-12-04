@@ -1,0 +1,47 @@
+ CHANGELOG.md                                       |   6 +++
+ app/build.gradle.kts                               |   4 +-
+ .../capture/IndependentProjectionStartupTest.kt    |   4 +-
+ .../scene/ProjectionCapturePixelTest.kt            |   4 +-
+ .../scene/ProjectionConsentProbe.kt                |  26 +++++++++++
+ .../mobilegamingstreamer/StudioStatus.kt           |   2 +-
+ .../studio/ReferenceSceneStudio.kt                 |   1 +
+ .../mobilegamingstreamer/studio/SceneStudioHome.kt |   5 +-
+ audit/ui-render-review/SOURCE.txt                  |   4 +-
+ .../reference_clay_audio_lavender_phone.png        | Bin 140163 -> 140175 bytes
+ .../reference_clay_audio_rose_phone.png            | Bin 141581 -> 141580 bytes
+ .../reference_clay_diagnostics_lavender_phone.png  | Bin 144407 -> 144415 bytes
+ .../reference_clay_stream_lavender_phone.png       | Bin 167565 -> 167574 bytes
+ .../reference_glass_audio_lavender_phone.png       | Bin 395971 -> 395997 bytes
+ .../reference_glass_audio_lavender_wide.png        | Bin 262802 -> 262846 bytes
+ .../reference_glass_diagnostics_lavender_phone.png | Bin 433797 -> 433825 bytes
+ .../reference_glass_stream_lavender_phone.png      | Bin 371422 -> 371436 bytes
+ .../reference_neu_ice_01_live_metadata.png         | Bin 210895 -> 210908 bytes
+ .../reference_neu_ice_02_live_actions.png          | Bin 192536 -> 192552 bytes
+ .../reference_neu_ice_03_encoder.png               | Bin 180750 -> 180762 bytes
+ .../reference_neu_ice_04_encoder_controls.png      | Bin 224499 -> 224516 bytes
+ .../reference_neu_ice_05_output_engineering.png    | Bin 184666 -> 184681 bytes
+ .../reference_neu_ice_06_overlay_needed.png        | Bin 224499 -> 224516 bytes
+ .../reference_neu_ice_07_overlay_ready.png         | Bin 222717 -> 222743 bytes
+ .../reference_neu_ice_08_session.png               | Bin 169389 -> 169397 bytes
+ .../reference_neu_ice_09_video_network.png         | Bin 195314 -> 195330 bytes
+ .../reference_neu_ice_10_audio.png                 | Bin 195314 -> 195330 bytes
+ .../ui-render-review/reference_neu_ice_11_dark.png | Bin 147063 -> 147088 bytes
+ .../reference_neu_ice_12_landscape.png             | Bin 118082 -> 118108 bytes
+ .../reference_neu_ice_13_compact_live.png          | Bin 176600 -> 176614 bytes
+ .../reference_neu_ice_14_compact_diagnostics.png   | Bin 139076 -> 139087 bytes
+ .../reference_neumorphism_audio_lavender_phone.png | Bin 200675 -> 200686 bytes
+ .../reference_neumorphism_audio_lavender_wide.png  | Bin 132538 -> 132554 bytes
+ ...ence_neumorphism_diagnostics_lavender_phone.png | Bin 169389 -> 169397 bytes
+ ...reference_neumorphism_stream_lavender_phone.png | Bin 217379 -> 217398 bytes
+ .../reference_scene_home_blank.png                 | Bin 183500 -> 183516 bytes
+ .../reference_scene_home_multi.png                 | Bin 220907 -> 220924 bytes
+ .../reference_scene_home_reference_clay.png        | Bin 183988 -> 184004 bytes
+ .../reference_scene_home_reference_neu.png         | Bin 172829 -> 172844 bytes
+ .../reference_scene_home_reference_wide.png        | Bin 95255 -> 95260 bytes
+ docs/SCREEN-STRETCH-DEFAULTS-0.5.76.md             |  21 +++++++++
+ docs/SHARED-SCREEN-SCENE-INPUT.md                  |  15 ++++++
+ .../com/arcstream/studio/ui/model/StudioModels.kt  |  30 ++++++++----
+ .../studio/ui/model/SceneBandShapeTest.kt          |  10 ++--
+ .../studio/ui/model/SceneShareDefaultTest.kt       |  51 ++++++++++++++++++---
+ scene-engine/upstream-manifest.json                |  15 ++++++
+ 46 files changed, 166 insertions(+), 32 deletions(-)

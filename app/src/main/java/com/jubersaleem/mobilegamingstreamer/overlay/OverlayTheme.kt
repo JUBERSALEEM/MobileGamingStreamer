@@ -4,7 +4,7 @@ import android.content.SharedPreferences
 import com.jubersaleem.mobilegamingstreamer.MgsMaterial
 import com.jubersaleem.mobilegamingstreamer.MgsPalette
 import com.jubersaleem.mobilegamingstreamer.ThemePrefs
-import com.jubersaleem.mobilegamingstreamer.withMaterial
+import com.jubersaleem.mobilegamingstreamer.resolveStudioPalette
 
 /**
  * The app's theme choices, read for the floating overlay: the colour theme, the
@@ -18,10 +18,11 @@ internal object OverlayTheme {
     fun material(prefs: SharedPreferences): MgsMaterial =
         ThemePrefs.decodeMaterial(prefs.getString(ThemePrefs.KEY_THEME_MATERIAL, null))
 
-    fun palette(prefs: SharedPreferences, darkTheme: Boolean): MgsPalette =
-        ThemePrefs.decodePalette(prefs.getString(ThemePrefs.KEY_THEME_PALETTE, null))
-            .palette(darkTheme)
-            .withMaterial(material(prefs))
+    fun palette(prefs: SharedPreferences, darkTheme: Boolean): MgsPalette {
+        val choice = ThemePrefs.decodePalette(prefs.getString(ThemePrefs.KEY_THEME_PALETTE, null))
+        return resolveStudioPalette(choice, darkTheme, material(prefs))
+    }
+
 }
 
 /**

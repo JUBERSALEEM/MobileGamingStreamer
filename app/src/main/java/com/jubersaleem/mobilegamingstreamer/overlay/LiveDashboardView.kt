@@ -39,6 +39,9 @@ class LiveDashboardView(
     private val onExpand: () -> Unit,
     private val onFold: () -> Unit
 ) {
+    // Must precede statusView/text() initialization; even a lazy delegate is null
+    // until its own property initializer has run.
+    private val studioTypography = OverlayTypography(context)
     private val density = context.resources.displayMetrics.density
 
     private val iconView: View = buildAppIcon()
@@ -78,7 +81,7 @@ class LiveDashboardView(
         setPadding(metrics.padHPx, metrics.padVPx, 0, metrics.padVPx)
         // The glass is the background drawable's own alpha. No elevation:
         // a shadow on a translucent outline reads as a grey box.
-        background = capsule(metrics.surfaceColor)
+        background = ClayCapsuleDrawable(metrics.surfaceColor, metrics.rimLightColor, metrics.rimShadeColor, density, 24f * density)
         elevation = 0f
         isClickable = true
         setOnClickListener { onFold() }
@@ -98,10 +101,28 @@ class LiveDashboardView(
      * row. If that is wider than [maxPx], the window is capped and
      * [layoutReport] records `clipped=true` so the overflow is never silent.
      */
-    fun pillWidthPx(maxPx: Int): Int = min(measureRow(), maxPx)
+    private var constrainedWidth: Int? = null
+    fun pillWidthPx(maxPx: Int): Int {
+        val measured=measureRow()
+        if(measured>maxPx) {
+            constrainedWidth=maxPx
+            listOf(watchingCell,likesCell,viewsCell,msgsCell,timeCell).forEach {
+                it.layoutParams=LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1f)
+                it.setPadding(0,0,0,0)
+            }
+            listOf(watchingValue,likesValue,viewsValue,msgsValue,timeValue).forEach {
+                it.setAutoSizeTextTypeUniformWithConfiguration(8,metrics.statValueSp.coerceAtLeast(8),1,TypedValue.COMPLEX_UNIT_SP)
+                it.ellipsize=android.text.TextUtils.TruncateAt.END
+                it.layoutParams=LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1f)
+            }
+            statusView.setTextSize(TypedValue.COMPLEX_UNIT_SP,metrics.liveTextSp.toFloat())
+        }
+        return min(constrainedWidth?:measured,maxPx)
+    }
 
     private fun measureRow(): Int {
-        root.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
+        root.measure(constrainedWidth?.let { View.MeasureSpec.makeMeasureSpec(it,View.MeasureSpec.EXACTLY) }
+            ?: View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
         return root.measuredWidth
     }
 
@@ -119,7 +140,8 @@ class LiveDashboardView(
         for (item in FloatingPillLayout.items(state, nowMs)) {
             when (item.element) {
                 PillElement.STATUS -> {
-                    statusView.text = item.value
+                    statusView.text = (if(metrics.expanded) "ARCSTREAM  " else "") + item.value
+                    statusView.setTextColor(if(state.chipWord()=="LIVE") metrics.liveColor else metrics.primaryTextColor)
                     statusView.background = rounded(dp(9f), chipColor(state))
                 }
                 PillElement.WATCHING -> watchingValue.text = item.value
@@ -156,9 +178,11 @@ class LiveDashboardView(
             gravity = Gravity.CENTER_HORIZONTAL
         }
         return LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
+            orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
             setPadding(metrics.statPadHPx, 0, metrics.statPadHPx, 0)
+            captionView.text = when(caption) { "WATCHING" -> "◉ "; "LIKES" -> "♡ "; "VIEWS" -> "▷ "; "MSGS" -> "▤ "; else -> "◷ " }
+            captionView.contentDescription = caption
             addView(captionView, LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
             ))
@@ -202,7 +226,7 @@ class LiveDashboardView(
         return TextView(context).apply {
             text = value
             setTextSize(TypedValue.COMPLEX_UNIT_SP, sp.toFloat())
-            typeface = if (bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+            typeface = if (bold) studioTypography.bold else studioTypography.regular
             includeFontPadding = false
             // A soft shadow keeps the text legible over bright game frames
             // without an opaque backing. The text itself stays fully opaque.

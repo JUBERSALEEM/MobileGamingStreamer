@@ -21,6 +21,14 @@ annotation class Before
 annotation class After
 
 object Assert {
+    @JvmStatic fun assertArrayEquals(expected: ByteArray, actual: ByteArray) {
+        if (!expected.contentEquals(actual)) throw AssertionError("byte arrays differ")
+    }
+    @JvmStatic fun assertArrayEquals(expected: FloatArray, actual: FloatArray, delta: Float) {
+        assertEquals(expected.size, actual.size)
+        expected.indices.forEach { assertEquals("index $it", expected[it], actual[it], delta) }
+    }
+
     @JvmStatic fun assertEquals(expected: Any?, actual: Any?) {
         if (expected != actual) throw AssertionError("expected <$expected> but was <$actual>")
     }

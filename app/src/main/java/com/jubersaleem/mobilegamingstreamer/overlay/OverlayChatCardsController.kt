@@ -41,7 +41,11 @@ class OverlayChatCardsController(
     private val flags: Int,
     palette: MgsPalette = ClayPalette
 ) {
-    private val chatColors = OverlayChatColors(palette)
+    private var chatColors = OverlayChatColors(palette)
+    fun applyTheme(palette: MgsPalette) {
+        chatColors = OverlayChatColors(palette)
+        // The next existing tick paints new arrivals with these roles; no extra poller.
+    }
     private val handler = Handler(Looper.getMainLooper())
     private val tick = object : Runnable {
         override fun run() {
@@ -92,7 +96,7 @@ class OverlayChatCardsController(
     }
 
     private fun ensureWindow() {
-        if (container != null) return
+        if (container != null || !android.provider.Settings.canDrawOverlays(service)) return
         val prefs = service.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val box = LinearLayout(service).apply {
             orientation = LinearLayout.VERTICAL
@@ -231,7 +235,7 @@ class OverlayChatCardsController(
     private fun cardView(card: ChatCardPolicy.Card): View {
         val root = LinearLayout(service).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(10), dp(8), dp(10), dp(8))
+            setPadding(dp(8), dp(6), dp(8), dp(6))
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = dp(16).toFloat()
@@ -264,7 +268,7 @@ class OverlayChatCardsController(
         root.addView(body)
         val outer = LinearLayout(service).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(0, 0, 0, dp(6))
+            setPadding(0, 0, 0, dp(5))
         }
         outer.addView(root)
         return outer

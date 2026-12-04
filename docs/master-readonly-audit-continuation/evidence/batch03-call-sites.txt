@@ -1,0 +1,39 @@
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/scene/SceneSource.kt:68:    private val captureSizes = com.jubersaleem.mobilegamingstreamer.capture.CaptureSizeMailbox()
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/scene/SceneCompositorGL.kt:722:        com.jubersaleem.mobilegamingstreamer.capture.CaptureTextureTransform.compose(
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/scene/ReferenceSceneSource.kt:16:import com.jubersaleem.mobilegamingstreamer.capture.CaptureSizeMailbox
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/scene/ReferenceSceneSource.kt:70:        val sizes = CaptureSizeMailbox()
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/SceneBufferGate.kt:6:internal class SceneBufferGate<K> {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/ResourceCompletion.kt:11:internal class ResourceCompletion {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/ResourceCompletion.kt:38:internal fun awaitWorkerExit(worker: Thread?) {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/ResourceCompletion.kt:51:internal inline fun <T> withFrameLease(release: () -> Unit, consume: () -> T): T {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/ResourceCompletion.kt:82:internal fun CaptureOwnerGate.releaseAfter(ticket: Long, completion: CompletableFuture<Unit>): CompletableFuture<Unit> =
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/OutputProgressWatchdog.kt:7:internal class OutputProgressWatchdog(private val timeoutMs: Long = 30_000L) {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/OutputPipeline.kt:109:    private val keyframeCadence = KeyframeCadence()
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/OutputPipeline.kt:115:    private val releaseCompletion = ResourceCompletion()
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/OutputPipeline.kt:489:                        withFrameLease(release = { active.releaseOutputBuffer(index, false) }) {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/OutputPipeline.kt:510:                                    if (isKeyframe && (keyframeCadence.lastGapUs ?: 0L) > KeyframeCadence.WARNING_GAP_US) {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/OutputPipeline.kt:567:                        val geometryError = OutputOrientationContract.mismatch(width, height, actualWidth, actualHeight, rotation)
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/OutputPipeline.kt:632:            awaitWorkerExit(drainThread)
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/OutputOrientationContract.kt:4:object OutputOrientationContract {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/OutputGlProgram.kt:118:        CaptureTextureTransform.compose(
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/RtmpBroadcastService.kt:3778:        else CaptureOwnership.gate.releaseAfter(ticket, pending).whenComplete { _, failure ->
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/MultiRtmpStream.kt:62:    private val keyframeCadence = KeyframeCadence()
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/MultiRtmpStream.kt:326:            if (isKeyframe && (keyframeCadence.lastGapUs ?: 0L) > KeyframeCadence.WARNING_GAP_US) {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/LiveBitrateRetune.kt:7:internal object LiveBitrateRetune {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/KeyframeCadence.kt:9:internal class KeyframeCadence {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/DirectSceneGlRenderer.kt:99:        val plan = com.jubersaleem.mobilegamingstreamer.sceneengine.nativeScenePlan(scene, width, height, aspect)
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/DirectSceneGlRenderer.kt:127:            val clip = DirectSceneGeometry.clip(layer.left, layer.top, layer.right, layer.bottom, width, height)
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/DirectSceneGlRenderer.kt:192:        val points = DirectSceneGeometry.vertices(left, top, right, bottom, width, height, rotation, centreX, centreY)
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/DirectSceneGeometry.kt:9:internal object DirectSceneGeometry {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/DualOutputEngine.kt:154:    private val releaseCompletion = ResourceCompletion()
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/DualOutputEngine.kt:169:    private val captureSizes = CaptureSizeMailbox()
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/DualOutputEngine.kt:540:        return LiveBitrateRetune.apply(inputs.associate { it.id to it.profile }, requestedBps) { id, target ->
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/DualOutputEngine.kt:729:    private val progressWatchdogs = HashMap<String, OutputProgressWatchdog>()
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/DualOutputEngine.kt:741:                        val stalled = progressWatchdogs.getOrPut(id) { OutputProgressWatchdog() }
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/DualOutputEngine.kt:1334:            val completion = ResourceCompletion().submitOnce(java.util.concurrent.Executor { task ->
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/DestinationSceneGlRenderer.kt:25:        val gate = SceneBufferGate<ProgrammeRenderer.FrameKey>()
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/CaptureTextureTransform.kt:4:object CaptureTextureTransform {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/CaptureSizeMailbox.kt:4:internal class CaptureSizeMailbox {
+scene-engine/src/main/java/com/jubersaleem/mobilegamingstreamer/sceneengine/ProgrammeRenderer.kt:96:        val epochs = CaptureEpoch()
+scene-engine/src/main/java/com/jubersaleem/mobilegamingstreamer/sceneengine/NativeScenePlan.kt:11:fun nativeScenePlan(scene: SceneState, width: Int, height: Int, screenAspect: Float): SceneRenderPlan =
+scene-engine/src/main/java/com/jubersaleem/mobilegamingstreamer/sceneengine/CaptureEpoch.kt:7:internal class CaptureEpoch {

@@ -1,5 +1,8 @@
 package com.jubersaleem.mobilegamingstreamer.studio.home
 
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactSp
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactLineSp
+
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.unit.sp
@@ -56,13 +59,13 @@ fun ImportPreviewDialog(
         confirmLabel = "IMPORT",
         onConfirm = onConfirm
     ) {
-        Text(text = lines.joinToString("\n"), color = p.muted, fontSize = 12.sp, lineHeight = 18.sp)
+        Text(text = lines.joinToString("\n"), color = p.muted, fontSize = 12.compactSp, lineHeight = 18.compactLineSp)
         if (overflow.isNotEmpty()) {
             Text(
                 text = overflow.joinToString("\n"),
                 color = p.accent,
-                fontSize = 12.sp,
-                lineHeight = 18.sp
+                fontSize = 12.compactSp,
+                lineHeight = 18.compactLineSp
             )
         }
         if (preview.scenes.isNotEmpty()) {
@@ -70,8 +73,8 @@ fun ImportPreviewDialog(
                 text = "Scenes: " + preview.scenes.take(5).joinToString { it.name } +
                     (if (preview.scenes.size > 5) "…" else ""),
                 color = p.muted,
-                fontSize = 12.sp,
-                lineHeight = 18.sp
+                fontSize = 12.compactSp,
+                lineHeight = 18.compactLineSp
             )
         }
     }

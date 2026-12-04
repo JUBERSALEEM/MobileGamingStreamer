@@ -1,0 +1,39 @@
+# B05 — destination settings, persistence and live handoff
+
+Entire DestinationProfile, DestinationProfileCodec, DestinationPlanCodec, CustomDestinations, YouTubeDualStream, YouTubeDualVerticalSettings, SameOutputProfiles, SelectedVideoSettings, NeuSettingsPresenter examined. DestinationRouting fullsource (outside768) examined; existingDualOutputPlan relevant implementation reread. Tests listed below read fully, NOT executed.2026-11-25.
+
+## Persistence vs actual handoff
+
+CustomDestinationCodec keepsmax8records, firstduplicateid wins, URLencoding id/name/server; acceptsarbitrary nonblank IDs ondecode (generated newId is alphanumeric, legacydefault). LiveSelectionCodec comma-delimitsIDs withdistinct ondecode, noescaping; generatedIDs safe but importedprefsmalformedIDs canmisparse. MainActivity live selection gate validatesURL/key/account, migrationpreserveslegacyvault slot. Globalmatch action SameOutputProfiles requires>=2distinctselected andexistingvalidreference, copiesWHOLE profile inclscene/scaling/audio, neverautomatic; SelectedVideoSettings appliesonlyexplicitquality/FPS toselectedIDs and zeroesoldbitrate onlywhenchanged. No automaticthermalqualityreduction inthosehelpers.
+
+DestinationProfile validation fpspositive only despite comment30/60; snap maps>=60to60otherwise30, CUSTOMselector rejects45 explicitly. Constructor default1440p30/FIT independent from scene layer defaultStretch: don't conflate destinationFIT with source layerfit or changeit. sameOutput excludesframing and encoderName; DualOutputPlan.sameRendering adds scaling/pan/tilt but STILL excludes namedencoder. Need exact userrequirement for sharednamedencoder constraints; sourcewire dropsname too. effectiveVideoBitrate defaulttable (1440p30=12Mbps/1080p30=6Mbps) differs BitratePolicy14/8Mbps; normal selector writesexplicitbeforewire, fallback direct helpercaller may differ. Don't claim singlecanonicaltablefromKDoc.
+
+ProfileCodec v1 stores14/15fields includingaudio/name/scene, invalidfullrecord resets OTHERsettings toconstructor defaults while keepingorientation/framing/scene, noerror surfaced inhelper. DuplicateIDs lastwins (customlist firstwins), unknownversionempty; caller defaults/migration matter. Unsupportedpersistedcodec gets silently repaired onload, selector only sees repairedprofile; not a full “invalidconfigneverrewritten” guarantee. No secretvault access inprofilecodec, sceneid/name arbitrarystrings canstillcarryuserprivate data; safe loggingnotautomatic.
+
+## B05-F01 — MEDIUM/HIGH parity: reviewed profile fields lost on service wire
+
+Exact DestinationPlanCodec.Entry/toProfile/build:69–102/229–262, DestinationProfileCodec:35–88, service:2181/2357; DualOutputEngine OutputPipeline creation:564. Source PROVEN: persistedprofile allows encoderName, audioBitrate64..320, sample44100/48000, stereo/mono; v2wire serializesnone ofthese, toProfile defaultsnameempty/audio128/48000/stereo. Shared stream.prepareAudio(48000,true,128000) and dualengine audioSampleRate48000/audioBitrate128000 fixed. Hence profilevalues canbeignored/changed despiteperdestinationtruth comments. ActualUIabilitytosettheseprofiles and enduserconsequence needs whole UIreview; no claim actual user setmono reproduced. Repro pureprofile(nondefaultaudio/name)->BoundOutput->build/encode/decode/toProfile compare; custommode retainedvalue then servicewire erases. Device verify actualAACformat ifapprovedlater. Root missingwirefields/oneaudioencodercontract mismatch; priorityHIGH if exposed/savedconfig UI promises honored, MEDIUM latentmodelcapability otherwise. RelatedaudioR18/profileR17; preserve sharedsampleclock, no instruction toaddmultiplemiccapture. New tests must prove explicit supportedshared-audio constraints/refusal or truthful persistedselected-wire parity, no silentfieldloss.
+
+## B05-F02 — MEDIUM secret containment: Entry/Decoded generated toString includes URL
+
+DestinationPlanCodec header claims typeoverrides toString; onlyBoundOutput actuallyoverrides. Entry andDecoded aredata classes withoutoverride, so automatic string includescompletepublishURL. Describesafe used in reviewed mainservice2432–2433, so NO actual logleakestablished fromtheseclasses. Confirm via JVMdummyURL entry.toString/decoded.toString; inspecteverylogging/exportcallers later. Threat accidental interpolation/assertionfailure/crash. Tests describingentry/plan exercise describesafe only, boundonlytoString; cannot proveEntry/Decoded contract. RelatedC04 rawtransportlogging distinctbypass. No actualkey exposed/changed. Also caller-supplied label/id may containURL/secrettext and describesafe doesn'tsanitize—caller discipline/globalredactor still relevant.
+
+## B05-Q03 — corruption/truncation handling not atomic session preservation
+
+v2decode dropsmalformedrows but keepsintactrows; mainservice only refuses ifentiredecode null and mixedorientation/scene routechecks, not expectedentrycount/integrity hash. CurrentboundedsmallIPC budgets make actualAndroidpartialrowtruncation UNVERIFIED (Binder normally rejects oversizedtransactions ratherthan cutsstrings). Tests deliberatelytruncateone row and EXPECTpartialplan accepted. Source behaviorknown, no claim OSdoes silenttruncate. For malformed injected/internalserializedplan, output can disappear withoutfullplanrefusal atcodec level; mainservice full expectedoutputs reconciliation stillneedsallcallers. This is specificremainingquestion relatedmulti-destinationinvariant, not reproducedincident.
+
+## YouTube dual feed and UI preset behavior
+
+YouTubeIngest strict hostregex under youtube.com via StreamUrlValidator, hostnotorientationidentity. Fingerprint normalizesscheme/host/defaultport/path ignoresquery, streamKey final decodedpathsegment; compareactualkey acrossYouTubehosts, refuseverticalwithoutDirect/secondkey/samekey. Cannot verifymanualStudioverticalassociation fromhost/key; source explicitlysaysownercheck. readyForLiveTransition setIDs sharedmethod saysconnect butcallers populate media-readyIDs: priorLIVEwitnessgapB04-Q01 matters, not newAPIcall.
+
+YouTubeDualVerticalSettings persistsserver/plainprefs,keyKeystore; blankkeykeepstored, malformedkey whitespace/slash/?/#reject. save acceptsrtmp (notonlyTLSdespitetext) becauseclassifyvalid. publishUrl helper doesn'ttestenabled (callersmust), URL+keymemory; vaultsave returnsUnit with failurehandling requiresexistingStreamKeyVaultscope, no save-successproof inferred. read decryptskeypresence eachcall; settingsisEnabled cheapcounterpart. Invalidserverpreviousprefs not revalidated inpublishUrl; actualpreflightlater.
+
+NeuSettingsPresenter outputslabels from linked/selected/url/keypresence, notNETWORKLIVE. PresetsTwitchplaintextRTMP, YouTube/FBRTMPS, othersaccountserverblank withentitlement caveats. “TestPort” onlyURLshape, noTCP/API request; add/save helpers onlynametrim+URL/keypresence, don'tenforcemax48 unlikeactivitypolicy—musttraceactualsave. No connectionlatencyinvented. WholeUIonClick/concurrency stillunread.
+
+## Tests read
+
+DestinationPlanCodecTest entire347lines: roundtripdimensions/routes/sharedfirstprofile, describeSafe andBoundOutput.toString, unknownversion, partialrowdrop, blankURLdrop, fieldcount, specials/labels/build/snappedFPS. DoesNOTcompare nondefaultaudio/name, noEntry/Decoded.toStringsecretassertion, deliberatelyacceptsmixedshared/pipeline andpartialdecodedplans (servicemustrefuseinapplicableplans). SameOutputProfilesTest5functions fullcopy/8shared/refusedduplicates/missing/differentcap; SelectedVideoSettingsTest3selected-onlyquality/FPSgeometry/savedimmutability. Allpurefakes, noOSoractualpublicationtestsrun.
+
+## Next unresolved source
+
+Fullenginecallbacks/scheduler/sharedGL/sessioncleanup; CustomDestination/UI save-key/disclosure linkage; DestinationProfileCodecTest/YouTubeDualStream tests notfullyread; AppShell/OrientationAssignment/SceneRenderPlan/model/editor/importedmedia. No remainingbatch is declaredcomplete merelybecause neighboringhelperwasread.

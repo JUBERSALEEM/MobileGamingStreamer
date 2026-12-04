@@ -11,7 +11,7 @@ HARNESS_DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO="${1:-/home/user/MobileGamingStreamer}"
 cd "$REPO" || exit 2
 
-DIST=/usr/local/lib/python3.11/dist-packages
+DIST="${MGS_KOTLIN_TOOLS:-/usr/local/lib/python3.11/dist-packages}"
 JAVA="$DIST/jdk4py/java-runtime/bin/java"
 KJAR="$(echo "$DIST"/run_kotlin_kernel/jars/kotlin-jupyter-kernel-*-all.jar)"
 STDLIB="$(echo "$DIST"/run_kotlin_kernel/jars/kotlin-stdlib-*.jar | tr ' ' '\n' | grep -v sources | head -1)"

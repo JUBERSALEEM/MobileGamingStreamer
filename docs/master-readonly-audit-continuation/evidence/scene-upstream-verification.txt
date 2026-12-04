@@ -1,0 +1,2 @@
+Verified 49 exact upstream files and 16 documented adaptations at 5cff4582bbb5f1eb385cc4ef41e34cccf15e783f
+Source integrity only; Android compilation and MGS cutover are not validated.

@@ -11,7 +11,7 @@ class GoLiveFeedbackWiringTest(unittest.TestCase):
     def setUp(self):
         self.activity = (PACKAGE / 'MainActivity.kt').read_text()
         self.screen = (PACKAGE / 'StreamControlCentre.kt').read_text()
-        self.callback = self.activity.split('private fun acknowledgeGoLiveTap()', 1)[1].split('private fun startBroadcastFlow()', 1)[0]
+        self.callback = self.activity.split('private fun acknowledgeGoLiveTap(', 1)[1].split('private fun startBroadcastFlow()', 1)[0]
 
     def test_busy_state_precedes_preflight_and_allows_a_render_frame(self):
         self.assertLess(self.callback.index('goLiveTapPending = true'), self.callback.index('postOnAnimation'))
@@ -29,7 +29,10 @@ class GoLiveFeedbackWiringTest(unittest.TestCase):
         self.assertIn('goLiveTapGeneration += 1L', stop)
 
     def test_real_action_is_wired_to_ack_and_startup_is_visible(self):
-        self.assertIn('onGoLive = { acknowledgeGoLiveTap() }', self.activity)
+        action = self.activity.split('onGoLive = {', 1)[1].split('onOpenStartupGuide', 1)[0]
+        self.assertIn('startupGuideVisible = true', action)
+        self.assertIn('showStartupStage("DESTINATIONS"', action)
+        self.assertIn('if (reason != null) status = reason else acknowledgeGoLiveTap()', self.activity)
         self.assertIn('broadcastStarting = broadcastStarting || goLiveTapPending', self.activity)
         self.assertIn('CircularProgressIndicator(', self.screen)
         self.assertIn('text = status', self.screen)

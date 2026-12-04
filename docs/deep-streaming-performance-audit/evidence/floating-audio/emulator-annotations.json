@@ -1,0 +1,19 @@
+{
+  "run": 47159102107,
+  "source": "b32b214b01c7c7c985fe33016cf5ce469360acfc",
+  "emulatorJob": 144450568286,
+  "annotations": [
+    {
+      "message": "{\"passed\": 7, \"skipped\": 3, \"failed\": 0}",
+      "title": "Instrumentation counts"
+    },
+    {
+      "message": "app installed; launch Status ok and live PID verified; starting instrumentation",
+      "title": "Emulator stage"
+    },
+    {
+      "message": "boot completed",
+      "title": "Emulator stage"
+    }
+  ]
+}

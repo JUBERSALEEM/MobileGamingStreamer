@@ -130,7 +130,7 @@ class CaptureOwnershipTest {
         assertTrue("the holder check must run first", probe >= 0 && probe < session)
         val broadcastBranch = start.substring(
             start.indexOf("CaptureOwner.BROADCAST ->", probe),
-            start.indexOf("CaptureOwner.DIAGNOSTIC ->", probe)
+            start.indexOf("CaptureOwner.DESIGNER ->", probe)
         )
         assertFalse(
             "a duplicate START must never stop the live session it collides with",

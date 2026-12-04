@@ -76,6 +76,10 @@ internal class SessionScopedCallbacks(
     private val token: Long,
     private val target: DualOutputEngine.Callbacks
 ) : DualOutputEngine.Callbacks {
+    override fun onVideoFormat(id: String, width: Int, height: Int, error: String?) {
+        if (gate.accepts(token)) target.onVideoFormat(id, width, height, error)
+    }
+
     override fun onPipelineLive(id: String) {
         if (gate.accepts(token)) target.onPipelineLive(id)
     }

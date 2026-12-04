@@ -127,11 +127,10 @@ object YouTubeDirectApi {
         privacy: String,
         scheduledStartIso: String,
         /**
-         * YouTube's enableAutoStart. The single-output Direct path keeps the
-         * default (true): YouTube starts the broadcast on ingest. The
-         * Dual-stream path passes false: Studio's vertical layout editor needs
-         * Autostart off, and the app requests LIVE explicitly once the
-         * horizontal feed is confirmed on the wire.
+         * YouTube's enableAutoStart. The API helper retains its compatibility
+         * default; production passes false for single and dual output alike.
+         * The service owns the legal transition after exact-bound ingest is
+         * active, then confirms publication through an authoritative read.
          */
         enableAutoStart: Boolean = true
     ): YouTubeChatApi.ApiOutcome<DirectBroadcast?> {
@@ -183,7 +182,9 @@ object YouTubeDirectApi {
         // Only an EXPLICIT statement counts. A payload that omits the
         // field is unknown, not a contradiction, and inventing a
         // failure from silence would be its own dishonesty.
-        val created = parseBroadcast(JsonLite.parse(result.body))
+        val root = JsonLite.parse(result.body)
+        val storedAutoStart = root?.obj("contentDetails")?.bool("enableAutoStart")
+        val created = parseBroadcast(root)
         if (created != null && created.monitorStreamStated && created.monitorStreamEnabled) {
             return YouTubeChatApi.ApiOutcome.Error(
                 YouTubeChatApi.ApiError(
@@ -193,6 +194,12 @@ object YouTubeDirectApi {
                         "for the new broadcast, which cannot go live on ingest."
                 )
             )
+        }
+        if (storedAutoStart != null && storedAutoStart != enableAutoStart) {
+            return YouTubeChatApi.ApiOutcome.Error(YouTubeChatApi.ApiError(
+                result.code, "startupModeRejected",
+                "YouTube did not store the requested broadcast startup mode."
+            ))
         }
         return YouTubeChatApi.ApiOutcome.Ok(created)
     }

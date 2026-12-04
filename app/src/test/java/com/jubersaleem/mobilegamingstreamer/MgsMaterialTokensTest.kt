@@ -16,13 +16,15 @@ class MgsMaterialTokensTest {
     }
 
     @Test
-    fun neumorphismUsesOneToneSoEverySurfaceEqualsTheBackground() {
+    fun neumorphismKeepsSeparatePagePlateAndWellRoles() {
         for (base in listOf(ClayPalette, ClayDarkPalette)) {
             val neu = base.withMaterial(MgsMaterial.NEUMORPHISM)
             assertEquals(MgsMaterial.NEUMORPHISM, neu.material)
-            assertEquals(neu.background, neu.surface)
-            assertEquals(neu.background, neu.elevated)
-            assertEquals(neu.background, neu.inset)
+            assertEquals(base.background, neu.background)
+            assertEquals(base.surface, neu.surface)
+            assertEquals(base.elevated, neu.elevated)
+            assertEquals(base.inset, neu.inset)
+            assertTrue(neu.surface != neu.inset)
             // Text colours are unchanged, so contrast is still the palette's own.
             assertEquals(base.text, neu.text)
         }

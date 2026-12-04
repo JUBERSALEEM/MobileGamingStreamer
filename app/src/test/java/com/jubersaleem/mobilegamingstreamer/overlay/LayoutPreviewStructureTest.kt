@@ -9,7 +9,7 @@ import org.junit.Test
 
 /**
  * The debug layout preview must stay debug-only, must never claim a live
- * broadcast, and must never weaken the real bar's FLAG_SECURE.
+ * broadcast. Public metrics allow screenshots; expanded setup stays secure.
  */
 class LayoutPreviewStructureTest {
 
@@ -27,10 +27,26 @@ class LayoutPreviewStructureTest {
     fun thereIsNoExportedReceiverInAnyBuild() {
         // The preview is started by `run-as` from the app's own uid, so no
         // component is exported to other apps, debug or release.
-        assertFalse(
-            "debug manifest must not exist (it only declared the exported receiver)",
-            File("src/debug/AndroidManifest.xml").exists() || File("app/src/debug/AndroidManifest.xml").exists()
-        )
+        // A debug manifest now hosts non-exported synthetic projection fixtures.
+        // Assert the actual security boundary, not the absence of that file.
+        val debugManifest = file("src/debug/AndroidManifest.xml")
+        val document = javax.xml.parsers.DocumentBuilderFactory.newInstance()
+            .newDocumentBuilder().parse(debugManifest)
+        assertEquals("no debug receiver may be reintroduced", 0,
+            document.getElementsByTagName("receiver").length)
+        val allowed = setOf(".scene.ProjectionProbeActivity", ".scene.ProjectionProbeService")
+        for (tag in listOf("activity", "activity-alias", "service", "provider")) {
+            val components = document.getElementsByTagName(tag)
+            for (index in 0 until components.length) {
+                val attributes = components.item(index).attributes
+                assertEquals("$tag must stay private", "false",
+                    attributes.getNamedItem("android:exported")?.nodeValue)
+                assertTrue("only synthetic projection fixtures belong in debug manifest",
+                    attributes.getNamedItem("android:name")?.nodeValue in allowed)
+            }
+        }
+        assertFalse("synthetic capture components must not ship in release manifest",
+            text("src/main/AndroidManifest.xml").contains("ProjectionProbe"))
         val debugReceiver = listOf(
             File("src/debug/java/$pkgPath/overlay/DebugLayoutPreviewReceiver.kt"),
             File("app/src/debug/java/$pkgPath/overlay/DebugLayoutPreviewReceiver.kt")
@@ -59,12 +75,13 @@ class LayoutPreviewStructureTest {
     }
 
     @Test
-    fun theRealBarStaysSecureAndOnlyThePreviewDropsTheFlag() {
+    fun publicMetricsAllowScreenshotsButExpandedSetupRemainsSecure() {
         val service = text("src/main/java/$pkgPath/overlay/FloatingControlService.kt")
-        assertTrue(
-            "release bar must keep FLAG_SECURE",
-            service.contains("return if (layoutPreview) base else base or WindowManager.LayoutParams.FLAG_SECURE")
-        )
+        val flags = service.substringAfter("private fun dashboardWindowFlags()").substringBefore("private fun handleLayoutPreview")
+        assertFalse(flags.contains("FLAG_SECURE"))
+        assertTrue(service.contains("createPanel(type, secureFlags or WindowManager.LayoutParams.FLAG_SECURE)"))
+        val bubble = service.substringAfter("private fun createBubble()").substringBefore("val icon =")
+        assertFalse(bubble.contains("FLAG_SECURE"))
     }
 
     @Test

@@ -1,0 +1,419 @@
+{
+  "repository": "https://github.com/JUBERSALEEM/ARCSTREAM",
+  "branch": "arena/b0736c01-arcstream",
+  "commit": "5cff4582bbb5f1eb385cc4ef41e34cccf15e783f",
+  "files": [
+    {
+      "upstream": "app/src/main/java/com/arcstream/studio/capture/CameraCaptureProvider.kt",
+      "local": "scene-engine/src/main/java/com/arcstream/studio/capture/CameraCaptureProvider.kt",
+      "sha256": "8bd9dd69bc6aa1078795fbce3e8bc065b030c641020b61a72d0f0cc2c9889143"
+    },
+    {
+      "upstream": "app/src/main/java/com/arcstream/studio/capture/CameraPixelTransform.kt",
+      "local": "scene-engine/src/main/java/com/arcstream/studio/capture/CameraPixelTransform.kt",
+      "sha256": "68682074e36dd5ed26fd18352263d6e65d3f7286c4e766618d54c475f56b7a3b"
+    },
+    {
+      "upstream": "app/src/main/java/com/arcstream/studio/capture/CameraSourcePresentation.kt",
+      "local": "scene-engine/src/main/java/com/arcstream/studio/capture/CameraSourcePresentation.kt",
+      "sha256": "5fe7ed57fec96e08015439a6037b9d3322782607fea8d07da5fd1edc5b4778a1"
+    },
+    {
+      "upstream": "app/src/main/java/com/arcstream/studio/capture/ScreenCapture.kt",
+      "local": "scene-engine/src/main/java/com/arcstream/studio/capture/ScreenCapture.kt",
+      "sha256": "1ad3431424a40a18156c41f6c3af9a7d166dc5f9d56c3198cb672a0134a7450a"
+    },
+    {
+      "upstream": "app/src/main/java/com/arcstream/studio/capture/ScreenCaptureService.kt",
+      "local": "scene-engine/src/main/java/com/arcstream/studio/capture/ScreenCaptureService.kt",
+      "sha256": "e03a5b01f2bd3361a81662ffcb012eebe621c3bd07faf3be256acd64bc79379f"
+    },
+    {
+      "upstream": "app/src/main/java/com/arcstream/studio/engine/AnimatedFrameSizing.kt",
+      "local": "scene-engine/src/main/java/com/arcstream/studio/engine/AnimatedFrameSizing.kt",
+      "sha256": "f3170314e7709849935a2988db16e72d3f2c8b3790aa1584223a63ee8e67c600"
+    },
+    {
+      "upstream": "app/src/main/java/com/arcstream/studio/engine/AnimatedImageProvider.kt",
+      "local": "scene-engine/src/main/java/com/arcstream/studio/engine/AnimatedImageProvider.kt",
+      "sha256": "4d4557e04117faed3feaa561d76a566aa4bd138f3bdf0f12b126f28e8da65515"
+    },
+    {
+      "upstream": "app/src/main/java/com/arcstream/studio/engine/BroadcastReliabilityDiagnostics.kt",
+      "local": "scene-engine/src/main/java/com/arcstream/studio/engine/BroadcastReliabilityDiagnostics.kt",
+      "sha256": "e482d3c2e8ed97989ace9b82ab45faaa635f581264c9fa89689be836339ca29b"
+    },
+    {
+      "upstream": "app/src/main/java/com/arcstream/studio/engine/BroadcastSceneHolder.kt",
+      "local": "scene-engine/src/main/java/com/arcstream/studio/engine/BroadcastSceneHolder.kt",
+      "sha256": "35082aef2c7caf9623acc97e81340e780729c17cedaada9f120e95ae4c4e3b9d"
+    },
+    {
+      "upstream": "app/src/main/java/com/arcstream/studio/engine/OutputSessions.kt",
+      "local": "scene-engine/src/main/java/com/arcstream/studio/engine/OutputSessions.kt",
+      "sha256": "9e8d9baf0b02659e1b6bfe51f36d90126e261d88720af70d25046cba2d318cd0"
+    },
+    {
+      "upstream": "app/src/main/java/com/arcstream/studio/engine/SceneCompositor.kt",
+      "local": "scene-engine/src/main/java/com/arcstream/studio/engine/SceneCompositor.kt",
+      "sha256": "a2f7d8f48602401e461f9b80325ed2a3e635bbfe3019c537ae357b0d6edca1c1"
+    },
+    {
+      "upstream": "app/src/main/java/com/arcstream/studio/engine/VideoFrameProvider.kt",
+      "local": "scene-engine/src/main/java/com/arcstream/studio/engine/VideoFrameProvider.kt",
+      "sha256": "3220686e171d854b5f1f98b3a34e0a7c0636c84b658723f6a4653b628476f924"
+    },
+    {
+      "upstream": "app/src/main/java/com/arcstream/studio/ui/components/AddSourceSheet.kt",
+      "local": "scene-engine/src/main/java/com/arcstream/studio/ui/components/AddSourceSheet.kt",
+      "sha256": "af14c3fe0c0c78940dd6518779131351f092a83b5d1f943815b006d37a100840"
+    },
+    {
+      "upstream": "app/src/main/java/com/arcstream/studio/ui/components/MediaPicker.kt",
+      "local": "scene-engine/src/main/java/com/arcstream/studio/ui/components/MediaPicker.kt",
+      "sha256": "e80c7b38f3c117340e9ff5dfe18ebdd4160bef1793889f236ba9b0989d7fdaf8"
+    },
+    {
+      "upstream": "app/src/main/java/com/arcstream/studio/ui/components/NeumorphicComponents.kt",
+      "local": "scene-engine/src/main/java/com/arcstream/studio/ui/components/NeumorphicComponents.kt",
+      "sha256": "cbfbc588531c6fc0167f5f35f59277b5e0193734bbcbf08edd681e718a675712"
+    },
+    {
+      "upstream": "app/src/main/java/com/arcstream/studio/ui/components/PlatformIcons.kt",
+      "local": "scene-engine/src/main/java/com/arcstream/studio/ui/components/PlatformIcons.kt",
+      "sha256": "cc526f064ba2c0d77af9500c29299deff469f92e3cb5053aab91a82eb8f5c810"
+    },
+    {
+      "upstream": "app/src/main/java/com/arcstream/studio/ui/components/RtmpPlatforms.kt",
+      "local": "scene-engine/src/main/java/com/arcstream/studio/ui/components/RtmpPlatforms.kt",
+      "sha256": "abd45f6cd3db8bd096efbc36635d0b02f191f9f1339cb946bae84db8ef76a8ee"
+    },
+    {
+      "upstream": "app/src/main/java/com/arcstream/studio/ui/components/SceneBackgroundSheet.kt",
+      "local": "scene-engine/src/main/java/com/arcstream/studio/ui/components/SceneBackgroundSheet.kt",
+      "sha256": "17194b55c57482c1eea07deef7a11d1691d1359713c86986a6de4829d13883c8"
+    },
+    {
+      "upstream": "app/src/main/java/com/arcstream/studio/ui/components/SceneBackgroundView.kt",
+      "local": "scene-engine/src/main/java/com/arcstream/studio/ui/components/SceneBackgroundView.kt",
+      "sha256": "79b442148dcfc0539e57e5d6c98277e24ae8ffd7617a4b0fc95338c78942e554"
+    },
+    {
+      "upstream": "app/src/main/java/com/arcstream/studio/ui/components/SceneCanvas.kt",
+      "local": "scene-engine/src/main/java/com/arcstream/studio/ui/components/SceneCanvas.kt",
+      "sha256": "630bec85264e4b082956be22a51f5f7b2064c342b91c7f8d5125c898a316eebd"
+    },
+    {
+      "upstream": "app/src/main/java/com/arcstream/studio/ui/components/SceneEditorScreen.kt",
+      "local": "scene-engine/src/main/java/com/arcstream/studio/ui/components/SceneEditorScreen.kt",
+      "sha256": "b39d6dda22e36c198f803a5d3fc14ce26f2e4db17fd73fbfed03567cc0cbfedb"
+    },
+    {
+      "upstream": "app/src/main/java/com/arcstream/studio/ui/components/SourceCropSheet.kt",
+      "local": "scene-engine/src/main/java/com/arcstream/studio/ui/components/SourceCropSheet.kt",
+      "sha256": "e59d8fdced3800b4ab0e26708358b971ae52bbf9233ec743969af72f1e08c45a"
+    },
+    {
+      "upstream": "app/src/main/java/com/arcstream/studio/ui/components/TemplateGallerySheet.kt",
+      "local": "scene-engine/src/main/java/com/arcstream/studio/ui/components/TemplateGallerySheet.kt",
+      "sha256": "7fa2f062e06e634c13793f6c475e21482c4444029f584aeb3d92d7b1323c90bc"
+    },
+    {
+      "upstream": "app/src/main/java/com/arcstream/studio/ui/model/CameraLifecyclePolicy.kt",
+      "local": "scene-engine/src/main/java/com/arcstream/studio/ui/model/CameraLifecyclePolicy.kt",
+      "sha256": "ae7d7f8180813ff2156e548580409105cacabee434d154676c38b911c2b6db40"
+    },
+    {
+      "upstream": "app/src/main/java/com/arcstream/studio/ui/model/CameraZoomMath.kt",
+      "local": "scene-engine/src/main/java/com/arcstream/studio/ui/model/CameraZoomMath.kt",
+      "sha256": "a4354bb17cd69f1fa98eb8ad5e18c9380d33f63701d3a5785b69524c7fccb562"
+    },
+    {
+      "upstream": "app/src/main/java/com/arcstream/studio/ui/model/MediaDecodeSizing.kt",
+      "local": "scene-engine/src/main/java/com/arcstream/studio/ui/model/MediaDecodeSizing.kt",
+      "sha256": "149ad49ffe2a7ecf9bacb1695d88c6edd1d518b816c5919de236debd0f409e0b"
+    },
+    {
+      "upstream": "app/src/main/java/com/arcstream/studio/ui/model/SceneBackground.kt",
+      "local": "scene-engine/src/main/java/com/arcstream/studio/ui/model/SceneBackground.kt",
+      "sha256": "969fbe769ae4448109debc04b6ef2fd2f69ca28d28d494fe2eaeff522060032a"
+    },
+    {
+      "upstream": "app/src/main/java/com/arcstream/studio/ui/model/SceneGeometry.kt",
+      "local": "scene-engine/src/main/java/com/arcstream/studio/ui/model/SceneGeometry.kt",
+      "sha256": "849736a9593649f5f4278e500e81b95ebaeca92a3319a12fa75cacb6358709ac"
+    },
+    {
+      "upstream": "app/src/main/java/com/arcstream/studio/ui/model/ScenePointerCoordinates.kt",
+      "local": "scene-engine/src/main/java/com/arcstream/studio/ui/model/ScenePointerCoordinates.kt",
+      "sha256": "826f7893850420ff1baac953eeacb3f9776bc84fc0050a27142145f368acd421"
+    },
+    {
+      "upstream": "app/src/main/java/com/arcstream/studio/ui/model/SceneRenderPlan.kt",
+      "local": "scene-engine/src/main/java/com/arcstream/studio/ui/model/SceneRenderPlan.kt",
+      "sha256": "8daa3b7502d270ec9c8672388e871ac47f9df5c8195ae459ff1c96a45592817e"
+    },
+    {
+      "upstream": "app/src/main/java/com/arcstream/studio/ui/model/SceneStore.kt",
+      "local": "scene-engine/src/main/java/com/arcstream/studio/ui/model/SceneStore.kt",
+      "sha256": "8cf18a2062e71824296669262772e58d07cdaa06a11be83dc3189620519bf523"
+    },
+    {
+      "upstream": "app/src/main/java/com/arcstream/studio/ui/model/SceneTemplates.kt",
+      "local": "scene-engine/src/main/java/com/arcstream/studio/ui/model/SceneTemplates.kt",
+      "sha256": "7ba80c2faad2ff72833acad25416a2237ae6b098f101c65d5306158d6124ffee"
+    },
+    {
+      "upstream": "app/src/main/java/com/arcstream/studio/ui/model/SceneTransition.kt",
+      "local": "scene-engine/src/main/java/com/arcstream/studio/ui/model/SceneTransition.kt",
+      "sha256": "bbd333e0f2dff7156e84fd6021dcfc25da0a7bcdeed25b00bd2cd46f241d18f8"
+    },
+    {
+      "upstream": "app/src/main/java/com/arcstream/studio/ui/model/SourceCrop.kt",
+      "local": "scene-engine/src/main/java/com/arcstream/studio/ui/model/SourceCrop.kt",
+      "sha256": "28bcaed63991c79480ecd80d10c038bc36a8434fe448146e1865f340078a266f"
+    },
+    {
+      "upstream": "app/src/main/java/com/arcstream/studio/ui/model/StudioModels.kt",
+      "local": "scene-engine/src/main/java/com/arcstream/studio/ui/model/StudioModels.kt",
+      "sha256": "12f07de077c31fb1e4d0e56779c4facbc7ba16b2388f7d6afad5e8a7111753a7"
+    },
+    {
+      "upstream": "app/src/main/java/com/arcstream/studio/ui/model/TimerDisplay.kt",
+      "local": "scene-engine/src/main/java/com/arcstream/studio/ui/model/TimerDisplay.kt",
+      "sha256": "7c86cde4dd35864dbbe45bd8d6ff7478687f87dc5b1bfa00fe95c79075488d91"
+    },
+    {
+      "upstream": "app/src/main/java/com/arcstream/studio/ui/model/VideoPlaybackClock.kt",
+      "local": "scene-engine/src/main/java/com/arcstream/studio/ui/model/VideoPlaybackClock.kt",
+      "sha256": "b220320e83356d875642451e84c3fedcea053e5369f9183b0ed4694d24687bc2"
+    },
+    {
+      "upstream": "app/src/main/java/com/arcstream/studio/ui/motion/NeumorphicMotion.kt",
+      "local": "scene-engine/src/main/java/com/arcstream/studio/ui/motion/NeumorphicMotion.kt",
+      "sha256": "27550305d486f6aae35b219c6132d8b02141343dba2346d67711e80d8b1de979"
+    },
+    {
+      "upstream": "app/src/main/java/com/arcstream/studio/ui/theme/ArcTheme.kt",
+      "local": "scene-engine/src/main/java/com/arcstream/studio/ui/theme/ArcTheme.kt",
+      "sha256": "20d8fab81ed90d5fa24181d7fd231d5d0cbd355821cbc944f4f879cbafbe4d16"
+    },
+    {
+      "upstream": "app/src/main/java/com/arcstream/studio/ui/theme/ArcThemeStore.kt",
+      "local": "scene-engine/src/main/java/com/arcstream/studio/ui/theme/ArcThemeStore.kt",
+      "sha256": "b62ee1ddf77c3659cabcee9ca354abd510e69abd5ab21006fc4556c660178907"
+    },
+    {
+      "upstream": "app/src/test/java/com/arcstream/studio/capture/CameraPixelTransformTest.kt",
+      "local": "scene-engine/src/test/java/com/arcstream/studio/capture/CameraPixelTransformTest.kt",
+      "sha256": "6b8ac428728d52813107b5be7322f9ccd77cc628a9868c03fcd347ffecb92df9"
+    },
+    {
+      "upstream": "app/src/test/java/com/arcstream/studio/capture/CameraSourcePresentationTest.kt",
+      "local": "scene-engine/src/test/java/com/arcstream/studio/capture/CameraSourcePresentationTest.kt",
+      "sha256": "e6f27de219401b08da63a84c68c2900ad5792821397e315b31c9bec5df97a02f"
+    },
+    {
+      "upstream": "app/src/test/java/com/arcstream/studio/capture/ScreenFramePackingTest.kt",
+      "local": "scene-engine/src/test/java/com/arcstream/studio/capture/ScreenFramePackingTest.kt",
+      "sha256": "9950636ba29446d667bdd4ee3c488d152c7b263ce58da6f8616ff151329afb1e"
+    },
+    {
+      "upstream": "app/src/test/java/com/arcstream/studio/engine/AnimatedFrameSizingTest.kt",
+      "local": "scene-engine/src/test/java/com/arcstream/studio/engine/AnimatedFrameSizingTest.kt",
+      "sha256": "45a91cc717db37600cb88ec367f1b1613a8c1164973b86880a96af552f48a8ca"
+    },
+    {
+      "upstream": "app/src/test/java/com/arcstream/studio/ui/model/BroadcastModelTest.kt",
+      "local": "scene-engine/src/test/java/com/arcstream/studio/ui/model/BroadcastModelTest.kt",
+      "sha256": "f501c8ae67c9f4a2c8c2be4f4b9d291927c57f11adf5c462c7903c8d6634e55c"
+    },
+    {
+      "upstream": "app/src/test/java/com/arcstream/studio/ui/model/CameraLifecyclePolicyTest.kt",
+      "local": "scene-engine/src/test/java/com/arcstream/studio/ui/model/CameraLifecyclePolicyTest.kt",
+      "sha256": "df5ffb1f198efe6d9f307d2777e9093be917ed1cd67f1cdc76192e53420d3b0a"
+    },
+    {
+      "upstream": "app/src/test/java/com/arcstream/studio/ui/model/CameraScenePresentationTest.kt",
+      "local": "scene-engine/src/test/java/com/arcstream/studio/ui/model/CameraScenePresentationTest.kt",
+      "sha256": "cd1fe39fa3bcf0ffc2fc29d78ab7de91ef8fab50f5157e1cc34e81986116d0ed"
+    },
+    {
+      "upstream": "app/src/test/java/com/arcstream/studio/ui/model/CameraSourceStateTest.kt",
+      "local": "scene-engine/src/test/java/com/arcstream/studio/ui/model/CameraSourceStateTest.kt",
+      "sha256": "b33f25e7ecacb9db2f835246f95a808a6d2c0b54488f735980915fd965760226"
+    },
+    {
+      "upstream": "app/src/test/java/com/arcstream/studio/ui/model/CameraZoomMathTest.kt",
+      "local": "scene-engine/src/test/java/com/arcstream/studio/ui/model/CameraZoomMathTest.kt",
+      "sha256": "dc673dcc169d6748574e6f94d6e53171fe94a2cdbf23d027046532cfe2828a26"
+    },
+    {
+      "upstream": "app/src/test/java/com/arcstream/studio/ui/model/MediaDecodeSizingTest.kt",
+      "local": "scene-engine/src/test/java/com/arcstream/studio/ui/model/MediaDecodeSizingTest.kt",
+      "sha256": "6b421ce92020ec797a9a7229b64266d056e84aa3cf1ee3d0dc6f0ea3c2f17a68"
+    },
+    {
+      "upstream": "app/src/test/java/com/arcstream/studio/ui/model/SceneBandShapeTest.kt",
+      "local": "scene-engine/src/test/java/com/arcstream/studio/ui/model/SceneBandShapeTest.kt",
+      "sha256": "d3c656675977163dca591fdb9526e515cdd026dacde8b35cde3ed058d6a2617e"
+    },
+    {
+      "upstream": "app/src/test/java/com/arcstream/studio/ui/model/SceneFramingDefaultTest.kt",
+      "local": "scene-engine/src/test/java/com/arcstream/studio/ui/model/SceneFramingDefaultTest.kt",
+      "sha256": "b958e8e5b62e6ed6f522357616e3fc85eebdcfe63d5832eb7d52a8f33aeb8f2c"
+    },
+    {
+      "upstream": "app/src/test/java/com/arcstream/studio/ui/model/SceneGeometryTest.kt",
+      "local": "scene-engine/src/test/java/com/arcstream/studio/ui/model/SceneGeometryTest.kt",
+      "sha256": "8bd4e0263e08c4baf7b2e314bc51bd785cfafa2e8b89257688761059ccbe9c87"
+    },
+    {
+      "upstream": "app/src/test/java/com/arcstream/studio/ui/model/SceneOrderingTest.kt",
+      "local": "scene-engine/src/test/java/com/arcstream/studio/ui/model/SceneOrderingTest.kt",
+      "sha256": "b9cc2b29264fdea5a31eea774d26505755e0c6ac7af7b16ed4e8724a77e86622"
+    },
+    {
+      "upstream": "app/src/test/java/com/arcstream/studio/ui/model/ScenePointerCoordinatesTest.kt",
+      "local": "scene-engine/src/test/java/com/arcstream/studio/ui/model/ScenePointerCoordinatesTest.kt",
+      "sha256": "60c8980c31187cb25b0a953e0548f1810258bad5a72d0ee049c76af97ef22b02"
+    },
+    {
+      "upstream": "app/src/test/java/com/arcstream/studio/ui/model/SceneShareDefaultTest.kt",
+      "local": "scene-engine/src/test/java/com/arcstream/studio/ui/model/SceneShareDefaultTest.kt",
+      "sha256": "95d944cc1cd01a7e7a06675e79adcbf2ed8224a82e1854e4f65c5386cbf30ecb"
+    },
+    {
+      "upstream": "app/src/test/java/com/arcstream/studio/ui/model/SceneStoreTransformTest.kt",
+      "local": "scene-engine/src/test/java/com/arcstream/studio/ui/model/SceneStoreTransformTest.kt",
+      "sha256": "5260b85a11152e7eaddf5d167258125786264be8b514792f491d86bd069f719c"
+    },
+    {
+      "upstream": "app/src/test/java/com/arcstream/studio/ui/model/SceneTransitionTest.kt",
+      "local": "scene-engine/src/test/java/com/arcstream/studio/ui/model/SceneTransitionTest.kt",
+      "sha256": "4a9ddb733d77f9345ab38d5d0f22a67271c9ee40a6777032604ff9de3da2ee62"
+    },
+    {
+      "upstream": "app/src/test/java/com/arcstream/studio/ui/model/SourceCropTest.kt",
+      "local": "scene-engine/src/test/java/com/arcstream/studio/ui/model/SourceCropTest.kt",
+      "sha256": "7c16109fe25aa5fffe33caa1f73d502d28aadce9782616e62159c87daad51d56"
+    },
+    {
+      "upstream": "app/src/test/java/com/arcstream/studio/ui/model/TimerDisplayTest.kt",
+      "local": "scene-engine/src/test/java/com/arcstream/studio/ui/model/TimerDisplayTest.kt",
+      "sha256": "66fa57a33c1234fe5d1a10e2cba3135bcde216a6df7e585d66ad7215b713d098"
+    },
+    {
+      "upstream": "app/src/test/java/com/arcstream/studio/ui/model/VideoPlaybackClockTest.kt",
+      "local": "scene-engine/src/test/java/com/arcstream/studio/ui/model/VideoPlaybackClockTest.kt",
+      "sha256": "f783c35728169e4e6c7bbcbeca217ef9a4a5ce462070f1d7e8b971e6fabf316b"
+    },
+    {
+      "upstream": "app/src/androidTest/java/com/arcstream/studio/ui/components/SceneCanvasInteractionTest.kt",
+      "local": "scene-engine/src/androidTest/java/com/arcstream/studio/ui/components/SceneCanvasInteractionTest.kt",
+      "sha256": "78eb0ea91f1620c95f334e5254ec9fc8905330e979467fc508ef4a2e413529d1"
+    },
+    {
+      "upstream": "app/src/main/res/drawable/ic_stat_screen_share.xml",
+      "local": "scene-engine/src/main/res/drawable/ic_stat_screen_share.xml",
+      "sha256": "9cf72629b8aaeebfea57757394d45297f2eefdf5a5ac3896adfc6eed22810e2d"
+    },
+    {
+      "upstream": "app/src/main/java/com/arcstream/studio/ui/model/BroadcastOutput.kt",
+      "local": "scene-engine/src/main/java/com/arcstream/studio/ui/model/BroadcastOutput.kt",
+      "sha256": "b092f0be03238b0a707272a5aa4797363fb74fd01c038817a2df819bff137c16"
+    },
+    {
+      "upstream": "app/src/main/java/com/arcstream/studio/ui/model/EngineStatus.kt",
+      "local": "scene-engine/src/main/java/com/arcstream/studio/ui/model/EngineStatus.kt",
+      "sha256": "a50ec3ecef55a1572e32d13451f0f00c8fd37fd8395ee875bfd725bf182e1cc1"
+    }
+  ],
+  "adaptations": [
+    {
+      "local": "scene-engine/src/main/java/com/arcstream/studio/capture/ScreenCaptureService.kt",
+      "sha256": "fd28f9cc76ee4180adbce678242140cc4c67d40e2b7e578d690a06f35b24f0a2",
+      "reason": "Host capture arbitration and notifications; configurable bounded consumer pixel budget instead of universal preview downsampling; producer-thread serialized ImageReader teardown prevents concurrent native-plane release. Broadcast callers supply 30/60fps independently of the preview default; phase-preserving capture admission avoids refresh-rate aliasing before RGBA conversion. Bulk-pack ordinary RGBA planes for native Bitmap copy instead of per-pixel Kotlin conversion; retain unusual-stride fallback and immutable published frames. Native bitmap channel-layout is probed once; incompatible byte orders use explicit ARGB conversion. Opt-in bounded stage metrics record acquisition/copy/publication/throttle and live producer count without changing admission or pixels. Single-flight producer stop acknowledges serialized native close via a completion future; repeated stop cannot remove its pending cleanup. Reject queued callbacks from replaced readers; record attachment/replacement/release events. Record ImageReader listener arrival separately from acquisition/publication."
+    },
+    {
+      "local": "scene-engine/src/main/java/com/arcstream/studio/capture/CameraCaptureProvider.kt",
+      "sha256": "4801b0044b32691f6b763d11b3a71bed010668faa7e180a2075dfcfa7887b867",
+      "reason": "Recheck CAMERA permission immediately before CameraManager.openCamera and close allocated session resources on denial; preserves upstream capture while satisfying library lint and permission revocation safety."
+    },
+    {
+      "local": "scene-engine/src/main/java/com/arcstream/studio/ui/components/SceneEditorScreen.kt",
+      "sha256": "7cbcfbd49f8d4e0c9f2292af808921f6f14adf748e5df0b203ff2fc3f726e697",
+      "reason": "Persistent editor action shelf outside inspector scroll, short-window canvas sizing, and inclusion of real scene background in the editor preview model to match programme composition. Host-requested compact visual spacing, corners and text; no scene geometry or render-plan changes. Screen inspector controls the selected layer visibility rather than stopping the shared producer. Optional host-native canvas preview preserves independent scene editing during native broadcast."
+    },
+    {
+      "local": "scene-engine/src/main/java/com/arcstream/studio/engine/BroadcastSceneHolder.kt",
+      "sha256": "922e5930b41fa366f29bacee8a43b9f0d4b881021aaf2ad175f67fa783d5064e",
+      "reason": "Include host-frozen per-destination programmes in camera/video/animated-image/timer lifetime arbitration; one capture owner and shared source providers remain intact."
+    },
+    {
+      "local": "scene-engine/src/main/java/com/arcstream/studio/engine/VideoFrameProvider.kt",
+      "sha256": "630f6705939019d3413e3f75bdbc67c7352b78c9e909ee3d2c373ff9f9e72088",
+      "reason": "Replace 12fps per-frame retriever seeks/shared decoder worker with per-source sequential MediaCodec extraction, PTS-paced up-to-60fps publication, EOS-only loop seek/flush, bounded YUV bitmap conversion and explicit source-owned teardown. Media source audio remains separate."
+    },
+    {
+      "local": "scene-engine/src/main/java/com/arcstream/studio/ui/components/AddSourceSheet.kt",
+      "sha256": "10c3fb1ad6477dd52d50a1287c48dfdf25023dece4607987a6612edb24c6c130",
+      "reason": "Host-requested compact visual spacing, corners and text through shared tokens; touch bounds, scene geometry, render plans and behavior preserved."
+    },
+    {
+      "local": "scene-engine/src/main/java/com/arcstream/studio/ui/components/NeumorphicComponents.kt",
+      "sha256": "0425f6eb053840012e0aa8eb46e246ac796150c2ef62b3c4b98b6ae8a374f38e",
+      "reason": "Host-requested compact visual spacing, corners and text through shared tokens; touch bounds, scene geometry, render plans and behavior preserved. Host surface-skin composition local applies the app Glass/Clay/Neu renderer to raised plates and inset wells without modifying scene data, canvas gestures or programme rendering. Standalone fallback retained."
+    },
+    {
+      "local": "scene-engine/src/main/java/com/arcstream/studio/ui/components/PlatformIcons.kt",
+      "sha256": "17c14c7793e9ae07d48e64baa08f8fdb891d5857906b180a8ce8ec1d16724e27",
+      "reason": "Host-requested compact visual spacing, corners and text through shared tokens; touch bounds, scene geometry, render plans and behavior preserved."
+    },
+    {
+      "local": "scene-engine/src/main/java/com/arcstream/studio/ui/components/SceneBackgroundSheet.kt",
+      "sha256": "8611a88dadf88e4c00327000832d9953822574c29dcf4aba9e4c700161b50e97",
+      "reason": "Host-requested compact visual spacing, corners and text through shared tokens; touch bounds, scene geometry, render plans and behavior preserved."
+    },
+    {
+      "local": "scene-engine/src/main/java/com/arcstream/studio/ui/components/SourceCropSheet.kt",
+      "sha256": "0dc307b66e68b4de8b40dd3f8a48663ff586e4faee7dc5ea3df5c73fcf8ff011",
+      "reason": "Host-requested compact visual spacing, corners and text through shared tokens; touch bounds, scene geometry, render plans and behavior preserved."
+    },
+    {
+      "local": "scene-engine/src/main/java/com/arcstream/studio/ui/components/TemplateGallerySheet.kt",
+      "sha256": "419dae7e7ea5313b04daf799fe8cfc1b1d9cc3786fd047017f8370e4bf79c4d8",
+      "reason": "Host-requested compact visual spacing, corners and text through shared tokens; touch bounds, scene geometry, render plans and behavior preserved."
+    },
+    {
+      "local": "scene-engine/src/main/java/com/arcstream/studio/capture/ScreenCapture.kt",
+      "reason": "Reuse the existing shared screen service or in-flight consent; observe service lifecycle/size instead of treating each scene as a capture session. Do not claim LIVE before the service reports capture.",
+      "sha256": "42743716a2222706caac4be9024dbc1bc2f907b822ef9b361ce809d93099e61c"
+    },
+    {
+      "local": "scene-engine/src/main/java/com/arcstream/studio/ui/components/SceneCanvas.kt",
+      "reason": "Optional host-native preview under unchanged scene gesture/selection handles. Native preview borrows the existing OES owner and replaces CPU source bodies without duplicating projection or changing on-air scenes.",
+      "sha256": "44b73c45c02e992b8a45bdbc04ed6f3761849b189468192a4cce371dc1dfac1e"
+    },
+    {
+      "local": "scene-engine/src/main/java/com/arcstream/studio/ui/model/StudioModels.kt",
+      "reason": "Screen layers default to non-cropping Stretch in both orientations; choosing Stretch preserves the existing box. Explicit all-scenes stretch command preserves geometry/crops/other media and skips locked layers. Screen-only sampling preserves geometry; media Stretch restores assigned-band/full-frame expansion with regression tests. Honor explicit IN_BAND intent for narrow FIT images; manual transforms clear this intent.",
+      "sha256": "73fd624278754685e5a8b17fc8a9aeb37ae89144f90e581766a1f89f0c8bd9d6"
+    },
+    {
+      "local": "scene-engine/src/test/java/com/arcstream/studio/ui/model/SceneBandShapeTest.kt",
+      "reason": "Update screen-layer default expectations from cropped Fill to non-cropping Stretch; preserve independent band geometry assertions.",
+      "sha256": "57ef79c64264b2d52f1877d613644da2ba2135c32b10c70685aefea592786720"
+    },
+    {
+      "local": "scene-engine/src/test/java/com/arcstream/studio/ui/model/SceneShareDefaultTest.kt",
+      "reason": "Assert non-cropping Stretch screen defaults in both orientations, preserve explicit Fill-frame override and verify Stretch changes sampling without moving/resizing the existing box. Screen-only sampling preserves geometry; media Stretch restores assigned-band/full-frame expansion with regression tests.",
+      "sha256": "d224ade57c4f8b9c1a4bbf7b42489559dff4dfae06bcf4ba2bb11558ce8fa1bb"
+    },
+    {
+      "local": "scene-engine/src/main/java/com/arcstream/studio/ui/model/SourceCrop.kt",
+      "sha256": "724a3587363544e13aa2ee7cd9db6bf067bb69c4503091bb605f784ed5847426",
+      "reason": "Records the existing public contentAspectFor geometry contract used by the app-side native plan cache in previously qualified source. Formula is unchanged; original upstream hash retained in files."
+    }
+  ]
+}

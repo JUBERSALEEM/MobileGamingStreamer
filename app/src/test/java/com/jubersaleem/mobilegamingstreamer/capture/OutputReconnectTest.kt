@@ -28,6 +28,50 @@ class OutputReconnectTest {
         .onConnected(horizontal).onMediaSent(horizontal)
         .onConnected(vertical).onMediaSent(vertical)
 
+    @Test
+    fun repeatedReconnectHandshakesWithoutMediaDoNotResetRetryBudgetOrSibling() {
+        var set = bothLive().beginReconnect(vertical, FailureReason.TRANSPORT_FAILED)
+        repeat(OutputReconnectPolicy.MAX_ATTEMPTS) { index ->
+            set = set.reconnectAttemptStarted(vertical).onConnected(vertical)
+            assertEquals(PipelineState.CONNECTED, set.byId(vertical)!!.state)
+            assertEquals(index + 1, set.byId(vertical)!!.reconnectAttempts)
+            assertEquals(PipelineState.LIVE, set.byId(horizontal)!!.state)
+            // The media deadline expired: handshake alone is not a successful recovery.
+            set = set.beginReconnect(vertical, FailureReason.TRANSPORT_FAILED)
+        }
+        assertTrue(OutputReconnectPolicy.decide(
+            FailureReason.TRANSPORT_FAILED, set.byId(vertical)!!.reconnectAttempts
+        ) is OutputReconnectPolicy.Decision.GiveUp)
+        assertEquals(PipelineState.LIVE, set.byId(horizontal)!!.state)
+    }
+
+    @Test
+    fun startupTransportFailureRecoversWithoutStoppingLiveSibling() {
+        var set = PipelineSet(listOf(PipelineLifecycle(horizontal), PipelineLifecycle(vertical)))
+            .startAll().onConnected(horizontal).onMediaSent(horizontal)
+        set = set.beginReconnect(vertical, FailureReason.TRANSPORT_FAILED)
+        assertEquals(PipelineState.RECONNECTING, set.byId(vertical)!!.state)
+        assertTrue(set.sessionShouldContinue)
+        set = set.reconnectAttemptStarted(vertical).onConnected(vertical).onMediaSent(vertical)
+        assertTrue(set.allLive)
+        assertEquals(0, set.byId(vertical)!!.reconnectAttempts)
+    }
+
+    @Test
+    fun startupRetryExhaustionPreservesHealthySibling() {
+        var set = PipelineSet(listOf(PipelineLifecycle(horizontal), PipelineLifecycle(vertical)))
+            .startAll().onConnected(horizontal).onMediaSent(horizontal)
+        repeat(OutputReconnectPolicy.MAX_ATTEMPTS) {
+            set = set.beginReconnect(vertical, FailureReason.TRANSPORT_FAILED)
+                .reconnectAttemptStarted(vertical)
+        }
+        assertTrue(OutputReconnectPolicy.decide(FailureReason.TRANSPORT_FAILED,
+            set.byId(vertical)!!.reconnectAttempts) is OutputReconnectPolicy.Decision.GiveUp)
+        set = set.fail(vertical, FailureReason.TRANSPORT_FAILED)
+        assertTrue(set.sessionShouldContinue)
+        assertEquals(PipelineState.LIVE, set.byId(horizontal)!!.state)
+    }
+
     // ---- backoff and budget ------------------------------------------------
 
     @Test
@@ -134,10 +178,12 @@ class OutputReconnectTest {
     }
 
     @Test
-    fun aRecoveryCannotStartFromStartupBecauseStartupFailuresAreFinal() {
+    fun startupTransportFailureEntersBoundedRecovery() {
         val starting = PipelineSet(listOf(PipelineLifecycle(vertical))).startAll()
         val result = starting.beginReconnect(vertical, FailureReason.TRANSPORT_FAILED)
-        assertEquals(PipelineState.STARTING, result.byId(vertical)!!.state)
+        assertEquals(PipelineState.RECONNECTING, result.byId(vertical)!!.state)
+        assertEquals(0, result.byId(vertical)!!.reconnectAttempts)
+        assertTrue(result.sessionShouldContinue)
     }
 
     @Test

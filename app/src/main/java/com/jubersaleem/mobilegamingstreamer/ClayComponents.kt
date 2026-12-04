@@ -1,5 +1,11 @@
 package com.jubersaleem.mobilegamingstreamer
 
+import com.jubersaleem.mobilegamingstreamer.sceneengine.CompactUiMetrics
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactSpace
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactCorner
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactSp
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactLineSp
+
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -11,6 +17,7 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.alpha
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -31,10 +38,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material3.Icon
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.TextField
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -96,20 +105,22 @@ fun ClayButton(
     style: ClayButtonStyle = ClayButtonStyle.Filled,
     icon: ImageVector? = null
 ) {
+    val haptics = rememberStudioHaptics()
     val p = LocalMgsPalette.current
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
         targetValue = if (pressed && enabled) 0.97f else 1f,
-        animationSpec = tween(durationMillis = 130),
+        animationSpec = tween(durationMillis = CompactUiMetrics.PRESS_MS),
         label = "clayButtonScale"
     )
     val pressFraction by animateFloatAsState(
         targetValue = if (pressed && enabled) 1f else 0f,
-        animationSpec = tween(durationMillis = 130),
+        animationSpec = tween(durationMillis = CompactUiMetrics.PRESS_MS),
         label = "clayButtonPress"
     )
-    val shape = RoundedCornerShape(20.dp)
+    val glass = p.material == MgsMaterial.GLASS || p.material == MgsMaterial.HYBRID
+    val shape = if (glass) RoundedCornerShape(50) else RoundedCornerShape(26.compactCorner)
     val contentColor = if (style == ClayButtonStyle.Filled) p.onPrimary else p.text
     // ProGlass button template: Control rank, concave while pressed (press inverts the bevel).
     // Clay inverts the bevel on press. Glass and Neumorphism use [pressFraction] instead.
@@ -126,6 +137,15 @@ fun ClayButton(
     }
     Box(
         modifier = modifier
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                enabled = enabled,
+                onClickLabel = label,
+                role = Role.Button,
+                onClick = { haptics.click(); onClick() }
+            )
+            .minimumInteractiveComponentSize() // Click/semantics encloses the full 48dp layout.
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
@@ -136,26 +156,18 @@ fun ClayButton(
                 shape = shape,
                 fill = fillColor,
                 relief = relief,
-                rank = ClayRank.Control,
+                rank = if (glass && style != ClayButtonStyle.Filled) ClayRank.Chip else ClayRank.Control,
                 drop = style != ClayButtonStyle.Inset,
                 state = MgsSurfaceState(pressed = pressFraction)
             )
             .clip(shape)
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                enabled = enabled,
-                onClickLabel = label,
-                role = Role.Button,
-                onClick = onClick
-            )
-            .heightIn(min = 50.dp)
-            .padding(horizontal = 18.dp, vertical = 13.dp),
+            .heightIn(min = if (glass) 40.dp else 48.dp)
+            .padding(horizontal = 12.compactSpace, vertical = if (glass) 6.dp else 10.compactSpace),
         contentAlignment = Alignment.Center
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.compactSpace)
         ) {
             if (icon != null) {
                 Icon(
@@ -168,10 +180,13 @@ fun ClayButton(
             Text(
                 text = label,
                 color = contentColor,
-                fontSize = 12.sp,
+                fontSize = 12.compactSp,
                 fontWeight = FontWeight.ExtraBold,
-                letterSpacing = 0.9.sp,
-                maxLines = 1
+                modifier = Modifier.weight(1f, fill = false),
+                lineHeight = 16.compactLineSp,
+                letterSpacing = 0.2.sp,
+                maxLines = 2,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center
             )
         }
     }
@@ -196,16 +211,21 @@ fun ClayTextField(
     val p = LocalMgsPalette.current
     val interactionSource = remember { MutableInteractionSource() }
     val focused by interactionSource.collectIsFocusedAsState()
-    OutlinedTextField(
+    val glass = p.material == MgsMaterial.GLASS || p.material == MgsMaterial.HYBRID
+    val fieldShape = if (glass && singleLine) RoundedCornerShape(50) else RoundedCornerShape(24.dp)
+    // One surface owner: Material supplies editing/selection/IME, never a second border or fill.
+    val fieldSurface = if (p.material == MgsMaterial.CLAY) Modifier.clayMaterial(
+        p, fieldShape, p.elevated, rank = ClayRank.Control,
+        state = MgsSurfaceState(focused = focused)
+    ) else clayInsetModifier(fieldShape, rim = false, state = MgsSurfaceState(focused = focused))
+    TextField(
         value = value,
         onValueChange = onValueChange,
-        modifier = modifier.then(
-            clayInsetModifier(RoundedCornerShape(18.dp), rim = false, state = MgsSurfaceState(focused = focused))
-        ),
+        modifier = modifier.then(fieldSurface),
         interactionSource = interactionSource,
         singleLine = singleLine,
-        textStyle = TextStyle(fontFamily = if (mono) FontFamily.Monospace else null),
-        label = { Text(label, fontSize = 12.sp) },
+        textStyle = TextStyle(fontFamily = if (mono) StudioMono else MaterialTheme.typography.bodyLarge.fontFamily),
+        label = { Text(label, fontSize = 12.compactSp) },
         leadingIcon = if (leadingIcon != null) {
             {
                 Icon(
@@ -219,7 +239,20 @@ fun ClayTextField(
             null
         },
         visualTransformation = if (password) PasswordVisualTransformation() else VisualTransformation.None,
-        shape = RoundedCornerShape(18.dp)
+        shape = fieldShape,
+        colors = TextFieldDefaults.colors(
+            focusedContainerColor = Color.Transparent,
+            unfocusedContainerColor = Color.Transparent,
+            disabledContainerColor = Color.Transparent,
+            errorContainerColor = Color.Transparent,
+            focusedIndicatorColor = Color.Transparent,
+            unfocusedIndicatorColor = Color.Transparent,
+            disabledIndicatorColor = Color.Transparent,
+            errorIndicatorColor = Color.Transparent,
+            focusedTextColor = p.text, unfocusedTextColor = p.text,
+            cursorColor = p.primaryInk,
+            focusedLabelColor = p.primaryInk, unfocusedLabelColor = p.muted
+        )
     )
 }
 
@@ -243,40 +276,38 @@ fun ClayOptionGroup(
      */
     enabledOptions: Set<String>? = null
 ) {
+    val haptics = rememberStudioHaptics()
     val p = LocalMgsPalette.current
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.compactSpace)) {
         Text(
             text = title.uppercase(),
             color = p.muted,
-            fontSize = 9.sp,
+            fontSize = 9.compactSp,
             fontWeight = FontWeight.ExtraBold,
             letterSpacing = 1.1.sp
         )
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .then(clayInsetModifier(RoundedCornerShape(20.dp)))
-                .selectableGroup()
-                .padding(5.dp),
-            horizontalArrangement = Arrangement.spacedBy(5.dp)
-        ) {
-            options.forEach { option ->
+        val rows = if (options.size > 4) options.chunked(2) else listOf(options)
+        Column(Modifier.fillMaxWidth().then(clayInsetModifier(RoundedCornerShape(28.dp)))
+            .selectableGroup().padding(5.compactSpace), verticalArrangement = Arrangement.spacedBy(4.compactSpace)) {
+            rows.forEach { row ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.compactSpace)) {
+                    row.forEach { option ->
                 val chosen = option == selected
                 val enabled = enabledOptions?.contains(option) ?: true
-                val itemShape = RoundedCornerShape(16.dp)
+                val itemShape = RoundedCornerShape(50)
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .heightIn(min = 52.dp)
+                        .heightIn(min = 48.dp)
                         .alpha(if (enabled) 1f else 0.35f)
                         .then(
                             if (chosen) {
                                 Modifier.clayMaterial(
                                     palette = p,
                                     shape = itemShape,
-                                    fill = p.surface,
+                                    fill = p.elevated,
                                     rank = ClayRank.Control,
-                                    state = MgsSurfaceState(selected = true)
+                                    state = MgsSurfaceState.REST
                                 )
                             } else {
                                 Modifier
@@ -287,16 +318,27 @@ fun ClayOptionGroup(
                             selected = chosen,
                             enabled = enabled,
                             role = Role.RadioButton
-                        ) { onSelect(option) },
+                        ) {
+                            if (StudioMotionPolicy.selectionFeedback(enabled, chosen)) {
+                                haptics.selection(); onSelect(option)
+                            }
+                        },
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = option + suffix,
+                        text = (if (option == "NEUMORPHISM") "NEU" else option) + suffix,
                         color = if (chosen) p.primaryInk else p.muted,
-                        fontSize = 11.sp,
+                        fontSize = 11.compactSp,
                         fontWeight = if (chosen) FontWeight.ExtraBold else FontWeight.SemiBold,
-                        maxLines = 1
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp),
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        lineHeight = 15.compactLineSp,
+                        maxLines = 2
                     )
+                }
+
+                    }
+                    if (row.size < rows.first().size) Spacer(Modifier.weight(1f))
                 }
             }
         }
@@ -316,33 +358,36 @@ fun ClayToggleRow(
     onCheckedChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val haptics = rememberStudioHaptics()
     val p = LocalMgsPalette.current
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .then(clayInsetModifier(RoundedCornerShape(20.dp), state = MgsSurfaceState(selected = checked)))
-            .toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
+            .then(if (p.material == MgsMaterial.NEUMORPHISM)
+                Modifier.clayMaterial(p, RoundedCornerShape(24.compactCorner), p.elevated, rank = ClayRank.Control)
+                else clayInsetModifier(RoundedCornerShape(28.dp), state = MgsSurfaceState(selected = checked)))
+            .toggleable(value = checked, role = Role.Switch, onValueChange = { haptics.selection(); onCheckedChange(it) })
+            .padding(horizontal = 14.compactSpace, vertical = 12.compactSpace),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
+        horizontalArrangement = Arrangement.spacedBy(12.compactSpace)
     ) {
         Column(
             modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
+            verticalArrangement = Arrangement.spacedBy(2.compactSpace)
         ) {
-            Text(title, color = p.text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-            Text(description, color = p.muted, fontSize = 10.sp, lineHeight = 14.sp)
+            Text(title, color = p.text, fontSize = 12.compactSp, fontWeight = FontWeight.SemiBold)
+            Text(description, color = p.muted, fontSize = 10.compactSp, lineHeight = 14.compactLineSp)
         }
         Switch(
             checked = checked,
             onCheckedChange = null,
             colors = SwitchDefaults.colors(
                 checkedThumbColor = Color.White,
-                checkedTrackColor = p.primary,
-                checkedBorderColor = p.primaryDeep,
+                checkedTrackColor = if (p.material == MgsMaterial.NEUMORPHISM) p.success else p.primary,
+                checkedBorderColor = if (p.material == MgsMaterial.NEUMORPHISM) Color.Transparent else p.primaryDeep,
                 uncheckedThumbColor = p.highlight,
                 uncheckedTrackColor = p.surfaceDeep,
-                uncheckedBorderColor = p.clayEdge
+                uncheckedBorderColor = if (p.material == MgsMaterial.NEUMORPHISM) Color.Transparent else p.clayEdge
             )
         )
     }
@@ -360,65 +405,8 @@ fun ClayNavDock(
     onSelect: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val p = LocalMgsPalette.current
-    val dockShape = RoundedCornerShape(30.dp)
-    val itemShape = RoundedCornerShape(20.dp)
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .then(clayRaisedModifier(dockShape, ClayDepth.Medium))
-            .padding(horizontal = 9.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .then(clayInsetModifier(RoundedCornerShape(24.dp)))
-                .selectableGroup()
-                .padding(5.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            items.forEach { item ->
-                val chosen = item.route == selected
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .then(
-                            if (chosen) {
-                                Modifier.clayMaterial(
-                                    palette = p,
-                                    shape = itemShape,
-                                    fill = p.surface,
-                                    rank = ClayRank.Control,
-                                    state = MgsSurfaceState(selected = true)
-                                )
-                            } else {
-                                Modifier
-                            }
-                        )
-                        .clip(itemShape)
-                        .selectable(selected = chosen, role = Role.Tab) { onSelect(item.route) }
-                        .padding(vertical = 9.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(3.dp)
-                ) {
-                    Icon(
-                        imageVector = item.icon,
-                        contentDescription = null,
-                        modifier = Modifier.size(20.dp),
-                        tint = if (chosen) p.primaryInk else p.muted
-                    )
-                    Text(
-                        text = item.label,
-                        color = if (chosen) p.primaryInk else p.muted,
-                        fontSize = 9.sp,
-                        fontWeight = if (chosen) FontWeight.ExtraBold else FontWeight.SemiBold,
-                        maxLines = 1
-                    )
-                }
-            }
-        }
-    }
+    NeuNavDock(items = items, selected = selected, onSelect = onSelect, modifier = modifier,
+        selectedState = MgsSurfaceState(selected = true))
 }
 
 /** Sculpted clay dialog used for every modal prompt. */
@@ -440,17 +428,19 @@ fun ClayDialog(
     ) {
         Column(
             modifier = modifier
-                .padding(horizontal = 22.dp)
+                .studioPopupEntrance()
+                .dismissOnLongDownSwipe(onDismiss)
+                .padding(horizontal = 22.compactSpace)
                 .widthIn(max = 460.dp)
-                .then(clayRaisedModifier(RoundedCornerShape(32.dp), ClayDepth.Deep))
-                .padding(22.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+                .then(clayRaisedModifier(RoundedCornerShape(32.compactCorner), ClayDepth.Deep))
+                .padding(22.compactSpace),
+            verticalArrangement = Arrangement.spacedBy(14.compactSpace)
         ) {
-            Text(title, color = p.text, fontSize = 17.sp, fontWeight = FontWeight.Black)
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) { body() }
+            Text(title, color = p.text, fontSize = 17.compactSp, fontWeight = FontWeight.Black)
+            Column(verticalArrangement = Arrangement.spacedBy(12.compactSpace)) { body() }
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(10.compactSpace)
             ) {
                 ClayButton(
                     label = dismissLabel,
@@ -494,15 +484,15 @@ fun ClayStatusPill(
     Row(
         modifier = modifier
             .then(clayInsetModifier(RoundedCornerShape(50)))
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            .padding(horizontal = 12.compactSpace, vertical = 8.compactSpace),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(7.dp)
+        horizontalArrangement = Arrangement.spacedBy(7.compactSpace)
     ) {
         Box(Modifier.size(8.dp).background(ink, CircleShape))
         Text(
             text = label,
             color = ink,
-            fontSize = 10.sp,
+            fontSize = 10.compactSp,
             fontWeight = FontWeight.ExtraBold,
             letterSpacing = 0.8.sp
         )
@@ -523,20 +513,20 @@ fun ClayStat(
     val p = LocalMgsPalette.current
     Column(
         modifier = modifier
-            .then(clayInsetModifier(RoundedCornerShape(18.dp)))
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(5.dp)
+            .then(clayInsetModifier(RoundedCornerShape(18.compactCorner)))
+            .padding(horizontal = 12.compactSpace, vertical = 10.compactSpace),
+        verticalArrangement = Arrangement.spacedBy(5.compactSpace)
     ) {
         Text(
             text = label.uppercase(),
             color = p.muted,
-            fontSize = 8.sp,
+            fontSize = 8.compactSp,
             fontWeight = FontWeight.Bold,
             letterSpacing = 0.9.sp
         )
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.spacedBy(6.compactSpace)
         ) {
             Box(
                 Modifier
@@ -546,9 +536,9 @@ fun ClayStat(
             Text(
                 text = value,
                 color = if (active) p.accentDeep else p.text,
-                fontSize = 11.sp,
+                fontSize = 11.compactSp,
                 fontWeight = FontWeight.ExtraBold,
-                fontFamily = FontFamily.Monospace,
+                fontFamily = StudioMono,
                 maxLines = 1
             )
         }
@@ -564,13 +554,14 @@ fun ClayMenuRow(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val haptics = rememberStudioHaptics()
     val p = LocalMgsPalette.current
-    val shape = RoundedCornerShape(22.dp)
+    val shape = RoundedCornerShape(50)
     val source = remember { MutableInteractionSource() }
     val rowPressed by source.collectIsPressedAsState()
     val pressFraction by animateFloatAsState(
         targetValue = if (rowPressed) 1f else 0f,
-        animationSpec = tween(durationMillis = 130),
+        animationSpec = tween(durationMillis = CompactUiMetrics.PRESS_MS),
         label = "clayMenuPress"
     )
     Row(
@@ -582,16 +573,17 @@ fun ClayMenuRow(
                 indication = null,
                 onClickLabel = title,
                 role = Role.Button,
-                onClick = onClick
+                onClick = { haptics.click(); onClick() }
             )
-            .padding(horizontal = 14.dp, vertical = 13.dp),
+            .heightIn(min = 48.dp)
+            .padding(horizontal = 14.compactSpace, vertical = 13.compactSpace),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
+        horizontalArrangement = Arrangement.spacedBy(12.compactSpace)
     ) {
         Box(
             modifier = Modifier
-                .size(40.dp)
-                .then(clayInsetModifier(RoundedCornerShape(14.dp))),
+                .size(36.dp)
+                .then(clayInsetModifier(RoundedCornerShape(14.compactCorner))),
             contentAlignment = Alignment.Center
         ) {
             Icon(
@@ -603,10 +595,10 @@ fun ClayMenuRow(
         }
         Column(
             modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
+            verticalArrangement = Arrangement.spacedBy(2.compactSpace)
         ) {
-            Text(title, color = p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-            Text(subtitle, color = p.muted, fontSize = 10.sp, lineHeight = 14.sp)
+            Text(title, color = p.text, fontSize = 13.compactSp, fontWeight = FontWeight.Bold)
+            Text(subtitle, color = p.muted, fontSize = 10.compactSp, lineHeight = 14.compactLineSp)
         }
         Icon(
             imageVector = Icons.Rounded.ChevronRight,
@@ -628,13 +620,14 @@ fun ClayIconButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val haptics = rememberStudioHaptics()
     val p = LocalMgsPalette.current
-    val shape = RoundedCornerShape(16.dp)
+    val shape = RoundedCornerShape(16.compactCorner)
     val source = remember { MutableInteractionSource() }
     val buttonPressed by source.collectIsPressedAsState()
     val pressFraction by animateFloatAsState(
         targetValue = if (buttonPressed) 1f else 0f,
-        animationSpec = tween(durationMillis = 130),
+        animationSpec = tween(durationMillis = CompactUiMetrics.PRESS_MS),
         label = "clayIconPress"
     )
     Box(
@@ -646,7 +639,7 @@ fun ClayIconButton(
                 indication = null,
                 onClickLabel = contentDescription,
                 role = Role.Button,
-                onClick = onClick
+                onClick = { haptics.click(); onClick() }
             ),
         contentAlignment = Alignment.Center
     ) {
@@ -674,10 +667,10 @@ fun ClayIconBadge(
     modifier: Modifier = Modifier
 ) {
     val p = LocalMgsPalette.current
-    val shape = RoundedCornerShape(14.dp)
+    val shape = RoundedCornerShape(14.compactCorner)
     Box(
         modifier = modifier
-            .size(40.dp)
+            .size(36.dp)
             .clayMaterial(palette = p, shape = shape, fill = containerColor, rank = ClayRank.Control)
             .clip(shape),
         contentAlignment = Alignment.Center
@@ -694,18 +687,9 @@ fun ClayIconBadge(
 /** Recessed clay colour chip used by the appearance card. */
 @Composable
 fun ClaySwatch(color: Color, modifier: Modifier = Modifier) {
-    Box(
-        modifier = modifier
-            .size(38.dp)
-            .then(clayRaisedModifier(RoundedCornerShape(13.dp), ClayDepth.Subtle)),
-        contentAlignment = Alignment.Center
-    ) {
-        Box(
-            Modifier
-                .size(18.dp)
-                .clip(CircleShape)
-                .background(color)
-        )
+    // A non-interactive palette sample should not look like a raised action button.
+    Box(modifier.height(24.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(18.dp).clip(CircleShape).background(color))
     }
 }
 
@@ -718,11 +702,11 @@ fun ClayPageHeader(
     modifier: Modifier = Modifier
 ) {
     val p = LocalMgsPalette.current
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(4.compactSpace)) {
         Text(
             text = eyebrow.uppercase(),
             color = p.primaryInk,
-            fontSize = 10.sp,
+            fontSize = 10.compactSp,
             fontWeight = FontWeight.ExtraBold,
             letterSpacing = 1.6.sp
         )
@@ -730,15 +714,15 @@ fun ClayPageHeader(
             text = title,
             modifier = Modifier.semantics { heading() },
             color = p.text,
-            fontSize = 22.sp,
-            fontWeight = FontWeight.Black,
+            fontSize = 22.compactSp,
+            fontWeight = FontWeight.ExtraBold,
             letterSpacing = (-0.2).sp
         )
         Text(
             text = subtitle,
             color = p.muted,
-            fontSize = 12.sp,
-            lineHeight = 17.sp
+            fontSize = 12.compactSp,
+            lineHeight = 17.compactLineSp
         )
     }
 }
@@ -751,7 +735,7 @@ fun ClaySectionLabel(text: String, modifier: Modifier = Modifier) {
         text = text.uppercase(),
         modifier = modifier,
         color = p.primaryInk,
-        fontSize = 10.sp,
+        fontSize = 10.compactSp,
         fontWeight = FontWeight.ExtraBold,
         letterSpacing = 1.4.sp
     )
@@ -770,6 +754,7 @@ fun ClayKeyValueRow(
     modifier: Modifier = Modifier
 ) {
     val p = LocalMgsPalette.current
+    val glass = p.material == MgsMaterial.GLASS || p.material == MgsMaterial.HYBRID
     val dotAlpha by animateFloatAsState(
         targetValue = if (accent) 1f else 0.55f,
         animationSpec = tween(durationMillis = 350),
@@ -778,14 +763,25 @@ fun ClayKeyValueRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 2.dp, vertical = 6.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
+            .then(if (p.material == MgsMaterial.NEUMORPHISM)
+                clayInsetModifier(RoundedCornerShape(20.compactCorner))
+                else Modifier.clayMaterial(p, RoundedCornerShape(50), p.elevated, rank = ClayRank.Control, drop = false))
+            .padding(horizontal = 12.compactSpace, vertical = 10.compactSpace),
+        horizontalArrangement = Arrangement.spacedBy(12.compactSpace),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(label, color = p.muted, fontSize = 12.sp)
+        Text(label, color = if (p.material == MgsMaterial.NEUMORPHISM) p.text else p.muted,
+            fontSize = 12.compactSp, lineHeight = 18.compactLineSp,
+            modifier = Modifier.weight(1f))
         Row(
+            modifier = (if (glass) Modifier.widthIn(max = 180.dp) else Modifier.weight(1f, fill = false))
+                .then(if (glass)
+                    Modifier.clayMaterial(p, RoundedCornerShape(50), p.inset,
+                        relief = ClayRelief.Concave, rank = ClayRank.Chip, drop = false)
+                    else Modifier)
+                .padding(horizontal = 8.compactSpace, vertical = 3.compactSpace),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.spacedBy(6.compactSpace, Alignment.End)
         ) {
             Box(
                 Modifier
@@ -795,11 +791,14 @@ fun ClayKeyValueRow(
             )
             Text(
                 text = value,
+                modifier = if (glass) Modifier.widthIn(max = 150.dp) else Modifier.weight(1f, fill = false),
+                textAlign = androidx.compose.ui.text.style.TextAlign.End,
                 color = if (accent) p.accentDeep else p.text,
-                fontSize = 10.sp,
+                fontSize = 12.sp,
+                lineHeight = 18.compactLineSp,
                 fontWeight = FontWeight.Bold,
-                fontFamily = FontFamily.Monospace,
-                letterSpacing = 0.6.sp
+                fontFamily = StudioMono,
+                letterSpacing = 0.sp
             )
         }
     }
@@ -812,7 +811,7 @@ fun ClayGroove(modifier: Modifier = Modifier) {
         modifier = modifier
             .fillMaxWidth()
             .height(6.dp)
-            .then(clayInsetModifier(RoundedCornerShape(3.dp)))
+            .then(clayInsetModifier(RoundedCornerShape(3.compactCorner)))
     )
 }
 
@@ -824,7 +823,7 @@ fun ClayButtonRow(
 ) {
     Row(
         modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.compactSpace),
         content = content
     )
 }

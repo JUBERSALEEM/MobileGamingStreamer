@@ -6,9 +6,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Structure rules for the Clay engine. A Compose dropShadow or innerShadow in a
- * Clay surface casts its shadow from the whole layer, text included. The ProGlass
- * rule is that text is never inside a shadow, so the Clay sources must not use them.
+ * Shape-mask shadows must not be confused with layer/content blur. Compose 1.9
+ * dropShadow(shape, ...) uses only the provided outline. Never regress to stacked
+ * solid strokes or a RenderEffect that blurs text and icons.
  */
 class ClayEngineStructureTest {
 
@@ -21,15 +21,14 @@ class ClayEngineStructureTest {
     }
 
     @Test
-    fun noClaySourceUsesAComposeShadowEffect() {
-        listOf(
-            "AppTheme.kt", "ClayComponents.kt", "ClayMaterial.kt", "ClayLighting.kt",
-            "GlassMaterial.kt", "NeuMaterial.kt", "MgsMaterialTokens.kt", "MgsStyleEngine.kt"
-        ).forEach { name ->
+    fun sculptedShadowsUseTheOutlineAndNeverBlurTextContent() {
+        listOf("ClayStudioMaterial.kt", "NeuMaterial.kt").forEach { name ->
             val source = text(name)
-            assertFalse("$name must not call dropShadow", source.contains("dropShadow("))
-            assertFalse("$name must not call innerShadow", source.contains("innerShadow("))
-            assertFalse("$name must not use graphics.shadow.Shadow", source.contains("graphics.shadow.Shadow"))
+            assertTrue("$name uses the shape mask", source.contains("dropShadow(shape, Shadow("))
+            assertTrue(source.contains("innerShadow(shape, Shadow("))
+            assertFalse(source.contains("Paint.Style.STROKE"))
+            assertFalse(source.contains("12 downTo 1"))
+            assertFalse(source.contains("RenderEffect"))
         }
     }
 

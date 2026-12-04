@@ -13,3 +13,13 @@ captures/
 
 # Local JVM harness scratch (compiled classes + file lists).
 tools/jvm-harness/out/
+
+# Python source-audit bytecode caches
+__pycache__/
+*.pyc
+
+# Agent-local compilers, upstream inspection checkouts and verification logs
+.cache/
+
+# Images are CI/local evidence, never source-controlled screenshots or references.
+*.[pP][nN][gG]

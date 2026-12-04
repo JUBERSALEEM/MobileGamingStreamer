@@ -47,9 +47,11 @@ class YouTubeDualWiringStructureTest {
         assertTrue(start > 0)
         val body = activity.substring(start, activity.indexOf("private fun customOutputUrl", start))
         val verticalBranch = body.indexOf("output.id == YouTubeDualVerticalSettings.OUTPUT_ID ->")
-        val fallback = body.indexOf("else -> customOutputUrl(output) ?: manualUrl")
+        val customBranch = body.indexOf("else -> customOutputUrl(output).orEmpty()")
         assertTrue("vertical URL branch missing", verticalBranch > 0)
-        assertTrue("generic fallback missing", fallback > verticalBranch)
+        assertTrue("custom endpoint resolution missing", customBranch > verticalBranch)
+        assertFalse("No custom destination may use another destination's legacy URL",
+            body.contains("customOutputUrl(output) ?: manualUrl"))
     }
 
     @Test
@@ -89,10 +91,10 @@ class YouTubeDualWiringStructureTest {
     }
 
 
-    // Autostart: dual broadcasts are created with enableAutoStart off, and only
-    // the dual path requests LIVE (once the horizontal feed is on the wire).
+    // Single and dual sessions use the same app-managed lifecycle authority.
+    // API/provisioning helper defaults stay compatible; production opts out of auto-start.
     @Test
-    fun dualBroadcastIsCreatedWithAutostartOffAndDirectStaysOn() {
+    fun productionSingleAndDualBroadcastsUseManagedStartup() {
         val api = src("direct/YouTubeDirectApi.kt")
         assertTrue(api.contains("enableAutoStart: Boolean = true"))
         assertTrue(api.contains("\$enableAutoStart,"))
@@ -100,21 +102,20 @@ class YouTubeDualWiringStructureTest {
         assertTrue(provisioning.contains("enableAutoStart: Boolean = true"))
         assertTrue(provisioning.contains("privacy, scheduledStartIso, enableAutoStart"))
         val activity = src("MainActivity.kt")
-        assertTrue(activity.contains("enableAutoStart = !dualPlanned"))
+        assertTrue(activity.contains("enableAutoStart = false"))
         assertTrue(activity.contains("it.id == YouTubeDualVerticalSettings.OUTPUT_ID"))
     }
 
     @Test
-    fun horizontalFeedRequestsLiveForDualBroadcastOnce() {
+    fun bothSelectedFeedsGateLiveTransitionOnce() {
         val service = src("capture/RtmpBroadcastService.kt")
         val callbacks = service.indexOf("override fun onPipelineLive(id: String)")
         assertTrue("dual onPipelineLive missing", callbacks > 0)
         val body = service.substring(callbacks, service.indexOf("override fun onPipelineReconnecting", callbacks))
-        assertTrue(body.contains("id == CustomDestinationPolicy.YOUTUBE_ID"))
+        assertTrue(body.contains("readyForLiveTransition(connectedYouTubeFeeds, verticalSelected)"))
         assertTrue(body.contains("!liveTransitionFired"))
         assertTrue(body.contains("startDirectLiveVerification(broadcastId)"))
-        // The vertical feed must never request the transition.
-        assertFalse(body.contains("YouTubeDualVerticalSettings.OUTPUT_ID"))
+        assertTrue(body.contains("YouTubeDualVerticalSettings.OUTPUT_ID"))
     }
 
     @Test

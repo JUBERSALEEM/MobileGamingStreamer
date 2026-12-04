@@ -1,0 +1,97 @@
+$ rg -n 'createVirtualDisplay|onCapturedContent|onFrameAvailable|updateTexImage|eglSwapBuffers|eglMakeCurrent|CAPTURE_NO_FRAMES|CAPTURE_RESIZE_NO_FRAMES|postDelayed|releaseAsync|join\(' app/src/main/java/com/jubersaleem/mobilegamingstreamer/{capture,scene} scene-engine/src/main/java/com/arcstream/studio/capture
+exit=0
+scene-engine/src/main/java/com/arcstream/studio/capture/ScreenCaptureService.kt:231: * `MediaProjection.createVirtualDisplay` mirrors the device display onto an [ImageReader]'s surface. The
+scene-engine/src/main/java/com/arcstream/studio/capture/ScreenCaptureService.kt:312:            virtualDisplay = projection.createVirtualDisplay(
+scene-engine/src/main/java/com/arcstream/studio/capture/ScreenCaptureService.kt:325:            handler.postDelayed(firstFrameDeadline, FIRST_FRAME_DEADLINE_MS)
+scene-engine/src/main/java/com/arcstream/studio/capture/ScreenCaptureService.kt:640:            override fun onCapturedContentResize(width: Int, height: Int) {
+scene-engine/src/main/java/com/arcstream/studio/capture/ScreenCaptureService.kt:680:        // MediaProjection.Callback.onCapturedContentResize. A default-display listener here races that
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/scene/SceneVideoPlayer.kt:191:    fun releaseAsync() {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/scene/SceneSource.kt:187:            // callbacks replace it, even while createVirtualDisplay is in flight.
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/scene/SceneSource.kt:195:                override fun onCapturedContentResize(width: Int, height: Int) {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/scene/SceneSource.kt:216:            val display = mediaProjection.createVirtualDisplay(
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/scene/SceneCompositorGL.kt:40: * `updateTexImage` → capture timestamp → controller offer → fullscreen OES
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/scene/SceneCompositorGL.kt:407:    override fun onFrameAvailable(ignored: SurfaceTexture?) {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/scene/SceneCompositorGL.kt:416:            surfaceTexture.updateTexImage()
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/scene/SceneCompositorGL.kt:441:            if (!EGL14.eglSwapBuffers(eglDisplay, eglSurface)) {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/scene/SceneCompositorGL.kt:445:                Log.e(TAG, "eglSwapBuffers failed")
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/scene/SceneCompositorGL.kt:520:        if (!EGL14.eglMakeCurrent(eglDisplay, eglSurface, eglSurface, eglContext)) {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/scene/SceneCompositorGL.kt:521:            throw RuntimeException("eglMakeCurrent failed")
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/scene/SceneCompositorGL.kt:613:            if (!EGL14.eglSwapBuffers(eglDisplay, eglSurface)) {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/scene/SceneCompositorGL.kt:614:                Log.e(TAG, "motion redraw eglSwapBuffers failed")
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/scene/SceneCompositorGL.kt:773:                EGL14.eglMakeCurrent(
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/scene/SceneCompositorGL.kt:1235:            glHandler?.postDelayed(dynamicTickRunnable, delayMs)
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/scene/SceneCompositorGL.kt:1295:            glHandler?.postDelayed(animTickRunnable, ANIM_TICK_MS)
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/scene/SceneCompositorGL.kt:2210:                    player.releaseAsync()
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/scene/SceneCompositorGL.kt:2238:                player.releaseAsync()
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/scene/SceneCompositorGL.kt:2335:                surfaceTexture.updateTexImage()
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/scene/SceneCompositorGL.kt:2394:                player.releaseAsync()
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/scene/ReferenceSceneSource.kt:92:            override fun onCapturedContentResize(width: Int, height: Int) {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/scene/ReferenceSceneSource.kt:114:            check(output != EGL14.EGL_NO_SURFACE && EGL14.eglMakeCurrent(display, output, output, context))
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/scene/ReferenceSceneSource.kt:131:            virtualDisplay = checkNotNull(projection.createVirtualDisplay("MGS-NativeScene", captureWidth,
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/scene/ReferenceSceneSource.kt:153:                        input!!.updateTexImage(); input!!.getTransformMatrix(matrix); hasFrame = true
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/scene/ReferenceSceneSource.kt:166:                        check(EGL14.eglSwapBuffers(display, output))
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/scene/ReferenceSceneSource.kt:170:                    if (active) handler.postDelayed(this, clock.nextWakeDelayMs(com.pedro.common.TimeUtils.getCurrentTimeNano()))
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/scene/ReferenceSceneSource.kt:185:                steps.attempt { EGL14.eglMakeCurrent(display, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT) }
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/ScreenCaptureService.kt:93:            virtualDisplay = projection?.createVirtualDisplay(
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/RtmpBroadcastService.kt:304:        handler.postDelayed(startupTimeout, STARTUP_TIMEOUT_MS)
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/RtmpBroadcastService.kt:333:            handler.postDelayed(reconnectRunnable, delayMs)
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/RtmpBroadcastService.kt:373:            handler.postDelayed(secondaryReconnectRunnable, delayMs)
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/RtmpBroadcastService.kt:394:                handler.postDelayed(this, 2_000L)
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/RtmpBroadcastService.kt:482:            handler.postDelayed(this, STREAM_HEALTH_CHECK_INTERVAL_MS)
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/RtmpBroadcastService.kt:1400:        handler.postDelayed(reauthTimeout, CaptureSessionPolicy.REAUTH_TIMEOUT_MS)
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/RtmpBroadcastService.kt:1803:                                handler.postDelayed(startupTimeout, STARTUP_TIMEOUT_MS)
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/RtmpBroadcastService.kt:1845:                            handler.postDelayed(streamHealthWatchdog, STREAM_HEALTH_CHECK_INTERVAL_MS)
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/RtmpBroadcastService.kt:1965:                                handler.postDelayed(streamHealthWatchdog, STREAM_HEALTH_CHECK_INTERVAL_MS)
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/RtmpBroadcastService.kt:2079:            // createVirtualDisplay on one projection throws, and even below
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/RtmpBroadcastService.kt:2263:            handler.postDelayed(startupTimeout, STARTUP_TIMEOUT_MS)
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/RtmpBroadcastService.kt:2378:                pendingDualRelease = engine.releaseAsync()
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/RtmpBroadcastService.kt:2425:        handler.postDelayed(dualStartupDeadline, STARTUP_TIMEOUT_MS)
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/RtmpBroadcastService.kt:2853:                handler.postDelayed(runnable, delayMs)
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/RtmpBroadcastService.kt:3573:            // releaseAsync, not release: this runs on the main looper from
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/RtmpBroadcastService.kt:3576:            pendingDualRelease = engine.releaseAsync()
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/ResourceCompletion.kt:42:        try { worker.join() }
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/ProcessedMixAudioSource.kt:202: override fun stop(){running=false;output=null;mixerThread?.interrupt();releaseResources();try{mixerThread?.join(300)}catch(_:InterruptedException){Thread.currentThread().interrupt()};mixerThread=null;micFrames.clear();gameFrames.clear();output=null}
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/PipelineLifecycle.kt:78:    CAPTURE_NO_FRAMES,
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/PipelineLifecycle.kt:80:    CAPTURE_RESIZE_NO_FRAMES,
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/PipelineLifecycle.kt:99:        CAPTURE_NO_FRAMES -> "screen capture produced no first frame"
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/PipelineLifecycle.kt:100:        CAPTURE_RESIZE_NO_FRAMES -> "screen capture delivered no fresh frame after resize"
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/PipelineLifecycle.kt:119:        CAPTURE_NO_FRAMES ->
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/PipelineLifecycle.kt:121:        CAPTURE_RESIZE_NO_FRAMES ->
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/OutputPipeline.kt:647:        }.join()
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/NativeScenePreview.kt:81:            if (!active.open || !EGL14.eglMakeCurrent(display, surface, surface, context)) return
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/NativeScenePreview.kt:91:            EGL14.eglSwapBuffers(display, surface)
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/NativeScenePreview.kt:96:            EGL14.eglMakeCurrent(display, previousDraw, previousRead, context)
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/DualOutputEngine.kt:68:     * On API 34+ calling createVirtualDisplay twice on one projection
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/DualOutputEngine.kt:187:        override fun onCapturedContentVisibilityChanged(isVisible: Boolean) {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/DualOutputEngine.kt:192:        override fun onCapturedContentResize(width: Int, height: Int) {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/DualOutputEngine.kt:373:            releaseAsync()
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/DualOutputEngine.kt:389:                glOk.set(eglMakeCurrentOnRenderThread() && setupGlOnRenderThread())
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/DualOutputEngine.kt:402:                EGL14.eglMakeCurrent(eglDisplay, EGL14.EGL_NO_SURFACE,
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/DualOutputEngine.kt:419:            releaseAsync()
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/DualOutputEngine.kt:430:    private fun eglMakeCurrentOnRenderThread(): Boolean {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/DualOutputEngine.kt:435:        val current = EGL14.eglMakeCurrent(eglDisplay, scratchSurface, scratchSurface, eglContext)
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/DualOutputEngine.kt:462:        // `updateTexImage` must only run after this fires, otherwise it
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/DualOutputEngine.kt:489:        // that calls createVirtualDisplay for a dual session.
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/DualOutputEngine.kt:490:        if (!createVirtualDisplay()) {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/DualOutputEngine.kt:531:            releaseAsync()
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/DualOutputEngine.kt:900:                    texture.updateTexImage()
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/DualOutputEngine.kt:908:                        releaseAsync()
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/DualOutputEngine.kt:925:                    releaseAsync()
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/DualOutputEngine.kt:949:                if (EGL14.eglMakeCurrent(
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/DualOutputEngine.kt:965:                    if (!EGL14.eglSwapBuffers(eglDisplay, pipeline.eglSurface)) {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/DualOutputEngine.kt:1264:    private fun createVirtualDisplay(): Boolean {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/DualOutputEngine.kt:1274:            virtualDisplay = projection.createVirtualDisplay(
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/DualOutputEngine.kt:1292:            Log.e(TAG, "createVirtualDisplay refused: " + sanitizeDiagnosticText(error.message ?: "unknown"))
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/DualOutputEngine.kt:1308:     * cannot be doing that at the same time: it re-enters `eglMakeCurrent`
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/DualOutputEngine.kt:1330:            EGL14.eglMakeCurrent(eglDisplay, scratchSurface, scratchSurface, eglContext)
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/DualOutputEngine.kt:1340:            releaseAsync()
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/DualOutputEngine.kt:1356:    fun releaseAsync(): java.util.concurrent.CompletableFuture<Unit> {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/DualOutputEngine.kt:1424:                try { worker.join() } catch (_: InterruptedException) { interrupted = true }
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/DualOutputEngine.kt:1429:        retiredReleases.values.forEach { pending -> retirementSteps.attempt { pending.join() } }
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/DualOutputEngine.kt:1449:                val current = EGL14.eglMakeCurrent(eglDisplay, scratchSurface, scratchSurface, eglContext)
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/DualOutputEngine.kt:1489:                    try { events.join() } catch (_: InterruptedException) { interrupted = true }
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/DualOutputEngine.kt:1500:                EGL14.eglMakeCurrent(
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/DestinationSceneGlRenderer.kt:83:            target.consumer.updateTexImage()
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/DestinationSceneGlRenderer.kt:154:        callbackThread?.let { if (it !== Thread.currentThread()) it.join(2_000L) }
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/H264SurfaceEncoder.kt:111:        try { drainThread?.join(1_000) } catch (_: InterruptedException) {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/CaptureFrameGate.kt:7:        if (everCaptured) FailureReason.CAPTURE_RESIZE_NO_FRAMES else FailureReason.CAPTURE_NO_FRAMES

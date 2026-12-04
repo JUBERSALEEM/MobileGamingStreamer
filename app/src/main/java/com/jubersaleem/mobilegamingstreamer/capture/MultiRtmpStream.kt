@@ -1,5 +1,7 @@
 package com.jubersaleem.mobilegamingstreamer.capture
 
+import com.jubersaleem.mobilegamingstreamer.sceneengine.VideoPipelineProbe as Probe
+
 import android.content.Context
 import android.media.MediaCodec
 import android.os.Build
@@ -57,6 +59,7 @@ class MultiRtmpStream(
             requestKeyframe()
         }
     }
+    private val keyframeCadence = KeyframeCadence()
     private val primaryClient = RtmpClient(primaryChecker)
     private val secondaryClient = RtmpClient(secondaryChecker)
     private val primaryStreamClient = RtmpStreamClient(primaryClient, keyframeListener)
@@ -68,7 +71,21 @@ class MultiRtmpStream(
     private val extraClients = CopyOnWriteArrayList<RtmpClient>()
     private val extraStreamClients = CopyOnWriteArrayList<RtmpStreamClient>()
 
+    // Encoder metadata may arrive before outputs #3+ are registered.
+    // Serialize registration and metadata publication so no late output misses it.
+    private var latestVideoCodec = VideoCodec.H264
+    private var latestAudioCodec = AudioCodec.AAC
+    private var latestAudioInfo: Pair<Int, Boolean>? = null
+    private data class VideoInfo(val sps: ByteArray, val pps: ByteArray?, val vps: ByteArray?)
+    private var latestVideoInfo: VideoInfo? = null
+
     override fun getStreamClient(): StreamBaseClient = dualClient
+
+    fun deliverySnapshot(slot: Int): com.pedro.rtmp.rtmp.DeliveryStats.Snapshot? = when (slot) {
+        0 -> primaryClient.deliveryStats.snapshot()
+        1 -> secondaryClient.deliveryStats.snapshot()
+        else -> extraClients.getOrNull(slot - 2)?.deliveryStats?.snapshot()
+    }
 
     /** Secondary output handle (telemetry + independent retry). */
     fun getSecondaryStreamClient(): RtmpStreamClient = secondaryStreamClient
@@ -87,7 +104,8 @@ class MultiRtmpStream(
      * RTMP(S) only — both multistream destinations are RTMP.
      */
     fun startSecondaryStream(endPoint: String) {
-        if (!endPoint.startsWith("rtmp", ignoreCase = true)) {
+        if (!(endPoint.startsWith("rtmp://", ignoreCase = true) ||
+                endPoint.startsWith("rtmps://", ignoreCase = true))) {
             onMainThreadHandler {
                 secondaryChecker.onConnectionFailed(
                     "Unsupported protocol. Only RTMP endpoints are supported."
@@ -131,8 +149,16 @@ class MultiRtmpStream(
      * client drops sends as a no-op, exactly like the parked
      * secondary in single-output sessions).
      */
+    @Synchronized
     fun addExtraOutput(checker: ConnectChecker): Int {
         val client = RtmpClient(checker)
+        client.setVideoCodec(latestVideoCodec)
+        client.setAudioCodec(latestAudioCodec)
+        latestAudioInfo?.let { (sampleRate, stereo) -> client.setAudioInfo(sampleRate, stereo) }
+        latestVideoInfo?.let { config ->
+            client.setVideoInfo(ByteBuffer.wrap(config.sps),
+                config.pps?.let { ByteBuffer.wrap(it) }, config.vps?.let { ByteBuffer.wrap(it) })
+        }
         extraClients.add(client)
         extraStreamClients.add(RtmpStreamClient(client, keyframeListener))
         return extraClients.size - 1
@@ -152,7 +178,8 @@ class MultiRtmpStream(
      */
     fun startExtraStream(index: Int, endPoint: String) {
         val client = extraClients.getOrNull(index) ?: return
-        if (!endPoint.startsWith("rtmp", ignoreCase = true)) {
+        if (!(endPoint.startsWith("rtmp://", ignoreCase = true) ||
+                endPoint.startsWith("rtmps://", ignoreCase = true))) {
             return
         }
         val resolution = super.getVideoResolution()
@@ -169,12 +196,14 @@ class MultiRtmpStream(
         }
     }
 
+    @Synchronized
     override fun setVideoCodecImp(codec: VideoCodec) {
         if (codec != VideoCodec.H264 && codec != VideoCodec.H265) {
             throw IllegalArgumentException(
                 "Unsupported codec: ${codec.name}. MultiRtmpStream only supports H264 and H265"
             )
         }
+        latestVideoCodec = codec
         primaryClient.setVideoCodec(codec)
         secondaryClient.setVideoCodec(codec)
         for (extra in extraClients) {
@@ -185,12 +214,14 @@ class MultiRtmpStream(
         }
     }
 
+    @Synchronized
     override fun setAudioCodecImp(codec: AudioCodec) {
         if (codec != AudioCodec.AAC) {
             throw IllegalArgumentException(
                 "Unsupported codec: ${codec.name}. MultiRtmpStream only supports AAC audio"
             )
         }
+        latestAudioCodec = codec
         primaryClient.setAudioCodec(codec)
         secondaryClient.setAudioCodec(codec)
         for (extra in extraClients) {
@@ -201,7 +232,9 @@ class MultiRtmpStream(
         }
     }
 
+    @Synchronized
     override fun onAudioInfoImp(sampleRate: Int, isStereo: Boolean) {
+        latestAudioInfo = sampleRate to isStereo
         primaryClient.setAudioInfo(sampleRate, isStereo)
         secondaryClient.setAudioInfo(sampleRate, isStereo)
         for (extra in extraClients) {
@@ -215,7 +248,8 @@ class MultiRtmpStream(
     override fun startStreamImp(endPoint: String) {
         // Keep the GenericStream contract: non-RTMP endpoints fail
         // loudly on the primary checker instead of half-starting.
-        if (!endPoint.startsWith("rtmp", ignoreCase = true)) {
+        if (!(endPoint.startsWith("rtmp://", ignoreCase = true) ||
+                endPoint.startsWith("rtmps://", ignoreCase = true))) {
             onMainThreadHandler {
                 primaryChecker.onConnectionFailed(
                     "Unsupported protocol. Only RTMP endpoints are supported."
@@ -247,6 +281,7 @@ class MultiRtmpStream(
     }
 
     override fun getAudioDataImp(audioBuffer: ByteBuffer, info: MediaCodec.BufferInfo) {
+        Probe.record(Probe.Stage.AUDIO_ENCODED, ptsNs = info.presentationTimeUs * 1000)
         try {
             primaryClient.sendAudio(audioBuffer, info)
         } catch (_: Exception) {
@@ -266,7 +301,12 @@ class MultiRtmpStream(
         }
     }
 
+    @Synchronized
     override fun onVideoInfoImp(sps: ByteBuffer, pps: ByteBuffer?, vps: ByteBuffer?) {
+        fun copy(buffer: ByteBuffer): ByteArray = ByteArray(buffer.remaining()).also {
+            buffer.duplicate().get(it)
+        }
+        latestVideoInfo = VideoInfo(copy(sps), pps?.let { copy(it) }, vps?.let { copy(it) })
         primaryClient.setVideoInfo(sps, pps, vps)
         secondaryClient.setVideoInfo(sps, pps, vps)
         for (extra in extraClients) {
@@ -278,9 +318,20 @@ class MultiRtmpStream(
     }
 
     override fun getVideoDataImp(videoBuffer: ByteBuffer, info: MediaCodec.BufferInfo) {
+        val sendAt = Probe.start()
+        if (info.size > 0 && info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0) {
+            Probe.record(Probe.Stage.ENCODED_VIDEO, ptsNs = info.presentationTimeUs * 1000)
+            val isKeyframe = info.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME != 0
+            if (keyframeCadence.onFrame(info.presentationTimeUs, isKeyframe)) requestKeyframe()
+            if (isKeyframe && (keyframeCadence.lastGapUs ?: 0L) > KeyframeCadence.WARNING_GAP_US) {
+                android.util.Log.w("MGS-MultiRtmp", "Observed shared-encoder keyframe gap exceeds 4 seconds")
+            }
+        }
         try {
             primaryClient.sendVideo(videoBuffer, info)
+            Probe.record(Probe.Stage.TRANSPORT_ENQUEUE, sendAt, queue = primaryClient.getItemsInCache())
         } catch (_: Exception) {
+            Probe.record(Probe.Stage.STAGE_ERROR)
         }
         try {
             secondaryClient.sendVideo(videoBuffer, info)

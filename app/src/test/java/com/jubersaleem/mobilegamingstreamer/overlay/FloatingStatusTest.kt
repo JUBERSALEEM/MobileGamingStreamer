@@ -9,6 +9,16 @@ import org.junit.Assert.assertFalse
 import org.junit.Test
 
 class FloatingStatusTest {
+    @org.junit.Test fun activeButStarvedPillShowsDegradedAndAllowsStop() {
+        org.junit.Assert.assertEquals(FloatingStatus.DEGRADED,
+            floatingStatusFor(com.jubersaleem.mobilegamingstreamer.BroadcastStatusKind.DEGRADED,
+                true, com.jubersaleem.mobilegamingstreamer.BroadcastStatusMessages.DEGRADED_PREFIX + "video starved", false))
+        org.junit.Assert.assertEquals("DEGRADED", FloatingStatus.DEGRADED.label())
+        org.junit.Assert.assertEquals(FloatingStatus.STOPPING,
+            floatingStatusFor(com.jubersaleem.mobilegamingstreamer.BroadcastStatusKind.DEGRADED,
+                true, com.jubersaleem.mobilegamingstreamer.BroadcastStatusMessages.DEGRADED_PREFIX + "video starved", true))
+    }
+
 
     /** Same derivation the service uses from its status broadcast. */
     private fun status(message: String, active: Boolean, stopRequested: Boolean = false): FloatingStatus {

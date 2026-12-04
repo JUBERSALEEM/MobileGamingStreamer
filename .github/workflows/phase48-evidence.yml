@@ -1,0 +1,116 @@
+name: Phase48 read-only archived test evidence
+on:
+  push:
+    branches: [arena/335c0c6e-mobilegamingstreamer]
+    paths: ['.github/workflows/phase48-evidence.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  evidence:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Retrieve archived exact native and JUnit output
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download 47095816247 -R "$GITHUB_REPOSITORY" -p 'performance-emulator-*' -D native
+          gh run download 47095816247 -R "$GITHUB_REPOSITORY" -p 'performance-verification-*' -D verification
+          python3 - <<'PY'
+          import pathlib,json,collections
+          for p in pathlib.Path('native').rglob('instrumentation.txt'):
+              t=p.read_text()
+              for i in range(0,len(t),2800):
+                  escaped=t[i:i+2800].replace('%','%25').replace('\n','%0A').replace('\r','%0D')
+                  print(f'::notice title=Archived instrumentation part {i//2800+1}::{escaped}')
+          for p in pathlib.Path('verification').rglob('current-junit.json'):
+              counts=collections.defaultdict(lambda:dict(tests=0,failures=0,errors=0,skipped=0))
+              for row in json.loads(p.read_text()):
+                  module=next((x for x in pathlib.Path(row['path']).parts if x in ('app','scene-engine','rtmp-transport')), 'unknown')
+                  for k in counts[module]:counts[module][k]+=row[k]
+              print('::notice title=Archived exact module totals::'+json.dumps(counts))
+          PY
+      - name: Retrieve latest candidate compiler failure
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download 47104815111 -R "$GITHUB_REPOSITORY" -p 'performance-verification-*' -D compiler
+          python3 - <<'PYCODE'
+          from pathlib import Path
+          for p in Path('compiler').rglob('build.log'):
+              lines=p.read_text().splitlines()
+              selected=[line for line in lines if any(x in line for x in ['e: ', 'error:', 'What went wrong', 'Caused by:', 'FAILURE:', 'Execution failed'])]
+              t='\n'.join(lines[:90])
+              for i in range(0,len(t),2800):
+                  escaped=t[i:i+2800].replace('%','%25').replace('\n','%0A').replace('\r','%0D')
+                  print(f'::notice title=Exact compiler failure part {i//2800+1}::{escaped}')
+          PYCODE
+      - name: Retrieve exact delivery binary identity and toolchain text
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download 47108410077 -R "$GITHUB_REPOSITORY" -p 'performance-candidate-*' -D delivery
+          python3 - <<'PYCODE'
+          from pathlib import Path
+          for name in ('apk-badging.txt','apk-signature.txt','apk-sha256.txt','source-commit.txt','source-tree.txt','build-start-utc.txt','java.txt','gradle.txt','output-metadata.json'):
+              for p in Path('delivery').rglob(name):
+                  t=p.read_text()
+                  if name=='apk-badging.txt':t=t.splitlines()[0]
+                  for i in range(0,len(t),2800):
+                      escaped=t[i:i+2800].replace('%','%25').replace('\n','%0A').replace('\r','%0D')
+                      print(f'::notice title=Delivery {name} part {i//2800+1}::{escaped}')
+          PYCODE
+      - name: Exact delivery subsystem counts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download 47108410077 -R "$GITHUB_REPOSITORY" -p 'performance-verification-*' -D delivery-tests
+          python3 - <<'PYCODE'
+          from pathlib import Path
+          import json
+          rows=[]
+          for p in Path('delivery-tests').rglob('current-junit.json'):
+              try:data=json.loads(p.read_text())
+              except (ValueError,UnicodeError):continue
+              if isinstance(data,list) and data and isinstance(data[0],dict) and 'tests' in data[0] and 'path' in data[0]:
+                  rows.extend(r for r in data if 'repeat' not in r['path'])
+          # Explicit class-name inventory accompanies each selection; categories overlap.
+          selectors={'EGL/render':('Mailbox','IsolatedEncoder','Render','Scene'), 'encoder':('Encoder','DestinationProfile','DualOutput','DestinationRouting'), 'thermal':('Thermal',), 'AV':('Audio','AvSync','Clock','Drift'), 'RTMP isolation':('DestinationDeliveryIsolation','Rtmp','Transport','Multistream')}
+          for category,terms in selectors.items():
+              selected=[r for r in rows if any(t.lower() in r['path'].lower() for t in terms)]
+              counts={k:sum(r[k] for r in selected) for k in ('tests','failures','errors','skipped')}
+              text=json.dumps({'category':category,'counts':counts,'classes':[Path(r['path']).name for r in selected]})
+              for i in range(0,len(text),2800):
+                  print('::notice title=Delivery subsystem '+category+' part '+str(i//2800+1)+'::'+text[i:i+2800].replace('%','%25'))
+          PYCODE
+      - name: Exact delivery native test statuses
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download 47108410077 -R "$GITHUB_REPOSITORY" -p 'performance-emulator-*' -D delivery-native
+          python3 - <<'PYCODE'
+          from pathlib import Path
+          for p in Path('delivery-native').rglob('instrumentation.txt'):
+              text=p.read_text()
+              for i in range(0,len(text),2800):
+                  print('::notice title=Delivery raw native part '+str(i//2800+1)+'::'+text[i:i+2800].replace('%','%25').replace('\n','%0A').replace('\r','%0D'))
+          PYCODE
+      - name: Deep audit first candidate failure and native evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download 47116839469 -R "$GITHUB_REPOSITORY" -p 'performance-verification-*' -D deep-first
+          gh run download 47116839469 -R "$GITHUB_REPOSITORY" -p 'performance-emulator-*' -D deep-native
+          python3 - <<'PYCODE'
+          from pathlib import Path
+          for root,pattern in [('deep-first','chat-repeat-*.log'),('deep-native','instrumentation.txt')]:
+              for p in Path(root).rglob(pattern):
+                  text=p.read_text()
+                  if root=='deep-first':
+                      if not any(x in text for x in ('FAILURE:','FAILED','Exception','error:')):continue
+                      text=text[-18000:]
+                  for i in range(0,len(text),2800):
+                      print('::notice title=Deep first '+p.name+' part '+str(i//2800+1)+'::'+text[i:i+2800].replace('%','%25').replace('\n','%0A').replace('\r','%0D'))
+          PYCODE

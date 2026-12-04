@@ -1,0 +1,142 @@
+package com.jubersaleem.mobilegamingstreamer.capture
+
+import android.graphics.SurfaceTexture
+import android.opengl.EGL14
+import android.opengl.EGLSurface
+import android.view.Surface
+import java.util.concurrent.atomic.AtomicReference
+
+/** Single local monitor, never owns projection. Reference counts keep UI teardown off the EGL owner. */
+internal object NativeScenePreviewRegistry {
+    // Metadata only: the owning GL thread retains the actual texture and projection.
+    val captureSession = androidx.compose.runtime.mutableStateOf(com.arcstream.studio.capture.ScreenCapture.Session())
+    private var captureEpoch = 0L
+    @Synchronized fun beginCapture(): Long {
+        captureEpoch++
+        captureSession.value = com.arcstream.studio.capture.ScreenCapture.Session(com.arcstream.studio.capture.ScreenCapture.State.REQUESTING)
+        return captureEpoch
+    }
+    @Synchronized fun publishCapture(epoch: Long, width: Int, height: Int) {
+        if (epoch != captureEpoch) return
+        val previous = captureSession.value
+        if (previous.state == com.arcstream.studio.capture.ScreenCapture.State.LIVE &&
+            previous.width == width && previous.height == height) return
+        captureSession.value = com.arcstream.studio.capture.ScreenCapture.Session(
+            com.arcstream.studio.capture.ScreenCapture.State.LIVE, width, height)
+    }
+    @Synchronized fun endCapture(epoch: Long) {
+        if (epoch != captureEpoch) return
+        captureEpoch++ // reject late publication and repeated release
+        captureSession.value = com.arcstream.studio.capture.ScreenCapture.Session(com.arcstream.studio.capture.ScreenCapture.State.ENDED)
+    }
+    class Request(val texture: SurfaceTexture, val sceneId: String, width: Int, height: Int) {
+        val surface = Surface(texture)
+        val draft = AtomicReference<com.arcstream.studio.ui.model.SceneState?>(null)
+        val size = AtomicReference(width to height)
+        @Volatile var open = true; private set
+        private var references = 1
+        @Synchronized fun retain(): Boolean {
+            if (!open) return false
+            references++; return true
+        }
+        @Synchronized fun release() {
+            check(references > 0)
+            if (--references == 0) { surface.release(); texture.release() }
+        }
+        @Synchronized fun close() { if (open) { open = false; release() } }
+    }
+    private val current = AtomicReference<Request?>()
+    fun attach(request: Request) { current.getAndSet(request)?.close() }
+    fun detach(request: Request) { current.compareAndSet(request, null); request.close() }
+    fun acquire(): Request? = current.get()?.takeIf { it.retain() }
+}
+
+/** Preview composition borrows the OES owner, but window presentation does not.
+ * A bounded RGBA handoff isolates a blocked UI BufferQueue/eglSwapBuffers from
+ * broadcast. Detached retirements retain request/context ownership until exit.
+ */
+internal class NativeScenePreview {
+    private val captureEpoch = NativeScenePreviewRegistry.beginCapture()
+    private val frameClock = PreviewFrameClock()
+    private var request: NativeScenePreviewRegistry.Request? = null
+    private var presenter: IsolatedEncoderSurface? = null
+    private var renderer: DirectSceneGlRenderer? = null
+    private val retiring = ArrayList<java.util.concurrent.CompletableFuture<Void>>()
+    private val workerFailed = java.util.concurrent.atomic.AtomicBoolean(false)
+    private var failedRequest: NativeScenePreviewRegistry.Request? = null
+    private var size = 0 to 0
+
+    fun draw(texture: Int, matrix: FloatArray, width: Int, height: Int) {
+        NativeScenePreviewRegistry.publishCapture(captureEpoch, width, height)
+        val acquired = NativeScenePreviewRegistry.acquire()
+        if (acquired == null && request == null) return
+        val display = EGL14.eglGetCurrentDisplay()
+        val context = EGL14.eglGetCurrentContext()
+        try {
+            if (workerFailed.getAndSet(false)) {
+                request?.let { failedRequest = it }
+                closeSurface()
+            }
+            retiring.removeAll { it.isDone && !it.isCompletedExceptionally }
+            val changed = if (acquired !== request) true else acquired?.size?.get() != size
+            if (changed) {
+                closeSurface()
+                // Never accumulate replacement native workers behind one stuck driver.
+                if (retiring.any { it.isCompletedExceptionally }) { acquired?.release(); return }
+                if (acquired == null || acquired === failedRequest || retiring.any { !it.isDone }) {
+                    acquired?.release(); return
+                }
+                request = acquired
+                size = acquired.size.get()
+                if (size.first <= 0 || size.second <= 0) { closeSurface(); return }
+                val configId = IntArray(1)
+                check(EGL14.eglQueryContext(display, context, EGL14.EGL_CONFIG_ID, configId, 0))
+                val configs = arrayOfNulls<android.opengl.EGLConfig>(1); val count = IntArray(1)
+                check(EGL14.eglChooseConfig(display, intArrayOf(EGL14.EGL_CONFIG_ID, configId[0], EGL14.EGL_NONE),
+                    0, configs, 0, 1, count, 0))
+                val window = EGL14.eglCreateWindowSurface(display, configs[0], acquired.surface,
+                    intArrayOf(EGL14.EGL_NONE), 0)
+                check(window != EGL14.EGL_NO_SURFACE)
+                // Worker owns window cleanup, including constructor failure.
+                presenter = IsolatedEncoderSurface(display, checkNotNull(configs[0]), context, window,
+                    size.first, size.second, {}, { workerFailed.set(true) }, diagnosticLane = 3).also {
+                    it.mailbox.setLimit(1)
+                }
+            } else acquired?.release()
+            val active = request ?: return
+            if (!active.open || !frameClock.take(android.os.SystemClock.elapsedRealtimeNanos(), ThermalWorkloadMonitor.previewFps)) return
+            val compositor = renderer ?: DirectSceneGlRenderer().also { check(it.build()); renderer = it }
+            val draft = active.draft.get()
+            presenter?.submit(System.nanoTime()) {
+                compositor.draw("monitor", size.first, size.second,
+                    draft ?: com.jubersaleem.mobilegamingstreamer.scene.ReferenceScenes.programme(active.sceneId),
+                    if (draft != null) null else com.jubersaleem.mobilegamingstreamer.scene.ReferenceScenes.transition(active.sceneId),
+                    texture, matrix, width, height)
+            }
+        } catch (_: Exception) {
+            failedRequest = request
+            closeSurface()
+        }
+    }
+    private fun closeSurface() {
+        val old = presenter; presenter = null
+        val owner = request; request = null
+        if (old != null) {
+            old.retireProducer()
+            val done = java.util.concurrent.CompletableFuture<Void>()
+            retiring.add(done)
+            Thread({
+                try { old.awaitCompletion(); owner?.release(); done.complete(null) }
+                catch (error: Throwable) { done.completeExceptionally(error) }
+            }, "MGS-preview-retire").apply { isDaemon = true; start() }
+        } else owner?.release()
+        frameClock.reset()
+    }
+    fun release() {
+        NativeScenePreviewRegistry.endCapture(captureEpoch)
+        closeSurface()
+        // Release runs on the native-cleanup path, not the streaming frame loop.
+        retiring.forEach { it.join() }; retiring.clear()
+        renderer?.release(); renderer = null; failedRequest = null
+    }
+}

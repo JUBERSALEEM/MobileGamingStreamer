@@ -1,5 +1,7 @@
 package com.jubersaleem.mobilegamingstreamer.capture
 
+import com.jubersaleem.mobilegamingstreamer.sceneengine.VideoPipelineProbe as Probe
+
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -34,6 +36,8 @@ import com.jubersaleem.mobilegamingstreamer.diagnostics.CrashCapture
 import com.jubersaleem.mobilegamingstreamer.chat.SilentAuth
 import com.jubersaleem.mobilegamingstreamer.chat.UrlConnectionTransport
 import com.jubersaleem.mobilegamingstreamer.chat.YouTubeChatApi
+import com.jubersaleem.mobilegamingstreamer.destinations.YouTubeDualStreamPolicy
+import com.jubersaleem.mobilegamingstreamer.destinations.YouTubeDualVerticalSettings
 import com.jubersaleem.mobilegamingstreamer.destinations.LiveOutputPlanCodec
 import com.jubersaleem.mobilegamingstreamer.direct.DirectErrors
 import com.jubersaleem.mobilegamingstreamer.direct.DirectExternalEndPolicy
@@ -60,7 +64,7 @@ import com.jubersaleem.mobilegamingstreamer.scene.SceneTransitions
 import com.jubersaleem.mobilegamingstreamer.scene.SwitchAction
 import com.jubersaleem.mobilegamingstreamer.scene.WidgetMetricsBus
 import com.jubersaleem.mobilegamingstreamer.scene.SwitchCurrent
-import com.pedro.encoder.input.sources.video.ScreenSource
+
 import com.pedro.encoder.input.sources.video.VideoSource
 
 /** RTMP broadcast service with microphone audio and screen video. */
@@ -117,6 +121,10 @@ class RtmpBroadcastService : Service() {
      * the two capture owners are structurally exclusive.
      */
     private var activeDualEngine: DualOutputEngine? = null
+    private var pendingDualRelease: java.util.concurrent.CompletableFuture<Unit>? = null
+    private var pendingSharedRelease: java.util.concurrent.CompletableFuture<Unit>? = null
+    private var sharedCaptureProfile = com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfile(
+        scaling = com.jubersaleem.mobilegamingstreamer.destinations.ScalingMode.FILL)
 
     /**
      * This session's claim on the screen capture (Directive Priority 3). Held
@@ -134,6 +142,7 @@ class RtmpBroadcastService : Service() {
     private var secondaryFailed = false
     private var secondaryFailureDetail = ""
     private var secondaryBitrate = 0L
+    private var secondaryLastPositiveBitrateAt = 0L
     private var secondaryDetail = ""
     private var secondaryStartupDeadlineMs = 0L
     private var secondarySessionToken = -1L
@@ -169,6 +178,7 @@ class RtmpBroadcastService : Service() {
     private var directBroadcastId: String? = null
     private var directVideoId: String? = null
     private var liveTransitionFired = false
+    private val connectedYouTubeFeeds = mutableSetOf<String>()
     private var directWorker: Thread? = null
     @Volatile private var directWorkerStop = false
 
@@ -289,7 +299,7 @@ class RtmpBroadcastService : Service() {
             "scene source produced no frames; falling back to direct capture"
         )
         Log.w(TAG, "SceneSource silent at the startup bound; falling back to ScreenSource")
-        swapVideoSource(stream, ScreenSource(this, projection))
+        swapVideoSource(stream, ScreenSource(this, projection, sharedCaptureProfile))
         handler.removeCallbacks(startupTimeout)
         handler.postDelayed(startupTimeout, STARTUP_TIMEOUT_MS)
         // The swap publishes its own ack line; only explain when it
@@ -377,9 +387,29 @@ class RtmpBroadcastService : Service() {
     // session token so stale posts cannot contaminate the active session.
     private val diagnostics = StreamSessionDiagnostics()
     private var diagnosticToken = -1L
+    private var lastOutputSafetyMessages: Map<String, String> = emptyMap()
+    private var lastCaptureHealthName: String? = null
     private val sessionHeartbeat = object : Runnable {
         override fun run() {
             if (display != null || activeDualEngine != null) {
+                val oldPreviewBudget = ThermalWorkloadMonitor.state.value
+                ThermalWorkloadMonitor.sample()
+                if (ThermalWorkloadMonitor.observation.status?.let { it >= 5 } == true) {
+                    recordDiagnostic(DiagnosticEventId.CAPTURE_STAGE,
+                        "component=device_safety stage=thermal_emergency action=controlled_session_stop")
+                    stopBroadcast("OS thermal emergency: broadcast stopped to protect gameplay/device. Let it cool before a new session.")
+                    return
+                }
+                val outputSafety = ThermalWorkloadMonitor.outputState.value
+                if (oldPreviewBudget != ThermalWorkloadMonitor.state.value || lastOutputSafetyMessages != outputSafety ||
+                    lastCaptureHealthName != activeDualEngine?.captureHealthName) {
+                    if (lastOutputSafetyMessages != outputSafety) recordDiagnostic(DiagnosticEventId.CAPTURE_STAGE,
+                        "component=encoded_workload stage=admission_policy caps=" + ThermalWorkloadMonitor.encodedAdmissionCaps.joinToString(","))
+                    lastOutputSafetyMessages = outputSafety
+                    lastCaptureHealthName = activeDualEngine?.captureHealthName
+                    // Update notification explanation, not publication/LIVE state.
+                    try { notifications.notify(NOTIFICATION_ID, notification(currentMessage)) } catch (_: RuntimeException) { }
+                }
                 getSharedPreferences(STATE_PREFS, MODE_PRIVATE).edit().putLong(KEY_HEARTBEAT, System.currentTimeMillis()).apply()
                 handler.postDelayed(this, 2_000L)
             }
@@ -405,7 +435,7 @@ class RtmpBroadcastService : Service() {
                 // identical); in dual mode the stall branches below
                 // fail over instead of stopping.
                 val action = recoveryDriver.onWatchdogTick(
-                    primaryConfirmed, lastPositiveBitrateAt, tickNow,
+                    primaryConfirmed, maxOf(lastPositiveBitrateAt, healthMonitor.lastTransmissionProgressMs), tickNow,
                     CaptureSessionPolicy.isVideoFlowing(captureState.phase)
                 )
                 // Health-aware diagnosis of the pair just produced. Observes
@@ -494,6 +524,7 @@ class RtmpBroadcastService : Service() {
                 )
                 ACTION_CAPTURE_REAUTH_DENIED -> denyCaptureReauth()
                 ACTION_MANUAL_STATS_POLL -> requestManualStatsPoll()
+                ACTION_RECHECK_YOUTUBE -> requestYouTubeRecheck()
                 ACTION_SET_STATS_MODE -> intent?.let {
                     setStatsMode(it.getStringExtra(EXTRA_STATS_MODE) ?: "normal")
                 }
@@ -501,9 +532,36 @@ class RtmpBroadcastService : Service() {
         }
     }
 
+    /** Explicit ADB dumpsys collection only. No remote command, file IO or per-frame logging. */
+    override fun dump(fd: java.io.FileDescriptor, writer: java.io.PrintWriter, args: Array<out String>?) {
+        if (args?.firstOrNull() == "pipeline-probe") {
+            when (args.getOrNull(1)) {
+                "enable" -> Probe.configure(true)
+                "disable" -> Probe.configure(false)
+            }
+            writer.print(Probe.report())
+            val client = display?.getStreamClient()
+            if (client != null) {
+                try {
+                    writer.println("sharedTransportCounters=sentVideo:" + client.getSentVideoFrames() +
+                        ",droppedVideo:" + client.getDroppedVideoFrames() + ",queue:" + client.getItemsInCache())
+                } catch (error: Exception) {
+                    writer.println("sharedTransportCounters=unavailable:" + error.javaClass.simpleName)
+                }
+            }
+            writer.println("gcRuntime=" + android.os.Debug.getRuntimeStats().filterKeys {
+                it.contains("gc-count") || it.contains("gc-time") || it.contains("bytes-allocated")
+            })
+            return
+        }
+        super.dump(fd, writer, args)
+    }
+
     @Suppress("UnspecifiedRegisterReceiverFlag")
     override fun onCreate() {
         super.onCreate()
+        AudioStudioStore.load(this)
+        ThermalWorkloadMonitor.start(this)
         val filter = IntentFilter().apply {
             addAction(ACTION_STOP)
             addAction(ACTION_SET_BITRATE)
@@ -514,18 +572,56 @@ class RtmpBroadcastService : Service() {
             addAction(ACTION_REAUTHORIZE_CAPTURE)
             addAction(ACTION_CAPTURE_REAUTH_DENIED)
             addAction(ACTION_MANUAL_STATS_POLL)
+            addAction(ACTION_RECHECK_YOUTUBE)
             addAction(ACTION_SET_STATS_MODE)
         }
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(commandReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
-        else registerReceiver(commandReceiver, filter)
+        else registerReceiver(commandReceiver, filter, packageName + ".permission.INTERNAL_CONTROL", null)
         commandReceiverRegistered = true
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    private var startupAttempt = ""
+    private var startupCheckpoint = "IDLE"
+
+    /** Initial encoder preparation evidence, scoped by the existing startup attempt. No receiver claim. */
+    private fun recordPreparedEncoders(summary: String) {
+        if (startupAttempt.isBlank()) return
+        getSharedPreferences(STATE_PREFS, MODE_PRIVATE).edit()
+            .putString(StartupPipeline.ENCODER_REPORT, summary).apply()
+    }
+
+    private fun recordStartupCheckpoint(stage: String, detail: String) {
+        startupCheckpoint = stage
+        if (startupAttempt.isBlank()) return
+        getSharedPreferences(STATE_PREFS, MODE_PRIVATE).edit()
+            .putString(StartupPipeline.ATTEMPT, startupAttempt)
+            .putString(StartupPipeline.STAGE, stage)
+            .putString(StartupPipeline.DETAIL, detail)
+            .putLong(StartupPipeline.UPDATED, SystemClock.elapsedRealtime())
+            .apply()
+        CrashCapture.crumb(this, "startup checkpoint " + stage)
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_START -> intent?.let {
+                // Acknowledge the exact handoff before foreground/capture/codec work.
+                // Duplicate starts must not replace a running attempt's identity.
+                if (CaptureOwnership.gate.holder() == CaptureOwner.BROADCAST) return@let
+                startupAttempt = it.getStringExtra(StartupPipeline.EXTRA_ATTEMPT).orEmpty()
+                val cancelled = getSharedPreferences(STATE_PREFS, MODE_PRIVATE).getString(StartupPipeline.CANCELLED, null)
+                if (StartupPipeline.acceptsAttempt(startupAttempt, cancelled)) {
+                    // Settle startForegroundService's deadline, but never attach stale consent.
+                    if (promoteForStart(it)) {
+                        publishState(false, "Startup cancelled before Android delivered the start command. Review and retry.", 0L)
+                        stopSelf()
+                    }
+                    return@let
+                }
+                getSharedPreferences(STATE_PREFS, MODE_PRIVATE).edit().remove(StartupPipeline.ENCODER_REPORT).apply()
+                recordStartupCheckpoint("SERVICE_RECEIVED", "Android delivered the start command; promoting foreground capture.")
                 // Settle the foreground-start deadline BEFORE every veto,
                 // validation, old-session teardown or chat/encoder operation.
                 if (promoteForStart(it)) startBroadcast(it)
@@ -541,6 +637,7 @@ class RtmpBroadcastService : Service() {
                 startId
             )
             ACTION_MANUAL_STATS_POLL -> requestManualStatsPoll()
+                ACTION_RECHECK_YOUTUBE -> requestYouTubeRecheck()
             ACTION_SET_STATS_MODE -> intent?.let {
                 setStatsMode(it.getStringExtra(EXTRA_STATS_MODE) ?: "normal")
             }
@@ -556,6 +653,17 @@ class RtmpBroadcastService : Service() {
     private fun requestManualStatsPoll() {
         ytManualPollPending = true
         try { directWorker?.interrupt() } catch (_: Exception) { }
+    }
+
+    /** Explicit dashboard action, not an automatic renewal from the viewer poll. */
+    private fun requestYouTubeRecheck() {
+        val id = directBroadcastId ?: return
+        if (stopping || directLiveConfirmed || directLiveVerifyWorker?.isAlive == true) return
+        if (display == null && activeDualEngine == null) return
+        // Do not bypass the dual-feed readiness gate when a feed is still reconnecting.
+        if (activeDualEngine != null && !YouTubeDualStreamPolicy.readyForLiveTransition(
+                connectedYouTubeFeeds, dualLabels.containsKey(YouTubeDualVerticalSettings.OUTPUT_ID))) return
+        startDirectLiveVerification(id)
     }
 
     /** Mid-session cadence switch — the worker's next sleep uses it. */
@@ -757,6 +865,7 @@ class RtmpBroadcastService : Service() {
                     secondarySessionToken, reason, stopping, display != null,
                     SystemClock.elapsedRealtime()
                 ) ?: return
+                secondaryConfirmed = false
                 Log.e(TAG, secondaryLabel + " connection failed: " + sanitizeDiagnosticText(reason))
                 recordDiagnostic(DiagnosticEventId.SECONDARY_OUTPUT, "$secondaryLabel failed: $reason")
                 handleSecondaryRecoveryEffect(effect)
@@ -792,6 +901,7 @@ class RtmpBroadcastService : Service() {
                     BitrateRouting.None -> { }
                     BitrateRouting.Zero -> {
                         secondaryBitrate = 0L
+                        secondaryLastPositiveBitrateAt = 0L
                         if (!secondaryConfirmed) {
                             secondaryDetail = "connected • waiting for frames"
                             update(currentMessage)
@@ -799,6 +909,7 @@ class RtmpBroadcastService : Service() {
                     }
                     is BitrateRouting.Positive -> {
                         secondaryBitrate = routing.bitrate
+                        secondaryLastPositiveBitrateAt = SystemClock.elapsedRealtime()
                         confirmSecondaryOutput("bitrate tick")
                     }
                 }
@@ -811,6 +922,7 @@ class RtmpBroadcastService : Service() {
         when (effect) {
             is RecoveryEffect.Publish -> {
                 secondaryBitrate = 0L
+                secondaryLastPositiveBitrateAt = 0L
                 val attempt = secondaryRecoveryDriver.state.attemptsUsed + 1
                 secondaryDetail = "retry $attempt of ${StreamConnectionPolicy.MAX_ATTEMPTS}"
                 recordDiagnostic(DiagnosticEventId.RETRY_SCHEDULED,
@@ -855,7 +967,7 @@ class RtmpBroadcastService : Service() {
     private fun extraOutputStatuses(): List<OutputAggregate.OutputStatus> {
         return extraSlots.map {
             try {
-                it.status()
+                DeliveryHealth.present(it.status(), display?.deliverySnapshot(it.index + 2), System.nanoTime() / 1_000_000)
             } catch (_: Exception) {
                 OutputAggregate.OutputStatus(it.label, OutputAggregate.OutputState.FAILED)
             }
@@ -874,10 +986,10 @@ class RtmpBroadcastService : Service() {
     private fun primaryOutputStatus(): OutputAggregate.OutputStatus {
         val state = when {
             primaryFailed -> OutputAggregate.OutputState.FAILED
-            primaryConfirmed -> OutputAggregate.OutputState.LIVE
             stopping -> OutputAggregate.OutputState.STOPPED
             recoveryDriver.state.phase == StreamPhase.RECONNECTING ->
                 OutputAggregate.OutputState.RECONNECTING
+            primaryConfirmed -> OutputAggregate.OutputState.LIVE
             display == null && !primaryFailed -> OutputAggregate.OutputState.IDLE
             else -> OutputAggregate.OutputState.CONNECTING
         }
@@ -887,14 +999,14 @@ class RtmpBroadcastService : Service() {
                 "retry ${recoveryDriver.state.attemptsUsed + 1} of ${StreamConnectionPolicy.MAX_ATTEMPTS}"
             else -> ""
         }
-        return OutputAggregate.OutputStatus(
+        return DeliveryHealth.present(OutputAggregate.OutputStatus(
             label = primaryLabel,
             state = state,
             bitrateBps = if (primaryConfirmed) lastBitrate else 0L,
             health = healthMonitor.state,
             reconnects = recoveryDriver.state.attemptsUsed,
             detail = detail
-        )
+        ), display?.deliverySnapshot(0), System.nanoTime() / 1_000_000)
     }
 
     private fun secondaryOutputStatus(): OutputAggregate.OutputStatus {
@@ -903,10 +1015,10 @@ class RtmpBroadcastService : Service() {
         }
         val state = when {
             secondaryFailed -> OutputAggregate.OutputState.FAILED
-            secondaryConfirmed -> OutputAggregate.OutputState.LIVE
             stopping -> OutputAggregate.OutputState.STOPPED
             secondaryRecoveryDriver.state.phase == StreamPhase.RECONNECTING ->
                 OutputAggregate.OutputState.RECONNECTING
+            secondaryConfirmed -> OutputAggregate.OutputState.LIVE
             else -> OutputAggregate.OutputState.CONNECTING
         }
         val detail = when {
@@ -915,14 +1027,14 @@ class RtmpBroadcastService : Service() {
                 state == OutputAggregate.OutputState.CONNECTING -> secondaryDetail
             else -> ""
         }
-        return OutputAggregate.OutputStatus(
+        return DeliveryHealth.present(OutputAggregate.OutputStatus(
             label = secondaryLabel,
             state = state,
             bitrateBps = if (secondaryConfirmed) secondaryBitrate else 0L,
             health = secondaryHealthMonitor.state,
             reconnects = secondaryRecoveryDriver.state.attemptsUsed,
             detail = detail
-        )
+        ), display?.deliverySnapshot(1), System.nanoTime() / 1_000_000)
     }
 
     /**
@@ -959,6 +1071,7 @@ class RtmpBroadcastService : Service() {
         secondaryFailureDetail = shortReason(message)
         secondaryConfirmed = false
         secondaryBitrate = 0L
+        secondaryLastPositiveBitrateAt = 0L
         secondaryDetail = ""
         recomputeAggregate()
         secondaryRecoveryDriver.onStop()
@@ -1067,7 +1180,7 @@ class RtmpBroadcastService : Service() {
                 } catch (_: Exception) {
                     false
                 },
-                lastPositiveBitrateMs = if (secondaryBitrate > 0L) SystemClock.elapsedRealtime() else 0L,
+                lastPositiveBitrateMs = secondaryLastPositiveBitrateAt,
                 lastEncoderFpsMs = lastPositiveFpsAt,
                 recovering = secondaryRecoveryDriver.state.phase == StreamPhase.RECONNECTING
             )
@@ -1160,62 +1273,9 @@ class RtmpBroadcastService : Service() {
      * the service stops itself instead of idling.
      */
     private fun updateScene(newConfig: String?, transitionExtra: String?, startId: Int?) {
-        val active = display
-        if (active == null) {
-            publishState(false, BroadcastStatusMessages.NO_ACTIVE_STREAM, 0L)
-            if (startId != null) stopSelf(startId)
-            return
-        }
-        // J4: null/garbage parses to CUT (never throws, never half-config).
-        // Source swaps ignore it (cross-source blending would need dual
-        // capture sessions — swaps stay CUT, exactly today's behavior).
-        val transition = SceneTransitions.parseExtra(transitionExtra)
-        val current = when (val source = activeVideoSource) {
-            is SceneSource -> {
-                val applied = source.currentSceneConfig
-                if (applied != null) SwitchCurrent.SceneConfig(applied) else SwitchCurrent.SceneLegacy
-            }
-            else -> SwitchCurrent.Screen
-        }
-        when (SceneSwitchPlanner.resolve(current, newConfig)) {
-            // R9: a no-op delivery still acks — the requested bytes ARE
-            // what's live, so the sender's pending push resolves
-            // APPLIED instead of hanging until the next edit.
-            SwitchAction.NOOP -> {
-                update(BroadcastStatusMessages.SCENE_SWITCHED, delivery = DELIVERY_APPLIED)
-            }
-            SwitchAction.IN_PLACE -> {
-                val source = activeVideoSource as? SceneSource
-                if (source != null && source.updateScene(newConfig, transition)) {
-                    update(BroadcastStatusMessages.SCENE_SWITCHED, delivery = DELIVERY_APPLIED)
-                } else {
-                    update(BroadcastStatusMessages.SCENE_SWITCH_FAILED, delivery = DELIVERY_FAILED)
-                }
-            }
-            SwitchAction.SWAP_TO_SCENE -> {
-                val projection = activeProjection
-                if (projection == null) {
-                    update(BroadcastStatusMessages.SCENE_SWITCH_FAILED, delivery = DELIVERY_FAILED)
-                    return
-                }
-                swapVideoSource(
-                    active,
-                    SceneSource(
-                        this, projection,
-                        sceneConfig = newConfig,
-                        sessionStartElapsedMs = sessionStartElapsedMs
-                    )
-                )
-            }
-            SwitchAction.SWAP_TO_SCREEN -> {
-                val projection = activeProjection
-                if (projection == null) {
-                    update(BroadcastStatusMessages.SCENE_SWITCH_FAILED, delivery = DELIVERY_FAILED)
-                    return
-                }
-                swapVideoSource(active, ScreenSource(this, projection))
-            }
-        }
+        // Legacy pixel-scene intents must never replace the reference programme or consume another VD.
+        if (display == null && activeDualEngine == null && startId != null) stopSelf(startId)
+        update("Use Scene studio > Take to change the programme", delivery = DELIVERY_FAILED)
     }
 
     /**
@@ -1273,42 +1333,26 @@ class RtmpBroadcastService : Service() {
         activeHeadset = preferredInput != null
         val built: AudioSource = when (activeAudioMode) {
             AUDIO_MODE_MIC -> ProcessedMixAudioSource(projection, false, micSource).apply { setPreferredDevice(preferredInput); setMicrophoneGain(1.0f) }
-            AUDIO_MODE_GAME -> InternalAudioSource(projection)
+            AUDIO_MODE_GAME -> InternalAudioSource(projection).also { source ->
+                source.setAudioEffect(GameStreamAudioEffect({ source.sampleRate }, { source.isStereo }))
+            }
             AUDIO_MODE_NORMAL, AUDIO_MODE_BOTH -> ProcessedMixAudioSource(projection, true, micSource).apply { setPreferredDevice(preferredInput); setMicrophoneGain(1.0f); setPlaybackGain(1.0f) }
             else -> ProcessedMixAudioSource(projection, true, micSource).apply { setPreferredDevice(preferredInput); setMicrophoneGain(1.6f); setPlaybackGain(1.0f) }
         }
         return BuiltAudioSource(built, micSource, accessibilityMicConnected)
     }
 
-    /**
-     * P0-C shared video-source build. [sceneConfig] selects the H5 config
-     * path when it carries streamable layers, else the legacy text path;
-     * a screen session builds passthrough. Start passes the intent inputs
-     * (an explicit ADB scene extra forces the legacy path, exactly as
-     * before); recovery passes the live source's current config — which
-     * includes in-place H8 updates — with the retained extras as
-     * fallback, so the rebuilt source matches the running one.
+    /** Reference programme source for initial capture and fresh-consent recovery.
+     * Recovery retains the taken programme; it never loads a newer editor draft.
+     * No legacy payload or raw-screen fallback can change the selected renderer.
      */
-    private fun buildVideoSource(
-        projection: MediaProjection,
-        useSceneSource: Boolean,
-        sceneConfig: String?,
-        sceneText: String?,
-        sceneText2: String?
-    ): VideoSource {
-        if (!useSceneSource) return ScreenSource(this, projection)
-        return if (SceneConfigCodec.streamableSpecs(sceneConfig).isNotEmpty()) {
-            SceneSource(
-                this, projection,
-                sceneConfig = sceneConfig,
-                sessionStartElapsedMs = sessionStartElapsedMs
-            )
-        } else {
-            SceneSource(
-                this, projection, sceneText, sceneText2,
-                sessionStartElapsedMs = sessionStartElapsedMs
-            )
+    private fun buildVideoSource(projection: MediaProjection): VideoSource {
+        com.jubersaleem.mobilegamingstreamer.scene.ReferenceScenes.beginProgramme(this, sharedCaptureProfile.sceneId)
+        lateinit var source: com.jubersaleem.mobilegamingstreamer.scene.ReferenceSceneSource
+        source = com.jubersaleem.mobilegamingstreamer.scene.ReferenceSceneSource(this, projection, sharedCaptureProfile) {
+            handler.post { if (activeVideoSource === source && !stopping) interruptCapture() }
         }
+        return source
     }
 
     /**
@@ -1391,7 +1435,7 @@ class RtmpBroadcastService : Service() {
             val newProjection = try {
                 projectionManager.getMediaProjection(resultCode, resultData)
             } catch (error: Exception) {
-                Log.w(TAG, "reauth projection request failed", error)
+                Log.w(TAG, sanitizeDiagnosticText("reauth projection request failed") + " (" + error.javaClass.simpleName + ")")
                 null
             }
             if (newProjection == null) {
@@ -1411,23 +1455,17 @@ class RtmpBroadcastService : Service() {
                                 interruptCapture()
                             }
                         } catch (error: Throwable) {
-                            Log.e(TAG, "capture stop handling failed; broadcast retained", error)
+                            Log.e(TAG, sanitizeDiagnosticText("capture stop handling failed; broadcast retained") + " (" + error.javaClass.simpleName + ")")
                         }
                     }
                 }
             }
-            val newVideo = buildVideoSource(
-                newProjection,
-                useSceneSource = previousVideo is SceneSource,
-                sceneConfig = (previousVideo as? SceneSource)?.currentSceneConfig ?: lastSceneConfig,
-                sceneText = lastSceneText,
-                sceneText2 = lastSceneText2
-            )
+            val newVideo = buildVideoSource(newProjection)
             builtVideo = newVideo
             try {
                 newProjection.registerCallback(projectionCallback, handler)
             } catch (error: Exception) {
-                Log.w(TAG, "reauth callback registration failed", error)
+                Log.w(TAG, sanitizeDiagnosticText("reauth callback registration failed") + " (" + error.javaClass.simpleName + ")")
                 failAttach("projection callback registration failed", newProjection, newVideo)
                 return
             }
@@ -1435,7 +1473,7 @@ class RtmpBroadcastService : Service() {
             try {
                 active.changeVideoSource(newVideo)
             } catch (error: Exception) {
-                Log.w(TAG, "capture video swap failed; previous source retained", error)
+                Log.w(TAG, sanitizeDiagnosticText("capture video swap failed; previous source retained") + " (" + error.javaClass.simpleName + ")")
                 failAttach("video source swap failed", newProjection, newVideo, projectionCallback)
                 return
             }
@@ -1458,12 +1496,12 @@ class RtmpBroadcastService : Service() {
                     if (streamMuted) setAudioSourceMuted(newAudio, true)
                     if (micMuted) setAudioSourceMicMuted(newAudio, true)
                 } catch (error: Exception) {
-                    Log.w(TAG, "capture audio swap failed; previous audio retained", error)
+                    Log.w(TAG, sanitizeDiagnosticText("capture audio swap failed; previous audio retained") + " (" + error.javaClass.simpleName + ")")
                 }
             }
             captureAttachElapsedMs = SystemClock.elapsedRealtime()
         } catch (error: Throwable) {
-            Log.w(TAG, "capture attach failed unexpectedly; broadcast retained", error)
+            Log.w(TAG, sanitizeDiagnosticText("capture attach failed unexpectedly; broadcast retained") + " (" + error.javaClass.simpleName + ")")
             try {
                 failAttach(
                     "unexpected attach failure (${error.javaClass.simpleName})",
@@ -1531,15 +1569,26 @@ class RtmpBroadcastService : Service() {
                 .setOngoing(true)
                 .build()
             val audioMode = intent.getStringExtra(EXTRA_AUDIO_MODE) ?: AUDIO_MODE_BALANCED
+            val reviewedPlan = DestinationPlanCodec.decode(intent.getStringExtra(EXTRA_OUTPUT_PLAN_V2)
+                ?: intent.getStringExtra(EXTRA_OUTPUT_PLAN))
+            val sceneIds = reviewedPlan?.entries?.map { it.sceneId } ?: listOf("")
+            val cameraScene = sceneIds.any { id ->
+                com.jubersaleem.mobilegamingstreamer.scene.ReferenceScenes.reviewedScene(this, id)?.sources?.any {
+                    it.visible && it.kind == com.arcstream.studio.ui.model.SceneSourceKind.CAMERA
+                } == true
+            }
+            if (cameraScene && checkSelfPermission(android.Manifest.permission.CAMERA) != android.content.pm.PackageManager.PERMISSION_GRANTED)
+                throw IllegalStateException("Allow camera permission in Scene studio before broadcasting this scene")
+            val cameraType = if (cameraScene && Build.VERSION.SDK_INT >= 30) ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA else 0
             startForeground(NOTIFICATION_ID, startup,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION or
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION or cameraType or
                     (if (audioMode != AUDIO_MODE_GAME) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0))
             foregroundPromoted = true
             CrashCapture.crumb(this, "foreground promotion complete")
             true
         } catch (error: Exception) {
             CrashCapture.crumb(this, "foreground promotion failed: ${error.javaClass.simpleName}")
-            publishState(false, "Unable to start foreground capture: ${error.javaClass.simpleName}. Check screen/audio permissions.", 0L)
+            publishState(false, "Unable to start foreground capture: ${error.javaClass.simpleName}. Check screen/audio/camera permissions.", 0L)
             stopSelf()
             false
         }
@@ -1568,6 +1617,12 @@ class RtmpBroadcastService : Service() {
                 Log.w(TAG, "duplicate START refused: a broadcast already holds the screen capture")
                 return
             }
+            CaptureOwner.DESIGNER -> {
+                stopBroadcast(BroadcastStatusMessages.UNABLE_TO_START_PREFIX +
+                    "local scene preview still owns capture. Stop preview and grant fresh broadcast consent",
+                    armStopLatch = false)
+                return
+            }
             CaptureOwner.DIAGNOSTIC -> {
                 stopBroadcast(
                     BroadcastStatusMessages.UNABLE_TO_START_PREFIX +
@@ -1576,6 +1631,10 @@ class RtmpBroadcastService : Service() {
                 )
                 return
             }
+        }
+        ThermalWorkloadPolicy.startRefusal(DeviceVitals.readThermal(this))?.let { reason ->
+            stopBroadcast(BroadcastStatusMessages.UNABLE_TO_START_PREFIX + reason, armStopLatch = false)
+            return
         }
         directCompletionGeneration.incrementAndGet()
         CrashCapture.crumb(this, "service start received")
@@ -1626,6 +1685,7 @@ class RtmpBroadcastService : Service() {
         primaryFailureDetail = ""
         secondaryFailureDetail = ""
         secondaryBitrate = 0L
+        secondaryLastPositiveBitrateAt = 0L
         secondaryDetail = ""
         secondaryStartupDeadlineMs = 0L
         lastBitrate = 0L
@@ -1638,6 +1698,7 @@ class RtmpBroadcastService : Service() {
         abrLastProof = ""
         abrLastProofMs = 0L
         liveTransitionFired = false
+        connectedYouTubeFeeds.clear()
         // Dashboard stats cadence: the user's persisted choice (normal
         // 60s / battery saver 120s / manual), read fresh each session.
         ytStatsMode = YouTubeSessionTelemetry.decodeMode(
@@ -1666,6 +1727,7 @@ class RtmpBroadcastService : Service() {
         }
         releaseProjection()
         stopping = false
+        recordStartupCheckpoint("VALIDATING", "Validating capture result and destination endpoints.")
         val resultCode = intent.getIntExtra(EXTRA_RESULT_CODE, 0)
         val resultData = parcelableIntent(intent, EXTRA_RESULT_DATA)
         val streamUrl = intent.getStringExtra(EXTRA_STREAM_URL).orEmpty()
@@ -1738,7 +1800,6 @@ class RtmpBroadcastService : Service() {
         // (policy decision), not merely which was explicit — the
         // exception fallback stays available to scene sessions now
         // that the extra means explicit-only.
-        var sceneSourceSelected = false
         publishState(false, BroadcastStatusMessages.PREPARING_ENCODER, 0L)
         try {
             // Already promoted synchronously by onStartCommand, before any early return.
@@ -1796,6 +1857,8 @@ class RtmpBroadcastService : Service() {
                         sessionToken, reason, stopping, display != null,
                         SystemClock.elapsedRealtime()
                     ) ?: return
+                    primaryConfirmed = false
+                    streamingConfirmed = false
                     Log.e(TAG, "RTMP connection failed: " + sanitizeDiagnosticText(reason))
                     recordDiagnostic(DiagnosticEventId.CONNECTION_FAILED, reason)
                     when (effect) {
@@ -1833,6 +1896,10 @@ class RtmpBroadcastService : Service() {
                         update(currentMessage)
                         return
                     }
+                    if (anyOutputKeepsSession()) {
+                        onConnectionFailed("RTMP socket disconnected")
+                        return
+                    }
                     stopping = true
                     handler.removeCallbacks(startupTimeout)
                     handler.removeCallbacks(streamHealthWatchdog)
@@ -1849,13 +1916,14 @@ class RtmpBroadcastService : Service() {
                     activeMicSource = AudioRouteLabels.SOURCE_NONE
                     activeHeadset = false
                     try { disconnected?.release() } catch (error: Exception) {
-                        Log.w(TAG, "Error releasing disconnected stream", error)
+                        Log.w(TAG, sanitizeDiagnosticText("Error releasing disconnected stream") + " (" + error.javaClass.simpleName + ")")
                     }
                     releaseProjection()
                     // The session ends here (stopSelf below): free its capture claim.
                     releaseCaptureOwnership()
                     val terminalMessage = BroadcastStatusMessages.DISCONNECTED
                     recordDiagnostic(DiagnosticEventId.STREAM_STOPPED, terminalMessage)
+                    persistStreamIncident(terminalMessage)
                     logTerminalReport(terminalMessage)
                     publishState(false, terminalMessage, 0L)
                     // Halt only after the final status event so it preserves
@@ -1962,7 +2030,9 @@ class RtmpBroadcastService : Service() {
                 "LANDSCAPE" -> false
                 else -> screenHeight > screenWidth
             }
-            val profileCandidates = VideoProfileSelector.build(quality, fps, portrait)
+            // Preflight already selected the explicit plan: do not downgrade it again.
+            val candidates = VideoProfileSelector.build(quality, fps, portrait)
+            val profileCandidates = if (planEntry != null) candidates.take(1) else candidates
             // M3/M4: manual workspace selections. A non-positive bitrate
             // means "profile default"; the I-frame interval coerces to
             // the supported 1–4s window (2s default).
@@ -1973,6 +2043,7 @@ class RtmpBroadcastService : Service() {
             // AudioPlaybackCapture, which is why BGMI gunshots/game effects were absent.
             // Independent microphone and playback recorders are mixed after mic-only DSP.
             val projectionManager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+            recordStartupCheckpoint("CAPTURE", "Attaching the approved Android screen-capture session.")
             val mediaProjection = projectionManager.getMediaProjection(resultCode, resultData)
                 ?: throw IllegalStateException("Android did not provide a MediaProjection session")
             activeProjection = mediaProjection
@@ -1983,7 +2054,7 @@ class RtmpBroadcastService : Service() {
                 Log.e(TAG, "capture refused: another screen capture is running")
                 stopBroadcast(
                     BroadcastStatusMessages.UNABLE_TO_START_PREFIX +
-                        "another screen capture is running. Stop it, then start again",
+                        "another screen capture is running or still releasing. Stop it and wait for cleanup before retrying",
                     armStopLatch = false
                 )
                 return
@@ -2005,7 +2076,7 @@ class RtmpBroadcastService : Service() {
                                 interruptCapture()
                             }
                         } catch (error: Throwable) {
-                            Log.e(TAG, "capture stop handling failed; broadcast retained", error)
+                            Log.e(TAG, sanitizeDiagnosticText("capture stop handling failed; broadcast retained") + " (" + error.javaClass.simpleName + ")")
                         }
                     }
                 }
@@ -2013,6 +2084,7 @@ class RtmpBroadcastService : Service() {
             activeProjectionCallback = projectionCallback
             mediaProjection.registerCallback(projectionCallback, handler)
 
+            recordStartupCheckpoint("ENCODER", "Preparing capture inputs, audio and output encoders.")
             val builtAudio = buildAudioSource(mediaProjection)
             val audioSource = builtAudio.source
             val micSource = builtAudio.micSource
@@ -2047,54 +2119,34 @@ class RtmpBroadcastService : Service() {
                 refuseDualStart("the destination plan could not be read")
                 return
             }
+            if (dualPlan != null && dualPlan.entries.map { it.orientation }.distinct().size > 1 &&
+                dualPlan.pipelineEntries.size != dualPlan.entries.size) {
+                refuseDualStart("Landscape and portrait outputs require separate encoder canvases; the handoff incorrectly requested a shared encoder.")
+                return
+            }
+            if (dualPlan != null && dualPlan.entries.map { it.sceneId }.distinct().size > 1 &&
+                dualPlan.pipelineEntries.size != dualPlan.entries.size) {
+                refuseDualStart("Different scenes require independent composition pipelines; reviewed assignments cannot share one canvas.")
+                return
+            }
+            val sceneProblem = com.jubersaleem.mobilegamingstreamer.scene.ReferenceScenes.assignmentProblem(this,
+                dualPlan?.entries?.map { it.label to it.toProfile() }.orEmpty(), useReviewed = true)
+            if (sceneProblem != null) { refuseDualStart(sceneProblem); return }
             if (startDualIfPlanned(dualPlan, mediaProjection, audioSource, dpi, intent)) {
                 return
             }
 
-            // H2 scene seam: explicit opt-in only (default false). Production
-            // launches carry no extra, so the ScreenSource path below is
-            // byte-identical in behavior; SceneSource is device-tested via
-            // `am start ... --ez scene_source true` before GO LIVE.
-            // H5 scene delivery: the GO LIVE intent carries the encoded
-            // active scene (if any); it parses through the pure codec and
-            // H4 validation stays authoritative (invalid layers dropped).
-            // An explicit ADB scene_source extra keeps legacy extras
-            // behavior (validation override wins when both are present).
-            val explicitSceneExtra = intent.getBooleanExtra(EXTRA_SCENE_SOURCE, false)
-            val sceneConfigPresent = intent.hasExtra(EXTRA_SCENE_CONFIG)
-            val sceneSpecs = SceneConfigCodec.streamableSpecs(intent.getStringExtra(EXTRA_SCENE_CONFIG))
-            // P3: the compositor runs for explicit requests and real
-            // scene content — the pristine shipped default is
-            // capture-only intent and stays on the direct pipeline.
-            val useSceneSource = VideoSourcePolicy.shouldUseSceneSource(
-                explicitSceneExtra = explicitSceneExtra,
-                streamableSpecCount = sceneSpecs.size,
-                pristineDefaultScene = intent.getBooleanExtra(EXTRA_SCENE_PRISTINE_DEFAULT, false)
-            )
-            sceneSourceSelected = useSceneSource
-            val sceneFallbackDone = intent.getBooleanExtra(EXTRA_SCENE_FALLBACK_DONE, false)
-            // Sanitized: counts and text lengths only, never content.
-            val sceneText = intent.getStringExtra(EXTRA_SCENE_TEXT)
-            val sceneText2 = intent.getStringExtra(EXTRA_SCENE_TEXT2)
-            lastSceneConfig = intent.getStringExtra(EXTRA_SCENE_CONFIG)
-            lastSceneText = sceneText
-            lastSceneText2 = sceneText2
-            Log.i(TAG, "Video source requested=" + if (useSceneSource) "SceneSource" else "ScreenSource" +
-                " selected=" + if (useSceneSource) "SceneSource compositor passthrough"
-                else "ScreenSource direct passthrough" +
-                if (sceneFallbackDone) " (scene fallback retry)" else "" +
-                if (!explicitSceneExtra && sceneSpecs.isNotEmpty()) " scene=${sceneSpecs.size} layers " +
-                    SceneConfigCodec.decodedOrientation(intent.getStringExtra(EXTRA_SCENE_CONFIG)) else "" +
-                if (!explicitSceneExtra && sceneConfigPresent && sceneSpecs.isEmpty()) " scene invalid, defaulting" else "" +
-                if (useSceneSource && !sceneText.isNullOrBlank()) " text=${sceneText.length} chars" else "" +
-                if (useSceneSource && !sceneText2.isNullOrBlank()) " text2=${sceneText2.length} chars" else "")
-            val videoSource = buildVideoSource(
-                mediaProjection,
-                useSceneSource,
-                sceneConfig = if (explicitSceneExtra) null else intent.getStringExtra(EXTRA_SCENE_CONFIG),
-                sceneText = sceneText,
-                sceneText2 = sceneText2
-            )
+            sharedCaptureProfile = dualPlan?.sharedProfile() ?:
+                com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfile(
+                    scaling = com.jubersaleem.mobilegamingstreamer.destinations.ScalingMode.FILL)
+
+            // The reference library is the only programme scene format. Legacy pixel
+            // payloads and ADB scene-source flags cannot select a different renderer.
+            lastSceneConfig = null
+            lastSceneText = null
+            lastSceneText2 = null
+            Log.i(TAG, "ReferenceSceneSource selected; destination scaling retained")
+            val videoSource = buildVideoSource(mediaProjection)
             // N2: the dual-output engine. Only the primary connects
             // (behavior-identical to the previous GenericStream); the
             // secondary output stays parked until the N4 destination
@@ -2126,7 +2178,7 @@ class RtmpBroadcastService : Service() {
                         iframeSeconds, 0
                     )
                 } catch (error: Exception) {
-                    Log.w(TAG, "Encoder rejected ${candidate.label}; trying next profile", error)
+                    Log.w(TAG, sanitizeDiagnosticText("Encoder rejected ${candidate.label}; trying next profile") + " (" + error.javaClass.simpleName + ")")
                     false
                 }
                 if (prepared) {
@@ -2137,7 +2189,7 @@ class RtmpBroadcastService : Service() {
                 Log.w(TAG, "Hardware H.264 encoder cannot prepare ${candidate.label}; trying fallback")
             }
             val activeProfile = selectedProfile
-                ?: throw IllegalStateException("No supported hardware H.264 profile found. Try 720p30 or check device encoder support.")
+                ?: throw IllegalStateException("Hardware H.264 could not prepare $quality at $fps fps. Try 720p30 or select another lower profile explicitly; planned outputs were not silently lowered.")
             activeProfileLabel = activeProfile.label
             activeProfileQuality = activeProfile.quality
             activeProfileFps = activeProfile.fps
@@ -2153,6 +2205,10 @@ class RtmpBroadcastService : Service() {
             if (!audioPrepared) {
                 throw IllegalStateException("Audio source preparation failed for mode: $audioMode")
             }
+            val preparedLabels = dualPlan?.entries?.map { it.label }?.takeIf { it.isNotEmpty() } ?: listOf(primaryLabel)
+            recordPreparedEncoders(preparedLabels.joinToString("\n") { label ->
+                "$label: ${if (portrait) "PORTRAIT" else "LANDSCAPE"} · ${activeProfile.quality} (${activeProfile.width} × ${activeProfile.height}) · ${activeProfile.fps} FPS · ${selectedBitrate / 1000} kbps initial target · shared encoder prepared"
+            })
             // Apply the requested output orientation to the encoder renderer.
             // This is a single-source scene for now; custom top/bottom scene layers
             // require the separate scene-compositor milestone.
@@ -2232,34 +2288,10 @@ class RtmpBroadcastService : Service() {
             handler.postDelayed(startupTimeout, STARTUP_TIMEOUT_MS)
             Log.i(TAG, "RTMP broadcast requested: $activeProfileLabel, orientation=${if (portrait) "PORTRAIT" else "LANDSCAPE"}, audio=$audioMode, dpi=$dpi")
         } catch (error: Exception) {
-            val fallback = VideoSourceFallbackPolicy.shouldFallbackToScreenSource(
-                requestedSceneSource = sceneSourceSelected,
-                fallbackAlreadyAttempted = intent.getBooleanExtra(EXTRA_SCENE_FALLBACK_DONE, false),
-                streamingConfirmed = streamingConfirmed
-            )
-            if (fallback) {
-                // Single loud retry with the default source: the retry intent
-                // carries scene_source=false, so this branch is unreachable on
-                // the second attempt (depth at most one). startBroadcast's own
-                // head tears down the partial scene attempt via the same
-                // release path as a duplicate GO LIVE — no new cleanup logic.
-                val reason = error.message ?: error.javaClass.simpleName
-                Log.e(TAG, "SceneSource start failed ($reason); falling back to ScreenSource", error)
-                publishState(false, BroadcastStatusMessages.sceneFallbackMessage(reason), 0L)
-                // The retry strips the scene configuration (not just the
-                // source flag): a preserved scene_config would reselect
-                // SceneSource and the "fallback" would retry the scene
-                // instead of the default source.
-                startBroadcast(Intent(intent).apply {
-                    putExtra(EXTRA_SCENE_SOURCE, false)
-                    putExtra(EXTRA_SCENE_FALLBACK_DONE, true)
-                    putExtra(EXTRA_SCENE_FALLBACK_REASON, reason)
-                    removeExtra(EXTRA_SCENE_CONFIG)
-                })
-            } else {
-                Log.e(TAG, "Unable to start RTMP broadcast", error)
-                stopBroadcast(BroadcastStatusMessages.UNABLE_TO_START_PREFIX + (error.message ?: "encoder error"))
-            }
+            // A consumed MediaProjection grant is never retried with another source.
+            // Fail explicitly; the next user attempt obtains fresh Android consent.
+            Log.e(TAG, "Reference broadcast startup failed (${error.javaClass.simpleName})")
+            stopBroadcast(BroadcastStatusMessages.UNABLE_TO_START_PREFIX + (error.message ?: "encoder error"))
         }
     }
 
@@ -2321,9 +2353,10 @@ class RtmpBroadcastService : Service() {
             return refuseDualStart("${entry.label} needs ${w}x$h at $fps fps, which this device cannot encode")
         }
 
-        val (screenWidth, screenHeight, _) = screenMetrics()
-        val sourceWidth = if (screenWidth % 2 == 0) screenWidth else screenWidth - 1
-        val sourceHeight = if (screenHeight % 2 == 0) screenHeight else screenHeight - 1
+        com.jubersaleem.mobilegamingstreamer.scene.ReferenceScenes.beginProgrammes(this, independent.map { it.toProfile() })
+        val composition = com.arcstream.studio.engine.BroadcastSceneHolder.programmeScene()
+        val sourceWidth = composition.aspect.width
+        val sourceHeight = composition.aspect.height
 
         // The workspace I-frame setting applies to every output. Each output
         // gets its own copy in its own PipelineInput, and each encoder is
@@ -2349,14 +2382,16 @@ class RtmpBroadcastService : Service() {
             audioSampleRate = 48_000,
             mediaProjection = projection,
             densityDpi = densityDpi,
+            referenceContext = applicationContext,
             callbacks = SessionScopedCallbacks(dualGate, sessionToken, DualCallbacks(sessionToken))
         )
+        dualVerifiedCanvases.clear()
         activeDualEngine = engine
 
         val started = try {
             engine.start(sourceWidth, sourceHeight)
         } catch (error: Throwable) {
-            Log.e(TAG, "dual engine start failed", error)
+            Log.e(TAG, sanitizeDiagnosticText("dual engine start failed") + " (" + error.javaClass.simpleName + ")")
             false
         }
         if (!started) {
@@ -2365,8 +2400,9 @@ class RtmpBroadcastService : Service() {
             // fail the session. Async release: this is the main looper.
             val summary = engine.refusalSummary()
             try {
-                engine.releaseAsync()
-            } catch (_: Throwable) {
+                pendingDualRelease = engine.releaseAsync()
+            } catch (error: Throwable) {
+                pendingDualRelease = java.util.concurrent.CompletableFuture<Unit>().apply { completeExceptionally(error) }
             }
             activeDualEngine = null
             // Callbacks from the refused engine must not reach any later session.
@@ -2380,6 +2416,11 @@ class RtmpBroadcastService : Service() {
             return refuseDualStart("$reason. Nothing was started.")
         }
 
+        recordPreparedEncoders("Picture: STANDARD · independent encoder path (enhancement unsupported)\n" + inputs.joinToString("\n") { input ->
+            val (w, h) = input.profile.dimensions()
+            "${input.label}: ${input.profile.orientation.name} · ${input.profile.quality} ($w × $h) · ${input.profile.fps} FPS · ${input.profile.effectiveVideoBitrateKbps()} kbps initial target · independent encoder prepared"
+        })
+
         // Screen capture revoked (the user stopped sharing, or the system ended it).
         // The dual session has no reauthorization path, so it ends with a clear
         // reason. Without this callback the outputs would keep reporting LIVE
@@ -2389,6 +2430,8 @@ class RtmpBroadcastService : Service() {
             override fun onStop() {
                 handler.post {
                     if (!dualGate.accepts(sessionToken) || stopping) return@post
+                    recordDiagnostic(DiagnosticEventId.CAPTURE_STAGE,
+                        "component=shared_capture stage=projection_terminated source=android_onStop affected=all_outputs")
                     stopBroadcast("Screen capture failed: " + FailureReason.CAPTURE_LOST.recovery())
                 }
             }
@@ -2430,37 +2473,24 @@ class RtmpBroadcastService : Service() {
     /** Dual label per pipeline id, for every status line that names an output. */
     private var dualLabels: Map<String, String> = emptyMap()
     private val dualMeasuredBitrates = mutableMapOf<String, Long>()
+    private val dualVerifiedCanvases = mutableMapOf<String, Pair<Int, Int>>()
 
     /** Headline matches the first planned output; per-output values are in status. */
     private fun dualPrimaryBitrate(): Long = dualMeasuredBitrates[dualLabels.keys.firstOrNull()] ?: 0L
 
-    /** True once every dual output has connected at least once. */
+    /** True once any dual output has delivered media; partial delivery stays visible. */
     private var dualFullyLive = false
 
-    /**
-     * Dual startup deadline. Every selected output must connect inside the
-     * window. If one is still not live when it closes, the whole session
-     * stops and the message names the outputs that did not connect.
+    /** Initial status checkpoint; each output owns its bounded transport/media deadlines.
+     * Never cancel healthy or recovering siblings at this checkpoint.
      */
     private val dualStartupDeadline = Runnable {
         val engine = activeDualEngine ?: return@Runnable
-        if (stopping || dualFullyLive) return@Runnable
-        val missing = engine.lifecycle().pipelines
-            .filter { it.state != PipelineState.LIVE }
-            .joinToString(", ") { pipeline ->
-                val label = dualLabels[pipeline.id] ?: pipeline.id
-                val detail = if (pipeline.state == PipelineState.CONNECTED) {
-                    "connected but sent no video"
-                } else {
-                    "did not connect"
-                }
-                "$label ($detail)"
-            }
-        stopBroadcast(
-            BroadcastStatusMessages.UNABLE_TO_START_PREFIX +
-                "not live in time: $missing. Check each destination's stream URL and key " +
-                "and the network, then start again."
-        )
+        if (stopping) return@Runnable
+        recomputeDualAggregate()
+        if (!engine.lifecycle().sessionShouldContinue) {
+            stopBroadcast("All outputs ended during startup")
+        }
     }
 
     /**
@@ -2479,6 +2509,35 @@ class RtmpBroadcastService : Service() {
 
     /** Callbacks from one dual session, marshalled onto the service handler. */
     private inner class DualCallbacks(private val token: Long) : DualOutputEngine.Callbacks {
+        override fun onCaptureEvent(detail: String) {
+            // Engine events are bounded lifecycle edges, never per-frame posts.
+            val at = SystemClock.elapsedRealtime()
+            handler.post {
+                if (!dualGate.accepts(token)) return@post
+                guardDiagnosticAction {
+                    diagnostics.record(diagnosticToken, DiagnosticEventId.CAPTURE_STAGE,
+                        detail, at)
+                }
+            }
+        }
+
+        override fun onVideoFormat(id: String, width: Int, height: Int, error: String?) {
+            handler.post {
+                if (!dualGate.accepts(token) || stopping) return@post
+                if (error != null) {
+                    stopBroadcast("Output orientation mismatch · ${dualLabels[id] ?: id}: $error")
+                    return@post
+                }
+                dualVerifiedCanvases[id] = width to height
+                recordPreparedEncoders(dualLabels.entries.joinToString("\n") { (outputId, label) ->
+                    dualVerifiedCanvases[outputId]?.let { (w, h) ->
+                        "$label: ${if (w > h) "LANDSCAPE" else "PORTRAIT"} · ${w}x$h · codec output format verified"
+                    } ?: "$label: waiting for codec output format"
+                })
+                update(currentMessage)
+            }
+        }
+
         override fun onPipelineBitrate(id: String, bps: Long) {
             handler.post {
                 if (!dualGate.accepts(token) || stopping) return@post
@@ -2492,18 +2551,15 @@ class RtmpBroadcastService : Service() {
         override fun onPipelineLive(id: String) {
             handler.post {
                 if (!dualGate.accepts(token)) return@post
-                // The horizontal feed is the YouTube Direct output. Once it is on the
-                // wire, request LIVE for the broadcast (created with Autostart off).
-                // Once per session; the vertical feed never requests it.
+                connectedYouTubeFeeds.add(id)
                 val broadcastId = directBroadcastId
-                if (id == CustomDestinationPolicy.YOUTUBE_ID && !broadcastId.isNullOrBlank() &&
-                    !liveTransitionFired && !stopping
+                val verticalSelected = dualLabels.containsKey(YouTubeDualVerticalSettings.OUTPUT_ID)
+                if (!broadcastId.isNullOrBlank() && !liveTransitionFired && !stopping &&
+                    YouTubeDualStreamPolicy.readyForLiveTransition(connectedYouTubeFeeds, verticalSelected)
                 ) {
                     liveTransitionFired = true
-                    recordDiagnostic(
-                        DiagnosticEventId.DIRECT_TRANSITION,
-                        "horizontal feed live; requesting YouTube LIVE for the dual broadcast"
-                    )
+                    recordDiagnostic(DiagnosticEventId.DIRECT_TRANSITION,
+                        "selected YouTube feeds connected; requesting YouTube LIVE")
                     startDirectLiveVerification(broadcastId)
                 }
                 if (dualRecovering.remove(id)) {
@@ -2519,20 +2575,10 @@ class RtmpBroadcastService : Service() {
         override fun onPipelineReconnecting(id: String, attempt: Int, reason: FailureReason) {
             handler.post {
                 if (!dualGate.accepts(token) || stopping) return@post
+                connectedYouTubeFeeds.remove(id)
                 dualMeasuredBitrates.remove(id)
                 lastBitrate = dualPrimaryBitrate()
                 val label = dualLabels[id] ?: id
-                // Startup rule: before every destination has been live once, a
-                // lost connection rolls the session back, as any startup failure does.
-                if (!dualFullyLive) {
-                    stopBroadcast(
-                        BroadcastStatusMessages.UNABLE_TO_START_PREFIX +
-                            "$label lost its connection before every destination was live " +
-                            "(${reason.describe()}). ${reason.recovery()} " +
-                            "Every selected destination must go live, so the session was stopped."
-                    )
-                    return@post
-                }
                 dualRecovering.add(id)
                 recordDiagnostic(
                     DiagnosticEventId.RETRY_SCHEDULED,
@@ -2546,6 +2592,7 @@ class RtmpBroadcastService : Service() {
         override fun onPipelineFailed(id: String, reason: FailureReason) {
             handler.post {
                 if (!dualGate.accepts(token)) return@post
+                connectedYouTubeFeeds.remove(id)
                 dualMeasuredBitrates.remove(id)
                 lastBitrate = dualPrimaryBitrate()
                 val label = dualLabels[id] ?: id
@@ -2554,19 +2601,7 @@ class RtmpBroadcastService : Service() {
                     "output $label failed: " + reason.describe()
                 )
                 val engine = activeDualEngine
-                // Startup rule: until every selected destination has connected
-                // once, the requested set is incomplete. Roll the whole session
-                // back with a clear reason, rather than keep a partial stream.
-                if (engine != null && !dualFullyLive && !stopping) {
-                    stopBroadcast(
-                        BroadcastStatusMessages.UNABLE_TO_START_PREFIX +
-                            "$label did not start (${reason.describe()}). ${reason.recovery()} " +
-                            "Every selected destination must go live, so the session was stopped."
-                    )
-                    return@post
-                }
-                // After startup, one destination failing must not end the
-                // session while another is still delivering.
+                // A failed destination must not stop healthy or recovering siblings.
                 recomputeDualAggregate()
                 if (engine != null && !engine.lifecycle().sessionShouldContinue) {
                     stopBroadcast("All outputs stopped: " + reason.describe())
@@ -2601,13 +2636,12 @@ class RtmpBroadcastService : Service() {
         val lifecycle = engine.lifecycle()
         val total = lifecycle.pipelines.size
         val live = lifecycle.pipelines.count { it.state == PipelineState.LIVE }
-        if (lifecycle.allLive) dualFullyLive = true
-        // The session is LIVE only when every output is LIVE. Startup completion
-        // decides only whether a partly live set is still connecting (rolled back
-        // by the startup rule) or a running PARTIAL session that keeps going.
+        if (lifecycle.anyLive) dualFullyLive = true
+        // Full LIVE still requires every output. Once media flows, report PARTIAL
+        // honestly while a sibling starts, recovers, or has failed.
         val overall = lifecycle.sessionOverall(startupComplete = dualFullyLive)
         val message = when (overall) {
-            SessionOverall.LIVE -> "LIVE · " + lifecycle.describe()
+            SessionOverall.LIVE -> "Sending encoded video · " + lifecycle.describe()
             SessionOverall.PARTIAL ->
                 BroadcastStatusMessages.partlyLive(live, total) + " · " + lifecycle.describe()
             SessionOverall.ENDED -> "All outputs ended · " + lifecycle.describe()
@@ -2640,7 +2674,7 @@ class RtmpBroadcastService : Service() {
      */
     private fun dualOutputStatuses(): List<OutputAggregate.OutputStatus> {
         val engine = activeDualEngine ?: return emptyList()
-        return engine.lifecycle().pipelines.map { pipeline ->
+        return engine.lifecycle().pipelines.mapIndexed { slot, pipeline ->
             val state = when (pipeline.state) {
                 PipelineState.IDLE -> OutputAggregate.OutputState.IDLE
                 PipelineState.STARTING, PipelineState.CONNECTED -> OutputAggregate.OutputState.CONNECTING
@@ -2649,11 +2683,16 @@ class RtmpBroadcastService : Service() {
                 PipelineState.FAILED -> OutputAggregate.OutputState.FAILED
                 PipelineState.STOPPED -> OutputAggregate.OutputState.STOPPED
             }
-            OutputAggregate.OutputStatus(
+            DeliveryHealth.present(OutputAggregate.OutputStatus(
                 label = dualLabels[pipeline.id] ?: pipeline.id,
                 state = state,
-                detail = pipeline.failure?.describe() ?: dualMeasuredBitrates[pipeline.id]?.takeIf { pipeline.state == PipelineState.LIVE && it > 0L }?.let { "${it / 1000} kbps measured" } ?: ""
-            )
+                bitrateBps = dualMeasuredBitrates[pipeline.id] ?: 0L,
+                reconnects = pipeline.reconnectAttempts,
+                detail = pipeline.failure?.describe() ?: dualVerifiedCanvases[pipeline.id]?.let { (w, h) ->
+                    "${w}x$h codec · ${if (w > h) "landscape" else "portrait"}" +
+                        (dualMeasuredBitrates[pipeline.id]?.takeIf { it > 0L }?.let { " · ${it / 1000} kbps measured" } ?: "")
+                } ?: dualMeasuredBitrates[pipeline.id]?.takeIf { pipeline.state == PipelineState.LIVE && it > 0L }?.let { "${it / 1000} kbps measured" } ?: ""
+            ), engine.deliverySnapshot(slot), System.nanoTime() / 1_000_000)
         }
     }
 
@@ -2688,13 +2727,14 @@ class RtmpBroadcastService : Service() {
         secondaryFailed = false
         secondaryFailureDetail = ""
         secondaryBitrate = 0L
+        secondaryLastPositiveBitrateAt = 0L
         secondaryDetail = "connecting…"
         secondaryStartupDeadlineMs = SystemClock.elapsedRealtime() + STARTUP_TIMEOUT_MS
         recordDiagnostic(DiagnosticEventId.SECONDARY_OUTPUT, "$secondaryLabel attaching to live encoder")
         try {
             stream.startSecondaryStream(url)
         } catch (error: Exception) {
-            Log.w(TAG, "secondary start failed", error)
+            Log.w(TAG, sanitizeDiagnosticText("secondary start failed") + " (" + error.javaClass.simpleName + ")")
             failSecondaryOutput("start failed")
         }
     }
@@ -2969,6 +3009,7 @@ class RtmpBroadcastService : Service() {
         WidgetMetricsBus.markViewerCount(null)
         WidgetMetricsBus.markViewerState(SceneLiveWidgets.ViewerState.LOADING)
         directWorkerStop = false
+        val workerToken = directStatsGate.begin()
         val worker = Thread({
             // Quota-optimization task pacing (YouTubeSessionTelemetry,
             // unit-tested): the user's mode — 60 s normal (default),
@@ -2982,7 +3023,7 @@ class RtmpBroadcastService : Service() {
             // it dies with the session (stopDirectWorker).
             var first = true
             var softFails = 0
-            while (!directWorkerStop) {
+            while (!directWorkerStop && directStatsGate.accepts(workerToken)) {
                 val delay = if (first) {
                     YouTubeSessionTelemetry.FIRST_POLL_DELAY_MS
                 } else {
@@ -2994,13 +3035,13 @@ class RtmpBroadcastService : Service() {
                 // 1 s granularity wait until a manual refresh or stop.
                 if (delay == Long.MAX_VALUE) {
                     var waited = 0L
-                    while (!directWorkerStop && !ytManualPollPending && waited < 600_000L) {
+                    while (!directWorkerStop && directStatsGate.accepts(workerToken) && !ytManualPollPending && waited < 600_000L) {
                         try { Thread.sleep(1_000L) } catch (_: InterruptedException) {
-                            if (directWorkerStop) return@Thread
+                            if (directWorkerStop || !directStatsGate.accepts(workerToken)) return@Thread
                         }
                         waited += 1_000L
                     }
-                    if (directWorkerStop) break
+                    if (directWorkerStop || !directStatsGate.accepts(workerToken)) break
                     if (!ytManualPollPending) continue
                 } else {
                     try {
@@ -3010,19 +3051,19 @@ class RtmpBroadcastService : Service() {
                         // fall through — the flags below decide.
                     }
                 }
-                if (directWorkerStop) break
+                if (directWorkerStop || !directStatsGate.accepts(workerToken)) break
                 first = false
                 val manual = ytManualPollPending
                 ytManualPollPending = false
                 try {
-                    when (pollDirectStatsOnce(broadcastId)) {
+                    when (pollDirectStatsOnce(broadcastId, workerToken)) {
                         true -> softFails = 0
                         false -> softFails += 1
                     }
                 } catch (_: Exception) {
                 }
-                if (manual) handler.post { update(currentMessage) }
-                if (directWorkerStop || stopping) break
+                if (manual) handler.post { if (directStatsGate.accepts(workerToken)) update(currentMessage) }
+                if (directWorkerStop || stopping || !directStatsGate.accepts(workerToken)) break
             }
         }, "MGS-DirectStats")
         worker.isDaemon = true
@@ -3030,7 +3071,10 @@ class RtmpBroadcastService : Service() {
         worker.start()
     }
 
+    private val directStatsGate = DualSessionGate()
+
     private fun stopDirectWorker() {
+        directStatsGate.invalidate()
         directWorkerStop = true
         try {
             directWorker?.interrupt()
@@ -3092,8 +3136,14 @@ class RtmpBroadcastService : Service() {
             fun verifyPhase(phase: String, detail: String, liveConfirmed: Boolean) {
                 if (ownsVerification()) setDirectPhase(phase, detail, liveConfirmed)
             }
+            val startup = com.jubersaleem.mobilegamingstreamer.direct.YouTubeLiveStartup(broadcastId)
             val deadlineMs = SystemClock.elapsedRealtime() + DIRECT_LIVE_VERIFY_TIMEOUT_MS
             while (ownsVerification()) {
+                if (SystemClock.elapsedRealtime() >= deadlineMs) {
+                    verifyPhase(com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle.DirectPhase.FAILED,
+                        startup.timeoutDetail(), liveConfirmed = false)
+                    return@Thread
+                }
                 val token = when (val auth = ChatManagerHolder.directTokens(this).authorizeSilently()) {
                     is SilentAuth.Granted -> auth.accessToken
                     else -> {
@@ -3120,98 +3170,42 @@ class RtmpBroadcastService : Service() {
                     }
                 }
                 if (!ownsVerification()) return@Thread
-                if (!directSpend(YouTubeDirectApi.COST_BROADCAST_GET)) {
-                    verifyPhase(com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle.DirectPhase.FAILED,
-                        "YouTube verification paused: daily control API budget reached.", liveConfirmed = false)
-                    return@Thread
-                }
-                val verification = YouTubeDirectApi.getBroadcast(UrlConnectionTransport(), token, broadcastId)
-                settleDirectRefund(verification, YouTubeDirectApi.COST_BROADCAST_GET)
+                val result = startup.poll(
+                    UrlConnectionTransport(), token, SystemClock.elapsedRealtime(),
+                    ownsSession = ::ownsVerification,
+                    spend = { cost -> ownsVerification() && directSpend(cost) },
+                    settle = { outcome, cost -> settleDirectRefund(outcome, cost) }
+                )
                 if (!ownsVerification()) return@Thread
-                when (val outcome = verification) {
-                    is YouTubeChatApi.ApiOutcome.Ok -> {
-                        val broadcast = outcome.value
-                        val lifecycle = broadcast?.lifeCycleStatus?.ifBlank { null }
-                        when {
-                            broadcast == null -> {
-                                verifyPhase(
-                                    com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle.DirectPhase.FAILED,
-                                    "YouTube broadcast not found during LIVE verification.",
-                                    liveConfirmed = false
-                                )
-                                return@Thread
-                            }
-                            lifecycle == "live" -> {
-                                verifyPhase(
-                                    com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle.DirectPhase.LIVE,
-                                    "YouTube broadcast is LIVE (confirmed by API).",
-                                    liveConfirmed = true
-                                )
-                                return@Thread
-                            }
-                            lifecycle == "complete" || lifecycle == "revoked" -> {
-                                verifyPhase(
-                                    com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle.DirectPhase.FAILED,
-                                    "YouTube broadcast ended before going live ($lifecycle).",
-                                    liveConfirmed = false
-                                )
-                                return@Thread
-                            }
-                            else -> {
-                                val boundId = broadcast.boundStreamId
-                                var verificationDetail = "broadcast=$broadcastId; lifecycle=${lifecycle ?: "unknown"}; monitor=${broadcast.monitorStreamEnabled}"
-                                if (!boundId.isNullOrBlank() && directSpend(YouTubeDirectApi.COST_LIST)) {
-                                    val ingest = YouTubeDirectApi.getStreamStatus(UrlConnectionTransport(), token, boundId)
-                                    settleDirectRefund(ingest, YouTubeDirectApi.COST_LIST)
-                                    val active = ingest is YouTubeChatApi.ApiOutcome.Ok && ingest.value == "active"
-                                    verificationDetail += when (ingest) {
-                                        is YouTubeChatApi.ApiOutcome.Ok -> "; ingest=${ingest.value ?: "missing stream"}"
-                                        is YouTubeChatApi.ApiOutcome.Error -> "; ingest read failed: ${DirectErrors.fromApi(ingest.error).message}"
-                                        YouTubeChatApi.ApiOutcome.TransportFailed -> "; ingest read failed: network unreachable"
-                                    }
-                                    val target = com.jubersaleem.mobilegamingstreamer.direct.YouTubeLiveTransitionPolicy.next(
-                                        lifecycle, broadcast.monitorStreamEnabled, active)
-                                    if (target != null && !stopping && !directLiveVerifyStop) {
-                                        verificationDetail += "; " + requestDirectTransition(broadcastId, target, token)
-                                    }
-                                } else {
-                                    verificationDetail += if (boundId.isNullOrBlank()) "; no bound stream" else "; ingest check deferred: daily control budget reached"
-                                }
-                                val phase = if (recoveryDriver.state.phase == StreamPhase.RECONNECTING) {
-                                    com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle.DirectPhase.RECONNECTING
-                                } else {
-                                    com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle.DirectPhase.STARTING
-                                }
-                                verifyPhase(
-                                    phase,
-                                    "Waiting for YouTube LIVE confirmation: $verificationDetail.",
-                                    liveConfirmed = false
-                                )
-                            }
-                        }
+                if (result.authRejected) ChatManagerHolder.directTokens(this).dropCached(token)
+                when (result.state) {
+                    com.jubersaleem.mobilegamingstreamer.direct.YouTubeLiveStartup.State.CANCELLED -> return@Thread
+                    com.jubersaleem.mobilegamingstreamer.direct.YouTubeLiveStartup.State.LIVE -> {
+                        verifyPhase(com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle.DirectPhase.LIVE,
+                            result.detail, liveConfirmed = true)
+                        return@Thread
                     }
-                    is YouTubeChatApi.ApiOutcome.Error -> {
-                        if (outcome.error.isAuth()) ChatManagerHolder.directTokens(this).dropCached(token)
-                        val failure = DirectErrors.fromApi(outcome.error)
-                        recordDiagnostic(DiagnosticEventId.DIRECT_TRANSITION, "verify failed: ${failure.message}")
-                        verifyPhase(com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle.DirectPhase.STARTING,
-                            "YouTube confirmation read failed for $broadcastId: ${failure.message}", liveConfirmed = false)
+                    com.jubersaleem.mobilegamingstreamer.direct.YouTubeLiveStartup.State.FAILED -> {
+                        verifyPhase(com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle.DirectPhase.FAILED,
+                            result.detail, liveConfirmed = false)
+                        return@Thread
                     }
-                    YouTubeChatApi.ApiOutcome.TransportFailed -> {
-                        recordDiagnostic(DiagnosticEventId.DIRECT_TRANSITION, "verify failed: network unreachable")
-                        verifyPhase(com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle.DirectPhase.STARTING,
-                            "YouTube confirmation read failed for $broadcastId: network unreachable", liveConfirmed = false)
+                    com.jubersaleem.mobilegamingstreamer.direct.YouTubeLiveStartup.State.WAITING -> {
+                        val phase = if (recoveryDriver.state.phase == StreamPhase.RECONNECTING)
+                            com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle.DirectPhase.RECONNECTING
+                        else com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle.DirectPhase.STARTING
+                        verifyPhase(phase, "Waiting for YouTube LIVE confirmation: ${result.detail}", liveConfirmed = false)
                     }
                 }
                 if (SystemClock.elapsedRealtime() >= deadlineMs) {
                     verifyPhase(
                         com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle.DirectPhase.FAILED,
-                        "YouTube LIVE was not confirmed before timeout.",
+                        startup.timeoutDetail(),
                         liveConfirmed = false
                     )
                     return@Thread
                 }
-                if (!sleepDirectVerify(DIRECT_LIVE_VERIFY_POLL_MS)) return@Thread
+                if (!sleepDirectVerify(startup.nextPollDelayMs())) return@Thread
             }
         }, "MGS-DirectLiveVerify")
         worker.isDaemon = true
@@ -3226,76 +3220,6 @@ class RtmpBroadcastService : Service() {
         } catch (_: InterruptedException) {
             false
         }
-    }
-
-    private fun requestDirectTransition(broadcastId: String, target: String, accessToken: String): String {
-        val detail = try {
-            if (!directSpend(YouTubeDirectApi.COST_TRANSITION)) {
-                "$target skipped: Direct quota guardrail"
-            } else {
-                when (val outcome = YouTubeDirectApi.transitionBroadcast(
-                    UrlConnectionTransport(), accessToken, broadcastId, target
-                )) {
-                    is YouTubeChatApi.ApiOutcome.Ok -> "$target requested → ${outcome.value ?: "unanswered"}"
-                    is YouTubeChatApi.ApiOutcome.Error -> {
-                        settleDirectRefund(outcome, YouTubeDirectApi.COST_TRANSITION)
-                        "$target failed: ${DirectErrors.fromApi(outcome.error).message}"
-                    }
-                    YouTubeChatApi.ApiOutcome.TransportFailed -> "$target failed: network unreachable"
-                }
-            }
-        } catch (error: Exception) {
-            "$target failed: ${error.javaClass.simpleName}"
-        }
-        recordDiagnostic(DiagnosticEventId.DIRECT_TRANSITION, detail)
-        return detail
-    }
-
-    /**
-     * One best-effort transition on its own thread (never the main
-     * thread, never session-fatal). YouTube auto-starts a bound
-     * broadcast when ingest arrives and auto-completes when it
-     * ends, so these calls are hardening, not requirements — their
-     * outcomes land in diagnostics only.
-     */
-    private fun fireDirectTransition(broadcastId: String, target: String) {
-        val worker = Thread({
-            try {
-                val token = when (val auth = ChatManagerHolder.directTokens(this).authorizeSilently()) {
-                    is SilentAuth.Granted -> auth.accessToken
-                    else -> {
-                        recordDiagnostic(DiagnosticEventId.DIRECT_TRANSITION,
-                            "$target skipped: YouTube sign-in needed")
-                        return@Thread
-                    }
-                }
-                if (!directSpend(YouTubeDirectApi.COST_TRANSITION)) {
-                    recordDiagnostic(DiagnosticEventId.DIRECT_TRANSITION,
-                        "$target skipped: Direct quota guardrail")
-                    return@Thread
-                }
-                when (val outcome = YouTubeDirectApi.transitionBroadcast(
-                    UrlConnectionTransport(), token, broadcastId, target
-                )) {
-                    is YouTubeChatApi.ApiOutcome.Ok ->
-                        recordDiagnostic(DiagnosticEventId.DIRECT_TRANSITION,
-                            "$target → ${outcome.value ?: "unanswered"}")
-                    is YouTubeChatApi.ApiOutcome.Error -> {
-                        settleDirectRefund(outcome, YouTubeDirectApi.COST_TRANSITION)
-                        recordDiagnostic(DiagnosticEventId.DIRECT_TRANSITION,
-                            "$target failed: ${DirectErrors.fromApi(outcome.error).message}")
-                    }
-                    YouTubeChatApi.ApiOutcome.TransportFailed ->
-                        recordDiagnostic(DiagnosticEventId.DIRECT_TRANSITION,
-                            "$target failed: network unreachable")
-                }
-            } catch (error: Exception) {
-                recordDiagnostic(DiagnosticEventId.DIRECT_TRANSITION,
-                    "$target failed: ${error.javaClass.simpleName}")
-            }
-        }, "MGS-DirectTransition")
-        worker.isDaemon = true
-        worker.start()
     }
 
     private fun requestDirectCompleteAsync(broadcastId: String) {
@@ -3395,12 +3319,12 @@ class RtmpBroadcastService : Service() {
     }
 
     /** Poll exact broadcast lifecycle; detect external end/revocation (worker thread). */
-    private fun handleDirectExternalCompletion(detail: String) {
-        if (directExternalCompletionHandled || stopping) return
+    private fun handleDirectExternalCompletion(detail: String, workerToken: Long) {
+        if (directExternalCompletionHandled || stopping || !directStatsGate.accepts(workerToken)) return
         directExternalCompletionHandled = true
         recordDiagnostic(DiagnosticEventId.DIRECT_TRANSITION, "external end detected: $detail")
         handler.post {
-            if (stopping) return@post
+            if (stopping || !directStatsGate.accepts(workerToken)) return@post
             stopBroadcast("YouTube broadcast ended on YouTube", skipDirectComplete = true)
         }
     }
@@ -3410,7 +3334,8 @@ class RtmpBroadcastService : Service() {
      * fresh reading landed, false on a soft failure (the caller counts
      * consecutive failures to set the pace).
      */
-    private fun pollDirectStatsOnce(broadcastId: String): Boolean {
+    private fun pollDirectStatsOnce(broadcastId: String, workerToken: Long): Boolean {
+        if (!directStatsGate.accepts(workerToken)) return false
         // Explicit video id wins (provisioning supplies it); the
         // broadcast id is the documented fallback — the Live
         // Streaming API defines the liveBroadcast and its video as
@@ -3419,17 +3344,16 @@ class RtmpBroadcastService : Service() {
         val token = when (val auth = ChatManagerHolder.directTokens(this).authorizeSilently()) {
             is SilentAuth.Granted -> auth.accessToken
             else -> {
+                if (!directStatsGate.accepts(workerToken)) return false
                 recordDiagnostic(DiagnosticEventId.DIRECT_STATS, "poll skipped: sign-in needed")
                 WidgetMetricsBus.markViewerState(SceneLiveWidgets.ViewerState.DISCONNECTED)
-                handler.post { update(currentMessage) }
+                handler.post { if (directStatsGate.accepts(workerToken)) update(currentMessage) }
                 return false
             }
         }
-        // Recover authoritative LIVE after the initial deadline (slow ingest).
-        // A video's old actualStartTime is NOT proof of current lifecycle.
-        if (!directLiveConfirmed && directLiveVerifyWorker?.isAlive != true && !stopping) {
-            startDirectLiveVerification(broadcastId)
-        }
+        // Stats must not restart a timed-out verification window. Otherwise every stats
+        // tick renews the deadline and the UI can wait forever. A new capture/connection
+        // attempt owns verification; viewer polling only reads viewer telemetry.
         // The guardrail reservation decides whether a request actually
         // goes out: a refused spend never reaches Google, so it must
         // not land in the session ledger either.
@@ -3442,6 +3366,7 @@ class RtmpBroadcastService : Service() {
                 reserved
             }
         )
+        if (!directStatsGate.accepts(workerToken)) return false
         // Session ledger: count ONLY requests that actually reached
         // Google (Ok or API error cost real units; a transport failure
         // never reached the wire and is refunded by the guardrail).
@@ -3494,7 +3419,7 @@ class RtmpBroadcastService : Service() {
                     )
                     if (decision.action != DirectExternalEndPolicy.Action.NONE) {
                         handleDirectExternalCompletion(
-                            "YouTube ended the broadcast (stats poll)"
+                            "YouTube ended the broadcast (stats poll)", workerToken
                         )
                     }
                 }
@@ -3507,7 +3432,7 @@ class RtmpBroadcastService : Service() {
                     "watching=${outcome.stats.concurrentViewers ?: "counting"} " +
                         "likes=${outcome.stats.likes ?: "—"} " +
                         "total=${outcome.stats.totalViews ?: "—"}")
-                handler.post { update(currentMessage) }
+                handler.post { if (directStatsGate.accepts(workerToken)) update(currentMessage) }
                 return true
             }
             is DirectStats.Outcome.Unavailable -> {
@@ -3534,7 +3459,7 @@ class RtmpBroadcastService : Service() {
                 ) {
                     WidgetMetricsBus.markViewerState(SceneLiveWidgets.ViewerState.DISCONNECTED)
                 }
-                handler.post { update(currentMessage) }
+                handler.post { if (directStatsGate.accepts(workerToken)) update(currentMessage) }
                 return false
             }
         }
@@ -3673,10 +3598,11 @@ class RtmpBroadcastService : Service() {
             // releaseAsync, not release: this runs on the main looper from
             // stopBroadcast/onDestroy, and release() joins the render
             // thread for up to 1.5 s. Blocking here would be an ANR.
-            engine.releaseAsync()
-            Log.i(TAG, "dual engine release requested")
+            pendingDualRelease = engine.releaseAsync()
+            Log.i(TAG, "dual engine release requested (not yet complete)")
         } catch (error: Throwable) {
-            Log.e(TAG, "dual engine release failed", error)
+            pendingDualRelease = java.util.concurrent.CompletableFuture<Unit>().apply { completeExceptionally(error) }
+            Log.e(TAG, sanitizeDiagnosticText("dual engine release failed") + " (" + error.javaClass.simpleName + ")")
         }
         currentDualFps = 0.0
     }
@@ -3702,6 +3628,7 @@ class RtmpBroadcastService : Service() {
         if (armStopLatch && display == null && activeDualEngine == null) {
             stopLatch.markStopped(SystemClock.elapsedRealtime())
         }
+        if (message != BroadcastStatusMessages.STOPPED) persistStreamIncident(message)
         stopping = true
         CrashCapture.crumb(this, "service stop")
         handler.removeCallbacks(startupTimeout)
@@ -3773,8 +3700,10 @@ class RtmpBroadcastService : Service() {
         primaryConfirmed = false
         secondaryConfirmed = false
         secondaryBitrate = 0L
+        secondaryLastPositiveBitrateAt = 0L
         lastBitrate = 0L
         val active = display
+        val sourceToRelease = activeVideoSource as? com.jubersaleem.mobilegamingstreamer.scene.ReferenceSceneSource
         display = null
         visualFilter = null
         visualFilterInstalled = false
@@ -3782,10 +3711,15 @@ class RtmpBroadcastService : Service() {
         activeAudioSource = null
         activeMicSource = AudioRouteLabels.SOURCE_NONE
         activeHeadset = false
-        try { active?.release() } catch (error: Exception) {
-            Log.w(TAG, "Error while releasing RTMP stream", error)
+        try {
+            active?.release()
+            pendingSharedRelease = sourceToRelease?.releaseCompletion()
+        } catch (error: Exception) {
+            pendingSharedRelease = java.util.concurrent.CompletableFuture<Unit>().apply { completeExceptionally(error) }
+            Log.w(TAG, sanitizeDiagnosticText("Error while releasing RTMP stream") + " (" + error.javaClass.simpleName + ")")
         }
         releaseProjection()
+        com.jubersaleem.mobilegamingstreamer.scene.ReferenceScenes.endProgramme()
         releaseCaptureOwnership()
         recordDiagnostic(DiagnosticEventId.STREAM_STOPPED, message)
         logTerminalReport(message)
@@ -3859,7 +3793,20 @@ class RtmpBroadcastService : Service() {
     private fun releaseCaptureOwnership() {
         val ticket = broadcastCaptureTicket ?: return
         broadcastCaptureTicket = null
-        CaptureOwnership.gate.release(ticket)
+        val completions = listOfNotNull(pendingDualRelease, pendingSharedRelease)
+        val pending = completions.takeIf { it.isNotEmpty() }?.let {
+            java.util.concurrent.CompletableFuture.allOf(*it.toTypedArray()).thenApply { Unit }
+        }
+        pendingDualRelease = null
+        pendingSharedRelease = null
+        if (pending == null) CaptureOwnership.gate.release(ticket)
+        else CaptureOwnership.gate.releaseAfter(ticket, pending).whenComplete { _, failure ->
+            if (failure != null) {
+                // Fail closed: uncertain native ownership must not admit a new
+                // projection/encoder stack beside a failed or hung old owner.
+                Log.e(TAG, "dual cleanup failed; capture claim retained: " + failure.javaClass.simpleName)
+            }
+        }
     }
 
     private fun releaseProjection() {
@@ -3878,6 +3825,7 @@ class RtmpBroadcastService : Service() {
         val tail = when (status.state) {
             OutputAggregate.OutputState.LIVE ->
                 if (status.bitrateBps > 0L) "live ${status.bitrateBps / 1000} kbps" else "live"
+            OutputAggregate.OutputState.DEGRADED -> "degraded — video delivery unhealthy"
             OutputAggregate.OutputState.CONNECTING -> "connecting…"
             OutputAggregate.OutputState.RECONNECTING ->
                 if (status.detail.isNotBlank()) "retrying (${status.detail})" else "retrying…"
@@ -3915,14 +3863,17 @@ class RtmpBroadcastService : Service() {
         // Dual sessions: the aggregate decides, and it is LIVE only when every
         // output is LIVE. The single-output flags are never set on that path,
         // so using them here would overwrite the aggregate with "not live".
-        val live = if (activeDualEngine != null) {
+        val transportLive = if (activeDualEngine != null) {
             dualOverallLive
         } else {
             primaryLive || secondaryLive || extrasLive ||
                 (captureInterrupted && primarySettled && secondarySettled)
         }
+        val live = transportLive && (directBroadcastId.isNullOrBlank() || directLiveConfirmed)
         var text = message
-        if (!secondaryStreamUrl.isNullOrBlank() || extraSlots.isNotEmpty()) {
+        if (activeDualEngine == null && (!secondaryStreamUrl.isNullOrBlank() || extraSlots.isNotEmpty())) {
+            // Shared-encoder sessions only: dual engine has its own authoritative
+            // aggregate. Never overwrite it with idle legacy primary/secondary flags.
             // Multi-output sessions name every extra output on each
             // line, and a starting line flips to the LIVE aggregate
             // the moment any output confirms (e.g. an extra wins the
@@ -3943,18 +3894,28 @@ class RtmpBroadcastService : Service() {
                 }
             }
         }
+        text = com.jubersaleem.mobilegamingstreamer.direct.DirectPublicationStatus.message(
+            text, !directBroadcastId.isNullOrBlank(), directLiveConfirmed, directPhase)
         publishState(live, text, if (bitrate > 0L) bitrate else lastBitrate, delivery)
         // P0-D: a Binder fault here (dead system service under memory
         // pressure) must never crash the caller — every interruption,
         // attach, denial, and timeout path publishes through update().
         try {
-            notifications.notify(NOTIFICATION_ID, notification(message))
+            notifications.notify(NOTIFICATION_ID, notification(currentMessage))
         } catch (error: Exception) {
-            Log.w(TAG, "status notification update failed", error)
+            Log.w(TAG, sanitizeDiagnosticText("status notification update failed") + " (" + error.javaClass.simpleName + ")")
         }
     }
 
     private fun publishState(active: Boolean, message: String, bitrate: Long, delivery: String? = null) {
+        val stage = when {
+            active -> "LIVE"
+            message.startsWith(BroadcastStatusMessages.PARTLY_LIVE_PREFIX) -> "PARTIAL"
+            message == BroadcastStatusMessages.STOPPED || message == BroadcastStatusMessages.SERVICE_STOPPED -> "STOPPED"
+            isStartingBroadcastMessage(message) -> if (message.contains("connect", true)) "CONNECTING" else startupCheckpoint
+            else -> "ERROR"
+        }
+        recordStartupCheckpoint(stage, message)
         currentActive = active
         currentMessage = message
         val voice = activeAudioSource as? ProcessedMixAudioSource
@@ -3971,6 +3932,41 @@ class RtmpBroadcastService : Service() {
         val primary = dualStatuses.getOrNull(0) ?: primaryOutputStatus()
         val secondary = dualStatuses.getOrNull(1) ?: secondaryOutputStatus()
         val aggregate = currentOutputAggregate()
+        val outputMediaDegraded = (listOf(primary, secondary) + extraOutputStatuses()).any {
+            it.state == OutputAggregate.OutputState.DEGRADED
+        }
+        val mediaMessage = if (active && outputMediaDegraded)
+            BroadcastStatusMessages.DEGRADED_PREFIX + "video delivery needs attention. " + aggregate.outputsLine else message
+        currentMessage = mediaMessage
+        com.jubersaleem.mobilegamingstreamer.diagnostics.PipelineRecording.publish(
+            activeDualEngine != null,
+            (if (dualStatuses.isNotEmpty()) dualStatuses else
+                listOf(primary, secondary) + extraOutputStatuses())
+                .mapIndexed { index, value ->
+                    val profile = activeDualEngine?.diagnosticProfile(index)
+                        ?: sharedCaptureProfile.takeIf { activeDualEngine == null }
+                    val requested = profile?.dimensions()
+                    val verified = dualLabels.keys.elementAtOrNull(index)?.let { dualVerifiedCanvases[it] }
+                        .takeIf { activeDualEngine != null }
+                    com.jubersaleem.mobilegamingstreamer.diagnostics.PipelineRecording.Destination(
+                        index + 1, DeliveryHealth.present(value,
+                            activeDualEngine?.deliverySnapshot(index) ?: display?.deliverySnapshot(index),
+                            System.nanoTime() / 1_000_000).state.name, value.bitrateBps, value.reconnects,
+                        requested?.first, requested?.second, profile?.fps, profile?.effectiveVideoBitrateKbps(),
+                        verified?.first, verified?.second,
+                        sentVideoTotal = try {
+                            val engine = activeDualEngine
+                            if (engine != null) engine.diagnosticSentFrames(index)
+                            else when (index) {
+                                0 -> display?.getStreamClient()?.getSentVideoFrames()
+                                1 -> display?.getSecondaryStreamClient()?.getSentVideoFrames()
+                                else -> extraSlots.getOrNull(index - 2)?.let { slot ->
+                                    display?.getExtraStreamClient(slot.index)?.getSentVideoFrames()
+                                }
+                            }
+                        } catch (_: Exception) { null },
+                        delivery = activeDualEngine?.deliverySnapshot(index) ?: display?.deliverySnapshot(index))
+                }, sessionEpochMs = sessionStartElapsedMs)
         val measuredBps = if (activeDualEngine != null) dualPrimaryBitrate()
             else abrPolicy.measuredBps.toLong().coerceAtLeast(0L)
         // K9: the service owns the live bit (same truth as the status
@@ -3980,9 +3976,9 @@ class RtmpBroadcastService : Service() {
         WidgetMetricsBus.markLive(active)
         getSharedPreferences(STATE_PREFS, Context.MODE_PRIVATE).edit()
             .putBoolean(KEY_ACTIVE, active)
-            .putString(KEY_MESSAGE, message)
+            .putString(KEY_MESSAGE, mediaMessage)
             .putLong(KEY_BITRATE, bitrate)
-            .putString(KEY_HEALTH, healthMonitor.state.name)
+            .putString(KEY_HEALTH, if (outputMediaDegraded) StreamHealth.DEGRADED.name else healthMonitor.state.name)
             .putString(KEY_CAPTURE_STATE, captureState.phase.name)
             .putLong(KEY_DROPPED_VIDEO, healthMonitor.sessionDroppedVideo)
             .putLong(KEY_DROPPED_AUDIO, healthMonitor.sessionDroppedAudio)
@@ -4025,9 +4021,11 @@ class RtmpBroadcastService : Service() {
             .apply()
         sendBroadcast(Intent(ACTION_STATUS).setPackage(packageName).apply {
             putExtra(EXTRA_STATUS_ACTIVE, active)
-            putExtra(EXTRA_STATUS_MESSAGE, message)
+            putExtra(EXTRA_STATUS_MESSAGE, mediaMessage)
+            putExtra(StartupPipeline.EXTRA_ATTEMPT, startupAttempt)
+            putExtra(StartupPipeline.EXTRA_STAGE, startupCheckpoint)
             putExtra(EXTRA_STATUS_BITRATE, bitrate)
-            putExtra(EXTRA_STATUS_HEALTH, healthMonitor.state.name)
+            putExtra(EXTRA_STATUS_HEALTH, if (outputMediaDegraded) StreamHealth.DEGRADED.name else healthMonitor.state.name)
             putExtra(EXTRA_STATUS_AEC, aec)
             putExtra(EXTRA_STATUS_NS, ns)
             putExtra(EXTRA_STATUS_VOICE, voiceOptimized)
@@ -4103,7 +4101,16 @@ class RtmpBroadcastService : Service() {
             if (!secondaryStreamUrl.isNullOrBlank()) append(" + $secondaryLabel")
             for (slot in extraSlots) append(" + ${slot.label}")
         }.toString()
-        val expanded = message + "\n" + aggregate.outputsLine + "\nDestinations: $destinations"
+        val verification = if (directBroadcastId.isNullOrBlank()) {
+            "RTMP delivery only · receiving event/video not verified by this app"
+        } else {
+            "YouTube event: $directBroadcastId · API lifecycle: $directPhase\n$directPhaseDetail"
+        }
+        val expanded = message + "\nRTMP outputs: " + aggregate.outputsLine +
+            "\n" + verification + "\nDestinations: $destinations" +
+            "\n" + ThermalWorkloadMonitor.state.value.message +
+            "\n" + ThermalWorkloadMonitor.outputState.value.values.distinct().joinToString("\n") +
+            (activeDualEngine?.captureHealthName?.let { "\nCapture: $it (QUIET = no recent producer progress; static content or stall not distinguishable from silence alone)" } ?: "")
         return Notification.Builder(this, CHANNEL_ID)
             .setSmallIcon(com.jubersaleem.mobilegamingstreamer.R.drawable.ic_stat_mgs)
             .setContentTitle("Mobile Gaming Streamer • $destinations")
@@ -4127,6 +4134,20 @@ class RtmpBroadcastService : Service() {
     }
 
     @Suppress("DEPRECATION")
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        // API 34+ reports the selected app's bounds, which may differ from the
+        // physical display. Do not overwrite that authoritative callback.
+        if (Build.VERSION.SDK_INT >= 34) return
+        val (w, h, _) = screenMetrics()
+        activeDualEngine?.onDisplaySizeChanged(w, h)
+        when (val source = activeVideoSource) {
+            is ScreenSource -> source.onDisplaySizeChanged(w, h)
+            is SceneSource -> source.onDisplaySizeChanged(w, h)
+            is com.jubersaleem.mobilegamingstreamer.scene.ReferenceSceneSource -> source.onDisplaySizeChanged(w, h)
+        }
+    }
+
     private fun screenMetrics(): Triple<Int, Int, Int> {
         val metrics = DisplayMetrics()
         val wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
@@ -4145,6 +4166,10 @@ class RtmpBroadcastService : Service() {
     // The foreground service owns the broadcast until explicit STOP or projection revocation.
 
     override fun onDestroy() {
+        ThermalWorkloadMonitor.stop()
+        AudioStudioStore.attached=false
+        AudioStudioStore.nativeAec=false;AudioStudioStore.nativeNs=false
+        AudioStudioStore.masterPeak=0f;AudioStudioStore.microphonePeak=0f
         // Terminal invalidation first: the display release below triggers an
         // async library onDisconnect that posts after destruction and must
         // not overwrite the terminal state published here.
@@ -4180,13 +4205,21 @@ class RtmpBroadcastService : Service() {
         activeMicSource = AudioRouteLabels.SOURCE_NONE
         activeHeadset = false
         releaseProjection()
+        com.jubersaleem.mobilegamingstreamer.scene.ReferenceScenes.endProgramme()
         releaseCaptureOwnership()
         // Publish before halting so the destruction event preserves the
         // terminal verdict already published by stopBroadcast/onDisconnect
         // (or the last live state when the system kills an active session)
         // instead of UNKNOWN. Same message scope as before; only the health
         // extra keeps its terminal value.
-        val destroyMessage = BroadcastStatusMessages.SERVICE_STOPPED
+        // Never erase a failure with generic destruction: the Activity may have
+        // missed the earlier broadcast while returning from Android's picker.
+        val destroyMessage = when (startupCheckpoint) {
+            "ERROR" -> currentMessage
+            "STOPPED" -> BroadcastStatusMessages.STOPPED
+            else -> "Stream service ended before a confirmed stop. Last stage: $startupCheckpoint. Review permissions, output settings and network, then retry."
+        }
+        if (startupCheckpoint != "STOPPED" && startupCheckpoint != "ERROR") persistStreamIncident(destroyMessage)
         recordDiagnostic(DiagnosticEventId.SERVICE_DESTROYED, destroyMessage)
         logTerminalReport(destroyMessage)
         publishState(false, destroyMessage, 0L)
@@ -4202,6 +4235,12 @@ class RtmpBroadcastService : Service() {
     private fun recordDiagnostic(id: String, detail: String) {
         guardDiagnosticAction {
             diagnostics.record(diagnosticToken, id, detail, SystemClock.elapsedRealtime())
+            // Persist major failures, not every bitrate tick or retry (bounded I/O).
+            when (id) {
+                DiagnosticEventId.PRIMARY_FAILED, DiagnosticEventId.SECONDARY_FAILED,
+                DiagnosticEventId.AUTH_FAILED, DiagnosticEventId.RECOVERY_EXPIRED,
+                DiagnosticEventId.CAPTURE_REAUTH_FAILED -> persistStreamIncident("$id: $detail")
+            }
         }
     }
 
@@ -4210,6 +4249,16 @@ class RtmpBroadcastService : Service() {
      * after the teardown above, and a reporting failure can never affect
      * the terminal state already being published.
      */
+    private fun persistStreamIncident(reason: String) {
+        if (!diagnostics.hasSession) return
+        guardDiagnosticAction {
+            val outputs = activeDualEngine?.lifecycle()?.describe() ?: "shared/single output"
+            CrashCapture.streamIncident(this, "Outputs: $outputs\n" + diagnostics.terminalReport(
+                reason, SystemClock.elapsedRealtime(), recoveryDriver.state.phase,
+                healthMonitor.state, recoveryDriver.state.attemptsUsed, callbackRouter.staleDropped))
+        }
+    }
+
     private fun logTerminalReport(reason: String) {
         if (!diagnostics.hasSession) return
         guardDiagnosticAction {
@@ -4237,6 +4286,7 @@ class RtmpBroadcastService : Service() {
         const val ACTION_UPDATE_SCENE = "com.jubersaleem.mobilegamingstreamer.action.UPDATE_SCENE"
         const val ACTION_REAUTHORIZE_CAPTURE = "com.jubersaleem.mobilegamingstreamer.action.REAUTHORIZE_CAPTURE"
         const val ACTION_CAPTURE_REAUTH_DENIED = "com.jubersaleem.mobilegamingstreamer.action.CAPTURE_REAUTH_DENIED"
+        const val ACTION_RECHECK_YOUTUBE = "com.jubersaleem.mobilegamingstreamer.action.RECHECK_YOUTUBE"
         const val ACTION_MANUAL_STATS_POLL = "com.jubersaleem.mobilegamingstreamer.action.MANUAL_STATS_POLL"
         const val ACTION_SET_STATS_MODE = "com.jubersaleem.mobilegamingstreamer.action.SET_STATS_MODE"
         const val EXTRA_STATS_MODE = "stats_mode"
@@ -4247,6 +4297,9 @@ class RtmpBroadcastService : Service() {
 
         /** Shared stop entry point used by the app UI, notification and floating controls. */
         /** Manual stats refresh (dashboard REFRESH button). */
+        fun requestYouTubeRecheck(context: Context) {
+            context.sendBroadcast(Intent(ACTION_RECHECK_YOUTUBE).setPackage(context.packageName))
+        }
         fun requestManualStatsPoll(context: Context) {
             context.sendBroadcast(Intent(ACTION_MANUAL_STATS_POLL).setPackage(context.packageName))
         }

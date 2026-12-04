@@ -100,7 +100,7 @@ data class LiveDashboardMetrics(
             fun dp(value: Float): Int = Math.round(value * density)
             return if (expanded) {
                 LiveDashboardMetrics(
-                    heightPx = dp(56f),
+                    heightPx = dp(48f),
                     padHPx = dp(10f),
                     padVPx = dp(7f),
                     iconPx = dp(28f),
@@ -240,7 +240,10 @@ data class DashboardColors(
          * glass and hybrid cannot blur the game, so their surfaces are more opaque.
          */
         fun forOverlay(p: MgsPalette, material: MgsMaterial): DashboardColors =
-            fromPalette(p, surfaceAlpha = overlaySurfaceAlpha(material, p.isDark))
+            fromPalette(p, surfaceAlpha = when (material) {
+                MgsMaterial.GLASS, MgsMaterial.HYBRID -> 0xEB
+                else -> 0xFF
+            })
     }
 }
 

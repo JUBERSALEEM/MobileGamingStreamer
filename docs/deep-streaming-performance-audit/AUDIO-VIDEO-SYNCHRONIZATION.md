@@ -1,0 +1,5 @@
+# Audio/video synchronization
+
+DualOutputEngine retains one session epoch; SessionMediaClock maps monotonic video time relative to epoch with strictly advancing presentation time, aligned to RootEncoder AAC start-time convention. Destination transport reconnects do not reset capture/audio session epoch. Encoded buffer fanout uses independent ByteBuffer views; payload release occurs after bounded enqueue. Audio ownership flag prevents fallback from releasing a source it never acquired.
+
+This checkpoint does not change audio capture, sample rate, AAC quality, playback permission/mic selection, sample clock, DSP or drift policy. No universal teammate/concurrent-mic guarantee. Automated Audio/Clock/Drift selections in preceding delivery are not live AV-sync measurements. Must test external claps/timecode and continuous game audio during rotation, partial network outage, encoder restart, minimize and thermal pressure. Report discontinuities and drift over30–60min per destination. Physical AV verification remains PENDING.

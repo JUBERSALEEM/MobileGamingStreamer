@@ -1,5 +1,13 @@
 package com.jubersaleem.mobilegamingstreamer
 
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactSpace
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactCorner
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactSp
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactLineSp
+
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -15,6 +23,12 @@ import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.VerifiedUser
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -24,119 +38,132 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-/** About page: product identity, approach and legal shortcuts. */
+/** Real identity and legal routes, arranged like the reference's grouped About sheet. */
 @Composable
-fun AboutPage(onTerms: () -> Unit, onPrivacy: () -> Unit) {
+fun AboutPage(onTerms: () -> Unit, onPrivacy: () -> Unit, onBack: (() -> Unit)? = null) {
     val p = LocalMgsPalette.current
-    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        ClayPageHeader(
-            eyebrow = "About the app",
-            title = "Built for mobile gamers who stream",
-            subtitle = "An independent studio app, crafted on a Galaxy S25 Ultra."
-        )
-
-        ClaySurface(shape = RoundedCornerShape(34.dp), depth = ClayDepth.Deep) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Text(
-                    text = "MOBILE GAMING",
-                    color = p.muted,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 2.sp
-                )
-                Text(
-                    text = "STREAMER",
-                    color = p.text,
-                    fontSize = 28.sp,
-                    fontWeight = FontWeight.Black,
-                    letterSpacing = 1.sp
-                )
-                Text(
-                    text = "A mobile-first RTMP streaming studio for sharing gameplay with your community.",
-                    color = p.muted,
-                    fontSize = 13.sp,
-                    lineHeight = 19.sp
-                )
-                Spacer(Modifier.height(3.dp))
-                ClayGroove()
-                Text(
-                    text = "DEVELOPED BY",
-                    color = p.primaryInk,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    letterSpacing = 1.5.sp
-                )
-                Text(
-                    text = "Juber Saleem",
-                    color = p.text,
-                    fontSize = 22.sp,
-                    fontWeight = FontWeight.ExtraBold
-                )
-                Text(
-                    text = "Independent Android app developer • BGMI / PUBG Mobile streamer",
-                    color = p.muted,
-                    fontSize = 12.sp,
-                    lineHeight = 17.sp
-                )
+    val engine = when (p.material) {
+        MgsMaterial.CLAY -> "Claymorphism"
+        MgsMaterial.NEUMORPHISM -> "Neumorphism"
+        else -> "Liquid Glass"
+    }
+    val colour = "#%06X".format(p.primary.toArgb() and 0xFFFFFF)
+    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        ClayPageHeader("About", "Built for mobile gamers who stream",
+            "An independent mobile broadcast studio. Real controls, clear session status.")
+        ClaySurface(depth = ClayDepth.Deep) {
+            Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    ClayIconBadge(Icons.Rounded.PlayArrow, p.primarySoft, p.primaryInk, Modifier.size(56.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("MGS STUDIO", color = p.text, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
+                        Text("Mobile broadcast studio", color = p.muted, fontSize = 12.sp)
+                    }
+                }
+                Text("Share gameplay with your community. Arrange scenes, balance audio and choose your streaming destinations — with explicit Android capture consent.",
+                    color = p.text, fontSize = 13.sp, lineHeight = 19.sp)
+                val details = listOf("VERSION" to BuildConfig.VERSION_NAME,
+                    "BUILD" to BuildConfig.VERSION_CODE.toString(), "ENGINE" to engine,
+                    "ACCENT" to colour, "APPEARANCE" to if (p.isDark) "Dark" else "Light",
+                    "SETTINGS" to "On device")
+                val fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale
+                BoxWithConstraints(Modifier.fillMaxWidth()) {
+                    val columns = if (maxWidth < 280.dp || fontScale >= 1.5f) 1
+                        else if (maxWidth >= 340.dp && fontScale < 1.2f) 3 else 2
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        details.chunked(columns).forEach { row ->
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                row.forEach { (label, value) -> AboutInfoTile(label, value, Modifier.weight(1f)) }
+                                if (row.size < columns) Spacer(Modifier.weight((columns - row.size).toFloat()))
+                            }
+                        }
+                    }
+                }
             }
         }
-
-        ClaySurface(shape = RoundedCornerShape(30.dp)) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                ClaySectionLabel("Our approach")
-                Text(
-                    text = "Simple controls, clear capture consent and transparent streaming status. The app is under active development; compatibility and audio capture depend on Android, the device, the game and the streaming platform.",
-                    color = p.text,
-                    fontSize = 12.sp,
-                    lineHeight = 18.sp
-                )
-                Text(
-                    text = "Mobile Gaming Streamer is an independent product and is not affiliated with, endorsed by or sponsored by Krafton, Tencent, BGMI, PUBG MOBILE or Google. All third-party names and marks belong to their respective owners.",
-                    color = p.muted,
-                    fontSize = 10.sp,
-                    lineHeight = 15.sp
-                )
+        ClaySectionLabel("Our approach")
+        AboutApproachRow(Icons.Rounded.PlayArrow, "Broadcast first",
+            "Choose real outputs and review the plan before publishing. Configuration is not proof that a broadcast is live.")
+        AboutApproachRow(Icons.Rounded.Info, "Nothing simulated",
+            "Unavailable measurements stay visibly unavailable. Android, your game and the receiving platform determine compatibility.")
+        AboutApproachRow(Icons.Rounded.VerifiedUser, "Local control",
+            "Settings and layouts are saved on this device. Account connections, capture and sharing use explicit actions and platform permissions.")
+        Text("Mobile Gaming Streamer is an independent product. It is not affiliated with, endorsed by or sponsored by any game publisher or streaming platform. Third-party names and marks belong to their respective owners.",
+            color = p.muted, fontSize = 12.sp, lineHeight = 18.sp, modifier = Modifier.padding(horizontal = 6.dp))
+        ClaySectionLabel("Documents")
+        ClayMenuRow(Icons.Rounded.Lock, "Privacy Policy", "What the app captures, stores and shares.", onPrivacy)
+        ClayMenuRow(Icons.Rounded.VerifiedUser, "Terms & Conditions", "The rules that apply when you broadcast.", onTerms)
+        ClaySectionLabel("Developed by")
+        ClaySurface {
+            Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    ClayIconBadge(Icons.Rounded.Person, p.primarySoft, p.primaryInk, Modifier.size(48.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("Juber Saleem", color = p.text, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                        Text("Independent Android app developer • BGMI / PUBG Mobile streamer",
+                            color = p.muted, fontSize = 12.sp, lineHeight = 17.sp)
+                    }
+                }
+                Text("Developer project: github.com/JUBERSALEEM/MobileGamingStreamer", color = p.muted,
+                    fontSize = 11.sp, lineHeight = 16.sp)
             }
         }
+        if (onBack != null) ClayButton("DONE", onBack, Modifier.fillMaxWidth(), style = ClayButtonStyle.Raised)
+    }
+}
 
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            ClayMenuRow(
-                icon = Icons.Rounded.Lock,
-                title = "Privacy Policy",
-                subtitle = "What the app captures, stores and shares.",
-                onClick = onPrivacy
-            )
-            ClayMenuRow(
-                icon = Icons.Rounded.VerifiedUser,
-                title = "Terms & Conditions",
-                subtitle = "The rules that apply when you broadcast.",
-                onClick = onTerms
-            )
+@Composable
+private fun AboutInfoTile(label: String, value: String, modifier: Modifier) {
+    val p = LocalMgsPalette.current
+    Column(modifier.clayMaterial(p, RoundedCornerShape(24.dp), p.elevated, rank = ClayRank.Control, drop = false)
+        .padding(horizontal = 10.dp, vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(label, color = p.muted, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = .7.sp)
+        Text(value, color = p.text, fontSize = 12.sp, fontWeight = FontWeight.Bold,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+    }
+}
+
+@Composable
+private fun AboutApproachRow(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, detail: String) {
+    val p = LocalMgsPalette.current
+    Row(Modifier.fillMaxWidth().clayMaterial(p, RoundedCornerShape(32.dp), p.surface, rank = ClayRank.Card)
+        .padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        ClayIconBadge(icon, p.primarySoft, p.primaryInk, Modifier.size(44.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(title, color = p.text, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+            Text(detail, color = p.muted, fontSize = 12.sp, lineHeight = 17.sp)
         }
-
-        Text(
-            text = "Developer project: github.com/JUBERSALEEM/MobileGamingStreamer",
-            color = p.muted,
-            fontSize = 10.sp
-        )
     }
 }
 
 /** Legal document page: privacy policy or terms and conditions. */
 @Composable
-fun LegalPage(title: String, body: String, onBack: () -> Unit) {
+fun LegalPage(
+    title: String,
+    body: String,
+    onBack: () -> Unit,
+    onClearLocalCrashHistory: () -> Boolean = { false }
+) {
+    var confirmClear by remember { mutableStateOf(false) }
+    var clearResult by remember { mutableStateOf<String?>(null) }
+    if (confirmClear) {
+        AlertDialog(
+            onDismissRequest = { confirmClear = false },
+            title = { Text("Clear local crash history?") },
+            text = { Text("Deletes saved crash reports and breadcrumbs on this device. Does not change accounts, stream keys, scenes or an active broadcast. New diagnostic events may be recorded as you keep using the app. Copies already shared and Android system logs are not deleted.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    clearResult = if (onClearLocalCrashHistory())
+                        "Saved crash history cleared." else "Could not clear crash history. Try again."
+                    confirmClear = false
+                }) { Text("CLEAR") }
+            },
+            dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("CANCEL") } }
+        )
+    }
     val p = LocalMgsPalette.current
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.compactSpace)) {
         ClayButton(
             label = "BACK TO SETTINGS",
             onClick = onBack,
@@ -144,17 +171,26 @@ fun LegalPage(title: String, body: String, onBack: () -> Unit) {
             icon = Icons.AutoMirrored.Rounded.ArrowBack,
             modifier = Modifier.fillMaxWidth()
         )
+        if (body == PrivacyText) {
+            ClayButton(
+                label = "CLEAR LOCAL CRASH HISTORY",
+                onClick = { confirmClear = true },
+                style = ClayButtonStyle.Raised,
+                modifier = Modifier.fillMaxWidth()
+            )
+            clearResult?.let { Text(it, color = p.muted, fontSize = 12.compactSp) }
+        }
         ClayPageHeader(
             eyebrow = "Legal",
             title = title,
             subtitle = "Mobile Gaming Streamer • Version $MgsVersionName"
         )
-        ClaySurface(shape = RoundedCornerShape(28.dp)) {
+        ClaySurface(shape = RoundedCornerShape(28.compactCorner)) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                    .padding(14.compactSpace),
+                verticalArrangement = Arrangement.spacedBy(12.compactSpace)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
@@ -166,7 +202,7 @@ fun LegalPage(title: String, body: String, onBack: () -> Unit) {
                     Text(
                         text = "READ ON THIS DEVICE",
                         color = p.muted,
-                        fontSize = 9.sp,
+                        fontSize = 9.compactSp,
                         fontWeight = FontWeight.ExtraBold,
                         letterSpacing = 1.2.sp
                     )
@@ -174,8 +210,8 @@ fun LegalPage(title: String, body: String, onBack: () -> Unit) {
                 Text(
                     text = body,
                     color = p.text,
-                    fontSize = 12.sp,
-                    lineHeight = 19.sp
+                    fontSize = 12.compactSp,
+                    lineHeight = 19.compactLineSp
                 )
             }
         }
@@ -218,7 +254,7 @@ https://github.com/JUBERSALEEM/MobileGamingStreamer/issues
 """
 
 const val PrivacyText = """
-Last updated: 20 November 2026
+Last updated: 25 November 2026
 
 Developer: Juber Saleem
 App: Mobile Gaming Streamer
@@ -227,22 +263,24 @@ This policy describes the current development build. It must be reviewed and kep
 
 1. Information handled by the app
 • Screen video: Android MediaProjection captures the screen or app window you explicitly select after Android displays its system consent prompt.
+• Optional scene camera and media: camera layers use Android CAMERA permission. Images and videos you select are read through their selected document access. These sources can appear in local scene previews and in composed output sent to your chosen streaming destination. Scene layouts and selected media references are saved locally.
 • Microphone audio: if you choose a microphone or mixed audio mode, the app uses the microphone after Android permission is granted. Audio may include your voice and nearby sounds.
 • Internal playback audio: if you choose game or mixed audio, the app requests Android playback capture. Android and the game can restrict which audio is capturable; teammate voice chat is not guaranteed to be included.
 • Stream destination and key: the RTMP/RTMPS server address and stream key you enter are used to establish the stream. If “Remember key securely on this device” is enabled, the key is encrypted with an Android Keystore AES-GCM key and its ciphertext is stored only in app-private local storage. If disabled, the key remains in memory for the current app process and is not saved. The key is sent only to the RTMP/RTMPS destination you configure.
 • Optional overlay: if enabled, the floating control displays stream status and controls over other apps.
-• Accessibility service: the service supports microphone capture while a game uses voice chat. It does not retrieve window content, read text on screen, inspect UI nodes, click controls or automate gameplay. It remains enabled until you turn it off in Android Settings, but has no active accessibility event subscriptions and does not read screen content, inspect UI controls or automate gameplay.
-• Optional YouTube chat: if you link YouTube in Settings → Accounts & Integrations, the app asks Google to authorize the youtube.readonly and youtube scopes so it can read and send live-chat messages on your live broadcasts through the official YouTube Data API. The grant lives in your Google account; access tokens stay in Google Play services' cache and on-device memory only, and nothing token-shaped is stored by the app. Google/YouTube may process information under Google's own terms and privacy policy.
+• Accessibility service: the service supports microphone capture while a game uses voice chat. It does not retrieve window content, read text on screen, inspect UI nodes, click controls or automate gameplay. It subscribes to window-state events, but its event handler ignores them. It remains enabled until you turn it off in Android Settings; it does not itself start a broadcast. Compatibility is subject to Android, device and game audio-sharing restrictions. When you accept its in-app disclosure, the disclosure version and acceptance time are saved locally; this does not grant Android permissions.
+• Optional YouTube integration: if you link YouTube in Settings → Accounts & Integrations, the app requests youtube.readonly and youtube authorization. It uses YouTube APIs to identify your channel, create or reuse and bind broadcasts/ingestion streams, request LIVE and COMPLETE transitions for your streaming session, read viewer/view/like counts and live timing, and read or send live-chat messages when enabled. Broadcast title, visibility, messages you send and selected broadcast settings are submitted to YouTube. A Public broadcast can be watched by other people. Google stores the authorization grant; the app holds access tokens in on-device memory and does not persist them in app preferences or on a developer server. Google/YouTube processes data under its terms and privacy policy.
 • Optional Twitch chat: if you link Twitch, the app uses the Twitch device-code flow with the chat:read and chat:edit scopes to read and send chat and to show viewer counts. Tokens are encrypted with an Android Keystore key and stored only in app-private local storage. Twitch may process information under its own terms and privacy policy.
 
 2. How streaming works
-When you start a broadcast, selected screen video and selected audio are sent over your network to the RTMP/RTMPS endpoint you entered. That endpoint and the streaming platform may process, relay, record or make the stream public according to their own settings and policies. Use RTMPS where your provider supports it. Plain RTMP does not encrypt the stream in transit.
+When you start a broadcast, the composed scene (including selected screen, camera or media layers) and selected audio are sent over your network to the RTMP/RTMPS endpoint you entered. That endpoint and the streaming platform may process, relay, record or make the stream public according to their own settings and policies. Use RTMPS where your provider supports it. Plain RTMP does not encrypt the stream in transit.
 
 3. Local processing and developer collection
 The current development build does not require an account and does not include developer-operated analytics, advertising or a developer cloud account service. Temporary interface state is stored locally on the device. An optional stream key is stored locally only when the user enables secure key remembering; the encrypted value is protected by Android Keystore. The developer does not receive a copy of your stream through a separate Mobile Gaming Streamer server. Your chosen streaming provider receives the stream.
 
 4. Permissions
-• RECORD_AUDIO: microphone audio when the selected audio mode needs it.
+• CAMERA: optional camera layers in the scene preview and broadcast composition.
+• RECORD_AUDIO: microphone audio and Android playback-capture eligibility for the selected audio mode.
 • MediaProjection consent: screen/app video and eligible internal playback audio for a broadcast you initiate.
 • Accessibility service: microphone concurrency support during gameplay as described above.
 • Display over other apps: optional floating controls.
@@ -251,6 +289,8 @@ The current development build does not require an account and does not include d
 
 5. Sharing and retention
 Audiovisual content is sent to the destination you choose. The destination provider's collection, retention, access and deletion practices are controlled by that provider. The app does not operate a separate stream archive or developer-operated analytics backend in this build. Android may retain system diagnostics according to device settings.
+Local crash reports, critical stream reports and diagnostic breadcrumbs may include app/device/build information, errors, timestamps and session-operation details. They are kept in app-private storage; sharing or copying a report is a user action, not automatic upload to the developer. Review any report before sharing it, and never post stream keys or access tokens in a public issue. Use Settings → Privacy Policy → Clear local crash history to delete saved app crash reports, critical stream reports and breadcrumbs without changing stream settings or accounts. New diagnostic events may be recorded as you continue using the app; this does not erase Android system logs or copies you already shared. Local preferences, saved encrypted credentials and other diagnostics can be removed by clearing app storage or uninstalling. Removing app data does not delete a broadcast or recording already held by YouTube, Twitch or your chosen destination.
+
 
 6. Security
 Keep your stream key confidential and use a secure RTMPS endpoint where available. Anyone with access to your stream key may be able to broadcast to your channel. Do not share sensitive information on screen or in voice chat.
@@ -260,6 +300,8 @@ This app is not designed specifically for children. Parents and guardians should
 
 8. Your choices
 You can stop capture from the app, floating control or Android notification. You can revoke microphone, notification, overlay or Accessibility permissions in Android settings. You can unlink YouTube or Twitch in Settings → Accounts & Integrations; unlinking clears the authorization on this device and stops the chat connection. You can also revoke access on the provider side (your Google Account security settings or Twitch Settings → Connections). Uninstalling the app removes its local app data, subject to Android behaviour.
+
+Provider information: Google Privacy Policy https://policies.google.com/privacy ; YouTube Terms https://www.youtube.com/t/terms ; Google Account third-party access https://myaccount.google.com/permissions . Provider-side removal and deletion are separate from clearing local app data.
 
 9. Changes to this policy
 This policy will be updated if app functionality, SDKs or data practices change. The Play Store Data safety form must describe the exact release build and every included SDK.

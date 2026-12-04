@@ -1,7 +1,13 @@
 package com.jubersaleem.mobilegamingstreamer.product
 
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactSpace
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactCorner
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactSp
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -9,6 +15,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -54,45 +61,45 @@ fun OrientationLanesCard(
     val landscape = assignments.filter { it.lane == OrientationAssignment.Lane.LANDSCAPE }
     val portrait = assignments.filter { it.lane == OrientationAssignment.Lane.PORTRAIT }
 
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(10.compactSpace)) {
         Text(
             text = "Orientation groups",
             color = p.text,
-            fontSize = 15.sp,
+            fontSize = 15.compactSp,
             fontWeight = FontWeight.SemiBold
         )
         Text(
-            text = "Put each platform in the group whose orientation it should " +
-                "receive. Either platform can go in either group.",
+            text = "Each card is an orientation group. Tap a platform’s Move button to change its output orientation. " +
+                "Landscape and portrait can both use 720p/30; they are different pixel canvases.",
             color = p.muted,
-            fontSize = 11.sp
+            fontSize = 11.compactSp
         )
 
         if (conflict != null) {
-            ClaySurface(shape = RoundedCornerShape(20.dp), depth = ClayDepth.Medium) {
+            ClaySurface(shape = RoundedCornerShape(20.compactCorner), depth = ClayDepth.Medium) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clayMaterial(
                             palette = p,
-                            shape = RoundedCornerShape(20.dp),
+                            shape = RoundedCornerShape(20.compactCorner),
                             fill = p.warningSoft,
                             rank = ClayRank.Control,
                             drop = false
                         )
-                        .clip(RoundedCornerShape(20.dp))
-                        .padding(12.dp)
+                        .clip(RoundedCornerShape(20.compactCorner))
+                        .padding(12.compactSpace)
                 ) {
                     Text(
                         text = "Cannot start like this",
                         color = p.warningDeep,
-                        fontSize = 12.sp,
+                        fontSize = 12.compactSp,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
                         text = conflict,
                         color = p.warningDeep,
-                        fontSize = 11.sp
+                        fontSize = 11.compactSp
                     )
                 }
             }
@@ -123,6 +130,8 @@ fun OrientationLanesCard(
 
         Text(
             text = when {
+                conflict != null -> "Resolve the settings warning above. No encoder plan is confirmed yet."
+                assignments.isEmpty() -> "Select platforms on Stream first."
                 !usesBothOrientations ->
                     "One group is in use, so one encoder carries the stream."
                 else ->
@@ -130,7 +139,7 @@ fun OrientationLanesCard(
                         "its own orientation."
             },
             color = p.muted,
-            fontSize = 10.sp
+            fontSize = 10.compactSp
         )
     }
 }
@@ -144,34 +153,34 @@ private fun LaneBlock(
     onMove: (String, OrientationAssignment.Lane) -> Unit
 ) {
     val p = LocalMgsPalette.current
-    ClaySurface(shape = RoundedCornerShape(22.dp), depth = ClayDepth.Medium) {
+    ClaySurface(shape = RoundedCornerShape(22.compactCorner), depth = ClayDepth.Medium) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+                .padding(14.compactSpace),
+            verticalArrangement = Arrangement.spacedBy(6.compactSpace)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     modifier = Modifier
                         .size(width = if (title == "Portrait") 12.dp else 20.dp, height = 12.dp)
-                        .clip(RoundedCornerShape(2.dp))
+                        .clip(RoundedCornerShape(2.compactCorner))
                         .background(p.primary)
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
                     text = title,
                     color = p.text,
-                    fontSize = 13.sp,
+                    fontSize = 13.compactSp,
                     fontWeight = FontWeight.Bold
                 )
             }
-            Text(text = subtitle, color = p.muted, fontSize = 11.sp)
+            Text(text = subtitle, color = p.muted, fontSize = 11.compactSp)
             if (assignments.isNotEmpty()) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(modifier = Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
                     assignments.forEach { assignment ->
                         PlatformPill(
-                            label = assignment.label,
+                            label = assignment.label + " · Move to " + other.displayName,
                             onClick = { onMove(assignment.destinationId, other) }
                         )
                         Spacer(Modifier.width(6.dp))
@@ -180,7 +189,7 @@ private fun LaneBlock(
                 Text(
                     text = "Tap a platform to move it to the other group.",
                     color = p.muted,
-                    fontSize = 10.sp
+                    fontSize = 10.compactSp
                 )
             }
         }
@@ -192,6 +201,7 @@ private fun PlatformPill(label: String, onClick: () -> Unit) {
     val p = LocalMgsPalette.current
     Box(
         modifier = Modifier
+            .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(percent = 50))
             .background(p.primarySoft)
             .clickable(
@@ -199,12 +209,13 @@ private fun PlatformPill(label: String, onClick: () -> Unit) {
                 indication = null,
                 onClick = onClick
             )
-            .padding(horizontal = 10.dp, vertical = 5.dp)
+            .padding(horizontal = 10.compactSpace, vertical = 5.compactSpace),
+        contentAlignment = Alignment.Center
     ) {
         Text(
             text = label,
             color = p.primaryInk,
-            fontSize = 11.sp,
+            fontSize = 11.compactSp,
             fontWeight = FontWeight.SemiBold
         )
     }

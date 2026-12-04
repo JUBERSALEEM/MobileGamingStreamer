@@ -119,21 +119,14 @@ class DestinationRoutingTest {
     }
 
     @Test
-    fun twoSocketsOnOnePortraitProfileAreNotSharedAcrossAnIndependentEncoder() {
-        // Profile sharing is not the default assumption. Each destination on
-        // the independent path gets its own encoder and socket. Three of them
-        // is over the verified ceiling, so the session is refused, not merged.
-        val routed = DestinationRouting.route(
-            listOf(
-                req("youtube", "YouTube", landscape()),
-                req("default", "RTMP A", portrait()),
-                req("d2", "RTMP B", portrait())
-            )
-        )
-        assertFalse(routed.isStartable)
-        assertTrue(routed.bound.isEmpty())
-        val refusal = routed.refusal as DestinationRouting.Refusal.TooManyOutputs
-        assertEquals(3, refusal.count)
+    fun matchingPortraitSubgroupSharesAlongsideIndependentLandscape() {
+        val routed = DestinationRouting.route(listOf(req("youtube", "YouTube", landscape()),
+            req("default", "RTMP A", portrait()), req("d2", "RTMP B", portrait())))
+        assertTrue(routed.isStartable)
+        assertNull(routed.refusal)
+        assertEquals(3, routed.bound.size)
+        assertEquals(2, DestinationRouting.independentOutputs(routed).size)
+        assertTrue(routed.bound.all { it.route == DestinationRouting.Route.INDEPENDENT_PIPELINE })
     }
 
     @Test
@@ -250,20 +243,12 @@ class DestinationRoutingTest {
     }
 
     @Test
-    fun theCeilingCountsEncodersNotDistinctProfiles() {
-        // Two destinations on the same output plus one different output would
-        // open three encoders, one per destination. That is over the ceiling.
-        val routed = DestinationRouting.route(
-            listOf(
-                req("a", "A", landscape()),
-                req("b", "B", landscape()),
-                req("c", "C", portrait())
-            )
-        )
-        assertFalse(routed.isStartable)
-        val refusal = routed.refusal as DestinationRouting.Refusal.TooManyOutputs
-        assertEquals(3, refusal.count)
-        assertEquals("C", refusal.extraLabels.single())
+    fun ceilingCountsActualEncoderGroupsNotSockets() {
+        val routed = DestinationRouting.route(listOf(req("a", "A", landscape()),
+            req("b", "B", landscape()), req("c", "C", portrait())))
+        assertTrue(routed.isStartable)
+        assertEquals(setOf("a","b","c"), routed.bound.map { it.destinationId }.toSet())
+        assertEquals(2, DestinationRouting.independentOutputs(routed).size)
     }
 
     @Test

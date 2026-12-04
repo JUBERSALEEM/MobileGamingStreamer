@@ -1,0 +1,68 @@
+ with its own transform.
+            var drewAny = false
+            for (pipeline in due) {
+                if (EGL14.eglMakeCurrent(
+                        eglDisplay, pipeline.eglSurface, pipeline.eglSurface, eglContext
+                    )
+                ) {
+                    drawPipeline(pipeline)
+                    EGLExt.eglPresentationTimeANDROID(eglDisplay, pipeline.eglSurface, ptsNs)
+                    if (!EGL14.eglSwapBuffers(eglDisplay, pipeline.eglSurface)) {
+                        Log.w(TAG, "[${pipeline.id}] swapBuffers failed")
+                        failOutput(pipeline.id, FailureReason.INTERNAL)
+                    }
+                    lastPresentNs[pipeline.id] = nowNs
+                    drewAny = true
+                } else {
+                    failOutput(pipeline.id, FailureReason.INTERNAL)
+                }
+            }
+            if (drewAny) frames++
+
+            val now = android.os.SystemClock.elapsedRealtime()
+            val elapsed = now - windowStart
+            if (elapsed >= 1_000L) {
+                callbacks.onRenderFps(frames * 1000.0 / elapsed)
+                frames = 0
+                windowStart = now
+            }
+        }
+    }
+
+    /** Pre-34 full-display configuration changes have no content-size callback. */
+    fun onDisplaySizeChanged(width: Int, height: Int) {
+        if (released.get() || !running.get()) return
+        captureSizes.offer(width, height)
+        synchronized(frameAvailableLock) { frameAvailableLock.notifyAll() }
+    }
+
+    /** Runs exclusively on the EGL owner, before latching/drawing another frame. */
+    private fun applyPendingCaptureSize(texture: SurfaceTexture): Boolean {
+        val size = captureSizes.take() ?: return false
+        if (size.width == sourceWidth && size.height == sourceHeight) return false
+        val capture = virtualDisplay ?: return false
+        // Keep the producer buffer and VirtualDisplay identical. Resizing only
+        // one lets Android bake bars into the source before our crop even runs.
+        // Invalidate BEFORE resizing, not after: a new frame callback may arrive
+        // during resize and must not be erased (especially on a static screen).
+        hasLatchedFrame = false
+        synchronized(frameAvailableLock) { frameAvailable = false }
+        texture.setDefaultBufferSize(size.width, size.height)
+        capture.resize(size.width, size.height, densityDpi)
+        sourceWidth = size.width
+        sourceHeight = size.height
+        synchronized(frameLock) {
+            for (pipeline in pipelines) {
+                pipeline.placement = (OutputTransform.resolveFor(
+                    sourceWidth, sourceHeight, pipeline.profile
+                ) as OutputTransform.Result.Success).placement
+                pipeline.sourceWidth = sourceWidth
+                pipeline.sourceHeight = sourceHeight
+                Log.i(TAG, "[${pipeline.id}] capture=${sourceWidth}x$sourceHeight " +
+                    "canvas=${pipeline.placement.outputWidth}x${pipeline.placement.outputHeight} " +
+                    "scaling=${pipeline.profile.scaling} crop=${pipeline.placement.sourceCrop} " +
+                    "viewport=${pipeline.placement.destination}")
+            }
+        }
+        return true
+    }

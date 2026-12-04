@@ -1,4 +1,9 @@
-# Dual-output architecture map (as built)
+# Dual-output architecture map (historical snapshot)
+
+> This is an older branch snapshot, not current verification evidence. In particular,
+> current code has capture ownership gating, a CONNECTED/media-sent distinction,
+> and later lifecycle hardening. See [PLAY_DEVICE_MULTISTREAM_ACCEPTANCE.md](PLAY_DEVICE_MULTISTREAM_ACCEPTANCE.md)
+> and [PLAY_PUBLISH_AUDIT.md](PLAY_PUBLISH_AUDIT.md) for the current audit and unexecuted device gates.
 
 Branch: `arena/42b54d32-mobilegamingstreamer`
 Scope: independent multi-destination streaming (YouTube Direct and Custom RTMP

@@ -40,7 +40,7 @@ class OverlayChatController(
     private val manager: ChatSessionManager,
     palette: MgsPalette = ClayPalette
 ) {
-    private val chatColors = OverlayChatColors(palette)
+    private var chatColors = OverlayChatColors(palette)
     private val handler = Handler(Looper.getMainLooper())
     private val tick = object : Runnable {
         override fun run() {
@@ -94,7 +94,7 @@ class OverlayChatController(
         }
         val box = LinearLayout(service).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(10), dp(8), dp(10), dp(8))
+            setPadding(dp(8), dp(6), dp(8), dp(6))
         }
         scroll.addView(box, LinearLayout.LayoutParams(-1, -2))
         messageBox = box
@@ -129,11 +129,13 @@ class OverlayChatController(
                 setColor(chatColors.field)
                 setStroke(dp(1), chatColors.stroke)
             }
-            setPadding(dp(12), 0, dp(12), 0)
+            setPadding(dp(10), 0, dp(10), 0)
         }
         sendInput = input
         sendRow.addView(input, LinearLayout.LayoutParams(0, dp(48), 1f))
-        val send = smallButton("SEND").apply {
+        val send = smallButton("➤").apply {
+            contentDescription = "Send message"
+            background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(chatColors.accent, chatColors.button)).apply { cornerRadius = dp(18).toFloat(); setStroke(dp(1), chatColors.stroke) }
             setOnClickListener { sendTapped() }
         }
         sendRow.addView(send, LinearLayout.LayoutParams(dp(72), dp(48)))
@@ -150,6 +152,29 @@ class OverlayChatController(
         root.addView(outbox)
         refresh()
         return root
+    }
+
+    /** Preserve text entry, providers and the existing single chat ticker. */
+    fun applyTheme(palette: MgsPalette) {
+        chatColors = OverlayChatColors(palette)
+        sendInput?.apply {
+            setTextColor(chatColors.text)
+            setHintTextColor(chatColors.muted)
+            (background as? GradientDrawable)?.apply {
+                setColor(chatColors.field)
+                setStroke(dp(1), chatColors.stroke)
+            }
+        }
+        listOf(ytCode, twCode, outboxLine).forEach { it?.setTextColor(chatColors.muted) }
+        listOf(ytLink, twLink, targetToggle).forEach { button ->
+            button?.setTextColor(chatColors.text)
+            (button?.background as? GradientDrawable)?.apply {
+                setColor(chatColors.button)
+                setStroke(dp(1), chatColors.stroke)
+            }
+        }
+        lastSnapshot = null
+        refresh()
     }
 
     fun start() {
@@ -423,7 +448,7 @@ class OverlayChatController(
         setTextColor(chatColors.muted)
         textSize = 10f
         typeface = Typeface.DEFAULT_BOLD
-        setPadding(0, dp(9), 0, dp(3))
+        setPadding(0, dp(7), 0, dp(3))
     }
 
     private fun smallButton(label: String): Button = Button(service).apply {
@@ -437,7 +462,7 @@ class OverlayChatController(
             setColor(chatColors.button)
             setStroke(dp(1), chatColors.stroke)
         }
-        setPadding(dp(8), 0, dp(8), 0)
+        setPadding(dp(6), 0, dp(6), 0)
     }
 
     private fun codeView(id: ChatProviderId): TextView? =

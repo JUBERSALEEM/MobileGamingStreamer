@@ -16,6 +16,14 @@ on:
         description: 'Commit that run built (must equal the run head SHA)'
         required: true
         type: string
+      variant:
+        description: 'Artifact variant produced by the source run (no rebuild)'
+        required: true
+        default: 'release'
+        type: choice
+        options:
+          - release
+          - debug
 
 permissions:
   contents: write
@@ -62,6 +70,10 @@ jobs:
           test -n "$COUNTS" || { echo "::error::No executed-test evidence in source run"; exit 1; }
           echo "$COUNTS" | grep -Eq 'executed: [1-9][0-9]*, failed: 0, errors: 0, skipped: 0$'
           echo "::notice::$COUNTS"
+          # Preserve exact counts for both module suites in check annotations.
+          grep 'test files: .*executed:' source-run.log | sed 's/.*test files:/test files:/' | while IFS= read -r line; do
+            echo "::notice title=Source executed tests::$line"
+          done
 
       - name: Check out the built commit
         uses: actions/checkout@v4
@@ -72,7 +84,7 @@ jobs:
       - name: Download the APK from the source run
         uses: actions/download-artifact@v4
         with:
-          name: MobileGamingStreamer-Arena-release.apk
+          name: MobileGamingStreamer-Arena-${{ inputs.variant }}.apk
           path: dist/apk
           run-id: ${{ inputs.source_run_id }}
           github-token: ${{ github.token }}
@@ -83,12 +95,14 @@ jobs:
           REPO: ${{ github.repository }}
           SHA: ${{ inputs.source_sha }}
           RUN_ID: ${{ inputs.source_run_id }}
+          VARIANT: ${{ inputs.variant }}
         shell: bash
         run: |
           set -euo pipefail
+          test "$VARIANT" = debug || test "$VARIANT" = release
           VERSION_NAME="$(sed -n 's/^[[:space:]]*versionName = "\([^"]*\)"/\1/p' app/build.gradle.kts | head -n 1)"
           VERSION_CODE="$(sed -n 's/^[[:space:]]*versionCode = \([0-9][0-9]*\)/\1/p' app/build.gradle.kts | head -n 1)"
-          TAG="v${VERSION_NAME}-release.${RUN_NUMBER}"
+          TAG="v${VERSION_NAME}-${VARIANT}.${RUN_NUMBER}"
           APK="$(find dist/apk -type f -name '*.apk' | head -n 1)"
           test -n "$APK" && test -s "$APK" || { echo "::error::No APK in the downloaded artifact"; exit 1; }
           if gh release view "$TAG" >/dev/null 2>&1; then
@@ -101,7 +115,7 @@ jobs:
           test -n "$CHANGES" || { echo "::error::CHANGELOG.md has no ${VERSION_NAME}-dev section for the release notes"; exit 1; }
           NOTES_FILE="$(mktemp)"
           cat > "$NOTES_FILE" <<EOF
-          MobileGamingStreamer ${VERSION_NAME} (versionCode ${VERSION_CODE}), release variant. PRE-RELEASE TEST BUILD.
+          MobileGamingStreamer ${VERSION_NAME} (versionCode ${VERSION_CODE}), ${VARIANT} variant. PRE-RELEASE TEST BUILD.
 
           Not production-ready. Physical-device acceptance is NOT DEVICE VERIFIED. Streaming start and
           dual-output (YouTube + Custom RTMP) behaviour are unverified on a phone.
