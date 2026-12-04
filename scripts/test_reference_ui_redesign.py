@@ -10,6 +10,8 @@ class ReferenceRedesignTest(unittest.TestCase):
         source = (APP/'studio/ReferenceSceneStudio.kt').read_text()
         self.assertIn('LocalSceneSurfaceSkin provides sceneSkin', source)
         self.assertIn('Modifier.clayMaterial(hostPalette', source)
+        self.assertIn('drawMgsRootBackground(hostPalette, size, hostBackdropStyle)', source)
+        self.assertIn('color = Color.Transparent', source)
         components = (ROOT/'scene-engine/src/main/java/com/arcstream/studio/ui/components/NeumorphicComponents.kt').read_text()
         self.assertIn('hostSkin?.invoke(effectiveShape, false, pressProgress)', components)
         self.assertIn('hostSkin?.invoke(shape, true, wellPress)', components)

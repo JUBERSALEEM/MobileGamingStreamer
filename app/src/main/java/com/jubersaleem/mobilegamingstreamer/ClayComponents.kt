@@ -372,7 +372,8 @@ fun ClayNavDock(
     onSelect: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    NeuNavDock(items = items, selected = selected, onSelect = onSelect, modifier = modifier)
+    NeuNavDock(items = items, selected = selected, onSelect = onSelect, modifier = modifier,
+        selectedState = MgsSurfaceState(selected = true))
 }
 
 /** Sculpted clay dialog used for every modal prompt. */

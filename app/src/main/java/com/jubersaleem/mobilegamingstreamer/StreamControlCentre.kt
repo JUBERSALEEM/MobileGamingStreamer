@@ -112,18 +112,18 @@ fun StreamControlCentrePage(
 
     Column(verticalArrangement = Arrangement.spacedBy(14.compactSpace)) {
         // Reading order follows the reference: composition metadata, routing, then the action.
-        ClaySurface(shape = RoundedCornerShape(28.compactCorner)) {
+        ClaySurface(shape = RoundedCornerShape(28.dp)) {
             Column(Modifier.fillMaxWidth().padding(16.compactSpace), verticalArrangement = Arrangement.spacedBy(14.compactSpace)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         ClaySectionLabel("Broadcast metadata")
-                        Text("Stream details", color = p.text, fontSize = 22.compactSp, fontWeight = FontWeight.ExtraBold)
+                        Text("Stream details", color = p.text, fontSize = 18.compactSp, fontWeight = FontWeight.ExtraBold)
                     }
                     ClayButton("Edit", onOpenBroadcastManager, style = ClayButtonStyle.Raised, icon = Icons.Rounded.Edit)
                 }
-                Column(Modifier.fillMaxWidth().then(clayInsetModifier(RoundedCornerShape(20.compactCorner))).padding(12.compactSpace),
+                Column(Modifier.fillMaxWidth().then(clayInsetModifier(RoundedCornerShape(24.dp))).padding(12.compactSpace),
                     verticalArrangement = Arrangement.spacedBy(8.compactSpace)) {
-                    Text(broadcastTitle.ifBlank { "Untitled broadcast" }, color = p.text, fontSize = 18.compactSp, fontWeight = FontWeight.Bold)
+                    Text(broadcastTitle.ifBlank { "Untitled broadcast" }, color = p.text, fontSize = 16.compactSp, fontWeight = FontWeight.Bold)
                     Text("${gameName.ifBlank { "No game selected" }} · ${activeSceneName ?: "No scene selected"}",
                         color = p.muted, fontSize = 12.compactSp, lineHeight = 17.compactLineSp)
                 }
@@ -132,12 +132,12 @@ fun StreamControlCentrePage(
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 ClaySectionLabel("Broadcast routing")
-                Text("Streaming destinations", color = p.text, fontSize = 21.compactSp, fontWeight = FontWeight.ExtraBold)
+                Text("Streaming destinations", color = p.text, fontSize = 18.compactSp, fontWeight = FontWeight.ExtraBold)
             }
             ClayStatusPill("${destinations.count { it.enabled }} SELECTED", ClayTone.Accent)
         }
         destinations.forEach { dest ->
-            ClaySurface(shape = RoundedCornerShape(28.compactCorner), depth = ClayDepth.Subtle) {
+            ClaySurface(shape = RoundedCornerShape(50), depth = ClayDepth.Subtle) {
                 Row(Modifier.fillMaxWidth().padding(12.compactSpace), horizontalArrangement = Arrangement.spacedBy(12.compactSpace),
                     verticalAlignment = Alignment.CenterVertically) {
                     NeuPlatformMark(dest.initial, p.primaryInk)

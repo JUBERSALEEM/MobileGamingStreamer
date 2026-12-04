@@ -83,7 +83,7 @@ jobs:
           if not sources: raise SystemExit('No candidate source identity')
           source=sources[0].read_text().strip()
           if not re.fullmatch('[0-9a-f]{40}', source): raise SystemExit('Invalid source identity')
-          images=list(Path('evidence').rglob('reference_*.png'))
+          images=list(Path('evidence').rglob('reference_*.png')) + list(Path('evidence').rglob('arcstream_*.png'))
           if not images: raise SystemExit('No fresh production-page renders; never substitute older images')
           target=Path('render-review/audit/ui-reference-upgrade') / source
           target.mkdir(parents=True, exist_ok=True)

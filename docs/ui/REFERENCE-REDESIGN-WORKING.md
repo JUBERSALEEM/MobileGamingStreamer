@@ -164,3 +164,28 @@ Preview live rather than a redundant full-width Settings-back button. Added
 Glass Scene home/editor fixtures and a source regression check for initialization.
 Latest local suite: **147 Python / 110 focused Kotlin pass**, diff-check clean.
 No assertions removed or failing overlay tests disabled.
+
+### Second qualification and final correction batch
+
+Run 47279798019 (1b3143e): production/instrumentation compiled; original overlay
+startup tests now pass. App **2,834 tests / one failure**, Scene231/RTMP67 pass;
+native8 mandatory pass/three capacity skips. Remaining failure is the existing
+ClayEngineStructureTest selection-state assertion after dock delegation. Fixed
+by explicitly forwarding selectedState from the compatibility dock into the
+shared renderer, while disabling only the selected dock's decorative rim. The
+assertion is unchanged. No selection state is spoofed by a comment/test string.
+Read-only extraction 47279834615 preserved 62 actual PNGs for this source.
+
+Additional cross-check corrections in the same final source batch: selector
+visual track 34dp inside 48dp targets, reference-proportioned Live headings and
+pill destination outlines; Scene editor host now paints the actual shared ambient
+field rather than flattening Glass behind the editor. Added actual native
+floating-pill/four-tab render fixtures for Glass and Neu as well as existing Clay,
+with existing visibility/focus/state-owner assertions retained. Screenshot upload
+and extraction now include those native PNGs, not only reference_*.png names.
+
+A comparison viewer under audit/ui-reference-upgrade/index.html displays original
+references beside actual source-identified Android screenshots. It is explicitly
+not a web mockup of the app. It labels missing originals/captures and failed
+candidates; recorded images or a successful build cannot produce a fabricated
+100-percent similarity score.

@@ -133,7 +133,7 @@ jobs:
             candidate-evidence/
             **/build/test-results/**/*.xml
             **/build/reports/lint-results-debug.*
-            app/build/outputs/roborazzi/reference_*.png
+            app/build/outputs/roborazzi/*.png
           retention-days: 30
   emulator:
     needs: android

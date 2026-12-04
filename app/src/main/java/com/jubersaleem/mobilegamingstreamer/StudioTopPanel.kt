@@ -76,18 +76,27 @@ internal fun StudioTopPanel(page: String, status: String, onBack: () -> Unit,
 private fun StudioMaterialSelector(onMaterial: (MgsMaterial) -> Unit, modifier: Modifier = Modifier) {
     val p = LocalMgsPalette.current
     val shape = RoundedCornerShape(50)
-    Row(modifier.then(clayInsetModifier(shape)).selectableGroup().padding(3.dp)) {
-        listOf("Glass" to MgsMaterial.GLASS, "Clay" to MgsMaterial.CLAY,
-            "Neu" to MgsMaterial.NEUMORPHISM).forEach { (label, material) ->
-            val selected = p.material == material
-            Box(Modifier.weight(1f).heightIn(min = 48.dp)
-                .then(if (selected) Modifier.clayMaterial(p, shape, p.primary,
-                    rank = ClayRank.Control, state = MgsSurfaceState(selected = true)) else Modifier)
-                .clip(shape).selectable(selected = selected, role = Role.Tab,
-                    onClick = { onMaterial(material) }).padding(horizontal = 2.dp, vertical = 6.dp),
-                contentAlignment = Alignment.Center) {
-                Text(label, color = if (selected) p.onPrimary else p.text,
-                    fontSize = 11.sp, lineHeight = 16.sp, fontWeight = FontWeight.Bold)
+    // The reference track is 34dp high, inside a separate 48dp touch row.
+    // Compact appearance must not shrink the selectable/touch bounds.
+    Box(modifier.heightIn(min = 48.dp)) {
+        Box(Modifier.fillMaxWidth().height(34.dp).align(Alignment.Center)
+            .then(clayInsetModifier(shape)))
+        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).selectableGroup().padding(horizontal = 3.dp)) {
+            listOf("Glass" to MgsMaterial.GLASS, "Clay" to MgsMaterial.CLAY,
+                "Neu" to MgsMaterial.NEUMORPHISM).forEach { (label, material) ->
+                val selected = p.material == material
+                Box(Modifier.weight(1f).heightIn(min = 48.dp)
+                    .selectable(selected = selected, role = Role.Tab,
+                        onClick = { onMaterial(material) }), contentAlignment = Alignment.Center) {
+                    Box(Modifier.fillMaxWidth().heightIn(min = 30.dp)
+                        .then(if (selected) Modifier.clayMaterial(p, shape, p.primary,
+                            rank = ClayRank.Control, state = MgsSurfaceState(selected = true)) else Modifier)
+                        .clip(shape).padding(horizontal = 2.dp, vertical = 6.dp),
+                        contentAlignment = Alignment.Center) {
+                        Text(label, color = if (selected) p.onPrimary else p.text,
+                            fontSize = 11.sp, lineHeight = 16.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
             }
         }
     }

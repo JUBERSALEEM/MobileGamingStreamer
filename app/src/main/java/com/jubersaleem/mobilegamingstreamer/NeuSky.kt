@@ -552,7 +552,8 @@ fun NeuNavDock(
     selected: String,
     onSelect: (String) -> Unit,
     modifier: Modifier = Modifier,
-    softSelected: Boolean = false
+    softSelected: Boolean = false,
+    selectedState: MgsSurfaceState = MgsSurfaceState(selected = true)
 ) {
     val p = LocalMgsPalette.current
     val dockShape = RoundedCornerShape(34.dp)
@@ -577,7 +578,7 @@ fun NeuNavDock(
                             },
                             relief = ClayRelief.Convex,
                             drop = true,
-                            rank = ClayRank.Control, state = MgsSurfaceState.REST) else Modifier)
+                            rank = ClayRank.Control, rim = false, state = selectedState) else Modifier)
                         .clip(itemShape)
                         .selectable(selected = chosen, role = Role.Tab) { onSelect(item.route) }
                         .padding(vertical = 9.dp),

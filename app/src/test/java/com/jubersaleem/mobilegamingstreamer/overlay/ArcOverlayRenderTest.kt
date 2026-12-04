@@ -22,7 +22,18 @@ import java.io.File
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34], qualifiers = "w800dp-h480dp-mdpi")
 class ArcOverlayRenderTest {
-    @Test fun actualPillAndFourTabsRenderWithoutReplacingStateOwners() {
+    @Test fun actualPillAndFourTabsRenderWithoutReplacingStateOwners() = renderMaterial(com.jubersaleem.mobilegamingstreamer.MgsMaterial.CLAY)
+    @Test fun actualGlassPillAndFourTabsRender() = renderMaterial(com.jubersaleem.mobilegamingstreamer.MgsMaterial.GLASS)
+    @Test fun actualNeuPillAndFourTabsRender() = renderMaterial(com.jubersaleem.mobilegamingstreamer.MgsMaterial.NEUMORPHISM)
+
+    private fun renderMaterial(material: com.jubersaleem.mobilegamingstreamer.MgsMaterial) {
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<Context>()
+        val prefs = context.getSharedPreferences("mgs_preferences", Context.MODE_PRIVATE)
+        val materialKey = com.jubersaleem.mobilegamingstreamer.ThemePrefs.KEY_THEME_MATERIAL
+        val modeKey = com.jubersaleem.mobilegamingstreamer.ThemePrefs.KEY_THEME_MODE
+        val oldMaterial = prefs.getString(materialKey, null)
+        val oldMode = prefs.getString(modeKey, null)
+        prefs.edit().putString(materialKey, material.name).putString(modeKey, "LIGHT").commit()
         org.robolectric.shadows.ShadowSettings.setCanDrawOverlays(true)
         val lifecycle=Robolectric.buildService(FloatingControlService::class.java).create()
         val service=lifecycle.get()
@@ -40,13 +51,16 @@ class ArcOverlayRenderTest {
                 assertEquals(3,sections.values.count{it.visibility==View.GONE})
                 val params = field("panelParams").get(service) as WindowManager.LayoutParams
                 assertEquals(tab != "CHAT", params.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE != 0)
-                capture(panel,"arcstream_${tab.lowercase()}",560,420)
+                capture(panel,"arcstream_${material.name.lowercase()}_${tab.lowercase()}",560,420)
             }
             assertNotNull(field("stopButton").get(service))
-            val metrics=LiveDashboardMetrics.forDensity(1f,true,DashboardColors.forOverlay(ArcOverlayStyle.palette,com.jubersaleem.mobilegamingstreamer.MgsMaterial.GLASS))
+            val metrics=LiveDashboardMetrics.forDensity(1f,true,DashboardColors.forOverlay(OverlayTheme.palette(prefs, false),material))
             val pill=LiveDashboardView(service,metrics,{},{}).root
-            capture(pill,"arcstream_pill",560,48)
-        } finally { lifecycle.destroy(); org.robolectric.shadows.ShadowSettings.setCanDrawOverlays(false) }
+            capture(pill,"arcstream_${material.name.lowercase()}_pill",560,48)
+        } finally {
+            lifecycle.destroy(); org.robolectric.shadows.ShadowSettings.setCanDrawOverlays(false)
+            prefs.edit().putString(materialKey, oldMaterial).putString(modeKey, oldMode).commit()
+        }
     }
     @Test fun deniedAndRevokedPermissionRemoveOnlyFloatingUi() {
         org.robolectric.shadows.ShadowSettings.setCanDrawOverlays(false)

@@ -12,6 +12,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Color
+import com.jubersaleem.mobilegamingstreamer.drawMgsRootBackground
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -126,6 +129,7 @@ fun ReferenceSceneStudio(broadcastActive: Boolean, onClose: () -> Unit, onOrient
         else share.stop()
     }
     val hostPalette = com.jubersaleem.mobilegamingstreamer.LocalMgsPalette.current
+    val hostBackdropStyle = com.jubersaleem.mobilegamingstreamer.LocalMgsStyle.current
     val sceneSkin: SceneSurfaceSkin = { shape, inset, pressed ->
         Modifier.clayMaterial(hostPalette, shape,
             if (inset) hostPalette.inset else hostPalette.surface,
@@ -147,7 +151,9 @@ fun ReferenceSceneStudio(broadcastActive: Boolean, onClose: () -> Unit, onOrient
         engineStyle = if (hostPalette.material == com.jubersaleem.mobilegamingstreamer.MgsMaterial.NEUMORPHISM)
             com.arcstream.studio.ui.theme.SurfaceEngineStyle.NEUMORPHISM
         else com.arcstream.studio.ui.theme.SurfaceEngineStyle.CLAYMORPHISM) {
-        Surface(Modifier.fillMaxSize(), color = hostPalette.background) {
+        Surface(Modifier.fillMaxSize().drawBehind {
+            drawMgsRootBackground(hostPalette, size, hostBackdropStyle)
+        }, color = Color.Transparent) {
             if (editor != null) Box(Modifier.fillMaxSize().testTag("reference_scene_editor")) { SceneEngineEditor(
                 library = library, sceneId = scene.id,
                 nativePreview = if (nativeCaptureActive) { { key(scene.id) { NativeProgrammeMonitor(scene, draft = true) } } } else null,
