@@ -8,10 +8,10 @@ on:
       run_id:
         description: Exact candidate verification run
         required: true
-        default: '47190695222'
+        default: '47277137551'
 permissions:
   actions: read
-  contents: read
+  contents: write
 jobs:
   evidence:
     runs-on: ubuntu-latest
@@ -20,7 +20,7 @@ jobs:
       - name: Retrieve exact candidate without rebuilding
         env:
           GH_TOKEN: ${{ github.token }}
-          RUN_ID: ${{ inputs.run_id || '47190695222' }}
+          RUN_ID: ${{ inputs.run_id || '47277137551' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -68,10 +68,43 @@ jobs:
               t=p.read_text()
               if 'FAILURE:' in t:emit('Deep failed '+p.name,t[-18000:])
           PY
+      - name: Preserve actual UI renders without rebuilding
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.run_id || '47277137551' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          git clone --single-branch --branch arena/335c0c6e-mobilegamingstreamer "https://github.com/$GITHUB_REPOSITORY.git" render-review
+          python3 - <<'PYCODE'
+          import json, re, shutil
+          from pathlib import Path
+          sources=list(Path('evidence').rglob('source-commit.txt'))
+          if not sources: raise SystemExit('No candidate source identity')
+          source=sources[0].read_text().strip()
+          if not re.fullmatch('[0-9a-f]{40}', source): raise SystemExit('Invalid source identity')
+          images=list(Path('evidence').rglob('reference_*.png'))
+          if not images: raise SystemExit('No fresh production-page renders; never substitute older images')
+          target=Path('render-review/audit/ui-reference-upgrade') / source
+          target.mkdir(parents=True, exist_ok=True)
+          for image in images: shutil.copyfile(image, target / image.name)
+          (target / 'IDENTITY.json').write_text(json.dumps({'source':source, 'images':sorted(p.name for p in images),
+              'kind':'Actual production UI fixtures, not reference inputs; visual acceptance requires review'},indent=2)+'\n')
+          print('::notice title=Actual UI render evidence::source='+source+'; images='+str(len(images)))
+          PYCODE
+          cd render-review
+          git config user.name arena-agent
+          git config user.email '297053741+arena-agent@users.noreply.github.com'
+          git add audit/ui-reference-upgrade
+          if ! git diff --cached --quiet; then
+            git commit -m "Preserve exact-source UI renders from existing qualification"
+            gh auth setup-git
+            git push origin arena/335c0c6e-mobilegamingstreamer
+          fi
       - name: Retrieve exact binary identity explicitly
         env:
           GH_TOKEN: ${{ github.token }}
-          RUN_ID: ${{ inputs.run_id || '47190695222' }}
+          RUN_ID: ${{ inputs.run_id || '47277137551' }}
         run: |
           gh run download "$RUN_ID" -R "$GITHUB_REPOSITORY" -p 'performance-candidate-*' -D exact-identity
           python3 - <<'PY'
