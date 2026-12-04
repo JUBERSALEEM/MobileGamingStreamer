@@ -13,6 +13,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ClipOp
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.RenderEffect
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asComposeRenderEffect
@@ -20,6 +21,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -74,7 +76,7 @@ internal fun Modifier.glassMaterial(
             val level = when (rank) { ClayRank.Chip -> 0; ClayRank.Control -> 1; ClayRank.Card -> 2 }
             val optics = GlassEngineSpec.resolve(isDark, action || semantic, insetWell, pressed,
                 palette.material == MgsMaterial.HYBRID, level)
-            val fillAlpha = if (selected && neutral && !isDark) .62f else optics.fillAlpha
+            val fillAlpha = if (selected && neutral && !isDark) .18f else optics.fillAlpha
             // Neutral plates are luminous rather than grey slabs. Semantic fills retain colour.
             val fillColor = (if (neutral && !isDark) mixColor(Color.White, fill, .64f) else fill).copy(alpha = fillAlpha)
             // Neutral liquid glass takes colour from the aligned ambient field,
@@ -85,8 +87,8 @@ internal fun Modifier.glassMaterial(
             val actionBrush = Brush.verticalGradient(listOf(
                 palette.primary.copy(alpha = optics.fillAlpha),
                 palette.primaryDeep.copy(alpha = optics.fillAlpha)))
-            val softDrop = (8 downTo 1).map { step ->
-                Color.Black.copy(alpha = if (isDark) .022f else .008f) to
+            val softDrop = (4 downTo 1).map { step ->
+                Color.Black.copy(alpha = if (isDark) .018f else .005f) to
                     Stroke(width = (step * 2.4f).dp.toPx())
             }
             val sheen = optics.sheenAlpha
@@ -116,6 +118,21 @@ internal fun Modifier.glassMaterial(
                 radius = max(size.width, size.height) * GlassEngineSpec.SPECULAR_RADIUS
             )
             val tint = palette.primary.copy(alpha = if (selected && neutral && !isDark) .025f else optics.selectionAlpha)
+            val edgeWidth = minOf(GlassEngineSpec.edgeBandDp(level).dp.toPx(), size.minDimension * .18f)
+            val innerSize = Size((size.width - edgeWidth * 2).coerceAtLeast(1f),
+                (size.height - edgeWidth * 2).coerceAtLeast(1f))
+            val innerPath = Path().apply {
+                addPath(outlinePath(shape.createOutline(innerSize, layoutDirection, this@drawWithCache)),
+                    Offset(edgeWidth, edgeWidth))
+            }
+            // A narrow iridescent reflection belongs to the curved edge, never the text/body.
+            val paneCenter = Offset(size.width / 2f, size.height / 2f)
+            val edgeReflection = Brush.sweepGradient(listOf(
+                palette.highlight.copy(alpha = .65f),
+                Color(0xFF87DCEB).copy(alpha = .18f),
+                Color.Transparent,
+                Color(0xFFE7A0EA).copy(alpha = .24f),
+                palette.highlight.copy(alpha = .65f)), center = paneCenter)
             val canvasSize = Size(windowSize.width.toFloat(), windowSize.height.toFloat())
             onDrawBehind {
                 val pos = origin.value
@@ -128,21 +145,22 @@ internal fun Modifier.glassMaterial(
                         }
                     }
                 }
-                if (blur != null && w >= 1f && h >= 1f) {
+                if (w >= 1f && h >= 1f) {
                     blurLayer.renderEffect = blur
                     blurLayer.record(this, layoutDirection, IntSize(w.toInt(), h.toInt())) {
-                        // Re-draw the root backdrop shifted so this surface's window area lines up.
                         translate(left = -pos.x, top = -pos.y) {
                             drawMgsRootBackground(palette, canvasSize, style)
                         }
                     }
-                    clipPath(path) { drawLayer(blurLayer) }
-                }
-                if (blur == null) {
-                    // Preserve the same glass composition when blur is disabled/unavailable.
                     clipPath(path) {
-                        translate(left = -pos.x, top = -pos.y) {
-                            drawMgsRootBackground(palette, canvasSize, style)
+                        drawLayer(blurLayer)
+                        if (neutral && !insetWell) {
+                            // Magnify only the edge band of the same ambient sample.
+                            // Central content and labels are never distorted or blurred.
+                            clipPath(innerPath, clipOp = ClipOp.Difference) {
+                                scale(GlassEngineSpec.EDGE_REFRACTION_SCALE,
+                                    GlassEngineSpec.EDGE_REFRACTION_SCALE, pivot = paneCenter) { drawLayer(blurLayer) }
+                            }
                         }
                     }
                 }
@@ -159,6 +177,11 @@ internal fun Modifier.glassMaterial(
                     clipPath(path) {
                         drawRect(brush = sheenBrush, size = size)
                         drawRect(brush = specularBrush, size = size)
+                    }
+                }
+                if (neutral && !insetWell) {
+                    clipPath(path) {
+                        drawPath(innerPath, brush = edgeReflection, style = Stroke(width = .75.dp.toPx()))
                     }
                 }
                 if (rim) {

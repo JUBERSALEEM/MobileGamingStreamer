@@ -71,6 +71,20 @@ class ReferenceRedesignTest(unittest.TestCase):
             a,b = sorted((luminance(colors['primary']), luminance(colors.get('onPrimary', 'FFFFFF'))))
             self.assertGreaterEqual((b+.05)/(a+.05), 4.5)
 
+    def test_glass_refraction_stays_in_edge_band_behind_content(self):
+        renderer = (APP/'GlassMaterial.kt').read_text()
+        self.assertIn('clipPath(innerPath, clipOp = ClipOp.Difference)', renderer)
+        self.assertIn('GlassEngineSpec.EDGE_REFRACTION_SCALE', renderer)
+        self.assertIn('blurLayer.renderEffect = blur', renderer)
+        self.assertIn('drawPath(innerPath, brush = edgeReflection', renderer)
+        self.assertIn('val softDrop = (4 downTo 1)', renderer)
+        self.assertNotIn('.62f else optics.fillAlpha', renderer)
+        self.assertNotIn('drawWithContent', renderer)
+        backdrop = (APP/'StudioBackdrop.kt').read_text()
+        self.assertIn('cubicTo(', backdrop)
+        home = (APP/'studio/SceneStudioHome.kt').read_text()
+        self.assertIn('if (inner) 24.dp else 32.dp', home)
+
     def test_scene_uses_host_skin_without_replacing_model(self):
         source = (APP/'studio/ReferenceSceneStudio.kt').read_text()
         self.assertIn('LocalSceneSurfaceSkin provides sceneSkin', source)

@@ -315,10 +315,12 @@ fun ClaySurface(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val p = LocalMgsPalette.current
+    val glass = p.material == MgsMaterial.GLASS || p.material == MgsMaterial.HYBRID
+    val surfaceShape = if (glass && depth != ClayDepth.Subtle) RoundedCornerShape(32.dp) else shape
     val surface = if (p.material == MgsMaterial.CLAY) Modifier.clayMaterial(
         palette = p, shape = shape, fill = claySubtoneFill(p, subtone),
         rank = if (depth == ClayDepth.Subtle) ClayRank.Control else ClayRank.Card,
         lift = depth == ClayDepth.Deep
-    ).clip(shape) else clayRaisedModifier(shape, depth)
+    ).clip(shape) else clayRaisedModifier(surfaceShape, depth)
     Column(modifier = modifier.then(surface), content = content)
 }

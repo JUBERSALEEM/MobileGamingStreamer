@@ -214,7 +214,8 @@ private fun SceneCollectionCard(entry: SceneState, selected: Boolean, broadcastA
     onTake: (String) -> Unit) {
     val p = LocalMgsPalette.current
     var menu by remember(entry.id) { mutableStateOf(false) }
-    val shape = RoundedCornerShape(20.compactCorner)
+    val shape = if (p.material == MgsMaterial.GLASS || p.material == MgsMaterial.HYBRID)
+        RoundedCornerShape(28.dp) else RoundedCornerShape(20.compactCorner)
     Column(modifier.testTag("reference_scene_card_${entry.id}")
         .clayMaterial(p, shape, if (selected) p.primarySoft else p.elevated, rank = ClayRank.Control,
             state = MgsSurfaceState(selected = selected))
@@ -250,7 +251,9 @@ private fun SceneCollectionCard(entry: SceneState, selected: Boolean, broadcastA
 @Composable
 private fun StudioPlate(tint: Color, modifier: Modifier = Modifier, inner: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
     val p = LocalMgsPalette.current
-    val shape = RoundedCornerShape(if (inner) 18.compactCorner else 24.compactCorner)
+    val glass = p.material == MgsMaterial.GLASS || p.material == MgsMaterial.HYBRID
+    val shape = RoundedCornerShape(if (glass) { if (inner) 24.dp else 32.dp }
+        else if (inner) 18.compactCorner else 24.compactCorner)
     val fill = if (inner) p.elevated else p.surface
     Column(modifier.fillMaxWidth().clayMaterial(scenePaintPalette(tint), shape, fill, rank = if (inner) ClayRank.Control else ClayRank.Card)
         .padding(12.compactSpace), verticalArrangement = Arrangement.spacedBy(12.compactSpace), content = content)

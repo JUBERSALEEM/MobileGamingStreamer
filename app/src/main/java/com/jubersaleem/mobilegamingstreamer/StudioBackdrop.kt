@@ -20,19 +20,28 @@ internal fun DrawScope.drawStudioBackdrop(p: MgsPalette, extent: Size, style: Mg
         return // Grid is drawn once by drawMgsRootBackground, including inside Glass.
     }
     if (glass) {
-        // A single cool ambient field. All app plates sample this same coordinate
-        // system; no card restarts a loud pink/cyan gradient at its own top-left.
+        // Rich colour exists behind the panes, not painted over each pane.
+        // Shared curves give the frosted sample and curved edge something to refract.
         drawRect(style.gradient.brush(listOf(base, p.backgroundDeep)), size = extent)
         val aurora = style.wallpaper == MgsWallpaper.AURORA
         val pools = listOf(Offset(.08f, .12f), Offset(.92f, .48f), Offset(.24f, .94f))
-        val colours = listOf(Color(0xFF9DBFE5), Color(0xFFA4DDDE), Color(0xFFBBBDE5))
+        val colours = listOf(Color(0xFFD96CEB), Color(0xFF20CBE1), Color(0xFF8272EF))
         val radius = minOf(extent.width, extent.height) * 1.15f
         pools.forEachIndexed { index, location ->
             val at = Offset(location.x * extent.width, location.y * extent.height)
-            val alpha = if (p.isDark) .18f else if (aurora) .42f else .26f
+            val alpha = if (p.isDark) .30f else if (aurora) .66f else .48f
             val colour = colours[index]
             drawCircle(Brush.radialGradient(listOf(colour.copy(alpha = alpha), Color.Transparent), at, radius), radius, at)
         }
+        val ribbon = androidx.compose.ui.graphics.Path().apply {
+            moveTo(-extent.width * .2f, extent.height * .58f)
+            cubicTo(extent.width * .30f, extent.height * .22f,
+                extent.width * .72f, extent.height * .82f, extent.width * 1.2f, extent.height * .35f)
+        }
+        drawPath(ribbon, brush = Brush.linearGradient(listOf(
+            Color(0xFFD966E9).copy(alpha = if (p.isDark) .10f else .13f),
+            Color(0xFF32C5E7).copy(alpha = if (p.isDark) .14f else .18f))),
+            style = androidx.compose.ui.graphics.drawscope.Stroke(width = extent.width * .42f))
         return
     }
     drawRect(style.gradient.brush(listOf(base,

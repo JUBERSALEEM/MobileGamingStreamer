@@ -80,3 +80,34 @@ Artifact15859552016, run47370332209. SHA256:
 Signer SHA256 remains
 `9d385472fd3ff39aea1f7925e708808e9c1a1869b849246d16f34fb579974e3b`.
 Identity/hash from CI; no claim of a local APK download. Baseline stash retained.
+
+## Reference correction: transparent, curved panes (supersedes neutral frosted slabs)
+
+User rejected the previous source as too opaque and supplied saturated app and
+liquid-glass references. No attached image or new render is added to Git.
+
+Root cause: the neutral fill, white plate and sheen accumulated visibly; selected
+neutral surfaces alone jumped to62%fill. Updated light neutral card fill7%, plate7%,
+sheen10% (combined base budget<25%); selected neutral fill18%. Dark and inset roles
+have separate low-opacity recipes; primary/semantic actions retain readable fills.
+The base-layer budget is not a claim of measured final pixel alpha: specular,
+selection, rim and the blur sample are additional optical terms.
+
+New geometry/optics, not only palette:
+-32dp Glass card corners,28dp Scene tiles; existing capsule buttons/fields retained.
+- One graphics-layer recording of the app-owned ambient field, with optional
+  API31+ frost. A shape-following2/3.5/6dp band samples the same layer at1.055x
+  magnification. The central pane and content are not magnified or blurred.
+- Fine iridescent inner reflection and thin0.9dp outer highlight replace thick
+  borders; four subtle cast-shadow samples replace eight plush shadow samples.
+- Rich pink/cyan/violet pools and a broad curved background ribbon provide visible
+  structure through the panes. Colours belong behind the cards, not over text.
+- Frost0/older Android uses the same recorded ambient field without RenderEffect;
+  edge magnification remains app-owned. No game/camera pixels are sampled. This is
+  an optical approximation, not physical fluid simulation or an OS compositor.
+
+Clay/Neu renderer, palette and geometry paths remain unchanged. Existing visual
+user preferences, navigation, input/consent/audio/capture owners remain intact.
+Added opacity-budget/edge-width Kotlin contracts and a renderer-boundary source
+check. Local155Python+110focusedKotlin pass; Android compile/render/native gates
+pending consolidated source qualification. No performance or exact-match claim.
