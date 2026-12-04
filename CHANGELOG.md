@@ -1,13 +1,393 @@
+## 0.5.77-dev
+- Distinguish initial capture timeout from missing fresh buffers after resize; retain the existing deadline and honest failure reporting.
+- Add shared capture lifecycle/visibility/surface/resize/first-frame evidence to bounded redacted session diagnostics.
+- Reduce YouTube in-progress confirmation observation interval from 15s to 7.5s while removing redundant ingest reads, preserving the steady-state read quota rate, exact broadcast confirmation and bounded transition writes.
+- Includes previously preserved public HUD screenshot and image Stretch corrections. No new cosmetic work in this candidate.
+- Capture root cause, phone minimize/restore recovery, real YouTube timing and sustained receiver FPS remain NOT VERIFIED. This is an engineering candidate, not final acceptance.
+
+## 0.5.76-dev
+- Default new shared screen layers to Stretch in both scene orientations, displaying the entire selected capture without Fill's aspect-ratio edge crop. Preserve portrait band and background geometry.
+- Selecting Stretch changes sampling only; do not reshape the landscape source box to the capture aspect first.
+- Add Canvas actions → Stretch screen layers in all scenes for existing saved layouts. This explicit action preserves geometry, source crops, other media and locked layers; saved custom fit/crop choices are not silently migrated.
+- Physical BGMI edge visibility and S25 receiver performance remain NOT VERIFIED until phone confirmation.
+
+## 0.5.75-dev
+- Treat screen sharing as one input shared by all scene SCREEN layers: reuse active/starting local capture instead of requesting consent for each attachment, and borrow native broadcast capture without requesting or stopping another projection.
+- Make the screen inspector show/hide only the selected scene layer; explicitly label global stop as stopping the input for all scenes. Keep each layer's crop/size/position independent.
+- Bind delayed permission geometry updates to the original scene/layer, not whichever scene is open when permission completes.
+- Add native editor draft preview on the existing GL owner's capture, underneath the existing selection/gesture controls; no second projection, CPU broadcast readback or automatic on-air draft replacement.
+- Verify capture-reuse UI handle behavior and shared revocation state; extend actual projection coverage to landscape/portrait readers and sibling survival when one layer is hidden. Phone acceptance remains NOT VERIFIED.
+
+## 0.5.74-dev
+- Use explicit app-managed YouTube startup for both single and dual output instead of racing automatic start against manual transitions. Reject an explicitly contradictory stored startup mode before starting capture.
+- Replace the service's inline transition loop and unused second transition worker with one session-owned, protocol-tested controller: exact-bound ingest read, legal transition, immediate authoritative re-read even after invalidTransition or a lost response, bounded retries, token invalidation and stop ownership checks.
+- Gate the overall Direct LIVE status on YouTube confirmation rather than RTMP bitrate. Preserve RTMP counters and independent sibling outputs; keep Stop available on publication failure.
+- Remove unsupported advice that invalidTransition means the broadcast already ended or must be recreated. Retain observed lifecycle and transition reason in failure/timeout details.
+- Keep existing GPU Scene composition, output quality/FPS, audio, layers and UI themes. This candidate does not establish S25 Ultra startup, receiver health, FPS, audio sync or soak acceptance; these remain NOT VERIFIED.
+
+## 0.5.73-dev
+- Require an EGL config supporting both codec windows and a real pbuffer; allocate and validate the capture drawable before native acquisition and reuse it for teardown. Remove unchecked surfaceless/optional-drawable startup.
+- Add real MediaProjection startup tests through the independent engine, in both mismatched scene/display orientations and production main-looper ordering. Preserve original failures if teardown also fails and clean up every fixture resource.
+- Distinguish first-frame timeout and texture-read failure from actual projection revocation. Keep the existing first-frame deadline and never present generated black startup frames.
+- Keep native GPU Scene composition and all requested output profiles. Physical S25 startup/FPS remains NOT VERIFIED pending phone testing.
+
+## 0.5.72-dev
+- Replace broadcast screen ImageReader/CPU Bitmap/HWUI composition with direct VirtualDisplay/OES capture and GL Scene-plan composition for independent and shared encoder routes.
+- Retain crop, fit, rotation, media/widget layers, GPU scene transitions, blurred capture backgrounds and a native local monitor without screen readback. Media/widget uploads are revision-cached.
+- Add native changing-picture/OES dual-output, transition and retirement regression coverage; keep requested resolution/FPS unchanged. Physical S25 Ultra 60 FPS and sustained receiver playback remain NOT VERIFIED.
+
+## 0.5.71-dev
+- Fix lost per-output frame notifications when a captured frame arrives just before an encoder deadline; retain freshness until presentation and wake near the deadline instead of quantizing to8ms.
+- Replace independent-output full-resolution softwareCanvas bitmaps/GL uploads with hardwareCanvas GPU BufferQueues and OES sampling. Retain Scene render plans, sources, transitions, per-output transforms/caches, exact profiles and one capture owner.
+- Bound each output to one pendingScene buffer; no uninitialized presentation, queued accumulation or producer-event wait. Isolate Scene/GPU failures by destination and detect a producer that stops completing buffers.
+- Add deterministic jitter/ownership tests and actual multi-orientation HWUI/OES pixel/resize/retirement instrumentation. Physical multistream smoothness is not inferred from compilation.
+
+## 0.5.70-dev
+- Use the official TLS/gRPC YouTube streamList connection for continuous incoming chat; resume tokens, bounded inbound flow control and existing quota/auth/backoff ownership retained. No silent polling fallback.
+- Reduce combined viewer/view statistics refresh to5minutes (10minutes saver), allowing288normal automatic calls/day for the single existing stats worker. Cached values remain timestamped.
+- Voice-focus microphone profile requests platform AEC/NS on supported sessions,120Hz rumble filtering and capped3dB AGC; optional acoustic teammate-preserving mode remains available after restart.
+- Eliminate allocation-heavy sorting from repeated RTMP delivery-health rate snapshots; preserve capture-before-copy60fps admission, Scene caching, exact output profiles and bounded queues.
+- No claim of guaranteed thermal reduction, constant physical60fps or verified24-hour broadcasting; on-phone validation required.
+
+## 0.5.69-dev
+
+- Report RTMP EOF/read failures and terminal publish/unpublish statuses; preserve per-output retry/isolation truth.
+- Separate video starvation from audio/socket progress, expose successful packet writes and 5/30-second stage measurements.
+- No claimed physical 60fps guarantee; retain exact configured quality and full Scene sources.
+
+## 0.5.68-dev
+
+- Contain floating-window permission/token failures without stopping broadcast ownership.
+- Keep Scene rendering active during capture frame gaps; reject stale capture callbacks across sessions and replaced readers.
+- Preserve completion-aware resource cleanup and bounded phone diagnostics; Android/physical acceptance tracked in engineering reports.
+
+## 0.5.67-dev (78)
+
+- Fix scene broadcast CPU-copy overhead with guarded native RGBA copying, per-output compositor/blur caches, reusable textures and static-frame reuse. Preserve colour correctness on incompatible native bitmap layouts.
+- Prefer hardware-backed Canvas for shared scene output and independently pace camera/video/animated-image/transition frames rather than waiting for screen updates.
+- Honour broadcast capture 30/60fps independently of preview defaults; fix high-refresh pacing aliasing and add elapsed-media-time keyframe requests to shared and independent encoders.
+- Make general quality edits reach selected destination profiles in exact-settings mode, preserve saved profiles during upgrade, and refuse unsupported planned outputs instead of silently lowering resolution/FPS.
+- Include the reference-structured Scenes home with real editor actions and save state.
+- Preserve the pinned signing identity. Automated compilation, colour tests and lint do not certify sustained physical-device FPS, thermal behaviour or receiver delivery.
+
+## 0.5.66-dev (77)
+
+- Rewrite the default Neu surface finish from the supplied pale-blue references: independent page/plate/well pigments, diffuse opposing lighting, white raised selections and blue recessed dock states. Preserve saved alternate palettes, dark mode and material separation.
+- Replace inconsistent main/floating palette resolution with one shared resolver; remove the unused former header and obsolete hard-coded Neu swatches instead of layering a second UI over them.
+- Refine compact typography, intrinsic telemetry widths, flat divided diagnostic rows, semantic source indicators, raised switch rows, green Neu toggles and long-button wrapping.
+- Keep the logo/status header and dock pinned with safe-area-aware scrolling. Move Settings into the header overflow; retain its dock entry and highlight Settings subroutes correctly.
+- Add the compact live quality card using all actual streaming modes and existing customization actions. Preserve permissions, saved scenes, capture/audio, authentication, destination routing and real telemetry.
+- Replace per-frame video thumbnail seeks and the 12fps cap with sequential per-source decoding and PTS-paced publication up to60fps. Retain frames across EOS loop restart; remove the moving-monitor4fps cap and static-screen video pacing bottleneck. Device/receiver60fps performance remains unverified.
+- Expand real native screenshot coverage to14Neu views plus existing Clay/scene renders; add one-line status-layout, palette-role/contrast, playback-clock and YUV colour regressions.
+- Release candidate: pinned signing/install lineage retained. CI/emulator results are not physical-device, receiver, thermal, exact whole-screen pixel-identity or gapless-video certification. No unsupported HDR/2K60 guarantees are introduced.
+
+## 0.5.65-dev (76)
+
+- Add per-platform reference-scene assignment to the startup chain after orientation, with matching layout selection, creation and editing before publication.
+- Preserve scene assignment through profile storage, consent review, routing and service handoff. Independent outputs compose their own frozen scenes from one shared capture; different scenes cannot share an encoded canvas.
+- Rewrite light Clay plate roles and cushion lighting from the supplied lavender references while retaining branding, theme families and real telemetry.
+- Extend reference source-lifetime arbitration to all on-air scenes. Runtime/device acceptance is tracked separately from compilation/tests.
+
+## 0.5.63-dev
+
+- Add the first ARCSTREAM-inspired normalized scene geometry contract and a compatibility bridge preserving legacy capture FIT/FILL/CROP placement.
+- Add read-only legacy text/image quad conversion and shared NDC conversion; no saved-scene migration or full normalized editor/compositor takeover yet.
+- Refresh editor gesture callbacks and cancel stale coordinate/locked/deleted-target gestures; clear snap guides on cancellation.
+- Move image/video-poster preview decoding off the main thread and key it by media identity rather than drag geometry.
+- Add geometry, capture parity, legacy conversion and live-apply safety regression tests.
+- Archive redundant standalone emulator, UI-screenshot and development workflows; retain signed APK build/internal emulator verification and verified-build publishing.
+- Scene port remains incomplete. This is a regression-test candidate, not a claim that the reported physical-device scene failure is fixed. Follow docs/SCENE-PORT-APK-TEST-CHECKLIST.md.
+
+## 0.5.64-dev
+
+- Replace the active scene editor/compositor path with the pinned reference scene engine, preserving MGS audio, destinations and publication ownership.
+- Replace hard stacked silhouette borders with real diffuse Clay/Neu shadows and restrained inner highlights.
+- Restore continuous Neu canvas tone, raised selection controls, compact round slider thumbs and thin tracks.
+- Reflow long Appearance selectors, restore unclipped outside shadows and add native production-page render review checks.
+- Candidate verification and Android device acceptance remain distinct; no physical-device compatibility or performance claim.
+
+## 0.5.62-dev
+
+- Refresh shared Glass styling with light/dark reference-inspired palettes, translucent plates, purple/blue actions and circular slider thumbs.
+- Make Ambient and Aurora wallpaper compositions distinct across materials; improve Audio and diagnostics spacing and key/value readability.
+- Add horizontal main-tab navigation while excluding scene editing and child-consumed gestures.
+- Add a compact shared Mobile Gaming Streamer header with Back and light/dark controls; refresh launcher and in-app controller/broadcast artwork.
+- Split Settings into Routing/Studio/App and Audio into Sources/Voice/Compatibility sections.
+- Add shared dialog entrance animation, floating-panel entrance motion, and deliberate long downward swipe dismissal for Compose sheets/dialogs. Floating overlay anywhere-dismiss and popup exit animations are not included.
+- Add gesture-policy regression tests and document the ARCSTREAM scene-engine audit and phased port plan. The scene port is NOT implemented; this release does not claim to fix the reported broken scene engine.
+- Physical-device visual, gesture, performance and stream-playback acceptance remains pending; generated design illustrations are excluded.
+
+## 0.5.61-dev
+
+- Separate Glass, Neumorphism and Clay into dedicated renderers with reusable platform-independent material recipes; remove stacked mixed-engine skins.
+- Glass gains explicit translucent fill, pink/cyan colour transmission, pressure-sensitive sheen, bright rims and an unblurred ambient fallback on older Android.
+- Neumorphism uses matching opaque surfaces, paired directional feathered shadows and recessed selected/pressed wells without Clay cushions or Glass reflections.
+- Rewrite Clay with opaque pastel cushions, smooth crown highlights, lower bevels, pressure-compressed drop shadows and explicit lilac/periwinkle/blush card subtones.
+- Remove Settings' fixed blue wallpaper override, centre its icon wells, and make every colour family respect Light/Dark/System while preserving saved palette identifiers.
+- Refresh Appearance palette names, swatches and explanations; distinguish raised Clay and recessed Neu diagnostic rows.
+- Add recipe regression tests. Generated design illustrations are not bundled or evidence of pixel-exact reference matching; physical-device visual/performance acceptance remains pending.
+
+## 0.5.60-dev
+
+- Apply dynamic material, palette and light/dark styling to floating controls, guided startup and shared Settings widgets.
+- Refresh overlay theme roles without changing mute state or creating additional chat pollers.
+- Add native HUD gradient optics and six production Settings screenshot probes.
+
+## 0.5.59-dev
+
+- Extend active material/palette/light-dark styling to guided startup, Settings widgets, floating HUD backgrounds, destination rows, switches and chat refresh hooks.
+
+- Rebuild shared material rendering from the supplied theme-studio specification: Clay arched domes, Glass diagonal reflections, and Neu sculpted contours/wells.
+- Add native cached gradient/path skins without per-surface bevel bitmaps; preserve backdrop sampling, focus indicators, saved material selection and real streaming behavior.
+- Bundle OFL Inter, Nunito and JetBrains Mono typography, with no runtime font downloads.
+- Add a violet/indigo default light finish and corresponding dark finish; retain alternate colour palettes.
+- Add six actual production-component native-graphics screenshot probes for three engines in light/dark. Visual/device acceptance pending.
+
+## 0.5.58-dev
+
+- Isolate startup transport failures and retries per output; remove global startup rollback of healthy siblings.
+- Bound initial connection attempts and recover live outputs with no socket-byte progress, using the existing recovery scheduler.
+- Require socket bytes as well as sent-video counters for initial media proof.
+- Scope YouTube stats callbacks and external-completion stops to their worker generation.
+- Persist bounded, redacted critical stream reports using existing crash diagnostics; show COPY LOGS in-app and on next launch.
+- Add startup recovery, retry exhaustion, long-run progress and redaction regression coverage. Physical-device long-session acceptance remains pending.
+
+## 0.5.57-dev
+
+- Reproduce the bitmap overlay inversion in actual Android compositor output; give Android bitmaps their own upright UV mapping without modifying capture/video/FBO transforms.
+- Retain early capture-size callbacks until the VirtualDisplay is attached; initialize capture buffers before the first frame and replay the newest size on the GL owner.
+- Add bounded native EGL geometry diagnostics after initialization/resize.
+- Extend the existing manual APK build/install job with actual compositor pixel assertions, library-renderer/grade coverage and 2K landscape/portrait synthetic evidence. These are not physical MediaProjection/receiver certification.
+- Tiny gameplay incident remains under investigation; no unsupported physical-device or 100-cycle acceptance claim.
+
+## 0.5.56-dev (code 67) — Sample-duration audio mixing
+
+- Replace arrival-paired microphone/game packets with bounded PCM reservoirs and fixed 10ms output blocks; preserve packet tails instead of independently padding every short packet.
+- Timestamp mixed AAC input by emitted sample duration, retaining the elapsed-realtime clock domain. Recover from long worker stalls without bursting stale audio.
+- Preserve independent microphone mute/gains and accessibility speaker voice-chat compatibility. Acoustic speaker feedback is not claimed resolved.
+- Add unequal-packet, missing-leg, stereo overflow/restart and long-run 44.1/48kHz timestamp regressions.
+
+## 0.5.55-dev (code 66) — Preserve orientation during legacy-profile recovery
+
+- Fix a confirmed silent portrait-to-landscape reset: invalid saved profile fields previously replaced the entire profile with landscape/FIT defaults.
+- Keep explicit orientation, scaling and bounded crop position when repairing a rejected legacy profile.
+- Add both-orientation/all-scaling regression cases for invalid codec, resolution, rate, bitrate and audio fields, plus a second persistence round trip.
+- This bounded repair does not establish the sole cause of the reported tiny receiver picture. No further rotation or rendering changes are included.
+
+## 0.5.54-dev (code 65) — Capture scaling repair
+- Correct capture/output size separation and follow captured-content resizing on API 34+.
+- Render shared screen capture through a center-crop GL path instead of baking Android letterboxing into the output.
+- Preserve independent FIT/FILL/CROP and fixed encoder canvases; clear resize/frame state on teardown.
+- Add repeated resize/geometry regressions. Physical 100-cycle/MediaMTX acceptance remains pending.
+
+## 0.5.53-dev (code 64) — Per-destination orientation enforcement
+
+- Keep 0.5.52 session clocks, capture transforms, audio and transport behaviour unchanged.
+- Reject profile/orientation edits during startup or a live stream rather than save a selection that the running encoder cannot apply. Clear stale selected-profile state and refresh the UI after stopped-profile saves.
+- Refuse a mixed-orientation handoff that incorrectly requests a shared encoder.
+- Set independent AVC rotation metadata to zero and validate each codec's actual visible width/height (including alignment crop) against its own destination. Never accept swapped pixels plus rotation metadata as a substitute for actual landscape/portrait AVC pixels over RTMP.
+- Report per-destination codec-verified canvas dimensions and orientation beside bitrate; remove reliance on the requested-profile label as proof of application.
+- Add saved-profile → mode-selection → routing → wire-plan integration checks for both orientation assignments, plus mismatched/rotated encoder rejection checks.
+- This is an orientation-enforcement repair candidate. The reported two-portrait receiver result has not been reproduced on a physical phone; this build does not claim to establish its sole cause or certify receiver-side recovery.
+
+## 0.5.52-dev (code 63) — Independent-output audio/video clock repair
+
+- Fix the independent encoder's video timestamps: use session-relative elapsedRealtime timestamps, matching RootEncoder AAC instead of publishing absolute System.nanoTime values alongside session-relative audio.
+- Set one epoch before independent outputs start, use it for shared AAC and all video surfaces, and preserve it across output reconnects.
+- Add regressions for long device uptime, shared audio/video time, reconnect continuity and monotonic presentation.
+- This is a repair candidate for single-output-working / combined-output-stalling reports. Receiver-side phone testing remains required; connection or API LIVE alone is not picture verification.
+
+## 0.5.51-dev (code 62) — Mixed-orientation capture repair candidate
+
+- Compose each independent output crop with the actual SurfaceTexture producer transform; preserve Android's buffer flips, rotation and crop adjustment instead of sampling as an identity texture.
+- Do not encode synthetic black canvases before the first captured frame. Fail clearly if no first capture frame arrives within 10 seconds; retain static-screen repeats after a real frame.
+- Prevent independent-engine notifications from being overwritten by idle/connecting legacy single-engine state.
+- Distinguish encoded-video transport readiness from YouTube receiver verification; include Direct event ID and API phase in expanded notifications.
+- Retain the 0.5.50 distinct-key allocator and bounded explicit YouTube recheck action.
+- Mixed landscape/portrait is supported through two independent encoder pipelines subject to actual device capabilities. This path currently requires Standard picture processing. Three differently rendered destinations remain unsupported.
+- Automated regression and APK install checks do not certify phone-to-YouTube playback. Publish as a repair candidate pending physical receiver acceptance; do not treat a black Studio preview as solved solely by CI.
+
+## 0.5.50-dev (code 61) — YouTube multistream key allocation and bounded verification
+
+- Exclude keys assigned to selected vertical/manual YouTube outputs when Direct reuses an idle stream; retain duplicate-key safety checks.
+- Stop viewer-statistics polls from automatically renewing expired LIVE-confirmation windows.
+- Add an explicit, bounded RECHECK YOUTUBE LIVE action to the floating multistream controls; preserve dual-feed readiness and stop confirmation.
+- Correct the Stream page's configuration-chain text and add regression tests.
+- Studio same-event vertical association and physical-device/receiver acceptance remain manual checks, not claims made by this build.
+
+## 0.5.49-dev — ARCSTREAM floating HUD and source-aware Audio Studio
+
+- Replace the floating-only surface/tabs/pill with dark navy gaming HUD tokens, inline metrics, compact encoder/destination layout and blue active controls. Preserve existing overlay lifecycle, chat, independent mutes, bitrate requests, position/clamping and stop confirmation.
+- Add real Audio Studio controls and bounded persistence: microphone software bypass, noise blend, speech-qualified AGC, clarity, source gains, independent game tonal/dynamics processing and stream master peak ceiling/meters.
+- Reuse the existing split capture and add DSP to RootEncoder's game-only effect hook; avoid double native/software NS. No local monitoring, proprietary Samsung effects or universal speaker-DSP claim.
+- Add DSP, persistence/source-state and production View render tests. Physical S25 Ultra, exact screenshot fidelity and full receiver audio acceptance are not yet verified. This is an implementation checkpoint, not an audio-quality certification.
+
+## 0.5.48-dev (code 59) — Identity-based YouTube preflight and embedded setup
+
+- Allow Direct plus manual YouTube RTMP with distinct keys on the same public ingest host; preserve duplicate URL/key rejection across protocols and primary/backup hosts.
+- Accept Studio-supplied primary or backup servers for the distinct vertical key instead of forcing backup routing.
+- Wait for both selected YouTube feeds to connect before requesting LIVE, clearing readiness on reconnect/failure.
+- Embed RTMP add/edit, vertical enable/save, destination quality/FPS/bitrate/orientation and audio selection in the startup guide. Done advances configuration; Skipped/Applied report actual selected/saved state, not receiver success.
+- Preserve saved dual-feed quality while enforcing correct feed geometry. Keep consent, encrypted keys, output capacity checks and real startup errors.
+- Document the unresolved same-event Studio association limitation: Direct creates a new event; the app does not prove a saved second key belongs to it.
+
+## 0.5.47-dev — Guided startup pipeline and preserved startup errors
+
+### Repairs
+- Fixed the false orientation warning: landscape 1280×720 and portrait 720×1280 at the same 720p/30 rung are different outputs and are allowed. Removed the contradictory one-group encoder summary on invalid/empty assignments.
+- Orientation controls explicitly say Move to Landscape/Portrait, scroll to expose all platforms, refresh from saved profiles and retain the destination's codec/audio/bitrate settings on orientation changes.
+- Service destruction no longer overwrites a specific startup failure with generic "Broadcast service stopped". Unexpected termination reports its last checkpoint.
+- Added attempt-scoped command acknowledgement and key-free service checkpoints: command receipt → validation → capture attachment → encoder preparation → connection. Progress can be recovered after missed broadcasts when returning from Android permission UI.
+- Added visible in-app guided pipeline cards/popups and recoverable startup errors. Capture-result/preflight exceptions now have a user-visible boundary. Floating-controls restoration cannot misreport an already-dispatched stream as a service-dispatch failure.
+- Added bounded startup monitoring and late-cancelled-command fencing. No automatic timeout while the user reviews Android permission dialogs; no saved/reused MediaProjection consent.
+
+### Step-by-step guide
+1. Confirm the app header says **0.5.47** after installation. Open **Stream → GO LIVE** or **Open startup guide / progress**.
+2. **Step 1: Platforms.** Toggle each intended platform ON in the guide. If configuration is missing, use Add/Edit on Stream. Direct YouTube needs a linked account; RTMP destinations need their own URL and key. Provider-issued URLs remain required where no universal endpoint exists.
+3. **Step 2: Output.** Choose Same output for selected platforms to copy the first selected platform's full profile, or open Video Quality to retain individual settings. Same profiles use shared encoding; different profiles are limited to two independent outputs. Both landscape and portrait may use the same quality/FPS rung. To move a platform, use its explicit Move to button. Turn off YouTube Dual vertical before requesting identical output everywhere.
+4. **Step 3: Review.** Confirm the existing publication summary, including destinations, privacy and audio. The guide does not automatically approve publication.
+5. **Step 4: Android permissions.** Allow audio if requested. In Android's real screen-sharing picker choose One app or Entire screen and confirm sharing. Dismissing that picker cannot start capture. Overlay/Accessibility permission is not a substitute.
+6. **Step 5: Automatic progress.** After sharing, the guide advances when the Activity/service actually reaches each checkpoint. Hide/reopen it without cancelling, or use Cancel startup / Stop stream. If a step fails or reaches its bound, read the popup's reason and use Start again for a fresh reviewed attempt.
+7. **Check every receiver.** LIVE/PARTIAL is service-reported state, not proof of real viewer-side quality. Verify incoming video AND audio separately on every platform. Manual-key services may require a final dashboard Go Live action depending on their auto-start settings.
+8. If it still fails, report the installed build, last checkpoint/detail, whether the foreground capture notification appeared, device/Android version and redacted diagnostics. Never send stream keys or OAuth tokens.
+
+### Limits
+- The screenshot that prompted this repair showed build 0.5.45. Install this APK before reproducing the new guide/checkpoints.
+- Automated tests, APK packaging and emulator launch do not certify authenticated physical-device streaming, microphone quality, thermal behavior or provider account eligibility.
+- Activity-side monitoring cannot recover an unresponsive app looper, vendor codec/native deadlock or OS kill. Such failures still need device/ANR evidence; the guide does not fabricate successful capture or connections.
+- Retains the existing pinned development signing identity. No AAB/Play publication is included.
+
+## 0.5.46-dev — Multistream setup and capture-consent startup repairs
+
+### Changes
+- Added platform presets to Stream → Add RTMP Destination, a Multistream heading, selected count and a Same output for selected platforms action.
+- Successful new destination saves now select that destination for the next GO LIVE. Settings no longer announces success unconditionally.
+- Matching copies the first selected platform's full video/audio profile to the other selected platforms and saves Custom mode to retain exact values. Unselected profiles are preserved. YouTube Direct is first when selected.
+- Added editable server defaults for Twitch, YouTube manual-key RTMPS and Facebook Live. Kick, TikTok, Instagram and Custom require the server and key issued by the user's account; removed assumed account/region-specific hosts. Existing saved endpoints are not overwritten.
+- Revalidated destination readiness after Android capture consent and removed legacy URL substitution for unresolved custom endpoints.
+- Fixed stale READY/provisioning state after returning from permission UI, missing capture-denial detail, hidden idle-state errors, foreground permission handoff and late permission results after Cancel.
+- Added source-contract and Kotlin regression tests. Retained existing audio cleanup, floating controls, privacy safeguards and independent-output support.
+
+### Step-by-step multistream setup
+1. Open **Stream → Add RTMP Destination**. Choose a platform (scroll the choices horizontally). For Twitch, YouTube manual key or Facebook, check the prefilled server and paste your own key. For Kick/TikTok/Instagram/Custom, paste BOTH the server URL and key from that platform's publishing dashboard. Platform RTMP/Live Producer access may be required.
+2. Save and repeat for each destination. Successful additions are selected automatically. Confirm every intended destination's toggle is ON and turn unwanted ones OFF.
+3. For YouTube Direct, link your account in Accounts and turn the YouTube row ON; Direct obtains its endpoint during provisioning. Manual YouTube key mode is separate. Do not publish Direct and manual-key outputs to the same ingest/key.
+4. To send identical output everywhere, select at least two platforms and press **Same output for selected platforms**. Turn off **YouTube Dual vertical** in Video Quality first if enabled; that feature intentionally overrides a separate portrait feed. Matching is a one-time copy, not a permanent link between profiles.
+5. Review Video Quality and the output-plan preview. Matching profiles use one shared encoder with separate network connections. Different profiles use independent encoders, currently limited to TWO destinations. Choose resolution/FPS/bitrate accepted by all selected services; for diagnosis, a mutually supported 720p/30 profile is useful. If you edit one profile later, match again when identical output is intended.
+6. Review title, privacy and audio. Tap **GO LIVE**, accept the publication summary, keep the app foregrounded through YouTube preparation, grant audio permission if requested, then choose One app or Entire screen and confirm Android screen sharing. Overlay/Accessibility permission never replaces screen-capture consent.
+7. Verify incoming video AND audio on EACH receiving platform. Selected, configured or provisioned does not mean LIVE. Manual-key services may require a final Go Live action in their dashboard depending on auto-start settings. If capture is denied or startup fails, read the Stream status, cancel the attempt if needed, and retry after fixing the named problem.
+8. Press **STOP** to end the session. A destination added during a running stream is for the next GO LIVE; hot-add is not advertised as verified.
+
+### Verification limits
+- Automated source checks cover wiring/contracts; Android workflow results cover compilation/tests/lint/packaging and emulator install/launch, not authenticated end-to-end multistream on a physical phone.
+- Real receiver acceptance, device audio/listening, thermal/endurance and 16 KB runtime acceptance remain pending. Upload bandwidth is required per destination even with one encoder. No provider eligibility, Play approval or universal device capability is promised.
+- APK retains the existing pinned development signing identity. This release is not a Play-signed AAB.
+
+## 0.5.45-dev — Audio cleanup, multistream reliability and privacy hardening
+
+- Added local microphone-only adaptive steady-noise reduction, rumble/hiss filtering and speech-qualified automatic gain with lower boost limits to avoid amplifying fan noise.
+- Preserved the gentler Accessibility/speaker-compatible path for acoustic teammate voices; internal game playback is not voice-filtered.
+- Fixed independent/shared microphone-effect parity, verified effect enablement, microphone-stall handling, audio reprepare cleanup and mixer timestamp/worker safety.
+- Hardened multistream startup, teardown, keyframe requests, reconnect/media watchdog handling and late shared-output metadata.
+- Strengthened internal IPC, TLS identity checks, diagnostic redaction, provider unlink/chat-state cleanup and scene/media privacy boundaries.
+- Added regression sources and exact-APK native-page alignment attestations. Retained the restored UI, floating controls, 2K/30 defaults and Public default for new YouTube metadata.
+- Physical-device listening, authenticated streaming, thermal/endurance and 16 KB runtime acceptance remain pending. Fan reduction is not measured or guaranteed; frequency overlap can affect quiet speech. This is not a Play approval or production-signing certification.
+
+## 0.5.44-dev — Restore pre-rewrite UI and repair local stream controls
+
+- Restored the complete 8256edf working source baseline (not the ARCSTREAM rewrite).
+- YouTube and Custom RTMP output defaults are 1440p (2K) at 30 FPS. One-time upgrade resets existing profiles to this requested setup; subsequent edits persist.
+- New YouTube metadata defaults to Public. Explicitly saved privacy is preserved.
+- Floating controls are shown before YouTube provisioning, not after API/ingest connection.
+- Floating bitrate requests now retune each independent MediaCodec; previously they only reached the single-encoder path.
+- Live YouTube/RTMP receiver and physical-device performance acceptance still require a configured device/account.
+
+## 0.5.42-dev — Settings fix round: on-device icon/text rendering, direct Google sign-in, accounts in Settings
+
+**CI-compiled release build; not device verified.**
+
+### Fixes driven by on-device screenshots
+- Icons, dock selection tile, selected swatch and sheet text were blank on device: the custom inset/raised shadows relied on BlurMaskFilter, which the hardware canvas skips — leaving near-opaque silhouettes over content. Raised plates now use the render system's real elevation shadow and inset wells use gradient inner strokes (no MaskFilter, no native canvas state).
+- YouTube sign-in in Settings now opens the real Google account chooser directly (same flow as the GO LIVE gate) instead of routing through the Accounts page.
+- New ACCOUNTS section in Settings: YouTube account state (real link status) and Manage accounts (full hub).
+
+## 0.5.41-dev — AetherCast sky-neumorphic redesign (settings, top panel, dock, launcher icon)
+
+**CI-compiled release build; not device verified.** Physical-device acceptance is pending.
+
+### AetherCast redesign
+- Settings rebuilt 1:1 in the AetherCast sky-neumorphic language: broadcast-routing pill cards with iOS-style toggles, per-destination status dots and state labels, N-SELECTED counter pill, Add/Edit RTMP bottom sheets, YouTube sign-in sheet routed to the real Google OAuth accounts hub, toast pills, and the appearance card with the 5 real studio palettes.
+- Top panel on Settings: AetherCast brand plate (live-truth status dot + Multi-Relay Deck version line) and quick-action cluster. Bottom dock resculpted neumorphic with the same four tabs.
+- New launcher icon: AetherCast emblem (hexagon ring + play + signal dot on the brand gradient).
+- Streams keys stay in the Keystore vault; Test Port never fabricates latency; no demo or placeholder platform rows.
+
+### Under the hood
+- NeuSky design system (raised/inset duotone sculpting, pill toggles, sheets, toasts, brand emblem, nav dock) + pure NeuSettingsPresenter (JVM-tested).
+- Ported the release-0.5.40 state (quota correctness, GO LIVE state machine, dashboard parity) onto this branch as commit 61aa662.
+
+## 0.5.40-dev — Working base: Stream tab, dual-output groundwork, quota and theme follow-ups
+
+**Working base. Not device verified.** Physical-device acceptance, YouTube receiver acceptance, and Custom RTMP end-to-end behaviour are NOT VERIFIED. The CI checks in this build cover compilation, unit tests, and lint only.
+
+### Stream tab and destinations
+- One Stream tab with destination toggles. Removed items (Output Layout, Quality, Audio and Transport) are relocated, not deleted. Audio source and the encoder test are back in Advanced.
+- Custom RTMP no longer defaults to YouTube's primary ingest. Output Layout lists Custom RTMP and its toggle reads the saved destinations. Source-level fix only.
+
+### Dual output (YouTube horizontal and vertical)
+- Horizontal 2560x1440 at 60 fps on the Direct key. Vertical 1080x1920 at 60 fps on a second key the user supplies. Not device verified.
+- Dual broadcasts only: autostart on the YouTube LIVE transition. Single outputs are unchanged.
+
+### Reliability
+- Each output reconnects on its own endpoint with bounded backoff. A healthy output keeps running.
+- PARTIAL shows as "PARTLY LIVE". LIVE only when every configured output is live. Stop stays available during PARTIAL. Source-level behaviour; not device verified.
+
+### YouTube chat
+- A 404 that is a gateway error is retried with backoff, and is no longer reported as "chat not found".
+- The chat-not-connecting report remains unresolved.
+
+### Quota
+- Direct: 1,000-unit daily cap with a 300-unit reserve for LIVE transitions.
+- Stats poll stays at 20 s. After a quota error it waits 60 s before the next poll.
+- The background lifecycle check spends under the reserve, so it cannot use the units a LIVE transition needs.
+- Each Direct session logs its unit count to diagnostics at stop. The overlay does not show it yet.
+- Chat cadence (the poll interval YouTube requests) is recorded per page. Pacing is unchanged.
+
+### Appearance
+- Surface styles: Clay (default), Glass (fully clear, 0% fill; blur on API 31+ only), Neumorphism, and Hybrid (64% blurred fill). Pinned by contrast tests, not device checked.
+- Five colour palettes (ProGlass plus four studio palettes), shown by name. The overlay follows the app's colour and surface. Pill and card layouts are unchanged.
+- Appearance inspector: a Wallpaper choice (Ambient, Aurora Mesh, Soft Matte, Tactical Grid), Frost blur (0 to 36 dp, glass and hybrid, API 31+), Neumorphic extrusion (50% to 150%), and a Reset. Defaults match the shipped look. Glass stays fully clear (0% fill); the design's 88 to 100% glass opacity is not applied. Source and unit-tested only, not device verified.
+
+### Known limits
+- Not in this build: channel-title cache, overlay unit display, the Settings > Advanced change pending confirmation, orientation model confirmation, and the Gemini OAuth poller (not applied).
+- Physical device and receiver acceptance are not claimed for any item above.
+
 ## 0.5.27-dev — Claymorphism UI redesign: control centre, Output Layout, Broadcast Manager, themes, diagnostics
 
-### Added
-- **Compact Stream control centre.** The Stream tab now shows destination summary, broadcast info, current scene, pre-flight readiness and GO LIVE — technical settings moved to Output Layout / Output Engineering.
-- **Output Layout (Settings → Output Layout).** Independent expandable cards per destination with the exact Settings pill toggle, per-destination resolution, frame rate, orientation, bitrate and scaling, plus encoder selection. OFF excludes from GO LIVE; ON but disconnected retains settings but is not ready.
-- **Metadata / Broadcast Manager (Settings → Metadata).** Title, description and privacy are sent to YouTube via the existing `liveBroadcasts.insert` (same OAuth grant, no new scopes). Tags, category, game name and thumbnail are local-only presets (the broadcast API has no fields for them). RTMP sends no metadata — the UI says so.
-- **Persistent Appearance (Settings → Appearance).** Dark, Light and System clay themes, saved on device and applied app-wide via the existing complete palettes.
-- **Stream Diagnostics (Settings → Diagnostics).** Genuine session telemetry (capture, bitrate, FPS, drops, reconnects, encoder/network, audio) with "—" for unavailable metrics. No keys, tokens or credentials shown.
-- **Advanced Settings (Settings → Advanced).** Bitrate governor, I-frame interval and visual-mode link — only settings the engine honours.
-- **Floating bar enhancements.** App icon tap opens the expanded dashboard; game, destination, resolution and FPS ride the pill's info line without new columns. Dragging, position persistence and `FLAG_SECURE` capture exclusion were already present and are preserved.
+### Theme engine: Clay, Glass and Neumorphism (source change, not device-verified)
+- **Surface style (Settings → Appearance).** Clay (default, unchanged), Glass or Neumorphism. Saved on device as `theme_material_v1` and applied globally to every card, section, icon tile, button, field, nav item and menu row.
+- **Interaction states.** Each surface renders rest, pressed, selected and focused. Neumorphic surfaces cross-fade from raised to pressed and sit in their well when selected. Glass surfaces dim their sheen when pressed and take an accent rim when selected. Every style draws a 2dp keyboard focus ring.
+- **Hybrid.** A 64% blurred surface with the glass edge, checked to 4.5:1 for every ink.
+- **Glass.** Fully clear surfaces over a soft colour field, in the iOS Liquid Glass style: no fill, frosted by blur on Android 12 (API 31) and newer, with a sheen and a rim. On Android 11 and below there is no blur, and the surface is clear with only the sheen and rim. Non-text inks are nudged for 4.5:1 contrast on the clear backdrop. Light mode adds a sheen and an accent tint for selected items. Dark mode uses the rim only, because a sheen was not re-tested at zero fill.
+- **Colour themes (Settings → Appearance).** ProGlass (default, follows Dark or Light), plus five fixed studio palettes: Tactical Slate, Soft Pastel, Neon Emerald, Sunset Coral and iOS Midnight. Saved as `theme_palette_v1`. Every ink reaches 4.5:1 on every backdrop, pinned by `StudioPaletteTest`. Hybrid Clay-Glass (a 64% blurred surface) and the overlay (floating bar, card and chat) follow the same theme. Not included: stage wallpapers, corner-radius presets and spring physics.
+- **Neumorphism.** One tone per base, soft light and dark shadows, and a 1dp hybrid border for edge contrast.
+- **Contrast.** Glass sheen, tint and ink nudge are pinned by `GlassContrastTest` (WCAG 4.5:1 for body text and status inks, on the GLASS palette). The focus ring is pinned at 3:1 (`MgsStyleEngineTest`).
+- Layouts, the overlay pill and floating views are unchanged.
+- Verification: Development CI and the emulator smoke run are green on `0ef5da7`. Not verified on a physical device or visually. Details in `docs/THEME_ENGINE.md`.
+
+### Quota review (Part A of the shared spec, applied to the existing code)
+- **Stats pace stays at 20 s.** The code already documents 20 s as a deliberate freshness choice (60 s was too stale), and the Direct reserve already protects LIVE transitions.
+- **Stats back off to 60 s after a quota error** (`DirectStats.nextPollDelayMs`), instead of retrying at the normal pace. Pinned by `DirectStatsBackoffTest`. Not verified on a live account.
+- **Chat `quotaExceeded` stays terminal for the day.** Part A's 60 s retry would only repeat a rejected call.
+- **Chat 404s** re-resolve up to three times with capped backoff (existing behaviour, unchanged).
+- **Not done:** the channel lookup runs once per chat session (1 unit) and is kept in memory, not persisted. A persisted cache needs clearing on disconnect and on account switch, so it is a separate change. Session units are kept in the quota ledgers, but no screen shows them yet; placement needs a decision.
+
+### Quota and theme follow-ups
+- **Background lifecycle check uses the LIVE reserve.** It was spending from the full 1,000-unit Direct cap, so it could take the units a LIVE transition needs. It now spends under the same 700-unit stats cap (`DirectSpendReserveSourceTest`).
+- **Session units are counted and reported.** Every successful Direct spend adds to a per-session counter, reset at GO LIVE and written to diagnostics at stop. The overlay does not show it yet (placement needs a decision).
+- **Chat cadence is measured, not changed.** Each chat page records the poll interval YouTube asked for (`poll_delay_ms`). Pacing is unchanged.
+- **Studio colour picker shows the names** (ProGlass, Tactical Slate, and so on), not enum names. Pinned by `StudioPickerTest`.
+- **Icon tints on glass and hybrid surfaces** are pinned at 3:1 on every ambient backdrop (`IconTintContrastTest`). Measured by calculation and by test, not on a device.
+- **Not changed:** the channel-title cache. A persisted cache needs an account key that is safe across account switches. Not added.
 
 ### Fixed (dual-output startup, pre-release build)
 - **LIVE now requires media.** A destination shows LIVE only after its RTMP publish is accepted and video has actually been written to its socket. An accepted connection alone shows "connected, waiting for media".
@@ -537,3 +917,5 @@ Development prerelease builds for device testing.
 ### Validation status
 - GitHub Actions compilation is required for this commit.
 - Actual RTMP delivery, Samsung MediaProjection app-window capture, overlay exclusion, and microphone capture still require physical-device testing. A successful APK build is not a streaming certification.
+
+Orientation UI correction: orientation lanes now derive solely from saved destination profiles. Removed the separate optimistic lane state, which could display a move even when persistence rejected it (for example an active stream or locked YouTube dual-feed geometry). Failed saves no longer leave a false orientation selection on screen.

@@ -1,0 +1,58 @@
+category_requirement,status,evidence,remaining_work,scope_limit
+ACCESSIBILITY-AND-PERMISSIONS,PARTIAL,ACCESSIBILITY-AND-PERMISSIONS.md,Source investigation delivered; substantial source/runtime/policy evidence remains,See report exact scoped missing evidence; not accepted as category COMPLETE
+ANDROID-BUILD-AND-TOOLCHAIN,PARTIAL,ANDROID-BUILD-AND-TOOLCHAIN.md,Source investigation delivered; substantial source/runtime/policy evidence remains,See report exact scoped missing evidence; not accepted as category COMPLETE
+APPLICATION-ARCHITECTURE,PARTIAL,APPLICATION-ARCHITECTURE.md,Source investigation delivered; substantial source/runtime/policy evidence remains,See report exact scoped missing evidence; not accepted as category COMPLETE
+AUDIO-AND-MICROPHONE,PARTIAL,AUDIO-AND-MICROPHONE.md,Source investigation delivered; substantial source/runtime/policy evidence remains,See report exact scoped missing evidence; not accepted as category COMPLETE
+CAPTURE-AND-LIFECYCLE,PARTIAL,CAPTURE-AND-LIFECYCLE.md,Source investigation delivered; substantial source/runtime/policy evidence remains,See report exact scoped missing evidence; not accepted as category COMPLETE
+CONSOLIDATED-CRITICAL-FINDINGS,PARTIAL,CONSOLIDATED-CRITICAL-FINDINGS.md,Source investigation delivered; substantial source/runtime/policy evidence remains,See report exact scoped missing evidence; not accepted as category COMPLETE
+DASHBOARD-AND-METRICS,PARTIAL,DASHBOARD-AND-METRICS.md,Source investigation delivered; substantial source/runtime/policy evidence remains,See report exact scoped missing evidence; not accepted as category COMPLETE
+DEPENDENCY-AND-NATIVE-BINARY-AUDIT,PARTIAL,DEPENDENCY-AND-NATIVE-BINARY-AUDIT.md,Source investigation delivered; substantial source/runtime/policy evidence remains,See report exact scoped missing evidence; not accepted as category COMPLETE
+DEVICE-COMPATIBILITY,PARTIAL,DEVICE-COMPATIBILITY.md,Source investigation delivered; substantial source/runtime/policy evidence remains,See report exact scoped missing evidence; not accepted as category COMPLETE
+GOOGLE-PLAY-COMPLIANCE,PARTIAL,GOOGLE-PLAY-COMPLIANCE.md,Source investigation delivered; substantial source/runtime/policy evidence remains,See report exact scoped missing evidence; not accepted as category COMPLETE
+MULTISTREAM-ENGINE,PARTIAL,MULTISTREAM-ENGINE.md,Source investigation delivered; substantial source/runtime/policy evidence remains,See report exact scoped missing evidence; not accepted as category COMPLETE
+NETWORK-AND-RTMPS-SECURITY,PARTIAL,NETWORK-AND-RTMPS-SECURITY.md,Source investigation delivered; substantial source/runtime/policy evidence remains,See report exact scoped missing evidence; not accepted as category COMPLETE
+RELEASE-SIGNING-AND-ARTIFACT-READINESS,PARTIAL,RELEASE-SIGNING-AND-ARTIFACT-READINESS.md,Source investigation delivered; substantial source/runtime/policy evidence remains,See report exact scoped missing evidence; not accepted as category COMPLETE
+REMEDIATION-ARCHITECTURE-AND-ROADMAP,PARTIAL,REMEDIATION-ARCHITECTURE-AND-ROADMAP.md,Source investigation delivered; substantial source/runtime/policy evidence remains,See report exact scoped missing evidence; not accepted as category COMPLETE
+REPOSITORY-AND-CHANGE-RECONCILIATION,PARTIAL,REPOSITORY-AND-CHANGE-RECONCILIATION.md,Source investigation delivered; substantial source/runtime/policy evidence remains,See report exact scoped missing evidence; not accepted as category COMPLETE
+SECURITY-AND-PRIVACY,PARTIAL,SECURITY-AND-PRIVACY.md,Source investigation delivered; substantial source/runtime/policy evidence remains,See report exact scoped missing evidence; not accepted as category COMPLETE
+TEST-COVERAGE-AND-VALIDATION,PARTIAL,TEST-COVERAGE-AND-VALIDATION.md,Source investigation delivered; substantial source/runtime/policy evidence remains,See report exact scoped missing evidence; not accepted as category COMPLETE
+THERMAL-AND-PERFORMANCE,PARTIAL,THERMAL-AND-PERFORMANCE.md,Source investigation delivered; substantial source/runtime/policy evidence remains,See report exact scoped missing evidence; not accepted as category COMPLETE
+VIDEO-ENCODING-AND-GPU,PARTIAL,VIDEO-ENCODING-AND-GPU.md,Source investigation delivered; substantial source/runtime/policy evidence remains,See report exact scoped missing evidence; not accepted as category COMPLETE
+YOUTUBE-AND-API-QUOTA,PARTIAL,YOUTUBE-AND-API-QUOTA.md,Source investigation delivered; substantial source/runtime/policy evidence remains,See report exact scoped missing evidence; not accepted as category COMPLETE
+Frozen768pathaccounting,COMPLETE — verified to the stated scope,PATH-COVERAGE.csv; original inventory; metadata,"Path membership only, not semantic review","Path membership only, not semantic review"
+Original844and863fingerprintpreservation,COMPLETE — verified to the stated scope,Original JSON + final verification,No runtime conclusion,No runtime conclusion
+Everypathsemanticreview,PARTIAL,"29 fullcontent,21partial,718notreviewed",Review718 and finish21; source work available,Review718 and finish21; source work available
+Caller/runtime/productiontrace allchanges,PARTIAL,SEMANTIC-REVIEW-NOTES.md,Type-resolved/build and unreviewed paths,Type-resolved/build and unreviewed paths
+Generated/binaryprovenance,PARTIAL,all768metadata; PNG headers,Actual generators/visual/content/package references,Actual generators/visual/content/package references
+DirectJAVA TLS sourcechain,COMPLETE — verified to the stated scope,Network report+local/pinnedcommonsocket source,"Source trace only, binary/runtime separate","Source trace only, binary/runtime separate"
+PackagedRTMPSexecution,BLOCKED,No exact APK/commonAAR/JAR,Supplied exact-source package or authorized isolated build/artifact access,Supplied exact-source package or authorized isolated build/artifact access
+TLS valid/mismatch/expired/untrusted,BLOCKED,Negative suite network report,Exact common binary+Android/JDK trust harness and authorization,Exact common binary+Android/JDK trust harness and authorization
+AllAPIautomatictriggers,PARTIAL,API report matrix/callsites,Full auth/provider/UI diff semantics and runtime nocall tests,Full auth/provider/UI diff semantics and runtime nocall tests
+Manualinitial/quota/modeswitchpath,COMPLETE — verified to the stated scope,Service worker source/statspolicy,"Source behavior only, runtime fix/test not performed","Source behavior only, runtime fix/test not performed"
+OfficialAPIquotacosttable,COMPLETE — verified to the stated scope,Fetched quota table bothchunks,Actual project usage/server errors needs owner,Actual project usage/server errors needs owner
+Renderloop/static/blur/previewcost,PARTIAL,Thermal/GPU reports route/frequency calculations,Measure actual CPU/GPU/allocations; do not assert degrees,Measure actual CPU/GPU/allocations; do not assert degrees
+Sharedsourcealwaysfreshtrigger,COMPLETE — verified to the stated scope,ReferenceSceneSource tick clock.take true,Cost magnitude physical separate,Cost magnitude physical separate
+S25heatingattribution,PHYSICAL TEST REQUIRED,Detailed matched plan thermal report,Exact installed source/config/game/OS/receiver traces,Exact installed source/config/game/OS/receiver traces
+Low/midtier30and60min,PHYSICAL TEST REQUIRED,Device compatibility matrix,Actual hardware and recorded trials,Actual hardware and recorded trials
+Capturefirstframe/recovery,PARTIAL,Shared4s/dual10s and terminal/reauth source trace,Exact incident reproduction and allrace paths,Exact incident reproduction and allrace paths
+Stalecallback/deadlock/resourceclosure,PARTIAL,Generation gates/join order,Full diffs/faultinjection/driverstall/soak,Full diffs/faultinjection/driverstall/soak
+Audio permission to AAC/transmission,PARTIAL,Audio report+source,All DSP/importedencoder details and runtime formats,All DSP/importedencoder details and runtime formats
+Teammate/speaker/concurrencymic,PHYSICAL TEST REQUIRED,Android contracts/sourceDSP branches,Game/OEM/route-specific privacy-source trials,Game/OEM/route-specific privacy-source trials
+Accessibilitypurpose/events/consent,PARTIAL,Service/XML inspected+source117guards,Actual benefit/declaredpurpose/runtimeUI,Actual benefit/declaredpurpose/runtimeUI
+AccessibilityPlaydeclaration,OWNER ACTION REQUIRED,Policy and non-tool source,OwnerConsole declaration/demo,OwnerConsole declaration/demo
+Resolvedreleasegraph,BLOCKED,Direct/upstream declarations only,Maven/Google/JitPack artifacts+toolchain,Maven/Google/JitPack artifacts+toolchain
+NativeABI16KB/SOinventory,BLOCKED,No local runtimebinaries; synthetic parser tests,FinalAPK/AABallABI ZIP/ELF/16KBsplitinstall,FinalAPK/AABallABI ZIP/ELF/16KBsplitinstall
+CVE/license/supplychainclosure,BLOCKED,Pinned upstream and source headers,Actual selectedversion/SBOM/advisory/license analysis,Actual selectedversion/SBOM/advisory/license analysis
+Dynamicloader/WebViewSDKclosure,PARTIAL,Source search evidence,Allremainingcode/binarySDK scan,Allremainingcode/binarySDK scan
+Currentenvironmentinspection,COMPLETE — verified to the stated scope,evidence/toolchain.txt,No JVM/SDK found in inspected paths; not globalfilesystem proof,No JVM/SDK found in inspected paths; not globalfilesystem proof
+CurrentAndroidbuild/mergedmanifest,BLOCKED,No JDK/Gradle/SDK/artifacts/network,Isolated method documented; authorization/toolaccess absent,Isolated method documented; authorization/toolaccess absent
+APK/AABgeneration,BLOCKED,Plugin config feasible; no build run,Explicit authorized artifact/signing scope and environment,Explicit authorized artifact/signing scope and environment
+Signing/Playidentity,OWNER ACTION REQUIRED,Developmentrelease config,Existing lineage/upload/Playcert/OAuth details,Existing lineage/upload/Playcert/OAuth details
+Privacyhost/contact/DataSafety,OWNER ACTION REQUIRED,Source datamap/policy excerpts,Owner business/legal/SDK practices/hostedURL/forms,Owner business/legal/SDK practices/hostedURL/forms
+Fullofficialpolicyreading,PARTIAL,POLICY-SOURCES.md,Remainingchunks/rating/listing/appaccess/OAuth fulltext,Remainingchunks/rating/listing/appaccess/OAuth fulltext
+Physicaldevicescenarios30,PHYSICAL TEST REQUIRED,OldTEST-MATRIX.csv+newprotocol,No physicaltest performed,No physicaltest performed
+Python117sourcechecks,COMPLETE — verified to the stated scope,evidence/python-source-tests.txt,Wiring/parser checks only,Wiring/parser checks only
+Kotlinunit/integration/AndroidUItests,BLOCKED,Test inventory,JDK/SDK/Gradle/emulator/currentAPK,JDK/SDK/Gradle/emulator/currentAPK
+Exactsourceimport/upstreamhashchecks,COMPLETE — verified to the stated scope,669imports0;49exact16adapted outputs,Not compilation/semanticapproval,Not compilation/semanticapproval
+Remediationimplementation,NOT STARTED,Auditonly,Not authorized; no code fixes/build/publication,Not authorized; no code fixes/build/publication
+GooglePlaysubmission/approval,NOT STARTED,No action,Only owner may authorize submission; approval not guaranteed,Only owner may authorize submission; approval not guaranteed

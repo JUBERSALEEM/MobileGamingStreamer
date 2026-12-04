@@ -1,0 +1,22 @@
+{
+  "missing_baseline_files": [],
+  "changed_baseline_files": [
+    "app/src/main/java/com/jubersaleem/mobilegamingstreamer/PipelineDiagnosticsCard.kt",
+    "app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/DirectSceneGeometry.kt",
+    "app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/DirectSceneGlRenderer.kt",
+    "app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/DualOutputEngine.kt",
+    "app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/EncoderCapabilityProbe.kt",
+    "app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/NativeScenePreview.kt",
+    "app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/OutputFrameClock.kt",
+    "app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/RtmpBroadcastService.kt",
+    "app/src/main/java/com/jubersaleem/mobilegamingstreamer/diagnostics/PipelineRecording.kt",
+    "app/src/main/java/com/jubersaleem/mobilegamingstreamer/scene/ReferenceSceneSource.kt",
+    "app/src/test/java/com/jubersaleem/mobilegamingstreamer/capture/DirectSceneGeometryTest.kt",
+    "app/src/test/java/com/jubersaleem/mobilegamingstreamer/capture/OutputClockIsolationTest.kt",
+    "rtmp-transport/src/main/java/com/pedro/rtmp/rtmp/RtmpClient.kt",
+    "scripts/test_scene_broadcast_workload.py"
+  ],
+  "old_audit_files_changed": [],
+  "HEAD": "e1dc6cb372e28c9e91da9b5d046bc623487db47f",
+  "branch": "arena/335c0c6e-mobilegamingstreamer"
+}

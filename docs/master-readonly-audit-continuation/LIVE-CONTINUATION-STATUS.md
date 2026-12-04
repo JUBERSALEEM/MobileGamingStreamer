@@ -1,0 +1,21 @@
+# Live continuation checkpoint — audit OPEN
+
+Current governing date: 2026-11-25 UTC. A carried-forward session summary asserted December 3; that assertion is superseded by the current developer date. No protected historical documents changed.
+
+Branch arena/335c0c6e-mobilegamingstreamer; HEAD e1dc6cb372e28c9e91da9b5d046bc623487db47f.
+
+After B10 and B11: original 768 paths = 145 FULL REVIEW, 16 PARTIAL REVIEW, 607 NOT REVIEWED. 623 remain outstanding. Supplemental paths are separate, not included in this denominator. No completion claim.
+
+Category counts:
+- Application/library source: 95 full, 14 partial, 218 unread.
+- Tests/validation: 39 full, 2 partial, 208 unread.
+- Configuration/manifests: 9 full, 6 unread.
+- Resources/documents/other: 2 full, 175 unread.
+
+B10 camera/consent report and B11 RTMP/tunnel report contain new source evidence. B11 tunnel findings distinguish actual HTTP sending from buffered packet admission and flag the post-publish tight loop. No runtime reproduction or heat measurements. Earlier full review credit is preserved; B11's initial ledger update inadvertently downgraded two previously full rows, corrected immediately in the manual entries and rerun. Both preservation results retained for transparency; authoritative current result is evidence/preservation-B11-corrected.json (1095 protected files, zero mismatches; original master prefix preserved).
+
+Only continuation audit documentation/evidence changed. No application/configuration remediation, dependency installs, builds, tests, network requests, commits or pushes.
+
+Exact next source: rtmp-transport/src/main/java/com/pedro/rtmp/rtmp/message/RtmpHeader.kt and BasicHeader.kt, then utils/CommandSessionHistory.kt and RtmpConfig.kt; AMF string/object logging representation, pinned common JAVA socket/TLS source, message/control tests and active caller scheme gates. RtmpClient and tunnel bodies have been read completely but lower dependency/integration closure remains partial. B11 gives exact boundaries. Direct auth/quota/chat tests and full service/MainActivity remain open; SceneCapturePreview/SceneDesignerSession/SceneScreenLayout bodies were read but caller/test closure not credited.
+
+Continue remaining execution queue autonomously; do not treat this checkpoint as completion or a remediation authorization.

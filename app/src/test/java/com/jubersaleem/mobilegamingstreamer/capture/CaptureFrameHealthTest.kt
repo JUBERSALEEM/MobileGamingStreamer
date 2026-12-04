@@ -1,0 +1,35 @@
+package com.jubersaleem.mobilegamingstreamer.capture
+import org.junit.Assert.*
+import org.junit.Test
+class CaptureFrameHealthTest {
+    @Test fun callbacksWithSameTimestampNeverProveFreshness() {
+        val h = CaptureFrameHealth(0)
+        assertTrue(h.acquired(10, 0, true))
+        assertFalse(h.acquired(10, 100, true))
+        assertFalse(h.acquired(10, 10_100, true))
+        assertEquals(CaptureFrameHealth.State.STALLED, h.tick(10_100))
+        assertFalse(h.acquired(11, 10_101, true))
+    }
+    @Test fun staticProducerSilenceIsQuietNotFalselyConfirmedStall() {
+        val h = CaptureFrameHealth(0); h.acquired(10, 0, true)
+        assertEquals(CaptureFrameHealth.State.QUIET, h.tick(120_000))
+        assertTrue(h.acquired(11, 120_001, true))
+        assertEquals(CaptureFrameHealth.State.RUNNING, h.state)
+    }
+    @Test fun oldBufferAndRepeatedTimestampCannotSatisfyResize() {
+        val h = CaptureFrameHealth(0); h.acquired(10, 0, true); h.resizing()
+        assertFalse(h.acquired(11, 10, false)); assertFalse(h.acquired(10, 11, true))
+        assertEquals(CaptureFrameHealth.State.WAITING_FOR_FRESH_FRAME, h.state)
+        assertTrue(h.acquired(12, 12, true))
+    }
+    @Test fun stoppingAndStoppedCannotBeResurrectedByLateCallbacks() {
+        val h = CaptureFrameHealth(0); h.stopping(); h.resizing()
+        assertFalse(h.acquired(1, 1, true)); assertEquals(CaptureFrameHealth.State.STOPPING, h.tick(10_000))
+        h.stopped(); h.resizing(); assertFalse(h.acquired(2, 2, true))
+        assertEquals(CaptureFrameHealth.State.STOPPED, h.state)
+    }
+    @Test fun sporadicDuplicateFollowedBySilenceIsNotConfirmedContinuousFailure() {
+        val h = CaptureFrameHealth(0); h.acquired(1, 0, true); h.acquired(1, 10, true)
+        assertEquals(CaptureFrameHealth.State.QUIET, h.tick(20_000))
+    }
+}

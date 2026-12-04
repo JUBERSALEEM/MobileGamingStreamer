@@ -1,0 +1,86 @@
+name: Deep streaming read-only evidence
+on:
+  push:
+    branches: [arena/335c0c6e-mobilegamingstreamer]
+    paths: ['.github/workflows/deep-streaming-evidence.yml']
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Exact candidate verification run
+        required: true
+        default: '47190695222'
+permissions:
+  actions: read
+  contents: read
+jobs:
+  evidence:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Retrieve exact candidate without rebuilding
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.run_id || '47190695222' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$RUN_ID" =~ ^[0-9]+$ ]]
+          gh run watch "$RUN_ID" -R "$GITHUB_REPOSITORY" --interval 30 || STATUS=$?
+          echo "::notice title=Watched run outcome::run=$RUN_ID watchExit=${STATUS:-0}"
+          gh run download "$RUN_ID" -R "$GITHUB_REPOSITORY" -D evidence
+          python3 - <<'PY'
+          import json,re
+          from pathlib import Path
+          root=Path('evidence')
+          def emit(title,text):
+              for i in range(0,len(text),2700):
+                  s=text[i:i+2700].replace('%','%25').replace('\n','%0A').replace('\r','%0D')
+                  print(f'::notice title={title} part {i//2700+1}::{s}')
+          for p in root.rglob('build.log'):
+              lines=p.read_text().splitlines()
+              selected=[line for line in lines if any(x in line for x in ('e: file:', 'error:', 'What went wrong:', 'Execution failed for task', 'Compilation error'))]
+              emit('Candidate compile diagnostics', '\n'.join(selected)[-18000:])
+          for p in root.rglob('current-junit.json'):
+              rows=json.loads(p.read_text());counts={}
+              for r in rows:
+                  module=next((x for x in Path(r['path']).parts if x in ('app','scene-engine','rtmp-transport')),'unknown')
+                  c=counts.setdefault(module,{k:0 for k in ('tests','failures','errors','skipped')})
+                  for k in c:c[k]+=r[k]
+                  for stack in r.get('stacks',[]):emit('Deep exact JUnit failure',stack)
+              emit('Deep full suite counts',json.dumps(counts))
+              selectors={'EGL/render':('Mailbox','Render','Scene'), 'capture resize/freshness':('CaptureResize','CaptureFreshness','CaptureFrameGate'), 'encoder':('Encoder','DestinationProfile','DualOutput','DestinationRouting'), 'thermal':('Thermal',), 'AV':('Audio','AvSync','Clock','Drift'), 'RTMP isolation':('DestinationDeliveryIsolation','Rtmp','Transport','Multistream')}
+              for category,terms in selectors.items():
+                  selected=[r for r in rows if any(x.lower() in r['path'].lower() for x in terms)]
+                  emit('Deep subsystem counts',json.dumps({'category':category,'selectors':terms,'classes':len(selected),'counts':{k:sum(r[k] for r in selected) for k in ('tests','failures','errors','skipped')}}))
+          for pattern in ('instrumentation.txt','output-metadata.json','apk-sha256.txt','apk-signature.txt','source-commit.txt','source-tree.txt','build-start-utc.txt'):
+              for p in root.rglob(pattern):
+                  t=p.read_text()
+                  if pattern!='instrumentation.txt':emit('Deep '+pattern,t)
+                  if pattern=='instrumentation.txt':
+                      codes=[int(x) for x in re.findall(r'INSTRUMENTATION_STATUS_CODE: (-?\d+)',t)]
+                      emit('Deep native counts',json.dumps(dict(passed=codes.count(0),failed=codes.count(-1)+codes.count(-2),skipped=codes.count(-3)+codes.count(-4))))
+                      lines=[line[:1800] for line in t.splitlines() if line.startswith(('INSTRUMENTATION_STATUS: test=', 'INSTRUMENTATION_STATUS: stack=', 'INSTRUMENTATION_STATUS_CODE:', 'INSTRUMENTATION_RESULT:', 'FAILURES!!!', 'OK ('))]
+                      emit('Deep native statuses', '\n'.join(lines))
+          for p in root.rglob('chat-repeat-*.json'):
+              rows=json.loads(p.read_text())
+              emit('Deep '+p.name,json.dumps({k:sum(r[k] for r in rows) for k in ('tests','failures','errors','skipped')}))
+          for p in root.rglob('chat-repeat-*.log'):
+              t=p.read_text()
+              if 'FAILURE:' in t:emit('Deep failed '+p.name,t[-18000:])
+          PY
+      - name: Retrieve exact binary identity explicitly
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.run_id || '47190695222' }}
+        run: |
+          gh run download "$RUN_ID" -R "$GITHUB_REPOSITORY" -p 'performance-candidate-*' -D exact-identity
+          python3 - <<'PY'
+          from pathlib import Path
+          for name in ('output-metadata.json','apk-badging.txt','apk-signature.txt','apk-sha256.txt','source-commit.txt','source-tree.txt','build-start-utc.txt'):
+              for p in Path('exact-identity').rglob(name):
+                  text=p.read_text()
+                  if name=='apk-badging.txt':text=text.splitlines()[0]
+                  for i in range(0,len(text),2700):
+                      s=text[i:i+2700].replace('%','%25').replace('\n','%0A').replace('\r','%0D')
+                      print(f'::notice title=Deep binary {name} part {i//2700+1}::{s}')
+          PY

@@ -1,0 +1,50 @@
+{
+  "workflow": 47183264994,
+  "candidateWorkflow": 47181790176,
+  "annotations": [
+    {
+      "message": "2026-12-03T19:09:46Z\n",
+      "title": "Deep binary build-start-utc.txt part 1"
+    },
+    {
+      "message": "39718797cc476ec32a4b200074c75c3cea852d53\n",
+      "title": "Deep binary source-tree.txt part 1"
+    },
+    {
+      "message": "3d7f98f85e4b1149dac5ec50479840f8ccef83b0\n",
+      "title": "Deep binary source-commit.txt part 1"
+    },
+    {
+      "message": "eeb3a3128f30ef0f17c2b4ce4d461e622914ddf6810d669d392e0561dfb89ad3  app/build/outputs/apk/debug/app-debug.apk\n",
+      "title": "Deep binary apk-sha256.txt part 1"
+    },
+    {
+      "message": "Verifies\nVerified using v1 scheme (JAR signing): false\nVerified using v2 scheme (APK Signature Scheme v2): true\nVerified using v3 scheme (APK Signature Scheme v3): false\nVerified using v3.1 scheme (APK Signature Scheme v3.1): false\nVerified using v3.2 scheme (APK Signature Scheme v3.2): false\nVerified using v4 scheme (APK Signature Scheme v4): false\nVerified for SourceStamp: false\nNumber of signers: 1\nV2 Signer: certificate DN: CN=Android Debug, O=Android, C=US\nV2 Signer: certificate SHA-256 digest: 9d385472fd3ff39aea1f7925e708808e9c1a1869b849246d16f34fb579974e3b\nV2 Signer: certificate SHA-1 digest: fb37e92827b400e53240de76de0b67788b3ecd49\nV2 Signer: certificate MD5 digest: de87ad1a29bdfc558411d9e4fb456166\nV2 Signer: key algorithm: RSA\nV2 Signer: key size (bits): 2048\nV2 Signer: public key SHA-256 digest: 560e86e3e346bd72d521ac891755361e0b04af0b09fb5898ddbed3b8b330a619\nV2 Signer: public key SHA-1 digest: 5f6787d40eb1948f4b8ffa7777cbb793eef7f5ec\nV2 Signer: public key MD5 digest: 3d6e423b56c842a34cb86f41da9968e3\n",
+      "title": "Deep binary apk-signature.txt part 1"
+    },
+    {
+      "message": "package: name='com.jubersaleem.mobilegamingstreamer.debug' versionCode='88' versionName='0.5.77-debug' platformBuildVersionName='16' platformBuildVersionCode='36' compileSdkVersion='36' compileSdkVersionCodename='16'",
+      "title": "Deep binary apk-badging.txt part 1"
+    },
+    {
+      "message": "{\n  \"version\": 3,\n  \"artifactType\": {\n    \"type\": \"APK\",\n    \"kind\": \"Directory\"\n  },\n  \"applicationId\": \"com.jubersaleem.mobilegamingstreamer.debug\",\n  \"variantName\": \"debug\",\n  \"elements\": [\n    {\n      \"type\": \"SINGLE\",\n      \"filters\": [],\n      \"attributes\": [],\n      \"versionCode\": 88,\n      \"versionName\": \"0.5.77-debug\",\n      \"outputFile\": \"app-debug.apk\"\n    }\n  ],\n  \"elementType\": \"File\",\n  \"minSdkVersionForDexing\": 29\n}",
+      "title": "Deep binary output-metadata.json part 1"
+    },
+    {
+      "message": "INSTRUMENTATION_STATUS: test=landscapeCaptureStartsWhenInitialSceneSizeIsPortrait\nINSTRUMENTATION_STATUS_CODE: 1\nINSTRUMENTATION_STATUS: test=landscapeCaptureStartsWhenInitialSceneSizeIsPortrait\nINSTRUMENTATION_STATUS_CODE: 0\nINSTRUMENTATION_STATUS: test=repeatedNativeDisplayResizeResumesFreshAcquisition\nINSTRUMENTATION_STATUS_CODE: 1\nINSTRUMENTATION_STATUS: test=repeatedNativeDisplayResizeResumesFreshAcquisition\nINSTRUMENTATION_STATUS_CODE: 0\nINSTRUMENTATION_STATUS: test=portraitCaptureStartsWhenInitialSceneSizeIsLandscape\nINSTRUMENTATION_STATUS_CODE: 1\nINSTRUMENTATION_STATUS: test=portraitCaptureStartsWhenInitialSceneSizeIsLandscape\nINSTRUMENTATION_STATUS_CODE: 0\nINSTRUMENTATION_STATUS: test=repeatedNativeResizeWithChangingPixelsResumesFreshAcquisition\nINSTRUMENTATION_STATUS_CODE: 1\nINSTRUMENTATION_STATUS: test=repeatedNativeResizeWithChangingPixelsResumesFreshAcquisition\nINSTRUMENTATION_STATUS_CODE: 0\nINSTRUMENTATION_STATUS: test=fencedPixelsAndBlockedPresentationDoNotStopSiblingOrProducer\nINSTRUMENTATION_STATUS_CODE: 1\nINSTRUMENTATION_STATUS: test=fencedPixelsAndBlockedPresentationDoNotStopSiblingOrProducer\nINSTRUMENTATION_STATUS_CODE: 0\nINSTRUMENTATION_STATUS: test=portrait1440p60RepeatedStartStop\nINSTRUMENTATION_STATUS_CODE: 1\nINSTRUMENTATION_STATUS: stack=org.junit.AssumptionViolatedException: No readable hardware surface AVC encoder supports every requested size/rate/bitrate or named encoder. Nothing was lowered.\nINSTRUMENTATION_STATUS: test=portrait1440p60RepeatedStartStop\nINSTRUMENTATION_STATUS_CODE: -4\nINSTRUMENTATION_STATUS: test=landscape1440p60RepeatedStartStop\nINSTRUMENTATION_STATUS_CODE: 1\nINSTRUMENTATION_STATUS: stack=org.junit.AssumptionViolatedException: No readable hardware surface AVC encoder supports every requested size/rate/bitrate or named encoder. Nothing was lowered.\nINSTRUMENTATION_STATUS: test=landscape1440p60RepeatedStartStop\nINSTRUMENTATION_STATUS_CODE: -4\nINSTRUMENTATION_STATUS: test=landscapeAndPortrait1440p60ConcurrentAllocation\nINSTRUMENTATION_STATUS_CODE: 1\nINSTRUMENTATION_STATUS: stack=org.junit.AssumptionViolatedException: No readable hardware surface AVC encoder supports every requested size/rate/bitrate or named encoder. Nothing was lowered.\nINSTRUMENTATION_STATUS: test=landscapeAndPortrait1440p60ConcurrentAllocation\nINSTRUMENTATION_STATUS_CODE: -4\nINSTRUMENTATION_STATUS: test=independentLandscapePortraitGpuScenesResizeAndRetireWithoutBlackFrames\nINSTRUMENTATION_STATUS_CODE: 1\nINSTRUMENTATION_STATUS: test=independentLandscapePortraitGpuScenesResizeAndRetireWithoutBlackFrames\nINSTRUMENTATION_STATUS_CODE: 0\nINSTRUMENTATION_STATUS: test=independentLandscapePortraitGpuScenesResizeAndRetireWithoutBlackFrames\nINSTRUMEN",
+      "title": "Deep native statuses part 1"
+    },
+    {
+      "message": "{\"passed\": 7, \"failed\": 0, \"skipped\": 3}",
+      "title": "Deep native counts part 1"
+    },
+    {
+      "message": "{\"app\": {\"tests\": 2791, \"failures\": 0, \"errors\": 0, \"skipped\": 0}, \"rtmp-transport\": {\"tests\": 67, \"failures\": 0, \"errors\": 0, \"skipped\": 0}, \"scene-engine\": {\"tests\": 231, \"failures\": 0, \"errors\": 0, \"skipped\": 0}}",
+      "title": "Deep full suite counts part 1"
+    },
+    {
+      "message": "run=47181790176 watchExit=0",
+      "title": "Watched run outcome"
+    }
+  ]
+}

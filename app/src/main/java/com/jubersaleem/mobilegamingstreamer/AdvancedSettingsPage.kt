@@ -1,5 +1,10 @@
 package com.jubersaleem.mobilegamingstreamer
 
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactSpace
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactCorner
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactSp
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactLineSp
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -8,6 +13,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material3.Text
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.text.font.FontWeight
@@ -17,27 +24,27 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /**
- * Advanced Settings: genuine supported settings only.
+ * Settings › Advanced: the detailed stream settings and overlay controls.
  *
- * These are the same controls the Stream workspace already owns
- * (bitrate governor, I-frame interval, visual quality). They live here
- * so the Stream control centre stays compact. Nothing here is a
- * developer-only diagnostic dressed up as a preference.
+ * The detailed section is hosted through one slot, so each control has one
+ * home: the simple page (Stream › Video quality) shows the basics and this
+ * page shows the rest.
  */
 @Composable
 fun AdvancedSettingsPage(
-    abrEnabled: Boolean,
-    onAbrChange: (Boolean) -> Unit,
-    iframeSeconds: String,
-    onIframeChange: (String) -> Unit,
-    visualModeLabel: String,
-    onOpenOutputEngineering: () -> Unit,
     onBack: () -> Unit,
     floatingControlsAvailable: Boolean = false,
-    onEnableFloatingControls: () -> Unit = {}
+    onEnableFloatingControls: () -> Unit = {},
+    /** The detailed stream settings (orientation, bitrate, per-output profiles). */
+    streamSettings: (@Composable () -> Unit)? = null,
+    /** Encoder test, restored from the removed Tools page. */
+    captureActive: Boolean = false,
+    broadcastActive: Boolean = false,
+    onStartCaptureTest: () -> Unit = {},
+    onStopCaptureTest: () -> Unit = {}
 ) {
     val p = LocalMgsPalette.current
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.compactSpace)) {
         ClayButton(
             label = "BACK TO SETTINGS",
             onClick = onBack,
@@ -47,65 +54,59 @@ fun AdvancedSettingsPage(
         )
         ClayPageHeader(
             eyebrow = "Settings · Advanced",
-            title = "Encoder & network",
-            subtitle = "Only settings the engine actually honours."
+            title = "Advanced",
+            subtitle = "Detailed video and per-output settings. Most people never need these."
         )
-        ClaySurface(shape = RoundedCornerShape(28.dp)) {
+        streamSettings?.invoke()
+        ClaySurface(shape = RoundedCornerShape(28.compactCorner)) {
             Column(
-                modifier = Modifier.fillMaxWidth().padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                modifier = Modifier.fillMaxWidth().padding(16.compactSpace),
+                verticalArrangement = Arrangement.spacedBy(10.compactSpace)
             ) {
-                ClaySectionLabel("Bitrate governor")
-                ClayToggleRow(
-                    title = "Auto-adjust bitrate to the network",
-                    description = if (abrEnabled) {
-                        "Follows measured throughput below your ceiling."
-                    } else {
-                        "Locked to your manual bitrate."
-                    },
-                    checked = abrEnabled,
-                    onCheckedChange = onAbrChange
-                )
-                ClaySectionLabel("I-frame interval")
-                ClayOptionGroup(
-                    "Keyframes",
-                    listOf("1", "2", "3", "4"),
-                    iframeSeconds,
-                    onIframeChange,
-                    suffix = " s"
-                )
+                ClaySectionLabel("Encoder test")
                 Text(
-                    text = "Visual quality mode: $visualModeLabel. " +
-                        "Full visual controls live in Output Engineering.",
+                    text = "Tests the H.264 encoder without connecting to a streaming platform. " +
+                        "Not available while a broadcast is running.",
                     color = p.muted,
-                    fontSize = 11.sp,
-                    lineHeight = 16.sp
+                    fontSize = 11.compactSp,
+                    lineHeight = 16.compactLineSp
                 )
-                ClayButton(
-                    label = "OPEN OUTPUT ENGINEERING",
-                    onClick = onOpenOutputEngineering,
-                    style = ClayButtonStyle.Raised,
-                    modifier = Modifier.fillMaxWidth()
-                )
+                Row(horizontalArrangement = Arrangement.spacedBy(10.compactSpace)) {
+                    ClayButton(
+                        label = "START TEST",
+                        onClick = onStartCaptureTest,
+                        enabled = !captureActive && !broadcastActive,
+                        icon = Icons.Rounded.PlayArrow,
+                        modifier = Modifier.weight(1f)
+                    )
+                    ClayButton(
+                        label = "STOP TEST",
+                        onClick = onStopCaptureTest,
+                        enabled = captureActive,
+                        style = ClayButtonStyle.Raised,
+                        icon = Icons.Rounded.PowerSettingsNew,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
             }
         }
         // The overlay is started only from here or after GO LIVE. This page is
         // reachable from Settings; the old Tools tab is no longer in the nav.
-        ClaySurface(shape = RoundedCornerShape(28.dp)) {
+        ClaySurface(shape = RoundedCornerShape(28.compactCorner)) {
             Column(
-                modifier = Modifier.fillMaxWidth().padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                modifier = Modifier.fillMaxWidth().padding(16.compactSpace),
+                verticalArrangement = Arrangement.spacedBy(10.compactSpace)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(
                         modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                        verticalArrangement = Arrangement.spacedBy(3.compactSpace)
                     ) {
                         ClaySectionLabel("Floating controls")
                         Text(
                             text = "Broadcast overlay",
                             color = p.text,
-                            fontSize = 18.sp,
+                            fontSize = 18.compactSp,
                             fontWeight = FontWeight.Black
                         )
                     }
@@ -117,10 +118,11 @@ fun AdvancedSettingsPage(
                 Text(
                     text = "Optional: allow Display over other apps. Streaming does not depend on " +
                         "this permission; the small control bubble appears after video is actually " +
-                        "being sent.",
+                        "being sent. The icon and metrics are visible in screenshots and may also " +
+                        "appear in Entire screen broadcasts. Hide the HUD for a clean capture.",
                     color = p.muted,
-                    fontSize = 11.sp,
-                    lineHeight = 16.sp
+                    fontSize = 11.compactSp,
+                    lineHeight = 16.compactLineSp
                 )
                 ClayButton(
                     label = if (floatingControlsAvailable) "SHOW FLOATING CONTROLS" else "ENABLE FLOATING CONTROLS",

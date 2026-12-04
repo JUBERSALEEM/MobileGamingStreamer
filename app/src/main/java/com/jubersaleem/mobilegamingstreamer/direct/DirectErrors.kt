@@ -68,8 +68,10 @@ object DirectErrors {
     /** Local quota guardrail refused the spend (the API is still authoritative). */
     fun quotaGuardrail(): Failure = Failure(
         Kind.QUOTA,
-        "YouTube control-plane quota is spent for today. The stream keys " +
-            "you already have keep working; provisioning resumes after the daily reset.",
+        "The app's safety cap for YouTube control actions is reached for today " +
+            "(it protects your real YouTube quota — this is NOT YouTube's own " +
+            "limit; check the Account page ledger). Streaming with saved keys " +
+            "keeps working; the cap resets at midnight Pacific.",
         false
     )
 
@@ -180,8 +182,8 @@ object DirectErrors {
         if (reason == "invalidTransition") {
             return Failure(
                 Kind.REQUEST,
-                "YouTube refused that broadcast transition (invalidTransition: " +
-                    "already live, ended, or never bound). Provision a fresh broadcast and retry.",
+                "YouTube refused the requested lifecycle transition (invalidTransition). " +
+                    "Re-read the broadcast lifecycle before deciding recovery.",
                 false,
                 code = "INVALID_BROADCAST_TRANSITION"
             )
@@ -191,6 +193,11 @@ object DirectErrors {
         // testing→live transition we never perform). Not a user error:
         // retry once (a fresh broadcast usually takes the settings),
         // and the line says exactly what YouTube changed.
+        if (reason == "startupModeRejected") {
+            return Failure(Kind.REQUEST,
+                "YouTube did not store the requested startup mode. Streaming was not started.",
+                false, code = "INVALID_INGEST_CONFIGURATION")
+        }
         if (reason == "ingestConfigRejected") {
             return Failure(
                 Kind.REQUEST,

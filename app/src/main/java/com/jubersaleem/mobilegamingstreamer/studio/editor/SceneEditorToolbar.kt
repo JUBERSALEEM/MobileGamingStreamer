@@ -1,5 +1,8 @@
 package com.jubersaleem.mobilegamingstreamer.studio.editor
 
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactSpace
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactSp
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -48,10 +51,10 @@ fun SceneEditorToolbar(
     onClearSelection: () -> Unit
 ) {
     val p = LocalMgsPalette.current
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.compactSpace)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.compactSpace)
         ) {
             ClayButton(
                 label = "LAYERS",
@@ -76,12 +79,12 @@ fun SceneEditorToolbar(
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                horizontalArrangement = Arrangement.spacedBy(4.compactSpace)
             ) {
                 Text(
                     text = selectedLayerName,
                     color = p.text,
-                    fontSize = 12.sp,
+                    fontSize = 12.compactSp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,

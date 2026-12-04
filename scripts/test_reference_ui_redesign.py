@@ -1,0 +1,79 @@
+"""Reference redesign contracts. Source checks are NOT Android render approval."""
+import re
+import unittest
+from pathlib import Path
+ROOT = Path(__file__).resolve().parents[1]
+APP = ROOT / 'app/src/main/java/com/jubersaleem/mobilegamingstreamer'
+
+class ReferenceRedesignTest(unittest.TestCase):
+    def test_scene_uses_host_skin_without_replacing_model(self):
+        source = (APP/'studio/ReferenceSceneStudio.kt').read_text()
+        self.assertIn('LocalSceneSurfaceSkin provides sceneSkin', source)
+        self.assertIn('Modifier.clayMaterial(hostPalette', source)
+        components = (ROOT/'scene-engine/src/main/java/com/arcstream/studio/ui/components/NeumorphicComponents.kt').read_text()
+        self.assertIn('hostSkin?.invoke(effectiveShape, false, pressProgress)', components)
+        self.assertIn('hostSkin?.invoke(shape, true, wellPress)', components)
+        self.assertIn('if (hostSkin == null) Modifier.border', components)
+
+    def test_scene_home_no_longer_repaints_theme(self):
+        source = (APP/'studio/SceneStudioHome.kt').read_text()
+        self.assertIn('val blue = p.surface', source)
+        self.assertNotIn('p.copy(surface = Color(', source)
+        self.assertNotRegex(source, r'fontSize = [789]\.compactSp')
+        self.assertIn('.heightIn(min = 48.dp)', source)
+
+    def test_scene_grid_adapts_without_losing_actions(self):
+        source = (APP/'studio/SceneStudioHome.kt').read_text()
+        self.assertIn('maxWidth >= 300.dp && fontScale < 1.3f', source)
+        self.assertIn('scenes.chunked(columns)', source)
+        self.assertIn('key(entry.id)', source)
+        for action in ('onEdit(entry.id)', 'onSelect(entry.id)', 'onRename(entry.id)',
+                       'onCopy(entry.id)', 'onDelete(entry.id)', 'onTake(entry.id)'):
+            self.assertIn(action, source)
+
+    def test_header_readable_in_compact_mode(self):
+        source = (APP/'StudioTopPanel.kt').read_text()
+        self.assertNotIn('if (compact) 7.sp', source)
+        self.assertIn('fontSize = 11.sp', source)
+        self.assertNotIn('Modifier.size(46.dp)', source)
+
+    def test_one_font_geometry_across_materials(self):
+        source = (APP/'StudioTypography.kt').read_text()
+        self.assertIn('val family = StudioInter', source)
+        self.assertNotIn('if (material == MgsMaterial.CLAY) StudioNunito', source)
+
+    def test_neu_reference_ink_contrast_is_not_sacrificed(self):
+        source = (APP/'NeuReferencePalette.kt').read_text()
+        dark, light = source.split(') else base.copy(')
+        def luminance(hex_value):
+            channels = [int(hex_value[i:i+2], 16)/255 for i in (0,2,4)]
+            linear = [c/12.92 if c <= .04045 else ((c+.055)/1.055)**2.4 for c in channels]
+            return sum(c*w for c,w in zip(linear, (.2126,.7152,.0722)))
+        for mode in (dark, light):
+            colors = dict(re.findall(r'(\w+) = Color\(0xFF([0-9A-F]{6})\)', mode))
+            for ink in ('text','muted','primaryInk'):
+                for body in ('background','surface','inset'):
+                    a,b = sorted((luminance(colors[ink]),luminance(colors[body])))
+                    self.assertGreaterEqual((b+.05)/(a+.05),4.5,(ink,body))
+
+    def test_reference_navigation_and_shared_wallpaper(self):
+        shell = (APP/'AppShell.kt').read_text()
+        for route, label in [('STREAM','Live'), ('SCENES','Studio'), ('ACCOUNTS','Account'),
+                             ('OUTPUT_ENGINEERING','Encoder'), ('DIAGNOSTICS','Telemetry')]:
+            self.assertIn('ClayNavItem("'+route+'", "'+label+'"', shell)
+        self.assertIn('onMaterial = actions.onMaterialChange', shell)
+        home = (APP/'studio/SceneStudioHome.kt').read_text()
+        self.assertIn('drawMgsRootBackground(p, size, backdropStyle)', home)
+        header = (APP/'StudioTopPanel.kt').read_text()
+        self.assertIn('maxWidth < 360.dp || fontScale >= 1.3f', header)
+        self.assertIn('Role.Tab', header)
+        self.assertIn('heightIn(min = 48.dp)', header)
+
+    def test_native_hud_preserves_opaque_readability_and_neu_body(self):
+        source = (APP/'overlay/OverlayStudioDrawable.kt').read_text()
+        self.assertIn('if (glass) 0.94f else 1f',source)
+        self.assertIn('else if (neu) palette.surface',source)
+        self.assertIn('setStroke(if (neu) 0',source)
+
+if __name__ == '__main__':
+    unittest.main()

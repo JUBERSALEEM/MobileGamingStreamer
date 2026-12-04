@@ -1,0 +1,5 @@
+test classes: 28
+FAIL com.jubersaleem.mobilegamingstreamer.capture.CaptureSizeMailboxTest.concurrentFallbackFloodCannotDisplaceContentBeforeOrAfterConsumption: java.lang.AssertionError: expected null but was <Size(width=3120, height=1440, requester=DISPLAY_CONFIGURATION)> @ com.jubersaleem.mobilegamingstreamer.capture.CaptureSizeMailboxTest(CaptureSizeMailboxTest.kt:87)
+FAIL com.jubersaleem.mobilegamingstreamer.capture.CaptureSizeMailboxTest.consumingContentDoesNotRestoreDisplayAuthority: java.lang.AssertionError: expected null but was <Size(width=3120, height=1440, requester=DISPLAY_CONFIGURATION)> @ com.jubersaleem.mobilegamingstreamer.capture.CaptureSizeMailboxTest(CaptureSizeMailboxTest.kt:30)
+FAIL com.jubersaleem.mobilegamingstreamer.capture.CaptureSizeMailboxTest.displayFallbackCannotOverwritePendingAppContentBounds: java.lang.AssertionError: expected <Size(width=800, height=1200, requester=PROJECTION_CONTENT)> but was <Size(width=1440, height=3120, requester=DISPLAY_CONFIGURATION)> @ com.jubersaleem.mobilegamingstreamer.capture.CaptureSizeMailboxTest(CaptureSizeMailboxTest.kt:22)
+=== 223 passed, 3 failed ===

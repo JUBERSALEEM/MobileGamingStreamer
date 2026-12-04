@@ -7,6 +7,21 @@ import org.junit.Test
 
 /** Pure pins: breadcrumb ring, redaction, report shape. */
 class CrashReporterTest {
+    @Test fun secretsAreRedactedBeforeBreadcrumbPersistence() {
+        val secrets = listOf(
+            "RTMPS://live.example/private-publish-key",
+            "Bearer private-bearer",
+            "{\"access_token\":\"private-access\",\"refresh_token\":\"private-refresh\"}",
+            "PASSWORD=private-password",
+            "https://example.com/private-path?key=private-query"
+        )
+        secrets.forEach { raw ->
+            val persisted = CrashBreadcrumbs.encode(CrashBreadcrumbs.append(emptyList(), raw))
+            assertFalse(persisted.contains("private-"))
+            assertFalse(CrashBreadcrumbs.decode(raw).joinToString().contains("private-"))
+        }
+    }
+
     @Test fun ringCapsOldestFirst() {
         var ring = emptyList<String>()
         repeat(CrashBreadcrumbs.MAX_EVENTS + 5) { ring = CrashBreadcrumbs.append(ring, "e$it") }

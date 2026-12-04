@@ -1,0 +1,478 @@
+ M .github/workflows/android-build.yml
+ D .github/workflows/android-emulator.yml
+ M .github/workflows/android-prerelease-publish.yml
+ D .github/workflows/android-ui-screenshots.yml
+ D .github/workflows/dev-ci.yml
+ M .gitignore
+ M CHANGELOG.md
+ M PLAY_STORE_READINESS.md
+ M app/build.gradle.kts
+ M app/src/main/AndroidManifest.xml
+ M app/src/main/java/com/jubersaleem/mobilegamingstreamer/AdvancedSettingsPage.kt
+ M app/src/main/java/com/jubersaleem/mobilegamingstreamer/AppShell.kt
+ M app/src/main/java/com/jubersaleem/mobilegamingstreamer/AppTheme.kt
+ M app/src/main/java/com/jubersaleem/mobilegamingstreamer/AppearancePage.kt
+ M app/src/main/java/com/jubersaleem/mobilegamingstreamer/BroadcastManagerPage.kt
+ M app/src/main/java/com/jubersaleem/mobilegamingstreamer/BroadcastMetadata.kt
+ M app/src/main/java/com/jubersaleem/mobilegamingstreamer/ClayComponents.kt
+ M app/src/main/java/com/jubersaleem/mobilegamingstreamer/ClayMaterial.kt
+ M app/src/main/java/com/jubersaleem/mobilegamingstreamer/DiagnosticsPage.kt
+ M app/src/main/java/com/jubersaleem/mobilegamingstreamer/MainActivity.kt
+ M app/src/main/java/com/jubersaleem/mobilegamingstreamer/MgsApplication.kt
+ D app/src/main/java/com/jubersaleem/mobilegamingstreamer/OutputLayoutPage.kt
+ M app/src/main/java/com/jubersaleem/mobilegamingstreamer/ProductPages.kt
+ M app/src/main/java/com/jubersaleem/mobilegamingstreamer/StreamControlCentre.kt
+ M app/src/main/java/com/jubersaleem/mobilegamingstreamer/StudioPages.kt
+ M app/src/main/java/com/jubersaleem/mobilegamingstreamer/StudioStatus.kt
+ M app/src/main/java/com/jubersaleem/mobilegamingstreamer/ThemePrefs.kt
+ M app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/CaptureOwnership.kt
+ M app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/DualOutputEngine.kt
+ M app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/ExtraOutputSlot.kt
+ M app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/MicrophoneAudioDsp.kt
+ M app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/MultiRtmpStream.kt
+ M app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/OutputAggregate.kt
+ M app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/OutputGlProgram.kt
+ M app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/OutputPipeline.kt
+ M app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/PipelineLifecycle.kt
+ M app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/ProcessedMixAudioSource.kt
+ M app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/RtmpBroadcastService.kt
+ M app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/ScreenCaptureService.kt
+ M app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/SessionLifecycle.kt
+ M app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/StreamHealthMonitor.kt
+ M app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/StreamSessionDiagnostics.kt
+ M app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/VideoSourcePolicy.kt
+ M app/src/main/java/com/jubersaleem/mobilegamingstreamer/chat/ChatAndroidWiring.kt
+ M app/src/main/java/com/jubersaleem/mobilegamingstreamer/chat/ChatBackoff.kt
+ M app/src/main/java/com/jubersaleem/mobilegamingstreamer/chat/ChatBus.kt
+ M app/src/main/java/com/jubersaleem/mobilegamingstreamer/chat/ChatQuotaLedger.kt
+ M app/src/main/java/com/jubersaleem/mobilegamingstreamer/chat/ChatRecoveryPolicy.kt
+ M app/src/main/java/com/jubersaleem/mobilegamingstreamer/chat/ChatSessionManager.kt
+ M app/src/main/java/com/jubersaleem/mobilegamingstreamer/chat/HttpTransport.kt
+ M app/src/main/java/com/jubersaleem/mobilegamingstreamer/chat/TwitchChatProvider.kt
+ M app/src/main/java/com/jubersaleem/mobilegamingstreamer/chat/YouTubeAuthActivity.kt
+ M app/src/main/java/com/jubersaleem/mobilegamingstreamer/chat/YouTubeChatApi.kt
+ M app/src/main/java/com/jubersaleem/mobilegamingstreamer/chat/YouTubeChatProvider.kt
+ M app/src/main/java/com/jubersaleem/mobilegamingstreamer/chat/YouTubeTokenSupplier.kt
+ M app/src/main/java/com/jubersaleem/mobilegamingstreamer/destinations/CustomDestinations.kt
+ M app/src/main/java/com/jubersaleem/mobilegamingstreamer/destinations/DestinationPlanCodec.kt
+ M app/src/main/java/com/jubersaleem/mobilegamingstreamer/destinations/DestinationProfile.kt
+ M app/src/main/java/com/jubersaleem/mobilegamingstreamer/destinations/DestinationProfileCodec.kt
+ M app/src/main/java/com/jubersaleem/mobilegamingstreamer/destinations/OrientationAssignment.kt
+ M app/src/main/java/com/jubersaleem/mobilegamingstreamer/destinations/YouTubeDualStream.kt
+ M app/src/main/java/com/jubersaleem/mobilegamingstreamer/destinations/YouTubeDualVerticalSettings.kt
+ M app/src/main/java/com/jubersaleem/mobilegamingstreamer/diagnostics/CrashCapture.kt
+ M app/src/main/java/com/jubersaleem/mobilegamingstreamer/diagnostics/CrashReporter.kt
+ M app/src/main/java/com/jubersaleem/mobilegamingstreamer/diagnostics/RuntimeBreadcrumbs.kt
+ M app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/DirectErrors.kt
+ M app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/DirectProvisioning.kt
+ M app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/DirectQuota.kt
+ M app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/DirectStats.kt
+ M app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/YouTubeDirectApi.kt
+ M app/src/main/java/com/jubersaleem/mobilegamingstreamer/overlay/FloatingControlService.kt
+ M app/src/main/java/com/jubersaleem/mobilegamingstreamer/overlay/FloatingMetrics.kt
+ M app/src/main/java/com/jubersaleem/mobilegamingstreamer/overlay/FloatingPillLayout.kt
+ M app/src/main/java/com/jubersaleem/mobilegamingstreamer/overlay/FloatingStatus.kt
+ M app/src/main/java/com/jubersaleem/mobilegamingstreamer/overlay/LiveDashboardMetrics.kt
+ M app/src/main/java/com/jubersaleem/mobilegamingstreamer/overlay/LiveDashboardModel.kt
+ M app/src/main/java/com/jubersaleem/mobilegamingstreamer/overlay/LiveDashboardView.kt
+ M app/src/main/java/com/jubersaleem/mobilegamingstreamer/overlay/OverlayChatCardsController.kt
+ M app/src/main/java/com/jubersaleem/mobilegamingstreamer/overlay/OverlayChatController.kt
+ M app/src/main/java/com/jubersaleem/mobilegamingstreamer/overlay/PillSwitchView.kt
+ M app/src/main/java/com/jubersaleem/mobilegamingstreamer/product/DestinationSettingsPage.kt
+ M app/src/main/java/com/jubersaleem/mobilegamingstreamer/product/MgsPillToggle.kt
+ M app/src/main/java/com/jubersaleem/mobilegamingstreamer/product/OrientationLanesCard.kt
+ M app/src/main/java/com/jubersaleem/mobilegamingstreamer/scene/SceneCompositorGL.kt
+ M app/src/main/java/com/jubersaleem/mobilegamingstreamer/scene/SceneConfig.kt
+ M app/src/main/java/com/jubersaleem/mobilegamingstreamer/scene/SceneImageLoader.kt
+ M app/src/main/java/com/jubersaleem/mobilegamingstreamer/scene/SceneLayerPlacement.kt
+ M app/src/main/java/com/jubersaleem/mobilegamingstreamer/scene/SceneSource.kt
+ M app/src/main/java/com/jubersaleem/mobilegamingstreamer/scene/SceneSwitchPlanner.kt
+ M app/src/main/java/com/jubersaleem/mobilegamingstreamer/scene/SceneVideoPlayer.kt
+ M app/src/main/java/com/jubersaleem/mobilegamingstreamer/scene/SceneVideoProbe.kt
+ M app/src/main/java/com/jubersaleem/mobilegamingstreamer/studio/accounts/AccountsPage.kt
+ M app/src/main/java/com/jubersaleem/mobilegamingstreamer/studio/canvas/SceneCanvas.kt
+ M app/src/main/java/com/jubersaleem/mobilegamingstreamer/studio/canvas/SceneCanvasGestures.kt
+ M app/src/main/java/com/jubersaleem/mobilegamingstreamer/studio/chat/ChatStatusPanel.kt
+ M app/src/main/java/com/jubersaleem/mobilegamingstreamer/studio/components/LayerControls.kt
+ M app/src/main/java/com/jubersaleem/mobilegamingstreamer/studio/components/RenameDialog.kt
+ M app/src/main/java/com/jubersaleem/mobilegamingstreamer/studio/components/SceneErrorBanner.kt
+ M app/src/main/java/com/jubersaleem/mobilegamingstreamer/studio/components/StudioEmptyState.kt
+ D app/src/main/java/com/jubersaleem/mobilegamingstreamer/studio/editor/SceneEditorScreen.kt
+ M app/src/main/java/com/jubersaleem/mobilegamingstreamer/studio/editor/SceneEditorToolbar.kt
+ M app/src/main/java/com/jubersaleem/mobilegamingstreamer/studio/editor/SceneEditorTopBar.kt
+ M app/src/main/java/com/jubersaleem/mobilegamingstreamer/studio/home/CollectionSelector.kt
+ M app/src/main/java/com/jubersaleem/mobilegamingstreamer/studio/home/ImportPreviewDialog.kt
+ M app/src/main/java/com/jubersaleem/mobilegamingstreamer/studio/home/MiniScenePreview.kt
+ M app/src/main/java/com/jubersaleem/mobilegamingstreamer/studio/home/SceneHomeCard.kt
+ M app/src/main/java/com/jubersaleem/mobilegamingstreamer/studio/home/ScenesHomeScreen.kt
+ M app/src/main/java/com/jubersaleem/mobilegamingstreamer/studio/home/TemplatePickerSheet.kt
+ M app/src/main/java/com/jubersaleem/mobilegamingstreamer/studio/inspector/LayerInspectorSheet.kt
+ M app/src/main/java/com/jubersaleem/mobilegamingstreamer/studio/layers/LayerManagerSheet.kt
+ M app/src/main/java/com/jubersaleem/mobilegamingstreamer/studio/live/LiveTransitionSection.kt
+ M app/src/main/java/com/jubersaleem/mobilegamingstreamer/studio/sources/SourcePickerSheet.kt
+ M app/src/main/java/com/jubersaleem/mobilegamingstreamer/studio/themes/ThemePickerSheet.kt
+ M app/src/main/res/drawable/ic_launcher_foreground.xml
+ M app/src/main/res/drawable/ic_mgs_clay_mark.xml
+ M app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml
+ M app/src/main/res/mipmap-anydpi-v26/ic_launcher_round.xml
+ M app/src/main/res/xml/mgs_mic_accessibility_service.xml
+ M app/src/test/java/com/jubersaleem/mobilegamingstreamer/ActivityWiringStructureTest.kt
+ M app/src/test/java/com/jubersaleem/mobilegamingstreamer/ArenaIndependentDestinationsStructureTest.kt
+ M app/src/test/java/com/jubersaleem/mobilegamingstreamer/ClayEngineStructureTest.kt
+ M app/src/test/java/com/jubersaleem/mobilegamingstreamer/StudioStatusTest.kt
+ M app/src/test/java/com/jubersaleem/mobilegamingstreamer/ThemePrefsTest.kt
+ M app/src/test/java/com/jubersaleem/mobilegamingstreamer/capture/CaptureOwnershipTest.kt
+ M app/src/test/java/com/jubersaleem/mobilegamingstreamer/capture/DirectStopCompletionStructureTest.kt
+ M app/src/test/java/com/jubersaleem/mobilegamingstreamer/capture/PartialFailureReportingTest.kt
+ M app/src/test/java/com/jubersaleem/mobilegamingstreamer/capture/PhaseNStructureTest.kt
+ M app/src/test/java/com/jubersaleem/mobilegamingstreamer/capture/RealtimeAndCaptureOwnershipStructureTest.kt
+ M app/src/test/java/com/jubersaleem/mobilegamingstreamer/capture/ServiceWiringStructureTest.kt
+ M app/src/test/java/com/jubersaleem/mobilegamingstreamer/capture/SessionLifecycleTest.kt
+ M app/src/test/java/com/jubersaleem/mobilegamingstreamer/capture/StreamContinuityTest.kt
+ M app/src/test/java/com/jubersaleem/mobilegamingstreamer/capture/StreamHealthMonitorTest.kt
+ M app/src/test/java/com/jubersaleem/mobilegamingstreamer/capture/StreamReauthIsolationTest.kt
+ M app/src/test/java/com/jubersaleem/mobilegamingstreamer/capture/StreamSessionDiagnosticsTest.kt
+ M app/src/test/java/com/jubersaleem/mobilegamingstreamer/capture/StreamingLifecycleStructureTest.kt
+ M app/src/test/java/com/jubersaleem/mobilegamingstreamer/chat/ChatBindingLatchTest.kt
+ M app/src/test/java/com/jubersaleem/mobilegamingstreamer/chat/ChatCoreTest.kt
+ M app/src/test/java/com/jubersaleem/mobilegamingstreamer/chat/ChatInteractiveCompletionTest.kt
+ M app/src/test/java/com/jubersaleem/mobilegamingstreamer/chat/ChatReceivedCounterTest.kt
+ M app/src/test/java/com/jubersaleem/mobilegamingstreamer/chat/ChatRecoveryPolicyTest.kt
+ M app/src/test/java/com/jubersaleem/mobilegamingstreamer/chat/ChatSessionManagerTest.kt
+ M app/src/test/java/com/jubersaleem/mobilegamingstreamer/chat/TwitchChatTest.kt
+ M app/src/test/java/com/jubersaleem/mobilegamingstreamer/chat/YouTubeAuthFlowTest.kt
+ M app/src/test/java/com/jubersaleem/mobilegamingstreamer/chat/YouTubeBroadcastResolveTest.kt
+ M app/src/test/java/com/jubersaleem/mobilegamingstreamer/chat/YouTubeChannelConnectTest.kt
+ M app/src/test/java/com/jubersaleem/mobilegamingstreamer/chat/YouTubeChatApiTest.kt
+ M app/src/test/java/com/jubersaleem/mobilegamingstreamer/chat/YouTubeConnectingStructureTest.kt
+ M app/src/test/java/com/jubersaleem/mobilegamingstreamer/chat/YouTubeDirectChatBindingTest.kt
+ M app/src/test/java/com/jubersaleem/mobilegamingstreamer/chat/YouTubeSendRateTest.kt
+ M app/src/test/java/com/jubersaleem/mobilegamingstreamer/destinations/CustomDestinationsTest.kt
+ M app/src/test/java/com/jubersaleem/mobilegamingstreamer/destinations/DestinationProfileEditorTest.kt
+ M app/src/test/java/com/jubersaleem/mobilegamingstreamer/destinations/DestinationProfilePersistenceTest.kt
+ M app/src/test/java/com/jubersaleem/mobilegamingstreamer/destinations/OrientationAssignmentTest.kt
+ M app/src/test/java/com/jubersaleem/mobilegamingstreamer/destinations/YouTubeDualStreamTest.kt
+ M app/src/test/java/com/jubersaleem/mobilegamingstreamer/destinations/YouTubeDualWiringStructureTest.kt
+ M app/src/test/java/com/jubersaleem/mobilegamingstreamer/diagnostics/CrashReporterTest.kt
+ M app/src/test/java/com/jubersaleem/mobilegamingstreamer/direct/BroadcastInsertValidationTest.kt
+ M app/src/test/java/com/jubersaleem/mobilegamingstreamer/direct/DirectProvisioningRefundTest.kt
+ M app/src/test/java/com/jubersaleem/mobilegamingstreamer/direct/DirectProvisioningTest.kt
+ M app/src/test/java/com/jubersaleem/mobilegamingstreamer/direct/DirectStatsTest.kt
+ M app/src/test/java/com/jubersaleem/mobilegamingstreamer/direct/MockYouTubeApiServer.kt
+ M app/src/test/java/com/jubersaleem/mobilegamingstreamer/direct/QuotaAccountingBehaviorTest.kt
+ M app/src/test/java/com/jubersaleem/mobilegamingstreamer/direct/QuotaAccountingTest.kt
+ M app/src/test/java/com/jubersaleem/mobilegamingstreamer/direct/YouTubeDirectApiTest.kt
+ M app/src/test/java/com/jubersaleem/mobilegamingstreamer/overlay/FloatingCardStructureTest.kt
+ M app/src/test/java/com/jubersaleem/mobilegamingstreamer/overlay/FloatingMetricsTest.kt
+ M app/src/test/java/com/jubersaleem/mobilegamingstreamer/overlay/FloatingPillLayoutTest.kt
+ M app/src/test/java/com/jubersaleem/mobilegamingstreamer/overlay/FloatingPillTest.kt
+ M app/src/test/java/com/jubersaleem/mobilegamingstreamer/overlay/FloatingStatusTest.kt
+ M app/src/test/java/com/jubersaleem/mobilegamingstreamer/overlay/LayoutPreviewStructureTest.kt
+ M app/src/test/java/com/jubersaleem/mobilegamingstreamer/studio/SceneStudioStructureTest.kt
+ M app/src/test/java/com/jubersaleem/mobilegamingstreamer/studio/accounts/AccountsHubStructureTest.kt
+ M app/src/test/java/com/jubersaleem/mobilegamingstreamer/studio/uitest/SceneStudioInteractionTest.kt
+ M app/src/test/java/com/jubersaleem/mobilegamingstreamer/studio/uitest/SceneStudioScreenshotTest.kt
+ M build.gradle.kts
+ M docs/DUAL_OUTPUT_ARCHITECTURE_MAP.md
+ M docs/N_MULTISTREAM.md
+ M docs/YOUTUBE_DUAL_STREAM.md
+ M docs/privacy-policy.html
+ M scripts/check_duplicate_imports.py
+ M scripts/emit_test_failure_annotations.py
+ M scripts/packaging_attestation.py
+ M scripts/ui_visual_qa.py
+ M scripts/verify_release_readiness.py
+ M settings.gradle.kts
+ M tools/jvm-harness/Runner.kt
+ M tools/jvm-harness/run.sh
+ M tools/jvm-harness/stubs/AndroidStub.kt
+ M tools/jvm-harness/stubs/JunitStub.kt
+?? .github/workflows/physical-comparison-builds.yml
+?? AGENTS.md
+?? app/src/androidTest/java/com/jubersaleem/mobilegamingstreamer/StudioTopPanelTest.kt
+?? app/src/androidTest/java/com/jubersaleem/mobilegamingstreamer/capture/
+?? app/src/androidTest/java/com/jubersaleem/mobilegamingstreamer/diagnostics/
+?? app/src/androidTest/java/com/jubersaleem/mobilegamingstreamer/scene/
+?? app/src/debug/
+?? app/src/main/java/com/jubersaleem/mobilegamingstreamer/AetherSettingsPage.kt
+?? app/src/main/java/com/jubersaleem/mobilegamingstreamer/AudioStudioActivity.kt
+?? app/src/main/java/com/jubersaleem/mobilegamingstreamer/BroadcastConsentText.kt
+?? app/src/main/java/com/jubersaleem/mobilegamingstreamer/ClayEngineSpec.kt
+?? app/src/main/java/com/jubersaleem/mobilegamingstreamer/ClayReferencePalette.kt
+?? app/src/main/java/com/jubersaleem/mobilegamingstreamer/ClayStudioMaterial.kt
+?? app/src/main/java/com/jubersaleem/mobilegamingstreamer/GlassEngineSpec.kt
+?? app/src/main/java/com/jubersaleem/mobilegamingstreamer/GlassMaterial.kt
+?? app/src/main/java/com/jubersaleem/mobilegamingstreamer/GlassReferencePalette.kt
+?? app/src/main/java/com/jubersaleem/mobilegamingstreamer/MainTabSwipe.kt
+?? app/src/main/java/com/jubersaleem/mobilegamingstreamer/MgsMaterialTokens.kt
+?? app/src/main/java/com/jubersaleem/mobilegamingstreamer/MgsStyle.kt
+?? app/src/main/java/com/jubersaleem/mobilegamingstreamer/MgsStyleEngine.kt
+?? app/src/main/java/com/jubersaleem/mobilegamingstreamer/NeuEngineSpec.kt
+?? app/src/main/java/com/jubersaleem/mobilegamingstreamer/NeuLiveQualityCard.kt
+?? app/src/main/java/com/jubersaleem/mobilegamingstreamer/NeuMaterial.kt
+?? app/src/main/java/com/jubersaleem/mobilegamingstreamer/NeuReferencePalette.kt
+?? app/src/main/java/com/jubersaleem/mobilegamingstreamer/NeuSky.kt
+?? app/src/main/java/com/jubersaleem/mobilegamingstreamer/PermissionDisclosures.kt
+?? app/src/main/java/com/jubersaleem/mobilegamingstreamer/PipelineDiagnosticsCard.kt
+?? app/src/main/java/com/jubersaleem/mobilegamingstreamer/RtmpPlatformPicker.kt
+?? app/src/main/java/com/jubersaleem/mobilegamingstreamer/SettingsThemeTokens.kt
+?? app/src/main/java/com/jubersaleem/mobilegamingstreamer/StartupGuide.kt
+?? app/src/main/java/com/jubersaleem/mobilegamingstreamer/StartupPipelineDialog.kt
+?? app/src/main/java/com/jubersaleem/mobilegamingstreamer/StudioBackdrop.kt
+?? app/src/main/java/com/jubersaleem/mobilegamingstreamer/StudioFinish.kt
+?? app/src/main/java/com/jubersaleem/mobilegamingstreamer/StudioMaterialSlider.kt
+?? app/src/main/java/com/jubersaleem/mobilegamingstreamer/StudioPalettes.kt
+?? app/src/main/java/com/jubersaleem/mobilegamingstreamer/StudioPopupMotion.kt
+?? app/src/main/java/com/jubersaleem/mobilegamingstreamer/StudioSurface.kt
+?? app/src/main/java/com/jubersaleem/mobilegamingstreamer/StudioThemeResolver.kt
+?? app/src/main/java/com/jubersaleem/mobilegamingstreamer/StudioTopPanel.kt
+?? app/src/main/java/com/jubersaleem/mobilegamingstreamer/StudioTypography.kt
+?? app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/AudioStudioEngine.kt
+?? app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/AudioStudioStore.kt
+?? app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/CaptureFrameGate.kt
+?? app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/CaptureSizeMailbox.kt
+?? app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/CaptureTextureTransform.kt
+?? app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/DeliveryHealth.kt
+?? app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/DestinationSceneGlRenderer.kt
+?? app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/DirectSceneGeometry.kt
+?? app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/DirectSceneGlRenderer.kt
+?? app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/GameStreamAudioEffect.kt
+?? app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/KeyframeCadence.kt
+?? app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/LiveBitrateRetune.kt
+?? app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/NativeScenePreview.kt
+?? app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/OutputFrameClock.kt
+?? app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/OutputOrientationContract.kt
+?? app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/OutputProgressWatchdog.kt
+?? app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/OutputReconnectPolicy.kt
+?? app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/Pcm16FrameReservoir.kt
+?? app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/ResourceCompletion.kt
+?? app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/SceneBufferGate.kt
+?? app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/ScreenSource.kt
+?? app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/SessionMediaClock.kt
+?? app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/StartupPipeline.kt
+?? app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/VoiceNoiseReducer.kt
+?? app/src/main/java/com/jubersaleem/mobilegamingstreamer/chat/GrpcYouTubeChatStream.kt
+?? app/src/main/java/com/jubersaleem/mobilegamingstreamer/chat/YouTubeChatStream.kt
+?? app/src/main/java/com/jubersaleem/mobilegamingstreamer/destinations/NeuSettingsPresenter.kt
+?? app/src/main/java/com/jubersaleem/mobilegamingstreamer/destinations/SameOutputProfiles.kt
+?? app/src/main/java/com/jubersaleem/mobilegamingstreamer/destinations/SelectedVideoSettings.kt
+?? app/src/main/java/com/jubersaleem/mobilegamingstreamer/diagnostics/CounterProgress.kt
+?? app/src/main/java/com/jubersaleem/mobilegamingstreamer/diagnostics/PipelineEventHistory.kt
+?? app/src/main/java/com/jubersaleem/mobilegamingstreamer/diagnostics/PipelineRecording.kt
+?? app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/AuthorizedYouTubeTransport.kt
+?? app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/DirectCompletionPolicy.kt
+?? app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/DirectPublicationStatus.kt
+?? app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/GoLivePhasePolicy.kt
+?? app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/YouTubeLiveStartup.kt
+?? app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/YouTubeLiveTransitionPolicy.kt
+?? app/src/main/java/com/jubersaleem/mobilegamingstreamer/direct/YouTubeSessionTelemetry.kt
+?? app/src/main/java/com/jubersaleem/mobilegamingstreamer/overlay/ArcDestinationListView.kt
+?? app/src/main/java/com/jubersaleem/mobilegamingstreamer/overlay/ArcOverlayStyle.kt
+?? app/src/main/java/com/jubersaleem/mobilegamingstreamer/overlay/OverlayStudioDrawable.kt
+?? app/src/main/java/com/jubersaleem/mobilegamingstreamer/overlay/OverlayTheme.kt
+?? app/src/main/java/com/jubersaleem/mobilegamingstreamer/overlay/OverlayWindowOwner.kt
+?? app/src/main/java/com/jubersaleem/mobilegamingstreamer/scene/LegacyScenePlanAdapter.kt
+?? app/src/main/java/com/jubersaleem/mobilegamingstreamer/scene/NormalizedScenePlan.kt
+?? app/src/main/java/com/jubersaleem/mobilegamingstreamer/scene/ReferenceSceneSource.kt
+?? app/src/main/java/com/jubersaleem/mobilegamingstreamer/scene/ReferenceScenes.kt
+?? app/src/main/java/com/jubersaleem/mobilegamingstreamer/scene/SceneCapturePlanBridge.kt
+?? app/src/main/java/com/jubersaleem/mobilegamingstreamer/scene/SceneCapturePreview.kt
+?? app/src/main/java/com/jubersaleem/mobilegamingstreamer/scene/SceneDesignerSession.kt
+?? app/src/main/java/com/jubersaleem/mobilegamingstreamer/scene/ScenePreviewReadback.kt
+?? app/src/main/java/com/jubersaleem/mobilegamingstreamer/scene/SceneScreenLayout.kt
+?? app/src/main/java/com/jubersaleem/mobilegamingstreamer/studio/ReferenceSceneStudio.kt
+?? app/src/main/java/com/jubersaleem/mobilegamingstreamer/studio/SceneStudioHome.kt
+?? app/src/main/java/com/jubersaleem/mobilegamingstreamer/studio/canvas/SceneScreenLayoutControls.kt
+?? app/src/main/proto/
+?? app/src/main/res/drawable/ic_launcher_background.xml
+?? app/src/main/res/font/
+?? app/src/main/res/raw/
+?? app/src/main/res/xml/pipeline_report_paths.xml
+?? app/src/test/java/com/jubersaleem/mobilegamingstreamer/BroadcastConsentTextTest.kt
+?? app/src/test/java/com/jubersaleem/mobilegamingstreamer/ClayEngineSpecTest.kt
+?? app/src/test/java/com/jubersaleem/mobilegamingstreamer/GlassContrastTest.kt
+?? app/src/test/java/com/jubersaleem/mobilegamingstreamer/GlassEngineSpecTest.kt
+?? app/src/test/java/com/jubersaleem/mobilegamingstreamer/HybridMaterialTest.kt
+?? app/src/test/java/com/jubersaleem/mobilegamingstreamer/IconTintContrastTest.kt
+?? app/src/test/java/com/jubersaleem/mobilegamingstreamer/MainTabSwipeTest.kt
+?? app/src/test/java/com/jubersaleem/mobilegamingstreamer/MgsMaterialTokensTest.kt
+?? app/src/test/java/com/jubersaleem/mobilegamingstreamer/MgsStyleEngineTest.kt
+?? app/src/test/java/com/jubersaleem/mobilegamingstreamer/MgsStyleSettingsTest.kt
+?? app/src/test/java/com/jubersaleem/mobilegamingstreamer/NeuEngineSpecTest.kt
+?? app/src/test/java/com/jubersaleem/mobilegamingstreamer/NeuReferencePaletteTest.kt
+?? app/src/test/java/com/jubersaleem/mobilegamingstreamer/Release0544DefaultsTest.kt
+?? app/src/test/java/com/jubersaleem/mobilegamingstreamer/StartupGuideTest.kt
+?? app/src/test/java/com/jubersaleem/mobilegamingstreamer/StreamScreenStructureTest.kt
+?? app/src/test/java/com/jubersaleem/mobilegamingstreamer/StudioPaletteTest.kt
+?? app/src/test/java/com/jubersaleem/mobilegamingstreamer/StudioPickerTest.kt
+?? app/src/test/java/com/jubersaleem/mobilegamingstreamer/StudioPopupMotionTest.kt
+?? app/src/test/java/com/jubersaleem/mobilegamingstreamer/capture/AudioStudioEngineTest.kt
+?? app/src/test/java/com/jubersaleem/mobilegamingstreamer/capture/AudioStudioStoreTest.kt
+?? app/src/test/java/com/jubersaleem/mobilegamingstreamer/capture/CaptureFrameGateTest.kt
+?? app/src/test/java/com/jubersaleem/mobilegamingstreamer/capture/CaptureResizeRegressionTest.kt
+?? app/src/test/java/com/jubersaleem/mobilegamingstreamer/capture/CaptureTextureTransformTest.kt
+?? app/src/test/java/com/jubersaleem/mobilegamingstreamer/capture/DeliveryHealthTest.kt
+?? app/src/test/java/com/jubersaleem/mobilegamingstreamer/capture/DirectSceneGeometryTest.kt
+?? app/src/test/java/com/jubersaleem/mobilegamingstreamer/capture/DirectSpendReserveSourceTest.kt
+?? app/src/test/java/com/jubersaleem/mobilegamingstreamer/capture/LiveBitrateRetuneTest.kt
+?? app/src/test/java/com/jubersaleem/mobilegamingstreamer/capture/MultistreamCadenceTest.kt
+?? app/src/test/java/com/jubersaleem/mobilegamingstreamer/capture/OutputClockIsolationTest.kt
+?? app/src/test/java/com/jubersaleem/mobilegamingstreamer/capture/OutputOrientationContractTest.kt
+?? app/src/test/java/com/jubersaleem/mobilegamingstreamer/capture/OutputProgressWatchdogTest.kt
+?? app/src/test/java/com/jubersaleem/mobilegamingstreamer/capture/OutputReconnectTest.kt
+?? app/src/test/java/com/jubersaleem/mobilegamingstreamer/capture/Pcm16FrameReservoirTest.kt
+?? app/src/test/java/com/jubersaleem/mobilegamingstreamer/capture/ResourceCompletionTest.kt
+?? app/src/test/java/com/jubersaleem/mobilegamingstreamer/capture/SceneBufferGateTest.kt
+?? app/src/test/java/com/jubersaleem/mobilegamingstreamer/capture/SessionMediaClockTest.kt
+?? app/src/test/java/com/jubersaleem/mobilegamingstreamer/capture/SharedNativeCaptureSessionTest.kt
+?? app/src/test/java/com/jubersaleem/mobilegamingstreamer/capture/StartupPipelineTest.kt
+?? app/src/test/java/com/jubersaleem/mobilegamingstreamer/capture/VoiceNoiseReducerTest.kt
+?? app/src/test/java/com/jubersaleem/mobilegamingstreamer/chat/ChatPrivacyTest.kt
+?? app/src/test/java/com/jubersaleem/mobilegamingstreamer/chat/GrpcYouTubeChatStreamTest.kt
+?? app/src/test/java/com/jubersaleem/mobilegamingstreamer/chat/UrlConnectionTransportContractTest.kt
+?? app/src/test/java/com/jubersaleem/mobilegamingstreamer/chat/YouTubeChatEndpointTest.kt
+?? app/src/test/java/com/jubersaleem/mobilegamingstreamer/chat/YouTubeContinuousChatTest.kt
+?? app/src/test/java/com/jubersaleem/mobilegamingstreamer/destinations/CustomRtmpWiringStructureTest.kt
+?? app/src/test/java/com/jubersaleem/mobilegamingstreamer/destinations/DestinationSceneAssignmentTest.kt
+?? app/src/test/java/com/jubersaleem/mobilegamingstreamer/destinations/NeuSettingsPresenterTest.kt
+?? app/src/test/java/com/jubersaleem/mobilegamingstreamer/destinations/SameOutputProfilesTest.kt
+?? app/src/test/java/com/jubersaleem/mobilegamingstreamer/destinations/SelectedVideoSettingsTest.kt
+?? app/src/test/java/com/jubersaleem/mobilegamingstreamer/diagnostics/CounterProgressTest.kt
+?? app/src/test/java/com/jubersaleem/mobilegamingstreamer/diagnostics/PipelineEventHistoryTest.kt
+?? app/src/test/java/com/jubersaleem/mobilegamingstreamer/diagnostics/PipelineRecordingTest.kt
+?? app/src/test/java/com/jubersaleem/mobilegamingstreamer/direct/AuthorizedYouTubeTransportTest.kt
+?? app/src/test/java/com/jubersaleem/mobilegamingstreamer/direct/DirectCompletionPolicyTest.kt
+?? app/src/test/java/com/jubersaleem/mobilegamingstreamer/direct/DirectPublicationStatusTest.kt
+?? app/src/test/java/com/jubersaleem/mobilegamingstreamer/direct/DirectQuotaReserveTest.kt
+?? app/src/test/java/com/jubersaleem/mobilegamingstreamer/direct/DirectStatsBackoffTest.kt
+?? app/src/test/java/com/jubersaleem/mobilegamingstreamer/direct/GoLivePhasePolicyTest.kt
+?? app/src/test/java/com/jubersaleem/mobilegamingstreamer/direct/YouTubeLiveStartupTest.kt
+?? app/src/test/java/com/jubersaleem/mobilegamingstreamer/direct/YouTubeLiveTransitionPolicyTest.kt
+?? app/src/test/java/com/jubersaleem/mobilegamingstreamer/direct/YouTubeSessionTelemetryTest.kt
+?? app/src/test/java/com/jubersaleem/mobilegamingstreamer/overlay/ArcOverlayRenderTest.kt
+?? app/src/test/java/com/jubersaleem/mobilegamingstreamer/overlay/FloatingStatusDeliveryTest.kt
+?? app/src/test/java/com/jubersaleem/mobilegamingstreamer/overlay/OverlayThemeParityTest.kt
+?? app/src/test/java/com/jubersaleem/mobilegamingstreamer/overlay/OverlayWindowOwnerTest.kt
+?? app/src/test/java/com/jubersaleem/mobilegamingstreamer/scene/LegacyScenePlanAdapterTest.kt
+?? app/src/test/java/com/jubersaleem/mobilegamingstreamer/scene/LocalSceneDesignerTest.kt
+?? app/src/test/java/com/jubersaleem/mobilegamingstreamer/scene/NormalizedScenePlanTest.kt
+?? app/src/test/java/com/jubersaleem/mobilegamingstreamer/scene/ReferenceProgrammeAssignmentTest.kt
+?? app/src/test/java/com/jubersaleem/mobilegamingstreamer/scene/SceneCapturePlanBridgeTest.kt
+?? app/src/test/java/com/jubersaleem/mobilegamingstreamer/scene/ScenePortLiveSafetyTest.kt
+?? app/src/test/java/com/jubersaleem/mobilegamingstreamer/scene/SceneScreenLayoutTest.kt
+?? app/src/test/java/com/jubersaleem/mobilegamingstreamer/studio/uitest/MaterialMixerInteractionTest.kt
+?? app/src/test/java/com/jubersaleem/mobilegamingstreamer/studio/uitest/MaterialReferenceScreenshotTest.kt
+?? app/src/test/java/com/jubersaleem/mobilegamingstreamer/studio/uitest/NeuReferenceScreenshotTest.kt
+?? app/src/test/java/com/jubersaleem/mobilegamingstreamer/studio/uitest/OrientationPersistenceInteractionTest.kt
+?? app/src/test/java/com/jubersaleem/mobilegamingstreamer/studio/uitest/SettingsThemeScreenshotTest.kt
+?? app/src/test/java/com/jubersaleem/mobilegamingstreamer/studio/uitest/StartupGuideInteractionTest.kt
+?? app/src/test/java/com/jubersaleem/mobilegamingstreamer/studio/uitest/StudioMaterialScreenshotTest.kt
+?? audit/
+?? docs/0544_DEVICE_REGRESSION_REPAIR.md
+?? docs/ARCSTREAM-SCENE-PORT-PLAN.md
+?? docs/ARCSTREAM_AUDIO_AND_OVERLAY_IMPLEMENTATION.md
+?? docs/AUDIO-SPACING-WALLPAPER-SWIPE.md
+?? docs/AUDIO_NOISE_HARDENING.md
+?? docs/BLACK_PREVIEW_STATUS_INVESTIGATION.md
+?? docs/BROADCAST-RESTORATION-WORKING-REPORT.md
+?? docs/BROADCASTING-ENGINEERING-AUDIT.md
+?? docs/BROADCASTING-IMPLEMENTATION-REPORT.md
+?? docs/COMPACT-STUDIO-POPUPS.md
+?? docs/CRITICAL-CAPTURE-076-WORK.md
+?? docs/CRITICAL-CAPTURE-077-DELIVERY.md
+?? docs/DYNAMIC-UI-FOLLOWUP.md
+?? docs/FEATURE_PRESERVING_PRIVACY_REVIEW.md
+?? docs/FLOATING_STATE_WIRING_REPAIR.md
+?? docs/GLASS-REFERENCE-PLATES.md
+?? docs/GUIDED_STARTUP_PIPELINE.md
+?? docs/HUD-PASTEL-STRETCH-WORK.md
+?? docs/INDEPENDENT-CLAY-ENGINE.md
+?? docs/INDEPENDENT-GLASS-ENGINE.md
+?? docs/INDEPENDENT-NEU-ENGINE.md
+?? docs/LOCAL-SCENE-DESIGNER.md
+?? docs/MULTISTREAM-0562-CROSS-COMPARISON.md
+?? docs/MULTISTREAM-0571-REGRESSION-INVESTIGATION.md
+?? docs/MULTISTREAM-CADENCE-AUDIT.md
+?? docs/MULTISTREAM_SETUP_SUPPORT.md
+?? docs/MULTISTREAM_STARTUP_INCIDENT.md
+?? docs/NEU-REFERENCE-UPGRADE.md
+?? docs/PERFORMANCE-VOICE-24H-AUDIT.md
+?? docs/PHONE-CAPTURE-ACCEPTANCE-0.5.68.md
+?? docs/PHONE-FPS-RTMP-ACCEPTANCE-0.5.69.md
+?? docs/PHONE-MULTISTREAM-0.5.71.md
+?? docs/PHONE-MULTISTREAM-0.5.72.md
+?? docs/PHONE-PERFORMANCE-VOICE-0.5.70.md
+?? docs/PHYSICAL-ABC-COMPARISON.md
+?? docs/PLATFORM-SCENES-AND-CLAY-065.md
+?? docs/PLAY_DEVICE_MULTISTREAM_ACCEPTANCE.md
+?? docs/PLAY_PUBLISH_AUDIT.md
+?? docs/PLAY_SOURCE_INVENTORY.md
+?? docs/REFERENCE-SCENE-CUTOVER.md
+?? docs/RELEASE-0.5.66.md
+?? docs/RELEASE-0.5.67.md
+?? docs/RELEASE_0540_QUOTA_GOLIVE_REPORT.md
+?? docs/RESTORE_0544_ANALYSIS.md
+?? docs/SCENE-BROADCAST-STUTTER-FOLLOWUP.md
+?? docs/SCENE-LIVE-LAYOUT-CANDIDATE.md
+?? docs/SCENE-PORT-APK-TEST-CHECKLIST.md
+?? docs/SCENE-PORT-PHASE-0-2.md
+?? docs/SCENE-PORT-PHASE-3-6.md
+?? docs/SCENE-ROUTE-COMPLETION-REVIEW.md
+?? docs/SCREEN-STRETCH-DEFAULTS-0.5.76.md
+?? docs/SHARED-SCREEN-SCENE-INPUT.md
+?? docs/SIX_HOUR_API_USAGE.md
+?? docs/STARTUP_PIPELINE_REPAIR.md
+?? docs/STREAM_SCREEN.md
+?? docs/THEME-REFERENCE-CORRECTION.md
+?? docs/THEME_ENGINE.md
+?? docs/UI-MATERIAL-REFERENCE-REPAIR.md
+?? docs/UI-STUDIO-RENEWAL.md
+?? docs/VIDEO-PLAYBACK-REPAIR.md
+?? docs/VIDEO-REGRESSION-991923b-INVESTIGATION.md
+?? docs/YOUTUBE-0573-STARTUP-INCIDENT.md
+?? docs/YOUTUBE_KEY_SELECTION_REPAIR.md
+?? docs/YOUTUBE_MULTISTREAM_SETUP.md
+?? docs/licenses/
+?? docs/master-readonly-audit-2026-11-25/
+?? docs/master-readonly-audit-continuation/
+?? docs/performance-thermal-overhaul/
+?? docs/physical-comparison-session.template.json
+?? docs/play-readiness-2026-11-25/
+?? docs/releases/
+?? docs/retired-scene-designer/
+?? docs/testing/
+?? docs/ui/
+?? docs/verification/
+?? docs/workflow-archive/
+?? rtmp-transport/
+?? scene-engine/
+?? scripts/annotate_render_probe.py
+?? scripts/collect_video_pipeline_probe.py
+?? scripts/emulator_render_verify.sh
+?? scripts/test_arcstream_audio.py
+?? scripts/test_audio_noise_hardening.py
+?? scripts/test_broadcast_resource_completion.py
+?? scripts/test_capture_startup_handoff.py
+?? scripts/test_dynamic_ui_theme.py
+?? scripts/test_go_live_feedback.py
+?? scripts/test_multistream_cadence.py
+?? scripts/test_multistream_hardening.py
+?? scripts/test_multistream_setup.py
+?? scripts/test_native_pages.py
+?? scripts/test_permission_disclosures.py
+?? scripts/test_phone_pipeline_diagnostics.py
+?? scripts/test_play_privacy_boundaries.py
+?? scripts/test_scene_broadcast_workload.py
+?? scripts/test_startup_pipeline.py
+?? scripts/test_verify_scene_engine_upstream.py
+?? scripts/test_youtube_ingest_reservation.py
+?? scripts/verify_native_pages.py
+?? scripts/verify_reference_editor_bindings.py
+?? scripts/verify_rtmp_transport.py
+?? scripts/verify_scene_engine_upstream.py
+?? theme-review-gallery.md
+?? tools/jvm-harness/exclude-tests.txt
+?? tools/jvm-harness/run-pipeline.py
+?? tools/jvm-harness/stubs/DualOutputEngineStub.kt
+?? tools/jvm-harness/stubs/MgsMaterialStub.kt
+?? tools/jvm-harness/stubs/ThemeBridgeStub.kt

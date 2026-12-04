@@ -1,0 +1,37 @@
+#!/usr/bin/env python3
+"""Focused real pure-Kotlin contracts using the existing assertion/runner bridge.
+Requires jdk4py + kotlin-jupyter-kernel in MGS_KOTLIN_TOOLS (default .cache/kotlin-tools).
+Copies tests only to expand Assert wildcard imports unsupported by the Kotlin
+assertion bridge. No test bodies/production sources are rewritten. This does NOT
+compile Android/Compose/GL glue or run Robolectric/native graphics tests.
+"""
+from pathlib import Path
+import subprocess,glob,shutil,os
+root=Path(__file__).resolve().parents[2]; os.chdir(root)
+out=root/'tools/jvm-harness/out/pipeline';out.mkdir(parents=True,exist_ok=True)
+tools=Path(os.environ.get('MGS_KOTLIN_TOOLS', str(root/'.cache/kotlin-tools'))); java=str(tools/'jdk4py/java-runtime/bin/java'); jars=tools/'run_kotlin_kernel/jars';kernel=glob.glob(str(jars/'*all.jar'))[0];std=glob.glob(str(jars/'kotlin-stdlib*.jar'))[0]
+base=root/'app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture';tb=root/'app/src/test/java/com/jubersaleem/mobilegamingstreamer/capture'
+names=['GpuCompletionWait','CaptureFrameHealth','EncodedWorkloadGovernor','CaptureSizeMailbox','CaptureResizeReadiness','CaptureFreshnessDeadline','DirectSceneGeometry','SceneBufferGate','CaptureOwnership','CaptureTextureTransform','FramePacing','OutputFramePacing','OutputFrameClock','SessionMediaClock','Pcm16FrameReservoir','MicrophoneAudioDsp','VoiceNoiseReducer','AudioStudioEngine','VideoBacklogPolicy','CaptureFrameGate','PipelineLifecycle','OutputReconnectPolicy','SessionLifecycle','OutputTransform','ResourceCompletion']
+main=[base/(n+'.kt') for n in names];tests=[tb/(n+'Test.kt') for n in names if (tb/(n+'Test.kt')).exists()]+[tb/'OutputClockIsolationTest.kt', tb/'AdaptiveOutputClockTest.kt']
+main += [root/'app/src/main/java/com/jubersaleem/mobilegamingstreamer/destinations/DestinationProfile.kt']
+main += [root/'tools/jvm-harness/stubs/DualOutputEngineStub.kt']
+main += [root/'scene-engine/src/main/java/com/jubersaleem/mobilegamingstreamer/sceneengine/VideoPipelineProbe.kt']
+tests += [root/'scene-engine/src/test/java/com/jubersaleem/mobilegamingstreamer/sceneengine/VideoPipelineProbeTest.kt']
+main += [root/'app/src/main/java/com/jubersaleem/mobilegamingstreamer/diagnostics/PipelineEventHistory.kt']
+tests += [root/'app/src/test/java/com/jubersaleem/mobilegamingstreamer/diagnostics/PipelineEventHistoryTest.kt']
+main += [root/'app/src/main/java/com/jubersaleem/mobilegamingstreamer/overlay/OverlayWindowOwner.kt']
+tests += [root/'app/src/test/java/com/jubersaleem/mobilegamingstreamer/overlay/OverlayWindowOwnerTest.kt']
+main += [root/'app/src/main/java/com/jubersaleem/mobilegamingstreamer/diagnostics/CounterProgress.kt']
+tests += [root/'app/src/test/java/com/jubersaleem/mobilegamingstreamer/diagnostics/CounterProgressTest.kt']
+main += [root/'scene-engine/src/main/java/com/jubersaleem/mobilegamingstreamer/sceneengine/CaptureEpoch.kt']
+tests += [root/'scene-engine/src/test/java/com/jubersaleem/mobilegamingstreamer/sceneengine/CaptureEpochTest.kt']
+main += [root/'rtmp-transport/src/main/java/com/pedro/rtmp/rtmp/DeliveryStats.kt', base/'DeliveryHealth.kt', base/'OutputAggregate.kt', base/'StreamHealthState.kt']
+tests += [root/'rtmp-transport/src/test/java/com/pedro/rtmp/rtmp/DeliveryStatsTest.kt', tb/'DeliveryHealthTest.kt']
+imports='\n'.join('import org.junit.Assert.'+x for x in ['assertEquals','assertTrue','assertFalse','assertNull','assertNotNull','assertNotEquals','assertArrayEquals','fail'])
+copies=[]
+for t in tests:
+ p=out/t.name;p.write_text(t.read_text().replace('import org.junit.Assert.*',imports));copies.append(p)
+classes=out/'classes';shutil.rmtree(classes,ignore_errors=True);classes.mkdir()
+cmd=[java,'-Xmx2g','-cp',kernel,'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler','-no-stdlib','-no-reflect','-cp',std,'-d',str(classes)]+[str(p) for p in main+copies+[root/'tools/jvm-harness/stubs/JunitStub.kt',root/'tools/jvm-harness/Runner.kt']]
+r=subprocess.run(cmd);r.check_returncode()
+subprocess.run([java,'-cp',str(classes)+':'+std,'RunnerKt',str(classes)],check=True)

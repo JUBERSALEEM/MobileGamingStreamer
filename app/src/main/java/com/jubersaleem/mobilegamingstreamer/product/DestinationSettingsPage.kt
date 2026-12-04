@@ -1,5 +1,9 @@
 package com.jubersaleem.mobilegamingstreamer.product
 
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactSpace
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactCorner
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactSp
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -80,15 +84,15 @@ fun DestinationSettingsSection(
         enabled = rtmpEnabled
     )
 
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(12.compactSpace)) {
         ClaySectionLabel("Streaming destinations")
 
-        ClaySurface(shape = RoundedCornerShape(30.dp), depth = ClayDepth.Deep) {
+        ClaySurface(shape = RoundedCornerShape(30.compactCorner), depth = ClayDepth.Deep) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+                    .padding(16.compactSpace),
+                verticalArrangement = Arrangement.spacedBy(4.compactSpace)
             ) {
                 // ---- YouTube ----
                 MgsPlatformRow(
@@ -188,7 +192,7 @@ fun DestinationSettingsSection(
                 "available. Choose which platforms each stream uses on the " +
                 "stream page.",
             color = p.muted,
-            fontSize = 10.sp
+            fontSize = 10.compactSp
         )
     }
 }
@@ -252,10 +256,10 @@ private fun InlineAction(text: String, onClick: () -> Unit) {
     Text(
         text = text,
         color = p.primaryInk,
-        fontSize = 12.sp,
+        fontSize = 12.compactSp,
         fontWeight = FontWeight.SemiBold,
         modifier = Modifier
-            .padding(vertical = 6.dp)
+            .padding(vertical = 6.compactSpace)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -272,7 +276,7 @@ private fun Rule() {
         modifier = Modifier
             .fillMaxWidth()
             .height(1.dp)
-            .padding(vertical = 6.dp)
+            .padding(vertical = 6.compactSpace)
             .background(p.inset)
     )
 }

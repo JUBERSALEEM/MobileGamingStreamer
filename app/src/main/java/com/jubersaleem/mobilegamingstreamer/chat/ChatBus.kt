@@ -53,6 +53,7 @@ object ChatBus {
     val current: Snapshot
         get() = snapshot
 
+    @Synchronized
     fun postMessage(message: ChatMessage) {
         try {
             val before = snapshot
@@ -83,6 +84,7 @@ object ChatBus {
         }
     }
 
+    @Synchronized
     fun postSend(send: ChatSend) {
         try {
             val before = snapshot
@@ -99,6 +101,7 @@ object ChatBus {
         }
     }
 
+    @Synchronized
     fun postState(provider: ChatProviderId, state: ChatConnectionState, reason: String? = null) {
         try {
             val before = snapshot
@@ -109,6 +112,7 @@ object ChatBus {
         }
     }
 
+    @Synchronized
     fun postNote(provider: ChatProviderId, key: String, value: String) {
         try {
             val before = snapshot
@@ -119,7 +123,21 @@ object ChatBus {
         }
     }
 
+    /** Remove only a disconnected provider's cached personal data. */
+    @Synchronized
+    fun clearProvider(provider: ChatProviderId) {
+        val before = snapshot
+        snapshot = before.copy(
+            messages = before.messages.filterNot { it.provider == provider },
+            outbox = before.outbox.filterValues { it.provider != provider },
+            providers = before.providers - provider,
+            notes = before.notes.filterKeys { !it.startsWith(provider.name + ":") },
+            receivedCounts = before.receivedCounts - provider
+        )
+    }
+
     /** Tests + session reset. */
+    @Synchronized
     fun reset() {
         snapshot = Snapshot()
     }
@@ -130,6 +148,7 @@ object ChatBus {
      * Without this the dashboard's MESSAGES figure carried the previous
      * stream's total into the next one in the same process.
      */
+    @Synchronized
     fun resetSessionCounts() {
         try {
             snapshot = snapshot.copy(receivedCounts = emptyMap())

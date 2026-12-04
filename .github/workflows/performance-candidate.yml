@@ -1,0 +1,227 @@
+name: Performance candidate verification (artifacts only)
+on:
+  push:
+    branches: [arena/335c0c6e-mobilegamingstreamer]
+    paths:
+      - 'app/**'
+      - 'scene-engine/**'
+      - 'rtmp-transport/**'
+      - 'scripts/**'
+      - '*.gradle.kts'
+      - '.github/workflows/performance-candidate.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: performance-candidate-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    outputs:
+      apk-ready: ${{ steps.apk.outputs.ready }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+      - name: Verify mandatory instrumentation evidence parser
+        run: python3 -m unittest discover -s scripts -p test_verify_candidate_instrumentation.py
+      - name: Attest source and toolchain
+        run: |
+          mkdir -p candidate-evidence
+          git rev-parse HEAD > candidate-evidence/source-commit.txt
+          git rev-parse HEAD^{tree} > candidate-evidence/source-tree.txt
+          date -u +%FT%TZ > candidate-evidence/build-start-utc.txt
+          java -version 2> candidate-evidence/java.txt
+          gradle --version > candidate-evidence/gradle.txt
+          test -f debug-signing/debug.keystore
+      - name: Compile production and instrumentation and package installable debug APK
+        shell: bash
+        run: |
+          set -o pipefail
+          gradle :app:assembleDebug :app:assembleDebugAndroidTest :scene-engine:compileDebugAndroidTestKotlin --refresh-dependencies --info --no-daemon --console=plain --stacktrace 2>&1 | tee candidate-evidence/build.log
+      - name: Verify APK package and signature
+        id: apk
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK=app/build/outputs/apk/debug/app-debug.apk
+          test -s "$APK"
+          TOOLS=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          "$TOOLS/apksigner" verify --verbose --print-certs "$APK" > candidate-evidence/apk-signature.txt
+          "$TOOLS/aapt" dump badging "$APK" > candidate-evidence/apk-badging.txt
+          grep -F "package: name='com.jubersaleem.mobilegamingstreamer.debug'" candidate-evidence/apk-badging.txt
+          grep -F 'certificate SHA-256 digest: 9d385472fd3ff39aea1f7925e708808e9c1a1869b849246d16f34fb579974e3b' candidate-evidence/apk-signature.txt
+          sha256sum "$APK" > candidate-evidence/apk-sha256.txt
+          cp app/build/outputs/apk/debug/output-metadata.json candidate-evidence/
+          VERSION=$(python3 -c 'import json; print(json.load(open("candidate-evidence/output-metadata.json"))["elements"][0]["versionName"])')
+          cp "$APK" "candidate-evidence/MobileGamingStreamer-${VERSION}-${GITHUB_SHA:0:12}-debug.apk"
+          {
+            echo '## Exact candidate APK identity'
+            echo "Source: $GITHUB_SHA"
+            cat candidate-evidence/build-start-utc.txt candidate-evidence/apk-sha256.txt
+            head -1 candidate-evidence/apk-badging.txt
+            cat candidate-evidence/apk-signature.txt
+          } >> "$GITHUB_STEP_SUMMARY"
+          HASH=$(sha256sum "$APK" | cut -d ' ' -f1)
+          CERT=$(grep 'certificate SHA-256 digest:' candidate-evidence/apk-signature.txt | head -1)
+          BUILT=$(cat candidate-evidence/build-start-utc.txt)
+          echo "::notice title=Candidate APK identity::source=$GITHUB_SHA; version=$VERSION; SHA256=$HASH; $CERT; build-start-UTC=$BUILT; JDK17; Gradle8.13"
+          echo 'ready=true' >> "$GITHUB_OUTPUT"
+      - name: Upload exact installable candidate and instrumentation APKs
+        uses: actions/upload-artifact@v4
+        with:
+          name: performance-candidate-${{ github.sha }}
+          path: |
+            app/build/outputs/apk/debug/*.apk
+            app/build/outputs/apk/androidTest/debug/*.apk
+            candidate-evidence/
+          if-no-files-found: error
+          retention-days: 30
+      - name: Repeat original continuous-chat class twenty times
+        shell: bash
+        run: |
+          set -euo pipefail
+          for iteration in $(seq 1 20); do
+            gradle :app:testDebugUnitTest --tests '*YouTubeContinuousChatTest' --rerun --daemon --console=plain > candidate-evidence/chat-repeat-${iteration}.log 2>&1
+            python3 scripts/phase48_test_evidence.py app/build/test-results candidate-evidence/chat-repeat-${iteration}.json > candidate-evidence/chat-repeat-${iteration}-summary.log
+          done
+          python3 -c 'import json, pathlib; files=list(pathlib.Path("candidate-evidence").glob("chat-repeat-*.json")); rows=[r for f in files for r in json.loads(f.read_text())]; print("::notice title=Chat repetition totals::"+json.dumps(dict(iterations=len(files), tests=sum(r["tests"] for r in rows), failures=sum(r["failures"]+r["errors"] for r in rows), skipped=sum(r["skipped"] for r in rows))))'
+      - name: Android unit tests and lint
+        if: ${{ always() && steps.apk.outputs.ready == 'true' }}
+        shell: bash
+        run: |
+          set -o pipefail
+          set +e
+          gradle :app:testDebugUnitTest :scene-engine:testDebugUnitTest :rtmp-transport:testDebugUnitTest :app:lintDebug :scene-engine:lintDebug :rtmp-transport:lintDebug --no-daemon --console=plain 2>&1 | tee candidate-evidence/tests-lint.log
+          RESULT=${PIPESTATUS[0]}
+          if [ "$RESULT" != 0 ]; then
+            DETAIL=$(tail -60 candidate-evidence/tests-lint.log | tr '\n' ' ')
+            echo "::warning title=Android verification failure::$DETAIL"
+          fi
+          exit "$RESULT"
+      - name: Expose compile and test failures without another build
+        if: failure()
+        shell: bash
+        run: |
+          python3 scripts/emit_test_failure_annotations.py app/build/test-results/testDebugUnitTest 30
+          python3 - <<'PYCODE'
+          from pathlib import Path
+          for name in ('build.log', 'tests-lint.log'):
+              path = Path('candidate-evidence') / name
+              if path.exists():
+                  lines = [line for line in path.read_text(errors='replace').splitlines() if line.startswith('e: ') or 'Execution failed for task' in line]
+                  for line in lines[:30]:
+                      print('::error::' + line.replace('%', '%25').replace('\r', '%0D'))
+          PYCODE
+      - name: Exact JUnit evidence
+        if: always()
+        run: python3 scripts/phase48_test_evidence.py . candidate-evidence/current-junit.json
+      - name: Preserve verification results even on failure
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: performance-verification-${{ github.sha }}
+          path: |
+            candidate-evidence/
+            **/build/test-results/**/*.xml
+            **/build/reports/lint-results-debug.*
+            app/build/outputs/roborazzi/reference_*.png
+          retention-days: 30
+  emulator:
+    needs: android
+    if: ${{ always() && needs.android.outputs.apk-ready == 'true' }}
+    timeout-minutes: 25
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/download-artifact@v4
+        with:
+          name: performance-candidate-${{ github.sha }}
+          path: candidate
+      - name: Download previous verified same-signed app for non-destructive upgrade check
+        uses: actions/download-artifact@v4
+        with:
+          name: performance-candidate-3d7f98f85e4b1149dac5ec50479840f8ccef83b0
+          run-id: 47181790176
+          github-token: ${{ github.token }}
+          path: installed-baseline
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Install, launch, and run native graphics/resource instrumentation
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p emulator-evidence
+          export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/candidate-avd"
+          export ANDROID_USER_HOME="$RUNNER_TEMP/candidate-android"
+          export ANDROID_EMULATOR_HOME="$ANDROID_USER_HOME"
+          mkdir -p "$ANDROID_AVD_HOME" "$ANDROID_USER_HOME"
+          sdkmanager 'system-images;android-35;google_apis;x86_64' 'emulator' 'platform-tools'
+          echo no | avdmanager create avd -n candidate -k 'system-images;android-35;google_apis;x86_64' --device pixel_7 --force --path "$ANDROID_AVD_HOME/candidate.avd"
+          test -f "$ANDROID_AVD_HOME/candidate.ini"
+          adb start-server
+          emulator -avd candidate -no-window -no-audio -no-boot-anim -no-snapshot -camera-back none -accel on -gpu swiftshader_indirect > emulator-evidence/emulator.log 2>&1 &
+          EMULATOR_PID=$!
+          diagnostics() {
+            RESULT=$?
+            adb logcat -d -s AndroidRuntime DEBUG libc > emulator-evidence/failure-runtime.txt || true
+            adb logcat -d -s MGS-DualEngine MediaProjectionManagerService VirtualDisplayAdapter DisplayManagerService > emulator-evidence/capture-platform.txt || true
+            python3 -c 'from pathlib import Path; t=Path("emulator-evidence/failure-runtime.txt").read_text()[-7000:]; [print("::notice title=Native runtime diagnostic::"+t[i:i+2500].replace("%","%25").replace("\n","%0A").replace("\r","%0D")) for i in range(0,len(t),2500)]'
+            {
+              echo '## Emulator execution evidence'
+              echo "Shell exit: $RESULT"
+              tail -100 emulator-evidence/emulator.log
+              if [ "$RESULT" != 0 ]; then
+                DETAIL=$(tail -15 emulator-evidence/emulator.log | tr '\n' ' ')
+                echo "::warning title=Emulator failure diagnostic::$DETAIL" >&2
+              fi
+              test ! -f emulator-evidence/launch.txt || cat emulator-evidence/launch.txt
+              test ! -f emulator-evidence/instrumentation.txt || cat emulator-evidence/instrumentation.txt
+              if [ "$RESULT" != 0 ] && [ -f emulator-evidence/instrumentation.txt ]; then
+                TEST_DETAIL=$(tail -c 2500 emulator-evidence/instrumentation.txt | tr '\n' ' ')
+                echo "::warning title=Instrumentation failure output::$TEST_DETAIL" >&2
+              fi
+            } >> "$GITHUB_STEP_SUMMARY"
+            kill "$EMULATOR_PID" || true
+          }
+          trap diagnostics EXIT
+          timeout 240 adb wait-for-device
+          timeout 300 bash -c 'until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 2; done'
+          echo "::notice title=Emulator stage::boot completed"
+          echo 'eeb3a3128f30ef0f17c2b4ce4d461e622914ddf6810d669d392e0561dfb89ad3  installed-baseline/app/build/outputs/apk/debug/app-debug.apk' | sha256sum -c -
+          adb install installed-baseline/app/build/outputs/apk/debug/app-debug.apk
+          adb shell "run-as com.jubersaleem.mobilegamingstreamer.debug sh -c 'mkdir -p files; echo preserved > files/qualification-upgrade-proof'"
+          adb install -r candidate/app/build/outputs/apk/debug/app-debug.apk
+          adb shell run-as com.jubersaleem.mobilegamingstreamer.debug cat files/qualification-upgrade-proof | tr -d '\r' | grep -x preserved
+          echo '::notice title=APK upgrade::Verified install over prior same-signed debug app; application-data sentinel preserved; no uninstall or clear-data'
+          adb install -r candidate/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+          adb shell am start -W -n com.jubersaleem.mobilegamingstreamer.debug/com.jubersaleem.mobilegamingstreamer.MainActivity | tee emulator-evidence/launch.txt
+          grep -q 'Status: ok' emulator-evidence/launch.txt
+          adb shell pidof com.jubersaleem.mobilegamingstreamer.debug > emulator-evidence/launch-pid.txt
+          test -s emulator-evidence/launch-pid.txt
+          echo "::notice title=Emulator stage::app installed; launch Status ok and live PID verified; starting instrumentation"
+          timeout 600 adb shell am instrument -r -w -e class com.jubersaleem.mobilegamingstreamer.capture.EncodedProjectionFreshnessTest,com.jubersaleem.mobilegamingstreamer.capture.IndependentProjectionStartupTest,com.jubersaleem.mobilegamingstreamer.capture.IsolatedEncoderSurfaceTest,com.jubersaleem.mobilegamingstreamer.capture.EncoderWorkloadStartupTest,com.jubersaleem.mobilegamingstreamer.capture.DirectSceneGpuTest,com.jubersaleem.mobilegamingstreamer.capture.DestinationSceneGpuTest com.jubersaleem.mobilegamingstreamer.debug.test/androidx.test.runner.AndroidJUnitRunner | tee emulator-evidence/instrumentation.txt
+          python3 scripts/verify_candidate_instrumentation.py emulator-evidence/instrumentation.txt
+          adb logcat -d -s AndroidRuntime > emulator-evidence/runtime.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: performance-emulator-${{ github.sha }}
+          path: emulator-evidence/
+          retention-days: 30

@@ -1,0 +1,19 @@
+{
+  "run": 47181790176,
+  "source": "3d7f98f85e4b1149dac5ec50479840f8ccef83b0",
+  "job": 144523022083,
+  "annotations": [
+    {
+      "message": "{\"app\": {\"tests\": 2791, \"failures\": 0, \"errors\": 0, \"skipped\": 0}, \"rtmp-transport\": {\"tests\": 67, \"failures\": 0, \"errors\": 0, \"skipped\": 0}, \"scene-engine\": {\"tests\": 231, \"failures\": 0, \"errors\": 0, \"skipped\": 0}}",
+      "title": "JUnit counts"
+    },
+    {
+      "message": "{\"iterations\": 20, \"tests\": 80, \"failures\": 0, \"skipped\": 0}",
+      "title": "Chat repetition totals"
+    },
+    {
+      "message": "source=3d7f98f85e4b1149dac5ec50479840f8ccef83b0; version=0.5.77-debug; SHA256=eeb3a3128f30ef0f17c2b4ce4d461e622914ddf6810d669d392e0561dfb89ad3; V2 Signer: certificate SHA-256 digest: 9d385472fd3ff39aea1f7925e708808e9c1a1869b849246d16f34fb579974e3b; build-start-UTC=2026-12-03T19:09:46Z; JDK17; Gradle8.13",
+      "title": "Candidate APK identity"
+    }
+  ]
+}

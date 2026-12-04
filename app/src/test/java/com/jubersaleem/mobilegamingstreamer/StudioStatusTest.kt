@@ -2,11 +2,19 @@ package com.jubersaleem.mobilegamingstreamer
 
 import android.media.MediaRecorder
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class StudioStatusTest {
+    @Test fun activeButVideoStarvedIsDegradedNotLiveOrDisconnected() {
+        val kind = classifyBroadcastStatus(BroadcastStatusMessages.DEGRADED_PREFIX + "video starved", true, false)
+        assertEquals(BroadcastStatusKind.DEGRADED, kind)
+        assertTrue(broadcastAnnouncement(kind, "video starved").contains("degraded"))
+    }
+
     @Test
     fun liveSessionAlwaysWinsClassification() {
         assertEquals(
@@ -81,11 +89,11 @@ class StudioStatusTest {
     }
 
     @Test
-    fun reconnectProgressMessagesAreStarting() {
+    fun singleOutputRetryKeepsItsExistingStartingKind() {
+        // Custom RTMP and YouTube Direct publish this line. Its label must not change.
         listOf(
             com.jubersaleem.mobilegamingstreamer.capture.StreamConnectionPolicy.reconnectMessage(1),
-            com.jubersaleem.mobilegamingstreamer.capture.StreamConnectionPolicy.reconnectMessage(5),
-            BroadcastStatusMessages.RECONNECTED_WAITING
+            com.jubersaleem.mobilegamingstreamer.capture.StreamConnectionPolicy.reconnectMessage(5)
         ).forEach { message ->
             assertTrue(message, isStartingBroadcastMessage(message))
             assertEquals(
@@ -93,6 +101,60 @@ class StudioStatusTest {
                 classifyBroadcastStatus(message, active = false, starting = true)
             )
         }
+    }
+
+    @Test
+    fun dualAggregateRetryLineIsReconnecting() {
+        val message = BroadcastStatusMessages.DUAL_RECONNECTING_PREFIX + "yt: live • rtmp: reconnecting"
+        assertTrue(message, isStartingBroadcastMessage(message))
+        assertEquals(
+            BroadcastStatusKind.RECONNECTING,
+            classifyBroadcastStatus(message, active = false, starting = true)
+        )
+    }
+
+    /** Recovered, but still waiting for frames: a startup-phase line, not an active retry. */
+    @Test
+    fun reconnectedWaitingForFramesStaysStarting() {
+        assertEquals(
+            BroadcastStatusKind.STARTING,
+            classifyBroadcastStatus(BroadcastStatusMessages.RECONNECTED_WAITING, active = false, starting = true)
+        )
+    }
+
+    /**
+     * A partly live dual session is running, never LIVE and never CONNECTING.
+     * Its message also contains per-output wording ("connecting", "failed") that
+     * must not decide the kind.
+     */
+    @Test
+    fun partlyLiveIsPartialWhateverTheOutputWording() {
+        val message = BroadcastStatusMessages.partlyLive(1, 2) +
+            " · yt: live • rtmp: failed (the stream connection dropped)"
+        listOf(true, false).forEach { starting ->
+            assertEquals(
+                message, BroadcastStatusKind.PARTIAL,
+                classifyBroadcastStatus(message, active = false, starting = starting)
+            )
+        }
+        assertFalse(BroadcastStatusKind.PARTIAL == BroadcastStatusKind.LIVE)
+        assertFalse(BroadcastStatusKind.PARTIAL == BroadcastStatusKind.STARTING)
+    }
+
+    @Test
+    fun partlyLiveAnnouncementNeverSaysYouAreLive() {
+        val text = broadcastAnnouncement(BroadcastStatusKind.PARTIAL, BroadcastStatusMessages.partlyLive(1, 2))
+        assertFalse(text, text.equals("You are live", ignoreCase = true))
+        assertTrue(text, text.startsWith("Partly live"))
+    }
+
+    @Test
+    fun reconnectingDualSessionIsReconnectingKind() {
+        val message = "Reconnecting · yt: live • rtmp: reconnecting (attempt 1 of 5)"
+        assertEquals(
+            BroadcastStatusKind.RECONNECTING,
+            classifyBroadcastStatus(message, active = false, starting = true)
+        )
     }
 
     @Test
@@ -229,4 +291,32 @@ class StudioStatusTest {
         assertEquals("Chat this session: 3 (YT 3 • TW 0)", sessionChatLine(3L, 0L))
         assertEquals("Chat this session: 5 (YT 2 • TW 3)", sessionChatLine(2L, 3L))
     }
+
+    // ---- P0 GO-LIVE: the Direct phase line (GO LIVE card) ----
+
+    @Test
+    fun failedPhaseIsNeverRenderedAsIdle() {
+        val line = directPhaseLine("FAILED", "YouTube API quota is exhausted for today.")
+        assertNotNull(line)
+        assertTrue(line!!.contains("FAILED"))
+        assertTrue(line.contains("quota"))
+        // Blank detail still names the failure honestly.
+        assertTrue(directPhaseLine("FAILED", "  ")!!.contains("startup stopped"))
+    }
+
+    @Test
+    fun inFlightPhasesShowTheirStage() {
+        assertEquals(
+            "YouTube Direct: PROVISIONING — Waiting for YouTube sign-in…",
+            directPhaseLine("PROVISIONING", "Waiting for YouTube sign-in…")
+        )
+        assertEquals("YouTube Direct: STARTING", directPhaseLine("STARTING", ""))
+    }
+
+    @Test
+    fun idleWithNoDetailRendersNothing() {
+        assertNull(directPhaseLine("IDLE", ""))
+        assertNotNull(directPhaseLine("IDLE", "leftover detail"))
+    }
 }
+

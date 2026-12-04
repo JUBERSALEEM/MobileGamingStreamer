@@ -1,0 +1,42 @@
+{
+  "repository": "https://github.com/pedroSG94/RootEncoder",
+  "commit": "cca548ab7942ab50d34dede272d5da90d46c6b67",
+  "scope": "Public source evidence only, not resolved application binary",
+  "files": [
+    {
+      "path": "common/src/main/java/com/pedro/common/socket/java/TcpStreamSocketJava.kt",
+      "sha256": "910416880a90b6e96e4eb6c8e637de553b7eaefe4a87b07241c6c99c9591a8fe",
+      "bytes": 1520
+    },
+    {
+      "path": "common/src/main/java/com/pedro/common/socket/ktor/TcpStreamSocketKtor.kt",
+      "sha256": "3284886d5e7f9597d4f7013ceefaf213c94971a49624ebe5b26b01148d250fd6",
+      "bytes": 1309
+    },
+    {
+      "path": "common/src/main/java/com/pedro/common/socket/base/StreamSocket.kt",
+      "sha256": "2ec3c898a523730a881be9d804618dad0534d640456df79e661a1e2a83c245ed",
+      "bytes": 2371
+    },
+    {
+      "path": "common/src/main/java/com/pedro/common/base/BaseSender.kt",
+      "sha256": "d01beeffe3cf6c3311f7764a030a1c83a791ee2cfafaeb03e181ca341b2c0754",
+      "bytes": 6982
+    },
+    {
+      "path": "encoder/src/main/java/com/pedro/encoder/input/audio/MicrophoneManager.java",
+      "sha256": "403106afeb120e6f31da83686f11c210641c5d87c006bfade8656a96db357ee8",
+      "bytes": 14465
+    },
+    {
+      "path": "encoder/src/main/java/com/pedro/encoder/video/VideoEncoder.java",
+      "sha256": "c19c40b3a6ea048673ba55132d762352b278b39523407a44b4da63203021f815",
+      "bytes": 20364
+    },
+    {
+      "path": "encoder/src/main/java/com/pedro/encoder/audio/AudioEncoder.java",
+      "sha256": "c04910915e48832fb332d0fa086309f952a93626f9ee38cbbb7c468a3c2d2aab",
+      "bytes": 6856
+    }
+  ]
+}

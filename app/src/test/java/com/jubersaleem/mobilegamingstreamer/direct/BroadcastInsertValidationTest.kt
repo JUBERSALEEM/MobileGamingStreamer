@@ -168,4 +168,23 @@ class BroadcastInsertValidationTest {
         assertEquals("liveStreamingNotEnabled", error.reason)
         assertEquals(DirectErrors.Kind.ELIGIBILITY, DirectErrors.fromApi(error).kind)
     }
+    @Test fun managedStartupIsRequestedAndValidated() {
+        val transport = FakeTransport { _, _ ->
+            HttpTransport.Result(200, broadcastResponse(autoStart = false))
+        }
+        val result = YouTubeDirectApi.insertBroadcast(
+            transport, "tok", "T", "d", "private", "2026-01-01T00:00:00Z", enableAutoStart = false)
+        assertTrue(result is YouTubeChatApi.ApiOutcome.Ok)
+        assertTrue(transport.lastPostBody.contains("\"enableAutoStart\":false"))
+    }
+
+    @Test fun explicitStartupModeContradictionFailsBeforeCaptureStarts() {
+        val transport = FakeTransport { _, _ ->
+            HttpTransport.Result(200, broadcastResponse(autoStart = true))
+        }
+        val result = YouTubeDirectApi.insertBroadcast(
+            transport, "tok", "T", "d", "private", "2026-01-01T00:00:00Z", enableAutoStart = false)
+        assertTrue(result is YouTubeChatApi.ApiOutcome.Error)
+        assertEquals("startupModeRejected", (result as YouTubeChatApi.ApiOutcome.Error).error.reason)
+    }
 }

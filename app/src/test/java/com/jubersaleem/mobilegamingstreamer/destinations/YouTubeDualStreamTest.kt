@@ -23,11 +23,15 @@ class YouTubeDualStreamTest {
     private val backupHost = "rtmp://b.rtmp.youtube.com/live2"
     private val rtmpsHost = "rtmps://a.rtmps.youtube.com:443/live2"
 
+    // The vertical feed's ingest: YouTube's backup RTMPS address. The real URL is
+    // user-supplied from Live Control Room; this constant is a fixture only.
+    private val verticalHost = "rtmps://b.rtmps.youtube.com:443/live2"
+
     private fun direct(key: String = directKey) = PlannedEndpoint(
         "YouTube", PlannedEndpoint.Role.DIRECT_YOUTUBE, "$primaryHost/$key"
     )
 
-    private fun vertical(url: String = "$rtmpsHost/$verticalKey") = PlannedEndpoint(
+    private fun vertical(url: String = "$verticalHost/$verticalKey") = PlannedEndpoint(
         "YouTube vertical", PlannedEndpoint.Role.DUAL_VERTICAL, url
     )
 
@@ -35,14 +39,24 @@ class YouTubeDualStreamTest {
         "Custom", PlannedEndpoint.Role.CUSTOM, url
     )
 
-    // Item 1: the reported failure. Direct plus Custom on YouTube's primary ingest.
     @Test
-    fun reportedFailureDirectPlusCustomOnPrimaryIngestIsRefused() {
-        val reason = YouTubeDualStreamPolicy.preflight(listOf(direct(), custom(primaryHost + "/" + customKey)))
-        assertNotNull(reason)
-        assertTrue(reason!!.contains("More than one ingestion is using the primary URL"))
-        assertFalse("reason must not echo a key", reason.contains(customKey))
-        assertFalse("reason must not echo a key", reason.contains(directKey))
+    fun directAndDistinctManualKeyMayShareEveryYouTubeHost() {
+        for (host in listOf(primaryHost, backupHost, rtmpsHost)) {
+            assertNull(YouTubeDualStreamPolicy.preflight(listOf(direct(), custom("$host/$customKey"))))
+            val collision = YouTubeDualStreamPolicy.preflight(listOf(direct(), custom("$host/$directKey")))
+            assertNotNull(collision)
+            assertFalse(collision!!.contains(directKey))
+        }
+    }
+
+    @Test
+    fun dualLiveTransitionWaitsForBothFeedsInEitherOrder() {
+        val horizontal = CustomDestinationPolicy.YOUTUBE_ID
+        assertFalse(YouTubeDualStreamPolicy.readyForLiveTransition(emptySet(), true))
+        assertFalse(YouTubeDualStreamPolicy.readyForLiveTransition(setOf(horizontal), true))
+        assertFalse(YouTubeDualStreamPolicy.readyForLiveTransition(setOf("youtube_vertical"), true))
+        assertTrue(YouTubeDualStreamPolicy.readyForLiveTransition(setOf(horizontal, "youtube_vertical"), true))
+        assertTrue(YouTubeDualStreamPolicy.readyForLiveTransition(setOf(horizontal), false))
     }
 
     // Item 2: the same key on two YouTube targets is a duplicate, whatever the host form.
@@ -74,14 +88,17 @@ class YouTubeDualStreamTest {
         assertNull(YouTubeDualStreamPolicy.preflight(listOf(direct(), vertical())))
     }
 
-    // Item 6: the backup ingest is never the vertical target.
+    // Item 6: the backup ingest is the vertical target (the primary stays with the horizontal feed).
     @Test
-    fun backupIngestIsRejectedAsVertical() {
-        val reason = YouTubeDualStreamPolicy.preflight(
-            listOf(direct(), vertical("$backupHost/$verticalKey"))
+    fun backupIngestIsAcceptedAsVertical() {
+        assertNull(
+            YouTubeDualStreamPolicy.preflight(listOf(direct(), vertical("$backupHost/$verticalKey")))
         )
-        assertNotNull(reason)
-        assertTrue(reason!!.contains("backup ingest"))
+    }
+
+    @Test
+    fun primaryIngestWithDistinctKeyIsAcceptedAsVertical() {
+        assertNull(YouTubeDualStreamPolicy.preflight(listOf(direct(), vertical("$rtmpsHost/$verticalKey"))))
     }
 
     // Item 7: the vertical feed cannot start without the horizontal YouTube feed.
@@ -96,7 +113,7 @@ class YouTubeDualStreamTest {
     @Test
     fun verticalWithHorizontalKeyIsRefused() {
         val reason = YouTubeDualStreamPolicy.preflight(
-            listOf(direct(), vertical("$rtmpsHost/$directKey"))
+            listOf(direct(), vertical("$verticalHost/$directKey"))
         )
         assertNotNull(reason)
         assertTrue(reason!!.contains("same stream key"))
@@ -105,7 +122,7 @@ class YouTubeDualStreamTest {
     // Item 9: the vertical feed needs a key segment, not only a server.
     @Test
     fun verticalWithoutKeyIsRefused() {
-        val reason = YouTubeDualStreamPolicy.preflight(listOf(direct(), vertical(rtmpsHost)))
+        val reason = YouTubeDualStreamPolicy.preflight(listOf(direct(), vertical(verticalHost)))
         assertNotNull(reason)
         assertTrue(reason!!.contains("second stream key is missing"))
     }
@@ -124,7 +141,7 @@ class YouTubeDualStreamTest {
     @Test
     fun twoVerticalsAreRefused() {
         val second = PlannedEndpoint(
-            "Second vertical", PlannedEndpoint.Role.DUAL_VERTICAL, "$rtmpsHost/fake-third-key-0004"
+            "Second vertical", PlannedEndpoint.Role.DUAL_VERTICAL, "$verticalHost/fake-third-key-0004"
         )
         val reason = YouTubeDualStreamPolicy.preflight(listOf(direct(), vertical(), second))
         assertNotNull(reason)
@@ -168,9 +185,9 @@ class YouTubeDualStreamTest {
         assertNull(DestinationProfileRules.validate(horizontal))
         assertNull(DestinationProfileRules.validate(vertical))
         assertEquals(Pair(2560, 1440), horizontal.dimensions())
-        assertEquals(60, horizontal.fps)
-        assertEquals(Pair(1080, 1920), vertical.dimensions())
-        assertEquals(60, vertical.fps)
+        assertEquals(30, horizontal.fps)
+        assertEquals(Pair(1440, 2560), vertical.dimensions())
+        assertEquals(30, vertical.fps)
         assertEquals(ScalingMode.FIT, vertical.scaling)
     }
 
@@ -188,5 +205,13 @@ class YouTubeDualStreamTest {
         assertTrue(steps.contains("rtmps://"))
         assertTrue(steps.contains("second stream key"))
         assertTrue(steps.contains("before the broadcast starts"))
+    }
+
+    @Test
+    fun studioSetupStepsStatePrerequisitesForVerticalLayoutEditing() {
+        val steps = YouTubeDualStreamPolicy.STUDIO_SETUP_STEPS.joinToString("\n")
+        assertTrue(steps.contains("Manage page"))
+        assertTrue(steps.contains("Autostart"))
+        assertTrue(steps.contains("standard dynamic range"))
     }
 }

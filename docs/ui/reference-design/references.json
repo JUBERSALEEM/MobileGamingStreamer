@@ -1,0 +1,59 @@
+{
+  "origin": "Nine user-provided visual references; not candidate renders.",
+  "images": [
+    {
+      "file": "Screenshot_20261201_070148_Google.jpg",
+      "width": 1440,
+      "height": 3120,
+      "sha256": "6d68816b3b6f0bde6e8d66f0189d6ec4f8cb7770d1241a4159ac5f82165180f4"
+    },
+    {
+      "file": "Screenshot_20261201_070158_Google.jpg",
+      "width": 1440,
+      "height": 3120,
+      "sha256": "bc14392b4f27c3709b1bf96b573afe0630c7e7cb968e4cddcd2e3f769ac3eaa6"
+    },
+    {
+      "file": "Screenshot_20261201_070208_Google.jpg",
+      "width": 1440,
+      "height": 3120,
+      "sha256": "7615e52e3a12bf3a1f6cd055e2b91d8819ce23426e75d2e77ae04538ee1f6d7d"
+    },
+    {
+      "file": "Screenshot_20261201_070234_Google.jpg",
+      "width": 1440,
+      "height": 3120,
+      "sha256": "888c8691071dba94ba08d04acac0bc33f7d183805ab68221b10e30af4580bca0"
+    },
+    {
+      "file": "Screenshot_20261201_070238_Google.jpg",
+      "width": 1440,
+      "height": 3120,
+      "sha256": "8481aafb6957a6c76c6594ffb2ab47499714ef0e48a0c014670e73da1d72f708"
+    },
+    {
+      "file": "Screenshot_20261201_070243_Google.jpg",
+      "width": 1440,
+      "height": 3120,
+      "sha256": "d142db120adb49c9b44789041e5ac527039ccfe6fda57b3ddc33bee4a617a86e"
+    },
+    {
+      "file": "Screenshot_20261201_070306_Google.jpg",
+      "width": 1440,
+      "height": 3120,
+      "sha256": "db02e0e9daeb5705e1a4074dd20b4f40884e6cedb79b55ecfec901accecc251d"
+    },
+    {
+      "file": "Screenshot_20261201_070312_Google.jpg",
+      "width": 1440,
+      "height": 3120,
+      "sha256": "1f9ac793a38b11795316551b7d6a07ae5cc42918fa7e2d8df04442bddca89e3b"
+    },
+    {
+      "file": "Screenshot_20261201_070321_Google.jpg",
+      "width": 1440,
+      "height": 3120,
+      "sha256": "8255ddef7c6f361138e6aacf48af03552b1a7ebe34fa9dae351e140dd9542bdf"
+    }
+  ]
+}

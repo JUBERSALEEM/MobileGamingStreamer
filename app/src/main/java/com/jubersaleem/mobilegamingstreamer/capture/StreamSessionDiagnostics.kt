@@ -14,6 +14,7 @@ data class DiagnosticEvent(
 
 /** Stable diagnostic event ids, so logs and bug reports stay comparable across versions. */
 object DiagnosticEventId {
+    const val CAPTURE_STAGE = "capture_stage"
     const val SESSION_STARTED = "session_started"
     const val STREAM_CONFIRMED = "stream_confirmed"
     const val CONNECTION_FAILED = "connection_failed"
@@ -46,7 +47,7 @@ object DiagnosticEventId {
 
 private val RtmpUrlPattern = Regex("(?i)rtmps?://\\S+")
 private val SecretAssignmentPattern =
-    Regex("(?i)\\b([\\w-]*key|password|passwd|secret|token)\\s*[\"']?\\s*[:=]\\s*(\"[^\"]*\"|'[^']*'|\\S+)")
+    Regex("(?i)\\b([\\w-]*key|password|passwd|[\\w-]*secret|[\\w-]*token)\\s*[\"']?\\s*[:=]\\s*(\"[^\"]*\"|'[^']*'|\\S+)")
 
 /**
  * Redact credentials and connection secrets from diagnostic text. RTMP(S)
@@ -57,8 +58,13 @@ private val SecretAssignmentPattern =
  * [StreamSessionDiagnostics.record] boundary, so no call site can leak by
  * omission. Pure function with no Android dependencies.
  */
+private val HttpUrlPattern = Regex("""(?i)https?://[^\s"']+""")
+private val BearerPattern = Regex("""(?i)Bearer\s+[A-Za-z0-9\-._~+/=]+""")
+
 fun sanitizeDiagnosticText(text: String): String =
     RtmpUrlPattern.replace(text, "<url-redacted>")
+        .let { HttpUrlPattern.replace(it, "<url-redacted>") }
+        .let { BearerPattern.replace(it, "Bearer <redacted>") }
         .let { SecretAssignmentPattern.replace(it, "$1=<redacted>") }
 
 /**

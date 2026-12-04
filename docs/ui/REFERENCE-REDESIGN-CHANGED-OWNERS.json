@@ -1,0 +1,106 @@
+{
+  "note": "Only files changed during this UI request; not the full pre-existing worktree. No Android render approval.",
+  "owners": [
+    {
+      "file": "app/src/main/java/com/jubersaleem/mobilegamingstreamer/AetherSettingsPage.kt",
+      "beforeSha256": "f65cf9ea9e65d591a550a979718f4a25d633898b26d1d810e6befd88afe548ba",
+      "afterSha256": "a06847055a1218e63dd6f9a3595a3c3eee64e5440f34dd8c5dbe4b469207f925"
+    },
+    {
+      "file": "app/src/main/java/com/jubersaleem/mobilegamingstreamer/ClayComponents.kt",
+      "beforeSha256": "dbd71762d77d42b1fabd156dfe0d72bfcca12a2c8252b1ca428dc041d0963b91",
+      "afterSha256": "7cc32a3dfb76dbaa37d0b8ee2ed77c09ea98a518dc283fbddc7abebe6871ac29"
+    },
+    {
+      "file": "app/src/main/java/com/jubersaleem/mobilegamingstreamer/ClayStudioMaterial.kt",
+      "beforeSha256": "a0701bde19fe4d5452b9ab02796a605369455978c8b57d6dc5c80329fc479f90",
+      "afterSha256": "8f1017c4efd132b402afca9e1b6bb83660aabce2eebffe7028f17c0649700ef6"
+    },
+    {
+      "file": "app/src/main/java/com/jubersaleem/mobilegamingstreamer/DiagnosticsPage.kt",
+      "beforeSha256": "c1f6a83f4eaeee7ebc7fef53b6ce8c55c461b7cddf30c9796ea4abbb46aaba5f",
+      "afterSha256": "0c5380779f5a5514f9d58175e70ec81bd1025cae348e7fc1e80c1ef2b76add15"
+    },
+    {
+      "file": "app/src/main/java/com/jubersaleem/mobilegamingstreamer/NeuEngineSpec.kt",
+      "beforeSha256": "576b246bf9bd9e32152798427b39dd8f69dde5ba0bad264ce90a590786057265",
+      "afterSha256": "0b49696588c5ea2173aeffffaa84c7a85c7af807cc6f6a2536d15e0bf876c9f3"
+    },
+    {
+      "file": "app/src/main/java/com/jubersaleem/mobilegamingstreamer/NeuReferencePalette.kt",
+      "beforeSha256": "bffbf955cba16ad24b03da0ded66f2d05cdfa1ca3f0f7c9c5db3cb9ebe728db1",
+      "afterSha256": "74198315a401073978a8d43d09fac3d1f0e1ea2c565c8f057b4d9e9eafbaa725"
+    },
+    {
+      "file": "app/src/main/java/com/jubersaleem/mobilegamingstreamer/ProductPages.kt",
+      "beforeSha256": "1d752feec0fe37573fbf5d03f4c78346f38ecdb3aa2344103e8119dea0072725",
+      "afterSha256": "545778f1cddbbffd6f6680602589eed916c2097bed6580962bf57d09cd9e8eed"
+    },
+    {
+      "file": "app/src/main/java/com/jubersaleem/mobilegamingstreamer/StreamControlCentre.kt",
+      "beforeSha256": "3f243eac54003806a5a95096f3d949b95df94c34c0a966414f70f8f9ef5a1fcc",
+      "afterSha256": "c2d10d8018bfb134748558789e6346ac45cde7f70821a04809b54b456f5e1690"
+    },
+    {
+      "file": "app/src/main/java/com/jubersaleem/mobilegamingstreamer/StudioPages.kt",
+      "beforeSha256": "d63d72d413b0da6271fd5dd8d0d233980bc259c14438a2c45eb9805af6c80aa3",
+      "afterSha256": "660543719bf25d21dc46ed32e7479448cd42a4b70fbfef2a68bb5ce9bb932f28"
+    },
+    {
+      "file": "app/src/main/java/com/jubersaleem/mobilegamingstreamer/StudioTopPanel.kt",
+      "beforeSha256": "3444d104802ea7f9333c2c74c02fd567e4e753b78ac440942d5fe7e236986cd7",
+      "afterSha256": "9c57bd3e04598ac2edeca9e616b11300fc80de55659fca6257a4405e2a12c521"
+    },
+    {
+      "file": "app/src/main/java/com/jubersaleem/mobilegamingstreamer/StudioTypography.kt",
+      "beforeSha256": "4a901474636e6b266e284c8a4bbc5a2c7b0a461a27a9a86ba14236913fe75f43",
+      "afterSha256": "4326e46d31b4318bec42245ea789144eb7d10494a57ce7f6befb387bf20a169d"
+    },
+    {
+      "file": "app/src/main/java/com/jubersaleem/mobilegamingstreamer/overlay/FloatingAudioPanel.kt",
+      "beforeSha256": "25bef4b52b15c6fda9f45592914ce3c76bc925bd03e69dc892784ab8b829442a",
+      "afterSha256": "379d7caf4c955b4ec97dce405f7d22ac62ab13f78183393c6f4def90cda1641c"
+    },
+    {
+      "file": "app/src/main/java/com/jubersaleem/mobilegamingstreamer/overlay/LiveDashboardView.kt",
+      "beforeSha256": "619da7e7e3dbaec8ba48a691c9a9614f4f0c7f6066cc614af52ff8fc673dcda0",
+      "afterSha256": "ea17af1c7e4fd197eb7165f58526bb2fc5dc141ac35589affbd8dd8d9ca79572"
+    },
+    {
+      "file": "app/src/main/java/com/jubersaleem/mobilegamingstreamer/overlay/OverlayStudioDrawable.kt",
+      "beforeSha256": "ec44c81fa78f29cf6b979b90ddb03d2f73ec363cbed7a243b787b4dae4064709",
+      "afterSha256": "f8413c255c4c4f7fd57bf85bd1425620092f2327e48854e0ba582f463c20c64f"
+    },
+    {
+      "file": "app/src/main/java/com/jubersaleem/mobilegamingstreamer/studio/ReferenceSceneStudio.kt",
+      "beforeSha256": "ce72d78e241ac3e59b0172afc554a95cd8166da54e81be19b656763f7d0ee009",
+      "afterSha256": "93dbb66b1d526202fa86eff71de04ec43f4412b342b5c29dcaefaf5520bc1866"
+    },
+    {
+      "file": "app/src/main/java/com/jubersaleem/mobilegamingstreamer/studio/SceneStudioHome.kt",
+      "beforeSha256": "cbd0830488800f5d975930317a1de437a768604700bbc8866562080bb34ed564",
+      "afterSha256": "7d95eb8456fc9999590c21cec6be8a2a843f058c961212fca97583225b776df0"
+    },
+    {
+      "file": "app/src/test/java/com/jubersaleem/mobilegamingstreamer/NeuReferencePaletteTest.kt",
+      "beforeSha256": "141688d34327469d882e84ad9015dcc5f99e593243a4e177c4801dc37f54bea5",
+      "afterSha256": "8eda2920d093f737cf907ee57fa264661aab153222bcd5e6e83dd00d49198a29"
+    },
+    {
+      "file": "app/src/test/java/com/jubersaleem/mobilegamingstreamer/studio/uitest/MaterialReferenceScreenshotTest.kt",
+      "beforeSha256": "b1f22c2037432e5c4096f836fb354e3bd2496ad7166307a1d4effa0d6c1add84",
+      "afterSha256": "d866941ba67951fac42a2df1b404a810a9b9a1075386c689aebd01f3c154dbd3"
+    },
+    {
+      "file": "scene-engine/src/main/java/com/arcstream/studio/ui/components/NeumorphicComponents.kt",
+      "beforeSha256": "c85f44e118fa5f685c65afec6b95960fadf6a3251566c1f76a598d05ebce5479",
+      "afterSha256": "0425f6eb053840012e0aa8eb46e246ac796150c2ef62b3c4b98b6ae8a374f38e"
+    },
+    {
+      "file": "scene-engine/upstream-manifest.json",
+      "beforeSha256": "a662767eac2ee4290812d1e61249313dec21236617090714ec62b629efba2914",
+      "afterSha256": "248ac8edb7c538dd59d5568fa57f00c9810ab9a7bc613defb389f8d8e7f12baa"
+    }
+  ],
+  "whitespaceFindings": []
+}

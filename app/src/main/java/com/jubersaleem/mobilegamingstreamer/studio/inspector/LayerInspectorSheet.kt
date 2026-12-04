@@ -1,5 +1,9 @@
 package com.jubersaleem.mobilegamingstreamer.studio.inspector
 
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactSpace
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactCorner
+import com.jubersaleem.mobilegamingstreamer.sceneengine.compactSp
+
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -137,15 +141,15 @@ internal fun LayerInspectorSheet(
         containerColor = p.surface
     ) {
         LazyColumn(
-            modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            modifier = Modifier.padding(horizontal = 16.compactSpace).padding(bottom = 24.compactSpace),
+            verticalArrangement = Arrangement.spacedBy(14.compactSpace)
         ) {
             item {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         text = "INSPECTOR",
                         color = p.muted,
-                        fontSize = 9.sp,
+                        fontSize = 9.compactSp,
                         fontWeight = FontWeight.ExtraBold,
                         letterSpacing = 1.1.sp,
                         modifier = Modifier.weight(1f)
@@ -161,7 +165,7 @@ internal fun LayerInspectorSheet(
                 Text(
                     text = LayerManagerPolicy.layerTitle(layer) + " • " + layer.id,
                     color = p.text,
-                    fontSize = 13.sp,
+                    fontSize = 13.compactSp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1
                 )
@@ -171,7 +175,7 @@ internal fun LayerInspectorSheet(
                     text = if (sourceName == null) "Standalone placement (content stored on the layer)"
                     else "Source: $sourceName (edits here move only this placement)",
                     color = p.muted,
-                    fontSize = 11.sp
+                    fontSize = 11.compactSp
                 )
             }
             item {
@@ -254,7 +258,7 @@ private fun SectionLabel(text: String) {
     Text(
         text = text,
         color = p.muted,
-        fontSize = 9.sp,
+        fontSize = 9.compactSp,
         fontWeight = FontWeight.ExtraBold,
         letterSpacing = 1.1.sp
     )
@@ -281,7 +285,7 @@ private fun GeometrySection(
     val anchorRect = remember(canvas, measuredPx, spec) {
         SceneOverlayStack.placeRect(canvas, measuredPx, spec)
     }
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.compactSpace)) {
         SectionLabel("GEOMETRY")
         // K5: locked layers show identity only — geometry edits stay
         // rejected (unlock in the Layer Manager).
@@ -289,7 +293,7 @@ private fun GeometrySection(
             Text(
                 text = "Locked — unlock in the Layer Manager to edit geometry.",
                 color = p.warning,
-                fontSize = 11.sp
+                fontSize = 11.compactSp
             )
             return@Column
         }
@@ -297,7 +301,7 @@ private fun GeometrySection(
             Text(
                 text = "Placement invalid — anchor geometry unavailable.",
                 color = p.warning,
-                fontSize = 11.sp
+                fontSize = 11.compactSp
             )
             return@Column
         }
@@ -305,7 +309,7 @@ private fun GeometrySection(
             text = "Pixels on $refWidthPx × $refHeightPx $orientationLabel canvas" +
                 " • X/Y = frame center • aspect locked",
             color = p.muted,
-            fontSize = 10.sp
+            fontSize = 10.compactSp
         )
         val quad = remember(anchorRect, layer.transform) {
             FloatArray(8).also { SceneInspector.homeQuad(anchorRect, layer.transform, it) }
@@ -332,7 +336,7 @@ private fun GeometrySection(
         var draftH by remember(layer.id, layer.transform, applyCount) {
             mutableStateOf(actualH.toString())
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.compactSpace)) {
             ClayTextField(
                 value = draftX,
                 onValueChange = { draftX = it },
@@ -348,7 +352,7 @@ private fun GeometrySection(
                 mono = true
             )
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.compactSpace)) {
             ClayTextField(
                 value = draftW,
                 onValueChange = { draftW = it },
@@ -483,7 +487,7 @@ private fun ContentSection(
     onLayerScaleMode: (String, String, SceneScaleMode) -> Unit
 ) {
     val p = LocalMgsPalette.current
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.compactSpace)) {
         SectionLabel("CONTENT")
         if (layer.kind == SceneLayerKind.IMAGE) {
             ImageLayerThumbnail(
@@ -507,7 +511,7 @@ private fun ContentSection(
             Text(
                 text = InspectorPolicy.staticNote(layer.kind) ?: "",
                 color = p.muted,
-                fontSize = 11.sp
+                fontSize = 11.compactSp
             )
         } else {
             ClayTextField(
@@ -519,7 +523,7 @@ private fun ContentSection(
                 Text(
                     text = InspectorPolicy.sharedSourceNote(),
                     color = p.muted,
-                    fontSize = 11.sp
+                    fontSize = 11.compactSp
                 )
             }
         }
@@ -543,23 +547,23 @@ private fun SourceSection(
     onClearOverride: (String, String) -> Unit
 ) {
     val p = LocalMgsPalette.current
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.compactSpace)) {
         SectionLabel("SOURCE")
         if (linkedSource != null) {
             Text(
                 text = InspectorPolicy.sourceLine(linkedSource.name, linkedSource.implicit, sourceRefCount),
                 color = p.muted,
-                fontSize = 11.sp
+                fontSize = 11.compactSp
             )
             if (InspectorPolicy.hasOverride(layer)) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(10.compactSpace)
                 ) {
                     Text(
                         text = InspectorPolicy.overrideNote(),
                         color = p.muted,
-                        fontSize = 11.sp,
+                        fontSize = 11.compactSp,
                         modifier = Modifier.weight(1f)
                     )
                     ClayButton(
@@ -581,7 +585,7 @@ private fun SourceSection(
             Text(
                 text = InspectorPolicy.missingSourceLine(),
                 color = p.muted,
-                fontSize = 11.sp
+                fontSize = 11.compactSp
             )
             ClayButton(
                 label = "UNLINK (KEEP CONTENT)",
@@ -593,26 +597,26 @@ private fun SourceSection(
             Text(
                 text = "Standalone — content lives on this layer only.",
                 color = p.muted,
-                fontSize = 11.sp
+                fontSize = 11.compactSp
             )
         }
         if (linkCandidates.isNotEmpty()) {
             Text(
                 text = "LINK TO SHARED SOURCE:",
                 color = p.muted,
-                fontSize = 9.sp,
+                fontSize = 9.compactSp,
                 fontWeight = FontWeight.ExtraBold,
                 letterSpacing = 1.1.sp
             )
             linkCandidates.forEach { candidate ->
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(10.compactSpace)
                 ) {
                     Text(
                         text = candidate.name + if (candidate.implicit) " (auto)" else "",
                         color = p.text,
-                        fontSize = 13.sp,
+                        fontSize = 13.compactSp,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.weight(1f),
                         maxLines = 1
@@ -652,7 +656,7 @@ private fun StyleSection(
     onLayerShadowColor: (String, String, Int) -> Unit,
     onCaptureTheme: (String, String) -> Unit
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.compactSpace)) {
         SectionLabel("STYLE")
         ClayOptionGroup(
             title = "Position",
@@ -784,21 +788,21 @@ private fun StyleSwatchRow(
     onSelect: (Int?) -> Unit
 ) {
     val p = LocalMgsPalette.current
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.compactSpace)) {
         Text(
             text = title.uppercase(),
             color = p.muted,
-            fontSize = 9.sp,
+            fontSize = 9.compactSp,
             fontWeight = FontWeight.ExtraBold,
             letterSpacing = 1.1.sp
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.compactSpace)) {
             options.forEach { color ->
                 val isSelected = color == selected
                 Box(
                     modifier = Modifier
                         .size(34.dp)
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(RoundedCornerShape(10.compactCorner))
                         .then(
                             if (color == null) Modifier.background(p.warning.copy(alpha = 0.14f))
                             else Modifier.background(Color(color))
@@ -806,7 +810,7 @@ private fun StyleSwatchRow(
                         .border(
                             if (isSelected) 2.dp else 1.dp,
                             if (isSelected) p.text else p.clayEdge.copy(alpha = 0.6f),
-                            RoundedCornerShape(10.dp)
+                            RoundedCornerShape(10.compactCorner)
                         )
                         .clickable { onSelect(color) },
                     contentAlignment = Alignment.Center
@@ -815,7 +819,7 @@ private fun StyleSwatchRow(
                         Text(
                             text = "None",
                             color = p.muted,
-                            fontSize = 8.sp,
+                            fontSize = 8.compactSp,
                             fontWeight = FontWeight.Bold
                         )
                     }
@@ -835,9 +839,9 @@ private fun ScaleModeRow(selected: SceneScaleMode, onSelect: (SceneScaleMode) ->
     val p = LocalMgsPalette.current
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+        horizontalArrangement = Arrangement.spacedBy(8.compactSpace)
     ) {
-        Text(text = "Scale", color = p.muted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+        Text(text = "Scale", color = p.muted, fontSize = 11.compactSp, fontWeight = FontWeight.SemiBold)
         SceneScaleMode.entries.forEach { mode ->
             ClayButton(
                 label = mode.name,
@@ -863,33 +867,33 @@ private fun ImageLayerThumbnail(imageUri: String?, onReplace: () -> Unit) {
         if (imageUri == null) "No image selected"
         else assetLineFor(context, imageUri)
     }
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(text = assetLine, color = p.muted, fontSize = 11.sp)
+    Column(verticalArrangement = Arrangement.spacedBy(8.compactSpace)) {
+        Text(text = assetLine, color = p.muted, fontSize = 11.compactSp)
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.spacedBy(10.compactSpace)
         ) {
             if (thumb != null) {
                 Image(
                     bitmap = thumb,
                     contentDescription = "Image layer thumbnail",
                     modifier = Modifier
-                        .clip(RoundedCornerShape(12.dp))
-                        .border(1.dp, p.clayEdge.copy(alpha = 0.6f), RoundedCornerShape(12.dp))
+                        .clip(RoundedCornerShape(12.compactCorner))
+                        .border(1.dp, p.clayEdge.copy(alpha = 0.6f), RoundedCornerShape(12.compactCorner))
                 )
             } else {
                 Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(12.dp))
+                        .clip(RoundedCornerShape(12.compactCorner))
                         .background(p.warning.copy(alpha = 0.14f))
-                        .border(1.dp, p.warning.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                        .border(1.dp, p.warning.copy(alpha = 0.5f), RoundedCornerShape(12.compactCorner))
+                        .padding(horizontal = 12.compactSpace, vertical = 10.compactSpace),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
                         text = "Image unavailable",
                         color = p.text,
-                        fontSize = 11.sp,
+                        fontSize = 11.compactSp,
                         fontWeight = FontWeight.SemiBold
                     )
                 }
@@ -977,39 +981,39 @@ private fun VideoLayerCard(
         sceneLive -> "PLAYING IN LIVE STREAM"
         else -> "READY — PLAYS WHEN THE SCENE IS LIVE"
     }
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(text = badge, color = p.muted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-        Text(text = assetLine, color = p.muted, fontSize = 11.sp)
+    Column(verticalArrangement = Arrangement.spacedBy(8.compactSpace)) {
+        Text(text = badge, color = p.muted, fontSize = 11.compactSp, fontWeight = FontWeight.SemiBold)
+        Text(text = assetLine, color = p.muted, fontSize = 11.compactSp)
         Text(
             text = "Poster preview — motion plays in the live stream.",
             color = p.muted,
-            fontSize = 11.sp
+            fontSize = 11.compactSp
         )
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.spacedBy(10.compactSpace)
         ) {
             if (poster != null) {
                 Image(
                     bitmap = poster,
                     contentDescription = "Video poster frame",
                     modifier = Modifier
-                        .clip(RoundedCornerShape(12.dp))
-                        .border(1.dp, p.clayEdge.copy(alpha = 0.6f), RoundedCornerShape(12.dp))
+                        .clip(RoundedCornerShape(12.compactCorner))
+                        .border(1.dp, p.clayEdge.copy(alpha = 0.6f), RoundedCornerShape(12.compactCorner))
                 )
             } else {
                 Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(12.dp))
+                        .clip(RoundedCornerShape(12.compactCorner))
                         .background(p.warning.copy(alpha = 0.14f))
-                        .border(1.dp, p.warning.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                        .border(1.dp, p.warning.copy(alpha = 0.5f), RoundedCornerShape(12.compactCorner))
+                        .padding(horizontal = 12.compactSpace, vertical = 10.compactSpace),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
                         text = if (videoUri == null) "No video" else "Video unavailable",
                         color = p.text,
-                        fontSize = 11.sp,
+                        fontSize = 11.compactSp,
                         fontWeight = FontWeight.SemiBold
                     )
                 }
@@ -1077,19 +1081,19 @@ private fun AnimationSection(
         onChange(if (preset == SceneAnimPreset.NONE) null
             else SceneLayerAnimation.of(preset, durationMs, delayMs, repeat, easing))
     }
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.compactSpace)) {
         // 20 presets never fit the single-row ClayOptionGroup: a
         // wrapping row of clay buttons instead (selected = Filled).
         Text(
             text = "ANIMATION",
             color = p.muted,
-            fontSize = 9.sp,
+            fontSize = 9.compactSp,
             fontWeight = FontWeight.ExtraBold,
             letterSpacing = 1.1.sp
         )
         FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.spacedBy(6.compactSpace),
+            verticalArrangement = Arrangement.spacedBy(6.compactSpace)
         ) {
             val selectedPreset = current?.preset ?: SceneAnimPreset.NONE
             animPresetLabels.forEach { (preset, label) ->

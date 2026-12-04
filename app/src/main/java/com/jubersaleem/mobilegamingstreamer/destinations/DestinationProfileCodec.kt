@@ -12,8 +12,8 @@ package com.jubersaleem.mobilegamingstreamer.destinations
  * ```
  *
  * Rules, matching the existing [CustomDestinationCodec] conventions:
- * - tolerant: blank/garbage lines drop, a record that fails validation
- *   is dropped rather than half-applied;
+ * - tolerant: blank/garbage lines drop; an invalid full record uses safe
+ *   defaults without changing its explicitly stored orientation/scaling;
  * - unknown version → empty (caller falls back to defaults, never
  *   throws, never loses the other prefs keys);
  * - no secrets: a profile never holds a key, so this codec cannot leak
@@ -47,7 +47,7 @@ object DestinationProfileCodec {
                     p.scaling.name,
                     p.cropPanPercent.toString(),
                     p.cropTiltPercent.toString()
-                ).joinToString("\t")
+                ).let { fields -> if (p.sceneId.isBlank()) fields else fields + enc(p.sceneId) }.joinToString("\t")
             )
         }
         return lines.joinToString("\n")
@@ -62,7 +62,7 @@ object DestinationProfileCodec {
             for (line in lines.drop(1)) {
                 if (line.isBlank()) continue
                 val parts = line.split("\t")
-                if (parts.size != FIELDS) continue
+                if (parts.size !in FIELDS..FIELDS + 1) continue
                 val id = dec(parts[0]).trim()
                 if (id.isEmpty()) continue
                 val profile = DestinationProfile(
@@ -80,12 +80,19 @@ object DestinationProfileCodec {
                     audioStereo = parts[10] != "mono",
                     scaling = enumOr(parts[11], ScalingMode.FIT),
                     cropPanPercent = parts[12].toIntOrNull() ?: 0,
-                    cropTiltPercent = parts[13].toIntOrNull() ?: 0
+                    cropTiltPercent = parts[13].toIntOrNull() ?: 0,
+                    sceneId = parts.getOrNull(14)?.let(::dec).orEmpty()
                 )
-                // A stored profile that no longer validates (an old build
-                // wrote something this one rejects) falls back to the
-                // documented default rather than failing the whole map.
-                out[id] = if (profile.valid) profile else DestinationProfile()
+                // Repair unsupported legacy settings without converting a real
+                // portrait selection to the constructor's LANDSCAPE default.
+                // Orientation/scaling are independent of codec/audio validity.
+                out[id] = if (profile.valid) profile else DestinationProfile(
+                    orientation = profile.orientation,
+                    scaling = profile.scaling,
+                    cropPanPercent = profile.cropPanPercent.coerceIn(-100, 100),
+                    cropTiltPercent = profile.cropTiltPercent.coerceIn(-100, 100),
+                    sceneId = profile.sceneId
+                )
             }
             out
         } catch (_: Exception) {

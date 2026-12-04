@@ -1,0 +1,63 @@
+scene-engine/src/main/java/com/jubersaleem/mobilegamingstreamer/sceneengine/ProgrammeRenderer.kt:131:        val reader = ScreenFrameProducer(projection, app.resources.displayMetrics.densityDpi,
+scene-engine/src/main/java/com/arcstream/studio/capture/ScreenCaptureService.kt:245:internal class ScreenFrameProducer(
+scene-engine/src/main/java/com/arcstream/studio/capture/ScreenCaptureService.kt:555:    private var captureLease: com.jubersaleem.mobilegamingstreamer.sceneengine.CaptureLeasePolicy.Lease? = null
+scene-engine/src/main/java/com/arcstream/studio/capture/ScreenCaptureService.kt:585:        captureLease = com.jubersaleem.mobilegamingstreamer.sceneengine.CaptureLeasePolicy.acquire()
+scene-engine/src/main/java/com/arcstream/studio/capture/ScreenCaptureService.kt:648:        created = ScreenFrameProducer(
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/chat/YouTubeAuthActivity.kt:269:            com.jubersaleem.mobilegamingstreamer.diagnostics.CrashCapture.crumb(this, event)
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/diagnostics/RuntimeBreadcrumbs.kt:11: * ([CrashCapture.install]); tests and previews simply have none and
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/chat/ChatAndroidWiring.kt:276:            com.jubersaleem.mobilegamingstreamer.diagnostics.CrashCapture.crumb(
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/MgsApplication.kt:14:        com.jubersaleem.mobilegamingstreamer.sceneengine.CaptureLeasePolicy.acquire = {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/MgsApplication.kt:17:            ticket?.let { acquired -> object : com.jubersaleem.mobilegamingstreamer.sceneengine.CaptureLeasePolicy.Lease {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/MgsApplication.kt:22:            CrashCapture.install(this)
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/RtmpBroadcastService.kt:571:            .putString(StartupPipeline.ENCODER_REPORT, summary).apply()
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/RtmpBroadcastService.kt:578:            .putString(StartupPipeline.ATTEMPT, startupAttempt)
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/RtmpBroadcastService.kt:579:            .putString(StartupPipeline.STAGE, stage)
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/RtmpBroadcastService.kt:580:            .putString(StartupPipeline.DETAIL, detail)
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/RtmpBroadcastService.kt:581:            .putLong(StartupPipeline.UPDATED, SystemClock.elapsedRealtime())
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/RtmpBroadcastService.kt:583:        CrashCapture.crumb(this, "startup checkpoint " + stage)
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/RtmpBroadcastService.kt:592:                startupAttempt = it.getStringExtra(StartupPipeline.EXTRA_ATTEMPT).orEmpty()
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/RtmpBroadcastService.kt:593:                val cancelled = getSharedPreferences(STATE_PREFS, MODE_PRIVATE).getString(StartupPipeline.CANCELLED, null)
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/RtmpBroadcastService.kt:594:                if (StartupPipeline.acceptsAttempt(startupAttempt, cancelled)) {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/RtmpBroadcastService.kt:602:                getSharedPreferences(STATE_PREFS, MODE_PRIVATE).edit().remove(StartupPipeline.ENCODER_REPORT).apply()
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/RtmpBroadcastService.kt:1566:            CrashCapture.crumb(this, "foreground promotion complete")
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/RtmpBroadcastService.kt:1569:            CrashCapture.crumb(this, "foreground promotion failed: ${error.javaClass.simpleName}")
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/RtmpBroadcastService.kt:1584:            CrashCapture.crumb(this, "start vetoed by racing stop")
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/RtmpBroadcastService.kt:1615:        CrashCapture.crumb(this, "service start received")
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/RtmpBroadcastService.kt:1770:        CrashCapture.crumb(this, "service validation passed")
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/RtmpBroadcastService.kt:3608:        CrashCapture.crumb(this, "service stop")
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/RtmpBroadcastService.kt:4000:            putExtra(StartupPipeline.EXTRA_ATTEMPT, startupAttempt)
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/RtmpBroadcastService.kt:4001:            putExtra(StartupPipeline.EXTRA_STAGE, startupCheckpoint)
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/RtmpBroadcastService.kt:4227:            CrashCapture.streamIncident(this, "Outputs: $outputs\n" + diagnostics.terminalReport(
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/MainActivity.kt:283:            prefs.edit().putString(StartupPipeline.CANCELLED, startupAttemptId).apply()
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/MainActivity.kt:285:            if (StartupPipeline.acceptsAttempt(startupAttemptId, prefs.getString(StartupPipeline.ATTEMPT, null))) {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/MainActivity.kt:299:            if (StartupPipeline.acceptsAttempt(startupAttemptId, prefs.getString(StartupPipeline.ATTEMPT, null))) {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/MainActivity.kt:300:                val stage = prefs.getString(StartupPipeline.STAGE, null)
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/MainActivity.kt:301:                val detail = prefs.getString(StartupPipeline.DETAIL, null)
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/MainActivity.kt:304:                    startupEncoderReport = prefs.getString(StartupPipeline.ENCODER_REPORT, null)
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/MainActivity.kt:312:        StartupPipeline.timeoutMessage(startupStage,
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/MainActivity.kt:421:            pendingCrashReport = CrashCapture.pendingReport(this@MainActivity)
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/MainActivity.kt:482:            if (StartupPipeline.acceptsAttempt(startupAttemptId, intent.getStringExtra(StartupPipeline.EXTRA_ATTEMPT))) {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/MainActivity.kt:483:                val checkpoint = intent.getStringExtra(StartupPipeline.EXTRA_STAGE)
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/MainActivity.kt:702:        CrashCapture.crumb(this, "stop requested")
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/MainActivity.kt:739:        pendingCrashReport = CrashCapture.pendingReport(this)
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/MainActivity.kt:798:                CrashCapture.crumb(this, "consent denied")
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/MainActivity.kt:830:                CrashCapture.crumb(this, "stale consent ignored")
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/MainActivity.kt:839:            CrashCapture.crumb(this, "consent granted")
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/MainActivity.kt:898:                CrashCapture.crumb(this, "output routing refused")
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/MainActivity.kt:935:                putExtra(StartupPipeline.EXTRA_ATTEMPT, startupAttemptId)
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/MainActivity.kt:1070:            CrashCapture.crumb(this, "handoff built outputs=" + outputs.size)
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/MainActivity.kt:1156:        pendingCrashReport = CrashCapture.pendingReport(this)
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/MainActivity.kt:1540:                            CrashCapture.clearLocalHistory(this@MainActivity).also { cleared ->
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/MainActivity.kt:1545:                            CrashCapture.clearReport(this@MainActivity)
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/MainActivity.kt:2009:        CrashCapture.crumb(this, "go-live tapped dest=" + destination.name)
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/MainActivity.kt:2022:            CrashCapture.crumb(this, "go-live blocked")
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/MainActivity.kt:2033:        CrashCapture.crumb(this, "gate passed")
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/MainActivity.kt:2137:                            CrashCapture.crumb(this, "go-live resumed after sign-in")
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/MainActivity.kt:2173:        CrashCapture.crumb(this, "provisioning started")
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/MainActivity.kt:2209:        CrashCapture.crumb(this, "ingest profile=" + declaredProfile.label)
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/MainActivity.kt:2355:        CrashCapture.crumb(
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/MainActivity.kt:2396:                CrashCapture.crumb(
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/MainActivity.kt:2402:            CrashCapture.crumb(
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/MainActivity.kt:2518:            CrashCapture.crumb(this, "output plan refused: " + (failure.message ?: "?"))
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/MainActivity.kt:2584:                CrashCapture.crumb(this, "ingest preflight refused")
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/MainActivity.kt:2726:            CrashCapture.crumb(this, "destination profile refused: " + id)

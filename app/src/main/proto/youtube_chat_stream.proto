@@ -1,0 +1,32 @@
+syntax = "proto2";
+package youtube.api.v3;
+option java_package = "com.jubersaleem.mobilegamingstreamer.chat.wire";
+option java_outer_classname = "YouTubeChatWire";
+// Wire-compatible field subset of Google's published stream_list.proto:
+// https://developers.google.com/youtube/data/live/streaming-live-chat
+// Unknown fields are retained/skipped by protobuf; no payload is logged or persisted.
+message LiveChatMessageListRequest {
+  optional string live_chat_id = 1;
+  optional string page_token = 99;
+  repeated string part = 100;
+}
+message LiveChatMessageListResponse {
+  optional string offline_at = 2;
+  optional string next_page_token = 100602;
+  repeated LiveChatMessage items = 1007;
+}
+message LiveChatMessage {
+  optional string id = 101;
+  optional Snippet snippet = 2;
+  optional Author author_details = 3;
+}
+message Snippet {
+  optional int32 type = 1;
+  optional string display_message = 16;
+}
+message Author {
+  optional string display_name = 103;
+  optional bool is_chat_owner = 5;
+  optional bool is_chat_sponsor = 6;
+  optional bool is_chat_moderator = 7;
+}

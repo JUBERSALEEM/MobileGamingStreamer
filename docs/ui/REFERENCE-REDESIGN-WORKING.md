@@ -1,0 +1,143 @@
+# Reference-led UI upgrade — working implementation, NOT final approval
+
+## Reference interpretation
+
+Nine supplied 20261201 screenshots show three complete finishes across Live,
+Studio and Telemetry. They define a visual language, not a request to restore
+old version strings, invent connected accounts or replace functional routes.
+
+- Glass: diagonal pink/lavender/cyan ambient field; translucent raised cards;
+  crisp upper white edge, softer lower rim. Text remains solid near-black.
+- Clay: pale lavender ground, milky crown, violet lower body, restrained soft
+  shadow; rounded nested controls, not a dark outline around every card.
+- Neu: lavender tone-on-tone ground/body, opposing casts, recessed fields/rows;
+  violet selected actions. The current default ice-blue palette does not match.
+- All: common text geometry, bold sentence-case titles, compact section labels,
+  consistent page gutters and vertical rhythm. No UI should be made compact by
+  shrinking important text to 7–9sp or reducing action targets below 48dp.
+- Semantic green/red/amber remain status colors. Decorative violet is not evidence
+  of LIVE, connection, available measurements or a working receiver.
+
+## Starting-source preservation
+
+The real checkout at the start of this request is at e1dc6cb on the required
+arena/335c0c6e-mobilegamingstreamer branch, **not** the previously reported
+qualified runtime HEAD. It contains 188 modified tracked files, 5 tracked deletions
+and 331 untracked entries before this request. Remote branch reports d761b26.
+No reset, checkout, clean, historical restoration, branch switch or blanket stage
+has been performed. A local pre-edit tracked patch/status and copies of each
+edited existing file are under .cache/ui-redesign. Those caches are not delivery
+artifacts or committed source. Existing untracked files are preserved in place.
+This discrepancy must be resolved safely before publishing an exact-source build;
+never push a reconstructed partial source over the verified remote history.
+
+## Audit of ownership and mismatch
+
+Main host: AppShell/StudioShell -> StreamControlCentre, StudioPages, settings,
+BroadcastManagerPage, AppearancePage, DiagnosticsPage and ProductPages. They
+share MgsTheme, ClaySurface, ClayComponents and style-engine dispatch, but used
+material-specific row structures, inset sizes and oversized nested corners.
+
+Scene route: ReferenceSceneStudio -> SceneStudioHome / SceneEngineEditor.
+Home replaced the host's palette with hard-coded blue/mint/sand plates and shrank
+important descriptions to 7–9sp. Editor mapped GLASS to CLAYMORPHISM: passing
+colors alone could not produce the host Glass renderer. Imported standalone
+engine must keep a fallback; host theming cannot change programme pixels/models.
+
+Floating route: native Android windows -> OverlayTheme -> OverlayStudioDrawable,
+LiveDashboardView, FloatingAudioPanel, chat and pill controls. Palette resolution
+was already shared, but inactive Neu used a contrasting gradient/stroke and text
+used the system font rather than bundled Inter. Floating over arbitrary game pixels
+requires a more opaque background than app-internal Glass, not game-frame blur.
+
+Settings compatibility layer: NeuSky / SettingsThemeTokens already dispatch most
+surfaces to the active material; their names do not mean the selected finish is Neu.
+Existing saved alternate pigment, light/dark/system and legacy Hybrid preferences
+must remain valid. Navigation/canvas geometry must not be globally density-scaled.
+
+## Implementation in this working batch
+
+- Default Neu repigmented to lavender/violet, with separate page/raised/inset roles
+  and unchanged semantic status meanings and alternate palette selection.
+- Unified Inter hierarchy across finishes; readable header/status sizes and icon
+  now contained within its tile. No system fontScale override.
+- Main-page content insets/corners normalized (Studio, Account/product, settings,
+  appearance, advanced, broadcast manager); reduced overspread Clay/Neu shadows.
+- Diagnostics rows now use one inset-plate structure across finishes rather than
+  Neu-only separators, alternate spacing and smaller value text.
+- Scene home no longer repaints host palette; descriptions >=11sp, action minimum
+  48dp and common host header; its model, preview and callbacks remain intact.
+- Optional SceneSurfaceSkin contract allows editor raised surfaces and wells to
+  use the host's actual Glass/Clay/Neu renderer. Standalone fallback preserved,
+  no app dependency in scene-engine. Original upstream hash records retained;
+  the edited component's integration adaptation is explicitly recorded.
+- Native inactive Neu surfaces use the same tone rather than a blue gradient/
+  stroke. Floating HUD/audio use bundled Inter, resolved on construction rather
+  than on refresh, preserving opaque text and safe Glass background opacity.
+
+## Verification so far
+
+- Latest local Python suite: **145 checks pass**, including seven new redesign
+  source/contrast checks, plus **110 focused Kotlin tests pass**.
+- Pipeline harness after native-font edit: 241 pass / zero failures, 32 classes.
+- Source contrast test checks default Neu text/muted/action ink >=4.5:1 against
+  page, surface and inset in light and dark modes; no contrast assertion removed.
+- Existing Neu expected-color test updated for the deliberately changed reference
+  colors; its separate-role, alternate-palette and contrast assertions retained.
+- Imported-source verifier finds a **pre-existing SourceCrop.kt hash mismatch**;
+  do not silently bless that unrelated change as part of this UI redesign.
+- Full-tree diff check finds two pre-existing trailing blank-line warnings in
+  StudioStatusTest/FloatingStatusTest; not rewritten as unrelated cleanup.
+
+## Still open — do not call this a finished whole-app redesign
+
+Android compilation and fresh production-page renders have NOT run for this
+batch. Old audit/ui-render-review images are historical, not post-change proof.
+Need review every routed page, editor tool/inspector/source sheets, dialogs,
+landscape, IME, long labels, large system text, all dark/alternate palettes and
+floating HUD/chat/audio expansion. Some editor switches/chips/sliders still own
+special material recipes; the main plate/well bridge alone is not universal parity.
+Scene collection now uses a two-column phone grid, reverting to one column below
+300dp available width or at fontScale >=1.3. All Edit/Select/Rename/Copy/Delete/Take
+callbacks remain available. Stream metadata now has the same label/inset hierarchy
+in every finish. Navigation hierarchy/placement and destination rows still require
+final visual review. Production render fixture coverage was expanded with 21 main
+host route/theme combinations (settings, broadcast manager, advanced, output
+engineering, about, terms, privacy); those fixtures have NOT yet executed. No APK/version/signature/delivery claim is made. No CI has
+been dispatched for this incomplete batch and no streaming regression acceptance
+has been inferred from source checks.
+
+
+## Deep cross-check follow-up
+
+The nine originals are preserved under `reference-design/` with SHA-256 and real
+1440x3120 dimensions; the chat display was scaled. They are reference inputs,
+not fresh candidate screenshots. Header now uses the two-capsule hierarchy and
+host-owned three-finish selector. Narrow/large-text screens deliberately wrap
+rather than shrink targets. App name/version, actual account state and available
+features are not forged to reproduce the sample text.
+
+Primary navigation now follows Live / Studio / Account / Encoder / Telemetry,
+routing to the existing real feature owners. Audio remains in the Studio switch;
+Settings/light-dark remain in header actions. Swipe order has matching routes,
+no wrapping, and preserves child-gesture priority. The previous swipe test's
+expected next route was intentionally updated for the new navigation; edge and
+invalid-input assertions remain and intermediate routes were added.
+
+Latest local checks: **146 Python checks**, **110 focused Kotlin**, **241 pipeline
+Kotlin** pass. Added an Android interaction test for all three theme callbacks,
+back, settings and light/dark actions. No claim that it has run locally.
+
+Fetched remote history read-only. Temporary-index comparison proves the restored
+workspace is the remote's qualified source plus a bounded intentional UI delta;
+no streaming source delta. Plan: preserve the restored snapshot in a local commit,
+join the existing remote ancestry retaining this exact tree, then push once for
+consolidated Android qualification. No force-push, switch, reset or file cleanup.
+The imported SourceCrop verifier mismatch was the already-qualified public
+geometry contract; its original hash is retained and adaptation now documented.
+The separate RTMP provenance verifier reports a pre-existing RtmpClient mismatch;
+no transport source has been changed or silently rehashed for this UI work.
+
+The consolidated workflow now retains actual generated production-page PNGs and
+exposes compile/test errors directly. CI results and image review remain pending;
+no 100-percent visual claim is made from source or test counts.

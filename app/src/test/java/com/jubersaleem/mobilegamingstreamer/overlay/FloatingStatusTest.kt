@@ -9,6 +9,16 @@ import org.junit.Assert.assertFalse
 import org.junit.Test
 
 class FloatingStatusTest {
+    @org.junit.Test fun activeButStarvedPillShowsDegradedAndAllowsStop() {
+        org.junit.Assert.assertEquals(FloatingStatus.DEGRADED,
+            floatingStatusFor(com.jubersaleem.mobilegamingstreamer.BroadcastStatusKind.DEGRADED,
+                true, com.jubersaleem.mobilegamingstreamer.BroadcastStatusMessages.DEGRADED_PREFIX + "video starved", false))
+        org.junit.Assert.assertEquals("DEGRADED", FloatingStatus.DEGRADED.label())
+        org.junit.Assert.assertEquals(FloatingStatus.STOPPING,
+            floatingStatusFor(com.jubersaleem.mobilegamingstreamer.BroadcastStatusKind.DEGRADED,
+                true, com.jubersaleem.mobilegamingstreamer.BroadcastStatusMessages.DEGRADED_PREFIX + "video starved", true))
+    }
+
 
     /** Same derivation the service uses from its status broadcast. */
     private fun status(message: String, active: Boolean, stopRequested: Boolean = false): FloatingStatus {
@@ -83,8 +93,10 @@ class FloatingStatusTest {
     @Test
     fun aPartlyLiveSessionWordedAsAFailureIsStillPartialNotError() {
         assertEquals(FloatingStatus.PARTIAL, status(partlyMessage, active = false))
+        // The kind is PARTIAL, not STARTING: a STARTING kind is shown as CONNECTING
+        // in the app bar, which would misreport a session that is already running.
         val kind = classifyBroadcastStatus(partlyMessage, active = false, starting = true)
-        assertEquals(BroadcastStatusKind.STARTING, kind)
+        assertEquals(BroadcastStatusKind.PARTIAL, kind)
     }
 
     @Test
@@ -98,4 +110,50 @@ class FloatingStatusTest {
         assertFalse(status(partlyMessage, active = false) == FloatingStatus.LIVE)
         assertEquals(FloatingStatus.LIVE, status("LIVE · horizontal: live • vertical: live", active = true))
     }
+
+    // ---- P0 GO-LIVE: activity-side Direct phases must be visible ----
+
+    @Test
+    fun provisioningPhasePromotesAnIdleChipToStarting() {
+        // The armed overlay must not show a bare IDLE chip while the
+        // activity is preparing/authenticating/provisioning.
+        assertEquals(
+            FloatingStatus.STARTING,
+            FloatingStatus.IDLE.withDirectPhase(
+                com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle.DirectPhase.PROVISIONING
+            )
+        )
+    }
+
+    @Test
+    fun failedDirectPhaseShowsErrorEvenWhenWordingMissesKeywords() {
+        // "Screen sharing permission was not granted" contains NO
+        // classifier keyword — the phase itself decides, so a failed
+        // GO LIVE can never decay into a misleading IDLE chip.
+        assertEquals(
+            FloatingStatus.ERROR,
+            FloatingStatus.IDLE.withDirectPhase(
+                com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle.DirectPhase.FAILED
+            )
+        )
+        assertEquals(
+            FloatingStatus.ERROR,
+            FloatingStatus.STARTING.withDirectPhase(
+                com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle.DirectPhase.FAILED
+            )
+        )
+    }
+
+    @Test
+    fun withDirectPhaseNeverTouchestLiveOrReconnecting() {
+        val phases = com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle.DirectPhase
+        assertEquals(FloatingStatus.LIVE, FloatingStatus.LIVE.withDirectPhase(phases.PROVISIONING))
+        assertEquals(
+            FloatingStatus.RECONNECTING,
+            FloatingStatus.RECONNECTING.withDirectPhase(phases.PROVISIONING)
+        )
+        assertEquals(FloatingStatus.IDLE, FloatingStatus.IDLE.withDirectPhase(phases.IDLE))
+        assertEquals(FloatingStatus.IDLE, FloatingStatus.IDLE.withDirectPhase(phases.COMPLETED))
+    }
 }
+

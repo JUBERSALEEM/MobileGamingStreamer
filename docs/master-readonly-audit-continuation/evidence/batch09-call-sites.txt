@@ -1,0 +1,13 @@
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/MainActivity.kt:1235:            ?.takeIf { YouTubeDirectApi.Privacy.isValid(it) }
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/MainActivity.kt:2277:                val outcome = DirectProvisioning.provision(
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/MainActivity.kt:2280:                        reserveRetry = { directSpend(YouTubeDirectApi.COST_LIST) }
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/RtmpBroadcastService.kt:3003:                    YouTubeSessionTelemetry.FIRST_POLL_DELAY_MS
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/RtmpBroadcastService.kt:3005:                    YouTubeSessionTelemetry.statsIntervalMs(
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/RtmpBroadcastService.kt:3223:                if (!directSpend(YouTubeDirectApi.COST_BROADCAST_GET)) {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/RtmpBroadcastService.kt:3227:                val read = YouTubeDirectApi.getBroadcast(UrlConnectionTransport(), token, broadcastId)
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/RtmpBroadcastService.kt:3228:                settleDirectRefund(read, YouTubeDirectApi.COST_BROADCAST_GET)
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/RtmpBroadcastService.kt:3252:                if (!directSpend(YouTubeDirectApi.COST_TRANSITION)) {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/RtmpBroadcastService.kt:3256:                when (val outcome = YouTubeDirectApi.transitionBroadcast(
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/RtmpBroadcastService.kt:3257:                    UrlConnectionTransport(), token, broadcastId, YouTubeDirectApi.Transition.COMPLETE
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/RtmpBroadcastService.kt:3265:                        settleDirectRefund(outcome, YouTubeDirectApi.COST_TRANSITION)
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/RtmpBroadcastService.kt:3336:        val outcome = DirectStats.fetch(

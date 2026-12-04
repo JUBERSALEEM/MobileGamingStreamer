@@ -13,9 +13,12 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -71,6 +74,40 @@ fun ScenePreviewCanvas(
     onSelectLayer: (String?) -> Unit
 ) {
     val p = LocalMgsPalette.current
+    val localSession by com.jubersaleem.mobilegamingstreamer.scene.SceneDesignerSession.state.collectAsState()
+    val localRenderedBitmap = localSession.frame?.takeIf {
+        localSession.sceneId == scene.id && localSession.phase == "READY" &&
+            ((it.height > it.width) == (scene.orientation == SceneDesignOrientation.PORTRAIT))
+    }
+    val captureFrame by com.jubersaleem.mobilegamingstreamer.scene.SceneCapturePreview.frames.collectAsState()
+    val captureLifecycle = (LocalContext.current as? androidx.lifecycle.LifecycleOwner)?.lifecycle
+    DisposableEffect(captureLifecycle) {
+        var subscribed = false
+        fun syncSubscription() {
+            val visible = captureLifecycle?.currentState?.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED) == true
+            if (visible && !subscribed) {
+                com.jubersaleem.mobilegamingstreamer.scene.SceneCapturePreview.subscribe()
+                subscribed = true
+            } else if (!visible && subscribed) {
+                com.jubersaleem.mobilegamingstreamer.scene.SceneCapturePreview.unsubscribe()
+                subscribed = false
+            }
+        }
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, _ -> syncSubscription() }
+        captureLifecycle?.addObserver(observer)
+        syncSubscription()
+        onDispose {
+            captureLifecycle?.removeObserver(observer)
+            if (subscribed) com.jubersaleem.mobilegamingstreamer.scene.SceneCapturePreview.unsubscribe()
+        }
+    }
+    var captureNow by remember { mutableStateOf(SystemClock.elapsedRealtime()) }
+    LaunchedEffect(captureFrame != null) {
+        while (captureFrame != null) {
+            captureNow = SystemClock.elapsedRealtime()
+            delay(1_000L)
+        }
+    }
     val drawPaint = remember { Paint().apply { isAntiAlias = true } }
     val badgePaint = remember { Paint().apply { isAntiAlias = true; textAlign = Paint.Align.CENTER } }
     val previewContext = LocalContext.current
@@ -127,7 +164,7 @@ fun ScenePreviewCanvas(
     // K3 editor-only canvas state: selection + viewport live in
     // composition only — never persisted, encoded, or streamed
     // (structural isolation pins in SceneTransformTest).
-    val viewportState = remember(scene.id) {
+    val viewportState = remember(scene.id, refWidthPx, refHeightPx) {
         mutableStateOf(SceneEditorViewport.default(refWidthPx, refHeightPx))
     }
     var viewport by viewportState
@@ -167,16 +204,24 @@ fun ScenePreviewCanvas(
     // K5: lock lives on the layer (editor-only, never in specs).
     val lockedById = remember(scene) { scene.layers.associate { it.id to it.locked } }
     val specById = remember(measured) { measured.associate { it.first.id to it.first } }
-    val imageById = remember(measured) {
-        measured.filter {
-            it.first.kind == SceneLayerKind.IMAGE || it.first.kind == SceneLayerKind.VIDEO
-        }.associate { triple ->
-            val uri = triple.first.imageUri
-            triple.first.id to if (uri == null) null
-            else if (triple.first.kind == SceneLayerKind.VIDEO) {
-                SceneVideoProbe.posterBitmap(previewContext, uri, 512)?.asImageBitmap()
-            } else {
-                SceneImageLoader.loadThumbnailBitmap(previewResolver, uri, 512)?.asImageBitmap()
+    // Content-only keys: dragging/rotating a layer must not re-decode media.
+    // Decode on IO, never in composition on the main thread. produceState
+    // cancellation prevents an obsolete request publishing into a newer scene.
+    val mediaRequests = measured.filter {
+        it.first.kind == SceneLayerKind.IMAGE || it.first.kind == SceneLayerKind.VIDEO
+    }.map { Triple(it.first.id, it.first.kind, it.first.imageUri) }
+    val imageById by androidx.compose.runtime.produceState<Map<String, androidx.compose.ui.graphics.ImageBitmap?>>(
+        initialValue = emptyMap(), key1 = mediaRequests, key2 = previewResolver
+    ) {
+        value = emptyMap()
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            mediaRequests.associate { (id, kind, uri) ->
+                id to if (uri == null) null
+                else if (kind == SceneLayerKind.VIDEO) {
+                    SceneVideoProbe.posterBitmap(previewContext, uri, 512)?.asImageBitmap()
+                } else {
+                    SceneImageLoader.loadThumbnailBitmap(previewResolver, uri, 512)?.asImageBitmap()
+                }
             }
         }
     }
@@ -194,13 +239,25 @@ fun ScenePreviewCanvas(
         )
     }
     // Gesture loop reads (fresh via updated-state; the loop itself
-    // keys on scene.id only, so 20fps anim recomputes never break a
+    // keys on scene/selection/canvas dimensions, so animation ticks never break a
     // drag mid-stroke).
     val boxesForGestures = rememberUpdatedState(boxes)
     val layersForGestures = rememberUpdatedState(scene.layers)
     val snapOnForGestures = rememberUpdatedState(snapOn)
     val viewConfig = LocalViewConfiguration.current
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+            text = (if (scene.orientation == SceneDesignOrientation.PORTRAIT) "9:16 PORTRAIT" else "16:9 LANDSCAPE") +
+                " · DESIGN CANVAS · output: $streamOrientation",
+            color = p.text, fontSize = 12.sp, fontWeight = FontWeight.Bold
+        )
+        Text(text = if (localRenderedBitmap != null) "Rendered local scene · NOT broadcasting · edits update automatically" else captureFrame?.let {
+            val age = ((captureNow - it.atMs).coerceAtLeast(0L) / 1000)
+            if (age < 3) "Capture input · live low-rate preview · edits remain staged until Push Live"
+            else "Last captured frame (${age}s) · static input or capture paused"
+        } ?: "No capture frame · start local screen preview above to grant Android screen sharing.",
+            color = p.muted, fontSize = 11.sp)
+
         mismatchHint?.let {
             Text(text = it, color = p.muted, fontSize = 11.sp)
         }
@@ -229,8 +286,13 @@ fun ScenePreviewCanvas(
                 )
             }
         }
+        val previewAspect = if (scene.orientation == SceneDesignOrientation.PORTRAIT) 9f / 16f else 16f / 9f
+        val previewHeight = (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * 0.60f)
+            .coerceIn(200f, 600f)
         Box(
             modifier = Modifier
+                .align(Alignment.CenterHorizontally)
+                .widthIn(max = (previewHeight * previewAspect).dp)
                 .fillMaxWidth()
                 .aspectRatio(if (scene.orientation == SceneDesignOrientation.PORTRAIT) 9f / 16f else 16f / 9f)
                 .clip(RoundedCornerShape(18.dp))
@@ -260,9 +322,9 @@ fun ScenePreviewCanvas(
                         .align(Alignment.Center)
                         .padding(16.dp)
                 )
-            } else if (boxes.none { it.enabled }) {
+            } else if (boxes.none { it.enabled } && captureFrame == null && localRenderedBitmap == null) {
                 Text(
-                    text = if (boxes.isEmpty()) "No layers to preview" else "All layers hidden",
+                    text = if (boxes.isEmpty()) "Screen region reserved · no capture frame yet" else "Overlay layers hidden · no capture frame yet",
                     color = p.muted,
                     fontSize = 12.sp,
                     modifier = Modifier.align(Alignment.Center)
@@ -282,6 +344,37 @@ fun ScenePreviewCanvas(
                         size.height / 2f - viewport.centerY * baseY * viewport.zoom
                     )
                     drawContext.canvas.nativeCanvas.scale(viewport.zoom, viewport.zoom)
+                    // Capture pixels and GL share the same placement resolver. Guides are editor-only.
+                    localRenderedBitmap?.let { bitmap ->
+                        drawContext.canvas.nativeCanvas.drawBitmap(bitmap, null,
+                            android.graphics.RectF(0f, 0f, size.width, size.height),
+                            android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG))
+                    }
+                    captureFrame?.takeIf { localRenderedBitmap == null }?.let { captured ->
+                        val captureLayout = if (scene.screenLayout.isLegacy)
+                            com.jubersaleem.mobilegamingstreamer.scene.SceneScreenLayout(
+                                sizing = com.jubersaleem.mobilegamingstreamer.scene.SceneScreenSizing.FIT)
+                            else scene.screenLayout
+                        val placement = com.jubersaleem.mobilegamingstreamer.scene.SceneScreenLayoutResolver.resolve(
+                            captureLayout, captured.sourceWidth, captured.sourceHeight, refWidthPx, refHeightPx)
+                        placement?.let { plan ->
+                            val crop = plan.window
+                            val bitmap = captured.bitmap
+                            val src = android.graphics.Rect(
+                                (crop.left * bitmap.width).toInt(), (crop.top * bitmap.height).toInt(),
+                                (crop.right * bitmap.width).toInt().coerceAtLeast(1),
+                                (crop.bottom * bitmap.height).toInt().coerceAtLeast(1))
+                            val d = plan.viewport
+                            drawContext.canvas.nativeCanvas.drawBitmap(bitmap, src,
+                                android.graphics.RectF(d.left * scale, d.top * baseY, d.right * scale, d.bottom * baseY),
+                                android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG))
+                        }
+                    }
+                    if (scene.orientation == SceneDesignOrientation.PORTRAIT) {
+                        for (third in 1..2) drawLine(Color.White.copy(alpha = 0.32f),
+                            androidx.compose.ui.geometry.Offset(0f, size.height * third / 3f),
+                            androidx.compose.ui.geometry.Offset(size.width, size.height * third / 3f), 1f)
+                    }
                     for (box in boxes) {
                         // K3: the box quad is fully resolved (static +
                         // sampled animation, same pure core as GL). Map
@@ -308,7 +401,7 @@ fun ScenePreviewCanvas(
                                 rotDeg, frame.cx, frame.cy
                             )
                         }
-                        if (box.enabled) {
+                        if (box.enabled && localRenderedBitmap == null) {
                             val style = specById[box.id]
                             val borderPx = (style?.borderWidthPx ?: 0) * scale
                             val shadowPx = (style?.shadowOffsetPx ?: 0) * scale
@@ -397,7 +490,7 @@ fun ScenePreviewCanvas(
                                     bottom - shadowPx - borderPx - drawPaint.descent(), drawPaint
                                 )
                             }
-                        } else {
+                        } else if (!box.enabled) {
                             drawRect(
                                 color = Color.White.copy(alpha = 0.25f),
                                 topLeft = androidx.compose.ui.geometry.Offset(left, top),

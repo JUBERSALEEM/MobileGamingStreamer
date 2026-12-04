@@ -36,10 +36,15 @@ import com.jubersaleem.mobilegamingstreamer.chat.YouTubeChatApi
  */
 object YouTubeDirectApi {
     /** Documented quota costs (Data API quota table). */
+    // Official quota costs (Quota Calculator, 2026-11 revision): the
+    // Live Streaming write methods (liveStreams.insert,
+    // liveBroadcasts.insert/bind/transition) each cost ONE unit — the
+    // historical 50-unit pricing is gone. Reads stay at 1;
+    // videos.update / thumbnails.set remain 50.
     const val COST_LIST = 1
-    const val COST_INSERT = 50
-    const val COST_BIND = 50
-    const val COST_TRANSITION = 50
+    const val COST_INSERT = 1
+    const val COST_BIND = 1
+    const val COST_TRANSITION = 1
     /** Single-broadcast read / session chat resolve (list-by-id = 1 unit). */
     const val COST_BROADCAST_GET = 1
 
@@ -94,7 +99,7 @@ object YouTubeDirectApi {
         ) ?: return YouTubeChatApi.ApiOutcome.TransportFailed
         if (result.code != 200) {
             return YouTubeChatApi.ApiOutcome.Error(
-                YouTubeChatApi.parseApiError(result.body, result.code, "liveBroadcasts.list")
+                YouTubeChatApi.parseApiError(result.body, result.code, "liveBroadcasts.list", YouTubeChatApi.transportMetaOf(result))
             )
         }
         val items = JsonLite.parse(result.body)?.arr("items") ?: emptyList()
@@ -120,7 +125,14 @@ object YouTubeDirectApi {
         title: String,
         description: String,
         privacy: String,
-        scheduledStartIso: String
+        scheduledStartIso: String,
+        /**
+         * YouTube's enableAutoStart. The API helper retains its compatibility
+         * default; production passes false for single and dual output alike.
+         * The service owns the legal transition after exact-bound ingest is
+         * active, then confirms publication through an authoritative read.
+         */
+        enableAutoStart: Boolean = true
     ): YouTubeChatApi.ApiOutcome<DirectBroadcast?> {
         val safePrivacy = if (Privacy.isValid(privacy)) privacy else Privacy.PRIVATE
         // contentDetails is REQUIRED for a go-live-now broadcast, not
@@ -140,7 +152,7 @@ object YouTubeDirectApi {
             "\"description\":\"${YouTubeChatApi.jsonEscape(description)}\"," +
             "\"scheduledStartTime\":\"${YouTubeChatApi.jsonEscape(scheduledStartIso)}\"}," +
             "\"contentDetails\":{" +
-            "\"enableAutoStart\":true,\"recordFromStart\":true," +
+            "\"enableAutoStart\":$enableAutoStart,\"recordFromStart\":true," +
             "\"monitorStream\":{\"enableMonitorStream\":false}}," +
             "\"status\":{\"privacyStatus\":\"$safePrivacy\"," +
             "\"selfDeclaredMadeForKids\":false}}"
@@ -151,7 +163,7 @@ object YouTubeDirectApi {
         ) ?: return YouTubeChatApi.ApiOutcome.TransportFailed
         if (result.code != 200) {
             return YouTubeChatApi.ApiOutcome.Error(
-                YouTubeChatApi.parseApiError(result.body, result.code, "liveBroadcasts.insert")
+                YouTubeChatApi.parseApiError(result.body, result.code, "liveBroadcasts.insert", YouTubeChatApi.transportMetaOf(result))
             )
         }
         // Validate what YouTube ACTUALLY stored instead of assuming
@@ -170,7 +182,9 @@ object YouTubeDirectApi {
         // Only an EXPLICIT statement counts. A payload that omits the
         // field is unknown, not a contradiction, and inventing a
         // failure from silence would be its own dishonesty.
-        val created = parseBroadcast(JsonLite.parse(result.body))
+        val root = JsonLite.parse(result.body)
+        val storedAutoStart = root?.obj("contentDetails")?.bool("enableAutoStart")
+        val created = parseBroadcast(root)
         if (created != null && created.monitorStreamStated && created.monitorStreamEnabled) {
             return YouTubeChatApi.ApiOutcome.Error(
                 YouTubeChatApi.ApiError(
@@ -180,6 +194,12 @@ object YouTubeDirectApi {
                         "for the new broadcast, which cannot go live on ingest."
                 )
             )
+        }
+        if (storedAutoStart != null && storedAutoStart != enableAutoStart) {
+            return YouTubeChatApi.ApiOutcome.Error(YouTubeChatApi.ApiError(
+                result.code, "startupModeRejected",
+                "YouTube did not store the requested broadcast startup mode."
+            ))
         }
         return YouTubeChatApi.ApiOutcome.Ok(created)
     }
@@ -201,7 +221,7 @@ object YouTubeDirectApi {
         ) ?: return YouTubeChatApi.ApiOutcome.TransportFailed
         if (result.code != 200) {
             return YouTubeChatApi.ApiOutcome.Error(
-                YouTubeChatApi.parseApiError(result.body, result.code, "liveStreams.list")
+                YouTubeChatApi.parseApiError(result.body, result.code, "liveStreams.list", YouTubeChatApi.transportMetaOf(result))
             )
         }
         val items = JsonLite.parse(result.body)?.arr("items") ?: emptyList()
@@ -276,7 +296,7 @@ object YouTubeDirectApi {
         ) ?: return YouTubeChatApi.ApiOutcome.TransportFailed
         if (result.code != 200) {
             return YouTubeChatApi.ApiOutcome.Error(
-                YouTubeChatApi.parseApiError(result.body, result.code, "liveBroadcasts.bind")
+                YouTubeChatApi.parseApiError(result.body, result.code, "liveBroadcasts.bind", YouTubeChatApi.transportMetaOf(result))
             )
         }
         return YouTubeChatApi.ApiOutcome.Ok(
@@ -310,7 +330,7 @@ object YouTubeDirectApi {
         ) ?: return YouTubeChatApi.ApiOutcome.TransportFailed
         if (result.code != 200) {
             return YouTubeChatApi.ApiOutcome.Error(
-                YouTubeChatApi.parseApiError(result.body, result.code, "liveBroadcasts.transition")
+                YouTubeChatApi.parseApiError(result.body, result.code, "liveBroadcasts.transition", YouTubeChatApi.transportMetaOf(result))
             )
         }
         val lifecycle = JsonLite.parse(result.body)
@@ -328,6 +348,18 @@ object YouTubeDirectApi {
      * (liberal acceptance for fakes), and an empty `items` reads as
      * null (gone), never as an error.
      */
+    /** Read the EXACT bound stream; never pick another active stream on the channel. */
+    fun getStreamStatus(transport: HttpTransport, accessToken: String, streamId: String): YouTubeChatApi.ApiOutcome<String?> {
+        val result = transport.get(
+            YouTubeChatApi.API_BASE + "/liveStreams?part=status&id=${YouTubeChatApi.urlEncode(streamId)}",
+            authHeaders(accessToken)
+        ) ?: return YouTubeChatApi.ApiOutcome.TransportFailed
+        if (result.code != 200) return YouTubeChatApi.ApiOutcome.Error(
+            YouTubeChatApi.parseApiError(result.body, result.code, "liveStreams.get", YouTubeChatApi.transportMetaOf(result)))
+        val item = JsonLite.parse(result.body)?.arr("items")?.firstOrNull()
+        return YouTubeChatApi.ApiOutcome.Ok(item?.obj("status")?.str("streamStatus"))
+    }
+
     fun getBroadcast(
         transport: HttpTransport,
         accessToken: String,
@@ -341,7 +373,7 @@ object YouTubeDirectApi {
         ) ?: return YouTubeChatApi.ApiOutcome.TransportFailed
         if (result.code != 200) {
             return YouTubeChatApi.ApiOutcome.Error(
-                YouTubeChatApi.parseApiError(result.body, result.code, "liveBroadcasts.get")
+                YouTubeChatApi.parseApiError(result.body, result.code, "liveBroadcasts.get", YouTubeChatApi.transportMetaOf(result))
             )
         }
         return YouTubeChatApi.ApiOutcome.Ok(parseSingleBroadcast(JsonLite.parse(result.body)))
@@ -373,7 +405,7 @@ object YouTubeDirectApi {
         ) ?: return YouTubeChatApi.ApiOutcome.TransportFailed
         if (result.code != 200) {
             return YouTubeChatApi.ApiOutcome.Error(
-                YouTubeChatApi.parseApiError(result.body, result.code, "liveBroadcasts.getChat")
+                YouTubeChatApi.parseApiError(result.body, result.code, "liveBroadcasts.getChat", YouTubeChatApi.transportMetaOf(result))
             )
         }
         val root = JsonLite.parse(result.body)
@@ -431,8 +463,14 @@ object YouTubeDirectApi {
         val cdn = root.obj("cdn")
         val declaredResolution = cdn?.str("resolution")?.ifBlank { null }
         val declaredFrameRate = cdn?.str("frameRate")?.ifBlank { null }
-        val ingestion = cdn?.obj("ingestionInfo")
-        val address = ingestion?.str("ingestionAddress")?.ifBlank { null } ?: return null
+        val ingestion = cdn?.obj("ingestionInfo") ?: return null
+        // Prefer the endpoint actually supplied by YouTube for TLS/443.
+        // Never invent an ingest hostname or rewrite a user's custom RTMP URL.
+        val secure = ingestion.str("rtmpsIngestionAddress")?.takeIf {
+            it.startsWith("rtmps://", ignoreCase = true) &&
+                com.jubersaleem.mobilegamingstreamer.StreamUrlValidator.isValidRtmpServerUrl(it)
+        }
+        val address = secure ?: ingestion.str("ingestionAddress")?.ifBlank { null } ?: return null
         return DirectStream(
             id = id,
             title = snippet?.str("title").orEmpty(),

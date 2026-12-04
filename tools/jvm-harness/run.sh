@@ -11,11 +11,11 @@ HARNESS_DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO="${1:-/home/user/MobileGamingStreamer}"
 cd "$REPO" || exit 2
 
-DIST=/usr/local/lib/python3.11/dist-packages
+DIST="${MGS_KOTLIN_TOOLS:-/usr/local/lib/python3.11/dist-packages}"
 JAVA="$DIST/jdk4py/java-runtime/bin/java"
 KJAR="$(echo "$DIST"/run_kotlin_kernel/jars/kotlin-jupyter-kernel-*-all.jar)"
 STDLIB="$(echo "$DIST"/run_kotlin_kernel/jars/kotlin-stdlib-*.jar | tr ' ' '\n' | grep -v sources | head -1)"
-KOTLINC=( "$JAVA" --enable-native-access=ALL-UNNAMED -cp "$KJAR" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler )
+KOTLINC=( "$JAVA" -Xmx3g --enable-native-access=ALL-UNNAMED -cp "$KJAR" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler )
 
 OUT="$HARNESS_DIR/out"
 MAIN_CLASSES="$OUT/main-classes"
@@ -25,23 +25,24 @@ mkdir -p "$MAIN_CLASSES" "$TEST_CLASSES"
 
 # Import census: a file is harness-compilable unless it imports an
 # unstubbed framework (androidx / non-media android / Robolectric /
-# vendor SDKs) or lives under uitest/.
+# vendor SDKs / okhttp3 — only test helpers use it) or lives under uitest/.
 is_excluded() {
     case "$1" in
         *"/uitest/"*) return 0 ;;
     esac
-    grep -qP '^import (androidx\.|android\.(?!media)|org\.robolectric|com\.pedro|com\.google)' "$1"
+    grep -qP '^import (androidx\.|android\.(?!media)|org\.robolectric|com\.pedro|com\.google|okhttp3)' "$1"
 }
 
 MAIN_LIST="$OUT/main-files.txt"
 TEST_LIST="$OUT/test-files.txt"
+EXCLUDE_LIST="$HARNESS_DIR/exclude-tests.txt"
 : > "$MAIN_LIST"
 : > "$TEST_LIST"
 while IFS= read -r f; do
     if ! is_excluded "$f"; then printf '%s\n' "$f" >> "$MAIN_LIST"; fi
 done < <(find app/src/main -name "*.kt" | sort)
 while IFS= read -r f; do
-    if ! is_excluded "$f"; then printf '%s\n' "$f" >> "$TEST_LIST"; fi
+    if ! is_excluded "$f" && ! grep -qxF "$f" "$EXCLUDE_LIST"; then printf '%s\n' "$f" >> "$TEST_LIST"; fi
 done < <(find app/src/test -name "*.kt" | sort)
 echo "main files: $(wc -l < "$MAIN_LIST"), test files: $(wc -l < "$TEST_LIST")"
 
@@ -55,8 +56,7 @@ compile_list() { # $1 = list file, $2 = out dir, $3 = classpath, rest = extra ar
 echo "--- compiling stubs + main ---"
 MAIN_ERR="$OUT/main-errors.txt"
 {
-    echo "$HARNESS_DIR/stubs/JunitStub.kt"
-    echo "$HARNESS_DIR/stubs/AndroidStub.kt"
+    for s in "$HARNESS_DIR"/stubs/*.kt; do echo "$s"; done
     cat "$MAIN_LIST"
 } > "$OUT/main-all.txt"
 if ! compile_list "$OUT/main-all.txt" "$MAIN_CLASSES" "$STDLIB" > "$MAIN_ERR"; then

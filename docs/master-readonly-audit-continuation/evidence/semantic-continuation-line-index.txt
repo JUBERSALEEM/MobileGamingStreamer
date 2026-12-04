@@ -1,0 +1,35 @@
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/chat/ChatBus.kt:57:    fun postMessage(message: ChatMessage) {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/chat/ChatBus.kt:63:            val isNew = before.messages.none {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/chat/ChatBus.kt:93:            outbox[send.localId] = send
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/overlay/FloatingControlService.kt:132:    private var streamAudioMuted = false
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/overlay/FloatingControlService.kt:343:        streamAudioMuted = getSharedPreferences(RtmpBroadcastService.STATE_PREFS, MODE_PRIVATE).getBoolean(RtmpBroadcastService.KEY_STREAM_AUDIO_MUTED, false)
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/overlay/FloatingControlService.kt:749:                streamAudioMuted = !on
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/overlay/FloatingControlService.kt:1072:    private val pillTicker = object : Runnable {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/overlay/FloatingControlService.kt:1454:        val sessionFresh = heartbeat > 0L && System.currentTimeMillis() - heartbeat <= 8_000L
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/overlay/FloatingControlService.kt:1455:        broadcastActive = savedActive && sessionFresh
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/overlay/FloatingControlService.kt:1456:        broadcastMessage = if (savedActive && !sessionFresh) {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/chat/ChatSessionManager.kt:72:        override fun postMessage(message: ChatMessage) {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/chat/ChatSessionManager.kt:115:            override fun postMessage(message: ChatMessage) = deliver {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/chat/ChatSessionManager.kt:181:    fun send(id: ChatProviderId, text: String): String {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/chat/ChatSessionManager.kt:190:            val queued = provider.queueSend(text)
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/chat/YouTubeChatProvider.kt:263:    override fun stop() {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/chat/YouTubeChatProvider.kt:273:        worker = null
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/chat/YouTubeChatProvider.kt:510:                    liveChatId = null
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/chat/YouTubeChatProvider.kt:517:                if (streamToken != tokens.accessToken) {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/chat/YouTubeChatProvider.kt:522:                if (identityTitle == null && host.elapsedMs() >= nextIdentityAttemptMs) {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/chat/YouTubeChatProvider.kt:528:                if (liveChatId == null) {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/chat/YouTubeChatProvider.kt:529:                    liveChatId = ensureLiveChatId(host, tokens)
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/chat/YouTubeChatProvider.kt:530:                    if (liveChatId == null) {
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/chat/YouTubeChatProvider.kt:554:                            haltQuota(host, "YouTube quota spent for today."); return
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/chat/YouTubeChatProvider.kt:563:                        haltQuota(host, "YouTube quota spent for today."); return
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/chat/YouTubeChatProvider.kt:592:                            haltQuota(host, "YouTube quota exceeded for today.")
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/chat/YouTubeChatProvider.kt:616:                                liveChatId = null
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/chat/YouTubeChatProvider.kt:891:            haltQuota(host, "YouTube quota spent for today.")
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/chat/YouTubeChatProvider.kt:926:                    haltQuota(host, "YouTube quota exceeded for today.")
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/chat/YouTubeChatProvider.kt:997:            haltQuota(host, "YouTube quota spent for today.")
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/chat/YouTubeChatProvider.kt:1003:                val liveChatId = chat?.liveChatId?.ifBlank { null }
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/chat/YouTubeChatProvider.kt:1017:                    haltQuota(host, "YouTube quota exceeded for today.")
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/chat/YouTubeChatProvider.kt:1085:                haltQuota(host, "YouTube quota spent for today.")
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/chat/YouTubeChatProvider.kt:1099:                        haltQuota(host, "YouTube quota exceeded for today.")
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/chat/YouTubeChatProvider.kt:1181:        if (worker === current) worker = null
+app/src/main/java/com/jubersaleem/mobilegamingstreamer/chat/YouTubeChatProvider.kt:1202:    private fun haltQuota(host: ChatSessionHost, reason: String) {
