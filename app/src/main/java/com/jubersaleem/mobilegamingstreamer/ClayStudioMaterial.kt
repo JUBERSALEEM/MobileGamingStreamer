@@ -32,11 +32,14 @@ internal fun Modifier.clayStudioMaterial(
         radius = (recipe.featherDp + if (!palette.isDark && rank == ClayRank.Card) 3f else 1f).dp, spread = 0.dp,
         color = shadow.copy(alpha = if (palette.isDark) .32f else .24f),
         offset = DpOffset(0.dp, (recipe.dropDp + if (rank == ClayRank.Card) 2f else 1f).dp)))
-    result = result.background(gradient.brush(listOf(
+    // Clay is a cushion lit from above, not a diagonal Glass-like colour wash.
+    val tones = listOf(
         if (inset) mixColor(body, shadow, .025f) else upper,
         body,
         if (inset) mixColor(body, light, .08f) else lower
-    )), shape)
+    )
+    val bodyBrush = if (gradient == MgsGradient.DIAGONAL) Brush.verticalGradient(tones) else gradient.brush(tones)
+    result = result.background(bodyBrush, shape)
     if (inset) {
         result = result.innerShadow(shape, Shadow(radius = 9.dp, spread = 0.dp,
             color = shadow.copy(alpha = if (palette.isDark) .28f else .16f), offset = DpOffset(2.dp, 3.dp)))
@@ -44,12 +47,12 @@ internal fun Modifier.clayStudioMaterial(
                 color = light.copy(alpha = if (palette.isDark) .07f else .64f), offset = DpOffset((-2).dp, (-3).dp)))
     } else {
         // Narrow specular roll, blurred into the body: not a 20–28dp painted rim.
-        result = result.innerShadow(shape, Shadow(radius = 5.dp, spread = 0.dp,
-            color = light.copy(alpha = if (palette.isDark) .12f else if (action) .26f else .72f),
+        result = result.innerShadow(shape, Shadow(radius = (recipe.bevelDp * 2f).dp, spread = 0.dp,
+            color = light.copy(alpha = if (palette.isDark) .12f else if (action) .42f else .90f),
             offset = DpOffset(1.dp, 1.dp)))
-            .innerShadow(shape, Shadow(radius = 7.dp, spread = 0.dp,
-                color = shadow.copy(alpha = if (palette.isDark) .18f else .08f),
-                offset = DpOffset((-1).dp, (-2).dp)))
+            .innerShadow(shape, Shadow(radius = (recipe.bevelDp * 3f).dp, spread = 0.dp,
+                color = shadow.copy(alpha = if (palette.isDark) .18f else .22f),
+                offset = DpOffset((-1).dp, (-3).dp)))
     }
     return result
 }

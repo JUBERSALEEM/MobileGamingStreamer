@@ -6,6 +6,22 @@ ROOT = Path(__file__).resolve().parents[1]
 APP = ROOT / 'app/src/main/java/com/jubersaleem/mobilegamingstreamer'
 
 class ReferenceRedesignTest(unittest.TestCase):
+    def test_clay_volume_and_centered_control_labels(self):
+        paint = (APP/'ClayStudioMaterial.kt').read_text()
+        self.assertIn('Brush.verticalGradient(tones)', paint)
+        self.assertIn('recipe.bevelDp * 2f', paint)
+        self.assertIn('recipe.bevelDp * 3f', paint)
+        self.assertIn('else gradient.brush(tones)', paint)
+        controls = (APP/'ClayComponents.kt').read_text()
+        button = controls.split('fun ClayButton(')[1].split('fun ClayTextField(')[0]
+        self.assertIn('Modifier.weight(1f, fill = false)', button)
+        self.assertIn('maxLines = 2', button)
+        self.assertIn('TextAlign.Center', button)
+        self.assertIn('min = 48.dp', button)
+        options = controls.split('fun ClayOptionGroup(')[1].split('fun ClayToggleRow(')[0]
+        self.assertIn('TextAlign.Center', options)
+        self.assertIn('maxLines = 2', options)
+
     def test_scene_uses_host_skin_without_replacing_model(self):
         source = (APP/'studio/ReferenceSceneStudio.kt').read_text()
         self.assertIn('LocalSceneSurfaceSkin provides sceneSkin', source)

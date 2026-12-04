@@ -204,3 +204,21 @@ checking its button/geometry; every original picker/geometry assertion remains.
 No timeout or assertion relaxed. This is a genuine reference-layout correction,
 not an infrastructure rerun of identical source. Local script suite remains147
 pass, with the new item-order/shared-mixer contract included.
+
+### User-corrected Clay treatment and button text
+
+The latest supplied images explicitly reject the existing Clay finish and text
+placement. Shared Clay painter now uses top-down cushion lighting for the default
+orientation (explicit other gradient settings remain available), brighter inset
+top roll and stronger soft lower extrusion, using the real recipe bevel width.
+This is real shadow/volume painting, not generated image assets. Shared buttons
+now reserve bounded label width beside icons, reduce excessive tracking/padding,
+use explicit line height and allow two centered lines rather than clipping long
+labels. Segmented options fill their own width with centered, padded multiline
+labels, fixing the left-biased selected Auto label visible in the supplied image.
+All action owners, minimum48dp targets, eligibility and selection remain unchanged.
+Added Android geometry/click tests and local source regression coverage.
+
+Previous run47283643205 failed: Maven returned429 for Robolectric artifacts;
+Android/native emulator job passed, but missing JVM renders are NOT a pass or
+visual acceptance. No claim of pixel equivalence or qualified redesign APK.

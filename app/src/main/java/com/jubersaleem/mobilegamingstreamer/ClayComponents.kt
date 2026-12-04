@@ -158,7 +158,7 @@ fun ClayButton(
                 onClick = onClick
             )
             .heightIn(min = 48.dp)
-            .padding(horizontal = 18.compactSpace, vertical = 13.compactSpace),
+            .padding(horizontal = 12.compactSpace, vertical = 10.compactSpace),
         contentAlignment = Alignment.Center
     ) {
         Row(
@@ -178,8 +178,10 @@ fun ClayButton(
                 color = contentColor,
                 fontSize = 12.compactSp,
                 fontWeight = FontWeight.ExtraBold,
-                letterSpacing = if (p.material == MgsMaterial.NEUMORPHISM) 0.35.sp else 0.9.sp,
-                maxLines = if (p.material == MgsMaterial.NEUMORPHISM) 2 else 1,
+                modifier = Modifier.weight(1f, fill = false),
+                lineHeight = 16.compactLineSp,
+                letterSpacing = 0.2.sp,
+                maxLines = 2,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center
             )
         }
@@ -301,7 +303,10 @@ fun ClayOptionGroup(
                         color = if (chosen) p.primaryInk else p.muted,
                         fontSize = 11.compactSp,
                         fontWeight = if (chosen) FontWeight.ExtraBold else FontWeight.SemiBold,
-                        maxLines = 1
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp),
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        lineHeight = 15.compactLineSp,
+                        maxLines = 2
                     )
                 }
 
