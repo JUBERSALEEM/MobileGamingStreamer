@@ -189,7 +189,7 @@ class ReferenceSceneSource(context: Context, private val projection: MediaProjec
                     if (budgetAt >= nextBudgetMs) {
                         nextBudgetMs = budgetAt + 2_000
                         val observation = com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.observation
-                        val budget = governor.update(budgetAt, observation.status, observation.atMs, listOf(
+                        val budget = governor.update(budgetAt, observation.status, observation.atMs, observation.headroom, listOf(
                             com.jubersaleem.mobilegamingstreamer.capture.EncodedWorkloadGovernor.Signal("shared", fps, swapPressure))).getValue("shared")
                         clock.setFps(budget.fps)
                         com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.publishCaptureHealth(health.state)

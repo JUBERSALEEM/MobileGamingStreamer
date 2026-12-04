@@ -1,0 +1,31 @@
+{
+  "audit": "thermal-incident-audit",
+  "generated": "2026-12-04",
+  "repository": "JUBERSALEEM/MobileGamingStreamer",
+  "active_branch": "arena/f7ea7429-mobilegamingstreamer",
+  "base_commit": "5bdd71790117fe1f6c1e857e3664c9bae3db229d",
+  "remote_branch_state": {
+    "arena/335c0c6e-mobilegamingstreamer": "5bdd71790117fe1f6c1e857e3664c9bae3db229d",
+    "note": "Remote arena/335c0c6e equals local HEAD; working tree matches HEAD for streaming/media Kotlin except the three thermal edits recorded below."
+  },
+  "delivered_source_commit_check": {
+    "commit": "d223eb18db9b67c32395333724668901670198fd",
+    "status": "NOT_IN_CLONE",
+    "detail": "The delivered-source commit d223eb1 referenced by the prior handover is not present in this clone's object store (only 5bdd717 and bf156a1 are reachable). A byte-comparison against d223eb1 could not be repeated here. The prior handover reported 163 streaming/media Kotlin files matched d223eb1; that result is not re-verifiable from this checkout and is recorded as prior-reported, not re-confirmed."
+  },
+  "working_tree_vs_head": {
+    "method": "git diff --stat HEAD -- app/src/main/**/*.kt",
+    "streaming_media_kotlin_files": 322,
+    "modified_vs_head": [
+      "app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/DualOutputEngine.kt",
+      "app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/EncodedWorkloadGovernor.kt",
+      "app/src/main/java/com/jubersaleem/mobilegamingstreamer/scene/ReferenceSceneSource.kt"
+    ],
+    "note": "All three modifications are the Phase-1 T02/T03 thermal governor correction. No other streaming/media Kotlin file differs from HEAD."
+  },
+  "thermal_edits": {
+    "EncodedWorkloadGovernor.kt": "T02: severe cap scales with request (min(requested, max(15, requested/2)) instead of flat 30); T03: accept headroom param, treat >=0.9f as pressure.",
+    "DualOutputEngine.kt": "T03: pass ThermalWorkloadMonitor.observation.headroom to encodedGovernor.update.",
+    "ReferenceSceneSource.kt": "T03: pass ThermalWorkloadMonitor.observation.headroom to governor.update."
+  }
+}

@@ -188,7 +188,7 @@ internal class DualOutputEngine(
             PerOutputThermalPolicy.Signal(pipeline.id, workload, producing && count > previous)
         }
         val decisions = thermalBudget.update(now, observation.status, observation.atMs, signals)
-        encodedBudgets = encodedGovernor.update(now, observation.status, observation.atMs, active.map { pipeline ->
+        encodedBudgets = encodedGovernor.update(now, observation.status, observation.atMs, observation.headroom, active.map { pipeline ->
             EncodedWorkloadGovernor.Signal(pipeline.id, pipeline.output.fps,
                 signals.first { it.id == pipeline.id }.backpressured)
         })

@@ -3,6 +3,15 @@ package com.jubersaleem.mobilegamingstreamer.capture
 /** Safety policy, not a sustainable-device certification. OS status is not Celsius.
  * Only actual codec/render backpressure or fresh OS evidence can constrain work.
  * Audio, bitrate, resolution and destinations are never retuned here.
+ *
+ * Phase-1 correction (T02/T03): the sustained-severe cap was a flat 30 FPS, which is a
+ * no-op for any stream requested at or below 30 FPS (min(30,30)=30) — so a default 30 FPS
+ * stream received no encoded-workload reduction under sustained severe pressure. The cap now
+ * scales with the request (at most half the requested FPS, floored at 15) so it bites low-FPS
+ * streams while preserving the existing 60→30 reduction. The forecast thermal headroom is now
+ * accepted and treated as pressure at the same threshold the preview policy uses (>=0.9f), so
+ * a rising forecast constrains the encoded target instead of only the local monitor. Reductions
+ * remain visible through the published decision message and never change resolution/bitrate/audio.
  */
 internal class EncodedWorkloadGovernor {
     enum class Tier { NORMAL, WARNING, CONSTRAINED, CRITICAL, RECOVERING }
@@ -12,25 +21,31 @@ internal class EncodedWorkloadGovernor {
         var coolAt: Long? = null, var thermal: Boolean = false)
     private val history = HashMap<String, History>()
     private var lastMs = 0L
-    fun update(nowMs: Long, status: Int?, observedAtMs: Long?, signals: List<Signal>): Map<String, Decision> {
+    fun update(nowMs: Long, status: Int?, observedAtMs: Long?, headroom: Float?, signals: List<Signal>): Map<String, Decision> {
         require(nowMs >= 0 && signals.map { it.id }.distinct().size == signals.size)
         if (nowMs < lastMs) history.clear()
         lastMs = nowMs
         val os = status?.takeIf { it in 0..6 && observedAtMs != null && nowMs - observedAtMs in 0..15_000 }
+        // Forecast pressure mirrors ThermalWorkloadPolicy: a finite headroom >= 0.9f is treated
+        // like OS severe status. A forecast never escalates to CRITICAL (that is an OS-only signal).
+        val forecast = headroom?.takeIf { it.isFinite() && it >= 0f }?.let { it >= 0.9f } == true
         history.keys.retainAll(signals.map { it.id }.toSet())
         return signals.associate { signal ->
             val requested = signal.requestedFps.coerceIn(1, 120)
             val h = history.getOrPut(signal.id) { History(requested) }
             h.fps = minOf(h.fps, requested)
-            val pressure = signal.backpressured || os != null && os >= 3
+            val pressure = signal.backpressured || os != null && os >= 3 || forecast
             if (pressure) { if (h.pressureAt == null) h.pressureAt = nowMs; h.coolAt = null }
             else h.pressureAt = null
             val critical = os != null && os >= 4
             val sustained = h.pressureAt?.let { nowMs - it >= 10_000 } == true
             var tier = if (pressure) Tier.WARNING else Tier.NORMAL
             if (critical || sustained) {
-                h.thermal = h.thermal || (os != null && os >= 3)
-                val cap = if (critical) 15 else 30
+                h.thermal = h.thermal || (os != null && os >= 3) || forecast
+                // Severe (non-critical) cap: at most half the requested FPS, floored at 15, so it
+                // actually reduces a 30 FPS stream (30→15) instead of clamping at a flat 30. Critical
+                // OS pressure keeps the hard 15 FPS floor. A request already at/below 15 is unchanged.
+                val cap = if (critical) 15 else minOf(requested, maxOf(15, requested / 2))
                 h.fps = minOf(h.fps, requested, cap)
                 tier = if (critical) Tier.CRITICAL else Tier.CONSTRAINED
             } else if (h.fps < requested) {
@@ -48,7 +63,8 @@ internal class EncodedWorkloadGovernor {
             }
             signal.id to Decision(h.fps, tier,
                 if (h.fps < requested) "Encoded workload safety: ${h.fps} FPS admission cap (requested $requested); $tier, " +
-                    "OS=${os ?: "unavailable"}, consumerPressure=${signal.backpressured}. Resolution/bitrate/audio unchanged."
+                    "OS=${os ?: "unavailable"}, forecastPressure=$forecast, consumerPressure=${signal.backpressured}. " +
+                    "Resolution/bitrate/audio unchanged."
                 else "Encoded admission target $requested FPS; $tier. Actual delivered FPS must be measured.")
         }
     }

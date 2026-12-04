@@ -1,0 +1,45 @@
+Thermal audit — policy reproduction results
+============================================
+
+Generated: 2026-12-04
+Scope: contract-level reproduction against the REAL production Kotlin policies compiled with
+the local JVM harness (jdk4py + kotlin-jupyter-kernel). This is NOT a thermal/device
+measurement. It does not measure heat, energy, power, or delivered FPS on hardware.
+
+Toolchain: .cache/kotlin-tools (jdk4py 25.0.5.1, kotlin-jupyter-kernel 0.19.0.944)
+Harness:   tools/jvm-harness (pure-Kotlin main + test sources, Android media stubbed)
+
+1. Targeted T02/T03 reproduction (docs/thermal-incident-audit/reproduce.py)
+   Compiles the real EncodedWorkloadGovernor.kt + PolicyReproduction.kt and runs:
+     T02 severe cap bites 30 FPS stream:        PASS
+     T03 forecast headroom constrains encoded:  PASS
+     Guard low/invalid forecast not pressure:   PASS
+   Result: REPRODUCTION PASSED (contract-level; not a thermal measurement)
+
+2. Existing contract suites (unchanged policies, regression guard)
+   a. Pipeline contracts (tools/jvm-harness/run-pipeline.py)
+        246 passed, 0 failed
+        (241 pre-existing + 5 new EncodedWorkloadGovernor T02/T03 regression tests)
+   b. Thermal/performance contracts (scripts/test_performance_thermal.py)
+        110 passed, 0 failed
+
+3. What these results establish and do NOT establish
+   ESTABLISH:
+   - The T02 severe-cap defect (flat-30 no-op for 30 FPS streams) is corrected in source:
+     a 30 FPS stream under sustained severe pressure now drops to 15 FPS instead of 30.
+   - The T03 forecast-headroom gap is corrected in source: a >= 0.9f forecast now constrains
+     the encoded target (matching the preview policy threshold) without escalating to CRITICAL.
+   - Both call sites (DualOutputEngine, ReferenceSceneSource) pass the headroom observation.
+   - No existing thermal/performance or pipeline contract regressed.
+
+   DO NOT ESTABLISH:
+   - Lower device heat, lower energy, or sustainable game-plus-multistream on real hardware.
+   - Actual delivered FPS, codec consumption, or PTS on the S25 Ultra.
+   - That the user's specific session was the cause of the overheating.
+   - Physical-device acceptance (Phase 5) remains entirely unmet.
+
+4. Baseline before the fix (for attribution)
+   - Pipeline contracts: 241 passed, 0 failed
+   - Thermal/performance contracts: 110 passed, 0 failed
+   - T02 reproduction (pre-fix): a 30 FPS stream under sustained severe pressure REMAINED 30
+     (flat-cap no-op) — the defect the user experienced as "no benefit".

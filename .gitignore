@@ -14,6 +14,9 @@ captures/
 # Local JVM harness scratch (compiled classes + file lists).
 tools/jvm-harness/out/
 
+# Thermal audit reproduction scratch (compiled reproduction classes).
+docs/thermal-incident-audit/out/
+
 # Python source-audit bytecode caches
 __pycache__/
 *.pyc
