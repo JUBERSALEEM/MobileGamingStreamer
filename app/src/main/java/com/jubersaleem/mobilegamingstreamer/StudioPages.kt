@@ -1231,8 +1231,11 @@ internal fun SourceMixControls() {
                 ClayButton("Reset mix", { save(mix.copy(micGain = 1f, gameGain = 1f, masterGain = 1f)) }, style = ClayButtonStyle.Raised)
             }
             @Composable fun Gain(label: String, value: Float, maximum: Float, change: (Float) -> Unit) {
-                Column(Modifier.fillMaxWidth().then(clayInsetModifier(RoundedCornerShape(22.compactCorner))).padding(16.compactSpace),
-                    verticalArrangement = Arrangement.spacedBy(6.compactSpace)) {
+                val channelShape = RoundedCornerShape(28.compactCorner)
+                val channelSurface = if (p.material == MgsMaterial.NEUMORPHISM)
+                    clayInsetModifier(channelShape) else Modifier.clayMaterial(p, channelShape, p.elevated, rank = ClayRank.Control)
+                Column(Modifier.fillMaxWidth().then(channelSurface).padding(horizontal = 16.compactSpace, vertical = 8.compactSpace),
+                    verticalArrangement = Arrangement.spacedBy(0.dp)) {
                     Row(Modifier.fillMaxWidth()) {
                         Text(label, modifier = Modifier.weight(1f), color = p.text, fontSize = 13.compactSp, fontWeight = FontWeight.Bold)
                         Text("${(value * 100).toInt()}%", color = p.primaryInk, fontSize = 13.compactSp, fontWeight = FontWeight.Bold)

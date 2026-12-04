@@ -10,20 +10,37 @@ class ReferenceRedesignTest(unittest.TestCase):
         paint = (APP/'ClayStudioMaterial.kt').read_text()
         self.assertIn('Brush.verticalGradient(tones)', paint)
         self.assertIn('offset = DpOffset(0.dp, 0.dp)', paint)
-        self.assertIn('ClayRank.Card -> 6f', paint)
+        self.assertIn('ClayRank.Card -> 8f', paint)
         self.assertIn('recipe.pressure * .55f', paint)
         self.assertIn('recipe.bevelDp * 2f', paint)
-        self.assertIn('recipe.bevelDp * 3f', paint)
         self.assertIn('else gradient.brush(tones)', paint)
         controls = (APP/'ClayComponents.kt').read_text()
         button = controls.split('fun ClayButton(')[1].split('fun ClayTextField(')[0]
         self.assertIn('Modifier.weight(1f, fill = false)', button)
         self.assertIn('maxLines = 2', button)
         self.assertIn('TextAlign.Center', button)
-        self.assertIn('min = 48.dp', button)
+        self.assertIn('minimumInteractiveComponentSize()', button)
+        self.assertIn('if (glass) 40.dp else 48.dp', button)
         options = controls.split('fun ClayOptionGroup(')[1].split('fun ClayToggleRow(')[0]
         self.assertIn('TextAlign.Center', options)
         self.assertIn('maxLines = 2', options)
+
+    def test_fields_have_one_surface_owner_and_no_material_outline(self):
+        controls = (APP/'ClayComponents.kt').read_text()
+        field = controls.split('fun ClayTextField(')[1].split('fun ClayOptionGroup(')[0]
+        self.assertIn('TextField(', field)
+        self.assertNotIn('OutlinedTextField(', field)
+        self.assertIn('modifier.then(fieldSurface)', field)
+        for state in ('focused', 'unfocused', 'disabled', 'error'):
+            self.assertIn(state + 'ContainerColor = Color.Transparent', field)
+            self.assertIn(state + 'IndicatorColor = Color.Transparent', field)
+        self.assertIn('MgsSurfaceState(focused = focused)', field)
+        sky = (APP/'NeuSky.kt').read_text()
+        self.assertEqual(sky.count('background(SettingsThemeTokens.raisedBrush, shape)'), 1)
+        self.assertIn('private fun Modifier.legacyNeuWash', sky)
+        home = (APP/'studio/SceneStudioHome.kt').read_text()
+        self.assertNotIn('StudioPlate(lavender, inner = true)', home)
+        self.assertNotIn('StudioPlate(blue, Modifier.fillMaxWidth(), inner = true)', home)
 
     def test_scene_uses_host_skin_without_replacing_model(self):
         source = (APP/'studio/ReferenceSceneStudio.kt').read_text()

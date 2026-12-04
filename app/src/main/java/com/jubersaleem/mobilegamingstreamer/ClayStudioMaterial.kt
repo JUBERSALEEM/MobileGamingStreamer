@@ -51,29 +51,22 @@ internal fun Modifier.clayStudioMaterial(
             .innerShadow(shape, Shadow(radius = 9.dp, spread = 0.dp,
                 color = light.copy(alpha = if (palette.isDark) .07f else .64f), offset = DpOffset((-2).dp, (-3).dp)))
     } else {
-        // A blurred, zero-offset mask rolls around the COMPLETE outline, including
-        // vertical sides and corners. Directional lobes then give that roll volume.
-        // Spread stays zero: this is a curved shoulder, never a solid painted border.
+        // One broad shoulder follows every edge/corner. Its opposing light lobes
+        // blend into the body instead of stacking narrow ledges around the plate.
         val shoulder = recipe.bevelDp * when (rank) {
-            ClayRank.Chip -> 3f
-            ClayRank.Control -> 4f
-            ClayRank.Card -> 6f
+            ClayRank.Chip -> 4f
+            ClayRank.Control -> 6f
+            ClayRank.Card -> 8f
         } * (1f - recipe.pressure * .55f)
         result = result.innerShadow(shape, Shadow(radius = shoulder.dp, spread = 0.dp,
-            color = shadow.copy(alpha = if (palette.isDark) .20f else .14f),
-            offset = DpOffset(0.dp, 0.dp)))
+            color = light.copy(alpha = if (palette.isDark) .12f else if (action) .35f else .82f),
+            offset = DpOffset((shoulder * .42f).dp, (shoulder * .48f).dp)))
             .innerShadow(shape, Shadow(radius = shoulder.dp, spread = 0.dp,
-                color = light.copy(alpha = if (palette.isDark) .09f else if (action) .22f else .58f),
-                offset = DpOffset((shoulder * .45f).dp, (shoulder * .55f).dp)))
-            .innerShadow(shape, Shadow(radius = shoulder.dp, spread = 0.dp,
-                color = shadow.copy(alpha = if (palette.isDark) .26f else .24f),
-                offset = DpOffset((-shoulder * .35f).dp, (-shoulder * .55f).dp)))
+                color = shadow.copy(alpha = if (palette.isDark) .30f else .26f),
+                offset = DpOffset((-shoulder * .38f).dp, (-shoulder * .48f).dp)))
             .innerShadow(shape, Shadow(radius = (recipe.bevelDp * 2f).dp, spread = 0.dp,
-            color = light.copy(alpha = if (palette.isDark) .12f else if (action) .42f else .90f),
-            offset = DpOffset(1.dp, 1.dp)))
-            .innerShadow(shape, Shadow(radius = (recipe.bevelDp * 3f).dp, spread = 0.dp,
-                color = shadow.copy(alpha = if (palette.isDark) .18f else .22f),
-                offset = DpOffset((-1).dp, (-3).dp)))
+                color = light.copy(alpha = if (palette.isDark) .08f else if (action) .22f else .42f),
+                offset = DpOffset(0.dp, 0.dp)))
     }
     return result
 }

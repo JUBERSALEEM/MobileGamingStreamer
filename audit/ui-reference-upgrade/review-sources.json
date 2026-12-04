@@ -1,6 +1,11 @@
 {
   "sources": [
     {
+      "source": "eac08151e2d1e5f94068c8663cac6ed9dd4ceabe",
+      "qualified": true,
+      "status": "Previous source: Android CI passed, native 8 pass / 3 capacity skips. Visual mismatches remain; NOT visual approval of the correction batch."
+    },
+    {
       "source": "1b3143ecfcc756e9499f2369e34362d38e8cfa57",
       "qualified": false,
       "status": "Second attempt: one selected-state contract failure. 62 actual renders; not final visual acceptance."

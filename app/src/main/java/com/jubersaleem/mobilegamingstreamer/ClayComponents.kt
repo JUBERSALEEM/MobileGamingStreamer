@@ -38,8 +38,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material3.Icon
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.TextField
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.MaterialTheme
@@ -117,6 +118,7 @@ fun ClayButton(
         animationSpec = tween(durationMillis = CompactUiMetrics.PRESS_MS),
         label = "clayButtonPress"
     )
+    val glass = p.material == MgsMaterial.GLASS || p.material == MgsMaterial.HYBRID
     val shape = RoundedCornerShape(if (p.material == MgsMaterial.CLAY || p.material == MgsMaterial.NEUMORPHISM) 26.compactCorner else 20.compactCorner)
     val contentColor = if (style == ClayButtonStyle.Filled) p.onPrimary else p.text
     // ProGlass button template: Control rank, concave while pressed (press inverts the bevel).
@@ -134,6 +136,7 @@ fun ClayButton(
     }
     Box(
         modifier = modifier
+            .minimumInteractiveComponentSize() // 48dp hit region independent of the Glass plate.
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
@@ -157,8 +160,8 @@ fun ClayButton(
                 role = Role.Button,
                 onClick = onClick
             )
-            .heightIn(min = 48.dp)
-            .padding(horizontal = 12.compactSpace, vertical = 10.compactSpace),
+            .heightIn(min = if (glass) 40.dp else 48.dp)
+            .padding(horizontal = 12.compactSpace, vertical = if (glass) 6.dp else 10.compactSpace),
         contentAlignment = Alignment.Center
     ) {
         Row(
@@ -207,12 +210,16 @@ fun ClayTextField(
     val p = LocalMgsPalette.current
     val interactionSource = remember { MutableInteractionSource() }
     val focused by interactionSource.collectIsFocusedAsState()
-    OutlinedTextField(
+    val fieldShape = RoundedCornerShape(22.compactCorner)
+    // One surface owner: Material supplies editing/selection/IME, never a second border or fill.
+    val fieldSurface = if (p.material == MgsMaterial.CLAY) Modifier.clayMaterial(
+        p, fieldShape, p.elevated, rank = ClayRank.Control,
+        state = MgsSurfaceState(focused = focused)
+    ) else clayInsetModifier(fieldShape, rim = false, state = MgsSurfaceState(focused = focused))
+    TextField(
         value = value,
         onValueChange = onValueChange,
-        modifier = modifier.then(
-            clayInsetModifier(RoundedCornerShape(18.compactCorner), rim = false, state = MgsSurfaceState(focused = focused))
-        ),
+        modifier = modifier.then(fieldSurface),
         interactionSource = interactionSource,
         singleLine = singleLine,
         textStyle = TextStyle(fontFamily = if (mono) StudioMono else MaterialTheme.typography.bodyLarge.fontFamily),
@@ -230,7 +237,20 @@ fun ClayTextField(
             null
         },
         visualTransformation = if (password) PasswordVisualTransformation() else VisualTransformation.None,
-        shape = RoundedCornerShape(18.compactCorner)
+        shape = fieldShape,
+        colors = TextFieldDefaults.colors(
+            focusedContainerColor = Color.Transparent,
+            unfocusedContainerColor = Color.Transparent,
+            disabledContainerColor = Color.Transparent,
+            errorContainerColor = Color.Transparent,
+            focusedIndicatorColor = Color.Transparent,
+            unfocusedIndicatorColor = Color.Transparent,
+            disabledIndicatorColor = Color.Transparent,
+            errorIndicatorColor = Color.Transparent,
+            focusedTextColor = p.text, unfocusedTextColor = p.text,
+            cursorColor = p.primaryInk,
+            focusedLabelColor = p.primaryInk, unfocusedLabelColor = p.muted
+        )
     )
 }
 
@@ -732,7 +752,9 @@ fun ClayKeyValueRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .then(clayInsetModifier(RoundedCornerShape(20.compactCorner)))
+            .then(if (p.material == MgsMaterial.NEUMORPHISM)
+                clayInsetModifier(RoundedCornerShape(20.compactCorner))
+                else Modifier.clayMaterial(p, RoundedCornerShape(50), p.elevated, rank = ClayRank.Control, drop = false))
             .padding(horizontal = 12.compactSpace, vertical = 10.compactSpace),
         horizontalArrangement = Arrangement.spacedBy(12.compactSpace),
         verticalAlignment = Alignment.CenterVertically
@@ -741,7 +763,12 @@ fun ClayKeyValueRow(
             fontSize = 12.compactSp, lineHeight = 18.compactLineSp,
             modifier = Modifier.weight(1f))
         Row(
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.weight(1f, fill = false)
+                .then(if (p.material == MgsMaterial.GLASS || p.material == MgsMaterial.HYBRID)
+                    Modifier.clayMaterial(p, RoundedCornerShape(50), p.inset,
+                        relief = ClayRelief.Concave, rank = ClayRank.Chip, drop = false)
+                    else Modifier)
+                .padding(horizontal = 8.compactSpace, vertical = 3.compactSpace),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.compactSpace, Alignment.End)
         ) {

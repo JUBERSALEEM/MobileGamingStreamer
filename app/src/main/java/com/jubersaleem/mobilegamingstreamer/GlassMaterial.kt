@@ -75,7 +75,7 @@ internal fun Modifier.glassMaterial(
             val level = when (rank) { ClayRank.Chip -> 0; ClayRank.Control -> 1; ClayRank.Card -> 2 }
             val optics = GlassEngineSpec.resolve(isDark, action || semantic, insetWell, pressed,
                 palette.material == MgsMaterial.HYBRID, level)
-            val fillAlpha = optics.fillAlpha
+            val fillAlpha = if (selected && neutral && !isDark) .62f else optics.fillAlpha
             // Neutral plates are luminous rather than grey slabs. Semantic fills retain colour.
             val fillColor = (if (neutral && !isDark) mixColor(Color.White, fill, .64f) else fill).copy(alpha = fillAlpha)
             val plateBrush = style.gradient.brush(listOf(
@@ -115,7 +115,7 @@ internal fun Modifier.glassMaterial(
                 center = Offset(size.width * GlassEngineSpec.SPECULAR_X, 0f),
                 radius = max(size.width, size.height) * GlassEngineSpec.SPECULAR_RADIUS
             )
-            val tint = palette.primary.copy(alpha = optics.selectionAlpha)
+            val tint = palette.primary.copy(alpha = if (selected && neutral && !isDark) .025f else optics.selectionAlpha)
             val canvasSize = Size(windowSize.width.toFloat(), windowSize.height.toFloat())
             onDrawBehind {
                 val pos = origin.value

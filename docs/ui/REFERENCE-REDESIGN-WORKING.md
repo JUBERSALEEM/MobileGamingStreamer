@@ -235,3 +235,20 @@ Local148 Python +110 focused Kotlin pass; Android rendering and graphics cost
 remain unverified (no performance claim). Superseded run47308320033 and its
 read-only extractor47308331746 canceled before replacing this candidate; neither
 is accepted as a passing qualification. Full-edge visual acceptance pending.
+
+### Deep Clay/Glass surface-owner correction
+
+See MATERIAL-SURFACE-REVIEW.md for the owner-by-owner analysis of the supplied
+field/Account/Encoder/Telemetry/mixer screenshots and Glass reference comparison.
+This consolidated batch removes default field borders, legacy gradient overpaint
+and intermediate nested Studio plates; refines a single continuous Clay shoulder;
+uses raised luminous mixer/metadata/telemetry rows; separates compact Glass visual
+button height from48dp interaction bounds; and corrects muted Glass ambient pools
+and the selected neutral dock. Existing callback/state/streaming owners remain.
+Adds real field-control render/edit/focus/password and button-hit/click tests.
+Local149Python110focusedKotlin241pipeline PASS. No local Android SDK.
+
+The now-finished prior run47308647715 is SUCCESS for eac0815 (app2838, Scene231,
+RTMP67, native8pass/3capacity skips). Read-only extraction47308662037 succeeded;
+its preserved Glass Live render was directly inspected. That is evidence for the
+previous source, not visual approval or a qualified APK for these new changes.

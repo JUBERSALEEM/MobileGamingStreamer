@@ -110,7 +110,7 @@ internal fun SceneStudioHome(
                             }
                         }
                     }
-                    StudioPlate(lavender, inner = true) {
+                    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.compactSpace)) {
                         // Two compact cards on a phone, one column for narrow/large-text windows.
                         val fontScale = LocalDensity.current.fontScale
                         BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -175,7 +175,7 @@ internal fun SceneStudioHome(
                             }
                         }
                     }
-                    StudioPlate(blue, Modifier.fillMaxWidth(), inner = true) {
+                    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.compactSpace)) {
                         Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "Edit canvas") { onEdit(active.id) },
                             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.compactSpace)) {
                             Box(Modifier.size(64.dp, 112.dp).clip(RoundedCornerShape(12.compactCorner)).testTag("scene_home_preview"),

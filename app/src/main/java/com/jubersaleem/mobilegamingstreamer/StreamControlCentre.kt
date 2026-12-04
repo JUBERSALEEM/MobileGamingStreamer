@@ -121,7 +121,10 @@ fun StreamControlCentrePage(
                     }
                     ClayButton("Edit", onOpenBroadcastManager, style = ClayButtonStyle.Raised, icon = Icons.Rounded.Edit)
                 }
-                Column(Modifier.fillMaxWidth().then(clayInsetModifier(RoundedCornerShape(24.dp))).padding(12.compactSpace),
+                Column(Modifier.fillMaxWidth().then(if (p.material == MgsMaterial.NEUMORPHISM)
+                    clayInsetModifier(RoundedCornerShape(24.dp))
+                    else Modifier.clayMaterial(p, RoundedCornerShape(24.dp), p.elevated, rank = ClayRank.Control, drop = false))
+                    .padding(12.compactSpace),
                     verticalArrangement = Arrangement.spacedBy(8.compactSpace)) {
                     Text(broadcastTitle.ifBlank { "Untitled broadcast" }, color = p.text, fontSize = 16.compactSp, fontWeight = FontWeight.Bold)
                     Text("${gameName.ifBlank { "No game selected" }} · ${activeSceneName ?: "No scene selected"}",

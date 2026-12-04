@@ -121,6 +121,12 @@ fun Modifier.neuScaleOnPress(
     }
 }
 
+/** Only Neu retains its legacy same-tone wash; Clay/Glass have one renderer-owned finish. */
+@Composable
+private fun Modifier.legacyNeuWash(shape: Shape): Modifier =
+    if (LocalMgsPalette.current.material == MgsMaterial.NEUMORPHISM)
+        background(SettingsThemeTokens.raisedBrush, shape) else this
+
 /** The raised gradient plate (duotone shadow + gradient). */
 @Composable
 fun NeuRaisedPlate(
@@ -132,7 +138,7 @@ fun NeuRaisedPlate(
         modifier
             .neuRaised(shape)
             .clip(shape)
-            .background(SettingsThemeTokens.raisedBrush, shape)
+            .legacyNeuWash(shape)
     ) { content() }
 }
 
@@ -266,7 +272,7 @@ fun NeuRowCard(
             .fillMaxWidth()
             .neuRaised(shape, blur = 10.dp, distance = 4.dp)
             .clip(shape)
-            .background(SettingsThemeTokens.raisedBrush, shape)
+            .legacyNeuWash(shape)
             .neuScaleOnPress(interactions, 0.98f)
             .clickable(interactionSource = interactions, indication = null) { onClick() }
             .padding(start = 12.dp, end = 16.dp, top = 11.dp, bottom = 11.dp),
@@ -315,7 +321,7 @@ fun NeuSwatchPill(
                     Modifier.neuInset(shape)
                 } else {
                     Modifier.neuRaised(shape, blur = 6.dp, distance = 2.dp)
-                        .background(SettingsThemeTokens.raisedBrush, shape)
+                        .legacyNeuWash(shape)
                 }
             )
             .border(
@@ -401,7 +407,7 @@ fun NeuRaisedButton(
         modifier
             .neuRaised(shape, blur = 9.dp, distance = 3.dp)
             .clip(shape)
-            .background(SettingsThemeTokens.raisedBrush, shape)
+            .legacyNeuWash(shape)
             .neuScaleOnPress(interactions)
             .clickable(interactionSource = interactions, indication = null) { onClick() }
             .padding(horizontal = 16.dp, vertical = 13.dp),
