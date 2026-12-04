@@ -111,3 +111,24 @@ user preferences, navigation, input/consent/audio/capture owners remain intact.
 Added opacity-budget/edge-width Kotlin contracts and a renderer-boundary source
 check. Local155Python+110focusedKotlin pass; Android compile/render/native gates
 pending consolidated source qualification. No performance or exact-match claim.
+
+### Transparent curved-pane source qualification
+
+Source `169b205450d3da951ef389c3a37eb1ddbdb904c6`, run47376593124:
+Android and emulator jobs **SUCCESS**. App2846/Scene231/RTMP67 tests all pass;
+originalchat80tests/20iterations pass. Native8mandatory pass/3capacity skips/0fail.
+Local155Python+110focusedKotlin passed before push. No skipped-capacity, physical
+performance or pixel-equivalence claim.
+
+Read-only extraction47376680012 succeeded. PNGs + source identity are artifact
+15863875697 (`ui-render-evidence-47376593124`) ONLY. No images committed; zero
+tracked PNG files. Local download failed at the artifact-storage network boundary,
+so these fresh captures have NOT been visually reviewed in this sandbox. Automated
+qualification does not certify exact similarity to the user's optical references.
+
+APK artifact15860654573, filename
+`MobileGamingStreamer-0.5.77-debug-169b205450d3-debug.apk`.
+SHA256 `4bc3cc5fb2cd59123071ee4166d305f7b645dd5aa581196a382971ceead83bdb`.
+Source and hash from exact-source CI identity; no local APK download claimed.
+Signer SHA256 remains
+`9d385472fd3ff39aea1f7925e708808e9c1a1869b849246d16f34fb579974e3b`.
