@@ -45,8 +45,16 @@ UI work so performance changes can be attributed.
 - T15 backlog asymmetry, T16 audio — deferred to Phase 3/5 where measurements justify them.
 
 ## Phase 3 — Targeted capture/GPU/effect optimization
-- Only where measurements justify it. Trace actual codec consumption/PTS before claiming a
-  specific rate (T04). Do not blindly disable fallback rendering; preserve static-frame
+- **Measurement instrumentation — DONE (diagnostics-only, no behaviour change).** Added the
+  T06 aggregate workload view the Phase 3/5 pipeline needs. `WorkloadAggregate` (pure Kotlin,
+  harness-tested) computes encoder group count, aggregate encoded pixels/s (per ENCODER GROUP
+  — a shared encoder produces one picture, paid once) and total uplink (per DESTINATION —
+  each RTMP client uploads independently). Wired into `PipelineRecording`, so the diagnostic
+  JSON export carries a `workload` block. Observational only: reports configured cost, never
+  changes any streaming behaviour. Verified: 118 thermal/perf (7 new tests) + 246 pipeline.
+- **Optimization changes — NOT YET MADE.** Only where measurements justify them. Trace actual
+  codec consumption/PTS before claiming a specific rate (T04). Do not blindly disable
+  fallback rendering; preserve static-frame
   delivery, keyframes, freshness and A/V clocks.
 - Evaluate full-output blur/transition cost (T09) only if the effects were active in the case.
 - Respect independent-path GPU handoff cost (T08): do not remove synchronization prematurely.

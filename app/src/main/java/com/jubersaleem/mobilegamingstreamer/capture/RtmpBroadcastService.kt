@@ -3938,6 +3938,17 @@ class RtmpBroadcastService : Service() {
         val mediaMessage = if (active && outputMediaDegraded)
             BroadcastStatusMessages.DEGRADED_PREFIX + "video delivery needs attention. " + aggregate.outputsLine else message
         currentMessage = mediaMessage
+        // T06 aggregate workload: group count, aggregate encoded pixels/s and total uplink,
+        // computed from the same profiles the destinations use. Diagnostics-only — reports
+        // configured cost, never changes any streaming behaviour.
+        val workloadStatusList = if (dualStatuses.isNotEmpty()) dualStatuses else
+            listOf(primary, secondary) + extraOutputStatuses()
+        val workloadSummary = com.jubersaleem.mobilegamingstreamer.capture.WorkloadAggregate.summarize(
+            workloadStatusList.mapIndexed { index, _ ->
+                val profile = activeDualEngine?.diagnosticProfile(index)
+                    ?: sharedCaptureProfile.takeIf { activeDualEngine == null }
+                ("destination-${index + 1}" to profile)
+            })
         com.jubersaleem.mobilegamingstreamer.diagnostics.PipelineRecording.publish(
             activeDualEngine != null,
             (if (dualStatuses.isNotEmpty()) dualStatuses else
@@ -3966,7 +3977,7 @@ class RtmpBroadcastService : Service() {
                             }
                         } catch (_: Exception) { null },
                         delivery = activeDualEngine?.deliverySnapshot(index) ?: display?.deliverySnapshot(index))
-                }, sessionEpochMs = sessionStartElapsedMs)
+                }, sessionEpochMs = sessionStartElapsedMs, aggregate = workloadSummary)
         val measuredBps = if (activeDualEngine != null) dualPrimaryBitrate()
             else abrPolicy.measuredBps.toLong().coerceAtLeast(0L)
         // K9: the service owns the live bit (same truth as the status

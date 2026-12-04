@@ -32,7 +32,8 @@ object PipelineRecording {
     private val mutable = MutableStateFlow(View())
     val state = mutable.asStateFlow()
     private data class Status(val route: String = "unavailable", val sessionEpochMs: Long? = null,
-        val atMs: Long = 0L, val destinations: List<Destination> = emptyList())
+        val atMs: Long = 0L, val destinations: List<Destination> = emptyList(),
+        val aggregate: com.jubersaleem.mobilegamingstreamer.capture.WorkloadAggregate.Summary? = null)
     @Volatile private var status = Status()
     private var worker: ScheduledExecutorService? = null
     private val records = ArrayList<JSONObject>(120)
@@ -43,14 +44,15 @@ object PipelineRecording {
     private var token = 0L
     private var app: Context? = null
 
-    fun publish(independent: Boolean, values: List<Destination>, sessionEpochMs: Long? = null) {
+    fun publish(independent: Boolean, values: List<Destination>, sessionEpochMs: Long? = null,
+        aggregate: com.jubersaleem.mobilegamingstreamer.capture.WorkloadAggregate.Summary? = null) {
         // Fixed enum allowlist, not a general-purpose redaction regex.
         val safe = values.take(3).map { it.copy(state = it.state.takeIf { value ->
             value in setOf("IDLE", "CONNECTING", "LIVE", "RECONNECTING", "FAILED", "STOPPED", "DEGRADED")
         } ?: "unavailable") }
         val previous = status
         status = Status(if (independent) "independent" else "shared", sessionEpochMs,
-            SystemClock.elapsedRealtime(), safe)
+            SystemClock.elapsedRealtime(), safe, aggregate)
         safe.forEach { next ->
             if (previous.sessionEpochMs != sessionEpochMs || previous.destinations.firstOrNull { it.slot == next.slot }?.state != next.state) {
                 val state = DiagnosticOutputState.entries.firstOrNull { it.name == next.state } ?: DiagnosticOutputState.NOT_MEASURED
@@ -196,6 +198,7 @@ object PipelineRecording {
             .put("generation", Probe.captureGeneration)
         records.add(JSONObject().put("capture", captureHealth).put("elapsedSeconds", elapsed).put("probeEnabled", Probe.enabled)
             .put("route", route).putNullable("sessionEpochElapsedMs", snapshot.sessionEpochMs).put("stages", metrics).put("destinations", outputs)
+            .put("workload", workloadJson(snapshot.aggregate))
             .putNullable("destinationStatusAgeMs", snapshot.atMs.takeIf { it > 0L }?.let { SystemClock.elapsedRealtime() - it })
             .put("resources", resources).put("processCpuMs", Process.getElapsedCpuTime())
             .put("pssKb", memory.totalPss).put("gcCumulative", gc).putNullable("thermalStatus", thermal)
@@ -257,4 +260,21 @@ object PipelineRecording {
     }
 
     private fun JSONObject.putNullable(key: String, value: Any?): JSONObject = put(key, value ?: JSONObject.NULL)
+
+    /** T06 aggregate workload: group count, aggregate encoded pixels/s and total uplink.
+     * Diagnostics-only — reports configured cost, never changes any streaming behaviour. */
+    private fun workloadJson(
+        agg: com.jubersaleem.mobilegamingstreamer.capture.WorkloadAggregate.Summary?
+    ): Any = agg?.let {
+        JSONObject()
+            .put("independentEncoders", it.independent)
+            .put("encoderGroupCount", it.groupCount)
+            .put("destinationCount", it.destinationCount)
+            .put("aggregateEncodedPixelsPerSecond", it.aggregateEncodedPixelsPerSecond)
+            .put("aggregateUplinkKbps", it.aggregateUplinkKbps)
+            .put("groups", JSONArray(it.groups.map { g -> JSONObject()
+                .put("members", JSONArray(g.members))
+                .put("width", g.width).put("height", g.height).put("fps", g.snappedFps)
+                .put("encodedPixelsPerSecond", g.encodedPixelsPerSecond) }))
+    } ?: JSONObject.NULL
 }
