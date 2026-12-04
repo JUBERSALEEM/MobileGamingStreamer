@@ -136,7 +136,15 @@ fun ClayButton(
     }
     Box(
         modifier = modifier
-            .minimumInteractiveComponentSize() // 48dp hit region independent of the Glass plate.
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                enabled = enabled,
+                onClickLabel = label,
+                role = Role.Button,
+                onClick = onClick
+            )
+            .minimumInteractiveComponentSize() // Click/semantics encloses the full 48dp layout.
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
@@ -152,14 +160,6 @@ fun ClayButton(
                 state = MgsSurfaceState(pressed = pressFraction)
             )
             .clip(shape)
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                enabled = enabled,
-                onClickLabel = label,
-                role = Role.Button,
-                onClick = onClick
-            )
             .heightIn(min = if (glass) 40.dp else 48.dp)
             .padding(horizontal = 12.compactSpace, vertical = if (glass) 6.dp else 10.compactSpace),
         contentAlignment = Alignment.Center

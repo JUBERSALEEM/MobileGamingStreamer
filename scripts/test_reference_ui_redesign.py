@@ -20,6 +20,7 @@ class ReferenceRedesignTest(unittest.TestCase):
         self.assertIn('maxLines = 2', button)
         self.assertIn('TextAlign.Center', button)
         self.assertIn('minimumInteractiveComponentSize()', button)
+        self.assertLess(button.index('.clickable('), button.index('.minimumInteractiveComponentSize()'))
         self.assertIn('if (glass) 40.dp else 48.dp', button)
         options = controls.split('fun ClayOptionGroup(')[1].split('fun ClayToggleRow(')[0]
         self.assertIn('TextAlign.Center', options)

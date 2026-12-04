@@ -252,3 +252,24 @@ The now-finished prior run47308647715 is SUCCESS for eac0815 (app2838, Scene231,
 RTMP67, native8pass/3capacity skips). Read-only extraction47308662037 succeeded;
 its preserved Glass Live render was directly inspected. That is evidence for the
 previous source, not visual approval or a qualified APK for these new changes.
+
+### Android-discovered compact Glass target correction
+
+Run47312282752: compilation passes; app2841 tests/one failure. New field test
+caught Glass button semantics reporting40dp even though the minimum-interactive
+layout surrounded it. The clickable was inside the expansion modifier. Corrected
+modifier order puts click/semantics OUTSIDE the48dp layout while the renderer stays
+inside at40dp. The48dp Android assertion is unchanged. Field edit/focus/password
+checks and every other app test passed. No duplicate test run while native job
+remains active. Local149Python110focusedKotlin pass after boundary fix; pipeline
+241 passed for the batch. This retry is for an observed accessibility defect,
+not a cosmetic-only or identical-source rebuild. New source contract checks the
+clickable-before-expansion ordering so it cannot silently regress.
+
+Native job47312282752 now completed SUCCESS; source qualification remains FAILURE
+because of the one48dp assertion. Read-only extraction47312310593 preserved the
+new field fixtures and page captures. Directly inspected reference_clay_field_surfaces.png
+and reference_glass_stream_lavender_phone.png: field default borders removed;
+Glass Edit/add/go-live plates are shorter, pink/cyan pools distinctly separated.
+These are reviewed actual Android captures, not mockups and not pixel-identity
+approval. Only the observed click-boundary fix is included in the corrected retry.

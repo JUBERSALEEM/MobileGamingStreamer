@@ -1,6 +1,11 @@
 {
   "sources": [
     {
+      "source": "47146378d84b49f437bd406fafe00961c6a72370",
+      "qualified": false,
+      "status": "Surface correction renders reviewed: fields have no double outline; Glass controls compact. One accessibility-boundary test failed; corrected successor pending."
+    },
+    {
       "source": "eac08151e2d1e5f94068c8663cac6ed9dd4ceabe",
       "qualified": true,
       "status": "Previous source: Android CI passed, native 8 pass / 3 capacity skips. Visual mismatches remain; NOT visual approval of the correction batch."
