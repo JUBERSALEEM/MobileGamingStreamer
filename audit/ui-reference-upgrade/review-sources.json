@@ -1,6 +1,11 @@
 {
   "sources": [
     {
+      "source": "f9a3db4c733a5d08d74b1523a89b642fba9bfb53",
+      "qualified": true,
+      "status": "New neutral Liquid Glass direction (supersedes old Glass rainbow refs). CI passed app2845/Scene231/RTMP67; native8pass/3capacity skips;84 captures. Light/dark Live and light telemetry directly reviewed. Visual preference remains user judgment."
+    },
+    {
       "source": "d4dc6443fd66020929df0ccbcdd11dd5f6cf2528",
       "qualified": true,
       "status": "Corrected candidate: app2841/Scene231/RTMP67 pass; native8 pass /3 capacity skips. 80 actual captures. Reviewed fields/mixer/Glass telemetry; CI success is not exact-reference visual approval."
