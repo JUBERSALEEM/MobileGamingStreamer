@@ -1209,7 +1209,7 @@ fun AudioMixerPage(
 
 /** The same source-owned gain snapshots consumed by ProcessedMixAudioSource; no fake alert channel. */
 @Composable
-private fun SourceMixControls() {
+internal fun SourceMixControls() {
     val context = androidx.compose.ui.platform.LocalContext.current
     val p = LocalMgsPalette.current
     var mix by remember { mutableStateOf(com.jubersaleem.mobilegamingstreamer.capture.AudioStudioStore.settings) }

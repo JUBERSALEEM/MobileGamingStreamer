@@ -28,6 +28,9 @@ class ReferenceRedesignTest(unittest.TestCase):
         source = (APP/'studio/SceneStudioHome.kt').read_text()
         self.assertIn('maxWidth >= 300.dp && fontScale < 1.3f', source)
         self.assertIn('scenes.chunked(columns)', source)
+        self.assertLess(source.index('item("scene_collection")'), source.index('item("sound_channels")'))
+        self.assertLess(source.index('item("sound_channels")'), source.index('item("live_canvas")'))
+        self.assertIn('SourceMixControls()', source)
         self.assertIn('key(entry.id)', source)
         for action in ('onEdit(entry.id)', 'onSelect(entry.id)', 'onRename(entry.id)',
                        'onCopy(entry.id)', 'onDelete(entry.id)', 'onTake(entry.id)'):

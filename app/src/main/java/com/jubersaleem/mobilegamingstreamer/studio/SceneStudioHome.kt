@@ -37,7 +37,7 @@ import androidx.compose.ui.unit.sp
 import com.arcstream.studio.ui.model.SceneState
 import com.jubersaleem.mobilegamingstreamer.*
 
-/** Reference home hierarchy, not an asset gallery: canvas plate, then one saved-scenes plate.
+/** Reference home hierarchy: saved scenes, shared source mixer, then the retained live canvas.
  * All preview pixels and actions are supplied by the real scene owner; this component owns no model.
  */
 @Composable
@@ -79,8 +79,8 @@ internal fun SceneStudioHome(
                 Column(verticalArrangement = Arrangement.spacedBy(4.compactSpace)) {
                     Text("STUDIO", color = p.primaryInk, fontSize = 11.compactSp, lineHeight = 16.compactLineSp,
                         fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
-                    Text("Scenes", color = p.text, fontSize = 18.compactSp, lineHeight = 22.compactLineSp, fontWeight = FontWeight.Bold)
-                    Text("Every scene keeps its own layout. The active one goes live when you start.",
+                    Text("Studio deck", color = p.text, fontSize = 20.compactSp, lineHeight = 22.compactLineSp, fontWeight = FontWeight.Bold)
+                    Text("Switch scenes and balance microphone vs. game audio.",
                         color = p.muted, fontSize = 11.compactSp, lineHeight = 16.compactLineSp)
                     // The Audio destination is the existing mixer, not a second audio owner.
                     Row(Modifier.fillMaxWidth().then(clayInsetModifier(RoundedCornerShape(50))).padding(4.compactSpace)) {
@@ -90,6 +90,56 @@ internal fun SceneStudioHome(
                         }
                     }
                 }
+            }
+            item("scene_collection") {
+                StudioPlate(lavender, Modifier.testTag("scene_collection")) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.compactSpace)) {
+                        SceneEmblem(lavender)
+                        Column(Modifier.weight(1f)) {
+                            Text("Scenes", color = p.text, fontSize = 12.compactSp, lineHeight = 16.compactLineSp, fontWeight = FontWeight.Bold)
+                            Text("${scenes.size} ${if (saved) "saved" else "scenes"} · each keeps its own canvas", color = p.muted,
+                                fontSize = 11.compactSp, lineHeight = 16.compactLineSp)
+                        }
+                        Box {
+                            StudioMore("Scene collection actions", { collectionMenu = true })
+                            DropdownMenu(collectionMenu, { collectionMenu = false }) {
+                                DropdownMenuItem(text = { Text("Rename scene") }, onClick = { collectionMenu = false; onRename(active.id) })
+                                DropdownMenuItem(text = { Text("Copy scene") }, onClick = { collectionMenu = false; onCopy(active.id) })
+                                DropdownMenuItem(text = { Text("Delete scene") }, enabled = scenes.size > 1,
+                                    onClick = { collectionMenu = false; onDelete(active.id) })
+                            }
+                        }
+                    }
+                    StudioPlate(lavender, inner = true) {
+                        // Two compact cards on a phone, one column for narrow/large-text windows.
+                        val fontScale = LocalDensity.current.fontScale
+                        BoxWithConstraints(Modifier.fillMaxWidth()) {
+                            val columns = if (maxWidth >= 300.dp && fontScale < 1.3f) 2 else 1
+                            Column(verticalArrangement = Arrangement.spacedBy(10.compactSpace)) {
+                                scenes.chunked(columns).forEach { row ->
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.compactSpace)) {
+                                        row.forEach { entry ->
+                                            key(entry.id) {
+                                                SceneCollectionCard(entry, entry.id == active.id, broadcastActive,
+                                                    scenes.size > 1, Modifier.weight(1f), onEdit, onSelect,
+                                                    onRename, onCopy, onDelete, onTake)
+                                            }
+                                        }
+                                        if (row.size < columns) Spacer(Modifier.weight(1f))
+                                    }
+                                }
+                            }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.compactSpace)) {
+                            SceneAction("NEW SCENE", onCreate, Modifier.weight(1f).testTag("scene_create"), lavender, Icons.Rounded.Add)
+                            SceneAction("TEMPLATES", onTemplates, Modifier.weight(1f).testTag("scene_templates"), sand, Icons.Rounded.GridView)
+                        }
+                        SceneAction("RENAME SCENE", { onRename(active.id) }, Modifier.fillMaxWidth(), mint, Icons.Rounded.Edit)
+                    }
+                }
+            }
+            item("sound_channels") {
+                SourceMixControls()
             }
             item("live_canvas") {
                 StudioPlate(blue, Modifier.testTag("scene_live_canvas")) {
@@ -144,53 +194,6 @@ internal fun SceneStudioHome(
                             SceneAction("ADD SOURCE", onAddSource, Modifier.weight(1f), mint, Icons.Rounded.Add)
                             SceneAction(if (saved) "SAVED" else "SAVE", onSave, Modifier.weight(1f), mint, Icons.Rounded.Save)
                         }
-                    }
-                }
-            }
-            item("scene_collection") {
-                StudioPlate(lavender, Modifier.testTag("scene_collection")) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.compactSpace)) {
-                        SceneEmblem(lavender)
-                        Column(Modifier.weight(1f)) {
-                            Text("Scenes", color = p.text, fontSize = 12.compactSp, lineHeight = 16.compactLineSp, fontWeight = FontWeight.Bold)
-                            Text("${scenes.size} ${if (saved) "saved" else "scenes"} · each keeps its own canvas", color = p.muted,
-                                fontSize = 11.compactSp, lineHeight = 16.compactLineSp)
-                        }
-                        Box {
-                            StudioMore("Scene collection actions", { collectionMenu = true })
-                            DropdownMenu(collectionMenu, { collectionMenu = false }) {
-                                DropdownMenuItem(text = { Text("Rename scene") }, onClick = { collectionMenu = false; onRename(active.id) })
-                                DropdownMenuItem(text = { Text("Copy scene") }, onClick = { collectionMenu = false; onCopy(active.id) })
-                                DropdownMenuItem(text = { Text("Delete scene") }, enabled = scenes.size > 1,
-                                    onClick = { collectionMenu = false; onDelete(active.id) })
-                            }
-                        }
-                    }
-                    StudioPlate(lavender, inner = true) {
-                        // Two compact cards on a phone, one column for narrow/large-text windows.
-                        val fontScale = LocalDensity.current.fontScale
-                        BoxWithConstraints(Modifier.fillMaxWidth()) {
-                            val columns = if (maxWidth >= 300.dp && fontScale < 1.3f) 2 else 1
-                            Column(verticalArrangement = Arrangement.spacedBy(10.compactSpace)) {
-                                scenes.chunked(columns).forEach { row ->
-                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.compactSpace)) {
-                                        row.forEach { entry ->
-                                            key(entry.id) {
-                                                SceneCollectionCard(entry, entry.id == active.id, broadcastActive,
-                                                    scenes.size > 1, Modifier.weight(1f), onEdit, onSelect,
-                                                    onRename, onCopy, onDelete, onTake)
-                                            }
-                                        }
-                                        if (row.size < columns) Spacer(Modifier.weight(1f))
-                                    }
-                                }
-                            }
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.compactSpace)) {
-                            SceneAction("NEW SCENE", onCreate, Modifier.weight(1f).testTag("scene_create"), lavender, Icons.Rounded.Add)
-                            SceneAction("TEMPLATES", onTemplates, Modifier.weight(1f).testTag("scene_templates"), sand, Icons.Rounded.GridView)
-                        }
-                        SceneAction("RENAME SCENE", { onRename(active.id) }, Modifier.fillMaxWidth(), mint, Icons.Rounded.Edit)
                     }
                 }
             }

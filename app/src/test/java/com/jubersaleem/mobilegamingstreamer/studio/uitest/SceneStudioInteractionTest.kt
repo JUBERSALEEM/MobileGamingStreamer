@@ -154,6 +154,7 @@ class SceneStudioInteractionTest {
 
     @Test fun homeAddSourceOpensTheRealSourcePicker() {
         show()
+        compose.onNodeWithTag("reference_scene_list").performScrollToNode(hasTestTag("scene_live_canvas"))
         compose.onNodeWithText("ADD SOURCE").performScrollTo().performClick()
         compose.onNodeWithTag("reference_scene_editor").assertExists()
         compose.onNodeWithText("Text").assertExists()
@@ -161,8 +162,9 @@ class SceneStudioInteractionTest {
 
     @Test fun referenceHierarchyReplacesTheDetachedGallery() {
         show(library(count = 1))
-        compose.onNodeWithText("Live canvas").assertExists()
         compose.onNodeWithTag("scene_collection").assertExists()
+        compose.onNodeWithTag("reference_scene_list").performScrollToNode(hasTestTag("scene_live_canvas"))
+        compose.onNodeWithText("Live canvas").assertExists()
         compose.onNodeWithText("LOCAL DESIGN", substring = true).assertDoesNotExist()
         compose.onNodeWithText("Previous scene data", substring = true).assertDoesNotExist()
         val preview = compose.onNodeWithTag("scene_home_preview", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot

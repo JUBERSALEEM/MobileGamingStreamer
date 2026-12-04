@@ -189,3 +189,18 @@ references beside actual source-identified Android screenshots. It is explicitly
 not a web mockup of the app. It labels missing originals/captures and failed
 candidates; recorded images or a successful build cannot produce a fabricated
 100-percent similarity score.
+
+### Reference hierarchy correction before final approval
+
+Run 47282090369 was deliberately canceled/superseded, NOT passed, after the
+remaining Scene render mismatch was confirmed: live canvas still displaced the
+scene grid/mixer from the primary viewport. Matching read-only extraction
+47282121988 was canceled too. No overlapping replacement build is permitted.
+The corrected Scene home now places Scenes, then the **same SourceMixControls**
+used by Audio, then the retained live-canvas editor/monitor. It adds no audio
+source, projection or audio policy and does not fabricate an alert channel.
+Two interaction tests explicitly scroll to the retained lower preview before
+checking its button/geometry; every original picker/geometry assertion remains.
+No timeout or assertion relaxed. This is a genuine reference-layout correction,
+not an infrastructure rerun of identical source. Local script suite remains147
+pass, with the new item-order/shared-mixer contract included.
