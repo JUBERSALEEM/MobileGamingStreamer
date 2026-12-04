@@ -9,6 +9,9 @@ class ReferenceRedesignTest(unittest.TestCase):
     def test_clay_volume_and_centered_control_labels(self):
         paint = (APP/'ClayStudioMaterial.kt').read_text()
         self.assertIn('Brush.verticalGradient(tones)', paint)
+        self.assertIn('offset = DpOffset(0.dp, 0.dp)', paint)
+        self.assertIn('ClayRank.Card -> 6f', paint)
+        self.assertIn('recipe.pressure * .55f', paint)
         self.assertIn('recipe.bevelDp * 2f', paint)
         self.assertIn('recipe.bevelDp * 3f', paint)
         self.assertIn('else gradient.brush(tones)', paint)

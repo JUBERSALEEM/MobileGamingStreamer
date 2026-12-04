@@ -222,3 +222,16 @@ Added Android geometry/click tests and local source regression coverage.
 Previous run47283643205 failed: Maven returned429 for Robolectric artifacts;
 Android/native emulator job passed, but missing JVM renders are NOT a pass or
 visual acceptance. No claim of pixel equivalence or qualified redesign APK.
+
+### Full-perimeter curved Clay edges
+
+User requested a fully curved 3D edge rather than only a top highlight. Shared
+Clay convex surfaces now have a continuous zero-offset blurred shoulder around
+all sides/corners, with broad upper-light/lower-shade lobes, the existing narrow
+specular roll, and a close contact shadow under the existing soft cast shadow.
+Shoulder width scales Chip/Control/Card and contracts with press pressure. Insets
+retain recessed lighting; Glass/Neu unchanged. No layout/callback/capture changes.
+Local148 Python +110 focused Kotlin pass; Android rendering and graphics cost
+remain unverified (no performance claim). Superseded run47308320033 and its
+read-only extractor47308331746 canceled before replacing this candidate; neither
+is accepted as a passing qualification. Full-edge visual acceptance pending.

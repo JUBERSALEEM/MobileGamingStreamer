@@ -32,6 +32,11 @@ internal fun Modifier.clayStudioMaterial(
         radius = (recipe.featherDp + if (!palette.isDark && rank == ClayRank.Card) 3f else 1f).dp, spread = 0.dp,
         color = shadow.copy(alpha = if (palette.isDark) .32f else .24f),
         offset = DpOffset(0.dp, (recipe.dropDp + if (rank == ClayRank.Card) 2f else 1f).dp)))
+    // A close contact shadow anchors the inflated body independently of its soft cast shadow.
+    if (drop && !inset) result = result.dropShadow(shape, Shadow(
+        radius = (recipe.dropDp * .65f + 1f).dp, spread = 0.dp,
+        color = shadow.copy(alpha = if (palette.isDark) .22f else .14f),
+        offset = DpOffset(0.dp, (recipe.dropDp * .6f).dp)))
     // Clay is a cushion lit from above, not a diagonal Glass-like colour wash.
     val tones = listOf(
         if (inset) mixColor(body, shadow, .025f) else upper,
@@ -46,8 +51,24 @@ internal fun Modifier.clayStudioMaterial(
             .innerShadow(shape, Shadow(radius = 9.dp, spread = 0.dp,
                 color = light.copy(alpha = if (palette.isDark) .07f else .64f), offset = DpOffset((-2).dp, (-3).dp)))
     } else {
-        // Narrow specular roll, blurred into the body: not a 20–28dp painted rim.
-        result = result.innerShadow(shape, Shadow(radius = (recipe.bevelDp * 2f).dp, spread = 0.dp,
+        // A blurred, zero-offset mask rolls around the COMPLETE outline, including
+        // vertical sides and corners. Directional lobes then give that roll volume.
+        // Spread stays zero: this is a curved shoulder, never a solid painted border.
+        val shoulder = recipe.bevelDp * when (rank) {
+            ClayRank.Chip -> 3f
+            ClayRank.Control -> 4f
+            ClayRank.Card -> 6f
+        } * (1f - recipe.pressure * .55f)
+        result = result.innerShadow(shape, Shadow(radius = shoulder.dp, spread = 0.dp,
+            color = shadow.copy(alpha = if (palette.isDark) .20f else .14f),
+            offset = DpOffset(0.dp, 0.dp)))
+            .innerShadow(shape, Shadow(radius = shoulder.dp, spread = 0.dp,
+                color = light.copy(alpha = if (palette.isDark) .09f else if (action) .22f else .58f),
+                offset = DpOffset((shoulder * .45f).dp, (shoulder * .55f).dp)))
+            .innerShadow(shape, Shadow(radius = shoulder.dp, spread = 0.dp,
+                color = shadow.copy(alpha = if (palette.isDark) .26f else .24f),
+                offset = DpOffset((-shoulder * .35f).dp, (-shoulder * .55f).dp)))
+            .innerShadow(shape, Shadow(radius = (recipe.bevelDp * 2f).dp, spread = 0.dp,
             color = light.copy(alpha = if (palette.isDark) .12f else if (action) .42f else .90f),
             offset = DpOffset(1.dp, 1.dp)))
             .innerShadow(shape, Shadow(radius = (recipe.bevelDp * 3f).dp, spread = 0.dp,
