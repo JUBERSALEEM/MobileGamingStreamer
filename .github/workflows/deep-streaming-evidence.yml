@@ -1,17 +1,13 @@
 name: Deep streaming read-only evidence
 on:
-  push:
-    branches: [arena/335c0c6e-mobilegamingstreamer]
-    paths: ['.github/workflows/deep-streaming-evidence.yml']
   workflow_dispatch:
     inputs:
       run_id:
         description: Exact candidate verification run
         required: true
-        default: '47277137551'
 permissions:
   actions: read
-  contents: write
+  contents: read
 jobs:
   evidence:
     runs-on: ubuntu-latest
@@ -20,7 +16,7 @@ jobs:
       - name: Retrieve exact candidate without rebuilding
         env:
           GH_TOKEN: ${{ github.token }}
-          RUN_ID: ${{ inputs.run_id || '47277137551' }}
+          RUN_ID: ${{ inputs.run_id }}
         shell: bash
         run: |
           set -euo pipefail
@@ -68,14 +64,13 @@ jobs:
               t=p.read_text()
               if 'FAILURE:' in t:emit('Deep failed '+p.name,t[-18000:])
           PY
-      - name: Preserve actual UI renders without rebuilding
+      - name: Collect actual UI renders for artifact storage only
         env:
           GH_TOKEN: ${{ github.token }}
-          RUN_ID: ${{ inputs.run_id || '47277137551' }}
+          RUN_ID: ${{ inputs.run_id }}
         shell: bash
         run: |
           set -euo pipefail
-          git clone --single-branch --branch arena/335c0c6e-mobilegamingstreamer "https://github.com/$GITHUB_REPOSITORY.git" render-review
           python3 - <<'PYCODE'
           import json, re, shutil
           from pathlib import Path
@@ -85,26 +80,24 @@ jobs:
           if not re.fullmatch('[0-9a-f]{40}', source): raise SystemExit('Invalid source identity')
           images=list(Path('evidence').rglob('reference_*.png')) + list(Path('evidence').rglob('arcstream_*.png'))
           if not images: raise SystemExit('No fresh production-page renders; never substitute older images')
-          target=Path('render-review/audit/ui-reference-upgrade') / source
+          target=Path('render-artifacts') / source
           target.mkdir(parents=True, exist_ok=True)
           for image in images: shutil.copyfile(image, target / image.name)
           (target / 'IDENTITY.json').write_text(json.dumps({'source':source, 'images':sorted(p.name for p in images),
               'kind':'Actual production UI fixtures, not reference inputs; visual acceptance requires review'},indent=2)+'\n')
           print('::notice title=Actual UI render evidence::source='+source+'; images='+str(len(images)))
           PYCODE
-          cd render-review
-          git config user.name arena-agent
-          git config user.email '297053741+arena-agent@users.noreply.github.com'
-          git add audit/ui-reference-upgrade
-          if ! git diff --cached --quiet; then
-            git commit -m "Preserve exact-source UI renders from existing qualification"
-            gh auth setup-git
-            git push origin arena/335c0c6e-mobilegamingstreamer
-          fi
+      - name: Upload source-identified render evidence (never commit images)
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-render-evidence-${{ inputs.run_id }}
+          path: render-artifacts/
+          if-no-files-found: error
+          retention-days: 14
       - name: Retrieve exact binary identity explicitly
         env:
           GH_TOKEN: ${{ github.token }}
-          RUN_ID: ${{ inputs.run_id || '47277137551' }}
+          RUN_ID: ${{ inputs.run_id }}
         run: |
           gh run download "$RUN_ID" -R "$GITHUB_REPOSITORY" -p 'performance-candidate-*' -D exact-identity
           python3 - <<'PY'
