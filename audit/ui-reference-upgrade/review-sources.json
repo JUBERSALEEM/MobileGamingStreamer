@@ -1,6 +1,11 @@
 {
   "sources": [
     {
+      "source": "d4dc6443fd66020929df0ccbcdd11dd5f6cf2528",
+      "qualified": true,
+      "status": "Corrected candidate: app2841/Scene231/RTMP67 pass; native8 pass /3 capacity skips. 80 actual captures. Reviewed fields/mixer/Glass telemetry; CI success is not exact-reference visual approval."
+    },
+    {
       "source": "47146378d84b49f437bd406fafe00961c6a72370",
       "qualified": false,
       "status": "Surface correction renders reviewed: fields have no double outline; Glass controls compact. One accessibility-boundary test failed; corrected successor pending."

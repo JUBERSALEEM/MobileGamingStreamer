@@ -273,3 +273,13 @@ and reference_glass_stream_lavender_phone.png: field default borders removed;
 Glass Edit/add/go-live plates are shorter, pink/cyan pools distinctly separated.
 These are reviewed actual Android captures, not mockups and not pixel-identity
 approval. Only the observed click-boundary fix is included in the corrected retry.
+
+### Corrected qualification completed
+
+Source d4dc644, run47315167199 SUCCESS: app2841/Scene231/RTMP67 all pass;
+originalchat80/20pass; native8mandatory pass/3capacity skips. Crucially the
+unchanged Glass48dp assertion now passes. Extraction47315189007 SUCCESS with80
+source-identified images. Reviewed final Glass field, Clay mixer and Glass
+Telemetry captures. Exact APK filename/hash/artifact and visual limitations are
+recorded in MATERIAL-SURFACE-REVIEW.md; no100-percent-match or physical GPU claim.
+No extra build is needed for this documentation/evidence-only update.

@@ -46,3 +46,29 @@ and source-identified fresh renders are required before accepting this candidate
 No exact-match percentage, sustained performance, physical-device measurement or
 release qualification is asserted. Additional shadow masks have not been GPU
 profiled; simplifying masks is not a measured efficiency claim.
+
+## Corrected exact-source qualification
+
+- Source: `d4dc6443fd66020929df0ccbcdd11dd5f6cf2528`.
+- Run47315167199 **SUCCESS** (both Android and emulator jobs).
+- App2841 / Scene231 / RTMP67 tests: zero failures/errors/skips.
+- Original continuous-chat80 tests /20 iterations: pass.
+- Native8mandatory pass,3capacity skips,0fail; skips are not supported-capacity proof.
+- Unchanged48dp field-fixture button assertion now passes for Glass too.
+- Read-only extraction47315189007 SUCCESS;80 images preserved under exact source.
+- Directly inspected final Glass field surfaces, Clay Audio/mixer, Glass Telemetry,
+  in addition to preceding correction-source Clay fields/Glass Live.
+- APK: `MobileGamingStreamer-0.5.77-debug-d4dc6443fd66-debug.apk` within artifact
+  `15831635227` of run47315167199.
+- SHA256: `fc208ec30e04032b06a31bc7e1e4773a7150cc4130926a84d229e1d019348ff1`.
+- Signer SHA256: `9d385472fd3ff39aea1f7925e708808e9c1a1869b849246d16f34fb579974e3b`.
+- Artifact identity/hash are from CI; downloading the APK into this sandbox failed
+  at the artifact-storage network boundary. No locally downloaded copy claimed.
+
+The requested field outline/double plate and tall Glass action defects are
+corrected and Android-tested. This is **not** a claim of pixel-identical UI:
+Telem value wells still do not all hug the trailing edge as in the reference;
+brand/header proportions and real-data density differ, reference Studio shows
+an alert channel not implemented by the production mix, and physical-device
+GPU/performance/keyboard coverage is not established. Source tests/render capture
+success cannot turn these remaining differences into a100-percent visual pass.
