@@ -57,6 +57,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true // About reads the packaged version/code, not hand-maintained metadata.
     }
 
     testOptions {
