@@ -153,6 +153,25 @@ class SustainableAbrPolicyTest {
         assertTrue(decisions.all { it is SustainableAbrPolicy.Decision.Hold })
     }
 
+    @Test fun rejectedProposalDoesNotConsumeSuccessfulChangeCooldown() {
+        val policy = SustainableAbrPolicy(downTicks = 1)
+        policy.update(sample(0, 0), "1080p", 30)
+        assertTrue(policy.update(sample(5_000, 100_000), "1080p", 30) is SustainableAbrPolicy.Decision.StepDown)
+        // No acknowledgement: ASI rejected the proposal or the setter failed.
+        assertTrue(policy.update(sample(10_000, 200_000), "1080p", 30) is SustainableAbrPolicy.Decision.StepDown)
+    }
+
+    @Test fun submittedCommandStartsCooldownEvenThoughOutputIsUnverified() {
+        val policy = SustainableAbrPolicy(downTicks = 1)
+        policy.update(sample(0, 0), "1080p", 30)
+        assertTrue(policy.update(sample(5_000, 100_000), "1080p", 30) is SustainableAbrPolicy.Decision.StepDown)
+        policy.onCommandSubmitted(5_000, 4_000_000)
+        // The next actual sampled target is authoritative if it disagrees with the command.
+        assertTrue(policy.update(sample(10_000, 200_000, applied = 6_000_000), "1080p", 30) is SustainableAbrPolicy.Decision.Hold)
+        assertTrue(policy.update(sample(25_000, 500_000, applied = 6_000_000), "1080p", 30) is SustainableAbrPolicy.Decision.Hold)
+        assertTrue(policy.update(sample(30_000, 600_000, applied = 6_000_000), "1080p", 30) is SustainableAbrPolicy.Decision.StepDown)
+    }
+
     @Test fun ladderKeepsFloorCeilingAndInRangePresets() {
         val policy = SustainableAbrPolicy()
         val rungs = policy.ladder(4_000_000, 8_000_000, "1080p", 30)

@@ -70,6 +70,8 @@ class StreamHealthMonitor {
     private var halted = false
     private var sessionStartMs = 0L
     private var lastSampleMs = 0L
+    /** Timestamp of the last accepted measurement; null before the first accepted sample. */
+    val lastSampleAtMs: Long? get() = if (samplesAccepted > 0) lastSampleMs else null
     private var lastBytesSend = 0L
     private var lastSentVideo = 0L
     private var lastSentAudio = 0L

@@ -15,7 +15,7 @@ def fixture():
 
 class VerifyEmulatorCompositorTest(unittest.TestCase):
     def test_complete_suite(self):
-        self.assertEqual(26, verify(fixture()))
+        self.assertEqual(27, verify(fixture()))
 
     def test_missing_test_cannot_hide_behind_footer(self):
         with self.assertRaisesRegex(ValueError, 'inventory mismatch'):
@@ -36,7 +36,7 @@ class VerifyEmulatorCompositorTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 verify(fixture() + suffix)
         with self.assertRaisesRegex(ValueError, 'footer'):
-            verify(fixture().replace('OK (26 tests)', 'OK (24 tests)'))
+            verify(fixture().replace('OK (27 tests)', 'OK (26 tests)'))
 
 
 if __name__ == '__main__':

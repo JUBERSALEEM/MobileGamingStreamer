@@ -17,7 +17,13 @@ object ThermalWorkloadMonitor {
         private set
     private var policy = ThermalWorkloadPolicy()
     // Replaced at service teardown so retired render threads cannot mutate a new session.
-    @Volatile internal var asi = AsiCoordinator(); private set
+    @Volatile private var asiGeneration = 0L
+    private fun nextObserver(): (AsiCoordinator.Plan) -> Unit {
+        val ticket = ++asiGeneration
+        return { if (ticket == asiGeneration) com.jubersaleem.mobilegamingstreamer.diagnostics.AsiDecisionJournal.record(it) }
+    }
+    private fun newCoordinator() = AsiCoordinator(nextObserver())
+    @Volatile internal var asi = newCoordinator(); private set
     private var power: PowerManager? = null
     @Volatile private var status: Int? = null
     data class Observation(val status: Int?, val atMs: Long,
@@ -58,7 +64,7 @@ object ThermalWorkloadMonitor {
     }
 
     /** Called on the service thread only after the previous capture owner has released. */
-    internal fun beginSession() { asi = asi.nextSession() }
+    internal fun beginSession() { asi = asi.nextSession(nextObserver()) }
 
     /** Called by the existing two-second service heartbeat for BOTH output routes. */
     fun sample() {
@@ -68,9 +74,16 @@ object ThermalWorkloadMonitor {
             headroom = try { power?.getThermalHeadroom(10)?.takeIf { it.isFinite() } }
                 catch (_: RuntimeException) { null }
         }
-        observation = Observation(status, now, headroom, lastHeadroomMs.takeIf { it >= 0L })
-        val next = policy.update(now, status, headroom)
-        val plan = asi.updateThermal(now, AsiCoordinator.ThermalInput(status, now, headroom,
+        // A listener value is only as old as the callback, not this heartbeat. Read the
+        // platform status afresh before assigning a heartbeat timestamp; failed reads
+        // become unknown instead of silently refreshing a cached cool status.
+        val observedStatus = try { power?.currentThermalStatus }
+            catch (_: RuntimeException) { null }
+        status = observedStatus
+        observation = Observation(observedStatus, now, headroom, lastHeadroomMs.takeIf { it >= 0L })
+        val freshHeadroom = freshThermalHeadroom(now, headroom, observation.headroomAtMs)
+        val next = policy.update(now, observedStatus, freshHeadroom)
+        val plan = asi.updateThermal(now, AsiCoordinator.ThermalInput(observedStatus, now, headroom,
             observation.headroomAtMs, next.previewFps))
         previewFps = plan.previewFps
         val reported = if (previewFps != next.previewFps) next.copy(previewFps = previewFps,
@@ -88,7 +101,7 @@ object ThermalWorkloadMonitor {
         lastHeadroomMs = Long.MIN_VALUE / 2
         observation = Observation(null, 0L); outputMutable.value = emptyMap(); encodedAdmissionCaps = emptyList(); captureFreshnessState = "NOT_MEASURED"
         forceRenderState = ForceRenderState(null, null, "NOT_APPLICABLE")
-        policy = ThermalWorkloadPolicy(); asi = AsiCoordinator(); previewFps = 60
+        policy = ThermalWorkloadPolicy(); asi = newCoordinator(); previewFps = 60
         mutable.value = ThermalWorkloadPolicy.Budget()
     }
 }

@@ -14,7 +14,7 @@ class AsiCoordinatorTest {
         AsiCoordinator.GroupInput(id, 60, proposed, slots, pressure, shared)
     private fun network(action: AsiCoordinator.BitrateAction, proposed: Int? = null, valid: Boolean = true,
         pressure: Boolean = false) = AsiCoordinator.NetworkInput(valid, action, 8_000_000, 4_000_000,
-        proposed, "policy recommendation", pressure)
+        proposed, "policy recommendation", pressure, healthy = action == AsiCoordinator.BitrateAction.UP)
 
     @Test fun simultaneousPressureAcceptsReductionButRejectsBitrateRecovery() {
         val asi = AsiCoordinator()
@@ -158,6 +158,19 @@ class AsiCoordinatorTest {
         val expired = asi.updateNetwork(20_001, network(AsiCoordinator.BitrateAction.HOLD).copy(healthy = true))
         assertEquals(AsiCoordinator.Freshness.STALE, expired.measurements!!.thermalStatus.freshness)
         assertFalse(expired.recoveryEligible)
+    }
+
+    @Test fun unknownOrPressuredSiblingBlocksSharedBitrateRecovery() {
+        val asi = AsiCoordinator()
+        asi.updateThermal(0, thermal(0))
+        asi.updateGroups(1, listOf(group()), true)
+        val unknown = asi.updateNetwork(2, network(AsiCoordinator.BitrateAction.UP, 6_000_000).copy(healthy = false))
+        assertEquals(AsiCoordinator.Risk.UNKNOWN, unknown.networkRisk)
+        assertNull(unknown.bitrate!!.commandedBps)
+        val pressure = asi.updateNetwork(3, network(AsiCoordinator.BitrateAction.UP, 6_000_000).copy(pressure = true, healthy = false))
+        assertEquals(AsiCoordinator.Risk.CAUTION, pressure.networkRisk)
+        assertNull(pressure.bitrate!!.commandedBps)
+        assertEquals(6_000_000, asi.updateNetwork(4, network(AsiCoordinator.BitrateAction.UP, 6_000_000)).bitrate!!.commandedBps)
     }
 
     @Test fun validButUnconfirmedNetworkIsUnknown() {

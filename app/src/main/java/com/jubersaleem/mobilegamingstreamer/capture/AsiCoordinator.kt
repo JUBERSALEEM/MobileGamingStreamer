@@ -7,7 +7,7 @@ package com.jubersaleem.mobilegamingstreamer.capture
  * immutable plan on the resource's owner thread. Values are commands, NOT proof of
  * encoded or receiver output. A separate session gets a separate instance.
  */
-internal class AsiCoordinator {
+internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
     enum class Risk { UNKNOWN, CLEAR, CAUTION, CRITICAL }
     enum class State { INITIALIZING, STABLE, CAUTION, ADAPTING, RECOVERING, CRITICAL }
     enum class BitrateAction { HOLD, DOWN, UP }
@@ -35,7 +35,8 @@ internal class AsiCoordinator {
         val recommendedSlots: Int, val commandedSlots: Int, val reason: String)
     data class NetworkInput(val valid: Boolean, val action: BitrateAction,
         val requestedBps: Int, val appliedBps: Int, val proposedBps: Int?, val reason: String,
-        val pressure: Boolean = false, val healthy: Boolean = false)
+        val pressure: Boolean = false, val healthy: Boolean = false,
+        val limitingSlots: List<Int> = emptyList(), val unknownSlots: List<Int> = emptyList())
     data class BitratePlan(val requestedBps: Int, val recommendedBps: Int?, val commandedBps: Int?,
         val appliedBps: Int, val result: String, val reason: String)
     data class ManualBitrateRequest(val groupId: String, val requestedBps: Int,
@@ -135,7 +136,11 @@ internal class AsiCoordinator {
         return Plan(++sequence, now, state, t, n, age(now, thermal.statusAtMs), age(now, thermal.headroomAtMs),
             preview, groups, bitrate, t == Risk.CLEAR && n == Risk.CLEAR && captureHealthy == true &&
                 age(now, groupsAtMs)?.let { it <= 15_000 } == true,
-            reason, rejected, measurements(now), manualBitrates, trend(now)).also { prior = it }
+            reason, rejected, measurements(now), manualBitrates, trend(now)).also {
+                prior = it
+                // Diagnostics must never prevent arbitration or actuator execution.
+                try { onDecision(it) } catch (_: Exception) { }
+            }
     }
 
     /** Preview and group recovery cannot override present or unknown thermal risk. */
@@ -221,15 +226,15 @@ internal class AsiCoordinator {
         networkRisk = when {
             !input.valid -> Risk.UNKNOWN
             pressure -> Risk.CAUTION
-            input.action == BitrateAction.UP || stableHealthy -> Risk.CLEAR
+            input.action == BitrateAction.UP && input.healthy || stableHealthy -> Risk.CLEAR
             networkPressureLatched -> Risk.CAUTION
             input.healthy -> Risk.CLEAR
             else -> Risk.UNKNOWN
         }
         if (networkRisk == Risk.CAUTION) networkPressureLatched = true
-        if (networkRisk == Risk.CLEAR && (input.action == BitrateAction.UP || stableHealthy)) networkPressureLatched = false
+        if (networkRisk == Risk.CLEAR && (input.action == BitrateAction.UP && input.healthy || stableHealthy)) networkPressureLatched = false
         val target = input.proposedBps?.coerceAtMost(input.requestedBps)
-        val allowUp = networkRisk == Risk.CLEAR && thermalRisk(now) == Risk.CLEAR && captureHealthy == true &&
+        val allowUp = input.healthy && !pressure && networkRisk == Risk.CLEAR && thermalRisk(now) == Risk.CLEAR && captureHealthy == true &&
             age(now, groupsAtMs)?.let { it <= 15_000 } == true && prior.groups.isNotEmpty() &&
             prior.groups.values.none { it.commandedFps < it.requestedFps || it.commandedSlots < 2 } &&
             latestGroups?.none { it.backpressured } == true
@@ -297,7 +302,7 @@ internal class AsiCoordinator {
             reason = if (succeeded) "Bitrate setter returned; output unverified" else "Bitrate setter failed")
     }
     /** Detach retired producer threads while preserving the preview safety history. */
-    @Synchronized fun nextSession(): AsiCoordinator = AsiCoordinator().also { next ->
+    @Synchronized fun nextSession(decisionObserver: (Plan) -> Unit = onDecision): AsiCoordinator = AsiCoordinator(decisionObserver).also { next ->
         next.thermal = thermal
         next.thermalUpdateAtMs = thermalUpdateAtMs
         next.sawHeadroom = sawHeadroom

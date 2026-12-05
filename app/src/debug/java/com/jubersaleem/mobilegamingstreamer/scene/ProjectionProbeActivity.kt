@@ -21,8 +21,11 @@ import java.util.concurrent.CountDownLatch
 
 /** Debug-only, non-exported deterministic source; no game/audio/network capture. */
 class ProjectionProbeActivity : Activity() {
+    private var consentRequested = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        consentRequested = savedInstanceState?.getBoolean("consentRequested") ?: false
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         requestedOrientation = if (intent.getBooleanExtra("landscape", true))
             ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
@@ -44,14 +47,26 @@ class ProjectionProbeActivity : Activity() {
                 postInvalidateDelayed(100)
             }
         })
-        if (savedInstanceState == null) window.decorView.postDelayed({
-            val manager = getSystemService(MediaProjectionManager::class.java)
-            val request = if (Build.VERSION.SDK_INT >= 34)
-                manager.createScreenCaptureIntent(MediaProjectionConfig.createConfigForDefaultDisplay())
-            else manager.createScreenCaptureIntent()
-            @Suppress("DEPRECATION")
-            startActivityForResult(request, 701)
-        }, 1000)
+    }
+
+    // Launch only from the focused, live activity. An orientation change can destroy
+    // the original instance before a delayed decorView callback runs; a recreated
+    // instance must still be able to request consent, without reusing a token.
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (!hasFocus || consentRequested || isFinishing || isDestroyed) return
+        consentRequested = true
+        val manager = getSystemService(MediaProjectionManager::class.java)
+        val request = if (Build.VERSION.SDK_INT >= 34)
+            manager.createScreenCaptureIntent(MediaProjectionConfig.createConfigForDefaultDisplay())
+        else manager.createScreenCaptureIntent()
+        @Suppress("DEPRECATION")
+        startActivityForResult(request, 701)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putBoolean("consentRequested", consentRequested)
+        super.onSaveInstanceState(outState)
     }
 
     @Deprecated("Debug fixture uses the platform projection result contract")

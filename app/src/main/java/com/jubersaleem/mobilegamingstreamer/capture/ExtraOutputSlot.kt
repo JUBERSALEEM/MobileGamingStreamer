@@ -78,6 +78,11 @@ class ExtraOutputSlot(
     private var startupDeadlineMs: Long = 0L
     private var lastPositiveBitrateMs: Long = 0L
 
+    /** Freshness-aware socket evidence for the shared-encoder recovery gate. */
+    internal fun sharedNetworkEvidence(slot: Int): SharedNetworkHealth.Destination =
+        SharedNetworkHealth.Destination(slot, confirmed && !failed &&
+            driver.state.phase != StreamPhase.RECONNECTING, health.state, health.lastSampleAtMs)
+
     /** Retry attempts consumed (dashboard truth). */
     fun reconnects(): Int = driver.state.attemptsUsed
 

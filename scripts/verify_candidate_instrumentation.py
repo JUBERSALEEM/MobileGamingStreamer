@@ -14,6 +14,7 @@ REQUIRED = {
     for name in (
         'landscapeCaptureStartsWhenInitialSceneSizeIsPortrait',
         'portraitCaptureStartsWhenInitialSceneSizeIsLandscape',
+        'repeatedPortraitAndLandscapeConsentStartupAndTeardown',
         'repeatedNativeDisplayResizeResumesFreshAcquisition',
         'repeatedNativeResizeWithChangingPixelsResumesFreshAcquisition',
     )

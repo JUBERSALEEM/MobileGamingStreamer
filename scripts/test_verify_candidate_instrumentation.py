@@ -11,15 +11,15 @@ def result(identity, code):
 
 def fixture(capacity_code=-3):
     return ''.join(result(i, 1) + result(i, 0) for i in sorted(REQUIRED)) + ''.join(
-        result(i, 1) + result(i, capacity_code) for i in sorted(OPTIONAL_CAPACITY)) + 'OK (11 tests)\n'
+        result(i, 1) + result(i, capacity_code) for i in sorted(OPTIONAL_CAPACITY)) + 'OK (12 tests)\n'
 
 
 class CandidateInstrumentation(unittest.TestCase):
     def test_all_mandatory_pass_and_capacity_skips_are_visible(self):
-        self.assertEqual(dict(passed=8, skipped=3, failed=0, mandatoryPassed=8), verify(fixture()))
+        self.assertEqual(dict(passed=9, skipped=3, failed=0, mandatoryPassed=9), verify(fixture()))
 
     def test_real_capacity_success_is_not_reported_as_skip(self):
-        self.assertEqual(11, verify(fixture(0))['passed'])
+        self.assertEqual(12, verify(fixture(0))['passed'])
 
     def test_one_pass_cannot_hide_missing_capture_suite(self):
         with self.assertRaisesRegex(ValueError, 'not executed'):
@@ -46,7 +46,7 @@ class CandidateInstrumentation(unittest.TestCase):
             verify(fixture() + result(('other.Class', 'skippedTest'), -4))
 
     def test_no_success_footer_and_runner_failure_are_fatal(self):
-        for text in (fixture().replace('OK (11 tests)', ''), fixture() + 'INSTRUMENTATION_FAILED', fixture() + 'FAILURES!!!'):
+        for text in (fixture().replace('OK (12 tests)', ''), fixture() + 'INSTRUMENTATION_FAILED', fixture() + 'FAILURES!!!'):
             with self.assertRaisesRegex(ValueError, 'completion'):
                 verify(text)
 

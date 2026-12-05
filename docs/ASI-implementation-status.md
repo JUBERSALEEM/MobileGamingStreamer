@@ -1,0 +1,35 @@
+# ASI engineering map and acceptance gaps
+
+This document describes the current implementation, not certification. Recheck the actual source and CI results for the build being evaluated.
+
+## Ownership and evidence flow
+
+- `ThermalWorkloadMonitor` reads Android thermal status on the existing service heartbeat and samples headroom on its existing cadence. A failed status read becomes unknown. Headroom has its own sample time; battery temperature is not CPU, GPU or skin temperature.
+- `ThermalWorkloadPolicy`, `EncodedWorkloadGovernor`, and `PerOutputThermalPolicy` still maintain independent histories and propose preview FPS, encoded FPS and mailbox slots. `AsiCoordinator` arbitrates their proposals using its synchronized, timestamped as-of view. This is **not** one atomic collection cycle, nor one owner of every policy history.
+- For the shared RootEncoder route, `StreamHealthMonitor` samples each eligible destination on the existing watchdog. `SharedNetworkHealth` blocks common-encoder bitrate recovery if any eligible output is unknown, stale, reconnecting or pressured. Failed/removed outputs are excluded. The primary's socket-byte estimator still supplies the automatic bitrate proposal; this does not estimate spare uplink capacity and does not provide independent per-output bitrate adaptation. A slow secondary is identified as a limiting slot, but does not independently command an automatic down-step.
+- For independent output groups, `DualOutputEngine` owns one MediaProjection/GL capture path and uses `EncoderGroupPlan` to share video only when profiles are compatible. It applies coordinator FPS and bounded-mailbox commands. Independent RTMP transports keep separate queue/reconnect lifecycles. The independent route does not have complete per-destination ASI network arbitration.
+- `AsiManualBitrateActuation` groups manual bitrate requests before one call per encoder group. The service shared route and independent route report a successful setter as unverified, not measured codec bitrate or receiver delivery. Auto bitrate cooldown is armed only after a setter returns successfully, not on a rejected proposal.
+- Capture health, encoder recommendations, network input, and status snapshots are updated at different times. Freshness gates prevent some unsafe recoveries but do not produce the required all-subsystem atomic authority. Capture cadence, force rendering, start/stop, reconnect, some manual controls and resolution lifecycle still have owners outside ASI. Do not describe this as a complete coordinated control plan.
+- `PipelineRecording` collects periodic bounded samples plus a bounded 128-entry ASI change journal while recording. It exports a dropped-event count; it contains no stream URL/key, destination labels or group IDs. Commands and setter returns are not output verification. Neither socket writes nor LIVE imply receiver playback.
+
+## Remaining engineering work
+
+- Replace independent policy histories with a coherent cycle and typed observations/decisions, complete precedence and per-actuator acknowledgements, and prevent stale commands on owner threads.
+- Add local device capability vs sustained-qualification evidence, gameplay impact and honest confidence labels. Existing codec advertisement and init checks do not establish sustained performance.
+- Complete per-destination adaptation and safe group trade-offs, including network metrics beyond accepted socket bytes, encoder cost, independent routes and recovery.
+- Implement meaningful Smart Auto preflight, user-facing active reasons and explicit manual conflicts, rather than advertising capability selection as sustainability.
+- Design codec-specific safe live resolution transitions, keyframes, receiver validity and A/V continuity. Current code does not demonstrate seamless reconfiguration.
+- Instrument actual output and A/V timing, make additional short-duration events observable, and run performance and endurance tests. There are no claims of measured performance gains in this document.
+- The debug projection fixture now requests consent from a focused live activity rather than a delayed callback tied to a potentially destroyed activity. This fixes a lifecycle hazard, but the original missing-consent and zero-frame failures have not been proven to share a root cause. Compare CI instrumented outcomes before deciding whether the change corrected either symptom. An attached VirtualDisplay is not frame-arrival proof.
+
+## Physical reference acceptance procedure (not yet executed)
+
+1. Record candidate commit, APK SHA-256, build/version, Android version, device configuration, power source, battery level, ambient conditions and starting battery temperature. Note unavailable sensor fields as unavailable. Install the exact signed candidate; use a real, user-authorized projection grant.
+2. Start BGMI in a repeatable scene; record gameplay frame-time/input responsiveness baseline without streaming. Keep game settings, orientation, brightness and network conditions consistent across comparisons.
+3. Start explicit diagnostics and record selected profile, advertised versus runtime evidence and preflight result. Broadcast one destination with capture, scene, hardware video and AAC. Verify actual receiver video and audio, initial keyframe, orientation, capture freshness and timestamp continuity; do not equate socket connection or accepted bytes with playback.
+4. Run for at least one hour; export local bounded diagnostics. Record gameplay frame-time distribution, video output cadence, drops, queue growth, memory, thermal status/headroom age, battery temperature, energy, decisions and actuator outcomes when observable. Compare comparable output quality, not just device temperature.
+5. Repeat with compatible multi-destination outputs, then incompatible output profiles if supported. Record encoder-group count, workload and receiver behavior. Induce one destination's congestion or disconnect using a controlled test network; verify healthy siblings, bounded queues, independent retries, truthful statuses, recovery, and common encoder trade-offs.
+6. Introduce a controlled network degradation and restoration; record each destination's evidence, adaptation, cooldown and actual receiver output. Do not treat a short speed test or accepted bytes as sustained capacity.
+7. Observe thermal worsening safely under normal gameplay; do not override Android protection. Record sensor availability, observation timestamps, changes and recovery. If an unsafe condition occurs, stop and cool the device; never manufacture a thermal state to claim acceptance.
+8. Exercise manual overrides, both orientations and repeated start/stop, and any implemented reconfiguration. Verify no duplicated/lost audio, PTS regression, sustained drift, leaks, stale video, false LIVE or unexplained interruption. Compare receiver recordings and timestamps; unit tests alone are not proof of A/V continuity.
+9. Document pass/fail, raw evidence, unavailable measurements, interruptions and repeatability. Store private recordings locally or explicitly user-exported; do not commit capture files, device identifiers, URLs or keys.

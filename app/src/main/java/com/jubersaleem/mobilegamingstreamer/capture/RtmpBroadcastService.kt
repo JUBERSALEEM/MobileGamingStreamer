@@ -1266,7 +1266,7 @@ class RtmpBroadcastService : Service() {
         } catch (_: Exception) {
             return
         }
-        val valid = streamingConfirmed &&
+        val valid = primaryConfirmed && !primaryFailed &&
             recoveryDriver.state.phase != StreamPhase.RECONNECTING &&
             !CaptureSessionPolicy.isInterrupted(captureState.phase) &&
             captureState.phase != CapturePhase.RECOVERING &&
@@ -1305,16 +1305,29 @@ class RtmpBroadcastService : Service() {
             is SustainableAbrPolicy.Decision.StepUp -> decision.reason
             SustainableAbrPolicy.Decision.Hold -> "No bitrate adjustment proposed"
         }
+        // Shared video changes affect every still-active transport. Never infer a
+        // healthy common path from the primary alone; stale/connecting/reconnecting
+        // destinations block increases, while confirmed pressure is retained locally.
+        val destinations = buildList {
+            if (!primaryFailed) add(SharedNetworkHealth.Destination(0, primaryConfirmed &&
+                recoveryDriver.state.phase != StreamPhase.RECONNECTING, healthMonitor.state, healthMonitor.lastSampleAtMs))
+            if (!secondaryStreamUrl.isNullOrBlank() && !secondaryFailed) add(SharedNetworkHealth.Destination(1,
+                secondaryConfirmed && secondaryRecoveryDriver.state.phase != StreamPhase.RECONNECTING,
+                secondaryHealthMonitor.state, secondaryHealthMonitor.lastSampleAtMs))
+            extraSlots.forEachIndexed { index, slot -> if (!slot.failed) add(slot.sharedNetworkEvidence(index + 2)) }
+        }
+        val sharedHealth = SharedNetworkHealth.assess(nowMs, destinations)
         val asi = ThermalWorkloadMonitor.asi
         val plan = asi.updateNetwork(nowMs, AsiCoordinator.NetworkInput(valid, action,
             requestedBitrateBps, appliedBitrateBps, target, reason,
-            pressure = healthMonitor.state == StreamHealth.DEGRADED || healthMonitor.state == StreamHealth.STALLED,
-            healthy = healthMonitor.state == StreamHealth.HEALTHY))
+            pressure = sharedHealth.pressured, healthy = sharedHealth.healthy,
+            limitingSlots = sharedHealth.limitingSlots, unknownSlots = sharedHealth.unknownSlots))
         val command = plan.bitrate?.commandedBps
         if (command != null) {
             val previous = appliedBitrateBps
             try {
                 val submitted = applyEncoderBitrate(command, manual = false)
+                if (submitted) abrPolicy.onCommandSubmitted(nowMs, command)
                 asi.recordBitrateResult(nowMs, command, submitted, appliedBitrateBps)
                 abrLastProof = if (submitted) "auto ${previous / 1000}→${command / 1000} kbps · $reason (setter returned; output unverified)"
                     else "Automatic bitrate adjustment failed: no active encoder"

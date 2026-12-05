@@ -86,7 +86,7 @@ object PipelineRecording {
                 "Shared RootEncoder internal encoder-input FPS is unavailable.",
                 "VirtualDisplay producer FPS and acquireLatestImage replacement drops are unavailable.",
                 "Transport enqueue is not wire delivery; receiver playback FPS is unavailable.",
-                "Window percentiles are not whole-session percentiles; 30-second sampling may omit short events and intermediate decisions.",
+                "Window percentiles are not whole-session percentiles; 30-second samples may omit short events. The separate ASI change-event history is bounded to 128 entries and may evict older events.",
                 "GC counters are cumulative; individual pause durations are unavailable.",
                 "Encoded audio/video PTS permit clock inspection, not receiver lip-sync proof.",
                 "CPU time is cumulative process CPU; thermal status is not proof of throttling.",
@@ -94,6 +94,7 @@ object PipelineRecording {
                 "Missing numeric metrics are null (NOT MEASURED); event history capacity is 128."
             )))
         Probe.configure(true)
+        AsiDecisionJournal.start()
         mutable.value = View(recording = true)
         note(PipelineEvent.RECORDING_STARTED)
         worker = Executors.newSingleThreadScheduledExecutor { task ->
@@ -227,6 +228,7 @@ object PipelineRecording {
                     .put("thermalHeadroom", measurementJson(m.thermalHeadroom))
                     .put("network", measurementJson(m.network, false).put("evidence", m.network.value?.let { n -> JSONObject()
                         .put("valid", n.valid).put("healthPressure", n.pressure).put("healthHealthy", n.healthy)
+                        .put("limitingSlots", JSONArray(n.limitingSlots)).put("unknownSlots", JSONArray(n.unknownSlots))
                         .put("policyAction", n.action.name).put("requestedBps", n.requestedBps)
                         .put("lastTargetBps", n.appliedBps).putNullable("proposedBps", n.proposedBps)
                     } ?: JSONObject.NULL))
@@ -281,6 +283,7 @@ object PipelineRecording {
 
     private fun finish(reason: String) {
         note(PipelineEvent.RECORDING_STOPPED)
+        AsiDecisionJournal.stop()
         header.put("stopReason", reason)
         worker?.shutdownNow()
         worker = null
@@ -288,8 +291,8 @@ object PipelineRecording {
         Probe.configure(false)
         mutable.value = mutable.value.copy(recording = false,
             text = mutable.value.text + "\nStopped: $reason." +
-                if (records.isNotEmpty()) " Export the JSON report." else " No samples recorded (first sample is after 30 seconds).",
-            exportAvailable = records.isNotEmpty())
+                if (records.isNotEmpty()) " Export the JSON report." else " No periodic samples recorded (first sample is after 30 seconds); event history can be exported.",
+            exportAvailable = true)
     }
 
     @Synchronized fun json(): String {
@@ -299,9 +302,19 @@ object PipelineRecording {
         events.snapshot().forEach { value -> history.put(JSONObject()
             .put("type", value.type.name).put("elapsedMs", value.elapsedMs).put("slot", value.slot)
             .putNullable("durationMs", value.durationMs).putNullable("state", value.state?.name)) }
+        val (decisions, decisionsDropped) = AsiDecisionJournal.snapshot()
+        val decisionHistory = JSONArray()
+        decisions.forEach { event -> decisionHistory.put(JSONObject()
+            .put("decisionElapsedMs", event.atMs).put("sequence", event.sequence).put("state", event.state)
+            .put("thermalRisk", event.thermalRisk).put("networkRisk", event.networkRisk)
+            .put("previewCommandFps", event.previewFps).put("groupCommandFps", JSONArray(event.groupFps))
+            .put("groupCommandSlots", JSONArray(event.groupSlots)).putNullable("bitrateCommandBps", event.bitrateCommandBps)
+            .putNullable("bitrateResult", event.bitrateResult).put("manualResults", JSONArray(event.manualResults))
+            .put("rejectedCount", event.rejectedCount).put("reason", event.reason)) }
         return JSONObject().put("recording", mutable.value.recording)
             .put("header", header).put("samples", JSONArray(records.toList()))
-            .put("events", history).put("eventsDropped", events.dropped).toString(2)
+            .put("events", history).put("eventsDropped", events.dropped)
+            .put("asiDecisionEvents", decisionHistory).put("asiDecisionEventsDropped", decisionsDropped).toString(2)
     }
 
     private fun JSONObject.putNullable(key: String, value: Any?): JSONObject = put(key, value ?: JSONObject.NULL)

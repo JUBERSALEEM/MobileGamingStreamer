@@ -16,6 +16,7 @@ REQUIRED = {
     (CAPTURE + 'IndependentProjectionStartupTest', name) for name in (
         'landscapeCaptureStartsWhenInitialSceneSizeIsPortrait',
         'portraitCaptureStartsWhenInitialSceneSizeIsLandscape',
+        'repeatedPortraitAndLandscapeConsentStartupAndTeardown',
         'repeatedNativeDisplayResizeResumesFreshAcquisition',
         'repeatedNativeResizeWithChangingPixelsResumesFreshAcquisition',
     )

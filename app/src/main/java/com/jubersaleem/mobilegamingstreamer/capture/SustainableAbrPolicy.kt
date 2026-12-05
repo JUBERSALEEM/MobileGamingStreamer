@@ -146,7 +146,8 @@ class SustainableAbrPolicy(
         if (downTarget != null && pressuredRun >= downTicks &&
             sample.nowMs - lastChangeMs >= downCooldownMs
         ) {
-            lastChangeMs = sample.nowMs
+            // A proposal is not a successful command: the coordinator may reject it
+            // or the setter may fail. Do not start a change cooldown here.
             pressuredRun = 0
             relievedRun = 0
             return Decision.StepDown(
@@ -158,7 +159,6 @@ class SustainableAbrPolicy(
         if (upTarget != null && relievedRun >= upTicks &&
             sample.nowMs - lastChangeMs >= upCooldownMs
         ) {
-            lastChangeMs = sample.nowMs
             pressuredRun = 0
             relievedRun = 0
             return Decision.StepUp(
@@ -168,6 +168,16 @@ class SustainableAbrPolicy(
             )
         }
         return Decision.Hold
+    }
+
+    /** A setter returned successfully; this is a submitted target, not observed output.
+     * Rejected proposals and failed setters must not consume a successful-change cooldown. */
+    fun onCommandSubmitted(nowMs: Long, targetBps: Int) {
+        require(nowMs >= 0 && targetBps > 0)
+        lastChangeMs = nowMs
+        lastApplied = targetBps
+        pressuredRun = 0
+        relievedRun = 0
     }
 
     /** Fresh session: forget every baseline, streak, and cooldown. */

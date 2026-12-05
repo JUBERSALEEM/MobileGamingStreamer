@@ -29,6 +29,13 @@ class IndependentProjectionStartupTest {
     @Test fun landscapeCaptureStartsWhenInitialSceneSizeIsPortrait() = probe(true, 1080, 1920)
     @Test fun portraitCaptureStartsWhenInitialSceneSizeIsLandscape() = probe(false, 1920, 1080)
 
+    @Test fun repeatedPortraitAndLandscapeConsentStartupAndTeardown() {
+        repeat(2) {
+            probe(true, 1080, 1920)
+            probe(false, 1920, 1080)
+        }
+    }
+
     @Test fun repeatedNativeDisplayResizeResumesFreshAcquisition() = probe(true, 1080, 1920, true)
 
     @Test fun repeatedNativeResizeWithChangingPixelsResumesFreshAcquisition() =
