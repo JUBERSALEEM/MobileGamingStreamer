@@ -28,7 +28,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
-/** Recording survives page navigation; bounded worker ends automatically after ten minutes. */
+/** Recording survives page navigation; bounded worker ends automatically after one hour. */
 @Composable
 fun PipelineDiagnosticsCard() {
     val context = LocalContext.current
@@ -96,7 +96,7 @@ fun PipelineDiagnosticsCard() {
                 })
             }
             if (feedback.isNotBlank()) Text(feedback, color = LocalMgsPalette.current.muted)
-            Text("Disabled by default. Records numeric stage windows for up to 10 minutes, including while this page is closed. No keys, endpoints, source names or pixels. Starting replaces the previous in-memory recording. Export before closing the app. Encoder output is not receiver playback FPS.",
+            Text("Disabled by default. Records numeric stage windows every 30 seconds for up to one hour, including while this page is closed. Short events may be missed. No keys, endpoints, source names or pixels. Starting replaces the previous in-memory recording. Export before closing the app. Encoder output is not receiver playback FPS.",
                 color = LocalMgsPalette.current.muted)
         }
     }

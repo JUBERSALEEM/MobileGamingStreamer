@@ -34,7 +34,7 @@ object ThermalWorkloadMonitor {
     @Volatile var forceRenderState = ForceRenderState(null, null, "NOT_APPLICABLE"); private set
     internal fun publishForceRender(requested: Int, applied: Int, succeeded: Boolean) {
         forceRenderState = ForceRenderState(requested, applied.takeIf { it > 0 },
-            if (succeeded) "APPLIED" else "FAILED")
+            if (succeeded) "SETTER_RETURNED_UNVERIFIED" else "FAILED")
     }
     private var headroom: Float? = null
     private var lastHeadroomMs = Long.MIN_VALUE / 2

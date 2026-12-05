@@ -29,7 +29,7 @@ class PhonePipelineDiagnostics(unittest.TestCase):
 
     def test_sampling_is_bounded_explicit_and_not_a_frame_loop_export(self):
         source = (JAVA / 'diagnostics/PipelineRecording.kt').read_text()
-        for token in ('records.size >= 120', 'elapsed >= 600', 'Probe.configure(false)',
+        for token in ('records.size >= 120', 'elapsed >= 3600', '}, 30, 30, TimeUnit.SECONDS)', 'Probe.configure(false)',
                       'scheduleWithFixedDelay', 'shutdownNow()', 'if (worker != null) return',
                       'installedBaseApkSha256', 'JSONObject.NULL', 'value in setOf('):
             self.assertIn(token, source)

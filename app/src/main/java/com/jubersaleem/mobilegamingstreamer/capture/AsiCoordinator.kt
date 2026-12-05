@@ -11,6 +11,20 @@ internal class AsiCoordinator {
     enum class Risk { UNKNOWN, CLEAR, CAUTION, CRITICAL }
     enum class State { INITIALIZING, STABLE, CAUTION, ADAPTING, RECOVERING, CRITICAL }
     enum class BitrateAction { HOLD, DOWN, UP }
+    enum class Freshness { FRESH, STALE, MISSING, INVALID }
+    /** Availability of these inputs only; never a performance or delivery guarantee. */
+    enum class Confidence { UNKNOWN, LIMITED, OBSERVED_INPUTS }
+    data class Measurement<T>(val value: T?, val sampledAtMs: Long?, val ageMs: Long?, val freshness: Freshness)
+    /** An as-of view, not a claim that differently sampled sources were simultaneous. */
+    data class Measurements(
+        val capturedAtMs: Long,
+        val thermalStatus: Measurement<Int>,
+        val thermalHeadroom: Measurement<Float>,
+        val network: Measurement<NetworkInput>,
+        val captureHealthy: Measurement<Boolean>,
+        val groups: Measurement<List<GroupInput>>,
+        val confidence: Confidence
+    )
     data class ThermalInput(val status: Int?, val statusAtMs: Long?, val headroom: Float?,
         val headroomAtMs: Long?, val previewFps: Int)
     data class GroupInput(val id: String, val requestedFps: Int, val proposedFps: Int,
@@ -22,16 +36,25 @@ internal class AsiCoordinator {
         val pressure: Boolean = false, val healthy: Boolean = false)
     data class BitratePlan(val requestedBps: Int, val recommendedBps: Int?, val commandedBps: Int?,
         val appliedBps: Int, val result: String, val reason: String)
+    data class ManualBitrateRequest(val groupId: String, val requestedBps: Int,
+        val lastTargetBps: Int?, val sharesNetworkEncoder: Boolean)
+    data class ManualBitratePlan(val requestedBps: Int, val lastTargetBps: Int?,
+        val commandedBps: Int?, val result: String, val reason: String)
     data class Plan(val sequence: Long = 0, val atMs: Long = 0, val state: State = State.INITIALIZING,
         val thermalRisk: Risk = Risk.UNKNOWN, val networkRisk: Risk = Risk.UNKNOWN,
         val thermalStatusAgeMs: Long? = null, val headroomAgeMs: Long? = null,
         val previewFps: Int = 60, val groups: Map<String, GroupPlan> = emptyMap(),
         val bitrate: BitratePlan? = null, val recoveryEligible: Boolean = false,
-        val reason: String = "Waiting for observations", val rejected: List<String> = emptyList())
+        val reason: String = "Waiting for observations", val rejected: List<String> = emptyList(),
+        val measurements: Measurements? = null,
+        val manualBitrates: Map<String, ManualBitratePlan> = emptyMap())
 
     private var thermal = ThermalInput(null, null, null, null, 60)
+    private var thermalUpdateAtMs: Long? = null
     private var sawHeadroom = false
     private var networkAtMs: Long? = null
+    private var networkInput: NetworkInput? = null
+    private var latestGroups: List<GroupInput>? = null
     private var networkRisk = Risk.UNKNOWN
     // Unknown network is not evidence of recovery after observed congestion.
     // Before any observed pressure, however, ABR may be deliberately disabled.
@@ -45,6 +68,31 @@ internal class AsiCoordinator {
     private var sequence = 0L
 
     private fun age(now: Long, at: Long?): Long? = at?.takeIf { it >= 0 && now >= it }?.let { now - it }
+    private fun <T> measurement(now: Long, value: T?, at: Long?, valid: Boolean = true): Measurement<T> {
+        val elapsed = age(now, at)
+        val freshness = when {
+            value == null || at == null -> Freshness.MISSING
+            !valid || elapsed == null -> Freshness.INVALID
+            elapsed > 15_000 -> Freshness.STALE
+            else -> Freshness.FRESH
+        }
+        return Measurement(value, at, elapsed, freshness)
+    }
+    private fun measurements(now: Long): Measurements {
+        val status = measurement(now, thermal.status, thermal.statusAtMs, thermal.status?.let { it in 0..6 } ?: true)
+        val headroom = measurement(now, thermal.headroom, thermal.headroomAtMs,
+            thermal.headroom?.let { it.isFinite() && it >= 0f } ?: true)
+        val network = measurement(now, networkInput, networkAtMs, networkInput?.valid ?: true)
+        val capture = measurement(now, captureHealthy, groupsAtMs)
+        val groups = measurement(now, latestGroups?.toList(), groupsAtMs)
+        val confidence = when {
+            status.freshness != Freshness.FRESH && headroom.freshness != Freshness.FRESH -> Confidence.UNKNOWN
+            status.freshness == Freshness.FRESH && network.freshness == Freshness.FRESH &&
+                capture.freshness == Freshness.FRESH && groups.freshness == Freshness.FRESH -> Confidence.OBSERVED_INPUTS
+            else -> Confidence.LIMITED
+        }
+        return Measurements(now, status, headroom, network, capture, groups, confidence)
+    }
     private fun thermalRisk(now: Long): Risk {
         val status = thermal.status?.takeIf { it in 0..6 && age(now, thermal.statusAtMs)?.let { a -> a <= 15_000 } == true }
         val headroom = freshThermalHeadroom(now, thermal.headroom, thermal.headroomAtMs)
@@ -56,25 +104,30 @@ internal class AsiCoordinator {
     private fun effectiveNetwork(now: Long): Risk = if (age(now, networkAtMs)?.let { it <= 15_000 } == true) networkRisk else Risk.UNKNOWN
     private fun build(now: Long, groups: Map<String, GroupPlan> = prior.groups,
         preview: Int = prior.previewFps, bitrate: BitratePlan? = prior.bitrate,
-        rejected: List<String> = emptyList(), reason: String): Plan {
+        rejected: List<String> = emptyList(), reason: String,
+        manualBitrates: Map<String, ManualBitratePlan> = prior.manualBitrates): Plan {
         val t = thermalRisk(now)
         val n = effectiveNetwork(now)
         val state = when {
             t == Risk.CRITICAL -> State.CRITICAL
             t == Risk.CAUTION || n == Risk.CAUTION -> State.CAUTION
             groups.values.any { it.commandedFps < it.requestedFps || it.commandedSlots < 2 } -> State.ADAPTING
-            t == Risk.UNKNOWN -> State.INITIALIZING
+            t == Risk.UNKNOWN || n == Risk.UNKNOWN || captureHealthy == null ||
+                age(now, groupsAtMs)?.let { it <= 15_000 } != true -> State.INITIALIZING
             rejected.isNotEmpty() -> State.RECOVERING
             else -> State.STABLE
         }
         return Plan(++sequence, now, state, t, n, age(now, thermal.statusAtMs), age(now, thermal.headroomAtMs),
-            preview, groups, bitrate, t == Risk.CLEAR && n == Risk.CLEAR && captureHealthy == true,
-            reason, rejected).also { prior = it }
+            preview, groups, bitrate, t == Risk.CLEAR && n == Risk.CLEAR && captureHealthy == true &&
+                age(now, groupsAtMs)?.let { it <= 15_000 } == true,
+            reason, rejected, measurements(now), manualBitrates).also { prior = it }
     }
 
     /** Preview and group recovery cannot override present or unknown thermal risk. */
     @Synchronized fun updateThermal(now: Long, input: ThermalInput): Plan {
         require(now >= 0)
+        if (thermalUpdateAtMs?.let { now < it } == true) return prior
+        thermalUpdateAtMs = now
         thermal = input
         if (input.headroom?.let { it.isFinite() && it >= 0f } == true) sawHeadroom = true
         val target = input.previewFps.coerceIn(1, 60)
@@ -95,7 +148,9 @@ internal class AsiCoordinator {
     /** Per-group pressure is local; a single slow destination does not cap siblings. */
     @Synchronized fun updateGroups(now: Long, inputs: List<GroupInput>, captureOk: Boolean?): Plan {
         require(now >= 0 && inputs.map { it.id }.distinct().size == inputs.size)
+        if (groupsAtMs?.let { now < it } == true) return prior
         captureHealthy = captureOk
+        latestGroups = inputs.toList()
         groupsAtMs = now
         val rejected = mutableListOf<String>()
         groupRecoveryMs.keys.retainAll(inputs.map { it.id }.toSet())
@@ -133,7 +188,10 @@ internal class AsiCoordinator {
     @Synchronized fun updateNetwork(now: Long, input: NetworkInput): Plan {
         require(now >= 0)
         val priorNetworkAt = networkAtMs
+        if (priorNetworkAt != null && now < priorNetworkAt) return prior.copy(
+            bitrate = prior.bitrate?.copy(commandedBps = null, result = "REJECTED", reason = "Out-of-order network sample"))
         networkAtMs = now
+        networkInput = input
         val pressure = input.action == BitrateAction.DOWN || input.pressure
         if (!input.valid || !input.healthy || pressure || age(now, priorNetworkAt)?.let { it > 15_000 } == true)
             networkHealthySince = null
@@ -144,21 +202,69 @@ internal class AsiCoordinator {
             pressure -> Risk.CAUTION
             input.action == BitrateAction.UP || stableHealthy -> Risk.CLEAR
             networkPressureLatched -> Risk.CAUTION
-            else -> Risk.CLEAR
+            input.healthy -> Risk.CLEAR
+            else -> Risk.UNKNOWN
         }
         if (networkRisk == Risk.CAUTION) networkPressureLatched = true
         if (networkRisk == Risk.CLEAR && (input.action == BitrateAction.UP || stableHealthy)) networkPressureLatched = false
         val target = input.proposedBps?.coerceAtMost(input.requestedBps)
         val allowUp = networkRisk == Risk.CLEAR && thermalRisk(now) == Risk.CLEAR && captureHealthy == true &&
             age(now, groupsAtMs)?.let { it <= 15_000 } == true && prior.groups.isNotEmpty() &&
-            prior.groups.values.none { it.commandedFps < it.requestedFps || it.commandedSlots < 2 }
-        val blocked = input.action == BitrateAction.UP && (!input.valid || !allowUp)
+            prior.groups.values.none { it.commandedFps < it.requestedFps || it.commandedSlots < 2 } &&
+            latestGroups?.none { it.backpressured } == true
+        val invalidProposal = input.action != BitrateAction.HOLD &&
+            (target == null || target <= 0 || input.appliedBps <= 0 || input.requestedBps <= 0 ||
+                input.action == BitrateAction.DOWN && target >= input.appliedBps ||
+                input.action == BitrateAction.UP && target <= input.appliedBps)
+        val recoveryBlocked = input.action == BitrateAction.UP && (!input.valid || !allowUp)
+        val blocked = invalidProposal || recoveryBlocked
         val command = if (input.valid && !blocked && input.action != BitrateAction.HOLD) target else null
         val bp = BitratePlan(input.requestedBps, target, command, input.appliedBps,
             if (blocked) "REJECTED" else if (command == null) "HOLD" else "PENDING",
-            if (blocked) "Bitrate recovery held by thermal, capture or encoder conditions" else input.reason)
+            when {
+                invalidProposal -> "Bitrate proposal has invalid target or direction"
+                recoveryBlocked -> "Bitrate recovery held by thermal, capture or encoder conditions"
+                else -> input.reason
+            })
         return build(now, bitrate = bp, rejected = if (blocked) listOf(bp.reason) else emptyList(),
             reason = "Network and device workload arbitration")
+    }
+
+    /** User choices remain ceilings, not permission to increase work through active pressure.
+     * Independent groups are evaluated separately; a shared encoder is one command. */
+    @Synchronized fun requestManualBitrates(now: Long, requests: List<ManualBitrateRequest>): Plan {
+        require(now >= 0 && requests.map { it.groupId }.distinct().size == requests.size)
+        val reasons = mutableListOf<String>()
+        val freshGroups = age(now, groupsAtMs)?.let { it <= 15_000 } == true
+        val decisions = requests.associate { request ->
+            val current = request.lastTargetBps?.takeIf { it > 0 }
+            val group = prior.groups[request.groupId]
+            val groupClear = freshGroups && group != null && group.commandedFps >= group.requestedFps &&
+                group.commandedSlots >= 2 && captureHealthy == true &&
+                latestGroups?.firstOrNull { it.id == request.groupId }?.backpressured == false
+            val networkClear = !request.sharesNetworkEncoder || effectiveNetwork(now) == Risk.CLEAR
+            val increase = current != null && request.requestedBps > current
+            val blocked = request.requestedBps <= 0 || current == null ||
+                (increase && (thermalRisk(now) != Risk.CLEAR || !networkClear || !groupClear))
+            val reason = when {
+                request.requestedBps <= 0 || current == null -> "Current bitrate target unavailable"
+                blocked -> "Manual increase held: thermal, network, capture or encoder evidence is not clear"
+                else -> "Manual target accepted; codec output requires verification"
+            }
+            if (blocked) reasons += reason
+            request.groupId to ManualBitratePlan(request.requestedBps, current,
+                if (blocked) null else request.requestedBps, if (blocked) "REJECTED" else "PENDING", reason)
+        }
+        return build(now, rejected = reasons, reason = "Manual bitrate arbitration", manualBitrates = decisions)
+    }
+
+    @Synchronized fun recordManualBitrateResult(now: Long, groupId: String, command: Int, succeeded: Boolean): Plan {
+        val old = prior.manualBitrates[groupId] ?: return prior
+        if (old.result != "PENDING" || old.commandedBps != command) return prior
+        val updated = old.copy(lastTargetBps = if (succeeded) command else old.lastTargetBps,
+            result = if (succeeded) "SETTER_RETURNED_UNVERIFIED" else "FAILED")
+        return build(now, reason = if (succeeded) "Manual setter returned; output unverified" else "Manual setter failed",
+            manualBitrates = prior.manualBitrates + (groupId to updated))
     }
 
     /** Called only after the actuator returns; a successful setter is not codec or receiver readback. */
@@ -172,6 +278,7 @@ internal class AsiCoordinator {
     /** Detach retired producer threads while preserving the preview safety history. */
     @Synchronized fun nextSession(): AsiCoordinator = AsiCoordinator().also { next ->
         next.thermal = thermal
+        next.thermalUpdateAtMs = thermalUpdateAtMs
         next.sawHeadroom = sawHeadroom
         next.lastPreviewRecoveryMs = lastPreviewRecoveryMs
         next.prior = Plan(previewFps = prior.previewFps)

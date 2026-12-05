@@ -47,6 +47,18 @@ class ConsolidatedStreamingWiring(unittest.TestCase):
         self.assertIn('ThermalWorkloadMonitor.outputState.value.values', service)
         self.assertIn('encoderGroupAdmissionFpsCaps', (JAVA/'diagnostics/PipelineRecording.kt').read_text())
 
+    def test_manual_bitrate_uses_asi_and_one_command_per_encoder_group(self):
+        engine = (JAVA/'capture/DualOutputEngine.kt').read_text()
+        service = (JAVA/'capture/RtmpBroadcastService.kt').read_text()
+        applier = (JAVA/'capture/AsiManualBitrateActuation.kt').read_text()
+        self.assertIn('AsiManualBitrateActuation.apply(now, asi, requests)', engine)
+        self.assertIn('asi.requestManualBitrates(', service)
+        self.assertIn('asi.recordManualBitrateResult(', service)
+        self.assertIn('asi.requestManualBitrates(', applier)
+        self.assertIn('asi.recordManualBitrateResult(', applier)
+        self.assertNotIn('LiveBitrateRetune.apply(', engine)
+        self.assertIn('output unverified', service)
+
     def test_shared_capture_does_not_erase_pending_frames_or_renew_wait_on_every_resize(self):
         s = (JAVA/'scene/ReferenceSceneSource.kt').read_text()
         resize = s.split('sizes.take()?.let', 1)[1].split('val fresh = notified', 1)[0]

@@ -420,7 +420,8 @@ class RtmpBroadcastService : Service() {
                     admittedCap != appliedForceRenderFps
                 ) {
                     try {
-                        display?.getGlInterface()?.setForceRender(true, admittedCap)
+                        val activeDisplay = checkNotNull(display) { "Display no longer active" }
+                        activeDisplay.getGlInterface().setForceRender(true, admittedCap)
                         appliedForceRenderFps = admittedCap
                         ThermalWorkloadMonitor.publishForceRender(admittedCap, appliedForceRenderFps, true)
                     } catch (error: RuntimeException) {
@@ -718,20 +719,38 @@ class RtmpBroadcastService : Service() {
         if (dual != null) {
             val applied = dual.setVideoBitrate(raw)
             requestedBitrateBps = raw.coerceIn(BitratePolicy.GLOBAL_MIN_BPS, BitratePolicy.GLOBAL_MAX_BPS)
-            // A mixed-output session has no single applied bitrate.
-            appliedBitrateBps = applied.values.distinct().singleOrNull() ?: 0
-            abrLastProof = if (applied.isEmpty()) "Bitrate change refused by active encoders"
-                else "Applied " + applied.entries.joinToString { (id, bps) -> "${dualLabels[id] ?: id}: ${bps / 1000} kbps" }
+            // There is no single verified applied bitrate across independent groups.
+            appliedBitrateBps = 0
+            abrLastProof = if (applied.isEmpty()) "Bitrate change held or refused; no encoder target submitted"
+                else "Target sent (output unverified): " + applied.entries.joinToString { (id, bps) -> "${dualLabels[id] ?: id}: ${bps / 1000} kbps" } +
+                    "; other groups may have been held or refused"
             abrLastProofMs = SystemClock.elapsedRealtime()
             update(abrLastProof)
             return
         }
         val requested = BitratePolicy.clampBitrate(activeProfileQuality, activeProfileFps, raw)
         requestedBitrateBps = requested
-        val active = display
-        if (active != null) {
-            applyEncoderBitrate(requested, manual = true)
-            update("LIVE • Target bitrate " + (requested / 1000) + " kbps")
+        if (display != null) {
+            val now = SystemClock.elapsedRealtime()
+            val asi = ThermalWorkloadMonitor.asi
+            val decision = asi.requestManualBitrates(now, listOf(AsiCoordinator.ManualBitrateRequest(
+                "shared", requested, appliedBitrateBps.takeIf { it > 0 }, sharesNetworkEncoder = true)))
+                .manualBitrates.getValue("shared")
+            val command = decision.commandedBps
+            if (command == null) {
+                abrLastProof = decision.reason
+                abrLastProofMs = now
+                update("Bitrate request held: " + decision.reason)
+            } else {
+                val submitted = try { applyEncoderBitrate(command, manual = true) }
+                    catch (error: RuntimeException) {
+                        Log.w(TAG, "Manual bitrate adjustment failed: ${error.javaClass.simpleName}")
+                        false
+                    }
+                asi.recordManualBitrateResult(now, "shared", command, submitted)
+                update(if (submitted) "LIVE • Bitrate target sent to encoder " + (command / 1000) + " kbps (output unverified)"
+                    else "Bitrate request failed; previous target retained")
+            }
         } else {
             publishState(false, BroadcastStatusMessages.NO_ACTIVE_STREAM, 0L)
         }
@@ -750,7 +769,7 @@ class RtmpBroadcastService : Service() {
         active.setVideoBitrateOnFly(bps)
         appliedBitrateBps = bps
         if (manual) {
-            abrLastProof = "manual ${bps / 1000} kbps"
+            abrLastProof = "manual target ${bps / 1000} kbps sent; output unverified"
             abrLastProofMs = SystemClock.elapsedRealtime()
         }
         return true

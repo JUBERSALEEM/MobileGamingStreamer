@@ -1,0 +1,44 @@
+package com.jubersaleem.mobilegamingstreamer.capture
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class AsiManualBitrateActuationTest {
+    @Test fun oneCommandPerEncoderGroupAndFailureDoesNotAffectSiblings() {
+        val asi = AsiCoordinator()
+        asi.updateThermal(0, AsiCoordinator.ThermalInput(0, 0, .3f, 0, 60))
+        asi.updateGroups(1, listOf(
+            AsiCoordinator.GroupInput("a", 60, 60, 2, false),
+            AsiCoordinator.GroupInput("b", 60, 60, 2, false)), true)
+        val groups = listOf(
+            AsiManualBitrateActuation.Group(AsiCoordinator.ManualBitrateRequest("a", 6_000_000, 4_000_000, false), listOf("a", "a-child")),
+            AsiManualBitrateActuation.Group(AsiCoordinator.ManualBitrateRequest("b", 6_000_000, 4_000_000, false), listOf("b")))
+        val calls = mutableListOf<String>()
+        val result = AsiManualBitrateActuation.apply(2, asi, groups) { id, _ ->
+            calls.add(id)
+            if (id == "a") throw IllegalStateException("failure")
+            true
+        }
+        assertEquals(listOf("a", "b"), calls)
+        assertEquals(mapOf("b" to 6_000_000), result.submittedGroups)
+        assertEquals(mapOf("b" to 6_000_000), result.submittedMembers)
+        assertEquals("FAILED", asi.snapshot().manualBitrates.getValue("a").result)
+        assertEquals("SETTER_RETURNED_UNVERIFIED", asi.snapshot().manualBitrates.getValue("b").result)
+    }
+
+    @Test fun allSharedMembersReceiveSameAcknowledgedCommandWithoutDoubleRetune() {
+        val asi = AsiCoordinator()
+        asi.updateThermal(0, AsiCoordinator.ThermalInput(4, 0, .95f, 0, 15))
+        asi.updateGroups(1, listOf(AsiCoordinator.GroupInput("a", 60, 15, 1, true)), true)
+        var calls = 0
+        val group = AsiManualBitrateActuation.Group(
+            AsiCoordinator.ManualBitrateRequest("a", 2_000_000, 4_000_000, false), listOf("a", "a-child"))
+        val result = AsiManualBitrateActuation.apply(2, asi, listOf(group)) { _, _ -> calls++; true }
+        assertEquals(1, calls)
+        assertEquals(mapOf("a" to 2_000_000, "a-child" to 2_000_000), result.submittedMembers)
+        assertFalse(asi.snapshot().manualBitrates.getValue("a").result == "APPLIED")
+        assertTrue(asi.snapshot().manualBitrates.getValue("a").result.contains("UNVERIFIED"))
+    }
+}

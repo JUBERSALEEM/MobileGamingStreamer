@@ -608,11 +608,27 @@ internal class DualOutputEngine(
         return true
     }
 
-    /** Retune each independent codec using that output's own profile rails. */
+    // Last target submitted, not a measurement of delivered or encoded bitrate.
+    private val manualBitrateTargets = encodeGroups.associate { group ->
+        group.first().id to group.first().profile.effectiveVideoBitrateKbps() * 1000
+    }.toMutableMap()
+
+    /** A manual request produces at most one command per actual encoder group. */
     fun setVideoBitrate(requestedBps: Int): Map<String, Int> {
-        return LiveBitrateRetune.apply(inputs.associate { it.id to it.profile }, requestedBps) { id, target ->
+        val now = android.os.SystemClock.elapsedRealtime()
+        val groups = encodeGroups.filter { group -> groupAlive(group.first().id) && outputs[group.first().id] != null }
+        val requests = groups.map { group ->
+            val member = group.first()
+            AsiManualBitrateActuation.Group(AsiCoordinator.ManualBitrateRequest(member.id,
+                BitratePolicy.clampBitrate(member.profile.quality, member.profile.fps, requestedBps),
+                manualBitrateTargets[member.id], sharesNetworkEncoder = false),
+                group.filter { state.byId(it.id)?.state?.isTerminal == false }.map { it.id })
+        }
+        val result = AsiManualBitrateActuation.apply(now, asi, requests) { id, target ->
             outputs[id]?.setVideoBitrate(target) == true
         }
+        manualBitrateTargets.putAll(result.submittedGroups)
+        return result.submittedMembers
     }
 
     private fun bringUp(input: PipelineInput, sourceWidth: Int, sourceHeight: Int) {

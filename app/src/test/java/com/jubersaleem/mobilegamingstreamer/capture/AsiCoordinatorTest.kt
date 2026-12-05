@@ -129,6 +129,92 @@ class AsiCoordinatorTest {
         assertEquals(15, next.snapshot().previewFps)
     }
 
+    @Test fun snapshotPreservesIndividualTimesAndDoesNotClaimSimultaneity() {
+        val asi = AsiCoordinator()
+        asi.updateThermal(1_000, thermal(1_000))
+        asi.updateGroups(3_000, listOf(group()), true)
+        val plan = asi.updateNetwork(5_000, network(AsiCoordinator.BitrateAction.HOLD).copy(healthy = true))
+        val snapshot = plan.measurements!!
+        assertEquals(5_000L, snapshot.capturedAtMs)
+        assertEquals(4_000L, snapshot.thermalStatus.ageMs)
+        assertEquals(2_000L, snapshot.groups.ageMs)
+        assertEquals(0L, snapshot.network.ageMs)
+        assertEquals(AsiCoordinator.Confidence.OBSERVED_INPUTS, snapshot.confidence)
+        val expired = asi.updateNetwork(20_001, network(AsiCoordinator.BitrateAction.HOLD).copy(healthy = true))
+        assertEquals(AsiCoordinator.Freshness.STALE, expired.measurements!!.thermalStatus.freshness)
+        assertFalse(expired.recoveryEligible)
+    }
+
+    @Test fun validButUnconfirmedNetworkIsUnknown() {
+        val asi = AsiCoordinator()
+        asi.updateThermal(0, thermal(0))
+        asi.updateGroups(1, listOf(group()), true)
+        val plan = asi.updateNetwork(2, network(AsiCoordinator.BitrateAction.HOLD))
+        assertEquals(AsiCoordinator.Risk.UNKNOWN, plan.networkRisk)
+        assertFalse(plan.recoveryEligible)
+    }
+
+    @Test fun manualIncreaseNeedsEvidenceButDecreaseSurvivesPressure() {
+        val asi = AsiCoordinator()
+        asi.updateThermal(1, thermal(1, status = 4, preview = 15))
+        asi.updateGroups(2, listOf(group(proposed = 15)), true)
+        val request = AsiCoordinator.ManualBitrateRequest("shared", 6_000_000, 4_000_000, true)
+        val held = asi.requestManualBitrates(3, listOf(request)).manualBitrates.getValue("shared")
+        assertEquals("REJECTED", held.result)
+        assertNull(held.commandedBps)
+        val down = asi.requestManualBitrates(4, listOf(request.copy(requestedBps = 2_000_000)))
+        assertEquals(2_000_000, down.manualBitrates.getValue("shared").commandedBps)
+        val failure = asi.recordManualBitrateResult(5, "shared", 2_000_000, false)
+        assertEquals("FAILED", failure.manualBitrates.getValue("shared").result)
+        assertEquals(4_000_000, failure.manualBitrates.getValue("shared").lastTargetBps)
+        asi.requestManualBitrates(6, listOf(request.copy(requestedBps = 2_000_000)))
+        val success = asi.recordManualBitrateResult(7, "shared", 2_000_000, true)
+        assertEquals("SETTER_RETURNED_UNVERIFIED", success.manualBitrates.getValue("shared").result)
+    }
+
+    @Test fun manualDecisionsIsolateIndependentGroups() {
+        val asi = AsiCoordinator()
+        asi.updateThermal(0, thermal(0))
+        asi.updateGroups(1, listOf(group("slow", 30, 1, true, false), group("healthy", shared = false)), true)
+        val decisions = asi.requestManualBitrates(2, listOf(
+            AsiCoordinator.ManualBitrateRequest("slow", 6_000_000, 4_000_000, false),
+            AsiCoordinator.ManualBitrateRequest("healthy", 6_000_000, 4_000_000, false)))
+        assertNull(decisions.manualBitrates.getValue("slow").commandedBps)
+        assertEquals(6_000_000, decisions.manualBitrates.getValue("healthy").commandedBps)
+    }
+
+    @Test fun olderGroupAndNetworkEventsCannotReplaceNewerEvidence() {
+        val asi = AsiCoordinator()
+        asi.updateThermal(0, thermal(0))
+        asi.updateGroups(10, listOf(group()), true)
+        val first = asi.updateNetwork(20, network(AsiCoordinator.BitrateAction.HOLD).copy(healthy = true))
+        asi.updateGroups(9, listOf(group(proposed = 15)), false)
+        val result = asi.updateNetwork(19, network(AsiCoordinator.BitrateAction.DOWN, 2_000_000))
+        assertEquals(first.sequence, result.sequence)
+        assertEquals(60, result.groups.getValue("shared").commandedFps)
+        assertEquals(AsiCoordinator.Risk.CLEAR, result.networkRisk)
+    }
+
+    @Test fun mislabeledReductionCannotBypassIncreaseSafety() {
+        val asi = AsiCoordinator()
+        asi.updateThermal(0, thermal(0, status = 4, preview = 15))
+        asi.updateGroups(1, listOf(group(proposed = 15)), true)
+        val result = asi.updateNetwork(2, network(AsiCoordinator.BitrateAction.DOWN, 6_000_000))
+        assertNull(result.bitrate!!.commandedBps)
+        assertEquals("REJECTED", result.bitrate!!.result)
+    }
+
+    @Test fun oldNetworkEventCannotReplayPendingActuatorCommand() {
+        val asi = AsiCoordinator()
+        asi.updateThermal(0, thermal(0))
+        asi.updateGroups(1, listOf(group()), true)
+        val pending = asi.updateNetwork(10, network(AsiCoordinator.BitrateAction.DOWN, 2_000_000))
+        assertEquals(2_000_000, pending.bitrate!!.commandedBps)
+        val old = asi.updateNetwork(9, network(AsiCoordinator.BitrateAction.DOWN, 2_000_000))
+        assertNull(old.bitrate!!.commandedBps)
+        assertEquals("REJECTED", old.bitrate!!.result)
+    }
+
     @Test fun unknownNetworkAndInvalidSignalsDoNotInventCapacity() {
         val asi = AsiCoordinator()
         asi.updateThermal(0, thermal(0))

@@ -17,7 +17,8 @@ import java.util.concurrent.TimeUnit
 
 /** Explicit, phone-only recording. No activity/service retained; application context held only during recording.
  * No disk IO in frame loops.
- * One worker exists ONLY while recording, with 120 bounded samples / ten minutes maximum.
+ * One worker exists ONLY while recording. At most 120 samples cover one hour;
+ * 30-second sampling preserves the 30-second probe windows but not every 5-second window.
  * Service supplies numeric/enum output status, NEVER labels, endpoints or error strings.
  */
 object PipelineRecording {
@@ -27,7 +28,7 @@ object PipelineRecording {
         val sentVideoTotal: Long? = null,
         val delivery: com.pedro.rtmp.rtmp.DeliveryStats.Snapshot? = null)
     data class View(val recording: Boolean = false, val seconds: Int = 0, val samples: Int = 0,
-        val text: String = "No recording. Start during a broadcast; recording stops after ten minutes.",
+        val text: String = "No recording. Start during a broadcast; recording stops after one hour.",
         val exportAvailable: Boolean = false)
     private val mutable = MutableStateFlow(View())
     val state = mutable.asStateFlow()
@@ -78,13 +79,14 @@ object PipelineRecording {
             .put("versionCode", info.longVersionCode).put("package", application.packageName)
             .put("deviceModel", Build.MODEL).put("androidApi", Build.VERSION.SDK_INT)
             .put("sourceIdentity", "unavailable: map installed APK SHA256 to build attestation")
-            .put("windowSeconds", 5).put("rateWindowsSeconds", JSONArray(listOf(5, 30))).put("maxSeconds", 600)
+            .put("windowSeconds", 5).put("rateWindowsSeconds", JSONArray(listOf(5, 30)))
+            .put("sampleIntervalSeconds", 30).put("maxSeconds", 3600)
             .put("limitations", JSONArray(listOf(
                 "Stage event rates are not interchangeable; source posts are not codec consumption.",
                 "Shared RootEncoder internal encoder-input FPS is unavailable.",
                 "VirtualDisplay producer FPS and acquireLatestImage replacement drops are unavailable.",
                 "Transport enqueue is not wire delivery; receiver playback FPS is unavailable.",
-                "Window percentiles are not whole-session percentiles; polling gaps may omit events.",
+                "Window percentiles are not whole-session percentiles; 30-second sampling may omit short events and intermediate decisions.",
                 "GC counters are cumulative; individual pause durations are unavailable.",
                 "Encoded audio/video PTS permit clock inspection, not receiver lip-sync proof.",
                 "CPU time is cumulative process CPU; thermal status is not proof of throttling.",
@@ -106,7 +108,7 @@ object PipelineRecording {
                     finish("sampling_error_" + error.javaClass.simpleName)
                 }
             }
-        }, 5, 5, TimeUnit.SECONDS)
+        }, 30, 30, TimeUnit.SECONDS)
             executor.execute {
                 val hash = try {
                     val digest = java.security.MessageDigest.getInstance("SHA-256")
@@ -210,13 +212,26 @@ object PipelineRecording {
             // endpoints or exception strings are exported. This is not delivered FPS.
             .put("encodedWorkloadDecisions", JSONArray(com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.outputState.value.values.distinct().take(3)))
             .put("sharedForceRender", JSONObject().putNullable("requestedFps", forceRender.requestedFps)
-                .putNullable("appliedFps", forceRender.appliedFps).put("result", forceRender.result))
+                .put("appliedFps", JSONObject.NULL).putNullable("lastSetterFps", forceRender.appliedFps)
+                .put("result", forceRender.result))
             .put("asi", JSONObject().put("sequence", asi.sequence).put("decisionElapsedMs", asi.atMs)
                 .put("state", asi.state.name).put("thermalRisk", asi.thermalRisk.name).put("networkRisk", asi.networkRisk.name)
                 .putNullable("thermalStatusAgeAtDecisionMs", asi.thermalStatusAgeMs)
                 .putNullable("headroomAgeAtDecisionMs", asi.headroomAgeMs)
                 .put("previewCommandFps", asi.previewFps).put("recoveryEligible", asi.recoveryEligible)
                 .put("reason", asi.reason).put("rejectedCount", asi.rejected.size)
+                .put("measurements", asi.measurements?.let { m -> JSONObject()
+                    .put("capturedAtMs", m.capturedAtMs).put("confidence", m.confidence.name)
+                    .put("thermalStatus", measurementJson(m.thermalStatus))
+                    .put("thermalHeadroom", measurementJson(m.thermalHeadroom))
+                    .put("network", measurementJson(m.network, false))
+                    .put("captureHealthy", measurementJson(m.captureHealthy))
+                    .put("groups", measurementJson(m.groups, false))
+                } ?: JSONObject.NULL)
+                .put("manualBitrates", JSONArray().apply { asi.manualBitrates.values.take(3).forEach { b ->
+                    put(JSONObject().put("requestedBps", b.requestedBps).putNullable("lastTargetBps", b.lastTargetBps)
+                        .putNullable("commandedBps", b.commandedBps).put("result", b.result).put("reason", b.reason))
+                } })
                 .put("groups", JSONArray().apply { asi.groups.values.take(3).forEach { group ->
                     put(JSONObject().put("requestedFps", group.requestedFps).put("recommendedFps", group.recommendedFps)
                         .put("commandedFps", group.commandedFps).put("recommendedSlots", group.recommendedSlots)
@@ -246,7 +261,7 @@ object PipelineRecording {
             if (stages.isEmpty()) appendLine("No stage events in the last five seconds; not zero FPS proof.")
         }
         mutable.value = View(true, elapsed, records.size, text, true)
-        if (records.size >= 120 || elapsed >= 600) finish("time_limit")
+        if (records.size >= 120 || elapsed >= 3600) finish("time_limit")
     }
 
     @Synchronized fun note(type: PipelineEvent, slot: Int = 0, durationMs: Long? = null,
@@ -264,7 +279,7 @@ object PipelineRecording {
         Probe.configure(false)
         mutable.value = mutable.value.copy(recording = false,
             text = mutable.value.text + "\nStopped: $reason." +
-                if (records.isNotEmpty()) " Export the JSON report." else " No five-second samples recorded.",
+                if (records.isNotEmpty()) " Export the JSON report." else " No samples recorded (first sample is after 30 seconds).",
             exportAvailable = records.isNotEmpty())
     }
 
@@ -281,6 +296,14 @@ object PipelineRecording {
     }
 
     private fun JSONObject.putNullable(key: String, value: Any?): JSONObject = put(key, value ?: JSONObject.NULL)
+
+    private fun <T> measurementJson(value: com.jubersaleem.mobilegamingstreamer.capture.AsiCoordinator.Measurement<T>,
+        includeValue: Boolean = true): JSONObject {
+        val raw = value.value
+        val safe = if (!includeValue || raw is Float && !raw.isFinite() || raw is Double && !raw.isFinite()) null else raw
+        return JSONObject().put("freshness", value.freshness.name).putNullable("sampledAtMs", value.sampledAtMs)
+            .putNullable("ageMs", value.ageMs).putNullable("value", safe)
+    }
 
     /** T06 aggregate workload: group count, aggregate encoded pixels/s and total uplink.
      * Diagnostics-only — reports configured cost, never changes any streaming behaviour. */
