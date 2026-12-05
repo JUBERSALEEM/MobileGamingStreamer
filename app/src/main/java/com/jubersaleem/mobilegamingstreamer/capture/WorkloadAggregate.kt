@@ -20,7 +20,7 @@ import com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfileRules
  *
  * Reporting both makes an aggregate workload visible instead of letting it operate silently.
  */
-internal object WorkloadAggregate {
+object WorkloadAggregate {
     data class GroupWorkload(
         val members: List<String>,
         /** One representative profile: all members of a group render/encode identically. */
