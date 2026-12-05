@@ -9,6 +9,7 @@ class AsiManualBitrateActuationTest {
     @Test fun oneCommandPerEncoderGroupAndFailureDoesNotAffectSiblings() {
         val asi = AsiCoordinator()
         asi.updateThermal(0, AsiCoordinator.ThermalInput(0, 0, .3f, 0, 60))
+        asi.observeMemory(0, false)
         asi.updateGroups(1, listOf(
             AsiCoordinator.GroupInput("a", 60, 60, 2, false),
             AsiCoordinator.GroupInput("b", 60, 60, 2, false)), true)

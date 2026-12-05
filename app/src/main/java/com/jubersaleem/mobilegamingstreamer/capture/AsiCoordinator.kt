@@ -22,6 +22,7 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
         val capturedAtMs: Long,
         val thermalStatus: Measurement<Int>,
         val thermalHeadroom: Measurement<Float>,
+        val memoryLow: Measurement<Boolean>,
         val network: Measurement<NetworkInput>,
         val captureHealthy: Measurement<Boolean>,
         val groups: Measurement<List<GroupInput>>,
@@ -103,29 +104,32 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
         clock: () -> Long = { now }, setter: (Int) -> Boolean): Boolean {
         val command = pending[group] ?: return false
         if (retired || command.id != id) return false
+        // `now` is captured by callers before entering this synchronized method.
+        // Lock contention must not allow an expired command or stale safety input.
+        val checkedAt = clock()
         val increasing = command.target > command.previous
         val groupPlan = prior.groups[group]
-        val groupClear = age(now, groupsAtMs)?.let { it <= 15_000 } == true &&
+        val groupClear = age(checkedAt, groupsAtMs)?.let { it <= 15_000 } == true &&
             captureHealthy == true && groupPlan != null && groupPlan.commandedFps >= groupPlan.requestedFps &&
             groupPlan.commandedSlots >= 2 && latestGroups?.firstOrNull { it.id == group }?.backpressured == false
-        val safe = now >= command.issuedMs && now - command.issuedMs <= 15_000 &&
-            (!increasing || !memoryLimited && thermalRisk(now) == Risk.CLEAR && groupClear &&
-                (!command.shared || effectiveNetwork(now) == Risk.CLEAR))
+        val safe = checkedAt >= now && checkedAt >= command.issuedMs && checkedAt - command.issuedMs <= 15_000 &&
+            (!increasing || memoryClear(checkedAt) && thermalRisk(checkedAt) == Risk.CLEAR && groupClear &&
+                (!command.shared || effectiveNetwork(checkedAt) == Risk.CLEAR))
         pending.remove(group)
         if (!safe) {
             if (command.manual) {
                 val old = prior.manualBitrates[group]
-                if (old?.commandId == id) build(now, reason = "Command expired or safety evidence changed",
+                if (old?.commandId == id) build(maxOf(now, checkedAt, prior.atMs), reason = "Command expired or safety evidence changed",
                     manualBitrates = prior.manualBitrates + (group to old.copy(result = "REJECTED", reason = "Command expired or safety evidence changed")))
             } else {
                 val old = prior.bitrate
-                if (old?.commandId == id) build(now, bitrate = old.copy(result = "REJECTED", reason = "Command expired or safety evidence changed"),
+                if (old?.commandId == id) build(maxOf(now, checkedAt, prior.atMs), bitrate = old.copy(result = "REJECTED", reason = "Command expired or safety evidence changed"),
                     reason = "Command expired or safety evidence changed")
             }
             return false
         }
         val succeeded = try { setter(command.target) } catch (_: Exception) { false }
-        val completedAt = clock().coerceAtLeast(now)
+        val completedAt = clock().coerceAtLeast(checkedAt)
         if (succeeded) prior = prior.copy(executedBitrates = prior.executedBitrates +
             (group to BitrateEvidence(command.id, command.target, if (command.manual) "MANUAL" else "AUTO", completedAt)))
         if (command.manual) recordManualBitrateResult(completedAt, group, command.target, succeeded)
@@ -162,6 +166,9 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
     private var sequence = 0L
 
     private fun age(now: Long, at: Long?): Long? = at?.takeIf { it >= 0 && now >= it }?.let { now - it }
+    /** Only a recent, successful OS observation can authorize recovery. */
+    private fun memoryClear(now: Long): Boolean = !memoryLimited && memoryLow == false &&
+        age(now, memoryAtMs)?.let { it <= 15_000 } == true
     private fun <T> measurement(now: Long, value: T?, at: Long?, valid: Boolean = true): Measurement<T> {
         val elapsed = age(now, at)
         val freshness = when {
@@ -176,16 +183,17 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
         val status = measurement(now, thermal.status, thermal.statusAtMs, thermal.status?.let { it in 0..6 } ?: true)
         val headroom = measurement(now, thermal.headroom, thermal.headroomAtMs,
             thermal.headroom?.let { it.isFinite() && it >= 0f } ?: true)
+        val memory = measurement(now, memoryLow, memoryAtMs)
         val network = measurement(now, networkInput, networkAtMs, networkInput?.valid ?: true)
         val capture = measurement(now, captureHealthy, groupsAtMs)
         val groups = measurement(now, latestGroups?.toList(), groupsAtMs)
         val confidence = when {
             status.freshness != Freshness.FRESH && headroom.freshness != Freshness.FRESH -> Confidence.UNKNOWN
-            status.freshness == Freshness.FRESH && network.freshness == Freshness.FRESH &&
+            status.freshness == Freshness.FRESH && memory.freshness == Freshness.FRESH && network.freshness == Freshness.FRESH &&
                 capture.freshness == Freshness.FRESH && groups.freshness == Freshness.FRESH -> Confidence.OBSERVED_INPUTS
             else -> Confidence.LIMITED
         }
-        return Measurements(now, status, headroom, network, capture, groups, confidence)
+        return Measurements(now, status, headroom, memory, network, capture, groups, confidence)
     }
     private fun trend(now: Long): HeadroomTrend {
         if (freshThermalHeadroom(now, thermal.headroom, thermal.headroomAtMs) == null) return HeadroomTrend.UNKNOWN
@@ -217,13 +225,13 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
             t == Risk.CRITICAL -> State.CRITICAL
             t == Risk.CAUTION || n == Risk.CAUTION || memoryLimited || captureHealthy == false -> State.CAUTION
             groups.values.any { it.commandedFps < it.requestedFps || it.commandedSlots < 2 } -> State.ADAPTING
-            t == Risk.UNKNOWN || n == Risk.UNKNOWN || captureHealthy == null || groups.isEmpty() ||
+            t == Risk.UNKNOWN || n == Risk.UNKNOWN || !memoryClear(now) || captureHealthy == null || groups.isEmpty() ||
                 age(now, groupsAtMs)?.let { it <= 15_000 } != true -> State.INITIALIZING
             rejected.isNotEmpty() -> State.RECOVERING
             else -> State.STABLE
         }
         return Plan(++sequence, now, state, t, n, age(now, thermal.statusAtMs), age(now, thermal.headroomAtMs),
-            preview, groups, bitrate, !memoryLimited && t == Risk.CLEAR && n == Risk.CLEAR && captureHealthy == true && groups.isNotEmpty() &&
+            preview, groups, bitrate, memoryClear(now) && t == Risk.CLEAR && n == Risk.CLEAR && captureHealthy == true && groups.isNotEmpty() &&
                 age(now, groupsAtMs)?.let { it <= 15_000 } == true,
             reason, rejected, measurements(now), manualBitrates, trend(now), sessionId,
             memoryLow, memoryAtMs, memoryLimited, prior.executedBitrates).also {
@@ -308,14 +316,14 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
         val increasing = target > prior.previewFps
         val clear = thermalRisk(now) == Risk.CLEAR
         val cooldownReady = lastPreviewRecoveryMs?.let { age(now, it)?.let { a -> a >= 120_000 } == true } ?: true
-        val blocked = increasing && (!clear || !cooldownReady)
+        val blocked = increasing && (!memoryClear(now) || !clear || !cooldownReady)
         val preview = when {
             blocked -> prior.previewFps
             increasing -> minOf(target, prior.previewFps + 15).also { lastPreviewRecoveryMs = now }
             else -> target
         }
         return build(now, preview = preview,
-            rejected = if (blocked) listOf("preview recovery: thermal evidence or cooldown not clear") else emptyList(),
+            rejected = if (blocked) listOf("preview recovery: memory or thermal evidence or cooldown not clear") else emptyList(),
             reason = "Thermal and preview policy arbitration")
     }
 
@@ -335,7 +343,7 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
             val requested = input.requestedFps.coerceIn(1, 120)
             val recommended = input.proposedFps.coerceIn(1, requested)
             val slots = input.proposedSlots.coerceIn(1, 2)
-            val blockRecovery = memoryLimited || !thermalClear || input.backpressured || captureOk != true ||
+            val blockRecovery = !memoryClear(now) || !thermalClear || input.backpressured || captureOk != true ||
                 (input.sharesNetworkEncoder && !networkClear)
             val increasing = old != null && recommended > old.commandedFps
             val cooldownReady = groupRecoveryMs[input.id]?.let { age(now, it)?.let { a -> a >= 120_000 } == true } ?: true
@@ -412,7 +420,7 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
         if (networkRisk == Risk.CAUTION) networkPressureLatched = true
         if (networkRisk == Risk.CLEAR && (input.action == BitrateAction.UP && input.healthy || stableHealthy)) networkPressureLatched = false
         val target = input.proposedBps?.coerceAtMost(input.requestedBps)
-        val allowUp = !memoryLimited && input.healthy && !pressure && networkRisk == Risk.CLEAR && thermalRisk(now) == Risk.CLEAR && captureHealthy == true &&
+        val allowUp = memoryClear(now) && input.healthy && !pressure && networkRisk == Risk.CLEAR && thermalRisk(now) == Risk.CLEAR && captureHealthy == true &&
             age(now, groupsAtMs)?.let { it <= 15_000 } == true && prior.groups.isNotEmpty() &&
             prior.groups.values.none { it.commandedFps < it.requestedFps || it.commandedSlots < 2 } &&
             latestGroups?.none { it.backpressured } == true
@@ -428,7 +436,7 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
             if (blocked) "REJECTED" else if (command == null) "HOLD" else "PENDING",
             when {
                 invalidProposal -> "Bitrate proposal has invalid target or direction"
-                recoveryBlocked -> "Bitrate recovery held by thermal, capture or encoder conditions"
+                recoveryBlocked -> "Bitrate recovery held by memory, thermal, capture, network or encoder conditions"
                 else -> input.reason
             }, commandId)
         return build(now, bitrate = bp, rejected = if (blocked) listOf(bp.reason) else emptyList(),
@@ -450,7 +458,7 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
             val networkClear = !request.sharesNetworkEncoder || effectiveNetwork(now) == Risk.CLEAR
             val increase = current != null && request.requestedBps > current
             val blocked = retired || request.requestedBps <= 0 || current == null ||
-                (increase && (memoryLimited || thermalRisk(now) != Risk.CLEAR || !networkClear || !groupClear))
+                (increase && (!memoryClear(now) || thermalRisk(now) != Risk.CLEAR || !networkClear || !groupClear))
             val reason = when {
                 retired -> "Session retired"
                 request.requestedBps <= 0 || current == null -> "Current bitrate target unavailable"

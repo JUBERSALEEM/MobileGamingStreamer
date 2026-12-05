@@ -50,12 +50,21 @@ class AsiCommandExecutionTest {
     @Test fun increasedWorkIsRevalidatedAgainstNewThermalPressure() {
         val asi = AsiCoordinator()
         asi.updateThermal(0, AsiCoordinator.ThermalInput(0, 0, .3f, 0, 60))
+        asi.observeMemory(0, false)
         asi.updateGroups(1, listOf(AsiCoordinator.GroupInput("a", 60, 60, 2, false)), true)
         val decision = asi.requestManualBitrates(2, listOf(AsiCoordinator.ManualBitrateRequest("a", 6_000_000, 4_000_000, false))).manualBitrates.getValue("a")
         asi.updateThermal(3, AsiCoordinator.ThermalInput(4, 3, .95f, 3, 15))
         var called = false
         assertFalse(asi.executeBitrate(4, "a", decision.commandId!!) { called = true; true })
         assertFalse(called)
+        assertEquals("REJECTED", asi.snapshot().manualBitrates.getValue("a").result)
+    }
+    @Test fun commandExpirationUsesTimeAfterAcquiringCoordinatorLock() {
+        val asi = AsiCoordinator()
+        val pending = request(asi, 0)
+        var calls = 0
+        assertFalse(asi.executeBitrate(1, "a", pending.commandId!!, clock = { 15_001L }) { calls++; true })
+        assertEquals(0, calls)
         assertEquals("REJECTED", asi.snapshot().manualBitrates.getValue("a").result)
     }
 }

@@ -228,6 +228,7 @@ object PipelineRecording {
                     .put("capturedAtMs", m.capturedAtMs).put("confidence", m.confidence.name)
                     .put("thermalStatus", measurementJson(m.thermalStatus))
                     .put("thermalHeadroom", measurementJson(m.thermalHeadroom))
+                    .put("memoryLow", measurementJson(m.memoryLow))
                     .put("network", measurementJson(m.network, false).put("evidence", m.network.value?.let { n -> JSONObject()
                         .put("valid", n.valid).put("healthPressure", n.pressure).put("healthHealthy", n.healthy)
                         .put("limitingSlots", JSONArray(n.limitingSlots)).put("unknownSlots", JSONArray(n.unknownSlots))

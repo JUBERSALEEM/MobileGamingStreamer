@@ -31,6 +31,7 @@ class AsiMemoryPreviewTest {
     @Test fun newMemoryPressureBlocksPendingIncreasesButNotDecreases() {
         val asi = AsiCoordinator()
         asi.updateThermal(0, AsiCoordinator.ThermalInput(0, 0, null, null, 60))
+        asi.observeMemory(0, false)
         asi.updateGroups(1, listOf(AsiCoordinator.GroupInput("a", 60, 60, 2, false)), true)
         val up = asi.requestManualBitrates(2, listOf(AsiCoordinator.ManualBitrateRequest("a", 6, 4, false))).manualBitrates.getValue("a")
         asi.observeMemory(3, true)
@@ -46,5 +47,31 @@ class AsiMemoryPreviewTest {
         assertTrue(next.snapshot().previewFps <= 30)
         assertTrue(next.observeMemory(70_000, null).memoryPreviewLimited)
         assertTrue(next.observeMemory(80_000, false).memoryPreviewLimited)
+    }
+    @Test fun unknownAndStaleMemoryHoldRecoveryAndManualIncrease() {
+        val asi = AsiCoordinator()
+        asi.updateThermal(0, AsiCoordinator.ThermalInput(0, 0, null, null, 60))
+        asi.updateGroups(0, listOf(AsiCoordinator.GroupInput("a", 60, 30, 1, true)), true)
+        var plan = asi.updateGroups(1, listOf(AsiCoordinator.GroupInput("a", 60, 60, 2, false)), true)
+        assertEquals(30, plan.groups.getValue("a").commandedFps)
+        asi.observeMemory(2, false)
+        plan = asi.updateGroups(3, listOf(AsiCoordinator.GroupInput("a", 60, 60, 2, false)), true)
+        assertEquals(45, plan.groups.getValue("a").commandedFps)
+        asi.updateThermal(20_000, AsiCoordinator.ThermalInput(0, 20_000, null, null, 60))
+        plan = asi.updateGroups(20_000, listOf(AsiCoordinator.GroupInput("b", 60, 60, 2, false)), true)
+        val stale = asi.requestManualBitrates(20_000, listOf(AsiCoordinator.ManualBitrateRequest("b", 6, 4, false)))
+        assertEquals("REJECTED", stale.manualBitrates.getValue("b").result)
+        assertFalse(plan.recoveryEligible)
+        asi.observeMemory(20_001, false)
+        assertEquals("PENDING", asi.requestManualBitrates(20_001, listOf(AsiCoordinator.ManualBitrateRequest("b", 6, 4, false))).manualBitrates.getValue("b").result)
+    }
+    @Test fun staleMemoryAtExecutionRejectsPreviouslyApprovedIncrease() {
+        val asi = AsiCoordinator()
+        asi.observeMemory(0, false)
+        asi.updateThermal(0, AsiCoordinator.ThermalInput(0, 0, null, null, 60))
+        asi.updateGroups(0, listOf(AsiCoordinator.GroupInput("a", 60, 60, 2, false)), true)
+        val id = asi.requestManualBitrates(1, listOf(AsiCoordinator.ManualBitrateRequest("a", 6, 4, false))).manualBitrates.getValue("a").commandId!!
+        asi.observeMemory(2, null)
+        assertFalse(asi.executeBitrate(3, "a", id) { true })
     }
 }
