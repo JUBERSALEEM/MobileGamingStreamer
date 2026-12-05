@@ -21,7 +21,7 @@ class ResourceCompletionWiring(unittest.TestCase):
 
     def test_capture_claim_waits_for_completion_not_async_request(self):
         service = (CAPTURE / 'RtmpBroadcastService.kt').read_text()
-        self.assertIn('pendingDualRelease = engine.releaseAsync()', service)
+        self.assertIn('pendingDualRelease = CaptureCleanup.combine(pendingDualRelease, engine.releaseAsync())', service)
         method = service.split('private fun releaseCaptureOwnership()', 1)[1].split('private fun releaseProjection()', 1)[0]
         self.assertIn('CaptureOwnership.gate.releaseAfter(ticket, pending)', method)
         self.assertIn('if (failure != null)', method)

@@ -22,7 +22,7 @@ class CaptureRecoveryWiring(unittest.TestCase):
         service = (SRC / 'capture/RtmpBroadcastService.kt').read_text()
         stop = service.split('private fun stopInterruptedSharedSource()', 1)[1].split('private fun interruptCapture()', 1)[0]
         self.assertIn('source.stop()', stop)
-        self.assertIn('pendingSharedRelease = source.releaseCompletion()', stop)
+        self.assertIn('pendingSharedRelease = CaptureCleanup.combine(pendingSharedRelease, source.releaseCompletion())', stop)
         attach = service.split('private fun attachCapture(', 1)[1].split('private fun failAttach(', 1)[0]
         self.assertLess(attach.index('!priorCleanup.isDone'), attach.index('getMediaProjection(resultCode, resultData)'))
         self.assertLess(attach.index('active.changeVideoSource(newVideo)'), attach.index('activeVideoSource = newVideo'))
@@ -32,8 +32,16 @@ class CaptureRecoveryWiring(unittest.TestCase):
         self.assertIn('releaseProjection()', timeout)
         self.assertIn('stopInterruptedSharedSource()', timeout)
         fail = service.split('private fun failAttach(', 1)[1].split('private fun denyCaptureReauth()', 1)[0]
-        self.assertIn('pendingSharedRelease = newVideo.releaseCompletion()', fail)
+        self.assertIn('pendingSharedRelease = CaptureCleanup.combine(pendingSharedRelease, newVideo.releaseCompletion())', fail)
         self.assertIn('activeProjection = null', fail)
+
+    def test_terminal_paths_preserve_all_capture_cleanup_barriers(self):
+        service = (SRC / 'capture/RtmpBroadcastService.kt').read_text()
+        self.assertIn('CaptureCleanup.combine(pendingSharedRelease, sourceToRelease?.releaseCompletion())', service)
+        self.assertIn('CaptureCleanup.combine(pendingSharedRelease, disconnectedSource?.releaseCompletion())', service)
+        self.assertIn('CaptureCleanup.combine(pendingSharedRelease, destroyedSource?.releaseCompletion())', service)
+        self.assertIn('CaptureCleanup.combine(pendingDualRelease, engine.releaseAsync())', service)
+        self.assertNotIn('pendingSharedRelease = sourceToRelease?.releaseCompletion()', service)
 
     def test_recovery_uses_current_source_producer_frame_not_encoder_tick(self):
         service = (SRC / 'capture/RtmpBroadcastService.kt').read_text()

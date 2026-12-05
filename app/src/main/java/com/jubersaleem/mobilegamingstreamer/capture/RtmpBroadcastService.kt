@@ -1434,9 +1434,10 @@ class RtmpBroadcastService : Service() {
         (activeVideoSource as? com.jubersaleem.mobilegamingstreamer.scene.ReferenceSceneSource)?.let { source ->
             try {
                 source.stop()
-                pendingSharedRelease = source.releaseCompletion()
+                pendingSharedRelease = CaptureCleanup.combine(pendingSharedRelease, source.releaseCompletion())
             } catch (error: Exception) {
-                pendingSharedRelease = java.util.concurrent.CompletableFuture<Unit>().apply { completeExceptionally(error) }
+                pendingSharedRelease = CaptureCleanup.combine(pendingSharedRelease,
+                    java.util.concurrent.CompletableFuture<Unit>().apply { completeExceptionally(error) })
                 Log.e(TAG, "Interrupted capture cleanup could not start: ${error.javaClass.simpleName}")
             }
         }
@@ -1644,9 +1645,10 @@ class RtmpBroadcastService : Service() {
             try {
                 newVideo.release()
                 if (newVideo is com.jubersaleem.mobilegamingstreamer.scene.ReferenceSceneSource)
-                    pendingSharedRelease = newVideo.releaseCompletion()
+                    pendingSharedRelease = CaptureCleanup.combine(pendingSharedRelease, newVideo.releaseCompletion())
             } catch (error: Exception) {
-                pendingSharedRelease = java.util.concurrent.CompletableFuture<Unit>().apply { completeExceptionally(error) }
+                pendingSharedRelease = CaptureCleanup.combine(pendingSharedRelease,
+                    java.util.concurrent.CompletableFuture<Unit>().apply { completeExceptionally(error) })
                 Log.e(TAG, "Failed reauthorization cleanup could not start: ${error.javaClass.simpleName}")
             }
         }
@@ -2021,12 +2023,18 @@ class RtmpBroadcastService : Service() {
                     streamingConfirmed = false
                     lastBitrate = 0L
                     val disconnected = display
+                    val disconnectedSource = activeVideoSource as? com.jubersaleem.mobilegamingstreamer.scene.ReferenceSceneSource
                     display = null
                     activeVideoSource = null
                     activeAudioSource = null
                     activeMicSource = AudioRouteLabels.SOURCE_NONE
                     activeHeadset = false
-                    try { disconnected?.release() } catch (error: Exception) {
+                    try {
+                        disconnected?.release()
+                        pendingSharedRelease = CaptureCleanup.combine(pendingSharedRelease, disconnectedSource?.releaseCompletion())
+                    } catch (error: Exception) {
+                        pendingSharedRelease = CaptureCleanup.combine(pendingSharedRelease,
+                            java.util.concurrent.CompletableFuture<Unit>().apply { completeExceptionally(error) })
                         Log.w(TAG, sanitizeDiagnosticText("Error releasing disconnected stream") + " (" + error.javaClass.simpleName + ")")
                     }
                     releaseProjection()
@@ -2493,9 +2501,10 @@ class RtmpBroadcastService : Service() {
             // fail the session. Async release: this is the main looper.
             val summary = engine.refusalSummary()
             try {
-                pendingDualRelease = engine.releaseAsync()
+                pendingDualRelease = CaptureCleanup.combine(pendingDualRelease, engine.releaseAsync())
             } catch (error: Throwable) {
-                pendingDualRelease = java.util.concurrent.CompletableFuture<Unit>().apply { completeExceptionally(error) }
+                pendingDualRelease = CaptureCleanup.combine(pendingDualRelease,
+                    java.util.concurrent.CompletableFuture<Unit>().apply { completeExceptionally(error) })
             }
             activeDualEngine = null
             // Callbacks from the refused engine must not reach any later session.
@@ -3696,10 +3705,11 @@ class RtmpBroadcastService : Service() {
             // releaseAsync, not release: this runs on the main looper from
             // stopBroadcast/onDestroy, and release() joins the render
             // thread for up to 1.5 s. Blocking here would be an ANR.
-            pendingDualRelease = engine.releaseAsync()
+            pendingDualRelease = CaptureCleanup.combine(pendingDualRelease, engine.releaseAsync())
             Log.i(TAG, "dual engine release requested (not yet complete)")
         } catch (error: Throwable) {
-            pendingDualRelease = java.util.concurrent.CompletableFuture<Unit>().apply { completeExceptionally(error) }
+            pendingDualRelease = CaptureCleanup.combine(pendingDualRelease,
+                    java.util.concurrent.CompletableFuture<Unit>().apply { completeExceptionally(error) })
             Log.e(TAG, sanitizeDiagnosticText("dual engine release failed") + " (" + error.javaClass.simpleName + ")")
         }
         currentDualFps = 0.0
@@ -3812,9 +3822,10 @@ class RtmpBroadcastService : Service() {
         activeHeadset = false
         try {
             active?.release()
-            pendingSharedRelease = sourceToRelease?.releaseCompletion()
+            pendingSharedRelease = CaptureCleanup.combine(pendingSharedRelease, sourceToRelease?.releaseCompletion())
         } catch (error: Exception) {
-            pendingSharedRelease = java.util.concurrent.CompletableFuture<Unit>().apply { completeExceptionally(error) }
+            pendingSharedRelease = CaptureCleanup.combine(pendingSharedRelease,
+                    java.util.concurrent.CompletableFuture<Unit>().apply { completeExceptionally(error) })
             Log.w(TAG, sanitizeDiagnosticText("Error while releasing RTMP stream") + " (" + error.javaClass.simpleName + ")")
         }
         releaseProjection()
@@ -4310,7 +4321,15 @@ class RtmpBroadcastService : Service() {
         // engine holds a VirtualDisplay, encoders, EGL surfaces and
         // sockets that must not outlive the service.
         releaseDualEngine()
-        try { display?.release() } catch (_: Exception) { }
+        val destroyedSource = activeVideoSource as? com.jubersaleem.mobilegamingstreamer.scene.ReferenceSceneSource
+        try {
+            display?.release()
+            pendingSharedRelease = CaptureCleanup.combine(pendingSharedRelease, destroyedSource?.releaseCompletion())
+        } catch (error: Exception) {
+            pendingSharedRelease = CaptureCleanup.combine(pendingSharedRelease,
+                java.util.concurrent.CompletableFuture<Unit>().apply { completeExceptionally(error) })
+            Log.e(TAG, "Destroy cleanup failed: ${error.javaClass.simpleName}")
+        }
         display = null
         visualFilter = null
         visualFilterInstalled = false
