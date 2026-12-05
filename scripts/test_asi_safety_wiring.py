@@ -26,6 +26,28 @@ class AsiSafetyWiring(unittest.TestCase):
             self.assertNotIn('EncodedWorkloadGovernor()', source)
             self.assertNotIn('PerOutputThermalPolicy()', source)
 
+    def test_workload_actuators_and_shared_followup_are_session_guarded(self):
+        independent = (SRC / 'capture/DualOutputEngine.kt').read_text()
+        adapter = independent.split('private fun adaptSpeculativeWork(', 1)[1].split('private var admittedEncoders', 1)[0]
+        guard = adapter.index('asi.executeWorkload(')
+        self.assertGreater(adapter.index('.setFps(budget.commandedFps)'), guard)
+        self.assertGreater(adapter.index('.mailbox.setLimit(budget.commandedSlots)'), guard)
+        self.assertGreater(adapter.index('publishEncodedCaps(accepted.plan.sessionId', guard), guard)
+        frame_loop = independent.split('private fun renderLoop()', 1)[1].split('private fun applyPendingCaptureSize', 1)[0]
+        self.assertNotIn('setFps(', frame_loop)
+        self.assertIn('asi.whileActive { ThermalWorkloadMonitor.publishCaptureHealth(health) }', frame_loop)
+        shared = (SRC / 'scene/ReferenceSceneSource.kt').read_text()
+        guard = shared.index('asi.executeWorkload(evaluation,')
+        self.assertGreater(shared.index('clock.setFps(plan.groups.getValue("shared").commandedFps)', guard), guard)
+        service = (SRC / 'capture/RtmpBroadcastService.kt').read_text()
+        guard = service.index('coordinator.executeSharedForceRender(publishedCaps.sessionId')
+        self.assertGreater(service.index('setForceRender(true, admittedCap)', guard), guard)
+        monitor = (SRC / 'capture/ThermalWorkloadMonitor.kt').read_text()
+        begin = monitor.split('internal fun beginSession()', 1)[1].split('fun sample()', 1)[0]
+        self.assertLess(begin.index('asi.nextSession('), begin.index('encodedCaps = EncodedCaps('))
+        stop = monitor.split('fun stop()', 1)[1]
+        self.assertLess(stop.index('asi.retire()'), stop.index('encodedCaps = EncodedCaps('))
+
     def test_shared_abr_gates_recovery_on_all_eligible_destinations(self):
         text = (SRC / 'capture/RtmpBroadcastService.kt').read_text()
         tick = text.split('private fun tickGovernor(', 1)[1].split('private fun', 1)[0]

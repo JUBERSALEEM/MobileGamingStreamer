@@ -414,15 +414,22 @@ class RtmpBroadcastService : Service() {
                 // floors (critical 15, severe half-request) govern the value; no new
                 // policy or thread is introduced. Isolated slow consumers and the OS
                 // emergency stop are unchanged.
-                val admittedCap = ThermalWorkloadMonitor.encodedAdmissionCaps.firstOrNull()
+                val publishedCaps = ThermalWorkloadMonitor.encodedCaps
+                val admittedCap = publishedCaps.fps.firstOrNull()
                 if (display != null && admittedCap != null && admittedCap > 0 &&
                     admittedCap != appliedForceRenderFps
                 ) {
                     try {
                         val activeDisplay = checkNotNull(display) { "Display no longer active" }
-                        activeDisplay.getGlInterface().setForceRender(true, admittedCap)
-                        appliedForceRenderFps = admittedCap
-                        ThermalWorkloadMonitor.publishForceRender(admittedCap, appliedForceRenderFps, true)
+                        val coordinator = ThermalWorkloadMonitor.asi
+                        coordinator.executeSharedForceRender(publishedCaps.sessionId, admittedCap,
+                            appliedForceRenderFps, { SystemClock.elapsedRealtime() }) {
+                            if (display === activeDisplay && !stopping) {
+                                activeDisplay.getGlInterface().setForceRender(true, admittedCap)
+                                appliedForceRenderFps = admittedCap
+                                ThermalWorkloadMonitor.publishForceRender(admittedCap, appliedForceRenderFps, true)
+                            }
+                        }
                     } catch (error: RuntimeException) {
                         // Keep the previous cadence; record the failure without leaking
                         // the exception message or flooding logs on repeated retries.

@@ -165,11 +165,10 @@ internal class DualOutputEngine(
     private fun groupAlive(id: String) = groupFor(id).any { state.byId(it.id)?.state?.isTerminal == false }
     private val retiredDestinations = HashSet<String>()
     private val asi = ThermalWorkloadMonitor.asi
-    private var encodedBudgets: Map<String, AsiCoordinator.GroupPlan> = emptyMap()
     private var nextThermalSampleMs = 0L
     private val previousBackpressure = HashMap<String, Long>()
     private val encoderOutputEvidence = HashMap<String, EncoderOutputEvidence>()
-    private fun adaptSpeculativeWork() {
+    private fun adaptSpeculativeWork(outputClocks: MutableMap<String, OutputFrameClock>) {
         val now = android.os.SystemClock.elapsedRealtime()
         if (now < nextThermalSampleMs) return
         nextThermalSampleMs = now + 2_000
@@ -178,9 +177,11 @@ internal class DualOutputEngine(
         val active = synchronized(frameLock) { pipelines.toList() }
         val captureOk = when (captureHealthName) { "RUNNING" -> true; "STALLED", "STOPPED", "STOPPING" -> false; else -> null }
         encoderOutputEvidence.keys.retainAll(active.map { it.id }.toSet())
+        val observedBackpressure = mutableMapOf<String, Long>()
         val samples = active.map { pipeline ->
             val count = pipeline.presentation.mailbox.backpressured
-            val previous = previousBackpressure.put(pipeline.id, count) ?: count
+            observedBackpressure[pipeline.id] = count
+            val previous = previousBackpressure[pipeline.id] ?: count
             val producing = groupFor(pipeline.id).any { member ->
                 val lifecycle = state.byId(member.id)
                 lifecycle != null && lifecycle.state.isActive && lifecycle.state != PipelineState.RECONNECTING
@@ -194,13 +195,20 @@ internal class DualOutputEngine(
                     it.endMs - it.startMs, it.frames, it.fps) })
         }
         val evaluation = asi.evaluateWorkload(now, samples, captureOk)
-        if (!evaluation.accepted) return
-        encodedBudgets = evaluation.plan.groups
-        ThermalWorkloadMonitor.publishEncodedCaps(active.map { encodedBudgets.getValue(it.id).commandedFps })
-        for (pipeline in active) encodedBudgets[pipeline.id]?.let { pipeline.presentation.mailbox.setLimit(it.commandedSlots) }
-        ThermalWorkloadMonitor.publishOutputs(evaluation.explanations.flatMap { (id, explanation) ->
+        val explanations = evaluation.explanations.flatMap { (id, explanation) ->
             groupFor(id).map { it.id to explanation }
-        }.toMap())
+        }.toMap()
+        asi.executeWorkload(evaluation, { android.os.SystemClock.elapsedRealtime() }) { accepted ->
+            val budgets = accepted.plan.groups
+            for (pipeline in active) budgets[pipeline.id]?.let { budget ->
+                outputClocks.getOrPut(pipeline.id) { OutputFrameClock(pipeline.output.fps) }.setFps(budget.commandedFps)
+                pipeline.presentation.mailbox.setLimit(budget.commandedSlots)
+            }
+            ThermalWorkloadMonitor.publishEncodedCaps(accepted.plan.sessionId, active.map { budgets.getValue(it.id).commandedFps })
+            ThermalWorkloadMonitor.publishOutputs(explanations)
+            previousBackpressure.keys.retainAll(observedBackpressure.keys)
+            previousBackpressure.putAll(observedBackpressure)
+        }
     }
     private var admittedEncoders: Map<String, String> = emptyMap()
 
@@ -988,7 +996,7 @@ internal class DualOutputEngine(
             // A static scene is not an animation. Preserve the repeat floor,
             // but do not wake every8ms merely because a scene context exists.
             val activePipelines = snapshot()
-            adaptSpeculativeWork()
+            adaptSpeculativeWork(outputClocks)
             val activeVideo = com.arcstream.studio.engine.VideoFrameProvider.hasActiveVideo
             continuousOutputs.clear()
             for (pipeline in activePipelines) {
@@ -1056,7 +1064,7 @@ internal class DualOutputEngine(
             val health = frameHealth.tick(android.os.SystemClock.elapsedRealtime())
             if (captureHealthName != health.name) {
                 captureHealthName = health.name
-                ThermalWorkloadMonitor.publishCaptureHealth(health)
+                asi.whileActive { ThermalWorkloadMonitor.publishCaptureHealth(health) }
                 captureEvent("freshness_state", "state=$health repeatedTimestampNotFresh=true")
             }
             if (health == CaptureFrameHealth.State.STALLED) {
@@ -1084,9 +1092,8 @@ internal class DualOutputEngine(
             //     is skipped for that output only; the latch above keeps the
             //     newest content for its next due presentation.
             val due = activePipelines.filter { pipeline ->
-                outputClocks.getOrPut(pipeline.id) { OutputFrameClock(pipeline.output.fps) }.apply {
-                    setFps(encodedBudgets[pipeline.id]?.commandedFps ?: pipeline.output.fps)
-                }.take(nowNs, gotFrame || pipeline.id in continuousOutputs)
+                outputClocks.getOrPut(pipeline.id) { OutputFrameClock(pipeline.output.fps) }
+                    .take(nowNs, gotFrame || pipeline.id in continuousOutputs)
             }
             if (due.isEmpty()) continue
 

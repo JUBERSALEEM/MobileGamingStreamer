@@ -51,6 +51,106 @@ class AsiCommandExecutionTest {
         assertTrue(next.evaluateWorkload(2, listOf(sample), true).accepted)
     }
 
+    @Test fun workloadCommandsExpireAreSupersededAndCannotReplay() {
+        val asi = AsiCoordinator()
+        val sample = AsiCoordinator.WorkloadSample("shared", 60, 1000, false, true, false)
+        val first = asi.evaluateWorkload(1, listOf(sample), true)
+        val newer = asi.evaluateWorkload(2, listOf(sample), true)
+        var count = 0
+        assertFalse(asi.executeWorkload(first, { 2 }) { count++ })
+        assertFalse(asi.executeWorkload(newer, { 15_003 }) { count++ })
+        val current = asi.evaluateWorkload(15_004, listOf(sample), true)
+        assertTrue(asi.executeWorkload(current, { 15_004 }) { count++ })
+        assertFalse(asi.executeWorkload(current, { 15_004 }) { count++ })
+        assertEquals(1, count)
+    }
+
+    @Test fun workloadAndForceRenderCannotApplyAfterRetirementOrIntoAnotherSession() {
+        val asi = AsiCoordinator()
+        val sample = AsiCoordinator.WorkloadSample("shared", 60, 1000, false, true, false)
+        asi.evaluateThermal(0, 4, 0, .95f, 0)
+        val plan = asi.evaluateWorkload(1, listOf(sample), true)
+        var calls = 0
+        assertTrue(asi.executeWorkload(plan, { 1 }) { calls++ })
+        assertFalse(asi.executeSharedForceRender(asi.sessionId + 1, 15, 60, { 2 }) { calls++ })
+        assertTrue(asi.executeSharedForceRender(asi.sessionId, 15, 60, { 2 }) { calls++ })
+        val pending = asi.evaluateWorkload(3, listOf(sample), true)
+        val next = asi.nextSession()
+        assertFalse(asi.executeWorkload(pending, { 3 }) { calls++ })
+        assertFalse(next.executeWorkload(pending, { 3 }) { calls++ })
+        assertFalse(asi.executeSharedForceRender(asi.sessionId, 15, 60, { 3 }) { calls++ })
+        assertEquals(2, calls)
+    }
+
+    @Test fun changedSafetyEvidenceSupersedesWorkloadAndBlocksForceRenderRecovery() {
+        val asi = AsiCoordinator()
+        val sample = AsiCoordinator.WorkloadSample("shared", 60, 1000, false, true, false)
+        asi.observeMemory(1, false)
+        asi.evaluateThermal(1, 0, 1, .2f, 1)
+        asi.updateNetwork(1, AsiCoordinator.NetworkInput(true, AsiCoordinator.BitrateAction.HOLD,
+            4_000_000, 4_000_000, null, "healthy", healthy = true))
+        val plan = asi.evaluateWorkload(2, listOf(sample), true)
+        assertTrue(asi.executeWorkload(plan, { 2 }) {})
+        var calls = 0
+        assertTrue(asi.executeSharedForceRender(asi.sessionId, 60, 30, { 2 }) { calls++ })
+        val pending = asi.evaluateWorkload(3, listOf(sample), true)
+        asi.observeMemory(4, true)
+        assertFalse(asi.executeWorkload(pending, { 4 }) { calls++ })
+        assertFalse(asi.executeSharedForceRender(asi.sessionId, 60, 30, { 4 }) { calls++ })
+        assertEquals(1, calls)
+    }
+
+    @Test fun unappliedRecoveryDoesNotBecomeAnAppliedBaseline() {
+        val asi = AsiCoordinator()
+        val sample = AsiCoordinator.WorkloadSample("a", 60, 1000, false)
+        asi.evaluateThermal(0, 4, 0, .95f, 0)
+        val constrained = asi.evaluateWorkload(0, listOf(sample), true)
+        assertEquals(15, constrained.plan.groups.getValue("a").commandedFps)
+        assertTrue(asi.executeWorkload(constrained, { 0 }) {})
+        for (time in 1_000L..121_000L step 10_000L) {
+            asi.observeMemory(time, false)
+            asi.evaluateThermal(time, 0, time, .2f, time)
+            val result = asi.evaluateWorkload(time, listOf(sample), true)
+            if (time < 121_000L) assertTrue(asi.executeWorkload(result, { time }) {})
+            else assertEquals(30, result.plan.groups.getValue("a").commandedFps)
+        }
+        // The 30 FPS proposal above never reached the owner; policy history has
+        // nevertheless advanced. New memory pressure must not let it slip through.
+        asi.observeMemory(122_000, true)
+        val late = asi.evaluateWorkload(122_000, listOf(sample), true)
+        assertEquals(30, late.plan.groups.getValue("a").commandedFps)
+        var called = false
+        assertFalse(asi.executeWorkload(late, { 122_000 }) { called = true })
+        assertFalse(called)
+    }
+
+    @Test fun retirementWaitsForInFlightWorkloadAndRejectsSubsequentApplication() {
+        val asi = AsiCoordinator()
+        val sample = AsiCoordinator.WorkloadSample("a", 60, 1000, false)
+        val plan = asi.evaluateWorkload(1, listOf(sample), true)
+        val entered = java.util.concurrent.CountDownLatch(1)
+        val release = java.util.concurrent.CountDownLatch(1)
+        val retired = java.util.concurrent.CountDownLatch(1)
+        val worker = Thread {
+            asi.executeWorkload(plan, { 1 }) {
+                entered.countDown()
+                check(release.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            }
+        }
+        worker.start()
+        assertTrue(entered.await(5, java.util.concurrent.TimeUnit.SECONDS))
+        val stopper = Thread { asi.retire(); retired.countDown() }
+        stopper.start()
+        try {
+            assertFalse(retired.await(100, java.util.concurrent.TimeUnit.MILLISECONDS))
+        } finally { release.countDown() }
+        worker.join(5_000); stopper.join(5_000)
+        assertTrue(retired.await(5, java.util.concurrent.TimeUnit.SECONDS))
+        var called = false
+        assertFalse(asi.executeWorkload(plan, { 2 }) { called = true })
+        assertFalse(called)
+    }
+
     @Test fun manualDecisionSupersedesPendingAutomaticCommand() {
         val asi = AsiCoordinator()
         val auto = asi.updateNetwork(1, AsiCoordinator.NetworkInput(true, AsiCoordinator.BitrateAction.DOWN,

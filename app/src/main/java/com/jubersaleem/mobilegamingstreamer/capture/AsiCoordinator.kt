@@ -73,6 +73,8 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
         val previous: Int, val shared: Boolean, val manual: Boolean)
     private val pending = mutableMapOf<String, Pending>()
     private var retired = false
+    private var appliedWorkloadSequence = -1L
+    private var appliedWorkloadGroups: Map<String, GroupPlan> = emptyMap()
 
     private fun issue(group: String, now: Long, target: Int?, previous: Int, shared: Boolean, manual: Boolean): Long? {
         // A new decision, including a hold/refusal, supersedes an older request for this encoder.
@@ -280,6 +282,60 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
         return WorkloadEvaluation(plan, samples.associate { sample -> sample.id to
             listOfNotNull(decisions[sample.id]?.reason, fps.getValue(sample.id).message,
                 "ASI: " + plan.groups.getValue(sample.id).reason).joinToString("; ") })
+    }
+
+    /** Apply the render-owner's small in-memory pacing/mailbox updates exactly once.
+     * Retirement, a superseding decision, or expiry invalidates an evaluated plan.
+     * The callback must not perform EGL, codec or socket I/O, or take owner
+     * locks; it may take the short mailbox monitor (which never calls ASI).
+     * Holding the monitor makes retirement linearize with application:
+     * when retire returns, no callback from this session can subsequently start. */
+    @Synchronized fun executeWorkload(evaluation: WorkloadEvaluation, clock: () -> Long,
+        apply: (WorkloadEvaluation) -> Unit): Boolean {
+        val plan = evaluation.plan
+        val now = clock()
+        if (retired || !evaluation.accepted || plan.sessionId != sessionId ||
+            plan.sequence != prior.sequence || plan.sequence == appliedWorkloadSequence ||
+            age(now, plan.atMs)?.let { it <= 15_000 } != true) return false
+        // Policy history can advance even when an earlier command lost a race.
+        // Compare increases with what was actually applied, not that history.
+        for ((id, next) in plan.groups) {
+            val applied = appliedWorkloadGroups[id]
+            val increasing = next.commandedFps > (applied?.commandedFps ?: next.requestedFps) ||
+                next.commandedSlots > (applied?.commandedSlots ?: 2)
+            val input = latestGroups?.firstOrNull { it.id == id }
+            if (increasing && (!memoryClear(now) || thermalRisk(now) != Risk.CLEAR ||
+                    captureHealthy != true || input == null || input.backpressured ||
+                    input.sharesNetworkEncoder && effectiveNetwork(now) != Risk.CLEAR)) return false
+        }
+        apply(evaluation)
+        appliedWorkloadSequence = plan.sequence
+        appliedWorkloadGroups = plan.groups
+        return true
+    }
+
+    /** Service-thread follow-up for the shared GL force-render cap. A published
+     * cap is only a hint until checked against the applied plan of this session.
+     * The setter and retirement are serialized. Increases additionally require
+     * current safety evidence; setter success remains unverified. */
+    @Synchronized fun executeSharedForceRender(session: Long, cap: Int, currentCap: Int,
+        clock: () -> Long, apply: () -> Unit): Boolean {
+        val now = clock()
+        val applied = appliedWorkloadGroups["shared"] ?: return false
+        if (retired || session != sessionId || cap <= 0 || cap != applied.commandedFps ||
+            prior.groups["shared"] != applied || age(now, groupsAtMs)?.let { it <= 15_000 } != true) return false
+        if (cap > currentCap && (!memoryClear(now) || thermalRisk(now) != Risk.CLEAR ||
+                captureHealthy != true || effectiveNetwork(now) != Risk.CLEAR ||
+                latestGroups?.firstOrNull { it.id == "shared" }?.backpressured != false)) return false
+        apply()
+        return true
+    }
+
+    /** A late capture-health publication must not overwrite a replacement session. */
+    @Synchronized fun whileActive(action: () -> Unit): Boolean {
+        if (retired) return false
+        action()
+        return true
     }
 
     /** OS low-memory signal controls optional preview only. Unknown/stale data

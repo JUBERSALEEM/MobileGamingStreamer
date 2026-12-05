@@ -199,13 +199,13 @@ class ReferenceSceneSource(context: Context, private val projection: MediaProjec
                             com.jubersaleem.mobilegamingstreamer.capture.AsiCoordinator.WorkloadSample(
                                 "shared", fps, outWidth.toLong() * outHeight * fps, swapPressure,
                                 sharesNetworkEncoder = true, hasMailbox = false)), captureOk)
-                        if (evaluation.accepted) {
-                            val plan = evaluation.plan
+                        asi.executeWorkload(evaluation, { android.os.SystemClock.elapsedRealtime() }) { accepted ->
+                            val plan = accepted.plan
                             clock.setFps(plan.groups.getValue("shared").commandedFps)
                             com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.publishCaptureHealth(health.state)
-                            com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.publishEncodedCaps(listOf(plan.groups.getValue("shared").commandedFps))
+                            com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.publishEncodedCaps(plan.sessionId, listOf(plan.groups.getValue("shared").commandedFps))
                             com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.publishOutputs(mapOf(
-                                "shared" to (evaluation.explanations.getValue("shared") + "; capture=" + health.state)))
+                                "shared" to (accepted.explanations.getValue("shared") + "; capture=" + health.state)))
                             swapPressure = false
                         }
                     }

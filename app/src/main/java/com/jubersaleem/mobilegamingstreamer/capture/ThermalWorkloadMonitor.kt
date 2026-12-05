@@ -33,8 +33,12 @@ object ThermalWorkloadMonitor {
     @Volatile var observation = Observation(null, 0L); private set
     @Volatile var captureFreshnessState: String = "NOT_MEASURED"; private set
     internal fun publishCaptureHealth(state: CaptureFrameHealth.State) { captureFreshnessState = state.name }
-    @Volatile var encodedAdmissionCaps: List<Int> = emptyList(); private set
-    internal fun publishEncodedCaps(caps: List<Int>) { encodedAdmissionCaps = caps.take(3).map { it.coerceIn(1, 120) } }
+    internal data class EncodedCaps(val sessionId: Long, val fps: List<Int>)
+    @Volatile internal var encodedCaps = EncodedCaps(0, emptyList()); private set
+    val encodedAdmissionCaps: List<Int> get() = encodedCaps.fps
+    internal fun publishEncodedCaps(sessionId: Long, caps: List<Int>) {
+        encodedCaps = EncodedCaps(sessionId, caps.take(3).map { it.coerceIn(1, 120) })
+    }
     private val outputMutable = MutableStateFlow<Map<String, String>>(emptyMap())
     val outputState = outputMutable.asStateFlow()
     internal fun publishOutputs(decisions: Map<String, String>) { outputMutable.value = decisions }
@@ -67,7 +71,15 @@ object ThermalWorkloadMonitor {
     }
 
     /** Called on the service thread only after the previous capture owner has released. */
-    internal fun beginSession() { asi = asi.nextSession(nextObserver()) }
+    internal fun beginSession() {
+        val next = asi.nextSession(nextObserver())
+        // The old coordinator is retired before clearing its published values.
+        // Its render callbacks cannot republish after nextSession returns.
+        encodedCaps = EncodedCaps(next.sessionId, emptyList())
+        outputMutable.value = emptyMap()
+        captureFreshnessState = "NOT_MEASURED"
+        asi = next
+    }
 
     /** Called by the existing two-second service heartbeat for BOTH output routes. */
     fun sample() {
@@ -110,9 +122,9 @@ object ThermalWorkloadMonitor {
         power = null; activityManager = null; lastMemoryMs = Long.MIN_VALUE / 2
         status = null; headroom = null
         lastHeadroomMs = Long.MIN_VALUE / 2
-        observation = Observation(null, 0L); outputMutable.value = emptyMap(); encodedAdmissionCaps = emptyList(); captureFreshnessState = "NOT_MEASURED"
-        forceRenderState = ForceRenderState(null, null, "NOT_APPLICABLE")
         asi.retire()
+        observation = Observation(null, 0L); outputMutable.value = emptyMap(); encodedCaps = EncodedCaps(0, emptyList()); captureFreshnessState = "NOT_MEASURED"
+        forceRenderState = ForceRenderState(null, null, "NOT_APPLICABLE")
         asi = newCoordinator(); previewFps = 60
         mutable.value = ThermalWorkloadPolicy.Budget()
     }
