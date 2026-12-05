@@ -26,13 +26,16 @@ class ProjectionProbeActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         consentRequested = savedInstanceState?.getBoolean("consentRequested") ?: false
+        event("create restored=$consentRequested requestedLandscape=${intent.getBooleanExtra("landscape", true)}")
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         requestedOrientation = if (intent.getBooleanExtra("landscape", true))
             ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         setContentView(object : View(this) {
             private val paint = Paint()
             private var tick = 0
+            private var firstDraw = true
             override fun onDraw(canvas: Canvas) {
+                if (firstDraw) { firstDraw = false; event("firstDraw ${width}x$height") }
                 probeColor?.let { color -> canvas.drawColor(color); postInvalidateDelayed(100); return }
                 val w = width.toFloat(); val h = height.toFloat()
                 paint.color = Color.RED; canvas.drawRect(0f, 0f, w/2, h/2, paint)
@@ -49,13 +52,23 @@ class ProjectionProbeActivity : Activity() {
         })
     }
 
+    override fun onResume() { super.onResume(); event("resume") }
+    override fun onPause() { event("pause"); super.onPause() }
+    override fun onDestroy() { event("destroy finishing=$isFinishing"); super.onDestroy() }
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        event("configuration orientation=${newConfig.orientation}")
+    }
+
     // Launch only from the focused, live activity. An orientation change can destroy
     // the original instance before a delayed decorView callback runs; a recreated
     // instance must still be able to request consent, without reusing a token.
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
+        event("focus=$hasFocus requested=$consentRequested finishing=$isFinishing destroyed=$isDestroyed orientation=${resources.configuration.orientation}")
         if (!hasFocus || consentRequested || isFinishing || isDestroyed) return
         consentRequested = true
+        event("launchConsent")
         val manager = getSystemService(MediaProjectionManager::class.java)
         val request = if (Build.VERSION.SDK_INT >= 34)
             manager.createScreenCaptureIntent(MediaProjectionConfig.createConfigForDefaultDisplay())
@@ -72,6 +85,7 @@ class ProjectionProbeActivity : Activity() {
     @Deprecated("Debug fixture uses the platform projection result contract")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        event("result request=$requestCode result=$resultCode dataPresent=${data != null}")
         if (requestCode == 701 && resultCode == RESULT_OK && data != null) {
             grant = resultCode to data
             startForegroundService(Intent(this, ProjectionProbeService::class.java))
@@ -82,6 +96,13 @@ class ProjectionProbeActivity : Activity() {
         @Volatile var probeColor: Int? = null
         @Volatile var grant: Pair<Int, Intent>? = null
         @Volatile var serviceReady = CountDownLatch(1)
+        private val events = java.util.ArrayDeque<String>()
+        @Synchronized fun clearEvents() { events.clear() }
+        @Synchronized fun event(message: String) {
+            if (events.size == 32) events.removeFirst()
+            events.addLast("${android.os.SystemClock.elapsedRealtime()}:$message")
+        }
+        @Synchronized fun eventSummary(): String = events.joinToString(";")
     }
 }
 

@@ -37,6 +37,7 @@ class ProjectionCapturePixelTest {
     private fun probe(landscape: Boolean) {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+        ProjectionProbeActivity.clearEvents()
         ProjectionProbeActivity.grant = null
         ProjectionProbeActivity.serviceReady = CountDownLatch(1)
         val width = if (landscape) 640 else 360

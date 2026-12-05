@@ -35,7 +35,7 @@ internal object ProjectionConsentProbe {
                     .map { it.groupValues[1] }.filter { it.isNotBlank() }.distinct().joinToString(" | ").take(3000)
             }.getOrElse { "UI hierarchy unavailable: ${it.javaClass.simpleName}" }
             val hierarchy = runCatching { file.readText().take(2000) }.getOrDefault("unavailable")
-            throw AssertionError("System capture-consent button missing; synthetic test UI: $visible; hierarchy=$hierarchy")
+            throw AssertionError("System capture-consent button missing; fixture lifecycle=${ProjectionProbeActivity.eventSummary()}; synthetic test UI: $visible; hierarchy=$hierarchy")
         }
         affirmative.click()
     }
