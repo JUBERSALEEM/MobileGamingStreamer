@@ -69,7 +69,7 @@ class ConsolidatedStreamingWiring(unittest.TestCase):
         self.assertNotIn('if (!abrEnabled ||', governor)
         coordinator = (JAVA/'capture/AsiCoordinator.kt').read_text()
         self.assertIn('if (automatic) bitratePolicy.update', coordinator)
-        self.assertIn('else SustainableAbrPolicy.Decision.Hold', coordinator)
+        self.assertIn('else { bitratePolicy.resetEvidence(); SustainableAbrPolicy.Decision.Hold }', coordinator)
 
     def test_shared_capture_does_not_erase_pending_frames_or_renew_wait_on_every_resize(self):
         s = (JAVA/'scene/ReferenceSceneSource.kt').read_text()

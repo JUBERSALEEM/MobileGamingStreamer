@@ -57,6 +57,8 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
         val commandedBps: Int?, val result: String, val reason: String, val commandId: Long? = null)
     data class BitrateEvidence(val commandId: Long, val targetBps: Int, val source: String,
         val submittedAtMs: Long, val output: EncoderOutputEvidence.Window? = null)
+    /** Per-codec local transport pressure, not receiver health or spare capacity. */
+    data class IndependentNetworkObservation(val sampledAtMs: Long, val valid: Boolean, val queuePressure: Boolean)
     data class Plan(val sequence: Long = 0, val atMs: Long = 0, val state: State = State.INITIALIZING,
         val thermalRisk: Risk = Risk.UNKNOWN, val networkRisk: Risk = Risk.UNKNOWN,
         val thermalStatusAgeMs: Long? = null, val headroomAgeMs: Long? = null,
@@ -68,7 +70,8 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
         val headroomTrend: HeadroomTrend = HeadroomTrend.UNKNOWN, val sessionId: Long = 0,
         val memoryLow: Boolean? = null, val memoryAtMs: Long? = null, val memoryPreviewLimited: Boolean = false,
         val executedBitrates: Map<String, BitrateEvidence> = emptyMap(),
-        val independentBitrates: Map<String, ManualBitratePlan> = emptyMap())
+        val independentBitrates: Map<String, ManualBitratePlan> = emptyMap(),
+        val independentNetworks: Map<String, IndependentNetworkObservation> = emptyMap())
 
     companion object { private val identities = java.util.concurrent.atomic.AtomicLong() }
     val sessionId: Long = identities.incrementAndGet()
@@ -165,6 +168,7 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
     private val bitratePolicy = SustainableAbrPolicy()
     private val independentPolicies = mutableMapOf<String, SustainableAbrPolicy>()
     private val independentNetworkAtMs = mutableMapOf<String, Long>()
+    private val independentNetworkObservations = mutableMapOf<String, IndependentNetworkObservation>()
     @Synchronized fun measuredSocketBitrateBps(): Long = bitratePolicy.measuredBps.toLong().coerceAtLeast(0L)
     private var memoryLow: Boolean? = null
     private var memoryAtMs: Long? = null
@@ -261,7 +265,8 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
                 latestGroups?.none { it.backpressured || !it.recoveryEvidenceClear } == true &&
                 age(now, groupsAtMs)?.let { it <= 15_000 } == true,
             reason, rejected, measurements(now), manualBitrates, trend(now), sessionId,
-            memoryLow, memoryAtMs, memoryLimited, prior.executedBitrates, independentBitrates).also {
+            memoryLow, memoryAtMs, memoryLimited, prior.executedBitrates, independentBitrates,
+            independentNetworkObservations.toMap()).also {
                 prior = it
                 // Diagnostics must never prevent arbitration or actuator execution.
                 try { onDecision(it) } catch (_: Exception) { }
@@ -458,7 +463,8 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
         if (networkAtMs?.let { now < it } == true)
             return NetworkEvaluation(prior.copy(bitrate = prior.bitrate?.copy(commandedBps = null,
                 result = "REJECTED", reason = "Out-of-order network sample")), "Out-of-order network sample")
-        val decision = if (automatic) bitratePolicy.update(sample, quality, fps) else SustainableAbrPolicy.Decision.Hold
+        val decision = if (automatic) bitratePolicy.update(sample, quality, fps)
+            else { bitratePolicy.resetEvidence(); SustainableAbrPolicy.Decision.Hold }
         val action = when (decision) {
             is SustainableAbrPolicy.Decision.StepDown -> BitrateAction.DOWN
             is SustainableAbrPolicy.Decision.StepUp -> BitrateAction.UP
@@ -527,6 +533,27 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
             reason = "Network and device workload arbitration")
     }
 
+    /** A live user toggle invalidates only automatic streaks and proposals.
+     * Existing successful-command cooldowns and manual commands remain intact. */
+    @Synchronized fun resetAutomaticBitrateEvidence(now: Long) {
+        if (retired) return
+        bitratePolicy.resetEvidence()
+        independentPolicies.values.forEach { it.resetEvidence() }
+        val cancelled = pending.filterValues { !it.manual }
+        for ((group, command) in cancelled) {
+            pending.remove(group)
+            if (command.independentAuto) {
+                val old = prior.independentBitrates[group]
+                if (old?.commandId == command.id) prior = prior.copy(independentBitrates = prior.independentBitrates +
+                    (group to old.copy(result = "SUPERSEDED", reason = "Automatic bitrate setting changed")))
+            } else {
+                val old = prior.bitrate
+                if (old?.commandId == command.id) prior = prior.copy(bitrate = old.copy(result = "SUPERSEDED", reason = "Automatic bitrate setting changed"))
+            }
+        }
+        build(maxOf(now, prior.atMs), reason = "Automatic bitrate setting changed; collecting fresh evidence")
+    }
+
     /** One codec group in the independent engine. The owner supplies a single
      * group-level network sample after assessing every active transport; one
      * command changes the shared target for all members of that group. */
@@ -539,6 +566,7 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
             return prior.copy(independentBitrates = prior.independentBitrates + (group to held))
         }
         independentNetworkAtMs[group] = sample.nowMs
+        independentNetworkObservations[group] = IndependentNetworkObservation(sample.nowMs, sample.signalValid, sample.queuePressure)
         val policy = independentPolicies.getOrPut(group) { SustainableAbrPolicy() }
         val decision = if (automatic) policy.update(sample, quality, fps)
             else { policy.resetEvidence(); SustainableAbrPolicy.Decision.Hold }
@@ -564,10 +592,20 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
             independentBitrates = prior.independentBitrates + (group to detail))
     }
 
-    @Synchronized fun resetIndependentNetwork(group: String) {
+    @Synchronized fun resetIndependentNetwork(group: String, now: Long) {
         independentPolicies[group]?.resetEvidence()
         independentNetworkAtMs.remove(group)
+        val removed = independentNetworkObservations.remove(group) != null
         if (pending[group]?.independentAuto == true) pending.remove(group)
+        if (removed && !retired) build(maxOf(now, prior.atMs), reason = "Independent transport evidence reset")
+    }
+
+    /** Mixed shared-transport pressure can be displayed without authorizing a codec change. */
+    @Synchronized fun observeIndependentTransport(group: String, now: Long, valid: Boolean, pressure: Boolean) {
+        if (retired || now < 0 || independentNetworkAtMs[group]?.let { now < it } == true) return
+        independentNetworkAtMs[group] = now
+        independentNetworkObservations[group] = IndependentNetworkObservation(now, valid, pressure)
+        build(maxOf(now, prior.atMs), reason = "Independent transport observation")
     }
 
     /** A manual setter resets the same group's automatic cooldown, not its siblings'. */

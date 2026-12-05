@@ -16,13 +16,13 @@ internal class IndependentSmartAuto(private val asi: AsiCoordinator) {
         quality: String, fps: Int, enabled: Boolean, clock: () -> Long = { now },
         retune: (Int) -> Boolean): Outcome {
         if (!enabled || observation == null || !observation.live || !observation.captureHealthy) {
-            baselines.remove(id); asi.resetIndependentNetwork(id)
+            baselines.remove(id); asi.resetIndependentNetwork(id, now)
             return Outcome(null, false, "Waiting for live transport and fresh capture")
         }
         val previous = baselines[id]
         if (previous == null || previous.generation != observation.generation ||
             observation.droppedVideo < previous.dropped || observation.withheldVideo < previous.withheld) {
-            asi.resetIndependentNetwork(id)
+            asi.resetIndependentNetwork(id, now)
             val evidence = EncoderOutputEvidence()
             evidence.sample(now, observation.codec)
             baselines[id] = Baseline(observation.generation, observation.droppedVideo, observation.withheldVideo, evidence)

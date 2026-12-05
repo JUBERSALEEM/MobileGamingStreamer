@@ -92,6 +92,25 @@ class ProductWiring(unittest.TestCase):
         self.assertIn('if (!stats.isCurrent(generation)) throw', stats)
         self.assertIn('stats.writtenIfCurrent(generation', stats)
 
+    def test_asi_control_center_is_service_owned_and_accessible_from_stream(self):
+        shell = read('AppShell.kt')
+        page = read('AsiControlCenterPage.kt')
+        stream = read('StreamControlCentre.kt')
+        monitor = read('capture/ThermalWorkloadMonitor.kt')
+        service = read('capture/RtmpBroadcastService.kt')
+        activity = read('MainActivity.kt')
+        self.assertIn('onOpenAsi = { actions.onPageChange(SettingsRoutes.ASI_CONTROL) }', shell)
+        self.assertIn('SettingsRoutes.ASI_CONTROL -> AsiControlCenterPage(', shell)
+        self.assertIn('OPEN ASI CONTROL CENTER', stream)
+        self.assertIn('ThermalWorkloadMonitor.asiControl.collectAsState()', page)
+        self.assertIn('ThermalWorkloadMonitor.autoBitrate.collectAsState()', page)
+        self.assertIn('controlFeed.publish(ticket, plan)', monitor)
+        self.assertIn('ThermalWorkloadMonitor.retireSession()', service)
+        self.assertIn('AsiAutoControlGate.accepts(', service)
+        self.assertIn('resetAutomaticBitrateEvidence', service)
+        self.assertIn('RtmpBroadcastService.requestAutoBitrate', activity)
+        self.assertIn('receiver playback remain unverified', read('capture/AsiControlFeed.kt'))
+
     def test_projection_diagnostic_receiver_has_explicit_export_policy(self):
         activity = pathlib.Path(__file__).resolve().parents[1] / 'app/src/debug/java/com/jubersaleem/mobilegamingstreamer/scene/ProjectionProbeActivity.kt'
         source = activity.read_text()

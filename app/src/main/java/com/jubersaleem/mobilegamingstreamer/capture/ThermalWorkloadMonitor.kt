@@ -16,10 +16,20 @@ object ThermalWorkloadMonitor {
     @Volatile var previewFps: Int = 60
         private set
     // Replaced at service teardown so retired render threads cannot mutate a new session.
-    @Volatile private var asiGeneration = 0L
-    private fun nextObserver(): (AsiCoordinator.Plan) -> Unit {
-        val ticket = ++asiGeneration
-        return { if (ticket == asiGeneration) com.jubersaleem.mobilegamingstreamer.diagnostics.AsiDecisionJournal.record(it) }
+    private val autoBitrateMutable = MutableStateFlow<Boolean?>(null)
+    internal val autoBitrate = autoBitrateMutable.asStateFlow()
+    internal fun publishAutoBitrate(enabled: Boolean) { autoBitrateMutable.value = enabled }
+    internal fun currentSessionId(): Long = asi.sessionId
+    private val asiControlMutable = MutableStateFlow(AsiControlFeed.Snapshot())
+    internal val asiControl = asiControlMutable.asStateFlow()
+    private val controlFeed = AsiControlFeed { asiControlMutable.value = it }
+    private fun nextObserver(active: Boolean = false): (AsiCoordinator.Plan) -> Unit {
+        val ticket = controlFeed.begin(active)
+        return { plan ->
+            controlFeed.publish(ticket, plan) {
+                com.jubersaleem.mobilegamingstreamer.diagnostics.AsiDecisionJournal.record(plan)
+            }
+        }
     }
     private fun newCoordinator() = AsiCoordinator(nextObserver())
     @Volatile internal var asi = newCoordinator(); private set
@@ -41,7 +51,13 @@ object ThermalWorkloadMonitor {
     }
     private val outputMutable = MutableStateFlow<Map<String, String>>(emptyMap())
     val outputState = outputMutable.asStateFlow()
-    internal fun publishOutputs(decisions: Map<String, String>) { outputMutable.value = decisions }
+    internal data class OutputEvidence(val atMs: Long, val descriptions: List<String>)
+    private val outputEvidenceMutable = MutableStateFlow<OutputEvidence?>(null)
+    internal val outputEvidence = outputEvidenceMutable.asStateFlow()
+    internal fun publishOutputs(decisions: Map<String, String>) {
+        outputMutable.value = decisions
+        outputEvidenceMutable.value = OutputEvidence(SystemClock.elapsedRealtime(), decisions.values.distinct())
+    }
     data class ForceRenderState(val requestedFps: Int?, val appliedFps: Int?, val result: String)
     @Volatile var forceRenderState = ForceRenderState(null, null, "NOT_APPLICABLE"); private set
     internal fun publishForceRender(requested: Int, applied: Int, succeeded: Boolean) {
@@ -72,13 +88,24 @@ object ThermalWorkloadMonitor {
 
     /** Called on the service thread only after the previous capture owner has released. */
     internal fun beginSession() {
-        val next = asi.nextSession(nextObserver())
+        val next = asi.nextSession(nextObserver(active = true))
         // The old coordinator is retired before clearing its published values.
         // Its render callbacks cannot republish after nextSession returns.
         encodedCaps = EncodedCaps(next.sessionId, emptyList())
         outputMutable.value = emptyMap()
+        outputEvidenceMutable.value = null
+        autoBitrateMutable.value = null
         captureFreshnessState = "NOT_MEASURED"
         asi = next
+    }
+
+    /** Invalidate both control and presentation before native teardown. */
+    internal fun retireSession() {
+        asi.retire()
+        controlFeed.begin(false)
+        outputEvidenceMutable.value = null
+        outputMutable.value = emptyMap()
+        autoBitrateMutable.value = null
     }
 
     /** Called by the existing two-second service heartbeat for BOTH output routes. */
@@ -123,6 +150,8 @@ object ThermalWorkloadMonitor {
         status = null; headroom = null
         lastHeadroomMs = Long.MIN_VALUE / 2
         asi.retire()
+        autoBitrateMutable.value = null
+        outputEvidenceMutable.value = null
         observation = Observation(null, 0L); outputMutable.value = emptyMap(); encodedCaps = EncodedCaps(0, emptyList()); captureFreshnessState = "NOT_MEASURED"
         forceRenderState = ForceRenderState(null, null, "NOT_APPLICABLE")
         asi = newCoordinator(); previewFps = 60

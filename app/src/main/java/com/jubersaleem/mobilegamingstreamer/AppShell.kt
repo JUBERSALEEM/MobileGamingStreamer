@@ -101,6 +101,7 @@ object SettingsRoutes {
     const val ADVANCED = "ADVANCED"
     const val DIAGNOSTICS = "DIAGNOSTICS"
     const val OUTPUT_ENGINEERING = "OUTPUT_ENGINEERING"
+    const val ASI_CONTROL = "ASI_CONTROL"
 }
 
 /** Everything the shell renders, owned by the activity and pushed down. */
@@ -567,7 +568,7 @@ fun StudioShell(
                     onBack = {
                         when {
                             state.page == "SCENES" && state.sceneRoute is SceneStudioRoute.Editor -> actions.onEditScene(null)
-                            state.page in listOf("AUDIO", "SCENES", "SETTINGS") -> actions.onPageChange("STREAM")
+                            state.page in listOf("AUDIO", "SCENES", "SETTINGS", SettingsRoutes.ASI_CONTROL) -> actions.onPageChange("STREAM")
                             state.page != "STREAM" -> actions.onPageChange("SETTINGS")
                         }
                     },
@@ -818,6 +819,7 @@ fun StudioShell(
                         onDeleteCustomDestination = actions.onDeleteCustomDestination,
                         onOpenBroadcastManager = { actions.onPageChange(SettingsRoutes.BROADCAST_MANAGER) },
                         onOpenAdvanced = { actions.onPageChange(SettingsRoutes.OUTPUT_ENGINEERING) },
+                        onOpenAsi = { actions.onPageChange(SettingsRoutes.ASI_CONTROL) },
                         onMatchSelectedOutputs = actions.onMatchSelectedOutputs,
                         onOpenStartupGuide = actions.onOpenStartupGuide,
                         startupStage = state.startupStage,
@@ -826,6 +828,17 @@ fun StudioShell(
                         qualityContent = null
                     )
                     SettingsRoutes.OUTPUT_ENGINEERING -> streamWorkspace(true)
+                    SettingsRoutes.ASI_CONTROL -> AsiControlCenterPage(
+                        sessionPresent = state.broadcastActive || state.broadcastStarting,
+                        mode = state.streamingMode,
+                        abrEnabled = state.streamQuality.abrEnabled,
+                        configuredOutput = state.outputPlanLine,
+                        capabilityStates = state.streamQuality.profileStates,
+                        audioCaptureActive = state.audioCaptureActive,
+                        audioMuted = state.streamAudioMuted,
+                        onBack = { actions.onPageChange("STREAM") },
+                        onOpenVideoSettings = { actions.onPageChange(SettingsRoutes.OUTPUT_ENGINEERING) }
+                    )
                     "AUDIO" -> AudioMixerPage(
                         audioMode = state.audioMode,
                         onAudioMode = actions.onAudioModeChange,

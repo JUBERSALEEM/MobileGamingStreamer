@@ -32,7 +32,7 @@ internal class SharedEncoderSmartAuto(private val asi: AsiCoordinator) {
         require(members.map { it.id }.distinct().size == members.size)
         val observations = members.mapNotNull { member -> member.observation?.let { member.id to it } }.toMap()
         if (members.isEmpty() || observations.size != members.size || observations.values.any { !it.live || !it.captureHealthy }) {
-            groups.remove(id); asi.resetIndependentNetwork(id)
+            groups.remove(id); asi.resetIndependentNetwork(id, now)
             return IndependentSmartAuto.Outcome(null, false, "Waiting for every active shared destination")
         }
         val old = groups[id]
@@ -42,7 +42,7 @@ internal class SharedEncoderSmartAuto(private val asi: AsiCoordinator) {
                 o.bytes < p.bytes || o.droppedVideo < p.dropped || o.withheldVideo < p.withheld
         }
         if (changed) {
-            asi.resetIndependentNetwork(id)
+            asi.resetIndependentNetwork(id, now)
             val tracker = EncoderOutputEvidence().also { it.sample(now, codec) }
             groups[id] = Group(observations.mapValues { (_, o) ->
                 Sample(now, o.generation, o.bytes, o.droppedVideo, o.withheldVideo, true)
@@ -71,7 +71,8 @@ internal class SharedEncoderSmartAuto(private val asi: AsiCoordinator) {
         val changedMixed = mixed != group.mixedPressure
         group.mixedPressure = mixed
         if (!enabled || mixed) {
-            asi.resetIndependentNetwork(id)
+            asi.resetIndependentNetwork(id, now)
+            asi.observeIndependentTransport(id, now, window != null && window.frames > 0 && window.bytes > 0, pressured > 0)
             return IndependentSmartAuto.Outcome(null, false, verification ?: if (mixed)
                 "One shared destination is congested; local backlog is isolated and the common encoder target is held"
                 else "Shared destination pressure cleared; gathering recovery evidence", changedMixed || verification != null)

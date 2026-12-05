@@ -557,6 +557,7 @@ class RtmpBroadcastService : Service() {
                 ACTION_START -> startBroadcast(intent)
                 ACTION_STOP -> stopBroadcast()
                 ACTION_SET_BITRATE -> setBitrate(intent)
+                ACTION_SET_AUTO_BITRATE -> setAutoBitrate(intent)
                 ACTION_SET_VISUAL_QUALITY -> intent?.let { setVisualQuality(it) }
                 ACTION_SET_STREAM_AUDIO_MUTED -> setStreamAudioMuted(intent.getBooleanExtra(EXTRA_STREAM_AUDIO_MUTED, false))
                 ACTION_SET_MIC_MUTED -> setMicMuted(intent.getBooleanExtra(EXTRA_MIC_MUTED, false))
@@ -612,6 +613,7 @@ class RtmpBroadcastService : Service() {
         val filter = IntentFilter().apply {
             addAction(ACTION_STOP)
             addAction(ACTION_SET_BITRATE)
+            addAction(ACTION_SET_AUTO_BITRATE)
             addAction(ACTION_SET_VISUAL_QUALITY)
             addAction(ACTION_SET_STREAM_AUDIO_MUTED)
             addAction(ACTION_SET_MIC_MUTED)
@@ -675,6 +677,7 @@ class RtmpBroadcastService : Service() {
             }
             ACTION_STOP -> stopBroadcast()
             ACTION_SET_BITRATE -> intent?.let { setBitrate(it) }
+            ACTION_SET_AUTO_BITRATE -> intent?.let { setAutoBitrate(it) }
             ACTION_SET_VISUAL_QUALITY -> intent?.let { setVisualQuality(it) }
             ACTION_SET_STREAM_AUDIO_MUTED -> intent?.let { setStreamAudioMuted(it.getBooleanExtra(EXTRA_STREAM_AUDIO_MUTED, false)) }
             ACTION_SET_MIC_MUTED -> intent?.let { setMicMuted(it.getBooleanExtra(EXTRA_MIC_MUTED, false)) }
@@ -721,6 +724,18 @@ class RtmpBroadcastService : Service() {
         recordDiagnostic(DiagnosticEventId.DIRECT_STATS, "stats cadence: $modeRaw")
         ytManualPollPending = false
         try { directWorker?.interrupt() } catch (_: Exception) { }
+    }
+
+    private fun setAutoBitrate(intent: Intent) {
+        val session = intent.getLongExtra(EXTRA_ASI_SESSION, -1L)
+        if (!AsiAutoControlGate.accepts(session, ThermalWorkloadMonitor.currentSessionId(), stopping,
+                display != null || activeDualEngine != null, intent.hasExtra(EXTRA_ABR_ENABLED))) return
+        val enabled = intent.getBooleanExtra(EXTRA_ABR_ENABLED, abrEnabled)
+        if (enabled != abrEnabled) {
+            abrEnabled = enabled
+            ThermalWorkloadMonitor.asi.resetAutomaticBitrateEvidence(SystemClock.elapsedRealtime())
+        }
+        ThermalWorkloadMonitor.publishAutoBitrate(abrEnabled)
     }
 
     private fun setBitrate(intent: Intent) {
@@ -1910,6 +1925,7 @@ class RtmpBroadcastService : Service() {
         primaryLabel = intent.getStringExtra(EXTRA_PRIMARY_LABEL)?.ifBlank { null } ?: "Stream"
         secondaryLabel = intent.getStringExtra(EXTRA_SECONDARY_LABEL)?.ifBlank { null } ?: "Stream 2"
         abrEnabled = intent.getBooleanExtra(EXTRA_ABR_ENABLED, true)
+        ThermalWorkloadMonitor.publishAutoBitrate(abrEnabled)
         directBroadcastId = intent.getStringExtra(EXTRA_DIRECT_BROADCAST_ID)?.ifBlank { null }
         directVideoId = intent.getStringExtra(EXTRA_DIRECT_VIDEO_ID)?.ifBlank { null }
         directExternalCompletionHandled = false
@@ -3762,7 +3778,7 @@ class RtmpBroadcastService : Service() {
         }
         if (message != BroadcastStatusMessages.STOPPED) persistStreamIncident(message)
         stopping = true
-        ThermalWorkloadMonitor.asi.retire()
+        ThermalWorkloadMonitor.retireSession()
         CrashCapture.crumb(this, "service stop")
         handler.removeCallbacks(startupTimeout)
         handler.removeCallbacks(dualStartupDeadline)
@@ -4427,6 +4443,7 @@ class RtmpBroadcastService : Service() {
         const val ACTION_START = "com.jubersaleem.mobilegamingstreamer.action.START_RTMP"
         const val ACTION_STOP = "com.jubersaleem.mobilegamingstreamer.action.STOP_RTMP"
         const val ACTION_SET_BITRATE = "com.jubersaleem.mobilegamingstreamer.action.SET_BITRATE"
+        const val ACTION_SET_AUTO_BITRATE = "com.jubersaleem.mobilegamingstreamer.action.SET_AUTO_BITRATE"
         const val ACTION_SET_VISUAL_QUALITY = "com.jubersaleem.mobilegamingstreamer.action.SET_VISUAL_QUALITY"
         const val EXTRA_VISUAL_MODE = "visual_quality_mode"
         const val EXTRA_VISUAL_CUSTOM = "visual_quality_custom"
@@ -4454,6 +4471,11 @@ class RtmpBroadcastService : Service() {
         }
         fun requestStop(context: Context) {
             context.sendBroadcast(Intent(ACTION_STOP).setPackage(context.packageName))
+        }
+        fun requestAutoBitrate(context: Context, enabled: Boolean) {
+            context.sendBroadcast(Intent(ACTION_SET_AUTO_BITRATE).setPackage(context.packageName)
+                .putExtra(EXTRA_ABR_ENABLED, enabled)
+                .putExtra(EXTRA_ASI_SESSION, ThermalWorkloadMonitor.currentSessionId()))
         }
         fun requestBitrate(context: Context, bitrate: Int) {
             context.sendBroadcast(Intent(ACTION_SET_BITRATE).setPackage(context.packageName).putExtra(EXTRA_BITRATE, bitrate))
@@ -4500,6 +4522,7 @@ class RtmpBroadcastService : Service() {
         const val EXTRA_EXTRA_LABELS = "extra_labels"
         // N6 governor switch (default true) + N3 provisioned ids.
         const val EXTRA_ABR_ENABLED = "abr_enabled"
+        private const val EXTRA_ASI_SESSION = "asi_session"
         const val EXTRA_DIRECT_BROADCAST_ID = "direct_broadcast_id"
         const val EXTRA_DIRECT_VIDEO_ID = "direct_video_id"
         const val EXTRA_QUALITY = "quality"

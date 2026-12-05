@@ -80,6 +80,7 @@ fun StreamControlCentrePage(
     onDeleteCustomDestination: (String) -> Unit,
     onOpenBroadcastManager: () -> Unit,
     onOpenAdvanced: () -> Unit,
+    onOpenAsi: () -> Unit = {},
     onMatchSelectedOutputs: () -> Unit = {},
     onOpenStartupGuide: () -> Unit = {},
     startupStage: String = "DESTINATIONS",
@@ -165,17 +166,28 @@ fun StreamControlCentrePage(
         if (broadcastActive || broadcastStarting) {
             val previewBudget by com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.state.collectAsState()
             val outputChanges by com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.outputState.collectAsState()
+            val activeAuto by com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.autoBitrate.collectAsState()
             val summary = liveGuidance(capturePhase, qualityUi.health, qualityUi.encoderOk,
-                qualityUi.abrEnabled, previewBudget.constrained, qualityUi.abrProof, streamAudioMuted)
+                activeAuto ?: qualityUi.abrEnabled, previewBudget.constrained, qualityUi.abrProof, streamAudioMuted)
             ClaySurface(shape = RoundedCornerShape(32.dp), depth = ClayDepth.Deep) {
                 Column(Modifier.fillMaxWidth().padding(16.compactSpace), verticalArrangement = Arrangement.spacedBy(8.compactSpace)) {
                     ClaySectionLabel(if (streamingMode == StreamingMode.AUTO) "Smart Auto · live guidance" else "Live guidance · ${streamingMode.label}")
                     Text(summary.headline, color = p.text, fontSize = 16.compactSp, fontWeight = FontWeight.Bold)
                     Text(summary.detail, color = p.muted, fontSize = 12.compactSp, lineHeight = 17.compactLineSp)
+                    if (activeAuto == null) Text("Automatic bitrate session setting not yet confirmed.", color = p.muted, fontSize = 10.compactSp)
                     if (previewBudget.constrained) Text(previewBudget.message, color = p.warning, fontSize = 11.compactSp)
                     if (outputChanges.isNotEmpty()) Text(outputChanges.values.distinct().joinToString("\n"), color = p.muted, fontSize = 11.compactSp)
                     Text("Local observations only. Check picture and sound at each receiving platform.", color = p.muted, fontSize = 10.compactSp)
                 }
+            }
+        }
+        ClaySurface(shape = RoundedCornerShape(32.dp), depth = ClayDepth.Deep) {
+            Column(Modifier.fillMaxWidth().padding(16.compactSpace), verticalArrangement = Arrangement.spacedBy(10.compactSpace)) {
+                ClaySectionLabel("Adaptive streaming intelligence")
+                Text("ASI Control Center", color = p.text, fontSize = 18.compactSp, fontWeight = FontWeight.ExtraBold)
+                Text("See live protection signals, current decisions and what remains unverified.", color = p.muted,
+                    fontSize = 12.compactSp, lineHeight = 17.compactLineSp)
+                ClayButton("OPEN ASI CONTROL CENTER", onOpenAsi, style = ClayButtonStyle.Raised, modifier = Modifier.fillMaxWidth())
             }
         }
         ClaySurface(shape = RoundedCornerShape(32.dp), depth = ClayDepth.Deep) {

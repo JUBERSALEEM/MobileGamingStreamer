@@ -1587,6 +1587,7 @@ class MainActivity : ComponentActivity() {
                         onAbrChange = {
                             abrEnabled = it
                             appPreferences.edit().putBoolean("abr_enabled", it).apply()
+                            if (broadcastActive || broadcastStarting) RtmpBroadcastService.requestAutoBitrate(this@MainActivity, it)
                         },
                         onDirectTitleChange = {
                             directTitle = it
