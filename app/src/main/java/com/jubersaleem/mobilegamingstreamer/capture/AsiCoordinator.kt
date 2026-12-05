@@ -58,7 +58,8 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
     data class BitrateEvidence(val commandId: Long, val targetBps: Int, val source: String,
         val submittedAtMs: Long, val output: EncoderOutputEvidence.Window? = null)
     /** Per-codec local transport pressure, not receiver health or spare capacity. */
-    data class IndependentNetworkObservation(val sampledAtMs: Long, val valid: Boolean, val queuePressure: Boolean)
+    data class IndependentNetworkObservation(val sampledAtMs: Long, val valid: Boolean,
+        val queuePressure: Boolean, val transportProgress: Boolean?)
     data class Plan(val sequence: Long = 0, val atMs: Long = 0, val state: State = State.INITIALIZING,
         val thermalRisk: Risk = Risk.UNKNOWN, val networkRisk: Risk = Risk.UNKNOWN,
         val thermalStatusAgeMs: Long? = null, val headroomAgeMs: Long? = null,
@@ -127,7 +128,8 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
             groupPlan.commandedSlots >= 2 && latestGroups?.firstOrNull { it.id == group }?.let { !it.backpressured && it.recoveryEvidenceClear } == true
         val safe = checkedAt >= now && checkedAt >= command.issuedMs && checkedAt - command.issuedMs <= 15_000 &&
             (!increasing || memoryClear(checkedAt) && thermalRisk(checkedAt) == Risk.CLEAR && groupClear &&
-                (!command.shared || effectiveNetwork(checkedAt) == Risk.CLEAR))
+                (if (command.shared) effectiveNetwork(checkedAt) == Risk.CLEAR
+                 else independentNetworkRisk(checkedAt, group) == Risk.CLEAR))
         pending.remove(group)
         if (!safe) {
             if (command.independentAuto) {
@@ -217,8 +219,9 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
         val groups = measurement(now, latestGroups?.toList(), groupsAtMs)
         val confidence = when {
             status.freshness != Freshness.FRESH && headroom.freshness != Freshness.FRESH -> Confidence.UNKNOWN
-            status.freshness == Freshness.FRESH && memory.freshness == Freshness.FRESH && network.freshness == Freshness.FRESH &&
-                capture.freshness == Freshness.FRESH && groups.freshness == Freshness.FRESH -> Confidence.OBSERVED_INPUTS
+            status.freshness == Freshness.FRESH && memory.freshness == Freshness.FRESH &&
+                allOutputNetworkRisk(now) != Risk.UNKNOWN && capture.freshness == Freshness.FRESH &&
+                groups.freshness == Freshness.FRESH -> Confidence.OBSERVED_INPUTS
             else -> Confidence.LIMITED
         }
         return Measurements(now, status, headroom, memory, network, capture, groups, confidence)
@@ -243,13 +246,38 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
         return if (status <= 1 && (headroom == null || headroom < .7f)) Risk.CLEAR else Risk.CAUTION
     }
     private fun effectiveNetwork(now: Long): Risk = if (age(now, networkAtMs)?.let { it <= 15_000 } == true) networkRisk else Risk.UNKNOWN
+    private fun independentNetworkRisk(now: Long, group: String): Risk {
+        val observation = independentNetworkObservations[group]
+        return when {
+            observation == null || !observation.valid || age(now, observation.sampledAtMs)?.let { it <= 15_000 } != true -> Risk.UNKNOWN
+            observation.queuePressure -> Risk.CAUTION
+            observation.transportProgress == true -> Risk.CLEAR
+            else -> Risk.UNKNOWN
+        }
+    }
+    /** Aggregate only current groups; a silent socket cannot establish a clear path.
+     * Pressure remains visible even if another group is unknown. This is local
+     * progress/queue evidence, not a receiver or spare-capacity measurement. */
+    private fun allOutputNetworkRisk(now: Long): Risk {
+        val inputs = latestGroups
+        if (inputs == null || inputs.isEmpty()) return effectiveNetwork(now)
+        if (age(now, groupsAtMs)?.let { it <= 15_000 } != true) return Risk.UNKNOWN
+        val risks = inputs.map { group ->
+            if (group.sharesNetworkEncoder) effectiveNetwork(now) else independentNetworkRisk(now, group.id)
+        }
+        return when {
+            Risk.CAUTION in risks || Risk.CRITICAL in risks -> Risk.CAUTION
+            risks.all { it == Risk.CLEAR } -> Risk.CLEAR
+            else -> Risk.UNKNOWN
+        }
+    }
     private fun build(now: Long, groups: Map<String, GroupPlan> = prior.groups,
         preview: Int = prior.previewFps, bitrate: BitratePlan? = prior.bitrate,
         rejected: List<String> = emptyList(), reason: String,
         manualBitrates: Map<String, ManualBitratePlan> = prior.manualBitrates,
         independentBitrates: Map<String, ManualBitratePlan> = prior.independentBitrates): Plan {
         val t = thermalRisk(now)
-        val n = effectiveNetwork(now)
+        val n = allOutputNetworkRisk(now)
         val state = when {
             t == Risk.CRITICAL -> State.CRITICAL
             t == Risk.CAUTION || n == Risk.CAUTION || memoryLimited || captureHealthy == false -> State.CAUTION
@@ -558,7 +586,7 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
      * group-level network sample after assessing every active transport; one
      * command changes the shared target for all members of that group. */
     @Synchronized fun evaluateIndependentNetwork(group: String, sample: SustainableAbrPolicy.Sample,
-        quality: String, fps: Int, automatic: Boolean): Plan {
+        quality: String, fps: Int, automatic: Boolean, transportProgress: Boolean? = null): Plan {
         require(group.isNotBlank() && sample.nowMs >= 0)
         if (retired || independentNetworkAtMs[group]?.let { sample.nowMs <= it } == true) {
             val held = ManualBitratePlan(sample.requestedBps, sample.appliedBps, null,
@@ -566,7 +594,7 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
             return prior.copy(independentBitrates = prior.independentBitrates + (group to held))
         }
         independentNetworkAtMs[group] = sample.nowMs
-        independentNetworkObservations[group] = IndependentNetworkObservation(sample.nowMs, sample.signalValid, sample.queuePressure)
+        independentNetworkObservations[group] = IndependentNetworkObservation(sample.nowMs, sample.signalValid, sample.queuePressure, transportProgress)
         val policy = independentPolicies.getOrPut(group) { SustainableAbrPolicy() }
         val decision = if (automatic) policy.update(sample, quality, fps)
             else { policy.resetEvidence(); SustainableAbrPolicy.Decision.Hold }
@@ -580,7 +608,8 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
         val clear = memoryClear(sample.nowMs) && thermalRisk(sample.nowMs) == Risk.CLEAR &&
             captureHealthy == true && age(sample.nowMs, groupsAtMs)?.let { it <= 15_000 } == true &&
             currentGroup != null && currentGroup.commandedFps >= currentGroup.requestedFps &&
-            currentGroup.commandedSlots >= 2 && latestGroups?.firstOrNull { it.id == group }?.let { !it.backpressured && it.recoveryEvidenceClear } == true
+            currentGroup.commandedSlots >= 2 && independentNetworkRisk(sample.nowMs, group) == Risk.CLEAR &&
+            latestGroups?.firstOrNull { it.id == group }?.let { !it.backpressured && it.recoveryEvidenceClear } == true
         val blocked = retired || !sample.signalValid || target != null &&
             (target <= 0 || target > sample.requestedBps || target == sample.appliedBps || up && (!clear || sample.queuePressure))
         val command = target.takeUnless { blocked }
@@ -601,10 +630,11 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
     }
 
     /** Mixed shared-transport pressure can be displayed without authorizing a codec change. */
-    @Synchronized fun observeIndependentTransport(group: String, now: Long, valid: Boolean, pressure: Boolean) {
+    @Synchronized fun observeIndependentTransport(group: String, now: Long, valid: Boolean, pressure: Boolean,
+        transportProgress: Boolean? = null) {
         if (retired || now < 0 || independentNetworkAtMs[group]?.let { now < it } == true) return
         independentNetworkAtMs[group] = now
-        independentNetworkObservations[group] = IndependentNetworkObservation(now, valid, pressure)
+        independentNetworkObservations[group] = IndependentNetworkObservation(now, valid, pressure, transportProgress)
         build(maxOf(now, prior.atMs), reason = "Independent transport observation")
     }
 
@@ -626,7 +656,8 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
             val groupClear = freshGroups && group != null && group.commandedFps >= group.requestedFps &&
                 group.commandedSlots >= 2 && captureHealthy == true &&
                 latestGroups?.firstOrNull { it.id == request.groupId }?.let { !it.backpressured && it.recoveryEvidenceClear } == true
-            val networkClear = !request.sharesNetworkEncoder || effectiveNetwork(now) == Risk.CLEAR
+            val networkClear = if (request.sharesNetworkEncoder) effectiveNetwork(now) == Risk.CLEAR
+                else independentNetworkRisk(now, request.groupId) == Risk.CLEAR
             val increase = current != null && request.requestedBps > current
             val blocked = retired || request.requestedBps <= 0 || current == null ||
                 (increase && (!memoryClear(now) || thermalRisk(now) != Risk.CLEAR || !networkClear || !groupClear))

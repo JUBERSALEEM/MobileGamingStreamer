@@ -168,6 +168,7 @@ class AsiCommandExecutionTest {
         asi.updateThermal(0, AsiCoordinator.ThermalInput(0, 0, .3f, 0, 60))
         asi.observeMemory(0, false)
         asi.updateGroups(1, listOf(AsiCoordinator.GroupInput("a", 60, 60, 2, false)), true)
+        asi.observeIndependentTransport("a", 1, true, false, true)
         val decision = asi.requestManualBitrates(2, listOf(AsiCoordinator.ManualBitrateRequest("a", 6_000_000, 4_000_000, false))).manualBitrates.getValue("a")
         asi.updateThermal(3, AsiCoordinator.ThermalInput(4, 3, .95f, 3, 15))
         var called = false

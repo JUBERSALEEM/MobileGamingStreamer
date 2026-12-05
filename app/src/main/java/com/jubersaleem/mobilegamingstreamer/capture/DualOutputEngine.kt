@@ -711,8 +711,12 @@ internal class DualOutputEngine(
             val group = groupFor(id)
             val previous = manualBitrateTargets[id]
             val increasing = previous != null && target > previous
-            val networkClear = group.size == 1 || !increasing || sharedEncoderAuto.clearForIncrease(
-                id, android.os.SystemClock.elapsedRealtime(), sharedAutoMembers(group))
+            val networkClear = if (!increasing) true else if (group.size > 1) sharedEncoderAuto.clearForIncrease(
+                id, android.os.SystemClock.elapsedRealtime(), sharedAutoMembers(group)) else {
+                val current = outputs[id]?.smartAutoObservation(state.byId(id)?.state == PipelineState.LIVE,
+                    captureHealthName == "RUNNING")
+                independentAuto.clearForIncrease(id, android.os.SystemClock.elapsedRealtime(), current)
+            }
             previous != null && !released.get() && running.get() && groupAlive(id) && networkClear && outputs[id]?.setVideoBitrate(target) == true
         }
         manualBitrateTargets.putAll(result.submittedGroups)

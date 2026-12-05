@@ -8,24 +8,35 @@ internal class IndependentSmartAuto(private val asi: AsiCoordinator) {
         val codec: EncoderOutputCounter.Snapshot, val live: Boolean, val captureHealthy: Boolean)
     data class Outcome(val target: Int?, val submitted: Boolean, val reason: String, val notify: Boolean = false)
     private data class Baseline(val generation: Long, val dropped: Long, val withheld: Long,
-        val codec: EncoderOutputEvidence)
+        val bytes: Long, val at: Long, val codec: EncoderOutputEvidence)
     private val baselines = mutableMapOf<String, Baseline>()
     private val reportedEvidence = mutableMapOf<String, Long>()
+
+    /** Manual increases also recheck the actual current generation/queue immediately
+     * before the setter, not only the last five-second policy sample. */
+    fun clearForIncrease(id: String, now: Long, current: Observation?): Boolean {
+        val prior = baselines[id] ?: return false
+        return current != null && current.live && current.captureHealthy &&
+            current.generation == prior.generation && now >= prior.at && now - prior.at <= 15_000 &&
+            current.bytes >= prior.bytes && current.queued < current.queueHighWater &&
+            current.droppedVideo == prior.dropped && current.withheldVideo == prior.withheld
+    }
 
     fun tick(id: String, now: Long, observation: Observation?, requested: Int, submittedTarget: Int,
         quality: String, fps: Int, enabled: Boolean, clock: () -> Long = { now },
         retune: (Int) -> Boolean): Outcome {
-        if (!enabled || observation == null || !observation.live || !observation.captureHealthy) {
+        if (observation == null || !observation.live || !observation.captureHealthy) {
             baselines.remove(id); asi.resetIndependentNetwork(id, now)
             return Outcome(null, false, "Waiting for live transport and fresh capture")
         }
         val previous = baselines[id]
-        if (previous == null || previous.generation != observation.generation ||
-            observation.droppedVideo < previous.dropped || observation.withheldVideo < previous.withheld) {
+        if (previous == null || previous.generation != observation.generation || now <= previous.at || now - previous.at > 15_000 ||
+            observation.bytes < previous.bytes || observation.droppedVideo < previous.dropped || observation.withheldVideo < previous.withheld) {
             asi.resetIndependentNetwork(id, now)
             val evidence = EncoderOutputEvidence()
             evidence.sample(now, observation.codec)
-            baselines[id] = Baseline(observation.generation, observation.droppedVideo, observation.withheldVideo, evidence)
+            baselines[id] = Baseline(observation.generation, observation.droppedVideo, observation.withheldVideo,
+                observation.bytes, now, evidence)
             return Outcome(null, false, "Collecting fresh transport and codec evidence")
         }
         val window = previous.codec.sample(now, observation.codec)
@@ -39,11 +50,13 @@ internal class IndependentSmartAuto(private val asi: AsiCoordinator) {
         }
         val pressure = observation.queued >= observation.queueHighWater ||
             observation.droppedVideo > previous.dropped || observation.withheldVideo > previous.withheld
-        baselines[id] = previous.copy(dropped = observation.droppedVideo, withheld = observation.withheldVideo)
+        val transportProgress = observation.bytes > previous.bytes
+        baselines[id] = previous.copy(dropped = observation.droppedVideo, withheld = observation.withheldVideo,
+            bytes = observation.bytes, at = now)
         val valid = window != null && window.frames > 0 && window.bytes > 0 && requested > 0 && submittedTarget > 0
         val sample = SustainableAbrPolicy.Sample(now, observation.bytes, submittedTarget, requested,
             BitratePolicy.rangeFor(quality, fps).minBps, valid, pressure)
-        val decision = asi.evaluateIndependentNetwork(id, sample, quality, fps, enabled).independentBitrates.getValue(id)
+        val decision = asi.evaluateIndependentNetwork(id, sample, quality, fps, enabled, transportProgress).independentBitrates.getValue(id)
         val target = decision.commandedBps ?: return Outcome(null, false, verification ?: decision.reason, verification != null)
         val commandId = decision.commandId ?: return Outcome(null, false, "Command identity unavailable")
         val success = asi.executeBitrate(clock(), id, commandId, clock, retune)

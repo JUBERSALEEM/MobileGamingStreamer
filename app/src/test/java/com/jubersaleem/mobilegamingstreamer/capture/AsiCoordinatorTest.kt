@@ -16,6 +16,58 @@ class AsiCoordinatorTest {
         pressure: Boolean = false) = AsiCoordinator.NetworkInput(valid, action, 8_000_000, 4_000_000,
         proposed, "policy recommendation", pressure, healthy = action == AsiCoordinator.BitrateAction.UP)
 
+    @Test fun independentNetworkAssessmentNeedsEveryFreshGroupAndSocketProgress() {
+        val asi = AsiCoordinator()
+        asi.observeMemory(0, false)
+        asi.updateThermal(0, thermal(0))
+        asi.updateGroups(0, listOf(group("one", shared = false), group("two", shared = false)), true)
+        asi.observeIndependentTransport("one", 1, true, false, true)
+        assertEquals(AsiCoordinator.Risk.UNKNOWN, asi.snapshot().networkRisk)
+        asi.observeIndependentTransport("two", 2, true, false, false)
+        assertEquals(AsiCoordinator.Risk.UNKNOWN, asi.snapshot().networkRisk)
+        asi.observeIndependentTransport("two", 3, true, false, true)
+        assertEquals(AsiCoordinator.Risk.CLEAR, asi.snapshot().networkRisk)
+        assertTrue(asi.snapshot().recoveryEligible)
+        asi.observeIndependentTransport("one", 4, true, true, true)
+        assertEquals(AsiCoordinator.Risk.CAUTION, asi.snapshot().networkRisk)
+        assertFalse(asi.snapshot().recoveryEligible)
+        asi.resetIndependentNetwork("one", 5)
+        assertEquals(AsiCoordinator.Risk.UNKNOWN, asi.snapshot().networkRisk)
+        asi.observeMemory(20_000, false)
+        assertEquals(AsiCoordinator.Risk.UNKNOWN, asi.snapshot().networkRisk)
+    }
+
+    @Test fun independentManualIncreaseRequiresFreshProgressAndRechecksPressureBeforeSetter() {
+        val asi = AsiCoordinator()
+        asi.observeMemory(0, false); asi.updateThermal(0, thermal(0))
+        asi.updateGroups(1, listOf(group("a", shared = false)), true)
+        val request = AsiCoordinator.ManualBitrateRequest("a", 6_000_000, 4_000_000, false)
+        assertNull(asi.requestManualBitrates(2, listOf(request)).manualBitrates.getValue("a").commandId)
+        asi.observeIndependentTransport("a", 3, true, false, false)
+        assertNull(asi.requestManualBitrates(4, listOf(request)).manualBitrates.getValue("a").commandId)
+        asi.observeIndependentTransport("a", 5, true, false, true)
+        val accepted = asi.requestManualBitrates(6, listOf(request)).manualBitrates.getValue("a")
+        asi.observeIndependentTransport("a", 7, true, true, true)
+        var calls = 0
+        assertFalse(asi.executeBitrate(8, "a", accepted.commandId!!) { calls++; true })
+        assertEquals(0, calls)
+        val down = asi.requestManualBitrates(9, listOf(request.copy(requestedBps = 2_000_000))).manualBitrates.getValue("a")
+        assertTrue(asi.executeBitrate(10, "a", down.commandId!!) { calls++; true })
+        assertEquals(1, calls)
+    }
+
+    @Test fun mixedSharedAndIndependentInputsDoNotHidePressureOrMissingEvidence() {
+        val asi = AsiCoordinator()
+        asi.updateThermal(0, thermal(0))
+        asi.updateGroups(0, listOf(group(), group("independent", shared = false)), true)
+        asi.updateNetwork(1, network(AsiCoordinator.BitrateAction.HOLD).copy(healthy = true))
+        assertEquals(AsiCoordinator.Risk.UNKNOWN, asi.snapshot().networkRisk)
+        asi.observeIndependentTransport("independent", 2, true, true, false)
+        assertEquals(AsiCoordinator.Risk.CAUTION, asi.snapshot().networkRisk)
+        asi.observeIndependentTransport("independent", 3, true, false, true)
+        assertEquals(AsiCoordinator.Risk.CLEAR, asi.snapshot().networkRisk)
+    }
+
     @Test fun simultaneousPressureAcceptsReductionButRejectsBitrateRecovery() {
         val asi = AsiCoordinator()
         asi.updateThermal(0, thermal(0, status = 3, headroom = .95f, preview = 30))
@@ -136,6 +188,8 @@ class AsiCoordinatorTest {
             asi.observeMemory(now, false)
             asi.updateThermal(now, thermal(now))
             asi.updateNetwork(now, network(AsiCoordinator.BitrateAction.HOLD).copy(healthy = true))
+            // The aggregate assessment also requires fresh workload membership.
+            asi.updateGroups(now, listOf(group(proposed = 30)), true)
         }
         assertEquals(AsiCoordinator.Risk.CLEAR, asi.snapshot().networkRisk)
         assertEquals(45, asi.updateGroups(90_004, listOf(group()), true).groups.getValue("shared").commandedFps)
@@ -249,6 +303,8 @@ class AsiCoordinatorTest {
         asi.observeMemory(0, false)
         asi.updateThermal(0, thermal(0))
         asi.updateGroups(1, listOf(group("slow", 30, 1, true, false), group("healthy", shared = false)), true)
+        asi.observeIndependentTransport("slow", 1, true, true, true)
+        asi.observeIndependentTransport("healthy", 1, true, false, true)
         val decisions = asi.requestManualBitrates(2, listOf(
             AsiCoordinator.ManualBitrateRequest("slow", 6_000_000, 4_000_000, false),
             AsiCoordinator.ManualBitrateRequest("healthy", 6_000_000, 4_000_000, false)))

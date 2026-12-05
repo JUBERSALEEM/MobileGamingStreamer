@@ -29,7 +29,7 @@ internal class AsiControlFeed(private val sink: (Snapshot) -> Unit) {
             history.addLast(Event(plan.atMs, title, detail))
         }
         if (previous == null || previous.state != plan.state || previous.thermalRisk != plan.thermalRisk || previous.networkRisk != plan.networkRisk) {
-            event("ASI state", "${plan.state.name.lowercase().replace('_', ' ')} · thermal ${plan.thermalRisk.name.lowercase()} · shared network ${plan.networkRisk.name.lowercase()}")
+            event("ASI state", "${plan.state.name.lowercase().replace('_', ' ')} · thermal ${plan.thermalRisk.name.lowercase()} · local network ${plan.networkRisk.name.lowercase()}")
         }
         if (previous != null && previous.previewFps != plan.previewFps)
             event("Preview policy", "Planned local preview cap ${plan.previewFps} fps; visual pacing is not independently verified")

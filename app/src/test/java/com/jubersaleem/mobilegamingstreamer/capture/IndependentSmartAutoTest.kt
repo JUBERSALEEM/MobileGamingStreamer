@@ -11,6 +11,48 @@ class IndependentSmartAutoTest {
         IndependentSmartAuto.Observation(generation, n * 625_000L, if (pressure) 100 else 0, 90,
             if (pressure) n.toLong() else 0, 0, EncoderOutputCounter.Snapshot(n * 150L, n * 1_000_000L), live, true)
 
+    @Test fun disabledAutoStillObservesTransportAndManualCodecOutputWithoutIssuingAutoCommands() {
+        val asi = AsiCoordinator(); val auto = IndependentSmartAuto(asi); var calls = 0
+        asi.updateGroups(0, listOf(AsiCoordinator.GroupInput("a", 30, 30, 2, false)), true)
+        val manual = asi.requestManualBitrates(0, listOf(AsiCoordinator.ManualBitrateRequest("a", 6_000_000, 8_000_000, false)))
+        assertTrue(asi.executeBitrate(0, "a", manual.manualBitrates.getValue("a").commandId!!) { true })
+        for (n in 1..4) {
+            asi.updateGroups(n * 5_000L, listOf(AsiCoordinator.GroupInput("a", 30, 30, 2, false)), true)
+            auto.tick("a", n * 5_000L, observation(n, pressure = false), 8_000_000, 6_000_000, "1080p", 30, false) { calls++; true }
+        }
+        assertEquals(0, calls)
+        assertNotNull(asi.snapshot().executedBitrates.getValue("a").output)
+        assertEquals(AsiCoordinator.Risk.CLEAR, asi.snapshot().networkRisk)
+        assertEquals(true, asi.snapshot().independentNetworks.getValue("a").transportProgress)
+    }
+
+    @Test fun silentOrResetSocketCannotBeReportedAsClearEvenWithCodecProgress() {
+        val asi = AsiCoordinator(); val auto = IndependentSmartAuto(asi)
+        asi.updateGroups(0, listOf(AsiCoordinator.GroupInput("a", 30, 30, 2, false)), true)
+        auto.tick("a", 0, observation(0, pressure = false), 8_000_000, 8_000_000, "1080p", 30, true) { false }
+        auto.tick("a", 5_000, observation(1, pressure = false).copy(bytes = 0), 8_000_000, 8_000_000, "1080p", 30, true) { false }
+        assertEquals(AsiCoordinator.Risk.UNKNOWN, asi.snapshot().networkRisk)
+        auto.tick("a", 10_000, observation(2, pressure = false), 8_000_000, 8_000_000, "1080p", 30, true) { false }
+        assertEquals(AsiCoordinator.Risk.CLEAR, asi.snapshot().networkRisk)
+        auto.tick("a", 15_000, observation(3, pressure = false).copy(bytes = 1), 8_000_000, 8_000_000, "1080p", 30, true) { false }
+        assertEquals(AsiCoordinator.Risk.UNKNOWN, asi.snapshot().networkRisk)
+    }
+
+    @Test fun independentManualIncreaseRechecksCurrentTransportEvenWithAutoDisabled() {
+        val auto = IndependentSmartAuto(AsiCoordinator())
+        auto.tick("a", 0, observation(0, pressure = false), 8_000_000, 6_000_000, "1080p", 30, false) { false }
+        auto.tick("a", 5_000, observation(1, pressure = false), 8_000_000, 6_000_000, "1080p", 30, false) { false }
+        val current = observation(1, pressure = false)
+        assertTrue(auto.clearForIncrease("a", 5_000, current))
+        assertFalse(auto.clearForIncrease("a", 5_001, current.copy(generation = 2)))
+        assertFalse(auto.clearForIncrease("a", 5_001, current.copy(live = false)))
+        assertFalse(auto.clearForIncrease("a", 5_001, current.copy(captureHealthy = false)))
+        assertFalse(auto.clearForIncrease("a", 5_001, current.copy(droppedVideo = 1)))
+        assertFalse(auto.clearForIncrease("a", 5_001, current.copy(queued = current.queueHighWater)))
+        assertFalse(auto.clearForIncrease("a", 5_001, current.copy(bytes = 0)))
+        assertFalse(auto.clearForIncrease("a", 20_001, current))
+    }
+
     @Test fun congestionExecutesOnlyTheAffectedEncoderAndRecordsPostCommandCodecEvidence() {
         val asi = AsiCoordinator(); val auto = IndependentSmartAuto(asi)
         val calls = mutableListOf<Pair<String, Int>>()
@@ -110,7 +152,7 @@ class IndependentSmartAutoTest {
             asi.updateGroups(now, listOf(AsiCoordinator.GroupInput("a", 30, 30, 2, false)), true)
             val sample = SustainableAbrPolicy.Sample(now, n * 3_750_000L, 6_000_000,
                 8_000_000, 4_000_000, true, false)
-            last = asi.evaluateIndependentNetwork("a", sample, "1080p", 30, true).independentBitrates.getValue("a")
+            last = asi.evaluateIndependentNetwork("a", sample, "1080p", 30, true, transportProgress = true).independentBitrates.getValue("a")
             if (last.commandedBps != null) break
         }
         assertEquals(6_900_000, last!!.commandedBps)

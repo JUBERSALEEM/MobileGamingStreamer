@@ -68,8 +68,8 @@ internal object AsiControlModel {
         if (commands.isEmpty()) commands += Row("Bitrate commands", "No successful setter recorded in this session")
         val recovery = when {
             plan.rejected.isNotEmpty() -> "A recent recovery or command was held by safety evidence or cooldown."
-            plan.recoveryEligible -> "Shared-path recovery gates currently clear; changes still require policy cooldown and execution checks."
-            else -> "Shared-path recovery gates not clear or not measured; independent groups use their own gates."
+            plan.recoveryEligible -> "Local recovery inputs currently clear across observed groups; changes still require per-group policy cooldown and execution checks."
+            else -> "Local recovery inputs are not all clear or not measured; each group has separate execution gates."
         }
         return View(plan.state.name.lowercase().replace('_', ' '), detail, signals, workload, commands, recovery, snapshot.history.reversed())
     }

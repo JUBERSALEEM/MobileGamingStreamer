@@ -13,6 +13,8 @@ class AsiManualBitrateActuationTest {
         asi.updateGroups(1, listOf(
             AsiCoordinator.GroupInput("a", 60, 60, 2, false),
             AsiCoordinator.GroupInput("b", 60, 60, 2, false)), true)
+        asi.observeIndependentTransport("a", 1, true, false, true)
+        asi.observeIndependentTransport("b", 1, true, false, true)
         val groups = listOf(
             AsiManualBitrateActuation.Group(AsiCoordinator.ManualBitrateRequest("a", 6_000_000, 4_000_000, false), listOf("a", "a-child")),
             AsiManualBitrateActuation.Group(AsiCoordinator.ManualBitrateRequest("b", 6_000_000, 4_000_000, false), listOf("b")))

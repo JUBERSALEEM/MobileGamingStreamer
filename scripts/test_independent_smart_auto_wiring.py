@@ -39,6 +39,9 @@ class IndependentSmartAutoWiring(unittest.TestCase):
         self.assertIn('manualBitrateTargets.putAll(result.submittedGroups)', engine)
         self.assertIn('manualBitrateTargets[member.id] = outcome.target', engine)
         controller = (CAP / 'IndependentSmartAuto.kt').read_text()
-        self.assertIn('if (!enabled || observation == null || !observation.live || !observation.captureHealthy)', controller)
+        self.assertIn('if (observation == null || !observation.live || !observation.captureHealthy)', controller)
+        self.assertIn('asi.evaluateIndependentNetwork(id, sample, quality, fps, enabled, transportProgress)', controller)
+        coordinator = (CAP / 'AsiCoordinator.kt').read_text()
+        self.assertIn('else { policy.resetEvidence(); SustainableAbrPolicy.Decision.Hold }', coordinator)
 
 if __name__ == '__main__': unittest.main()

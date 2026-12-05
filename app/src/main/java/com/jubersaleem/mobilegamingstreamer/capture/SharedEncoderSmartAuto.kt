@@ -72,7 +72,8 @@ internal class SharedEncoderSmartAuto(private val asi: AsiCoordinator) {
         group.mixedPressure = mixed
         if (!enabled || mixed) {
             asi.resetIndependentNetwork(id, now)
-            asi.observeIndependentTransport(id, now, window != null && window.frames > 0 && window.bytes > 0, pressured > 0)
+            asi.observeIndependentTransport(id, now, window != null && window.frames > 0 && window.bytes > 0,
+                pressured > 0, rates.all { it.second > 0 })
             return IndependentSmartAuto.Outcome(null, false, verification ?: if (mixed)
                 "One shared destination is congested; local backlog is isolated and the common encoder target is held"
                 else "Shared destination pressure cleared; gathering recovery evidence", changedMixed || verification != null)
@@ -83,7 +84,7 @@ internal class SharedEncoderSmartAuto(private val asi: AsiCoordinator) {
         val valid = window != null && window.frames > 0 && window.bytes > 0 && limiting != null && requested > 0 && submittedTarget > 0
         val sample = SustainableAbrPolicy.Sample(now, 0, submittedTarget, requested,
             BitratePolicy.rangeFor(quality, fps).minBps, valid, pressured > 0, limiting?.second, slot)
-        val decision = asi.evaluateIndependentNetwork(id, sample, quality, fps, true).independentBitrates.getValue(id)
+        val decision = asi.evaluateIndependentNetwork(id, sample, quality, fps, true, rates.all { it.second > 0 }).independentBitrates.getValue(id)
         val target = decision.commandedBps ?: return IndependentSmartAuto.Outcome(null, false,
             verification ?: decision.reason, verification != null || changedMixed)
         val commandId = decision.commandId ?: return IndependentSmartAuto.Outcome(null, false, "Command identity unavailable")
