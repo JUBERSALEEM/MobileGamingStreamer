@@ -19,7 +19,7 @@ internal class AsiCoordinator {
         val recommendedSlots: Int, val commandedSlots: Int, val reason: String)
     data class NetworkInput(val valid: Boolean, val action: BitrateAction,
         val requestedBps: Int, val appliedBps: Int, val proposedBps: Int?, val reason: String,
-        val pressure: Boolean = false)
+        val pressure: Boolean = false, val healthy: Boolean = false)
     data class BitratePlan(val requestedBps: Int, val recommendedBps: Int?, val commandedBps: Int?,
         val appliedBps: Int, val result: String, val reason: String)
     data class Plan(val sequence: Long = 0, val atMs: Long = 0, val state: State = State.INITIALIZING,
@@ -36,6 +36,7 @@ internal class AsiCoordinator {
     // Unknown network is not evidence of recovery after observed congestion.
     // Before any observed pressure, however, ABR may be deliberately disabled.
     private var networkPressureLatched = false
+    private var networkHealthySince: Long? = null
     private var captureHealthy: Boolean? = null
     private var groupsAtMs: Long? = null
     private var lastPreviewRecoveryMs: Long? = null
@@ -131,16 +132,22 @@ internal class AsiCoordinator {
      * both the existing ABR hysteresis and clear thermal/capture/group conditions. */
     @Synchronized fun updateNetwork(now: Long, input: NetworkInput): Plan {
         require(now >= 0)
+        val priorNetworkAt = networkAtMs
         networkAtMs = now
+        val pressure = input.action == BitrateAction.DOWN || input.pressure
+        if (!input.valid || !input.healthy || pressure || age(now, priorNetworkAt)?.let { it > 15_000 } == true)
+            networkHealthySince = null
+        if (input.valid && input.healthy && !pressure && networkHealthySince == null) networkHealthySince = now
+        val stableHealthy = networkHealthySince?.let { now - it >= 90_000 } == true
         networkRisk = when {
             !input.valid -> Risk.UNKNOWN
-            input.action == BitrateAction.DOWN || input.pressure -> Risk.CAUTION
-            input.action == BitrateAction.UP -> Risk.CLEAR
-            networkRisk == Risk.CAUTION -> Risk.CAUTION
+            pressure -> Risk.CAUTION
+            input.action == BitrateAction.UP || stableHealthy -> Risk.CLEAR
+            networkPressureLatched -> Risk.CAUTION
             else -> Risk.CLEAR
         }
         if (networkRisk == Risk.CAUTION) networkPressureLatched = true
-        if (networkRisk == Risk.CLEAR && input.action == BitrateAction.UP) networkPressureLatched = false
+        if (networkRisk == Risk.CLEAR && (input.action == BitrateAction.UP || stableHealthy)) networkPressureLatched = false
         val target = input.proposedBps?.coerceAtMost(input.requestedBps)
         val allowUp = networkRisk == Risk.CLEAR && thermalRisk(now) == Risk.CLEAR && captureHealthy == true &&
             age(now, groupsAtMs)?.let { it <= 15_000 } == true && prior.groups.isNotEmpty() &&

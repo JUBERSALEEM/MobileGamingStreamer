@@ -105,6 +105,20 @@ class AsiCoordinatorTest {
         assertEquals(45, asi.updateGroups(120_004, listOf(group()), true).groups.getValue("shared").commandedFps)
     }
 
+    @Test fun pressureLatchClearsOnSustainedHealthyDeliveryEvenAtBitrateCeiling() {
+        val asi = AsiCoordinator()
+        asi.updateThermal(0, thermal(0))
+        asi.updateGroups(1, listOf(group(proposed = 30)), true)
+        asi.updateNetwork(2, network(AsiCoordinator.BitrateAction.HOLD, pressure = true))
+        for (time in 0L..90_000L step 10_000L) {
+            val now = time + 3
+            asi.updateThermal(now, thermal(now))
+            asi.updateNetwork(now, network(AsiCoordinator.BitrateAction.HOLD).copy(healthy = true))
+        }
+        assertEquals(AsiCoordinator.Risk.CLEAR, asi.snapshot().networkRisk)
+        assertEquals(45, asi.updateGroups(90_004, listOf(group()), true).groups.getValue("shared").commandedFps)
+    }
+
     @Test fun newSessionDetachesOldGroupsAndPreservesPreviewSafety() {
         val old = AsiCoordinator()
         old.updateThermal(0, thermal(0, status = 4, preview = 15))

@@ -1287,7 +1287,8 @@ class RtmpBroadcastService : Service() {
         val asi = ThermalWorkloadMonitor.asi
         val plan = asi.updateNetwork(nowMs, AsiCoordinator.NetworkInput(valid, action,
             requestedBitrateBps, appliedBitrateBps, target, reason,
-            pressure = healthMonitor.state == StreamHealth.DEGRADED || healthMonitor.state == StreamHealth.STALLED))
+            pressure = healthMonitor.state == StreamHealth.DEGRADED || healthMonitor.state == StreamHealth.STALLED,
+            healthy = healthMonitor.state == StreamHealth.HEALTHY))
         val command = plan.bitrate?.commandedBps
         if (command != null) {
             val previous = appliedBitrateBps
