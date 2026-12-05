@@ -41,12 +41,12 @@ import com.jubersaleem.mobilegamingstreamer.product.MgsPillToggle
  * The Stream tab: one screen to go live.
  *
  * Layout, top to bottom:
- * 1. Broadcast metadata and selected scene.
+ * 1. Real session status and GO LIVE / STOP, with actionable failures.
  * 2. Where to stream: one row per destination, each with a toggle.
  *    YouTube is connected from Accounts. RTMP destinations are added,
  *    edited and removed here, in one dialog.
- * 3. Honest status and GO LIVE / STOP, after routing.
- * 4. One link to quality and encoder settings.
+ * 3. Broadcast metadata, selected scene and configuration preview.
+ * 4. Links to startup and encoder settings.
  *
  * Every value comes from the shell's real state. Nothing is invented.
  */
@@ -114,62 +114,43 @@ fun StreamControlCentrePage(
     val editing = editingId?.let { id -> customDestinations.firstOrNull { it.id == id } }
 
     Column(verticalArrangement = Arrangement.spacedBy(14.compactSpace)) {
-        // Reading order follows the reference: composition metadata, routing, then the action.
-        ClaySurface(shape = RoundedCornerShape(28.dp)) {
-            Column(Modifier.fillMaxWidth().padding(16.compactSpace), verticalArrangement = Arrangement.spacedBy(14.compactSpace)) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        ClaySectionLabel("Broadcast metadata")
-                        Text("Stream details", color = p.text, fontSize = 18.compactSp, fontWeight = FontWeight.ExtraBold)
-                    }
-                    ClayButton("Edit", onOpenBroadcastManager, style = ClayButtonStyle.Raised, icon = Icons.Rounded.Edit)
-                }
-                Column(Modifier.fillMaxWidth().then(if (p.material == MgsMaterial.NEUMORPHISM)
-                    clayInsetModifier(RoundedCornerShape(24.dp))
-                    else Modifier.clayMaterial(p, RoundedCornerShape(24.dp), p.elevated, rank = ClayRank.Control, drop = false))
-                    .padding(12.compactSpace),
-                    verticalArrangement = Arrangement.spacedBy(8.compactSpace)) {
-                    Text(broadcastTitle.ifBlank { "Untitled broadcast" }, color = p.text, fontSize = 16.compactSp, fontWeight = FontWeight.Bold)
-                    Text("${gameName.ifBlank { "No game selected" }} · ${activeSceneName ?: "No scene selected"}",
-                        color = p.muted, fontSize = 12.compactSp, lineHeight = 17.compactLineSp)
-                }
-            }
-        }
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                ClaySectionLabel("Broadcast routing")
-                Text("Streaming destinations", color = p.text, fontSize = 18.compactSp, fontWeight = FontWeight.ExtraBold)
-            }
-            ClayStatusPill("${destinations.count { it.enabled }} SELECTED", ClayTone.Accent)
-        }
-        destinations.forEach { dest ->
-            ClaySurface(shape = RoundedCornerShape(50), depth = ClayDepth.Subtle) {
-                Row(Modifier.fillMaxWidth().padding(12.compactSpace), horizontalArrangement = Arrangement.spacedBy(12.compactSpace),
+        // The live action and real session status are the first panel, as in the
+        // supplied control-centre reference. All destinations remain editable below.
+        ClaySurface(shape = RoundedCornerShape(32.dp), depth = ClayDepth.Deep) {
+            Column(Modifier.fillMaxWidth().padding(16.compactSpace),
+                verticalArrangement = Arrangement.spacedBy(12.compactSpace)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.compactSpace),
                     verticalAlignment = Alignment.CenterVertically) {
-                    NeuPlatformMark(dest.initial, p.primaryInk)
-                    DestinationRow(dest,
-                        onToggle = { on -> onToggleDestination(dest.id, on) },
-                        onOpen = {
-                            if (dest.id == CustomDestinationPolicy.YOUTUBE_ID) {
-                                if (!dest.selectable) onConnectYouTube()
-                            } else { editingId = dest.id; showEditor = true }
-                        })
+                    if (broadcastStarting && !broadcastActive)
+                        CircularProgressIndicator(Modifier.size(20.dp), color = p.primary, strokeWidth = 2.dp)
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.compactSpace)) {
+                        ClaySectionLabel("Broadcast session")
+                        Text(text = status, color = if (kind == BroadcastStatusKind.ERROR) p.dangerDeep else p.text,
+                            fontSize = 14.compactSp, fontWeight = FontWeight.SemiBold, lineHeight = 19.compactLineSp)
+                        if (!broadcastActive && !broadcastStarting && goLiveBlockReason != null && goLiveBlockReason != status)
+                            Text(goLiveBlockReason, color = p.muted, fontSize = 11.compactSp, lineHeight = 16.compactLineSp)
+                        directPhaseLine(directPhase, directPhaseDetail)?.let { Text(it, color = p.muted, fontSize = 11.compactSp) }
+                    }
+                    ClayStatusPill(stateLabel, tone)
                 }
+                if (broadcastActive && isCaptureInterruptedPhase(capturePhase))
+                    CaptureInterruptionBanner(capturePhase, onReconnectCapture)
+                if (broadcastActive) ClayButton("STOP", onStopLive, style = ClayButtonStyle.Raised, modifier = Modifier.fillMaxWidth())
+                else ClayButton(if (broadcastStarting) "PREPARING STREAM…" else "GO LIVE", onGoLive,
+                    enabled = canGoLive && !broadcastStarting, modifier = Modifier.fillMaxWidth())
+                if (broadcastStarting && !broadcastActive)
+                    ClayButton(label = "CANCEL STARTUP", onClick = onStopLive, style = ClayButtonStyle.Raised, modifier = Modifier.fillMaxWidth())
+                Text("GO LIVE asks Android for screen-sharing consent. Choose Share One App or Share Entire Screen before publishing to the selected destinations.",
+                    color = p.muted, fontSize = 11.compactSp, lineHeight = 16.compactLineSp)
             }
         }
-        ClayButton("ADD RTMP DESTINATION", { editingId = null; showEditor = true },
-            style = ClayButtonStyle.Raised, icon = Icons.Rounded.Add, modifier = Modifier.fillMaxWidth())
-        if (destinations.none { it.enabled }) Text(
-            "Connect YouTube in Accounts, or add an RTMP destination and turn its switch on.",
-            color = p.muted, fontSize = 12.compactSp, lineHeight = 17.compactLineSp)
-        qualityContent?.invoke()
         if (broadcastActive || broadcastStarting) {
             val previewBudget by com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.state.collectAsState()
             val outputChanges by com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.outputState.collectAsState()
             val summary = liveGuidance(capturePhase, qualityUi.health, qualityUi.encoderOk,
                 qualityUi.abrEnabled, previewBudget.constrained, qualityUi.abrProof, streamAudioMuted)
-            ClaySurface(shape = RoundedCornerShape(24.compactCorner)) {
-                Column(Modifier.fillMaxWidth().padding(14.compactSpace), verticalArrangement = Arrangement.spacedBy(6.compactSpace)) {
+            ClaySurface(shape = RoundedCornerShape(32.dp), depth = ClayDepth.Deep) {
+                Column(Modifier.fillMaxWidth().padding(16.compactSpace), verticalArrangement = Arrangement.spacedBy(8.compactSpace)) {
                     ClaySectionLabel(if (streamingMode == StreamingMode.AUTO) "Smart Auto · live guidance" else "Live guidance · ${streamingMode.label}")
                     Text(summary.headline, color = p.text, fontSize = 16.compactSp, fontWeight = FontWeight.Bold)
                     Text(summary.detail, color = p.muted, fontSize = 12.compactSp, lineHeight = 17.compactLineSp)
@@ -179,29 +160,61 @@ fun StreamControlCentrePage(
                 }
             }
         }
-        // Always render the real status, including idle denial/cancellation results.
-        run {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.compactSpace), verticalAlignment = Alignment.CenterVertically) {
-                if (broadcastStarting && !broadcastActive) CircularProgressIndicator(Modifier.size(20.dp), color = p.primary, strokeWidth = 2.dp)
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.compactSpace)) {
-                    Text(text = status,
-                        color = if (kind == BroadcastStatusKind.ERROR) p.dangerDeep else p.muted, fontSize = 12.compactSp, lineHeight = 17.compactLineSp)
-                    if (!broadcastActive && !broadcastStarting && goLiveBlockReason != null && goLiveBlockReason != status)
-                        Text(goLiveBlockReason, color = p.muted, fontSize = 11.compactSp, lineHeight = 16.compactLineSp)
-                    directPhaseLine(directPhase, directPhaseDetail)?.let { Text(it, color = p.muted, fontSize = 11.compactSp) }
+        ClaySurface(shape = RoundedCornerShape(32.dp), depth = ClayDepth.Deep) {
+            Column(Modifier.fillMaxWidth().padding(16.compactSpace), verticalArrangement = Arrangement.spacedBy(12.compactSpace)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        ClaySectionLabel("Broadcast routing")
+                        Text("Streaming destinations", color = p.text, fontSize = 18.compactSp, fontWeight = FontWeight.ExtraBold)
+                    }
+                    ClayStatusPill("${destinations.count { it.enabled }} SELECTED", ClayTone.Accent)
                 }
-                ClayStatusPill(stateLabel, tone)
+                destinations.forEach { dest ->
+                    Row(Modifier.fillMaxWidth().clayMaterial(p, RoundedCornerShape(24.dp), p.inset,
+                        relief = ClayRelief.Concave, rank = ClayRank.Control, drop = false)
+                        .padding(12.compactSpace), horizontalArrangement = Arrangement.spacedBy(12.compactSpace),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        NeuPlatformMark(dest.initial, p.primaryInk)
+                        DestinationRow(dest,
+                            onToggle = { on -> onToggleDestination(dest.id, on) },
+                            onOpen = {
+                                if (dest.id == CustomDestinationPolicy.YOUTUBE_ID) {
+                                    if (!dest.selectable) onConnectYouTube()
+                                } else { editingId = dest.id; showEditor = true }
+                            })
+                    }
+                }
+                outputPlanLine?.takeIf { it.isNotBlank() }?.let {
+                    Text("Configured outputs · $it", color = p.muted, fontSize = 11.compactSp, lineHeight = 16.compactLineSp)
+                    Text("Configuration preview only; encoder preparation follows consent. Check delivery on the receiving platform.",
+                        color = p.muted, fontSize = 10.compactSp, lineHeight = 15.compactLineSp)
+                }
+                ClayButton("ADD RTMP DESTINATION", { editingId = null; showEditor = true },
+                    style = ClayButtonStyle.Raised, icon = Icons.Rounded.Add, modifier = Modifier.fillMaxWidth())
+                if (destinations.none { it.enabled }) Text(
+                    "Connect YouTube in Accounts, or add an RTMP destination and turn its switch on.",
+                    color = p.muted, fontSize = 12.compactSp, lineHeight = 17.compactLineSp)
             }
         }
-        if (broadcastActive && isCaptureInterruptedPhase(capturePhase))
-            CaptureInterruptionBanner(capturePhase, onReconnectCapture)
-        if (broadcastActive) ClayButton("STOP", onStopLive, style = ClayButtonStyle.Raised, modifier = Modifier.fillMaxWidth())
-        else ClayButton(if (broadcastStarting) "PREPARING STREAM…" else "GO LIVE", onGoLive,
-            enabled = canGoLive && !broadcastStarting, modifier = Modifier.fillMaxWidth())
-        if (broadcastStarting && !broadcastActive)
-            ClayButton(label = "CANCEL STARTUP", onClick = onStopLive, style = ClayButtonStyle.Raised, modifier = Modifier.fillMaxWidth())
-        Text("GO LIVE asks Android for screen-sharing consent. Choose Share One App or Share Entire Screen before publishing to the selected destinations.",
-            color = p.muted, fontSize = 11.compactSp, lineHeight = 16.compactLineSp)
+        ClaySurface(shape = RoundedCornerShape(32.dp), depth = ClayDepth.Deep) {
+            Column(Modifier.fillMaxWidth().padding(16.compactSpace), verticalArrangement = Arrangement.spacedBy(12.compactSpace)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        ClaySectionLabel("Broadcast metadata")
+                        Text("Stream details", color = p.text, fontSize = 18.compactSp, fontWeight = FontWeight.ExtraBold)
+                    }
+                    ClayButton("Edit", onOpenBroadcastManager, style = ClayButtonStyle.Raised, icon = Icons.Rounded.Edit)
+                }
+                Column(Modifier.fillMaxWidth().clayMaterial(p, RoundedCornerShape(24.dp), p.inset,
+                    relief = ClayRelief.Concave, rank = ClayRank.Control, drop = false).padding(12.compactSpace),
+                    verticalArrangement = Arrangement.spacedBy(8.compactSpace)) {
+                    Text(broadcastTitle.ifBlank { "Untitled broadcast" }, color = p.text, fontSize = 16.compactSp, fontWeight = FontWeight.Bold)
+                    Text("${gameName.ifBlank { "No game selected" }} · ${activeSceneName ?: "No scene selected"}",
+                        color = p.muted, fontSize = 12.compactSp, lineHeight = 17.compactLineSp)
+                }
+            }
+        }
+        qualityContent?.invoke()
         if (destinations.count { it.enabled } > 1) {
             ClayButton("SAME OUTPUT FOR SELECTED PLATFORMS", onMatchSelectedOutputs,
                 enabled = !broadcastActive && !broadcastStarting, style = ClayButtonStyle.Raised,

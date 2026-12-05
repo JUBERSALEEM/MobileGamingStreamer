@@ -8,6 +8,7 @@ import androidx.compose.ui.graphics.toArgb
  * Light/Dark/System; persisted enum keys remain compatible with previous builds.
  */
 enum class StudioPalette(val label: String, val spec: StudioSpec?) {
+    MATTE_BLACK("Matte Black", null),
     DEFAULT("Lavender Clay", null),
     SLATE(
         "Sky Blue",
@@ -61,6 +62,14 @@ enum class StudioPalette(val label: String, val spec: StudioSpec?) {
 
     /** Resolve both modes explicitly; no colour family silently forces dark UI. */
     fun palette(darkTheme: Boolean): MgsPalette {
+        // Neutral sculpted plates and restrained white actions, while status
+        // colors retain their semantic meaning. Explicit light mode still works.
+        if (this == MATTE_BLACK) return if (!darkTheme) ClayPalette else ClayDarkPalette.copy(
+            surface = Color(0xFF15161A), surfaceDeep = Color(0xFF0A0B0D),
+            elevated = Color(0xFF202126), inset = Color(0xFF08090B),
+            highlight = Color(0xFF34363C), primary = Color(0xFFE6E8EC),
+            primaryDeep = Color(0xFFAEB1B8), primaryInk = Color(0xFFE6E8EC),
+            primarySoft = Color(0xFF202126), onPrimary = Color(0xFF101115))
         val saved = spec ?: return if (darkTheme) ClayDarkPalette else ClayPalette
         val hue = when (this) {
             SLATE -> Color(0xFFBCEAF5)
@@ -70,7 +79,7 @@ enum class StudioPalette(val label: String, val spec: StudioSpec?) {
             OBSIDIAN -> Color(0xFFF5CAE4)
             AMBER -> Color(0xFFFFD9A0)
             IRIS -> Color(0xFFD9C2FF)
-            DEFAULT -> Color(0xFFE3D6FF)
+            DEFAULT, MATTE_BLACK -> Color(0xFFE3D6FF)
         }
         val accent = when (this) {
             SLATE -> Color(0xFF006C88)
@@ -80,7 +89,7 @@ enum class StudioPalette(val label: String, val spec: StudioSpec?) {
             OBSIDIAN -> Color(0xFF903A76)
             AMBER -> Color(0xFFA86200)
             IRIS -> Color(0xFF7C3AED)
-            DEFAULT -> Color(0xFF7030D9)
+            DEFAULT, MATTE_BLACK -> Color(0xFF7030D9)
         }
         return buildStudioPalette(saved.copy(
             surface = if (darkTheme) mixColor(hue, Color(0xFF110D20), .88f) else mixColor(hue, Color.White, .42f),

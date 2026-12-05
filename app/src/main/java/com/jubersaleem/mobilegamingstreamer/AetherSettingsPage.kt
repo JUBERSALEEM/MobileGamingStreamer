@@ -64,6 +64,7 @@ private val CUSTOM_SKY = Color(0xFF0284C7)
 
 /** Dot color for the studio-palette swatches (each palette's accent). */
 private fun paletteDot(palette: StudioPalette): Color = when (palette) {
+    StudioPalette.MATTE_BLACK -> Color(0xFF33353B)
     StudioPalette.DEFAULT -> Color(0xFFC7A8F5)
     StudioPalette.SLATE -> Color(0xFFBCEAF5)
     StudioPalette.PASTEL -> Color(0xFFCDC8FF)

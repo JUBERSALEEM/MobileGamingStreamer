@@ -19,10 +19,19 @@ class ThemePrefsTest {
         assertEquals(.5f, MgsStyleSettings(plateRichness = Float.NaN).clamped().plateRichness, .001f)
     }
 
-    @Test fun decodeDefaultsToSystem() {
-        assertEquals(ThemeMode.SYSTEM, ThemePrefs.decode(null))
+    @Test fun missingPreferenceStartsDarkButSavedSystemRemainsSystem() {
+        assertEquals(ThemeMode.DARK, ThemePrefs.decode(null))
+        assertEquals(ThemeMode.SYSTEM, ThemePrefs.decode("SYSTEM"))
         assertEquals(ThemeMode.SYSTEM, ThemePrefs.decode(""))
         assertEquals(ThemeMode.SYSTEM, ThemePrefs.decode("garbage"))
+    }
+
+    @Test fun matteBlackIsTheMissingDefaultAndEverySavedPaletteStillRoundTrips() {
+        assertEquals(StudioPalette.MATTE_BLACK, ThemePrefs.decodePalette(null))
+        assertEquals(StudioPalette.DEFAULT, ThemePrefs.decodePalette("DEFAULT"))
+        for (palette in StudioPalette.values()) {
+            assertEquals(palette, ThemePrefs.decodePalette(ThemePrefs.encodePalette(palette)))
+        }
     }
 
     @Test fun decodeRecognisesLightAndDark() {

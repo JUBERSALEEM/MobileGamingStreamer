@@ -103,16 +103,22 @@ class StreamScreenStructureTest {
     }
 
     @Test
-    fun metadataAndRoutingPrecedeThePrimaryActionWithoutHidingGuidance() {
+    fun sessionActionLeadsButRoutingMetadataAndGuidanceRemainAccessible() {
         val stream = src("StreamControlCentre.kt")
         val body = stream.substring(stream.indexOf("Column(verticalArrangement"))
-        val metadata = body.indexOf("\"Broadcast metadata\"")
-        val routing = body.indexOf("\"Broadcast routing\"")
+        val status = body.indexOf("text = status")
         val action = body.indexOf("else \"GO LIVE\"")
-        assertTrue(metadata >= 0 && routing > metadata && action > routing)
+        val routing = body.indexOf("\"Broadcast routing\"")
+        val metadata = body.indexOf("\"Broadcast metadata\"")
+        assertTrue(status >= 0 && action > status && routing > action && metadata > routing)
+        assertTrue(body.contains("enabled = canGoLive && !broadcastStarting"))
+        assertTrue(body.contains("CaptureInterruptionBanner(capturePhase, onReconnectCapture)"))
+        assertTrue(body.contains("label = \"CANCEL STARTUP\""))
         assertTrue(body.contains("destinations.none { it.enabled }"))
         assertTrue(body.contains("onOpenStartupGuide"))
         assertTrue(body.contains("onConnectYouTube"))
+        assertTrue(body.contains("Configuration preview only"))
+        assertTrue(body.contains("relief = ClayRelief.Concave"))
     }
 
     @Test

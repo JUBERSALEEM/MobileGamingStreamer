@@ -30,7 +30,9 @@ enum class MgsWallpaper(
     AMBIENT("Ambient", spotRadiusScale = 1f, spots = true, grid = false),
     AURORA("Aurora Mesh", spotRadiusScale = 1.6f, spots = true, grid = false),
     SOFT_MATTE("Soft Matte", spotRadiusScale = 1f, spots = false, grid = false),
-    TACTICAL_GRID("Tactical Grid", spotRadiusScale = 1f, spots = true, grid = true);
+    TACTICAL_GRID("Tactical Grid", spotRadiusScale = 1f, spots = true, grid = true),
+    CONTOUR_SILK("Contour Silk", spotRadiusScale = 1f, spots = true, grid = false),
+    PRISM_BLOOM("Prism Bloom", spotRadiusScale = 1f, spots = true, grid = false);
 
     companion object {
         /** Wallpaper choices in picker order. */
@@ -42,16 +44,22 @@ enum class MgsWallpaper(
     }
 }
 
+enum class MgsGradient { DIAGONAL, HORIZONTAL, VERTICAL, REVERSE_HORIZONTAL, REVERSE_VERTICAL }
+
 data class MgsStyleSettings(
     val wallpaper: MgsWallpaper = MgsWallpaper.AMBIENT,
     /** Backdrop blur radius for glass and hybrid, in dp. 0 turns the blur off. */
     val frostBlurDp: Float = GlassTokens.BLUR_DP,
+    val plateRichness: Float = .5f,
+    val gradient: MgsGradient = MgsGradient.DIAGONAL,
     /** Scale of the neumorphic shadow offset and blur. 1 is the shipped depth. */
     val neuExtrude: Float = 1f
 ) {
     /** Clamps every value into its supported range. Non-finite values reset to the default. */
     fun clamped(): MgsStyleSettings = MgsStyleSettings(
         wallpaper = wallpaper,
+        gradient = gradient,
+        plateRichness = finiteOr(plateRichness, .5f).coerceIn(0f, 1f),
         frostBlurDp = finiteOr(frostBlurDp, GlassTokens.BLUR_DP).coerceIn(FROST_MIN, FROST_MAX),
         neuExtrude = finiteOr(neuExtrude, 1f).coerceIn(EXTRUDE_MIN, EXTRUDE_MAX)
     )
@@ -68,12 +76,15 @@ data class MgsStyleSettings(
 }
 
 enum class StudioPalette(val label: String) {
-    DEFAULT("ProGlass"),
-    SLATE("Tactical Slate"),
-    PASTEL("Soft Pastel"),
-    EMERALD("Neon Emerald"),
-    CORAL("Sunset Coral"),
-    OBSIDIAN("iOS Midnight");
+    MATTE_BLACK("Matte Black"),
+    DEFAULT("Lavender Clay"),
+    SLATE("Sky Blue"),
+    PASTEL("Periwinkle"),
+    EMERALD("Mint Frost"),
+    CORAL("Peach Glow"),
+    OBSIDIAN("Rose Quartz"),
+    AMBER("Amber Clay"),
+    IRIS("Iris Clay");
 
     companion object {
         /** The choice with this picker label. An unknown label falls back to DEFAULT. */

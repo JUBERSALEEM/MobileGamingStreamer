@@ -47,9 +47,10 @@ object ThemePrefs {
     /** Float.toString is locale-independent, so the stored value always uses a dot. */
     fun encodeFloat(value: Float): String = value.toString()
 
-    /** Colour theme. Missing or unknown values fall back to DEFAULT (ProGlass). */
+    /** New installations start in matte black. Explicit saved choices remain untouched. */
     fun decodePalette(raw: String?): StudioPalette {
-        val key = raw?.trim()?.uppercase()
+        if (raw == null) return StudioPalette.MATTE_BLACK
+        val key = raw.trim().uppercase()
         return StudioPalette.values().firstOrNull { it.name == key } ?: StudioPalette.DEFAULT
     }
 
@@ -66,6 +67,7 @@ object ThemePrefs {
     fun encodeMaterial(material: MgsMaterial): String = material.name
 
     fun decode(raw: String?): ThemeMode = when (raw?.trim()?.uppercase()) {
+        null -> ThemeMode.DARK // New installs; a saved SYSTEM selection is still honoured.
         "LIGHT" -> ThemeMode.LIGHT
         "DARK" -> ThemeMode.DARK
         else -> ThemeMode.SYSTEM

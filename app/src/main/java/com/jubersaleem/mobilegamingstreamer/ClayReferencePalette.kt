@@ -9,8 +9,9 @@ import androidx.compose.ui.graphics.Color
 internal fun referenceClayPalette(base: MgsPalette, family: StudioPalette): MgsPalette {
     // Keep the selected dark palette: repainting DEFAULT through the renewed
     // lavender finish silently replaced the near-black palette in the actual app.
-    if (base.isDark) return base
+    if (base.isDark || family == StudioPalette.MATTE_BLACK) return base
     val seed = when (family) {
+        StudioPalette.MATTE_BLACK -> Color(0xFFE4DCF4) // returned above for the light variant
         StudioPalette.DEFAULT -> Color(0xFFD5B8FF)
         StudioPalette.PASTEL -> Color(0xFFC6CAFF)
         StudioPalette.SLATE -> Color(0xFFBAE2F5)

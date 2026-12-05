@@ -101,7 +101,7 @@ class StudioPaletteTest {
 
     @Test
     fun decodeFallsBackToDefaultAndAcceptsEachName() {
-        assertEquals(StudioPalette.DEFAULT, ThemePrefs.decodePalette(null))
+        assertEquals(StudioPalette.MATTE_BLACK, ThemePrefs.decodePalette(null))
         assertEquals(StudioPalette.DEFAULT, ThemePrefs.decodePalette("nonsense"))
         assertEquals(StudioPalette.SLATE, ThemePrefs.decodePalette(" slate "))
         for (choice in StudioPalette.values()) {
