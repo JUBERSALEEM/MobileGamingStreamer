@@ -12,8 +12,19 @@ class AsiSafetyWiring(unittest.TestCase):
         sample = text.split('fun sample()', 1)[1].split('fun stop()', 1)[0]
         self.assertIn('power?.currentThermalStatus', sample)
         self.assertIn('catch (_: RuntimeException) { null }', sample)
-        self.assertIn('policy.update(now, observedStatus, freshHeadroom)', sample)
-        self.assertIn('freshThermalHeadroom(now, headroom, observation.headroomAtMs)', sample)
+        self.assertIn('asi.evaluateThermal(now, observedStatus, now, headroom, observation.headroomAtMs)', sample)
+        coordinator = (SRC / 'capture/AsiCoordinator.kt').read_text()
+        self.assertIn('previewPolicy.update(now, freshStatus, freshThermalHeadroom(now, headroom, headroomAtMs))', coordinator)
+
+    def test_workload_policy_history_is_owned_only_by_coordinator(self):
+        coordinator = (SRC / 'capture/AsiCoordinator.kt').read_text()
+        self.assertIn('private val encodedPolicy = EncodedWorkloadGovernor()', coordinator)
+        self.assertIn('private val mailboxPolicy = PerOutputThermalPolicy()', coordinator)
+        for path in ('capture/DualOutputEngine.kt', 'scene/ReferenceSceneSource.kt'):
+            source = (SRC / path).read_text()
+            self.assertIn('asi.evaluateWorkload(', source)
+            self.assertNotIn('EncodedWorkloadGovernor()', source)
+            self.assertNotIn('PerOutputThermalPolicy()', source)
 
     def test_shared_abr_gates_recovery_on_all_eligible_destinations(self):
         text = (SRC / 'capture/RtmpBroadcastService.kt').read_text()
@@ -21,9 +32,12 @@ class AsiSafetyWiring(unittest.TestCase):
         for required in ('!primaryFailed', '!secondaryFailed', '!slot.failed',
                          'healthMonitor.lastSampleAtMs', 'secondaryHealthMonitor.lastSampleAtMs',
                          'slot.sharedNetworkEvidence', 'SharedNetworkHealth.assess',
-                         'pressure = sharedHealth.pressured, healthy = sharedHealth.healthy',
-                         'if (submitted) abrPolicy.onCommandSubmitted'):
+                         'asi.evaluateNetwork(', 'abrEnabled, sharedHealth',
+                         'asi.recordBitrateResult(nowMs, command, submitted'):
             self.assertIn(required, tick)
+        coordinator = (SRC / 'capture/AsiCoordinator.kt').read_text()
+        self.assertIn('if (succeeded) bitratePolicy.onCommandSubmitted(now, commanded)', coordinator)
+        self.assertNotIn('SustainableAbrPolicy()', text)
 
     def test_decision_history_active_only_for_recording(self):
         text = (SRC / 'diagnostics/PipelineRecording.kt').read_text()

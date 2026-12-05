@@ -82,7 +82,6 @@ class ReferenceSceneSource(context: Context, private val projection: MediaProjec
         var waitingForFresh = true
         val readiness = com.jubersaleem.mobilegamingstreamer.capture.CaptureResizeReadiness()
         val health = com.jubersaleem.mobilegamingstreamer.capture.CaptureFrameHealth(android.os.SystemClock.elapsedRealtime())
-        val governor = com.jubersaleem.mobilegamingstreamer.capture.EncodedWorkloadGovernor()
         val asi = com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.asi
         var nextBudgetMs = 0L
         var swapPressure = false
@@ -189,11 +188,6 @@ class ReferenceSceneSource(context: Context, private val projection: MediaProjec
                     val budgetAt = android.os.SystemClock.elapsedRealtime()
                     if (budgetAt >= nextBudgetMs) {
                         nextBudgetMs = budgetAt + 2_000
-                        val observation = com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.observation
-                        val budget = governor.update(budgetAt, observation.status, observation.atMs,
-                            com.jubersaleem.mobilegamingstreamer.capture.freshThermalHeadroom(
-                                budgetAt, observation.headroom, observation.headroomAtMs), listOf(
-                            com.jubersaleem.mobilegamingstreamer.capture.EncodedWorkloadGovernor.Signal("shared", fps, swapPressure))).getValue("shared")
                         val captureOk = when (health.state) {
                             com.jubersaleem.mobilegamingstreamer.capture.CaptureFrameHealth.State.RUNNING -> true
                             com.jubersaleem.mobilegamingstreamer.capture.CaptureFrameHealth.State.STALLED,
@@ -201,15 +195,19 @@ class ReferenceSceneSource(context: Context, private val projection: MediaProjec
                             com.jubersaleem.mobilegamingstreamer.capture.CaptureFrameHealth.State.STOPPING -> false
                             else -> null
                         }
-                        val plan = asi.updateGroups(budgetAt, listOf(
-                            com.jubersaleem.mobilegamingstreamer.capture.AsiCoordinator.GroupInput(
-                                "shared", fps, budget.fps, 2, swapPressure, sharesNetworkEncoder = true)), captureOk)
-                        clock.setFps(plan.groups.getValue("shared").commandedFps)
-                        com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.publishCaptureHealth(health.state)
-                        com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.publishEncodedCaps(listOf(plan.groups.getValue("shared").commandedFps))
-                        com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.publishOutputs(mapOf(
-                            "shared" to (budget.message + "; capture=" + health.state + "; ASI: " + plan.groups.getValue("shared").reason)))
-                        swapPressure = false
+                        val evaluation = asi.evaluateWorkload(budgetAt, listOf(
+                            com.jubersaleem.mobilegamingstreamer.capture.AsiCoordinator.WorkloadSample(
+                                "shared", fps, outWidth.toLong() * outHeight * fps, swapPressure,
+                                sharesNetworkEncoder = true, hasMailbox = false)), captureOk)
+                        if (evaluation.accepted) {
+                            val plan = evaluation.plan
+                            clock.setFps(plan.groups.getValue("shared").commandedFps)
+                            com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.publishCaptureHealth(health.state)
+                            com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.publishEncodedCaps(listOf(plan.groups.getValue("shared").commandedFps))
+                            com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.publishOutputs(mapOf(
+                                "shared" to (evaluation.explanations.getValue("shared") + "; capture=" + health.state)))
+                            swapPressure = false
+                        }
                     }
                     val now = com.pedro.common.TimeUtils.getCurrentTimeNano()
                     val scene = ReferenceScenes.programme(profile?.sceneId.orEmpty())

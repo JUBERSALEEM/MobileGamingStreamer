@@ -38,8 +38,8 @@ class ConsolidatedStreamingWiring(unittest.TestCase):
         shared = (JAVA/'scene/ReferenceSceneSource.kt').read_text()
         self.assertIn('setFps(encodedBudgets[pipeline.id]?.commandedFps', independent)
         self.assertIn('clock.setFps(plan.groups.getValue("shared").commandedFps)', shared)
-        self.assertIn('asi.updateGroups(', independent)
-        self.assertIn('asi.updateGroups(', shared)
+        self.assertIn('asi.evaluateWorkload(', independent)
+        self.assertIn('asi.evaluateWorkload(', shared)
         self.assertIn('publishEncodedCaps', independent)
         self.assertIn('publishEncodedCaps', shared)
         service = (JAVA/'capture/RtmpBroadcastService.kt').read_text()
@@ -59,9 +59,12 @@ class ConsolidatedStreamingWiring(unittest.TestCase):
         self.assertNotIn('LiveBitrateRetune.apply(', engine)
         self.assertIn('output unverified', service)
         governor = service.split('private fun tickGovernor(nowMs: Long)', 1)[1].split('\n    private fun ', 1)[0]
-        self.assertIn('if (!abrEnabled) SustainableAbrPolicy.Decision.Hold', governor)
-        self.assertIn('asi.updateNetwork(', governor)
+        self.assertIn('asi.evaluateNetwork(', governor)
+        self.assertIn('abrEnabled, sharedHealth', governor)
         self.assertNotIn('if (!abrEnabled ||', governor)
+        coordinator = (JAVA/'capture/AsiCoordinator.kt').read_text()
+        self.assertIn('if (automatic) bitratePolicy.update', coordinator)
+        self.assertIn('else SustainableAbrPolicy.Decision.Hold', coordinator)
 
     def test_shared_capture_does_not_erase_pending_frames_or_renew_wait_on_every_resize(self):
         s = (JAVA/'scene/ReferenceSceneSource.kt').read_text()

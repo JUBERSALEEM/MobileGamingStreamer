@@ -15,7 +15,6 @@ object ThermalWorkloadMonitor {
     val state = mutable.asStateFlow()
     @Volatile var previewFps: Int = 60
         private set
-    private var policy = ThermalWorkloadPolicy()
     // Replaced at service teardown so retired render threads cannot mutate a new session.
     @Volatile private var asiGeneration = 0L
     private fun nextObserver(): (AsiCoordinator.Plan) -> Unit {
@@ -81,14 +80,9 @@ object ThermalWorkloadMonitor {
             catch (_: RuntimeException) { null }
         status = observedStatus
         observation = Observation(observedStatus, now, headroom, lastHeadroomMs.takeIf { it >= 0L })
-        val freshHeadroom = freshThermalHeadroom(now, headroom, observation.headroomAtMs)
-        val next = policy.update(now, observedStatus, freshHeadroom)
-        val plan = asi.updateThermal(now, AsiCoordinator.ThermalInput(observedStatus, now, headroom,
-            observation.headroomAtMs, next.previewFps))
-        previewFps = plan.previewFps
-        val reported = if (previewFps != next.previewFps) next.copy(previewFps = previewFps,
-            constrained = true, message = "Local preview cap $previewFps FPS: ASI recovery is gradual and requires fresh thermal evidence.") else next
-        if (mutable.value != reported) mutable.value = reported
+        val evaluation = asi.evaluateThermal(now, observedStatus, now, headroom, observation.headroomAtMs)
+        previewFps = evaluation.plan.previewFps
+        if (mutable.value != evaluation.preview) mutable.value = evaluation.preview
     }
 
     fun stop() {
@@ -101,7 +95,7 @@ object ThermalWorkloadMonitor {
         lastHeadroomMs = Long.MIN_VALUE / 2
         observation = Observation(null, 0L); outputMutable.value = emptyMap(); encodedAdmissionCaps = emptyList(); captureFreshnessState = "NOT_MEASURED"
         forceRenderState = ForceRenderState(null, null, "NOT_APPLICABLE")
-        policy = ThermalWorkloadPolicy(); asi = newCoordinator(); previewFps = 60
+        asi = newCoordinator(); previewFps = 60
         mutable.value = ThermalWorkloadPolicy.Budget()
     }
 }

@@ -58,6 +58,15 @@ class ThermalWorkloadPolicy {
         return budget
     }
 
+    /** Copy preview safety history when the service replaces a session coordinator.
+     * The old render owners retain no reference to the new policy instance. */
+    internal fun copyHistory(): ThermalWorkloadPolicy = ThermalWorkloadPolicy().also {
+        it.budget = budget
+        it.pressureSince = pressureSince
+        it.recoverySince = recoverySince
+        it.lastMs = lastMs
+    }
+
     companion object {
         /** Critical OS pressure is not an appropriate time to allocate a new GPU/codec session. */
         fun startRefusal(status: Int?): String? = if (status != null && status in 4..6)

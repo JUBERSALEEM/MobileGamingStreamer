@@ -164,8 +164,6 @@ internal class DualOutputEngine(
     private fun groupFor(id: String) = encodeGroups.first { group -> group.any { it.id == id } }
     private fun groupAlive(id: String) = groupFor(id).any { state.byId(it.id)?.state?.isTerminal == false }
     private val retiredDestinations = HashSet<String>()
-    private val thermalBudget = PerOutputThermalPolicy()
-    private val encodedGovernor = EncodedWorkloadGovernor()
     private val asi = ThermalWorkloadMonitor.asi
     private var encodedBudgets: Map<String, AsiCoordinator.GroupPlan> = emptyMap()
     private var nextThermalSampleMs = 0L
@@ -178,8 +176,9 @@ internal class DualOutputEngine(
         // Keep a group's hysteresis through socket reconnects. Only actual codec
         // retirement removes the group, not a temporary lack of connected members.
         val active = synchronized(frameLock) { pipelines.toList() }
-        val observation = ThermalWorkloadMonitor.observation
-        val signals = active.map { pipeline ->
+        val captureOk = when (captureHealthName) { "RUNNING" -> true; "STALLED", "STOPPED", "STOPPING" -> false; else -> null }
+        encoderCadence.keys.retainAll(active.map { it.id }.toSet())
+        val samples = active.map { pipeline ->
             val count = pipeline.presentation.mailbox.backpressured
             val previous = previousBackpressure.put(pipeline.id, count) ?: count
             val producing = groupFor(pipeline.id).any { member ->
@@ -187,29 +186,17 @@ internal class DualOutputEngine(
                 lifecycle != null && lifecycle.state.isActive && lifecycle.state != PipelineState.RECONNECTING
             }
             val workload = if (producing) pipeline.output.width.toLong() * pipeline.output.height * pipeline.output.fps else 0L
-            PerOutputThermalPolicy.Signal(pipeline.id, workload, producing && count > previous)
-        }
-        val decisions = thermalBudget.update(now, observation.status, observation.atMs, signals)
-        val fpsRecommendations = encodedGovernor.update(now, observation.status, observation.atMs,
-            freshThermalHeadroom(now, observation.headroom, observation.headroomAtMs), active.map { pipeline ->
-            EncodedWorkloadGovernor.Signal(pipeline.id, pipeline.output.fps,
-                signals.first { it.id == pipeline.id }.backpressured)
-        })
-        val captureOk = when (captureHealthName) { "RUNNING" -> true; "STALLED", "STOPPED", "STOPPING" -> false; else -> null }
-        encoderCadence.keys.retainAll(active.map { it.id }.toSet())
-        val plan = asi.updateGroups(now, active.map { pipeline ->
-            AsiCoordinator.GroupInput(pipeline.id, pipeline.output.fps,
-                fpsRecommendations.getValue(pipeline.id).fps, decisions.getValue(pipeline.id).slots,
-                signals.first { it.id == pipeline.id }.backpressured,
+            AsiCoordinator.WorkloadSample(pipeline.id, pipeline.output.fps, workload, producing && count > previous,
                 encodedCadence = encoderCadence.getOrPut(pipeline.id) { EncoderCadenceTracker() }
                     .sample(now, pipeline.output.encodedFrames))
-        }, captureOk)
-        encodedBudgets = plan.groups
+        }
+        val evaluation = asi.evaluateWorkload(now, samples, captureOk)
+        if (!evaluation.accepted) return
+        encodedBudgets = evaluation.plan.groups
         ThermalWorkloadMonitor.publishEncodedCaps(active.map { encodedBudgets.getValue(it.id).commandedFps })
         for (pipeline in active) encodedBudgets[pipeline.id]?.let { pipeline.presentation.mailbox.setLimit(it.commandedSlots) }
-        ThermalWorkloadMonitor.publishOutputs(decisions.flatMap { (id, decision) ->
-            groupFor(id).map { it.id to (decision.reason + "; " + fpsRecommendations[id]?.message.orEmpty() +
-                "; ASI: " + encodedBudgets[id]?.reason.orEmpty()) }
+        ThermalWorkloadMonitor.publishOutputs(evaluation.explanations.flatMap { (id, explanation) ->
+            groupFor(id).map { it.id to explanation }
         }.toMap())
     }
     private var admittedEncoders: Map<String, String> = emptyMap()

@@ -1,9 +1,9 @@
 package com.jubersaleem.mobilegamingstreamer.capture
 
 /**
- * Session-scoped arbiter for existing workload policy recommendations.
+ * Session-scoped owner of preview and encoded workload policy history and arbitration.
  * It owns no codecs, threads, endpoints or Android resources. Callers collect
- * observations, submit recommendations under the monitor, then apply the returned
+ * observations, submit them under the monitor, then apply the returned
  * immutable plan on the resource's owner thread. Values are commands, NOT proof of
  * encoded or receiver output. A separate session gets a separate instance.
  */
@@ -33,6 +33,13 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
         val proposedSlots: Int, val backpressured: Boolean, val sharesNetworkEncoder: Boolean = false,
         /** Codec output events in a bounded recent window, not receiver playback or proof of pacing. */
         val encodedCadence: EncoderCadenceTracker.Observation? = null)
+    /** One raw encoder/render sample. The shared route does not own a mailbox. */
+    data class WorkloadSample(val id: String, val requestedFps: Int, val pixelsPerSecond: Long,
+        val backpressured: Boolean, val sharesNetworkEncoder: Boolean = false,
+        val hasMailbox: Boolean = true, val encodedCadence: EncoderCadenceTracker.Observation? = null)
+    data class WorkloadEvaluation(val plan: Plan, val explanations: Map<String, String>, val accepted: Boolean = true)
+    data class ThermalEvaluation(val plan: Plan, val preview: ThermalWorkloadPolicy.Budget)
+    data class NetworkEvaluation(val plan: Plan, val proposalReason: String)
     data class GroupPlan(val requestedFps: Int, val recommendedFps: Int, val commandedFps: Int,
         val recommendedSlots: Int, val commandedSlots: Int, val reason: String)
     data class NetworkInput(val valid: Boolean, val action: BitrateAction,
@@ -55,6 +62,11 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
         val manualBitrates: Map<String, ManualBitratePlan> = emptyMap(),
         val headroomTrend: HeadroomTrend = HeadroomTrend.UNKNOWN)
 
+    private var previewPolicy = ThermalWorkloadPolicy()
+    private val encodedPolicy = EncodedWorkloadGovernor()
+    private val mailboxPolicy = PerOutputThermalPolicy()
+    private val bitratePolicy = SustainableAbrPolicy()
+    @Synchronized fun measuredSocketBitrateBps(): Long = bitratePolicy.measuredBps.toLong().coerceAtLeast(0L)
     private var thermal = ThermalInput(null, null, null, null, 60)
     private var thermalUpdateAtMs: Long? = null
     private var sawHeadroom = false
@@ -145,6 +157,44 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
             }
     }
 
+    /** Sample and decide preview under the same lock as thermal evidence. */
+    @Synchronized fun evaluateThermal(now: Long, status: Int?, statusAtMs: Long?,
+        headroom: Float?, headroomAtMs: Long?): ThermalEvaluation {
+        require(now >= 0)
+        if (thermalUpdateAtMs?.let { now < it } == true)
+            return ThermalEvaluation(prior, ThermalWorkloadPolicy.Budget(prior.previewFps,
+                prior.previewFps < 60, "Out-of-order thermal sample ignored"))
+        val freshStatus = status?.takeIf { it in 0..6 && age(now, statusAtMs)?.let { a -> a <= 15_000 } == true }
+        val budget = previewPolicy.update(now, freshStatus, freshThermalHeadroom(now, headroom, headroomAtMs))
+        val plan = updateThermal(now, ThermalInput(status, statusAtMs, headroom, headroomAtMs, budget.previewFps))
+        val reported = if (plan.previewFps != budget.previewFps) budget.copy(previewFps = plan.previewFps,
+            constrained = true, message = "Local preview cap ${plan.previewFps} FPS: ASI recovery is gradual and requires fresh thermal evidence.") else budget
+        return ThermalEvaluation(plan, reported)
+    }
+
+    /** Evaluate raw workload with one as-of thermal snapshot and one policy owner.
+     * Source timestamps stay independent; this is not an atomic sensor collection. */
+    @Synchronized fun evaluateWorkload(now: Long, samples: List<WorkloadSample>, captureOk: Boolean?): WorkloadEvaluation {
+        require(now >= 0 && samples.map { it.id }.distinct().size == samples.size && samples.all { it.pixelsPerSecond >= 0 })
+        if (groupsAtMs?.let { now < it } == true) return WorkloadEvaluation(prior, emptyMap(), accepted = false)
+        val status = thermal.status
+        val statusAt = thermal.statusAtMs
+        val decisions = mailboxPolicy.update(now, status, statusAt, samples.filter { it.hasMailbox }.map {
+            PerOutputThermalPolicy.Signal(it.id, it.pixelsPerSecond, it.backpressured)
+        })
+        val fps = encodedPolicy.update(now, status, statusAt,
+            freshThermalHeadroom(now, thermal.headroom, thermal.headroomAtMs), samples.map {
+                EncodedWorkloadGovernor.Signal(it.id, it.requestedFps, it.backpressured)
+            })
+        val plan = updateGroups(now, samples.map {
+            GroupInput(it.id, it.requestedFps, fps.getValue(it.id).fps, decisions[it.id]?.slots ?: 2,
+                it.backpressured, it.sharesNetworkEncoder, it.encodedCadence)
+        }, captureOk)
+        return WorkloadEvaluation(plan, samples.associate { sample -> sample.id to
+            listOfNotNull(decisions[sample.id]?.reason, fps.getValue(sample.id).message,
+                "ASI: " + plan.groups.getValue(sample.id).reason).joinToString("; ") })
+    }
+
     /** Preview and group recovery cannot override present or unknown thermal risk. */
     @Synchronized fun updateThermal(now: Long, input: ThermalInput): Plan {
         require(now >= 0)
@@ -209,6 +259,36 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
                 if (fps != recommended || limitedSlots != slots) "Recovery held by coordination" else "Existing safety policy recommendation accepted")
         }
         return build(now, groups = groups, rejected = rejected, reason = "Encoder and rendering workload arbitration")
+    }
+
+    /** One shared-encoder network observation and decision under this session's lock.
+     * Socket bytes are delivery evidence, not spare capacity or receiver playback. */
+    @Synchronized fun evaluateNetwork(sample: SustainableAbrPolicy.Sample, quality: String, fps: Int,
+        automatic: Boolean, health: SharedNetworkHealth.Assessment): NetworkEvaluation {
+        val now = sample.nowMs
+        require(now >= 0)
+        if (networkAtMs?.let { now < it } == true)
+            return NetworkEvaluation(prior.copy(bitrate = prior.bitrate?.copy(commandedBps = null,
+                result = "REJECTED", reason = "Out-of-order network sample")), "Out-of-order network sample")
+        val decision = if (automatic) bitratePolicy.update(sample, quality, fps) else SustainableAbrPolicy.Decision.Hold
+        val action = when (decision) {
+            is SustainableAbrPolicy.Decision.StepDown -> BitrateAction.DOWN
+            is SustainableAbrPolicy.Decision.StepUp -> BitrateAction.UP
+            SustainableAbrPolicy.Decision.Hold -> BitrateAction.HOLD
+        }
+        val target = when (decision) {
+            is SustainableAbrPolicy.Decision.StepDown -> decision.targetBps
+            is SustainableAbrPolicy.Decision.StepUp -> decision.targetBps
+            SustainableAbrPolicy.Decision.Hold -> null
+        }
+        val reason = when (decision) {
+            is SustainableAbrPolicy.Decision.StepDown -> decision.reason
+            is SustainableAbrPolicy.Decision.StepUp -> decision.reason
+            SustainableAbrPolicy.Decision.Hold -> "No bitrate adjustment proposed"
+        }
+        return NetworkEvaluation(updateNetwork(now, NetworkInput(sample.signalValid, action,
+            sample.requestedBps, sample.appliedBps, target, reason, health.pressured, health.healthy,
+            health.limitingSlots, health.unknownSlots)), reason)
     }
 
     /** Network proposals apply only to the shared encoder. Upward changes require
@@ -298,13 +378,15 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
     /** Called only after the actuator returns; a successful setter is not codec or receiver readback. */
     @Synchronized fun recordBitrateResult(now: Long, commanded: Int, succeeded: Boolean, applied: Int): Plan {
         val old = prior.bitrate ?: return prior
-        if (old.commandedBps != commanded) return prior
+        if (old.commandedBps != commanded || old.result != "PENDING") return prior
+        if (succeeded) bitratePolicy.onCommandSubmitted(now, commanded)
         return build(now, bitrate = old.copy(appliedBps = applied,
             result = if (succeeded) "SETTER_RETURNED_UNVERIFIED" else "FAILED"),
             reason = if (succeeded) "Bitrate setter returned; output unverified" else "Bitrate setter failed")
     }
     /** Detach retired producer threads while preserving the preview safety history. */
     @Synchronized fun nextSession(decisionObserver: (Plan) -> Unit = onDecision): AsiCoordinator = AsiCoordinator(decisionObserver).also { next ->
+        next.previewPolicy = previewPolicy.copyHistory()
         next.thermal = thermal
         next.thermalUpdateAtMs = thermalUpdateAtMs
         next.sawHeadroom = sawHeadroom

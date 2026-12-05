@@ -165,7 +165,6 @@ class RtmpBroadcastService : Service() {
     // N6 sustainable-throughput governor: requested = the user's
     // ceiling, applied = the encoder truth, measured = socket-
     // accepted throughput (see SustainableAbrPolicy for the rules).
-    private val abrPolicy = SustainableAbrPolicy()
     private var abrEnabled = true
     private var requestedBitrateBps = 0
     private var appliedBitrateBps = 0
@@ -1272,39 +1271,6 @@ class RtmpBroadcastService : Service() {
             captureState.phase != CapturePhase.RECOVERING &&
             healthMonitor.encoderProgressing
         val range = BitratePolicy.rangeFor(activeProfileQuality, activeProfileFps)
-        // Keep collecting delivery-health evidence when automatic changes are off;
-        // disabling ABR must not leave every future manual increase unassessable.
-        val decision = if (!abrEnabled) SustainableAbrPolicy.Decision.Hold else try {
-            abrPolicy.update(
-                SustainableAbrPolicy.Sample(
-                    nowMs = nowMs,
-                    bytesSendTotal = bytes,
-                    appliedBps = appliedBitrateBps,
-                    requestedBps = requestedBitrateBps,
-                    profileMinBps = range.minBps,
-                    signalValid = valid
-                ),
-                activeProfileQuality,
-                activeProfileFps
-            )
-        } catch (_: Exception) {
-            return
-        }
-        val action = when (decision) {
-            is SustainableAbrPolicy.Decision.StepDown -> AsiCoordinator.BitrateAction.DOWN
-            is SustainableAbrPolicy.Decision.StepUp -> AsiCoordinator.BitrateAction.UP
-            SustainableAbrPolicy.Decision.Hold -> AsiCoordinator.BitrateAction.HOLD
-        }
-        val target = when (decision) {
-            is SustainableAbrPolicy.Decision.StepDown -> decision.targetBps
-            is SustainableAbrPolicy.Decision.StepUp -> decision.targetBps
-            SustainableAbrPolicy.Decision.Hold -> null
-        }
-        val reason = when (decision) {
-            is SustainableAbrPolicy.Decision.StepDown -> decision.reason
-            is SustainableAbrPolicy.Decision.StepUp -> decision.reason
-            SustainableAbrPolicy.Decision.Hold -> "No bitrate adjustment proposed"
-        }
         // Shared video changes affect every still-active transport. Never infer a
         // healthy common path from the primary alone; stale/connecting/reconnecting
         // destinations block increases, while confirmed pressure is retained locally.
@@ -1318,16 +1284,18 @@ class RtmpBroadcastService : Service() {
         }
         val sharedHealth = SharedNetworkHealth.assess(nowMs, destinations)
         val asi = ThermalWorkloadMonitor.asi
-        val plan = asi.updateNetwork(nowMs, AsiCoordinator.NetworkInput(valid, action,
-            requestedBitrateBps, appliedBitrateBps, target, reason,
-            pressure = sharedHealth.pressured, healthy = sharedHealth.healthy,
-            limitingSlots = sharedHealth.limitingSlots, unknownSlots = sharedHealth.unknownSlots))
+        val evaluation = try {
+            asi.evaluateNetwork(SustainableAbrPolicy.Sample(nowMs, bytes, appliedBitrateBps,
+                requestedBitrateBps, range.minBps, valid), activeProfileQuality, activeProfileFps,
+                abrEnabled, sharedHealth)
+        } catch (_: Exception) { return }
+        val plan = evaluation.plan
+        val reason = evaluation.proposalReason
         val command = plan.bitrate?.commandedBps
         if (command != null) {
             val previous = appliedBitrateBps
             try {
                 val submitted = applyEncoderBitrate(command, manual = false)
-                if (submitted) abrPolicy.onCommandSubmitted(nowMs, command)
                 asi.recordBitrateResult(nowMs, command, submitted, appliedBitrateBps)
                 abrLastProof = if (submitted) "auto ${previous / 1000}→${command / 1000} kbps · $reason (setter returned; output unverified)"
                     else "Automatic bitrate adjustment failed: no active encoder"
@@ -1780,7 +1748,6 @@ class RtmpBroadcastService : Service() {
         lastPositiveBitrateAt = 0L
         lastPositiveFpsAt = 0L
         lastOutputFps = 0
-        abrPolicy.startSession()
         requestedBitrateBps = 0
         appliedBitrateBps = 0
         abrLastProof = ""
@@ -4073,7 +4040,7 @@ class RtmpBroadcastService : Service() {
                         delivery = activeDualEngine?.deliverySnapshot(index) ?: display?.deliverySnapshot(index))
                 }, sessionEpochMs = sessionStartElapsedMs, aggregate = workloadSummary)
         val measuredBps = if (activeDualEngine != null) dualPrimaryBitrate()
-            else abrPolicy.measuredBps.toLong().coerceAtLeast(0L)
+            else ThermalWorkloadMonitor.asi.measuredSocketBitrateBps()
         // K9: the service owns the live bit (same truth as the status
         // broadcast); the provider half persists so a recreated UI shows
         // the last-known count instead of UNAVAILABLE. Live itself is
