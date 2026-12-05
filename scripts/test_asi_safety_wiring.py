@@ -34,6 +34,11 @@ class AsiSafetyWiring(unittest.TestCase):
         self.assertIn('CAPACITY = 128', journal)
         self.assertNotIn('groupId', journal)
 
+    def test_required_emulator_job_cannot_be_nonblocking(self):
+        workflow = (ROOT / '.github/workflows/android-build.yml').read_text()
+        job = workflow.split('  install-verify:', 1)[1].split('    steps:', 1)[0]
+        self.assertNotIn('continue-on-error', job)
+
     def test_fixture_consent_has_lifecycle_trigger_not_delay(self):
         text = (ROOT / 'app/src/debug/java/com/jubersaleem/mobilegamingstreamer/scene/ProjectionProbeActivity.kt').read_text()
         self.assertIn('onWindowFocusChanged', text)

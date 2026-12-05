@@ -1,6 +1,7 @@
 """Bounded checks-API diagnostics for synthetic test output, not device screenshots."""
 import base64
 import pathlib
+import re
 import sys
 
 root = pathlib.Path(sys.argv[1])
@@ -28,6 +29,22 @@ if text.exists():
     errors = '\n'.join(dict.fromkeys(line for line in raw.splitlines()
                                     if 'Exception:' in line or 'Error:' in line))[:900]
     annotation('Compositor instrumentation summary', summary + '\n' + errors + '\n' + raw[-1000:])
+    # The summary is intentionally bounded and can truncate all but the first
+    # failure. Emit a separate bounded annotation for each failed synthetic test.
+    cursor = 0
+    for terminal in re.finditer(r'^INSTRUMENTATION_STATUS_CODE:\s*(-?\d+)\s*$', raw, re.MULTILINE):
+        bundle = raw[cursor:terminal.start()]
+        cursor = terminal.end()
+        if terminal.group(1) not in ('-1', '-2'):
+            continue
+        classes = re.findall(r'^INSTRUMENTATION_STATUS: class=(.*)$', bundle, re.MULTILINE)
+        tests = re.findall(r'^INSTRUMENTATION_STATUS: test=(.*)$', bundle, re.MULTILINE)
+        stack = bundle.partition('INSTRUMENTATION_STATUS: stack=')[2]
+        if not stack:
+            stack = 'No stack reported by runner'
+        annotation('Synthetic test failure detail',
+                   (classes[-1] if classes else 'unknown class') + '.' +
+                   (tests[-1] if tests else 'unknown test') + '\n' + stack[:3500])
 
 log = root / 'logcat.txt'
 if log.exists():

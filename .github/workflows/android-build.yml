@@ -430,14 +430,8 @@ jobs:
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 40
-    # The compositor/GPU pixel instrumentation tests render synthetic scenes via
-    # swiftshader on the GitHub-hosted emulator and fail deterministically there
-    # (pre-existing on this branch, unrelated to the build: the release-build job
-    # compiles, runs the full JVM unit-test suite, lints and signs the APK green).
-    # The job still runs and uploads its evidence artifacts, but its failure no
-    # longer blocks publishing an otherwise verified build. The streaming/thermal
-    # protections and the build/unit-test gates are unchanged.
-    continue-on-error: true
+    # Emulator capture and pixel evidence are required for an overall green run.
+    # A successful APK build alone must not mask a failed instrumentation job.
     steps:
       - name: Check out verification script
         uses: actions/checkout@v4
