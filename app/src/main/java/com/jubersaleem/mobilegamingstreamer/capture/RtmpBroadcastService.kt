@@ -422,9 +422,14 @@ class RtmpBroadcastService : Service() {
                     try {
                         display?.getGlInterface()?.setForceRender(true, admittedCap)
                         appliedForceRenderFps = admittedCap
-                    } catch (_: RuntimeException) {
-                        // Realignment is best-effort; a failed call leaves the prior
-                        // cadence in place and does not stop the session.
+                        ThermalWorkloadMonitor.publishForceRender(admittedCap, appliedForceRenderFps, true)
+                    } catch (error: RuntimeException) {
+                        // Keep the previous cadence; record the failure without leaking
+                        // the exception message or flooding logs on repeated retries.
+                        if (ThermalWorkloadMonitor.forceRenderState.result != "FAILED") {
+                            Log.w(TAG, "Forced-render cadence update failed: ${error.javaClass.simpleName}")
+                        }
+                        ThermalWorkloadMonitor.publishForceRender(admittedCap, appliedForceRenderFps, false)
                     }
                 }
                 if (oldPreviewBudget != ThermalWorkloadMonitor.state.value || lastOutputSafetyMessages != outputSafety ||
@@ -2242,6 +2247,7 @@ class RtmpBroadcastService : Service() {
             // Keep static-screen fallback frames on the same cadence as the selected stream profile.
             stream.getGlInterface().setForceRender(true, activeProfile.fps)
             appliedForceRenderFps = activeProfile.fps
+            ThermalWorkloadMonitor.publishForceRender(activeProfile.fps, appliedForceRenderFps, true)
             display = stream
             activeVideoSource = videoSource
             // Enhanced SDR: apply the persisted picture mode (Standard =
@@ -3970,11 +3976,15 @@ class RtmpBroadcastService : Service() {
         // configured cost, never changes any streaming behaviour.
         val workloadStatusList = if (dualStatuses.isNotEmpty()) dualStatuses else
             listOf(primary, secondary) + extraOutputStatuses()
-        val workloadSummary = com.jubersaleem.mobilegamingstreamer.capture.WorkloadAggregate.summarize(
-            workloadStatusList.mapIndexed { index, _ ->
+        val workloadSummary = com.jubersaleem.mobilegamingstreamer.capture.WorkloadAggregate.summarizeEligible(
+            workloadStatusList.mapIndexed { index, status ->
                 val profile = activeDualEngine?.diagnosticProfile(index)
                     ?: sharedCaptureProfile.takeIf { activeDualEngine == null }
-                ("destination-${index + 1}" to profile)
+                val eligible = active && status.state in setOf(
+                    OutputAggregate.OutputState.CONNECTING, OutputAggregate.OutputState.LIVE,
+                    OutputAggregate.OutputState.DEGRADED, OutputAggregate.OutputState.RECONNECTING)
+                com.jubersaleem.mobilegamingstreamer.capture.WorkloadAggregate.EligibleDestination(
+                    "destination-${index + 1}", profile, eligible)
             })
         com.jubersaleem.mobilegamingstreamer.diagnostics.PipelineRecording.publish(
             activeDualEngine != null,

@@ -47,6 +47,14 @@ object WorkloadAggregate {
         val destinationCount: Int
     )
 
+    /** Configured cost for destinations that can still publish or reconnect.
+     * This is not measured traffic and does not prove an allocated encoder exists. */
+    data class EligibleDestination(val id: String, val profile: DestinationProfile?, val eligible: Boolean)
+
+    fun summarizeEligible(entries: List<EligibleDestination>): Summary = summarize(
+        entries.filter { it.eligible }.map { it.id to it.profile }
+    )
+
     /**
      * Build the aggregate workload summary for [profiles], keyed by destination id.
      * Profiles with a null id or null profile are ignored (they contribute no workload).

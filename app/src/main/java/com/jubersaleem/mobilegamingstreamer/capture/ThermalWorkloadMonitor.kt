@@ -28,6 +28,12 @@ object ThermalWorkloadMonitor {
     private val outputMutable = MutableStateFlow<Map<String, String>>(emptyMap())
     val outputState = outputMutable.asStateFlow()
     internal fun publishOutputs(decisions: Map<String, String>) { outputMutable.value = decisions }
+    data class ForceRenderState(val requestedFps: Int?, val appliedFps: Int?, val result: String)
+    @Volatile var forceRenderState = ForceRenderState(null, null, "NOT_APPLICABLE"); private set
+    internal fun publishForceRender(requested: Int, applied: Int, succeeded: Boolean) {
+        forceRenderState = ForceRenderState(requested, applied.takeIf { it > 0 },
+            if (succeeded) "APPLIED" else "FAILED")
+    }
     private var headroom: Float? = null
     private var lastHeadroomMs = Long.MIN_VALUE / 2
     private var generation = 0L
@@ -72,6 +78,7 @@ object ThermalWorkloadMonitor {
         power = null; status = null; headroom = null
         lastHeadroomMs = Long.MIN_VALUE / 2
         observation = Observation(null, 0L); outputMutable.value = emptyMap(); encodedAdmissionCaps = emptyList(); captureFreshnessState = "NOT_MEASURED"
+        forceRenderState = ForceRenderState(null, null, "NOT_APPLICABLE")
         policy = ThermalWorkloadPolicy(); previewFps = 60
         mutable.value = ThermalWorkloadPolicy.Budget()
     }

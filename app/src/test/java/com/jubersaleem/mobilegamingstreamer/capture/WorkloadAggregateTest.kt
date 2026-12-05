@@ -15,6 +15,26 @@ class WorkloadAggregateTest {
     private fun p(quality: String = "1440p", fps: Int = 30, orientation: OutputOrientation = OutputOrientation.LANDSCAPE) =
         DestinationProfile(quality = quality, fps = fps, orientation = orientation)
 
+    @Test fun inactiveDestinationsDoNotInflateEligibleWorkload() {
+        val s = WorkloadAggregate.summarizeEligible(listOf(
+            WorkloadAggregate.EligibleDestination("live", p(), true),
+            WorkloadAggregate.EligibleDestination("idle", p(), false),
+            WorkloadAggregate.EligibleDestination("failed", p(), false),
+            WorkloadAggregate.EligibleDestination("stopped", p(), false)))
+        assertEquals(1, s.destinationCount)
+        assertEquals(1, s.groupCount)
+        assertEquals(p().effectiveVideoBitrateKbps().toLong(), s.aggregateUplinkKbps)
+    }
+
+    @Test fun eligibleReconnectingOutputRemainsConfiguredButNotMeasuredTraffic() {
+        val s = WorkloadAggregate.summarizeEligible(listOf(
+            WorkloadAggregate.EligibleDestination("live", p(), true),
+            WorkloadAggregate.EligibleDestination("reconnecting", p(), true)))
+        assertEquals(2, s.destinationCount)
+        assertEquals(1, s.groupCount)
+        assertEquals(2L * p().effectiveVideoBitrateKbps(), s.aggregateUplinkKbps)
+    }
+
     @Test fun singleDestinationIsOneGroupWithMatchingPixelsAndUplink() {
         val s = WorkloadAggregate.summarize(listOf("yt" to p()))
         assertEquals(1, s.groupCount)

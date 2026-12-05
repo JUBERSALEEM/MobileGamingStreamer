@@ -1,5 +1,11 @@
 package com.jubersaleem.mobilegamingstreamer.capture
 
+/** Only fresh, finite forecast samples may inform workload decisions. */
+internal fun freshThermalHeadroom(nowMs: Long, value: Float?, sampledAtMs: Long?): Float? {
+    if (sampledAtMs == null || sampledAtMs < 0L || nowMs < sampledAtMs || nowMs - sampledAtMs > 15_000L) return null
+    return value?.takeIf { it.isFinite() && it >= 0f }
+}
+
 /** Safety policy, not a sustainable-device certification. OS status is not Celsius.
  * Only actual codec/render backpressure or fresh OS evidence can constrain work.
  * Audio, bitrate, resolution and destinations are never retuned here.
@@ -18,7 +24,7 @@ internal class EncodedWorkloadGovernor {
     data class Signal(val id: String, val requestedFps: Int, val backpressured: Boolean)
     data class Decision(val fps: Int, val tier: Tier, val message: String)
     private data class History(var fps: Int, var pressureAt: Long? = null,
-        var coolAt: Long? = null, var thermal: Boolean = false)
+        var coolAt: Long? = null, var thermal: Boolean = false, var forecastConstrained: Boolean = false)
     private val history = HashMap<String, History>()
     private var lastMs = 0L
     fun update(nowMs: Long, status: Int?, observedAtMs: Long?, headroom: Float?, signals: List<Signal>): Map<String, Decision> {
@@ -42,6 +48,7 @@ internal class EncodedWorkloadGovernor {
             var tier = if (pressure) Tier.WARNING else Tier.NORMAL
             if (critical || sustained) {
                 h.thermal = h.thermal || (os != null && os >= 3) || forecast
+                h.forecastConstrained = h.forecastConstrained || forecast
                 // Severe (non-critical) cap: at most half the requested FPS, floored at 15, so it
                 // actually reduces a 30 FPS stream (30→15) instead of clamping at a flat 30. Critical
                 // OS pressure keeps the hard 15 FPS floor. A request already at/below 15 is unchanged.
@@ -50,14 +57,19 @@ internal class EncodedWorkloadGovernor {
                 tier = if (critical) Tier.CRITICAL else Tier.CONSTRAINED
             } else if (h.fps < requested) {
                 tier = Tier.RECOVERING
-                val cool = !pressure && (!h.thermal || os != null && os <= 1)
+                // Once a forecast has constrained a group, missing/stale headroom
+                // cannot itself justify restoring quality. Callers pass null when
+                // the original headroom sample is stale or unsupported.
+                val forecastRecovered = !h.forecastConstrained ||
+                    headroom?.let { it.isFinite() && it >= 0f && it < .7f } == true
+                val cool = !pressure && forecastRecovered && (!h.thermal || os != null && os <= 1)
                 if (cool) {
                     if (h.coolAt == null) h.coolAt = nowMs
                     if (nowMs - h.coolAt!! >= 120_000) {
                         // One gradual restoration step per stable two minutes.
                         h.fps = minOf(requested, h.fps + 15)
                         h.coolAt = nowMs
-                        if (h.fps == requested) { tier = Tier.NORMAL; h.thermal = false }
+                        if (h.fps == requested) { tier = Tier.NORMAL; h.thermal = false; h.forecastConstrained = false }
                     }
                 } else h.coolAt = null
             }

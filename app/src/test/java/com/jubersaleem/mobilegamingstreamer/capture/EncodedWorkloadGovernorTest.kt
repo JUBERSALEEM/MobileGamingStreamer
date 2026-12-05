@@ -37,6 +37,31 @@ class EncodedWorkloadGovernorTest {
         g.update(1, 0, 1, null, emptyList())
         assertEquals(60, g.update(2, 0, 2, null, listOf(signal())).getValue("a").fps)
     }
+    @Test fun freshnessRejectsExpiredFutureMissingAndInvalidHeadroom() {
+        assertEquals(.95f, freshThermalHeadroom(15_000, .95f, 0)!!, .0001f)
+        assertNull(freshThermalHeadroom(15_001, .95f, 0))
+        assertNull(freshThermalHeadroom(10, .95f, 11))
+        assertNull(freshThermalHeadroom(10, .95f, null))
+        assertNull(freshThermalHeadroom(10, Float.NaN, 10))
+        assertNull(freshThermalHeadroom(10, -1f, 10))
+    }
+    @Test fun staleForecastCannotTriggerPressureOrUndoAnExistingForecastCap() {
+        val g = EncodedWorkloadGovernor()
+        val signals = listOf(signal(fps = 30))
+        g.update(0, 0, 0, freshThermalHeadroom(0, .95f, 0), signals)
+        assertEquals(15, g.update(10_000, 0, 10_000,
+            freshThermalHeadroom(10_000, .95f, 10_000), signals).getValue("a").fps)
+        assertEquals(15, g.update(200_000, 0, 200_000,
+            freshThermalHeadroom(200_000, .95f, 10_000), signals).getValue("a").fps)
+        assertEquals(15, g.update(400_000, 0, 400_000, null, signals).getValue("a").fps)
+        g.update(401_000, 0, 401_000, freshThermalHeadroom(401_000, .4f, 401_000), signals)
+        assertEquals(30, g.update(521_000, 0, 521_000,
+            freshThermalHeadroom(521_000, .4f, 521_000), signals).getValue("a").fps)
+        val staleOnly = EncodedWorkloadGovernor()
+        staleOnly.update(100_000, 0, 100_000, freshThermalHeadroom(100_000, .95f, 1), signals)
+        assertEquals(30, staleOnly.update(120_000, 0, 120_000,
+            freshThermalHeadroom(120_000, .95f, 1), signals).getValue("a").fps)
+    }
     // T02: the sustained-severe cap must actually reduce a 30 FPS stream, not clamp at a flat 30.
     @Test fun sustainedSeverePressureReducesThirtyFpsStreamInsteadOfNoOp() {
         val g = EncodedWorkloadGovernor()
