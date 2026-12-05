@@ -41,6 +41,16 @@ class SharedSocketAdaptationTest {
         assertEquals(0, commands)
     }
 
+    @Test fun freshQueuePressureConstrainsCoordinationBeforeHealthTurnsDegraded() {
+        val asi = AsiCoordinator()
+        val health = SharedNetworkHealth.assess(1_000, listOf(
+            SharedNetworkHealth.Destination(0, true, StreamHealth.HEALTHY, 1_000, true, 4_000_000.0)))
+        val sample = SustainableAbrPolicy.Sample(1_000, 0, 8_000_000, 8_000_000,
+            4_000_000, true, true, health.pressuredWriteBps, health.pressuredSlot)
+        val result = asi.evaluateNetwork(sample, "1080p", 30, true, health).plan
+        assertEquals(AsiCoordinator.Risk.CAUTION, result.networkRisk)
+    }
+
     @Test fun switchingLimitingDestinationsDoesNotReuseAnotherSocketsLowRate() {
         val policy = SustainableAbrPolicy(downTicks = 2)
         fun sample(now: Long, slot: Int, rate: Double) = SustainableAbrPolicy.Sample(now, 0,

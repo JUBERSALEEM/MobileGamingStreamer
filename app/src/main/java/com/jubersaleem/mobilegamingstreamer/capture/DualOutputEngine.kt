@@ -668,6 +668,9 @@ internal class DualOutputEngine(
             !released.get() && running.get() && groupAlive(id) && outputs[id]?.setVideoBitrate(target) == true
         }
         manualBitrateTargets.putAll(result.submittedGroups)
+        result.submittedGroups.forEach { (id, target) ->
+            asi.noteIndependentManualSubmission(id, android.os.SystemClock.elapsedRealtime(), target)
+        }
         return result.submittedMembers
     }
 

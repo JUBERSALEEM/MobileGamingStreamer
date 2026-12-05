@@ -471,7 +471,7 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
             SustainableAbrPolicy.Decision.Hold -> "No bitrate adjustment proposed"
         }
         return NetworkEvaluation(updateNetwork(now, NetworkInput(sample.signalValid, action,
-            sample.requestedBps, sample.appliedBps, target, reason, health.pressured, health.healthy,
+            sample.requestedBps, sample.appliedBps, target, reason, health.pressured || health.freshQueuePressure, health.healthy,
             health.limitingSlots, health.unknownSlots)), reason)
     }
 
@@ -536,7 +536,7 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
         independentNetworkAtMs[group] = sample.nowMs
         val policy = independentPolicies.getOrPut(group) { SustainableAbrPolicy() }
         val decision = if (automatic) policy.update(sample, quality, fps)
-            else { policy.startSession(); SustainableAbrPolicy.Decision.Hold }
+            else { policy.resetEvidence(); SustainableAbrPolicy.Decision.Hold }
         val (target, reason) = when (decision) {
             is SustainableAbrPolicy.Decision.StepDown -> decision.targetBps to decision.reason
             is SustainableAbrPolicy.Decision.StepUp -> decision.targetBps to decision.reason
@@ -560,9 +560,15 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
     }
 
     @Synchronized fun resetIndependentNetwork(group: String) {
-        independentPolicies.remove(group)
+        independentPolicies[group]?.resetEvidence()
         independentNetworkAtMs.remove(group)
         if (pending[group]?.independentAuto == true) pending.remove(group)
+    }
+
+    /** A manual setter resets the same group's automatic cooldown, not its siblings'. */
+    @Synchronized fun noteIndependentManualSubmission(group: String, now: Long, target: Int) {
+        if (retired) return
+        independentPolicies.getOrPut(group) { SustainableAbrPolicy() }.onCommandSubmitted(now, target)
     }
 
     /** User choices remain ceilings, not permission to increase work through active pressure.

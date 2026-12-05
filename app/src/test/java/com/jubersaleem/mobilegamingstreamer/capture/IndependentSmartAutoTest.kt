@@ -120,6 +120,19 @@ class IndependentSmartAutoTest {
         assertEquals(0, calls)
     }
 
+    @Test fun manualSubmissionCooldownSurvivesReconnectionAndEvidenceReset() {
+        val asi = AsiCoordinator(); val auto = IndependentSmartAuto(asi)
+        asi.noteIndependentManualSubmission("a", 0, 8_000_000)
+        var calls = 0
+        val times = listOf(1_000L, 5_000L, 10_000L, 15_000L, 19_000L)
+        times.forEachIndexed { n, time ->
+            auto.tick("a", time, observation(n, generation = 2), 8_000_000, 8_000_000, "1080p", 30, true) { calls++; true }
+        }
+        assertEquals(0, calls)
+        auto.tick("a", 21_000, observation(5, generation = 2), 8_000_000, 8_000_000, "1080p", 30, true) { calls++; true }
+        assertEquals(1, calls)
+    }
+
     @Test fun manualCommandSupersedesAutomaticCommandBeforeExecution() {
         val asi = AsiCoordinator()
         var proposal: AsiCoordinator.ManualBitratePlan? = null

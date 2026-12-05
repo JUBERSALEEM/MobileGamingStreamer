@@ -194,6 +194,17 @@ class SustainableAbrPolicy(
         relievedRun = 0
     }
 
+    /** A reconnect or missing input invalidates evidence, not a recent user/auto cooldown. */
+    fun resetEvidence() {
+        hasBaseline = false
+        lastBytes = 0L
+        lastTs = 0L
+        lastSocketSource = null
+        measuredBps = 0.0
+        pressuredRun = 0
+        relievedRun = 0
+    }
+
     /** Fresh session: forget every baseline, streak, and cooldown. */
     fun startSession() {
         hasBaseline = false
