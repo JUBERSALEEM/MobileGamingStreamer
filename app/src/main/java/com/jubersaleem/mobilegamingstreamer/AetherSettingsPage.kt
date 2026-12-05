@@ -70,6 +70,8 @@ private fun paletteDot(palette: StudioPalette): Color = when (palette) {
     StudioPalette.EMERALD -> Color(0xFFBEECDD)
     StudioPalette.CORAL -> Color(0xFFFFD3C5)
     StudioPalette.OBSIDIAN -> Color(0xFFF5CAE4)
+    StudioPalette.AMBER -> Color(0xFFFFD9A0)
+    StudioPalette.IRIS -> Color(0xFFD9C2FF)
 }
 
 /** Platform accent + monogram for a destination row (real rows only). */

@@ -17,6 +17,8 @@ internal fun referenceClayPalette(base: MgsPalette, family: StudioPalette): MgsP
         StudioPalette.EMERALD -> Color(0xFFB7E6D5)
         StudioPalette.CORAL -> Color(0xFFF4C6B8)
         StudioPalette.OBSIDIAN -> Color(0xFFEAC0EA)
+        StudioPalette.AMBER -> Color(0xFFFFD9A0)
+        StudioPalette.IRIS -> Color(0xFFD9C2FF)
     }
     val accent = if (family == StudioPalette.DEFAULT) Color(0xFF7C30EB) else base.primary
     return base.copy(
