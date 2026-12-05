@@ -8,6 +8,13 @@ internal object ClayEngineSpec {
     data class Recipe(val dropDp: Float, val featherDp: Float, val bevelDp: Float,
         val highlight: Float, val shade: Float, val pressure: Float)
 
+    /** Reference-inspired extrusion; pressure compresses it without changing layout. */
+    fun darkExtrusionDp(level: Int, pressure: Float): Float {
+        val depth = when (level.coerceIn(0, 2)) { 0 -> 3f; 1 -> 6f; else -> 11f }
+        val safePressure = pressure.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f
+        return depth * (1f - safePressure * .75f)
+    }
+
     fun resolve(level: Int, dark: Boolean, action: Boolean, inset: Boolean,
         pressed: Float, lift: Boolean): Recipe {
         val pressure = if (inset) 1f else pressed.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f

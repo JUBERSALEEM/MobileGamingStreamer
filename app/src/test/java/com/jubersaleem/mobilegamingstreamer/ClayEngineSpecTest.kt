@@ -26,6 +26,14 @@ class ClayEngineSpecTest {
             assertTrue(r.featherDp > r.dropDp * 2f)
         }
     }
+    @Test fun darkExtrusionScalesWithRankAndCompressesSafely() {
+        assertEquals(3f, ClayEngineSpec.darkExtrusionDp(0, 0f), .0001f)
+        assertEquals(6f, ClayEngineSpec.darkExtrusionDp(1, 0f), .0001f)
+        assertEquals(11f, ClayEngineSpec.darkExtrusionDp(2, 0f), .0001f)
+        assertEquals(2.75f, ClayEngineSpec.darkExtrusionDp(2, 1f), .0001f)
+        assertEquals(11f, ClayEngineSpec.darkExtrusionDp(2, Float.NaN), .0001f)
+        assertEquals(2.75f, ClayEngineSpec.darkExtrusionDp(2, 2f), .0001f)
+    }
     @Test fun darkClayUsesAWiderBevelAndStrongerContrastForVisibleEdges() {
         // Dark clay must read as a physical 3D cushion on the true-black root: a wider
         // bevel band and clearly lit-top / shaded-bottom contrast, not a flat plate.
