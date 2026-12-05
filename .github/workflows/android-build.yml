@@ -167,7 +167,13 @@ jobs:
 
       - name: Run unit tests
         run: |
-          gradle :app:testDebugUnitTest :scene-engine:testDebugUnitTest :rtmp-transport:testDebugUnitTest --no-daemon 2>&1 | tee unit-test.log
+          # --no-parallel: the app (Robolectric 4.17, SDK 35) and scene-engine
+          # (Robolectric 4.14.1, SDK 34) suites fetch different android-all jars
+          # from Maven at runtime. Under parallel execution their concurrent
+          # fetches race and Maven drops one (MavenArtifactFetcher IOException),
+          # which is flaky. Running sequentially makes each fetch reliable and
+          # lets the second suite reuse the first's cached jar.
+          gradle :app:testDebugUnitTest :scene-engine:testDebugUnitTest :rtmp-transport:testDebugUnitTest --no-daemon --no-parallel 2>&1 | tee unit-test.log
           exit ${PIPESTATUS[0]}
 
       - name: Build real compositor pixel probes
@@ -550,7 +556,7 @@ jobs:
       - name: Execute application and reference tests
         run: |
           set -o pipefail
-          gradle :scene-engine:testDebugUnitTest :app:testDebugUnitTest --no-daemon 2>&1 | tee scene-tests.log
+          gradle :scene-engine:testDebugUnitTest :app:testDebugUnitTest --no-daemon --no-parallel 2>&1 | tee scene-tests.log
           python3 scripts/check_test_results.py scene-engine/build/test-results/testDebugUnitTest
           python3 scripts/check_test_results.py app/build/test-results/testDebugUnitTest
       - name: Expose verification failures through annotations
