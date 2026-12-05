@@ -54,6 +54,17 @@ class ProcessedMixAudioSource(
   override fun inputPCMData(frame:Frame){
    if(!running || !validFrame(frame))return
    val processor=voiceChain?:return
+   // T16: when the mic is muted and not mixed with game playback, the processed mic is
+   // discarded and replaced with silence. Skip the voice-chain DSP (noise gate, AGC,
+   // compressor, presence EQ) and the peak scan entirely — the output is zeros regardless.
+   // Audio quality is preserved (muted = silence), unmute latency is preserved (processing
+   // resumes the moment mute clears), and sample clocks are preserved (the frame still
+   // flows with its original timestamp). The includeGamePlayback path is unchanged.
+   if(muted && !includeGamePlayback){
+    val silence=ByteArray(frame.size)
+    output?.inputPCMData(Frame(silence,0,silence.size,frame.timeStamp))
+    return
+   }
    val nativeNoiseWanted=AudioStudioStore.settings.microphone && AudioStudioStore.settings.noiseReduction
    ns?.let { effect -> runCatching { if(effect.enabled!=nativeNoiseWanted) effect.enabled=nativeNoiseWanted } }
    AudioStudioStore.nativeNs=nsAttached

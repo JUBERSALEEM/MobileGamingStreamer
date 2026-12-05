@@ -52,6 +52,19 @@ class AudioNoiseHardening(unittest.TestCase):
         self.assertNotIn("lastOutputTimestamp+1L", loop)
         self.assertNotIn("micFrames.poll(20", loop)
 
+    def test_t16_muted_mic_skips_voice_chain_dsp(self):
+        # Phase 4 T16: when muted and not mixed with game playback, the voice-chain
+        # DSP (processor.process) must be skipped and silence emitted directly.
+        mic = MIX.split("override fun inputPCMData(frame:Frame){", 1)[1].split("private val gameCallback", 1)[0]
+        self.assertIn("if(muted && !includeGamePlayback){", mic)
+        self.assertIn("val silence=ByteArray(frame.size)", mic)
+        # The guard must return before processor.process so DSP does not run.
+        guard_idx = mic.index("if(muted && !includeGamePlayback){")
+        process_idx = mic.index("processor.process(frame.buffer")
+        self.assertLess(guard_idx, process_idx)
+        # The includeGamePlayback path must remain unguarded (still processes).
+        self.assertIn("if(includeGamePlayback)offerLatest(micFrames,clean)", mic)
+
     def test_no_raw_mic_fallback_during_teardown(self):
         callback = MIX.split("private val micCallback=", 1)[1].split("private val gameCallback=", 1)[0]
         self.assertIn("val processor=voiceChain?:return", callback)

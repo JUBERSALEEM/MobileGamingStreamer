@@ -73,8 +73,26 @@ UI work so performance changes can be attributed.
   protects healthy outputs from blocked siblings — do not remove it prematurely.
 
 ## Phase 4 — Camera/video/media optimization
-- Likely deferred for this screen-and-still-images incident (T12). Camera conversion is already
-  bounded; do not treat it as uncapped 60-FPS full-resolution capture.
+- **Investigation complete.** The camera/video/media hot paths were audited; most were already
+  bounded or optimized and are documented here as already-safe rather than changed:
+  - **Camera capture bounded** (`scene-engine/.../CameraCaptureProvider.kt`): `MAX_EDGE = 1280`,
+    `MAX_PIXELS = 640 * 480`; `chooseSize` selects the largest in-bounds capture size. Not an
+    uncapped 60-FPS full-resolution path.
+  - **Static image textures** (`scene/SceneCompositorGL.kt`): uploaded once at slot build then the
+    CPU bitmap is recycled; `refreshTextSlotLocked` skips unchanged text content. No per-frame
+    re-upload of static imagery.
+  - **Video playback** (`scene/SceneVideoPlayer.kt`): MediaPlayer shell on a dedicated player thread;
+    no GIF/decode allocation on the render hot path.
+  - **RTMP fan-out** (`capture/MultiRtmpStream.kt`): per-client bounded queues with drop counters —
+    the T15 backlog asymmetry is already handled.
+- **T16 — applied (`capture/ProcessedMixAudioSource.kt`):** the mic callback ran the full voice-chain
+  DSP (`processor.process`: noise gate, AGC, compressor, presence EQ) and a peak scan, then discarded
+  the result and emitted silence when the mic was muted. T16 skips the DSP and peak scan when muted
+  and not mixed with game playback, emitting zeros directly. **Behavior preserved** (muted = silence,
+  unmute latency unchanged, sample clocks/timestamps unchanged, `includeGamePlayback` path unchanged).
+  Source-level efficiency only — not device-thermal evidence.
+- **T11/T13 deferred** (T11: off-air media lifetime management needs a scene-lifecycle model first;
+  T13: local monitor path is not exercised by this incident's primary RTMP route).
 
 ## Phase 5 — Physical-device acceptance
 - **Test plan written — NOT EXECUTED.** See `PHASE5-THERMAL-ACCEPTANCE.md`. It defines the
