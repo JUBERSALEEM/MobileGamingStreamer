@@ -168,6 +168,11 @@ internal class DualOutputEngine(
     private var nextThermalSampleMs = 0L
     private val previousBackpressure = HashMap<String, Long>()
     private val encoderOutputEvidence = HashMap<String, EncoderOutputEvidence>()
+    // Render-thread counters: demand, accepted mailbox handoffs, and applied pacing.
+    private val workloadOffers = HashMap<String, Long>()
+    private val workloadSubmissions = HashMap<String, Long>()
+    private val workloadTargets = HashMap<String, Int>()
+    private val workloadEvidence = HashMap<String, RuntimeWorkloadEvidence>()
     private fun adaptSpeculativeWork(outputClocks: MutableMap<String, OutputFrameClock>) {
         val now = android.os.SystemClock.elapsedRealtime()
         if (now < nextThermalSampleMs) return
@@ -176,7 +181,13 @@ internal class DualOutputEngine(
         // retirement removes the group, not a temporary lack of connected members.
         val active = synchronized(frameLock) { pipelines.toList() }
         val captureOk = when (captureHealthName) { "RUNNING" -> true; "STALLED", "STOPPED", "STOPPING" -> false; else -> null }
-        encoderOutputEvidence.keys.retainAll(active.map { it.id }.toSet())
+        val activeIds = active.map { it.id }.toSet()
+        encoderOutputEvidence.keys.retainAll(activeIds)
+        workloadEvidence.keys.retainAll(activeIds)
+        workloadOffers.keys.retainAll(activeIds)
+        workloadSubmissions.keys.retainAll(activeIds)
+        workloadTargets.keys.retainAll(activeIds)
+        val workloadDetails = mutableMapOf<String, String>()
         val observedBackpressure = mutableMapOf<String, Long>()
         val samples = active.map { pipeline ->
             val count = pipeline.presentation.mailbox.backpressured
@@ -187,21 +198,28 @@ internal class DualOutputEngine(
                 lifecycle != null && lifecycle.state.isActive && lifecycle.state != PipelineState.RECONNECTING
             }
             val workload = if (producing) pipeline.output.width.toLong() * pipeline.output.height * pipeline.output.fps else 0L
-            val window = encoderOutputEvidence.getOrPut(pipeline.id) { EncoderOutputEvidence() }
-                .sample(now, pipeline.output.encodedOutputSnapshot())
+            val snapshot = pipeline.output.encodedOutputSnapshot()
+            val window = encoderOutputEvidence.getOrPut(pipeline.id) { EncoderOutputEvidence() }.sample(now, snapshot)
             if (window != null) asi.observeEncodedOutput(pipeline.id, window)
-            AsiCoordinator.WorkloadSample(pipeline.id, pipeline.output.fps, workload, producing && count > previous,
+            val measured = workloadEvidence.getOrPut(pipeline.id) { RuntimeWorkloadEvidence() }.sample(
+                now, workloadTargets[pipeline.id] ?: pipeline.output.fps,
+                RuntimeWorkloadEvidence.Counts(workloadOffers[pipeline.id] ?: 0L,
+                    workloadSubmissions[pipeline.id] ?: 0L, snapshot.frames), producing && captureOk == true)
+            workloadDetails[pipeline.id] = measured.detail
+            AsiCoordinator.WorkloadSample(pipeline.id, pipeline.output.fps, workload,
+                producing && (count > previous || measured.pressured), recoveryEvidenceClear = measured.recoveryClear,
                 encodedCadence = window?.let { EncoderCadenceTracker.Observation(it.endMs,
                     it.endMs - it.startMs, it.frames, it.fps) })
         }
         val evaluation = asi.evaluateWorkload(now, samples, captureOk)
         val explanations = evaluation.explanations.flatMap { (id, explanation) ->
-            groupFor(id).map { it.id to explanation }
+            groupFor(id).map { it.id to (explanation + "; " + workloadDetails.getValue(id)) }
         }.toMap()
         asi.executeWorkload(evaluation, { android.os.SystemClock.elapsedRealtime() }) { accepted ->
             val budgets = accepted.plan.groups
             for (pipeline in active) budgets[pipeline.id]?.let { budget ->
                 outputClocks.getOrPut(pipeline.id) { OutputFrameClock(pipeline.output.fps) }.setFps(budget.commandedFps)
+                workloadTargets[pipeline.id] = budget.commandedFps
                 pipeline.presentation.mailbox.setLimit(budget.commandedSlots)
             }
             ThermalWorkloadMonitor.publishEncodedCaps(accepted.plan.sessionId, active.map { budgets.getValue(it.id).commandedFps })
@@ -1174,11 +1192,15 @@ internal class DualOutputEngine(
             // 3. Present into every due pipeline with its own transform.
             var drewAny = false
             for (pipeline in due) {
+                workloadOffers[pipeline.id] = (workloadOffers[pipeline.id] ?: 0L) + 1
                 // Composition stays on its single owner. The codec window is NEVER
                 // current here; bounded immutable RGBA slots cross to its EGL worker.
                 try {
                     EGL14.eglMakeCurrent(eglDisplay, scratchSurface, scratchSurface, eglContext)
-                    if (pipeline.presentation.submit(ptsNs) { drawPipeline(pipeline) }) drewAny = true
+                    if (pipeline.presentation.submit(ptsNs) { drawPipeline(pipeline) }) {
+                        workloadSubmissions[pipeline.id] = (workloadSubmissions[pipeline.id] ?: 0L) + 1
+                        drewAny = true
+                    }
                 } catch (error: Exception) {
                     failOutput(pipeline.id, FailureReason.INTERNAL)
                     Probe.record(Probe.Stage.STAGE_ERROR, lane = pipeline.output.diagnosticLane)

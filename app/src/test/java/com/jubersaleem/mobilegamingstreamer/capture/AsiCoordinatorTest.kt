@@ -53,6 +53,21 @@ class AsiCoordinatorTest {
         assertEquals(30, asi.updateGroups(20_001, listOf(group()), true).groups.getValue("shared").commandedFps)
     }
 
+    @Test fun unknownRuntimeWorkloadBlocksRecoveryButNotADecrease() {
+        val asi = AsiCoordinator()
+        asi.observeMemory(0, false)
+        asi.updateThermal(0, thermal(0))
+        val limited = group("independent", 30, 1, false, false).copy(recoveryEvidenceClear = false)
+        assertEquals(30, asi.updateGroups(1, listOf(limited), true).groups.getValue("independent").commandedFps)
+        val proposed = limited.copy(proposedFps = 60, proposedSlots = 2)
+        val held = asi.updateGroups(2, listOf(proposed), true).groups.getValue("independent")
+        assertEquals(30, held.commandedFps)
+        assertEquals(1, held.commandedSlots)
+        val restored = asi.updateGroups(3, listOf(proposed.copy(recoveryEvidenceClear = true)), true).groups.getValue("independent")
+        assertEquals(45, restored.commandedFps)
+        assertEquals(2, restored.commandedSlots)
+    }
+
     @Test fun localConsumerPressureDoesNotConstrainHealthySibling() {
         val asi = AsiCoordinator()
         asi.updateThermal(0, thermal(0))

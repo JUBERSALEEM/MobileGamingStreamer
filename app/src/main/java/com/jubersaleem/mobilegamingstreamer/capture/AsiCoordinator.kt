@@ -33,11 +33,13 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
     data class GroupInput(val id: String, val requestedFps: Int, val proposedFps: Int,
         val proposedSlots: Int, val backpressured: Boolean, val sharesNetworkEncoder: Boolean = false,
         /** Codec output events in a bounded recent window, not receiver playback or proof of pacing. */
-        val encodedCadence: EncoderCadenceTracker.Observation? = null)
+        val encodedCadence: EncoderCadenceTracker.Observation? = null,
+        val recoveryEvidenceClear: Boolean = true)
     /** One raw encoder/render sample. The shared route does not own a mailbox. */
     data class WorkloadSample(val id: String, val requestedFps: Int, val pixelsPerSecond: Long,
         val backpressured: Boolean, val sharesNetworkEncoder: Boolean = false,
-        val hasMailbox: Boolean = true, val encodedCadence: EncoderCadenceTracker.Observation? = null)
+        val hasMailbox: Boolean = true, val encodedCadence: EncoderCadenceTracker.Observation? = null,
+        val recoveryEvidenceClear: Boolean = true)
     data class WorkloadEvaluation(val plan: Plan, val explanations: Map<String, String>, val accepted: Boolean = true)
     data class ThermalEvaluation(val plan: Plan, val preview: ThermalWorkloadPolicy.Budget)
     data class NetworkEvaluation(val plan: Plan, val proposalReason: String)
@@ -119,7 +121,7 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
         val groupPlan = prior.groups[group]
         val groupClear = age(checkedAt, groupsAtMs)?.let { it <= 15_000 } == true &&
             captureHealthy == true && groupPlan != null && groupPlan.commandedFps >= groupPlan.requestedFps &&
-            groupPlan.commandedSlots >= 2 && latestGroups?.firstOrNull { it.id == group }?.backpressured == false
+            groupPlan.commandedSlots >= 2 && latestGroups?.firstOrNull { it.id == group }?.let { !it.backpressured && it.recoveryEvidenceClear } == true
         val safe = checkedAt >= now && checkedAt >= command.issuedMs && checkedAt - command.issuedMs <= 15_000 &&
             (!increasing || memoryClear(checkedAt) && thermalRisk(checkedAt) == Risk.CLEAR && groupClear &&
                 (!command.shared || effectiveNetwork(checkedAt) == Risk.CLEAR))
@@ -298,7 +300,7 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
             })
         val plan = updateGroups(now, samples.map {
             GroupInput(it.id, it.requestedFps, fps.getValue(it.id).fps, decisions[it.id]?.slots ?: 2,
-                it.backpressured, it.sharesNetworkEncoder, it.encodedCadence)
+                it.backpressured, it.sharesNetworkEncoder, it.encodedCadence, it.recoveryEvidenceClear)
         }, captureOk)
         return WorkloadEvaluation(plan, samples.associate { sample -> sample.id to
             listOfNotNull(decisions[sample.id]?.reason, fps.getValue(sample.id).message,
@@ -326,7 +328,7 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
                 next.commandedSlots > (applied?.commandedSlots ?: 2)
             val input = latestGroups?.firstOrNull { it.id == id }
             if (increasing && (!memoryClear(now) || thermalRisk(now) != Risk.CLEAR ||
-                    captureHealthy != true || input == null || input.backpressured ||
+                    captureHealthy != true || input == null || input.backpressured || !input.recoveryEvidenceClear ||
                     input.sharesNetworkEncoder && effectiveNetwork(now) != Risk.CLEAR)) return false
         }
         apply(evaluation)
@@ -423,7 +425,7 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
             val requested = input.requestedFps.coerceIn(1, 120)
             val recommended = input.proposedFps.coerceIn(1, requested)
             val slots = input.proposedSlots.coerceIn(1, 2)
-            val blockRecovery = !memoryClear(now) || !thermalClear || input.backpressured || captureOk != true ||
+            val blockRecovery = !memoryClear(now) || !thermalClear || input.backpressured || !input.recoveryEvidenceClear || captureOk != true ||
                 (input.sharesNetworkEncoder && !networkClear)
             val increasing = old != null && recommended > old.commandedFps
             val cooldownReady = groupRecoveryMs[input.id]?.let { age(now, it)?.let { a -> a >= 120_000 } == true } ?: true
@@ -503,7 +505,7 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
         val allowUp = memoryClear(now) && input.healthy && !pressure && networkRisk == Risk.CLEAR && thermalRisk(now) == Risk.CLEAR && captureHealthy == true &&
             age(now, groupsAtMs)?.let { it <= 15_000 } == true && prior.groups.isNotEmpty() &&
             prior.groups.values.none { it.commandedFps < it.requestedFps || it.commandedSlots < 2 } &&
-            latestGroups?.none { it.backpressured } == true
+            latestGroups?.none { it.backpressured || !it.recoveryEvidenceClear } == true
         val invalidProposal = input.action != BitrateAction.HOLD &&
             (target == null || target <= 0 || input.appliedBps <= 0 || input.requestedBps <= 0 ||
                 input.action == BitrateAction.DOWN && target >= input.appliedBps ||
@@ -548,7 +550,7 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
         val clear = memoryClear(sample.nowMs) && thermalRisk(sample.nowMs) == Risk.CLEAR &&
             captureHealthy == true && age(sample.nowMs, groupsAtMs)?.let { it <= 15_000 } == true &&
             currentGroup != null && currentGroup.commandedFps >= currentGroup.requestedFps &&
-            currentGroup.commandedSlots >= 2 && latestGroups?.firstOrNull { it.id == group }?.backpressured == false
+            currentGroup.commandedSlots >= 2 && latestGroups?.firstOrNull { it.id == group }?.let { !it.backpressured && it.recoveryEvidenceClear } == true
         val blocked = retired || !sample.signalValid || target != null &&
             (target <= 0 || target > sample.requestedBps || target == sample.appliedBps || up && (!clear || sample.queuePressure))
         val command = target.takeUnless { blocked }
@@ -583,7 +585,7 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
             val group = prior.groups[request.groupId]
             val groupClear = freshGroups && group != null && group.commandedFps >= group.requestedFps &&
                 group.commandedSlots >= 2 && captureHealthy == true &&
-                latestGroups?.firstOrNull { it.id == request.groupId }?.backpressured == false
+                latestGroups?.firstOrNull { it.id == request.groupId }?.let { !it.backpressured && it.recoveryEvidenceClear } == true
             val networkClear = !request.sharesNetworkEncoder || effectiveNetwork(now) == Risk.CLEAR
             val increase = current != null && request.requestedBps > current
             val blocked = retired || request.requestedBps <= 0 || current == null ||

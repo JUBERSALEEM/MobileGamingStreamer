@@ -18,6 +18,19 @@ class ProductWiring(unittest.TestCase):
         self.assertIn('health.lastSampleAtMs, health.queuePressure, health.socketWriteBps', read('capture/ExtraOutputSlot.kt'))
         self.assertIn('sample.queuePressure && measuredBps < applied * marginDown', read('capture/SustainableAbrPolicy.kt'))
 
+    def test_runtime_workload_tracks_real_render_handoffs_and_gates_recovery(self):
+        engine = read('capture/DualOutputEngine.kt')
+        asi = read('capture/AsiCoordinator.kt')
+        self.assertIn('workloadOffers[pipeline.id] =', engine)
+        self.assertIn('if (pipeline.presentation.submit(ptsNs)', engine)
+        self.assertIn('workloadSubmissions[pipeline.id] =', engine)
+        self.assertIn('snapshot.frames), producing && captureOk == true', engine)
+        self.assertIn('recoveryEvidenceClear = measured.recoveryClear', engine)
+        self.assertIn('count > previous || measured.pressured', engine)
+        self.assertIn('!input.recoveryEvidenceClear', asi)
+        self.assertIn('!it.backpressured && it.recoveryEvidenceClear', asi)
+        self.assertIn('workloadDetails.getValue(id)', engine)
+
     def test_projection_diagnostic_receiver_has_explicit_export_policy(self):
         activity = pathlib.Path(__file__).resolve().parents[1] / 'app/src/debug/java/com/jubersaleem/mobilegamingstreamer/scene/ProjectionProbeActivity.kt'
         source = activity.read_text()
