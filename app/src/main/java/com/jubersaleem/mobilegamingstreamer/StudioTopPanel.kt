@@ -30,8 +30,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
 
 /** Reference hierarchy: one brand/back capsule and one three-finish selector.
  * Overflow preserves settings and light/dark actions without a competing icon row.
@@ -69,7 +69,7 @@ internal fun StudioTopPanel(page: String, status: String, onBack: () -> Unit,
                     if (actionsOpen) {
                         Popup(
                             onDismissRequest = { actionsOpen = false },
-                            properties = DialogProperties(usePlatformDefaultWidth = false)
+                            properties = PopupProperties(usePlatformDefaultWidth = false)
                         ) {
                             Column(
                                 modifier = Modifier
