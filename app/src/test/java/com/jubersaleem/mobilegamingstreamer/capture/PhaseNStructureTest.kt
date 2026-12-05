@@ -240,8 +240,10 @@ class PhaseNStructureTest {
         assertTrue("governor ticks only on the watchdog (found $ticks)", ticks == 2)
         assertTrue(service.contains("checkSecondaryStartupBound(SystemClock.elapsedRealtime())"))
         // Proof travels via extras + diagnostics.
-        assertTrue(service.contains("abrLastProof = \"auto "))
-        assertTrue(service.contains("DiagnosticEventId.ABR_ADJUSTED"))
+        assertTrue(service.contains("if (submitted) \"auto "))
+        assertTrue(service.contains("if (submitted) recordDiagnostic(DiagnosticEventId.ABR_ADJUSTED"))
+        assertTrue(service.contains("asi.updateNetwork("))
+        assertTrue(service.contains("asi.recordBitrateResult("))
     }
 
     @Test
