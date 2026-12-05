@@ -562,9 +562,9 @@ fun StreamWorkspacePage(
                     ClayToggleRow(
                         title = "Adjust quality automatically",
                         description = if (qualityUi.abrEnabled) {
-                            "Lowers quality when the network is weak and raises it again when it is stable."
+                            "On the shared encoder, may adjust bitrate when sustained queue pressure and slow sending are observed. Independent encoders do not yet adapt bitrate automatically."
                         } else {
-                            "Off: the stream keeps the bitrate you chose, whatever the network does."
+                            "Automatic network bitrate adjustment is off. Device safety may still limit rendering or frame rate."
                         },
                         checked = qualityUi.abrEnabled,
                         onCheckedChange = onAbr

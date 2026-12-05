@@ -1,0 +1,29 @@
+#!/usr/bin/env python3
+"""Structural cross-path checks supplement (not replace) Android integration tests."""
+import pathlib
+import unittest
+
+root = pathlib.Path(__file__).resolve().parents[1] / 'app/src/main/java/com/jubersaleem/mobilegamingstreamer'
+def read(path):
+    return (root / path).read_text()
+
+class ProductWiring(unittest.TestCase):
+    def test_network_decision_gets_fresh_per_destination_queue_evidence(self):
+        service = read('capture/RtmpBroadcastService.kt')
+        self.assertIn('healthMonitor.lastSampleAtMs, healthMonitor.queuePressure', service)
+        self.assertIn('secondaryHealthMonitor.lastSampleAtMs, secondaryHealthMonitor.queuePressure', service)
+        self.assertIn('sharedHealth.freshQueuePressure', service)
+        self.assertIn('health.lastSampleAtMs, health.queuePressure', read('capture/ExtraOutputSlot.kt'))
+        self.assertIn('sample.queuePressure && measuredBps < applied * marginDown', read('capture/SustainableAbrPolicy.kt'))
+
+    def test_stream_page_renders_real_monitor_and_activity_state(self):
+        page = read('StreamControlCentre.kt')
+        shell = read('AppShell.kt')
+        self.assertIn('ThermalWorkloadMonitor.state.collectAsState()', page)
+        self.assertIn('ThermalWorkloadMonitor.outputState.collectAsState()', page)
+        self.assertIn('qualityUi = state.streamQuality', shell)
+        self.assertIn('streamingMode = state.streamingMode', shell)
+        self.assertIn('Screen capture interrupted', read('LiveGuidance.kt'))
+
+if __name__ == '__main__':
+    unittest.main()

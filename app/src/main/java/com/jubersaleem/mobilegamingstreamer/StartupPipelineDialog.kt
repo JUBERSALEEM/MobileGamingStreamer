@@ -113,7 +113,7 @@ private fun StartupGuideContent(state: StudioUiState, actions: StudioActions) {
                             else -> {
                                 StartupOptions("Selection mode (all platforms)",StreamingMode.entries.map{it.label},state.streamingMode.label,
                                     { label -> StreamingMode.entries.firstOrNull{it.label==label}?.let(actions.onSelectStreamingMode) })
-                                Text("Custom requests your saved profile exactly. Adaptive modes may select a safer resolution/FPS. Both values are shown under each named platform.",color=p.muted,fontSize=12.compactSp)
+                                Text("Smart Auto uses available device reports to select a starting profile. It cannot yet predict sustained gameplay or network capacity. Review saved and selected values below; the encoder is prepared after consent.",color=p.muted,fontSize=12.compactSp)
                                 if(stage=="ORIENTATION") {
                                     StartupButton("MATCH SELECTED OUTPUTS",actions.onMatchSelectedOutputs,
                                         enabled=state.startupReview.outputs.size>1 && !state.youTubeDualVertical.enabled,style=ClayButtonStyle.Raised)

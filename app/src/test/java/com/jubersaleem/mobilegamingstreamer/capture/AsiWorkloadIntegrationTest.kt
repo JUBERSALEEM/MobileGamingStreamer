@@ -56,7 +56,7 @@ class AsiWorkloadIntegrationTest {
             asi.evaluateThermal(now, 0, now, .3f, now)
             asi.evaluateWorkload(now, listOf(sample("shared", shared = true)), true)
             plan = asi.evaluateNetwork(SustainableAbrPolicy.Sample(now, tick * 625_000L,
-                6_000_000, 6_000_000, 4_000_000, true), "1080p", 30, true, health).plan
+                6_000_000, 6_000_000, 4_000_000, true, true), "1080p", 30, true, health).plan
         }
         assertEquals(4_000_000, plan.bitrate!!.commandedBps)
         val submitted = asi.recordBitrateResult(15_000, 4_000_000, true, 4_000_000)
@@ -75,4 +75,37 @@ class AsiWorkloadIntegrationTest {
         assertEquals(AsiCoordinator.Risk.UNKNOWN, plan.thermalRisk)
         assertFalse(plan.recoveryEligible)
     }
+    @Test fun quietVideoHoldsButSustainedQueuePressureCanReachEncoderSetter() {
+        val asi = AsiCoordinator()
+        val monitor = StreamHealthMonitor()
+        monitor.startSession(0)
+        val ready = listOf(sample("shared", shared = true))
+        var bytes = 0L
+        var commands = 0
+        for (tick in 0..9) {
+            val now = tick * 5_000L
+            asi.evaluateThermal(now, 0, now, .3f, now)
+            asi.evaluateWorkload(now, ready, true)
+            bytes += 625_000L // 1 Mbps, potentially content-dependent
+            monitor.onSample(StreamHealthSample(nowMs = now, bytesSendTotal = bytes,
+                congested = tick >= 6))
+            val health = SharedNetworkHealth.assess(now, listOf(SharedNetworkHealth.Destination(
+                0, true, monitor.state, monitor.lastSampleAtMs, monitor.queuePressure)))
+            val plan = asi.evaluateNetwork(SustainableAbrPolicy.Sample(now, bytes, 6_000_000,
+                6_000_000, 4_000_000, true, health.freshQueuePressure), "1080p", 30, true, health).plan
+            val id = plan.bitrate?.commandId
+            if (id != null) {
+                assertTrue("quiet samples must not cause a command", tick >= 8)
+                assertTrue(asi.executeBitrate(now, "shared", id) { target ->
+                    assertEquals(4_000_000, target)
+                    commands++
+                    true
+                })
+                break
+            }
+        }
+        assertEquals(1, commands)
+        assertEquals("SETTER_RETURNED_UNVERIFIED", asi.snapshot().bitrate!!.result)
+    }
+
 }

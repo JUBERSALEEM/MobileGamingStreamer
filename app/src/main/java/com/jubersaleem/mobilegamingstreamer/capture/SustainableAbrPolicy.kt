@@ -15,7 +15,7 @@ package com.jubersaleem.mobilegamingstreamer.capture
  *   it). FLOOR: never below the profile minimum.
  * - GRADUAL: one ladder rung per change (in-range presets plus the
  *   requested value as the top rung).
- * - MARGIN: step down only while measured throughput sits below
+ * - MARGIN: step down only with fresh queue/drop pressure AND measured throughput below
  *   85% of the applied rate; step up only while it covers 125% of
  *   the next rung up.
  * - HYSTERESIS: down needs 3 consecutive pressured samples, up
@@ -61,7 +61,9 @@ class SustainableAbrPolicy(
         /** Active profile floor (never stepped below). */
         val profileMinBps: Int,
         /** True only when delivery evidence is meaningful this tick. */
-        val signalValid: Boolean
+        val signalValid: Boolean,
+        /** Fresh queue, congestion or drop evidence; low encoded content rate alone is not congestion. */
+        val queuePressure: Boolean = false
     )
 
     sealed interface Decision {
@@ -131,12 +133,12 @@ class SustainableAbrPolicy(
         val downTarget = rungs.filter { it < applied }.maxOrNull()
         val upTarget = rungs.filter { it > applied }.minOrNull()
 
-        if (measuredBps < applied * marginDown) {
+        if (sample.queuePressure && measuredBps < applied * marginDown) {
             pressuredRun++
             relievedRun = 0
         } else {
             pressuredRun = 0
-            if (upTarget != null && measuredBps >= upTarget * headroomUp) {
+            if (!sample.queuePressure && upTarget != null && measuredBps >= upTarget * headroomUp) {
                 relievedRun++
             } else {
                 relievedRun = 0
@@ -152,7 +154,7 @@ class SustainableAbrPolicy(
             relievedRun = 0
             return Decision.StepDown(
                 downTarget,
-                "measured ${mbps(measuredBps)} < ${mbps(applied * marginDown)} " +
+                "queue pressure and measured ${mbps(measuredBps)} < ${mbps(applied * marginDown)} " +
                     "($downTicks samples) → ${mbps(downTarget.toDouble())}"
             )
         }

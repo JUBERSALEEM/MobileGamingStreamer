@@ -32,6 +32,13 @@ class SharedNetworkHealthTest {
         assertEquals(listOf(0, 1, 2, 3), result.unknownSlots)
     }
 
+    @Test fun queuePressureIsOnlyUsedFromFreshReadyDestinations() {
+        val p = dest(1).copy(queuePressure = true)
+        assertTrue(SharedNetworkHealth.assess(10_001, listOf(dest(0), p)).freshQueuePressure)
+        assertFalse(SharedNetworkHealth.assess(30_001, listOf(p)).freshQueuePressure)
+        assertFalse(SharedNetworkHealth.assess(10_001, listOf(p.copy(ready = false))).freshQueuePressure)
+    }
+
     @Test fun stalePressureIsUnknownNotCurrentPressure() {
         val result = SharedNetworkHealth.assess(30_001, listOf(dest(1, StreamHealth.STALLED, 10_000)))
         assertFalse(result.healthy)

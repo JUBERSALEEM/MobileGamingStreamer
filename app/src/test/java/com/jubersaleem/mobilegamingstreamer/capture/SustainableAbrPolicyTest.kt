@@ -23,7 +23,8 @@ class SustainableAbrPolicyTest {
         appliedBps = applied,
         requestedBps = requested,
         profileMinBps = 4_000_000,
-        signalValid = valid
+        signalValid = valid,
+        queuePressure = true
     )
 
     /**
@@ -47,13 +48,21 @@ class SustainableAbrPolicyTest {
         for (i in 0 until ticks) {
             val now = startMs + i * 5_000L
             bytes += (throughputBps * 5.0 / 8.0).toLong()
-            out.add(policy.update(sample(now, bytes, applied, requested, valid), "1080p", 30))
+            out.add(policy.update(sample(now, bytes, applied, requested, valid).copy(queuePressure = throughputBps < applied * 0.85), "1080p", 30))
         }
         return out
     }
 
     private fun bytesFor(throughputBps: Double, seconds: Double): Long {
         return (throughputBps * seconds / 8.0).toLong()
+    }
+
+    @Test fun lowContentRateWithoutQueuePressureNeverReducesQuality() {
+        val policy = SustainableAbrPolicy()
+        for (i in 0..20) {
+            val quiet = sample(i * 5_000L, i * 625_000L).copy(queuePressure = false)
+            assertTrue(policy.update(quiet, "1080p", 30) is SustainableAbrPolicy.Decision.Hold)
+        }
     }
 
     @Test fun healthyThroughputHoldsForever() {

@@ -1276,17 +1276,17 @@ class RtmpBroadcastService : Service() {
         // destinations block increases, while confirmed pressure is retained locally.
         val destinations = buildList {
             if (!primaryFailed) add(SharedNetworkHealth.Destination(0, primaryConfirmed &&
-                recoveryDriver.state.phase != StreamPhase.RECONNECTING, healthMonitor.state, healthMonitor.lastSampleAtMs))
+                recoveryDriver.state.phase != StreamPhase.RECONNECTING, healthMonitor.state, healthMonitor.lastSampleAtMs, healthMonitor.queuePressure))
             if (!secondaryStreamUrl.isNullOrBlank() && !secondaryFailed) add(SharedNetworkHealth.Destination(1,
                 secondaryConfirmed && secondaryRecoveryDriver.state.phase != StreamPhase.RECONNECTING,
-                secondaryHealthMonitor.state, secondaryHealthMonitor.lastSampleAtMs))
+                secondaryHealthMonitor.state, secondaryHealthMonitor.lastSampleAtMs, secondaryHealthMonitor.queuePressure))
             extraSlots.forEachIndexed { index, slot -> if (!slot.failed) add(slot.sharedNetworkEvidence(index + 2)) }
         }
         val sharedHealth = SharedNetworkHealth.assess(nowMs, destinations)
         val asi = ThermalWorkloadMonitor.asi
         val evaluation = try {
             asi.evaluateNetwork(SustainableAbrPolicy.Sample(nowMs, bytes, appliedBitrateBps,
-                requestedBitrateBps, range.minBps, valid), activeProfileQuality, activeProfileFps,
+                requestedBitrateBps, range.minBps, valid, sharedHealth.freshQueuePressure), activeProfileQuality, activeProfileFps,
                 abrEnabled, sharedHealth)
         } catch (_: Exception) { return }
         val plan = evaluation.plan

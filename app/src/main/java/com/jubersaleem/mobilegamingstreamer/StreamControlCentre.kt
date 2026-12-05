@@ -21,6 +21,7 @@ import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material3.Text
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -82,23 +83,25 @@ fun StreamControlCentrePage(
     onMatchSelectedOutputs: () -> Unit = {},
     onOpenStartupGuide: () -> Unit = {},
     startupStage: String = "DESTINATIONS",
-    qualityContent: (@Composable () -> Unit)? = null
+    qualityContent: (@Composable () -> Unit)? = null,
+    streamingMode: StreamingMode = StreamingMode.AUTO,
+    qualityUi: StreamQualityUiState = StreamQualityUiState(),
+    streamAudioMuted: Boolean = false
 ) {
     val p = LocalMgsPalette.current
     val kind = classifyBroadcastStatus(status, broadcastActive, broadcastStarting)
     val tone = when {
-        kind == BroadcastStatusKind.DEGRADED -> ClayTone.Warning
+        kind == BroadcastStatusKind.DEGRADED || kind == BroadcastStatusKind.PARTIAL || kind == BroadcastStatusKind.RECONNECTING -> ClayTone.Warning
         broadcastActive -> ClayTone.Live
-        kind == BroadcastStatusKind.PARTIAL || kind == BroadcastStatusKind.RECONNECTING -> ClayTone.Warning
         broadcastStarting || captureActive -> ClayTone.Active
         kind == BroadcastStatusKind.ERROR || startupStage == "ERROR" -> ClayTone.Alert
         else -> ClayTone.Idle
     }
     val stateLabel = when {
         kind == BroadcastStatusKind.DEGRADED -> "DEGRADED"
-        broadcastActive -> "ON AIR"
         kind == BroadcastStatusKind.PARTIAL -> "PARTLY LIVE"
         kind == BroadcastStatusKind.RECONNECTING -> "RECONNECTING"
+        broadcastActive -> "ON AIR"
         broadcastStarting -> "CONNECTING"
         captureActive -> "CAPTURING"
         kind == BroadcastStatusKind.ERROR || startupStage == "ERROR" -> "ERROR"
@@ -160,6 +163,22 @@ fun StreamControlCentrePage(
             "Connect YouTube in Accounts, or add an RTMP destination and turn its switch on.",
             color = p.muted, fontSize = 12.compactSp, lineHeight = 17.compactLineSp)
         qualityContent?.invoke()
+        if (broadcastActive || broadcastStarting) {
+            val previewBudget by com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.state.collectAsState()
+            val outputChanges by com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.outputState.collectAsState()
+            val summary = liveGuidance(capturePhase, qualityUi.health, qualityUi.encoderOk,
+                qualityUi.abrEnabled, previewBudget.constrained, qualityUi.abrProof, streamAudioMuted)
+            ClaySurface(shape = RoundedCornerShape(24.compactCorner)) {
+                Column(Modifier.fillMaxWidth().padding(14.compactSpace), verticalArrangement = Arrangement.spacedBy(6.compactSpace)) {
+                    ClaySectionLabel(if (streamingMode == StreamingMode.AUTO) "Smart Auto · live guidance" else "Live guidance · ${streamingMode.label}")
+                    Text(summary.headline, color = p.text, fontSize = 16.compactSp, fontWeight = FontWeight.Bold)
+                    Text(summary.detail, color = p.muted, fontSize = 12.compactSp, lineHeight = 17.compactLineSp)
+                    if (previewBudget.constrained) Text(previewBudget.message, color = p.warning, fontSize = 11.compactSp)
+                    if (outputChanges.isNotEmpty()) Text(outputChanges.values.distinct().joinToString("\n"), color = p.muted, fontSize = 11.compactSp)
+                    Text("Local observations only. Check picture and sound at each receiving platform.", color = p.muted, fontSize = 10.compactSp)
+                }
+            }
+        }
         // Always render the real status, including idle denial/cancellation results.
         run {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.compactSpace), verticalAlignment = Alignment.CenterVertically) {
@@ -357,8 +376,8 @@ data class OutputLayoutDestination(
 /** Plain-language description of each streaming mode. Describes behaviour, never codec internals. */
 fun modeDescription(mode: StreamingMode): String = when (mode) {
     StreamingMode.AUTO ->
-        "Recommended. Uses the best setting this device advertises, up to each destination's saved values. " +
-            "Keeps your frame rate first. Any step-down is shown on the destination card before you go live."
+        "Selects a starting profile from Android's encoder and current resource reports. " +
+            "The startup guide shows the choice and any limits. Sustained performance and network capacity are not known yet; live safety controls can adjust workload."
     StreamingMode.HIGH_QUALITY ->
         "Keeps the highest resolution this device advertises, up to your saved values, with the top bitrate " +
             "for that setting. 2K60 is used only when this device advertises it."

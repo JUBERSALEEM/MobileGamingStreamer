@@ -26,7 +26,7 @@ enum class CapabilityState { SUPPORTED, UNSUPPORTED, UNKNOWN, NOT_TESTED }
 
 /** The four user-facing streaming modes. Each destination keeps its own saved profile. */
 enum class StreamingMode(val label: String) {
-    AUTO("Auto (Recommended)"),
+    AUTO("Smart Auto"),
     HIGH_QUALITY("High Quality"),
     PERFORMANCE("Performance"),
     CUSTOM("Custom")

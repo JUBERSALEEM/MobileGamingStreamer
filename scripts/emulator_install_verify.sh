@@ -78,6 +78,14 @@ else
   echo "::error::VERIFY phase=still-alive-after-10s result=FAILED"
   exit 1
 fi
+# Capture the real Stream page of the installed candidate, not a Compose fixture.
+# Fresh CI AVD has no user account or stream credentials. This does not assert
+# live streaming or reference-image similarity.
+if adb shell am start -n "$PACKAGE/com.jubersaleem.mobilegamingstreamer.MainActivity" \
+    --es com.jubersaleem.mobilegamingstreamer.extra.OPEN_PAGE STREAM >/dev/null 2>&1; then
+  sleep 3
+  adb exec-out screencap -p > emulator-shots/stream-page.png || echo "::warning::Stream page screenshot unavailable"
+fi
 {
   echo "## Emulator install verification"
   echo "- APK: $(basename "$APK")"

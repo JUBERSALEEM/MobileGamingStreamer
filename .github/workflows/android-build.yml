@@ -128,11 +128,11 @@ jobs:
         run: |
           keytool -list -v -keystore "$GITHUB_WORKSPACE/debug-signing/debug.keystore" -storepass android -alias androiddebugkey | grep -E 'Owner:|SHA256:'
           set -o pipefail
-          if ! gradle :app:signingReport --no-daemon --console=plain --stacktrace 2>&1 | tee signing-report.log; then
+          if ! gradle :app:signingReport --no-daemon --console=plain --stacktrace --info 2>&1 | tee signing-report.log; then
             python3 - <<'PYFAIL'
           from pathlib import Path
           lines = Path('signing-report.log').read_text(errors='replace').splitlines()
-          print('::error title=Signing/configuration failure::' + '%0A'.join(x.replace('%', '%25') for x in (lines[:75] + [x for x in lines if 'Caused by:' in x])))
+          print('::error title=Signing/configuration failure::' + '%0A'.join(x.replace('%', '%25') for x in (lines[:75] + [x for x in lines if any(marker in x for marker in ('Caused by:', 'Resource missing.', 'Could not GET', 'Could not HEAD', 'status code', 'PKIX path'))][:50])))
           PYFAIL
             exit 1
           fi

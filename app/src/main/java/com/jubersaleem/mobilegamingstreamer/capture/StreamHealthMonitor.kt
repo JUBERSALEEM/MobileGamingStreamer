@@ -57,6 +57,10 @@ class StreamHealthMonitor {
     var transmissionProgressing: Boolean = false
         private set
 
+    /** Last accepted queue/drop pressure, separate from low content-dependent bitrate. */
+    var queuePressure: Boolean = false
+        private set
+
     /** Accepted in-session samples; rejected stale/duplicate/out-of-order samples never count. */
     var samplesAccepted: Int = 0
         private set
@@ -114,6 +118,7 @@ class StreamHealthMonitor {
         encoderProgressing = false
         senderProgressing = false
         transmissionProgressing = false
+        queuePressure = false
         state = StreamHealth.UNKNOWN
     }
 
@@ -176,6 +181,7 @@ class StreamHealthMonitor {
         val starved = sample.bitrateBps > 0L && sample.bitrateBps < StreamHealthThresholds.LOW_BITRATE_BPS
         val pressured = sample.congested || dropVideoDelta > 0L || dropAudioDelta > 0L ||
             sample.queueBytesOut >= StreamHealthThresholds.QUEUE_BYTES_PRESSURE
+        queuePressure = pressured
         val badTick = starved || pressured
         consecutiveBad = if (badTick) consecutiveBad + 1 else 0
         consecutiveGood = if (!badTick && progressOnTick) consecutiveGood + 1 else 0
