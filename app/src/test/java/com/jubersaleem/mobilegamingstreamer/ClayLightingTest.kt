@@ -105,13 +105,17 @@ class ClayLightingTest {
 
     @Test
     fun darkTokensMatchProglassDarkExtras() {
-        assertEquals(0xFF140E0C.toInt(), ClayDarkTokens.shadowColor)
-        assertEquals(0xFFC4A990.toInt(), ClayDarkTokens.highlightColor)
-        assertEquals(0xFFC8B8A8.toInt(), ClayDarkTokens.edgeColor)
-        assertEquals(0.22, ClayDarkTokens.highlight, 0.0)
-        assertEquals(0.35, ClayDarkTokens.shade, 0.0)
-        assertEquals(ClayShadowLayer(14.0, 3.0, 315.0, 0.40), ClayDarkTokens.cardShadow)
-        assertEquals(ClayShadowLayer(10.0, 2.0, 315.0, 0.32), ClayDarkTokens.controlShadow)
-        assertEquals(ClayShadowLayer(18.0, 5.0, 315.0, 0.48), ClayDarkTokens.liftShadow)
+        // Dark tokens were deliberately retuned for the true-black cool dark root
+        // (ClayLighting.kt ClayDarkTokens): shadow/edge are cool near-black/grey so
+        // clay bevels read against the black background, and the shadow layer
+        // opacities were raised slightly. Lighting maths is unchanged.
+        assertEquals(0xFF050507.toInt(), ClayDarkTokens.shadowColor)
+        assertEquals(0xFF3A3A48.toInt(), ClayDarkTokens.highlightColor)
+        assertEquals(0xFF3A3A48.toInt(), ClayDarkTokens.edgeColor)
+        assertEquals(0.26, ClayDarkTokens.highlight, 0.0)
+        assertEquals(0.40, ClayDarkTokens.shade, 0.0)
+        assertEquals(ClayShadowLayer(14.0, 3.0, 315.0, 0.42), ClayDarkTokens.cardShadow)
+        assertEquals(ClayShadowLayer(10.0, 2.0, 315.0, 0.34), ClayDarkTokens.controlShadow)
+        assertEquals(ClayShadowLayer(18.0, 5.0, 315.0, 0.50), ClayDarkTokens.liftShadow)
     }
 }
