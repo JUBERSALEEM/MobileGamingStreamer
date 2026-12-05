@@ -226,8 +226,7 @@ class RtmpClient(private val connectChecker: ConnectChecker) {
     commandsManager.flashVersion = flashVersion
   }
 
-  private suspend fun onCurrentMainThread(action: () -> Unit) {
-    val generation = deliveryStats.generation()
+  private suspend fun onCurrentMainThread(generation: Long, action: () -> Unit) {
     onMainThread { if (deliveryStats.isCurrent(generation)) action() }
   }
 
@@ -239,12 +238,13 @@ class RtmpClient(private val connectChecker: ConnectChecker) {
     if (!isRetry) doingRetry = true
     if (!isStreaming || isRetry) {
       deliveryStats.reset()
+      val generation = deliveryStats.generation()
       isStreaming = true
 
       job = scope.launch {
         if (url == null) {
           isStreaming = false
-          onCurrentMainThread {
+          onCurrentMainThread(generation) {
             connectChecker.onConnectionFailed(
               "Endpoint malformed, should be: rtmp://ip:port/appname/streamname"
             )
@@ -252,7 +252,7 @@ class RtmpClient(private val connectChecker: ConnectChecker) {
           return@launch
         }
         this@RtmpClient.url = url
-        onCurrentMainThread {
+        onCurrentMainThread(generation) {
           connectChecker.onConnectionStarted(url)
         }
 
@@ -260,7 +260,7 @@ class RtmpClient(private val connectChecker: ConnectChecker) {
           UrlParser.parse(url, validSchemes)
         } catch (_: URISyntaxException) {
           isStreaming = false
-          onCurrentMainThread {
+          onCurrentMainThread(generation) {
             connectChecker.onConnectionFailed(
               "Endpoint malformed, should be: rtmp://ip:port/appname/streamname")
           }
@@ -277,7 +277,7 @@ class RtmpClient(private val connectChecker: ConnectChecker) {
         commandsManager.tcUrl = urlParser.getTcUrl()
         if (commandsManager.appName.isEmpty()) {
           isStreaming = false
-          onCurrentMainThread {
+          onCurrentMainThread(generation) {
             connectChecker.onConnectionFailed(
               "Endpoint malformed, should be: rtmp://ip:port/appname/streamname")
           }
@@ -290,7 +290,7 @@ class RtmpClient(private val connectChecker: ConnectChecker) {
 
         val error = runCatching {
           if (!establishConnection()) {
-            onCurrentMainThread {
+            onCurrentMainThread(generation) {
               connectChecker.onConnectionFailed("Handshake failed")
             }
             return@launch
@@ -299,20 +299,21 @@ class RtmpClient(private val connectChecker: ConnectChecker) {
           commandsManager.sendChunkSize(socket)
           commandsManager.sendConnect("", socket)
           //read packets until you did success connection to server and you are ready to send packets
-          while (scope.isActive && !publishPermitted) {
+          while (scope.isActive && deliveryStats.isCurrent(generation) && !publishPermitted) {
             //Handle all command received and send response for it.
-            handleMessages()
+            handleMessages(generation)
           }
+          if (!deliveryStats.isCurrent(generation)) return@launch
           if (shouldSendPings) {
             pingTs.set(TimeUtils.getCurrentTimeMicro())
             commandsManager.sendPing(socket)
           }
           //read packet because maybe server want send you something while streaming
-          handleServerPackets()
+          handleServerPackets(generation)
         }.exceptionOrNull()
         if (error != null) {
           Log.e(TAG, "connection error", error)
-          onCurrentMainThread {
+          onCurrentMainThread(generation) {
             connectChecker.onConnectionFailed("Error configure stream, ${error.validMessage()}")
           }
           return@launch
@@ -321,26 +322,26 @@ class RtmpClient(private val connectChecker: ConnectChecker) {
     }
   }
 
-  private suspend fun handleServerPackets() {
-    while (scope.isActive && isStreaming) {
+  private suspend fun handleServerPackets(generation: Long) {
+    while (scope.isActive && deliveryStats.isCurrent(generation) && isStreaming) {
       val error = runCatching {
         if (isAlive()) {
           // Direct sockets block in the read. The tunnel branch previously
           // spun without a suspension after publish, consuming an IO core.
           // No HTTP idle requests or synthetic delivery evidence are generated.
-          if (!tunneled) handleMessages() else delay(250.milliseconds)
+          if (!tunneled) handleMessages(generation) else delay(250.milliseconds)
         } else {
-          onCurrentMainThread {
+          onCurrentMainThread(generation) {
             connectChecker.onConnectionFailed("No response from server")
           }
-          scope.cancel()
+          if (deliveryStats.isCurrent(generation)) scope.cancel()
         }
       }.exceptionOrNull()
       if (error != null && reportReadFailure(error,
           ConnectionFailed.parse(error.validMessage()) == ConnectionFailed.TIMEOUT,
-          shouldFailOnRead, deliveryStats) {
-          onCurrentMainThread { connectChecker.onConnectionFailed(error.validMessage()) }
-        }) scope.cancel()
+          shouldFailOnRead, deliveryStats, generation) {
+          onCurrentMainThread(generation) { connectChecker.onConnectionFailed(error.validMessage()) }
+        } && deliveryStats.isCurrent(generation)) scope.cancel()
     }
   }
 
@@ -377,10 +378,11 @@ class RtmpClient(private val connectChecker: ConnectChecker) {
    * Read all messages from server and response to it
    */
   @Throws(IOException::class)
-  private suspend fun handleMessages() {
+  private suspend fun handleMessages(generation: Long) {
     var socket = this.socket ?: throw IOException("Invalid socket, Connection failed")
 
     val message = commandsManager.readMessageResponse(socket)
+    if (!deliveryStats.isCurrent(generation)) return
     commandsManager.checkAndSendAcknowledgement(socket)
     when (message.getType()) {
       MessageType.SET_CHUNK_SIZE -> {
@@ -437,7 +439,7 @@ class RtmpClient(private val connectChecker: ConnectChecker) {
             when (commandName) {
               "connect" -> {
                 if (commandsManager.onAuth) {
-                  onCurrentMainThread { connectChecker.onAuthSuccess() }
+                  onCurrentMainThread(generation) { connectChecker.onAuthSuccess() }
                   commandsManager.onAuth = false
                 }
                 commandsManager.createStream(socket)
@@ -459,7 +461,7 @@ class RtmpClient(private val connectChecker: ConnectChecker) {
               when (commandName) {
                 "connect" -> {
                   if (description.contains("reason=authfail") || description.contains("reason=nosuchuser")) {
-                    onCurrentMainThread {
+                    onCurrentMainThread(generation) {
                       connectChecker.onAuthError()
                     }
                   } else if ((commandsManager.user != null && commandsManager.password != null) &&
@@ -494,7 +496,7 @@ class RtmpClient(private val connectChecker: ConnectChecker) {
                       commandsManager.sendConnect("?authmod=llnw&user=${commandsManager.user}", socket)
                     }
                   } else {
-                    onCurrentMainThread {
+                    onCurrentMainThread(generation) {
                       connectChecker.onAuthError()
                     }
                   }
@@ -504,7 +506,7 @@ class RtmpClient(private val connectChecker: ConnectChecker) {
                   Log.e(TAG, "$commandName failed: $description")
                 }
                 else -> {
-                  onCurrentMainThread {
+                  onCurrentMainThread(generation) {
                     connectChecker.onConnectionFailed(description)
                   }
                 }
@@ -517,11 +519,12 @@ class RtmpClient(private val connectChecker: ConnectChecker) {
             try {
               when (val code = command.getCode()) {
                 "NetStream.Publish.Start" -> {
-                  deliveryStats.event(DeliveryStats.Event.PUBLISH_ACCEPTED)
+                  deliveryStats.eventIfCurrent(generation, DeliveryStats.Event.PUBLISH_ACCEPTED)
                   commandsManager.sendMetadata(socket)
-                  onCurrentMainThread {
+                  onCurrentMainThread(generation) {
                     connectChecker.onConnectionSuccess()
                   }
+                  if (!deliveryStats.isCurrent(generation)) return
                   rtmpSender.socket = socket
                   rtmpSender.start()
                   publishPermitted = true
@@ -529,15 +532,15 @@ class RtmpClient(private val connectChecker: ConnectChecker) {
                 "NetConnection.Connect.Rejected", "NetStream.Publish.BadName", "NetConnection.Connect.Closed", "NetStream.Publish.Failed",
                 "NetConnection.Connect.Failed", "NetStream.Publish.Denied", "NetStream.Publish.Rejected",
                 "NetStream.Failed", "NetStream.Unpublish.Success", "NetStream.Play.UnpublishNotify" -> {
-                  PublishStatus.failure(code)?.let { deliveryStats.event(it) }
-                  onCurrentMainThread {
+                  PublishStatus.failure(code)?.let { deliveryStats.eventIfCurrent(generation, it) }
+                  onCurrentMainThread(generation) {
                     connectChecker.onConnectionFailed("onStatus: $code")
                   }
                 }
                 else -> {
                   val message = "onStatus $code response received from ${commandName ?: "unknown command"}"
                   Log.i(TAG, message)
-                  ignoredCommandReceived?.let { onCurrentMainThread { it.invoke(message) } }
+                  ignoredCommandReceived?.let { onCurrentMainThread(generation) { it.invoke(message) } }
                 }
               }
             } catch (e: Exception) {
@@ -547,7 +550,7 @@ class RtmpClient(private val connectChecker: ConnectChecker) {
           else -> {
             val message = "unknown ${command.name} response received from ${commandName ?: "unknown command"}"
             Log.i(TAG, message)
-            ignoredCommandReceived?.let { onCurrentMainThread { it.invoke(message) } }
+            ignoredCommandReceived?.let { onCurrentMainThread(generation) { it.invoke(message) } }
           }
         }
       }
@@ -581,6 +584,7 @@ class RtmpClient(private val connectChecker: ConnectChecker) {
   }
 
   private suspend fun disconnect(clear: Boolean) {
+    val generation = deliveryStats.generation()
     if (isStreaming) rtmpSender.stop(clear)
     runCatching {
       withTimeoutOrNull(100.milliseconds) {
@@ -592,8 +596,8 @@ class RtmpClient(private val connectChecker: ConnectChecker) {
       reTries = numRetry
       doingRetry = false
       isStreaming = false
-      onCurrentMainThread {
-        deliveryStats.event(DeliveryStats.Event.DISCONNECTED)
+      onCurrentMainThread(generation) {
+        deliveryStats.eventIfCurrent(generation, DeliveryStats.Event.DISCONNECTED)
         connectChecker.onDisconnect()
       }
       jobRetry?.cancelAndJoin()

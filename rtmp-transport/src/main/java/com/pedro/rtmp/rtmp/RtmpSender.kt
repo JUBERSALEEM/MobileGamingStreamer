@@ -91,7 +91,7 @@ class RtmpSender(
                 val avc = flvPacket.buffer.firstOrNull()?.toInt()?.and(15) == 7
                 val packetType = flvPacket.buffer.getOrNull(1)?.toInt()
                 size = successfulPacketWrite(deliveryStats, true, avc && packetType == 0,
-                  avc && packetType == 1 && (flvPacket.buffer[0].toInt() ushr 4 and 15) == 1) {
+                  avc && packetType == 1 && (flvPacket.buffer[0].toInt() ushr 4 and 15) == 1, generation) {
                   commandsManager.sendVideoPacket(flvPacket, socket).toLong()
                 }
                 if (isEnableLogs) {
@@ -101,7 +101,7 @@ class RtmpSender(
             } else {
               audioFramesSent.incrementAndGet()
               socket?.let { socket ->
-                size = successfulPacketWrite(deliveryStats, false) {
+                size = successfulPacketWrite(deliveryStats, false, generation = generation) {
                   commandsManager.sendAudioPacket(flvPacket, socket).toLong()
                 }
                 if (isEnableLogs) {
@@ -115,6 +115,7 @@ class RtmpSender(
         }
       }.exceptionOrNull()
       if (error != null) {
+        if (error is java.util.concurrent.CancellationException || !deliveryStats.isCurrent(generation)) return
         deliveryStats.eventIfCurrent(generation, DeliveryStats.Event.WRITE_FAILED)
         onMainThread {
           if (deliveryStats.isCurrent(generation))

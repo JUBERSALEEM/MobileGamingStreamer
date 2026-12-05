@@ -102,8 +102,8 @@ object PublishStatus {
 
 /** The production socket-write accounting boundary, also exercised by deterministic failure injection. */
 inline fun successfulPacketWrite(stats: DeliveryStats, video: Boolean, config: Boolean = false,
-  keyframe: Boolean = false, write: () -> Long): Long {
-  val generation = stats.generation()
+  keyframe: Boolean = false, generation: Long = stats.generation(), write: () -> Long): Long {
+  if (!stats.isCurrent(generation)) throw java.util.concurrent.CancellationException("Retired transport generation")
   try {
     val bytes = write()
     stats.writtenIfCurrent(generation, video, bytes, config, keyframe)
@@ -116,9 +116,9 @@ inline fun successfulPacketWrite(stats: DeliveryStats, video: Boolean, config: B
 
 /** True means the reader must end; a nonterminal timeout is not a server rejection. */
 inline fun reportReadFailure(error: Throwable, timedOut: Boolean, enabled: Boolean,
-  stats: DeliveryStats, notify: () -> Unit): Boolean {
-  if (timedOut || error is java.util.concurrent.CancellationException) return false
-  stats.event(DeliveryStats.Event.READ_FAILED)
-  if (enabled) notify()
+  stats: DeliveryStats, generation: Long = stats.generation(), notify: () -> Unit): Boolean {
+  if (timedOut || error is java.util.concurrent.CancellationException || !stats.isCurrent(generation)) return false
+  stats.eventIfCurrent(generation, DeliveryStats.Event.READ_FAILED)
+  if (enabled && stats.isCurrent(generation)) notify()
   return true
 }

@@ -38,9 +38,9 @@ class PerformanceThermalWiring(unittest.TestCase):
 
     def test_tunnel_loop_now_has_cancellable_suspension_without_extra_http(self):
         s = (ROOT / 'rtmp-transport/src/main/java/com/pedro/rtmp/rtmp/RtmpClient.kt').read_text()
-        body = s.split('private suspend fun handleServerPackets()', 1)[1].split('private fun isAlive()', 1)[0]
+        body = s.split('private suspend fun handleServerPackets(generation: Long)', 1)[1].split('private fun isAlive()', 1)[0]
         self.assertIn('else delay(250.milliseconds)', body)
-        self.assertIn('scope.isActive && isStreaming', body)
+        self.assertIn('scope.isActive && deliveryStats.isCurrent(generation) && isStreaming', body)
         self.assertNotIn('requestRead(', body)
 
     def test_quad_buffers_reused_without_geometry_change_or_feature_removal(self):

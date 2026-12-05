@@ -26,6 +26,27 @@ class DeliveryStatsTest {
     assertFalse(live)
     assertTrue(stats.isCurrent(stats.generation()))
   }
+  @Test fun retiredSenderCannotWriteOrConfirmTheNewGeneration() {
+    val stats = DeliveryStats { 1L }; stats.reset(); val old = stats.generation()
+    stats.reset(); stats.event(DeliveryStats.Event.PUBLISH_ACCEPTED)
+    var writes = 0
+    try {
+      successfulPacketWrite(stats, true, config = true, generation = old) { writes++; 100L }
+      fail("stale sender must stop before writing")
+    } catch (_: java.util.concurrent.CancellationException) { }
+    assertEquals(0, writes)
+    assertFalse(stats.snapshot().avcConfig)
+    assertFalse(stats.hasPublishedAvcConfigAndKeyframe())
+  }
+  @Test fun retiredReadErrorCannotFailTheNewConnection() {
+    val stats = DeliveryStats { 1L }; stats.reset(); val old = stats.generation()
+    stats.reset(); stats.event(DeliveryStats.Event.PUBLISH_ACCEPTED)
+    var notifications = 0
+    assertFalse(reportReadFailure(java.io.EOFException(), false, true, stats, old) { notifications++ })
+    assertEquals(0, notifications)
+    assertNull(stats.snapshot().failure)
+    assertEquals(DeliveryStats.Event.PUBLISH_ACCEPTED, stats.snapshot().event)
+  }
   @Test fun oldInflightWriteCannotContaminateNewConnectionCounters() {
     val stats = DeliveryStats { 1L }; stats.reset()
     successfulPacketWrite(stats, true) { stats.reset(); 1000L }

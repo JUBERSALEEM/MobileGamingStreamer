@@ -78,6 +78,20 @@ class ProductWiring(unittest.TestCase):
         self.assertIn('darkClayPerimeter(shape, ClayEngineSpec.darkExtrusionDp', material)
         self.assertIn('clipPath(boundary)', material)
 
+    def test_rtmp_write_and_callback_evidence_uses_originating_generation(self):
+        transport = pathlib.Path(__file__).resolve().parents[1] / 'rtmp-transport/src/main/java/com/pedro/rtmp/rtmp'
+        client = (transport / 'RtmpClient.kt').read_text()
+        sender = (transport / 'RtmpSender.kt').read_text()
+        stats = (transport / 'DeliveryStats.kt').read_text()
+        self.assertIn('val generation = deliveryStats.generation()', client)
+        self.assertIn('handleMessages(generation)', client)
+        self.assertIn('onCurrentMainThread(generation)', client)
+        self.assertIn('eventIfCurrent(generation, DeliveryStats.Event.PUBLISH_ACCEPTED)', client)
+        self.assertIn('shouldFailOnRead, deliveryStats, generation)', client)
+        self.assertIn('generation = generation)', sender)
+        self.assertIn('if (!stats.isCurrent(generation)) throw', stats)
+        self.assertIn('stats.writtenIfCurrent(generation', stats)
+
     def test_projection_diagnostic_receiver_has_explicit_export_policy(self):
         activity = pathlib.Path(__file__).resolve().parents[1] / 'app/src/debug/java/com/jubersaleem/mobilegamingstreamer/scene/ProjectionProbeActivity.kt'
         source = activity.read_text()
