@@ -255,6 +255,10 @@ class RtmpBroadcastService : Service() {
     // surface-recovery recommendation (recomputed on the health tick).
     private var activeProfileQuality = "1080p"
     private var activeProfileFps = 30
+    // T04: the forced-render cadence currently applied to the GL interface.
+    // Tracked so the heartbeat can align it with the governor-admitted encoded
+    // cap without redundant calls. 0 = not yet applied this session.
+    private var appliedForceRenderFps = 0
     private var lastSurfaceHint = false
     private var lastWatchdogDiagnosisId: String? = null
     private val handler = Handler(Looper.getMainLooper())
@@ -401,6 +405,28 @@ class RtmpBroadcastService : Service() {
                     return
                 }
                 val outputSafety = ThermalWorkloadMonitor.outputState.value
+                // T04: align the forced-render cadence with the governor-admitted
+                // encoded cap. setForceRender was set once at start to the requested
+                // profile FPS; without this, a governor-reduced encoded target (T02/T03)
+                // leaves the forced-render path running at the requested rate, so
+                // source-side FPS reduction does not reduce actual downstream GL/encoder
+                // work. Realigning on the admitted cap makes the reduction bite the real
+                // render/encoder cadence, not just the source clock. The governor's own
+                // floors (critical 15, severe half-request) govern the value; no new
+                // policy or thread is introduced. Isolated slow consumers and the OS
+                // emergency stop are unchanged.
+                val admittedCap = ThermalWorkloadMonitor.encodedAdmissionCaps.firstOrNull()
+                if (display != null && admittedCap != null && admittedCap > 0 &&
+                    admittedCap != appliedForceRenderFps
+                ) {
+                    try {
+                        display?.getGlInterface()?.setForceRender(true, admittedCap)
+                        appliedForceRenderFps = admittedCap
+                    } catch (_: RuntimeException) {
+                        // Realignment is best-effort; a failed call leaves the prior
+                        // cadence in place and does not stop the session.
+                    }
+                }
                 if (oldPreviewBudget != ThermalWorkloadMonitor.state.value || lastOutputSafetyMessages != outputSafety ||
                     lastCaptureHealthName != activeDualEngine?.captureHealthName) {
                     if (lastOutputSafetyMessages != outputSafety) recordDiagnostic(DiagnosticEventId.CAPTURE_STAGE,
@@ -2215,6 +2241,7 @@ class RtmpBroadcastService : Service() {
             stream.getGlInterface().setStreamIsPortrait(portrait)
             // Keep static-screen fallback frames on the same cadence as the selected stream profile.
             stream.getGlInterface().setForceRender(true, activeProfile.fps)
+            appliedForceRenderFps = activeProfile.fps
             display = stream
             activeVideoSource = videoSource
             // Enhanced SDR: apply the persisted picture mode (Standard =

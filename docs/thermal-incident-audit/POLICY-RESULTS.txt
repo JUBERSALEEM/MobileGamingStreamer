@@ -57,7 +57,20 @@ Harness:   tools/jvm-harness (pure-Kotlin main + test sources, Android media stu
    - T02 reproduction (pre-fix): a 30 FPS stream under sustained severe pressure REMAINED 30
      (flat-cap no-op) — the defect the user experienced as "no benefit".
 
-5. Phase 5 (physical-device acceptance)
+5. Phase 3 (targeted capture/GPU/effect optimization)
+   - T04 (two cadence owners) — APPLIED. RtmpBroadcastService now realigns setForceRender
+     to the governor-admitted encoded cap on the 2-second heartbeat, so a T02/T03 FPS
+     reduction bites the real render/encoder cadence instead of only the source clock.
+     No new policy/thread; governor floors, OS emergency stop, isolated slow consumers,
+     static-frame delivery, keyframes and A/V clocks unchanged. Realignment best-effort.
+   - T09 (blur/transition) and T10 (still-image scheduling) — DEFERRED with rationale.
+     T09 needs knowing whether effects were active (none reported); T10 needs
+     source-generation notification infrastructure that does not exist and risks still-image
+     freshness. Both changed only with device measurement, never blindly.
+   - Verified: 118 thermal/performance + 246 pipeline contracts pass (governor inputs
+     unchanged). Source-level correction, NOT a device-thermal measurement.
+
+6. Phase 5 (physical-device acceptance)
    - Status: test plan written (PHASE5-THERMAL-ACCEPTANCE.md), NOT EXECUTED.
    - No physical-device evidence collected. The Phase 1–3 corrections are source-verified and
      contract-verified only. No claim of reduced heating may be made until matched device

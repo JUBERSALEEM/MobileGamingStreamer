@@ -85,6 +85,12 @@ forced-render path traversing GL/filter/encoder work. Source-side FPS reduction 
 **not** prove actual downstream encoder/render work fell. Trace actual codec
 consumption/PTS before claiming a specific rate. Do not blindly disable fallback rendering;
 preserve static-frame delivery, keyframes, freshness and A/V clocks.
+- **Phase-3 fix applied**: the 2-second heartbeat now realigns `setForceRender` to the
+  governor-admitted encoded cap whenever it differs from the applied value, so a T02/T03 FPS
+  reduction bites the real render/encoder cadence, not just the source clock. No new
+  policy/thread; governor floors, OS emergency stop, isolated slow consumers, static-frame
+  delivery, keyframes and A/V clocks unchanged. Best-effort. Verified: 118 thermal/perf +
+  246 pipeline pass. Source-level correction, **not** a device-thermal measurement.
 
 ### T05 — Admission is compatibility, not sustainability
 `EncoderWorkloadAdmission` can admit requests even when performance-point coverage is `false`.

@@ -52,12 +52,25 @@ UI work so performance changes can be attributed.
   each RTMP client uploads independently). Wired into `PipelineRecording`, so the diagnostic
   JSON export carries a `workload` block. Observational only: reports configured cost, never
   changes any streaming behaviour. Verified: 118 thermal/perf (7 new tests) + 246 pipeline.
-- **Optimization changes — NOT YET MADE.** Only where measurements justify them. Trace actual
-  codec consumption/PTS before claiming a specific rate (T04). Do not blindly disable
-  fallback rendering; preserve static-frame
-  delivery, keyframes, freshness and A/V clocks.
-- Evaluate full-output blur/transition cost (T09) only if the effects were active in the case.
-- Respect independent-path GPU handoff cost (T08): do not remove synchronization prematurely.
+- **Optimization changes — T04 APPLIED.** The shared path had two cadence owners:
+  `RtmpBroadcastService` set `setForceRender(true, activeProfile.fps)` once at start to the
+  **requested** FPS, while `ReferenceSceneSource` constrained its own source clock to the
+  governor-**admitted** FPS (T02/T03). So a governor-reduced encoded target left the
+  forced-render path running at the requested rate — source-side FPS reduction did **not**
+  reduce actual downstream GL/encoder work. **Fix:** the 2-second heartbeat now realigns
+  `setForceRender` to the governor-admitted encoded cap whenever it differs from the
+  currently-applied value. The reduction now bites the real render/encoder cadence, not just
+  the source clock. No new policy or thread; the governor's own floors govern the value;
+  isolated slow consumers, OS emergency stop, static-frame delivery, keyframes and A/V clocks
+  are unchanged. Realignment is best-effort. **T09 and T10 remain deferred** — T09 needs
+  knowing whether blur/transition effects were active (none reported); T10 needs
+  source-generation notification infrastructure that does not exist and risks still-image
+  freshness. Both changed only with device measurement, never blindly.
+- **Status**: T04 applied and contract-verified (governor inputs unchanged: 118 thermal/perf
+  + 246 pipeline pass). Source-level correction, **not** a device-thermal measurement.
+- T09 (blur/transition cost) and T08 (independent-path GPU handoff) remain unchanged: T09 is
+  evaluated only if effects were active in the case (none reported), and T08's synchronization
+  protects healthy outputs from blocked siblings — do not remove it prematurely.
 
 ## Phase 4 — Camera/video/media optimization
 - Likely deferred for this screen-and-still-images incident (T12). Camera conversion is already
