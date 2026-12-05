@@ -20,8 +20,8 @@ for name in $(adb shell run-as com.jubersaleem.mobilegamingstreamer.debug ls fil
 done
 set -e
 cat render-probe-results/instrumentation.txt
-if [ "$rc" != 0 ] || ! grep -Eq 'OK \(24 tests\)' render-probe-results/instrumentation.txt; then
-  echo '::error::Actual compositor pixel tests FAILED; see compositor-pixel-evidence'
+if [ "$rc" != 0 ]; then
+  echo '::error::Instrumentation command failed; see compositor-pixel-evidence'
   exit 1
 fi
-echo '::notice::Actual Android compositor pixel and incident storage tests passed (24); includes emulator MediaProjection, not physical-device or receiver certification'
+python3 scripts/verify_emulator_compositor.py render-probe-results/instrumentation.txt
