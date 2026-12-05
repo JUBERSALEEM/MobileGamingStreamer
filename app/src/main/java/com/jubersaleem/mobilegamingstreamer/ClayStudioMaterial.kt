@@ -24,8 +24,7 @@ internal fun Modifier.clayStudioMaterial(
     val shadow = if (palette.isDark) Color.Black else mixColor(palette.clayShadow, palette.text, .12f)
     val body = if (inset && !action) mixColor(palette.surface, fill, .18f) else fill
     val upper = mixColor(body, light, if (!palette.isDark && !action) .76f else recipe.highlight)
-    val lower = mixColor(body, if (action) palette.primaryDeep else palette.primary,
-        if (!palette.isDark && !action) { if (rank == ClayRank.Card) .40f else .15f } else recipe.shade)
+    val lower = clayLowerTone(palette, body, action, rank, recipe.shade)
     var result = this
     // Shadows belong outside the outline. No spread means no coloured border around corners.
     if (drop && !inset) result = result.dropShadow(shape, Shadow(
@@ -69,6 +68,14 @@ internal fun Modifier.clayStudioMaterial(
                 offset = DpOffset(0.dp, 0.dp)))
     }
     return result
+}
+
+// Neutral dark plates shade toward black rather than the accent, so stronger
+// relief cannot wash the matte black surfaces with lavender.
+internal fun clayLowerTone(palette: MgsPalette, body: Color, action: Boolean, rank: ClayRank, shade: Float): Color {
+    val target = if (palette.isDark && !action) Color.Black else if (action) palette.primaryDeep else palette.primary
+    val amount = if (!palette.isDark && !action) { if (rank == ClayRank.Card) .40f else .15f } else shade
+    return mixColor(body, target, amount)
 }
 
 internal fun claySubtoneFill(palette: MgsPalette, subtone: ClaySubtone): Color {

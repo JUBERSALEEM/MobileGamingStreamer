@@ -1,0 +1,44 @@
+package com.jubersaleem.mobilegamingstreamer
+
+import androidx.compose.ui.graphics.Color
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class DarkClayDefaultTest {
+    @Test fun defaultDarkClayUsesTheActualBlackPaletteAtTheThemeBoundary() {
+        val palette = resolveStudioPalette(ThemePrefs.decodePalette(null), true, ThemePrefs.decodeMaterial(null))
+        assertEquals(MgsMaterial.CLAY, palette.material)
+        assertEquals(ClayDarkPalette.background, palette.background)
+        assertEquals(Color(0xFF060608), palette.background)
+        assertEquals(ClayDarkPalette.surface, palette.surface)
+        assertEquals(ClayDarkPalette.elevated, palette.elevated)
+        assertEquals(ClayDarkPalette.inset, palette.inset)
+        assertTrue(ThemePrefs.isDark(ThemeMode.SYSTEM, true))
+        assertTrue(ThemePrefs.isDark(ThemeMode.DARK, false))
+    }
+
+    @Test fun explicitlySelectedDarkColourFamiliesRemainIntact() {
+        for (family in StudioPalette.values()) {
+            val expected = family.palette(true)
+            val resolved = resolveStudioPalette(family, true, MgsMaterial.CLAY)
+            assertEquals(family.name, expected.surface, resolved.surface)
+            assertEquals(family.name, expected.background, resolved.background)
+        }
+    }
+
+    @Test fun neutralDarkShoulderShadesToBlackNotTheLavenderAccent() {
+        val palette = resolveStudioPalette(StudioPalette.DEFAULT, true, MgsMaterial.CLAY)
+        val shade = ClayEngineSpec.resolve(2, true, false, false, 0f, false).shade
+        assertEquals(mixColor(palette.surface, Color.Black, shade),
+            clayLowerTone(palette, palette.surface, false, ClayRank.Card, shade))
+    }
+
+    @Test fun lightClayLowerTonesRemainUnchanged() {
+        val palette = resolveStudioPalette(StudioPalette.DEFAULT, false, MgsMaterial.CLAY)
+        assertEquals(mixColor(palette.surface, palette.primary, .40f),
+            clayLowerTone(palette, palette.surface, false, ClayRank.Card, .22f))
+        assertEquals(mixColor(palette.primary, palette.primaryDeep, .14f),
+            clayLowerTone(palette, palette.primary, true, ClayRank.Control, .14f))
+    }
+}

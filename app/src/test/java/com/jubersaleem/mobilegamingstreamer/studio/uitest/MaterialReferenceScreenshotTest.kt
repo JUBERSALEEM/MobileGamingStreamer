@@ -51,6 +51,12 @@ class MaterialReferenceScreenshotTest {
         }
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/reference_${material.name.lowercase()}_${if (appearance) "appearance" else page.lowercase()}_${if (rose) "rose" else "lavender"}_${if (landscape) "wide" else "phone"}${if (dark) "_dark" else ""}.png")
     }
+    // Exercise the actual dark Clay host routes, not just the light reference pages.
+    @Test fun clayDarkLive() = show(MgsMaterial.CLAY, false, page = "STREAM", dark = true)
+    @Test fun clayDarkStudio() = show(MgsMaterial.CLAY, false, page = "SCENES", dark = true)
+    @Test fun clayDarkAccount() = show(MgsMaterial.CLAY, false, page = "SETTINGS", dark = true)
+    @Test fun clayDarkEncoder() = show(MgsMaterial.CLAY, false, page = SettingsRoutes.OUTPUT_ENGINEERING, dark = true)
+    @Test fun clayDarkTelemetry() = show(MgsMaterial.CLAY, false, page = SettingsRoutes.DIAGNOSTICS, dark = true)
     @Test fun liquidGlassDarkLive() = show(MgsMaterial.GLASS, false, page = "STREAM", dark = true)
     @Test fun liquidGlassDarkTelemetry() = show(MgsMaterial.GLASS, false, page = SettingsRoutes.DIAGNOSTICS, dark = true)
     @Test fun liquidGlassDarkAccount() = show(MgsMaterial.GLASS, false, page = "SETTINGS", dark = true)

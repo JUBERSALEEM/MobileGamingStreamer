@@ -7,9 +7,9 @@ import androidx.compose.ui.graphics.Color
  * Those are material roles, not a coloured border painted around content.
  */
 internal fun referenceClayPalette(base: MgsPalette, family: StudioPalette): MgsPalette {
-    if (base.isDark) return renewedStudioPalette(base).let { night ->
-        if (family == StudioPalette.DEFAULT) night else base
-    }
+    // Keep the selected dark palette: repainting DEFAULT through the renewed
+    // lavender finish silently replaced the near-black palette in the actual app.
+    if (base.isDark) return base
     val seed = when (family) {
         StudioPalette.DEFAULT -> Color(0xFFD5B8FF)
         StudioPalette.PASTEL -> Color(0xFFC6CAFF)
