@@ -32,6 +32,36 @@ class RuntimeWorkloadEvidenceTest {
         assertEquals(RuntimeWorkloadEvidence.State.UNKNOWN, e.sample(15_000, 15, c, true).state)
     }
 
+    @Test fun intermediateSurfacesNeverClaimSustainedCodecQualification() {
+        val e = RuntimeWorkloadEvidence()
+        var result = e.sample(0, 30, RuntimeWorkloadEvidence.Counts(0, 0, 0), true, directToCodec = false)
+        for (n in 1..15) {
+            val frames = n * 60L
+            result = e.sample(n * 2_000L, 30, RuntimeWorkloadEvidence.Counts(frames, frames, frames), true,
+                directToCodec = false)
+        }
+        assertEquals(RuntimeWorkloadEvidence.State.LOCAL_PROGRESS, result.state)
+        assertTrue(result.recoveryClear)
+        assertTrue(result.detail.contains("cannot prove matched frames or sustained capacity"))
+        val changedPath = e.sample(32_000, 30, RuntimeWorkloadEvidence.Counts(960, 960, 960), true, directToCodec = true)
+        assertEquals(RuntimeWorkloadEvidence.State.UNKNOWN, changedPath.state)
+        assertFalse(changedPath.recoveryClear)
+    }
+
+    @Test fun acceptedHandoffsCannotMaskAStalledPresentationWorker() {
+        val e = RuntimeWorkloadEvidence()
+        e.sample(0, 30, RuntimeWorkloadEvidence.Counts(0, 0, 0, 0), true)
+        repeat(3) { i ->
+            val frames = (i + 1) * 60L
+            val r = e.sample((i + 1) * 2_000L, 30,
+                RuntimeWorkloadEvidence.Counts(frames, frames, 0, 0), true)
+            assertEquals(i == 2, r.pressured)
+            assertFalse(r.recoveryClear)
+        }
+        val reset = e.sample(8_000, 30, RuntimeWorkloadEvidence.Counts(240, 240, 240, 0), true)
+        assertTrue(reset.pressured) // output from another or prior buffer cannot substitute for presentation
+    }
+
     @Test fun noMailboxProgressTriggersPressureOnlyOnRepresentativeDemand() {
         val e = RuntimeWorkloadEvidence()
         e.sample(0, 30, RuntimeWorkloadEvidence.Counts(0, 0, 0), true)

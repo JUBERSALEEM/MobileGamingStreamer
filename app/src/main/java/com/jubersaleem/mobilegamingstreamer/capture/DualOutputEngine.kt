@@ -204,7 +204,8 @@ internal class DualOutputEngine(
             val measured = workloadEvidence.getOrPut(pipeline.id) { RuntimeWorkloadEvidence() }.sample(
                 now, workloadTargets[pipeline.id] ?: pipeline.output.fps,
                 RuntimeWorkloadEvidence.Counts(workloadOffers[pipeline.id] ?: 0L,
-                    workloadSubmissions[pipeline.id] ?: 0L, snapshot.frames), producing && captureOk == true)
+                    workloadSubmissions[pipeline.id] ?: 0L, snapshot.frames, pipeline.presentation.presentedFrames()),
+                producing && captureOk == true)
             workloadDetails[pipeline.id] = measured.detail
             AsiCoordinator.WorkloadSample(pipeline.id, pipeline.output.fps, workload,
                 producing && (count > previous || measured.pressured), recoveryEvidenceClear = measured.recoveryClear,

@@ -18,6 +18,9 @@ internal class IsolatedEncoderSurface(
     private val diagnosticLane: Int = 1
 ) {
     val mailbox = OutputFrameMailbox()
+    // Incremented only after a successful codec-window swap on the consumer.
+    private val presented = java.util.concurrent.atomic.AtomicLong()
+    fun presentedFrames(): Long = presented.get()
     private val textures = IntArray(2)
     private val fbos = IntArray(2)
     private val fences = arrayOfNulls<EGLSync>(2)
@@ -140,6 +143,7 @@ internal class IsolatedEncoderSurface(
                         val swapAt = Probe.start()
                         check(EGL14.eglSwapBuffers(display, window))
                         Probe.record(Probe.Stage.EGL_PRESENT, swapAt, lane = diagnosticLane, ptsNs = frame.ptsNs)
+                        presented.incrementAndGet()
                         onPresented(frame.ptsNs)
                     } else {
                         Probe.record(Probe.Stage.ENCODER_STALE, lane = diagnosticLane)

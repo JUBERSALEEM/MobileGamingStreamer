@@ -211,7 +211,8 @@ class ReferenceSceneSource(context: Context, private val projection: MediaProjec
                         val encoded = encodedFrameCount?.invoke()
                         val measured = workloadEvidence.sample(budgetAt, appliedFps,
                             com.jubersaleem.mobilegamingstreamer.capture.RuntimeWorkloadEvidence.Counts(
-                                offeredFrames, submittedFrames, encoded ?: 0L), captureOk == true && encoded != null)
+                                offeredFrames, submittedFrames, encoded ?: 0L, presented = submittedFrames),
+                            captureOk == true && encoded != null, directToCodec = false)
                         val evaluation = asi.evaluateWorkload(budgetAt, listOf(
                             com.jubersaleem.mobilegamingstreamer.capture.AsiCoordinator.WorkloadSample(
                                 "shared", fps, outWidth.toLong() * outHeight * fps, swapPressure || measured.pressured,

@@ -24,7 +24,9 @@ class ProductWiring(unittest.TestCase):
         self.assertIn('workloadOffers[pipeline.id] =', engine)
         self.assertIn('if (pipeline.presentation.submit(ptsNs)', engine)
         self.assertIn('workloadSubmissions[pipeline.id] =', engine)
-        self.assertIn('snapshot.frames), producing && captureOk == true', engine)
+        self.assertIn('snapshot.frames, pipeline.presentation.presentedFrames()', engine)
+        worker = read('capture/IsolatedEncoderSurface.kt')
+        self.assertGreater(worker.index('presented.incrementAndGet()'), worker.index('check(EGL14.eglSwapBuffers(display, window))'))
         self.assertIn('recoveryEvidenceClear = measured.recoveryClear', engine)
         self.assertIn('count > previous || measured.pressured', engine)
         self.assertIn('!input.recoveryEvidenceClear', asi)
@@ -41,7 +43,7 @@ class ProductWiring(unittest.TestCase):
         self.assertIn('offeredFrames++', source)
         self.assertIn('submittedFrames++', source)
         self.assertIn('recoveryEvidenceClear = measured.recoveryClear', source)
-        self.assertIn('captureOk == true && encoded != null', source)
+        self.assertIn('captureOk == true && encoded != null, directToCodec = false', source)
         self.assertIn('measured.detail', source)
 
     def test_shared_live_requires_per_generation_avc_writes_not_audio_bitrate(self):
