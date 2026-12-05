@@ -1,3 +1,11 @@
+## 0.5.78-dev
+- Thermal Phase 1: make the encoded governor cap bite 30 FPS streams and use forecast headroom so adaptive FPS reductions are visible and governed by the approved policy.
+- Thermal Phase 2: disable per-packet RTMP logs (T14) and split audio from the video encoder grouping (T18) to reduce encode-path overhead.
+- Thermal Phase 3: add T06 aggregate workload metrics for the measurement pipeline, and T04 cadence alignment so governor-admitted FPS reductions reach the real render/encoder cadence.
+- Thermal Phase 4: T16 skips the voice-chain DSP when the microphone is muted, emitting silence directly instead of processing then discarding; other camera/video/media hot paths audited and confirmed already bounded.
+- Thermal Phase 5: physical-device acceptance test plan and profile matrix written; NOT device-verified — heating reduction is unproven until matched S25 Ultra runs pass.
+- UI Clay upgrade: true-black (cool near-black `#060608`) dark root with designed dark clay cards, sculpted switch, surfaced menu and richer plates; true-black dark mode is near-black, not pure `#000000`.
+
 ## 0.5.77-dev
 - Distinguish initial capture timeout from missing fresh buffers after resize; retain the existing deadline and honest failure reporting.
 - Add shared capture lifecycle/visibility/surface/resize/first-frame evidence to bounded redacted session diagnostics.
