@@ -188,6 +188,7 @@ class AsiCoordinatorTest {
         asi.updateGroups(1, emptyList(), true)
         val plan = asi.updateNetwork(2, network(AsiCoordinator.BitrateAction.HOLD).copy(healthy = true))
         assertEquals(AsiCoordinator.State.INITIALIZING, plan.state)
+        assertFalse(plan.recoveryEligible)
     }
 
     @Test fun validButUnconfirmedNetworkIsUnknown() {

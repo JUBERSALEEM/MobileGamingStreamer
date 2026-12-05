@@ -136,7 +136,7 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
             else -> State.STABLE
         }
         return Plan(++sequence, now, state, t, n, age(now, thermal.statusAtMs), age(now, thermal.headroomAtMs),
-            preview, groups, bitrate, t == Risk.CLEAR && n == Risk.CLEAR && captureHealthy == true &&
+            preview, groups, bitrate, t == Risk.CLEAR && n == Risk.CLEAR && captureHealthy == true && groups.isNotEmpty() &&
                 age(now, groupsAtMs)?.let { it <= 15_000 } == true,
             reason, rejected, measurements(now), manualBitrates, trend(now)).also {
                 prior = it
