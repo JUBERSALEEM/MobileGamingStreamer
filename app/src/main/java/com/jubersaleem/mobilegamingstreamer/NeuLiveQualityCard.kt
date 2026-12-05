@@ -49,7 +49,7 @@ internal fun NeuLiveQualityCard(mode: StreamingMode, onMode: (StreamingMode) -> 
                         Text(option.label, color = if (chosen) p.primaryInk else p.text,
                             fontSize = 13.compactSp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1.25f))
                         Text(when (option) {
-                            StreamingMode.AUTO -> "Adapts to network"
+                            StreamingMode.AUTO -> "Checks encoder support"
                             StreamingMode.HIGH_QUALITY -> "Prioritizes detail"
                             StreamingMode.PERFORMANCE -> "Prioritizes stability"
                             StreamingMode.CUSTOM -> "$quality · $fps FPS"

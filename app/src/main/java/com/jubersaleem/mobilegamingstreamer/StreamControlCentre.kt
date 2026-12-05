@@ -363,7 +363,7 @@ fun modeDescription(mode: StreamingMode): String = when (mode) {
         "Keeps the highest resolution this device advertises, up to your saved values, with the top bitrate " +
             "for that setting. 2K60 is used only when this device advertises it."
     StreamingMode.PERFORMANCE ->
-        "Steady pacing: 30 fps and up to 1080p, with a sustainable bitrate. Frame pacing on your device is not measured here."
+        "Selects 30 fps and up to 1080p with a guidance bitrate. Sustained performance and frame pacing are not measured here."
     StreamingMode.CUSTOM ->
         "Uses exactly the values you saved for each destination. Anything this device cannot run is rejected " +
             "before start, with the closest compatible setting. Your saved values are never rewritten."
