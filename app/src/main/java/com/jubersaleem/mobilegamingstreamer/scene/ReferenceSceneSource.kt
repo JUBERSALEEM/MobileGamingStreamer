@@ -93,6 +93,7 @@ class ReferenceSceneSource(context: Context, private val projection: MediaProjec
         var submittedFrames = 0L
         var appliedFps = fps
         val workloadEvidence = com.jubersaleem.mobilegamingstreamer.capture.RuntimeWorkloadEvidence()
+        val encodedCadence = com.jubersaleem.mobilegamingstreamer.capture.EncoderCadenceTracker()
         var hasFrame = false
         var reportedFirstFrame = false
         var callbackRegistered = false
@@ -217,7 +218,9 @@ class ReferenceSceneSource(context: Context, private val projection: MediaProjec
                             com.jubersaleem.mobilegamingstreamer.capture.AsiCoordinator.WorkloadSample(
                                 "shared", fps, outWidth.toLong() * outHeight * fps, swapPressure || measured.pressured,
                                 sharesNetworkEncoder = true, hasMailbox = false,
-                                recoveryEvidenceClear = measured.recoveryClear)), captureOk)
+                                encodedCadence = encoded?.let { encodedCadence.sample(budgetAt, it) },
+                                recoveryEvidenceClear = measured.recoveryClear, localEvidence = measured.state,
+                                appliedFps = appliedFps, sceneRevision = ReferenceScenes.programmeRevision)), captureOk)
                         asi.executeWorkload(evaluation, { android.os.SystemClock.elapsedRealtime() }) { accepted ->
                             val plan = accepted.plan
                             appliedFps = plan.groups.getValue("shared").commandedFps

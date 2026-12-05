@@ -39,7 +39,9 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
     data class WorkloadSample(val id: String, val requestedFps: Int, val pixelsPerSecond: Long,
         val backpressured: Boolean, val sharesNetworkEncoder: Boolean = false,
         val hasMailbox: Boolean = true, val encodedCadence: EncoderCadenceTracker.Observation? = null,
-        val recoveryEvidenceClear: Boolean = true)
+        val recoveryEvidenceClear: Boolean = true,
+        val localEvidence: RuntimeWorkloadEvidence.State? = null,
+        val appliedFps: Int = requestedFps, val sceneRevision: Long = 0)
     data class WorkloadEvaluation(val plan: Plan, val explanations: Map<String, String>, val accepted: Boolean = true)
     data class ThermalEvaluation(val plan: Plan, val preview: ThermalWorkloadPolicy.Budget)
     data class NetworkEvaluation(val plan: Plan, val proposalReason: String)
@@ -72,7 +74,8 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
         val memoryLow: Boolean? = null, val memoryAtMs: Long? = null, val memoryPreviewLimited: Boolean = false,
         val executedBitrates: Map<String, BitrateEvidence> = emptyMap(),
         val independentBitrates: Map<String, ManualBitratePlan> = emptyMap(),
-        val independentNetworks: Map<String, IndependentNetworkObservation> = emptyMap())
+        val independentNetworks: Map<String, IndependentNetworkObservation> = emptyMap(),
+        val localWorkload: LocalWorkloadQualification.Result = LocalWorkloadQualification.Result())
 
     companion object { private val identities = java.util.concurrent.atomic.AtomicLong() }
     val sessionId: Long = identities.incrementAndGet()
@@ -148,6 +151,8 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
             return false
         }
         val succeeded = try { setter(command.target) } catch (_: Exception) { false }
+        // Even a failed setter may have changed vendor state before throwing.
+        localQualification.reset()
         val completedAt = clock().coerceAtLeast(checkedAt)
         if (succeeded) prior = prior.copy(executedBitrates = prior.executedBitrates +
             (group to BitrateEvidence(command.id, command.target, if (command.manual) "MANUAL" else "AUTO", completedAt)))
@@ -168,6 +173,7 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
     private val encodedPolicy = EncodedWorkloadGovernor()
     private val mailboxPolicy = PerOutputThermalPolicy()
     private val bitratePolicy = SustainableAbrPolicy()
+    private val localQualification = LocalWorkloadQualification()
     private val independentPolicies = mutableMapOf<String, SustainableAbrPolicy>()
     private val independentNetworkAtMs = mutableMapOf<String, Long>()
     private val independentNetworkObservations = mutableMapOf<String, IndependentNetworkObservation>()
@@ -278,6 +284,9 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
         independentBitrates: Map<String, ManualBitratePlan> = prior.independentBitrates): Plan {
         val t = thermalRisk(now)
         val n = allOutputNetworkRisk(now)
+        if (localQualification.current().state in setOf(LocalWorkloadQualification.State.LOCAL_WINDOW, LocalWorkloadQualification.State.OBSERVING) &&
+            (captureHealthy != true || !memoryClear(now) || t != Risk.CLEAR || n != Risk.CLEAR ||
+                age(now, groupsAtMs)?.let { it <= 5_000 } != true)) localQualification.reset()
         val state = when {
             t == Risk.CRITICAL -> State.CRITICAL
             t == Risk.CAUTION || n == Risk.CAUTION || memoryLimited || captureHealthy == false -> State.CAUTION
@@ -294,7 +303,7 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
                 age(now, groupsAtMs)?.let { it <= 15_000 } == true,
             reason, rejected, measurements(now), manualBitrates, trend(now), sessionId,
             memoryLow, memoryAtMs, memoryLimited, prior.executedBitrates, independentBitrates,
-            independentNetworkObservations.toMap()).also {
+            independentNetworkObservations.toMap(), localQualification.current()).also {
                 prior = it
                 // Diagnostics must never prevent arbitration or actuator execution.
                 try { onDecision(it) } catch (_: Exception) { }
@@ -324,6 +333,10 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
         // It must not receive a new actionable plan or publish late decisions.
         if (retired || groupsAtMs?.let { now < it } == true)
             return WorkloadEvaluation(prior, emptyMap(), accepted = false)
+        localQualification.sample(now, samples.map {
+            LocalWorkloadQualification.Group(it.id, it.pixelsPerSecond, it.requestedFps, it.appliedFps,
+                it.sceneRevision, prior.executedBitrates[it.id]?.commandId ?: 0L, it.localEvidence)
+        }, captureOk, memoryClear(now), thermalRisk(now), allOutputNetworkRisk(now))
         val status = thermal.status
         val statusAt = thermal.statusAtMs
         val decisions = mailboxPolicy.update(now, status, statusAt, samples.filter { it.hasMailbox }.map {
@@ -366,9 +379,21 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
                     captureHealthy != true || input == null || input.backpressured || !input.recoveryEvidenceClear ||
                     input.sharesNetworkEncoder && effectiveNetwork(now) != Risk.CLEAR)) return false
         }
-        apply(evaluation)
+        val changed = plan.groups.any { (id, group) ->
+            val previous = appliedWorkloadGroups[id]
+            previous != null && (previous.commandedFps != group.commandedFps || previous.commandedSlots != group.commandedSlots)
+        } || appliedWorkloadGroups.keys != plan.groups.keys
+        // Invalidate before callbacks: a partially applied or throwing owner callback
+        // is not evidence that the old operating context survived unchanged.
+        if (changed) localQualification.reset()
+        try { apply(evaluation) } catch (error: Throwable) {
+            localQualification.reset()
+            build(clock().coerceAtLeast(now), reason = "Workload application failed; local effect unknown")
+            throw error
+        }
         appliedWorkloadSequence = plan.sequence
         appliedWorkloadGroups = plan.groups
+        if (changed) build(clock().coerceAtLeast(now), reason = "Workload applied; gathering a new local observation window")
         return true
     }
 

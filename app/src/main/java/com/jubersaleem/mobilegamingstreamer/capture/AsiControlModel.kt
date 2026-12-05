@@ -52,9 +52,26 @@ internal object AsiControlModel {
             Row("Encoder groups", if (groupsFresh) "${plan.groups.size} observed" else "Unknown or stale"),
             Row("Preview policy cap", "${plan.previewFps} fps planned; pacing unverified"),
             Row("Sustainable envelope", "Not qualified across gameplay, audio, GPU and network"))
+        val local = plan.localWorkload
+        val localFresh = local.sampledAtMs?.let { now >= it && now - it <= 5_000 } == true
+        val localDescription = if (!localFresh) "Unknown or stale" else when (local.state) {
+            LocalWorkloadQualification.State.UNKNOWN -> "Missing or stale safety inputs"
+            LocalWorkloadQualification.State.OBSERVING -> "Gathering representative local evidence · ${local.observedMs / 1000}s"
+            LocalWorkloadQualification.State.LOCAL_WINDOW -> "${local.observedMs / 1000}s of local progress across ${local.groups} encoder group(s); not device capacity or receiver proof"
+            LocalWorkloadQualification.State.PRESSURED -> "Local pressure or interruption observed"
+            LocalWorkloadQualification.State.INCONCLUSIVE -> "Intermediate encoder path; matched frames and sustained capacity unproven"
+        }
+        workload += Row("Local workload assessment", localDescription)
         if (groupsFresh && plan.groups.isNotEmpty()) {
             val capped = plan.groups.values.count { it.commandedFps < it.requestedFps || it.commandedSlots < 2 }
             workload += Row("Workload plans", "$capped of ${plan.groups.size} constrained; effect not verified here")
+        }
+        groupInputs.forEach { group ->
+            val cadence = group.encodedCadence
+            if (cadence != null && now >= cadence.atMs && now - cadence.atMs <= 5_000) {
+                workload += Row("Codec cadence · ${group.id}",
+                    "${"%.1f".format(java.util.Locale.US, cadence.fps)} fps over ${cadence.windowMs} ms; output events, not unique capture frames or receiver playback")
+            }
         }
         val commands = mutableListOf<Row>()
         for (evidence in plan.executedBitrates.values.sortedByDescending { it.submittedAtMs }) {

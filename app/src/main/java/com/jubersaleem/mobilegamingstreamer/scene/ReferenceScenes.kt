@@ -36,6 +36,8 @@ object ReferenceScenes {
         SceneStore.save(context, current.snapshot())
         current.markSaved()
     }.isSuccess
+    /** Session-local context marker: changes invalidate observations across programme edits. */
+    @Volatile var programmeRevision: Long = 0; private set
     @Volatile private var programmes: Map<String, SceneState> = emptyMap()
     @Volatile private var reviewed: Map<String, SceneState> = emptyMap()
     /** Called only after final publication confirmation; does not start camera/capture. */
@@ -78,6 +80,7 @@ object ReferenceScenes {
         }
         programmes = snapshots
         BroadcastSceneHolder.outputScenes = snapshots.values.toList()
+        programmeRevision++
         cameraProgrammeAllowed = snapshots.values.any { scene -> scene.sources.any {
             it.visible && it.kind == com.arcstream.studio.ui.model.SceneSourceKind.CAMERA } }
         com.arcstream.studio.capture.CameraCaptureProvider.setBroadcastActive(cameraProgrammeAllowed)
@@ -111,8 +114,10 @@ object ReferenceScenes {
         val now = android.os.SystemClock.elapsedRealtime()
         transitions = transitions + programmes.filterValues { it.id == scene.id && it != scene }
             .mapValues { (_, current) -> com.arcstream.studio.ui.model.TransitionTimeline(current, scene, scene.transition, now) }
+        val changed = targets.any { it != scene }
         programmes = programmes.mapValues { (_, current) -> if (current.id == scene.id) scene else current }
         BroadcastSceneHolder.outputScenes = programmes.values.toList() + transitions.values.map { it.outgoing }
+        if (changed) programmeRevision++
         if (BroadcastSceneHolder.programme?.id == scene.id) BroadcastSceneHolder.take(scene, scene.transition)
         return true
     }
@@ -121,6 +126,7 @@ object ReferenceScenes {
         reviewed = emptyMap()
         transitions = emptyMap()
         BroadcastSceneHolder.outputScenes = emptyList()
+        programmeRevision++
         cameraProgrammeAllowed = false
         com.arcstream.studio.capture.CameraCaptureProvider.setBroadcastActive(false)
         BroadcastSceneHolder.endProgramme()
