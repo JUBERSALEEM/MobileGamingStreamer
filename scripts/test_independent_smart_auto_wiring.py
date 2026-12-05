@@ -1,0 +1,37 @@
+#!/usr/bin/env python3
+"""Android glue source checks; execution behaviour is covered by JVM tests."""
+from pathlib import Path
+import unittest
+
+CAP = Path(__file__).resolve().parents[1] / 'app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture'
+
+class IndependentSmartAutoWiring(unittest.TestCase):
+    def test_heartbeat_reaches_auto_and_real_encoder(self):
+        service = (CAP / 'RtmpBroadcastService.kt').read_text()
+        engine = (CAP / 'DualOutputEngine.kt').read_text()
+        pipeline = (CAP / 'OutputPipeline.kt').read_text()
+        controller = (CAP / 'IndependentSmartAuto.kt').read_text()
+        self.assertIn('activeDualEngine?.tickSmartAuto(SystemClock.elapsedRealtime(), abrEnabled)', service)
+        tick = engine.split('fun tickSmartAuto(', 1)[1].split('/** A manual request', 1)[0]
+        self.assertIn('if (group.size != 1) continue', tick)
+        self.assertIn('output.smartAutoObservation(', tick)
+        self.assertIn('current.generation == observation.generation', tick)
+        self.assertIn('(!increasing || networkStillClear) && output.setVideoBitrate(target)', tick)
+        self.assertIn('asi.evaluateIndependentNetwork(', controller)
+        self.assertIn('asi.executeBitrate(', controller)
+        self.assertIn('asi.observeEncodedOutput(', controller)
+        setter = pipeline.split('fun setVideoBitrate(', 1)[1].split('/** Ask the codec', 1)[0]
+        self.assertIn('synchronized(codecControlLock)', setter)
+        self.assertIn('active.setParameters(', setter)
+        release = pipeline.split('fun release() {', 1)[1]
+        self.assertIn('synchronized(codecControlLock)', release)
+
+    def test_manual_ceiling_and_preference_are_retained(self):
+        engine = (CAP / 'DualOutputEngine.kt').read_text()
+        self.assertIn('requestedBitrateTargets[it.request.groupId] = it.request.requestedBps', engine)
+        self.assertIn('manualBitrateTargets.putAll(result.submittedGroups)', engine)
+        self.assertIn('manualBitrateTargets[member.id] = outcome.target', engine)
+        controller = (CAP / 'IndependentSmartAuto.kt').read_text()
+        self.assertIn('if (!enabled || observation == null || !observation.live || !observation.captureHealthy)', controller)
+
+if __name__ == '__main__': unittest.main()

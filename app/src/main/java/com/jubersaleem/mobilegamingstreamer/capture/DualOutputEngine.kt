@@ -614,6 +614,43 @@ internal class DualOutputEngine(
     private val manualBitrateTargets = encodeGroups.associate { group ->
         group.first().id to group.first().profile.effectiveVideoBitrateKbps() * 1000
     }.toMutableMap()
+    // User choices are ceilings; the current submitted target may be lower after auto adaptation.
+    private val requestedBitrateTargets = manualBitrateTargets.toMutableMap()
+    private val independentAuto = IndependentSmartAuto(asi)
+    private var nextAutoBitrateTickMs = 0L
+
+    /** Service heartbeat, once per five seconds. Single-member codec groups are
+     * isolated; multi-transport codec groups are held rather than sacrificing
+     * healthy destinations for one congested peer. */
+    fun tickSmartAuto(now: Long, enabled: Boolean): Map<String, IndependentSmartAuto.Outcome> {
+        if (now < nextAutoBitrateTickMs || released.get() || !running.get()) return emptyMap()
+        nextAutoBitrateTickMs = now + 5_000L
+        val results = mutableMapOf<String, IndependentSmartAuto.Outcome>()
+        for (group in encodeGroups) {
+            if (group.size != 1) continue
+            val member = group.first()
+            val output = outputs[member.id] ?: continue
+            val observation = output.smartAutoObservation(state.byId(member.id)?.state == PipelineState.LIVE,
+                captureHealthName == "RUNNING")
+            val outcome = independentAuto.tick(member.id, now, observation,
+                requestedBitrateTargets.getValue(member.id), manualBitrateTargets.getValue(member.id),
+                member.profile.quality, member.profile.fps, enabled,
+                clock = { android.os.SystemClock.elapsedRealtime() }) { target ->
+                val current = output.smartAutoObservation(state.byId(member.id)?.state == PipelineState.LIVE,
+                    captureHealthName == "RUNNING")
+                val increasing = target > manualBitrateTargets.getValue(member.id)
+                val networkStillClear = current != null && observation != null &&
+                    current.queued < current.queueHighWater && current.droppedVideo == observation.droppedVideo &&
+                    current.withheldVideo == observation.withheldVideo
+                !released.get() && running.get() && current?.live == true && current.captureHealthy &&
+                    observation != null && current.generation == observation.generation &&
+                    (!increasing || networkStillClear) && output.setVideoBitrate(target)
+            }
+            if (outcome.submitted && outcome.target != null) manualBitrateTargets[member.id] = outcome.target
+            if (outcome.notify) results[member.id] = outcome
+        }
+        return results
+    }
 
     /** A manual request produces at most one command per actual encoder group. */
     fun setVideoBitrate(requestedBps: Int): Map<String, Int> {
@@ -626,6 +663,7 @@ internal class DualOutputEngine(
                 manualBitrateTargets[member.id], sharesNetworkEncoder = false),
                 group.filter { state.byId(it.id)?.state?.isTerminal == false }.map { it.id })
         }
+        requests.forEach { requestedBitrateTargets[it.request.groupId] = it.request.requestedBps }
         val result = AsiManualBitrateActuation.apply(now, asi, requests, clock = { android.os.SystemClock.elapsedRealtime() }) { id, target ->
             !released.get() && running.get() && groupAlive(id) && outputs[id]?.setVideoBitrate(target) == true
         }

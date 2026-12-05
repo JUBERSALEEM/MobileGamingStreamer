@@ -37,6 +37,6 @@ internal fun liveGuidance(
     val audio = if (audioMuted) "Stream audio muted" else "Audio delivery not verified"
     val adjustment = if (!networkAdjustmentEnabled) "Network bitrate adjustment off"
         else if (lastBitrateAction.isNotBlank()) "Last bitrate action: $lastBitrateAction"
-        else "Network bitrate adjustment enabled for shared output"
+        else "Network bitrate adjustment enabled where the encoder can be safely controlled"
     return LiveGuidance(headline, "$capture · $video\n$delivery · $audio\n$adjustment")
 }

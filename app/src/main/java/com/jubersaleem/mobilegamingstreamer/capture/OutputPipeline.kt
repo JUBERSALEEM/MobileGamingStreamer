@@ -136,6 +136,8 @@ class OutputPipeline(
     private val keyframeCadence = KeyframeCadence()
 
     @Volatile private var codec: MediaCodec? = null
+    // Setter/codec teardown linearize without holding any socket or engine lock.
+    private val codecControlLock = Any()
     private var inputSurface: Surface? = null
     private var drainThread: Thread? = null
     private val running = AtomicBoolean(false)
@@ -390,6 +392,14 @@ class OutputPipeline(
         if (closed || suspended) null else generation to activeClient.bytesSend
     }
 
+    /** One generation's non-blocking transport counters; no socket I/O. */
+    internal fun smartAutoObservation(live: Boolean, captureHealthy: Boolean): IndependentSmartAuto.Observation? = synchronized(transportLock) {
+        if (closed || suspended) null else IndependentSmartAuto.Observation(
+            generation, activeClient.bytesSend, activeClient.getItemsInCache(),
+            VideoBacklogPolicy.highWaterFor(fps), activeClient.droppedVideoFrames,
+            backlog.droppedFrames, encodedOutputSnapshot(), live, captureHealthy)
+    }
+
     fun deliverySnapshot(): com.pedro.rtmp.rtmp.DeliveryStats.Snapshot = activeClient.deliveryStats.snapshot()
 
     fun diagnosticSentFrames(): Long? = synchronized(transportLock) {
@@ -432,15 +442,18 @@ class OutputPipeline(
     /** Runtime retune: no projection, reconnect or YouTube API dependency. */
     fun setVideoBitrate(bps: Int): Boolean {
         encoderParent?.let { return it.setVideoBitrate(bps) }
-        val active = codec ?: return false
-        return try {
-            active.setParameters(android.os.Bundle().apply {
-                putInt(MediaCodec.PARAMETER_KEY_VIDEO_BITRATE, bps)
-            })
-            true
-        } catch (error: Exception) {
-            Log.w(TAG, "[$id] bitrate retune refused: ${error.javaClass.simpleName}")
-            false
+        return synchronized(codecControlLock) {
+            val active = codec
+            if (!running.get() || active == null) return@synchronized false
+            try {
+                active.setParameters(android.os.Bundle().apply {
+                    putInt(MediaCodec.PARAMETER_KEY_VIDEO_BITRATE, bps)
+                })
+                true
+            } catch (error: Exception) {
+                Log.w(TAG, "[$id] bitrate retune refused: ${error.javaClass.simpleName}")
+                false
+            }
         }
     }
 
@@ -691,11 +704,13 @@ class OutputPipeline(
             awaitWorkerExit(drainThread)
             drainThread = null
             val steps = CleanupSteps()
-            val active = codec
-            codec = null
-            if (active != null) {
-                steps.attempt { active.stop() }
-                steps.attempt { active.release() }
+            synchronized(codecControlLock) {
+                val active = codec
+                codec = null
+                if (active != null) {
+                    steps.attempt { active.stop() }
+                    steps.attempt { active.release() }
+                }
             }
             val surface = inputSurface
             inputSurface = null

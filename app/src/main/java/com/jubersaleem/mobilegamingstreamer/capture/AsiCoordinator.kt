@@ -65,22 +65,28 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
         val manualBitrates: Map<String, ManualBitratePlan> = emptyMap(),
         val headroomTrend: HeadroomTrend = HeadroomTrend.UNKNOWN, val sessionId: Long = 0,
         val memoryLow: Boolean? = null, val memoryAtMs: Long? = null, val memoryPreviewLimited: Boolean = false,
-        val executedBitrates: Map<String, BitrateEvidence> = emptyMap())
+        val executedBitrates: Map<String, BitrateEvidence> = emptyMap(),
+        val independentBitrates: Map<String, ManualBitratePlan> = emptyMap())
 
     companion object { private val identities = java.util.concurrent.atomic.AtomicLong() }
     val sessionId: Long = identities.incrementAndGet()
     private data class Pending(val id: Long, val issuedMs: Long, val target: Int,
-        val previous: Int, val shared: Boolean, val manual: Boolean)
+        val previous: Int, val shared: Boolean, val manual: Boolean, val independentAuto: Boolean)
     private val pending = mutableMapOf<String, Pending>()
     private var retired = false
     private var appliedWorkloadSequence = -1L
     private var appliedWorkloadGroups: Map<String, GroupPlan> = emptyMap()
 
-    private fun issue(group: String, now: Long, target: Int?, previous: Int, shared: Boolean, manual: Boolean): Long? {
+    private fun issue(group: String, now: Long, target: Int?, previous: Int, shared: Boolean, manual: Boolean,
+        independentAuto: Boolean = false): Long? {
         // A new decision, including a hold/refusal, supersedes an older request for this encoder.
         val superseded = pending.remove(group)
         if (superseded != null) {
-            if (superseded.manual) {
+            if (superseded.independentAuto) {
+                val old = prior.independentBitrates[group]
+                if (old?.commandId == superseded.id) prior = prior.copy(independentBitrates = prior.independentBitrates +
+                    (group to old.copy(result = "SUPERSEDED", reason = "A newer encoder decision replaced this command")))
+            } else if (superseded.manual) {
                 val old = prior.manualBitrates[group]
                 if (old?.commandId == superseded.id) prior = prior.copy(manualBitrates = prior.manualBitrates +
                     (group to old.copy(result = "SUPERSEDED", reason = "A newer encoder decision replaced this command")))
@@ -92,7 +98,7 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
         }
         if (retired || target == null) return null
         val id = identities.incrementAndGet()
-        pending[group] = Pending(id, now, target, previous, shared, manual)
+        pending[group] = Pending(id, now, target, previous, shared, manual, independentAuto)
         return id
     }
 
@@ -119,7 +125,11 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
                 (!command.shared || effectiveNetwork(checkedAt) == Risk.CLEAR))
         pending.remove(group)
         if (!safe) {
-            if (command.manual) {
+            if (command.independentAuto) {
+                val old = prior.independentBitrates[group]
+                if (old?.commandId == id) build(maxOf(now, checkedAt, prior.atMs), reason = "Command expired or safety evidence changed",
+                    independentBitrates = prior.independentBitrates + (group to old.copy(result = "REJECTED", reason = "Command expired or safety evidence changed")))
+            } else if (command.manual) {
                 val old = prior.manualBitrates[group]
                 if (old?.commandId == id) build(maxOf(now, checkedAt, prior.atMs), reason = "Command expired or safety evidence changed",
                     manualBitrates = prior.manualBitrates + (group to old.copy(result = "REJECTED", reason = "Command expired or safety evidence changed")))
@@ -134,7 +144,15 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
         val completedAt = clock().coerceAtLeast(checkedAt)
         if (succeeded) prior = prior.copy(executedBitrates = prior.executedBitrates +
             (group to BitrateEvidence(command.id, command.target, if (command.manual) "MANUAL" else "AUTO", completedAt)))
-        if (command.manual) recordManualBitrateResult(completedAt, group, command.target, succeeded)
+        if (command.independentAuto) {
+            if (succeeded) independentPolicies[group]?.onCommandSubmitted(completedAt, command.target)
+            val old = prior.independentBitrates[group]
+            if (old?.commandId == id) build(completedAt,
+                reason = if (succeeded) "Independent setter returned; output unverified" else "Independent setter failed",
+                independentBitrates = prior.independentBitrates + (group to old.copy(
+                    lastTargetBps = if (succeeded) command.target else command.previous,
+                    result = if (succeeded) "SETTER_RETURNED_UNVERIFIED" else "FAILED")))
+        } else if (command.manual) recordManualBitrateResult(completedAt, group, command.target, succeeded)
         else recordBitrateResult(completedAt, command.target, succeeded, if (succeeded) command.target else command.previous)
         return succeeded
     }
@@ -143,6 +161,8 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
     private val encodedPolicy = EncodedWorkloadGovernor()
     private val mailboxPolicy = PerOutputThermalPolicy()
     private val bitratePolicy = SustainableAbrPolicy()
+    private val independentPolicies = mutableMapOf<String, SustainableAbrPolicy>()
+    private val independentNetworkAtMs = mutableMapOf<String, Long>()
     @Synchronized fun measuredSocketBitrateBps(): Long = bitratePolicy.measuredBps.toLong().coerceAtLeast(0L)
     private var memoryLow: Boolean? = null
     private var memoryAtMs: Long? = null
@@ -220,7 +240,8 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
     private fun build(now: Long, groups: Map<String, GroupPlan> = prior.groups,
         preview: Int = prior.previewFps, bitrate: BitratePlan? = prior.bitrate,
         rejected: List<String> = emptyList(), reason: String,
-        manualBitrates: Map<String, ManualBitratePlan> = prior.manualBitrates): Plan {
+        manualBitrates: Map<String, ManualBitratePlan> = prior.manualBitrates,
+        independentBitrates: Map<String, ManualBitratePlan> = prior.independentBitrates): Plan {
         val t = thermalRisk(now)
         val n = effectiveNetwork(now)
         val state = when {
@@ -236,7 +257,7 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
             preview, groups, bitrate, memoryClear(now) && t == Risk.CLEAR && n == Risk.CLEAR && captureHealthy == true && groups.isNotEmpty() &&
                 age(now, groupsAtMs)?.let { it <= 15_000 } == true,
             reason, rejected, measurements(now), manualBitrates, trend(now), sessionId,
-            memoryLow, memoryAtMs, memoryLimited, prior.executedBitrates).also {
+            memoryLow, memoryAtMs, memoryLimited, prior.executedBitrates, independentBitrates).also {
                 prior = it
                 // Diagnostics must never prevent arbitration or actuator execution.
                 try { onDecision(it) } catch (_: Exception) { }
@@ -500,6 +521,48 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
             }, commandId)
         return build(now, bitrate = bp, rejected = if (blocked) listOf(bp.reason) else emptyList(),
             reason = "Network and device workload arbitration")
+    }
+
+    /** One transport and one codec only. Shared encoders must not use this path:
+     * changing their target also affects unrelated destinations. */
+    @Synchronized fun evaluateIndependentNetwork(group: String, sample: SustainableAbrPolicy.Sample,
+        quality: String, fps: Int, automatic: Boolean): Plan {
+        require(group.isNotBlank() && sample.nowMs >= 0)
+        if (retired || independentNetworkAtMs[group]?.let { sample.nowMs <= it } == true) {
+            val held = ManualBitratePlan(sample.requestedBps, sample.appliedBps, null,
+                "REJECTED", if (retired) "Session retired" else "Stale independent network sample")
+            return prior.copy(independentBitrates = prior.independentBitrates + (group to held))
+        }
+        independentNetworkAtMs[group] = sample.nowMs
+        val policy = independentPolicies.getOrPut(group) { SustainableAbrPolicy() }
+        val decision = if (automatic) policy.update(sample, quality, fps)
+            else { policy.startSession(); SustainableAbrPolicy.Decision.Hold }
+        val (target, reason) = when (decision) {
+            is SustainableAbrPolicy.Decision.StepDown -> decision.targetBps to decision.reason
+            is SustainableAbrPolicy.Decision.StepUp -> decision.targetBps to decision.reason
+            SustainableAbrPolicy.Decision.Hold -> null to "No independent bitrate adjustment proposed"
+        }
+        val currentGroup = prior.groups[group]
+        val up = target != null && target > sample.appliedBps
+        val clear = memoryClear(sample.nowMs) && thermalRisk(sample.nowMs) == Risk.CLEAR &&
+            captureHealthy == true && age(sample.nowMs, groupsAtMs)?.let { it <= 15_000 } == true &&
+            currentGroup != null && currentGroup.commandedFps >= currentGroup.requestedFps &&
+            currentGroup.commandedSlots >= 2 && latestGroups?.firstOrNull { it.id == group }?.backpressured == false
+        val blocked = retired || !sample.signalValid || target != null &&
+            (target <= 0 || target > sample.requestedBps || target == sample.appliedBps || up && (!clear || sample.queuePressure))
+        val command = target.takeUnless { blocked }
+        val id = issue(group, sample.nowMs, command, sample.appliedBps, shared = false, manual = false, independentAuto = true)
+        val detail = ManualBitratePlan(sample.requestedBps, sample.appliedBps, command,
+            if (blocked && target != null) "REJECTED" else if (command == null) "HOLD" else "PENDING",
+            if (blocked && target != null) "Independent adjustment held by stale or unsafe evidence" else reason, id)
+        return build(sample.nowMs, reason = "Independent network and workload arbitration",
+            independentBitrates = prior.independentBitrates + (group to detail))
+    }
+
+    @Synchronized fun resetIndependentNetwork(group: String) {
+        independentPolicies.remove(group)
+        independentNetworkAtMs.remove(group)
+        if (pending[group]?.independentAuto == true) pending.remove(group)
     }
 
     /** User choices remain ceilings, not permission to increase work through active pressure.

@@ -403,6 +403,14 @@ class RtmpBroadcastService : Service() {
                     stopBroadcast("OS thermal emergency: broadcast stopped to protect gameplay/device. Let it cool before a new session.")
                     return
                 }
+                // Independent encoders get per-destination network decisions;
+                // shared encoders are deliberately excluded to avoid changing a healthy sibling.
+                activeDualEngine?.tickSmartAuto(SystemClock.elapsedRealtime(), abrEnabled)?.forEach { (id, result) ->
+                    abrLastProof = "${dualLabels[id] ?: id}: ${result.reason}"
+                    abrLastProofMs = SystemClock.elapsedRealtime()
+                    if (result.submitted) recordDiagnostic(DiagnosticEventId.ABR_ADJUSTED, abrLastProof)
+                    update(currentMessage)
+                }
                 val outputSafety = ThermalWorkloadMonitor.outputState.value
                 // T04: align the forced-render cadence with the governor-admitted
                 // encoded cap. setForceRender was set once at start to the requested
