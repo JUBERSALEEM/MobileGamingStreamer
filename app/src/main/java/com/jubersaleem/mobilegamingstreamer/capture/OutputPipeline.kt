@@ -411,11 +411,12 @@ class OutputPipeline(
      * next frame sent is a keyframe, which the codec is asked for now.
      */
     fun resumeMedia(gen: Long) {
-        if (gen != generation) return
-        if (suspended) {
-            suspended = false
-            requestKeyframe()
-        }
+        // A callback can pass its initial generation check, then lose the
+        // connection while onTransportConnected runs. Serialize the final
+        // resume with supersede/release so an old callback cannot re-open it.
+        val resumed = TransportGenerationGuard.applyIfCurrent(transportLock, gen,
+            { generation }, { closed || !suspended }) { suspended = false }
+        if (resumed) requestKeyframe() // codec I/O stays outside the transport lock
     }
 
     /** Video frames withheld by the backlog policy (diagnostics). */
@@ -461,8 +462,8 @@ class OutputPipeline(
         }
 
         override fun onConnectionSuccess() {
-            if (!isCurrent(gen)) return
-            connectedGeneration = gen
+            if (!TransportGenerationGuard.applyIfCurrent(transportLock, gen,
+                    { generation }, { closed }) { connectedGeneration = gen }) return
             // The engine declares audio and promotes the transport to CONNECTED
             // first. Media resumes only after that, so audio precedes video.
             transport.onTransportConnected(gen)

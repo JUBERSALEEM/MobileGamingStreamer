@@ -32,6 +32,16 @@ class MultistreamHardening(unittest.TestCase):
         self.assertIn("private var awaitingKeyframe = true", PIPELINE)
         self.assertIn("if (closed || suspended) return", PIPELINE)
 
+    def test_stale_connect_callback_cannot_resume_after_supersession(self):
+        resume = function(PIPELINE, 'fun resumeMedia(', '/** Video frames withheld')
+        self.assertIn('TransportGenerationGuard.applyIfCurrent(transportLock, gen,', resume)
+        self.assertIn('{ generation }, { closed || !suspended }) { suspended = false }', resume)
+        self.assertGreater(resume.index('requestKeyframe()'), resume.index('{ suspended = false }'))
+        supersede = function(PIPELINE, 'fun supersedeTransport()', '/** Snapshot belongs')
+        self.assertIn('synchronized(transportLock)', supersede)
+        self.assertIn('generation += 1', supersede)
+        self.assertIn('suspended = true', supersede)
+
     def test_connected_without_media_has_deadline(self):
         connected = function(ENGINE, "private fun transportConnected(", "private fun transportLost(")
         self.assertIn("scheduleLocked(id, OutputReconnectPolicy.ATTEMPT_TIMEOUT_MS)", connected)
