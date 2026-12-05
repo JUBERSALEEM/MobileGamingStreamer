@@ -242,8 +242,15 @@ class PhaseNStructureTest {
         // Proof travels via extras + diagnostics.
         assertTrue(service.contains("if (submitted) \"auto "))
         assertTrue(service.contains("if (submitted) recordDiagnostic(DiagnosticEventId.ABR_ADJUSTED"))
-        assertTrue(service.contains("asi.updateNetwork("))
+        assertTrue(service.contains("asi.evaluateNetwork("))
         assertTrue(service.contains("asi.recordBitrateResult("))
+        assertFalse("the service must not own a second bitrate governor", service.contains("SustainableAbrPolicy()"))
+        val coordinator = src("capture/AsiCoordinator.kt")
+        val evaluation = coordinator.substringAfter("fun evaluateNetwork(").substringBefore("fun updateNetwork(")
+        assertTrue(evaluation.contains("bitratePolicy.update(sample, quality, fps)"))
+        assertTrue(evaluation.contains("updateNetwork(now, NetworkInput("))
+        val acknowledgement = coordinator.substringAfter("fun recordBitrateResult(").substringBefore("fun nextSession(")
+        assertTrue(acknowledgement.contains("if (succeeded) bitratePolicy.onCommandSubmitted(now, commanded)"))
     }
 
     @Test
