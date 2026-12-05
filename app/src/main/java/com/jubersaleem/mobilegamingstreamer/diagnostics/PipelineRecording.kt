@@ -236,7 +236,12 @@ object PipelineRecording {
                     .put("groups", measurementJson(m.groups, false).put("evidence", JSONArray().apply {
                         m.groups.value?.take(3)?.forEach { g -> put(JSONObject().put("requestedFps", g.requestedFps)
                             .put("proposedFps", g.proposedFps).put("proposedSlots", g.proposedSlots)
-                            .put("backpressured", g.backpressured).put("sharesNetworkEncoder", g.sharesNetworkEncoder)) }
+                            .put("backpressured", g.backpressured).put("sharesNetworkEncoder", g.sharesNetworkEncoder)
+                            .put("codecOutputCadence", g.encodedCadence?.let { c -> JSONObject()
+                                .put("atMs", c.atMs).put("windowMs", c.windowMs)
+                                .put("encodedFrames", c.encodedFrames).put("fps", c.fps)
+                                .put("meaning", "codec output events; not receiver playback or actuator verification")
+                            } ?: JSONObject.NULL)) }
                     }))
                 } ?: JSONObject.NULL)
                 .put("manualBitrates", JSONArray().apply { asi.manualBitrates.values.take(3).forEach { b ->

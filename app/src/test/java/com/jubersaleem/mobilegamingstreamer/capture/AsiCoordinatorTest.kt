@@ -173,6 +173,23 @@ class AsiCoordinatorTest {
         assertEquals(6_000_000, asi.updateNetwork(4, network(AsiCoordinator.BitrateAction.UP, 6_000_000)).bitrate!!.commandedBps)
     }
 
+    @Test fun unhealthyCaptureCannotBeReportedStableOrRecoveryEligible() {
+        val asi = AsiCoordinator()
+        asi.updateThermal(0, thermal(0))
+        asi.updateGroups(1, listOf(group()), false)
+        val plan = asi.updateNetwork(2, network(AsiCoordinator.BitrateAction.HOLD).copy(healthy = true))
+        assertEquals(AsiCoordinator.State.CAUTION, plan.state)
+        assertFalse(plan.recoveryEligible)
+    }
+
+    @Test fun noEncoderGroupsCannotBeReportedStable() {
+        val asi = AsiCoordinator()
+        asi.updateThermal(0, thermal(0))
+        asi.updateGroups(1, emptyList(), true)
+        val plan = asi.updateNetwork(2, network(AsiCoordinator.BitrateAction.HOLD).copy(healthy = true))
+        assertEquals(AsiCoordinator.State.INITIALIZING, plan.state)
+    }
+
     @Test fun validButUnconfirmedNetworkIsUnknown() {
         val asi = AsiCoordinator()
         asi.updateThermal(0, thermal(0))

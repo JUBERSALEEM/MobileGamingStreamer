@@ -170,6 +170,7 @@ internal class DualOutputEngine(
     private var encodedBudgets: Map<String, AsiCoordinator.GroupPlan> = emptyMap()
     private var nextThermalSampleMs = 0L
     private val previousBackpressure = HashMap<String, Long>()
+    private val encoderCadence = HashMap<String, EncoderCadenceTracker>()
     private fun adaptSpeculativeWork() {
         val now = android.os.SystemClock.elapsedRealtime()
         if (now < nextThermalSampleMs) return
@@ -195,10 +196,13 @@ internal class DualOutputEngine(
                 signals.first { it.id == pipeline.id }.backpressured)
         })
         val captureOk = when (captureHealthName) { "RUNNING" -> true; "STALLED", "STOPPED", "STOPPING" -> false; else -> null }
+        encoderCadence.keys.retainAll(active.map { it.id }.toSet())
         val plan = asi.updateGroups(now, active.map { pipeline ->
             AsiCoordinator.GroupInput(pipeline.id, pipeline.output.fps,
                 fpsRecommendations.getValue(pipeline.id).fps, decisions.getValue(pipeline.id).slots,
-                signals.first { it.id == pipeline.id }.backpressured)
+                signals.first { it.id == pipeline.id }.backpressured,
+                encodedCadence = encoderCadence.getOrPut(pipeline.id) { EncoderCadenceTracker() }
+                    .sample(now, pipeline.output.encodedFrames))
         }, captureOk)
         encodedBudgets = plan.groups
         ThermalWorkloadMonitor.publishEncodedCaps(active.map { encodedBudgets.getValue(it.id).commandedFps })

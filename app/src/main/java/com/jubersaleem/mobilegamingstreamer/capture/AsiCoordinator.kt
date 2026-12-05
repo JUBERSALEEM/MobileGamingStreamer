@@ -30,7 +30,9 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
     data class ThermalInput(val status: Int?, val statusAtMs: Long?, val headroom: Float?,
         val headroomAtMs: Long?, val previewFps: Int)
     data class GroupInput(val id: String, val requestedFps: Int, val proposedFps: Int,
-        val proposedSlots: Int, val backpressured: Boolean, val sharesNetworkEncoder: Boolean = false)
+        val proposedSlots: Int, val backpressured: Boolean, val sharesNetworkEncoder: Boolean = false,
+        /** Codec output events in a bounded recent window, not receiver playback or proof of pacing. */
+        val encodedCadence: EncoderCadenceTracker.Observation? = null)
     data class GroupPlan(val requestedFps: Int, val recommendedFps: Int, val commandedFps: Int,
         val recommendedSlots: Int, val commandedSlots: Int, val reason: String)
     data class NetworkInput(val valid: Boolean, val action: BitrateAction,
@@ -126,9 +128,9 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
         val n = effectiveNetwork(now)
         val state = when {
             t == Risk.CRITICAL -> State.CRITICAL
-            t == Risk.CAUTION || n == Risk.CAUTION -> State.CAUTION
+            t == Risk.CAUTION || n == Risk.CAUTION || captureHealthy == false -> State.CAUTION
             groups.values.any { it.commandedFps < it.requestedFps || it.commandedSlots < 2 } -> State.ADAPTING
-            t == Risk.UNKNOWN || n == Risk.UNKNOWN || captureHealthy == null ||
+            t == Risk.UNKNOWN || n == Risk.UNKNOWN || captureHealthy == null || groups.isEmpty() ||
                 age(now, groupsAtMs)?.let { it <= 15_000 } != true -> State.INITIALIZING
             rejected.isNotEmpty() -> State.RECOVERING
             else -> State.STABLE
