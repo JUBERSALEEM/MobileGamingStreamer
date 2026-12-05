@@ -1,23 +1,24 @@
 package com.jubersaleem.mobilegamingstreamer.capture
 
+import kotlin.math.roundToInt
+
 /**
  * N6 sustainable-throughput governor (pure).
  *
- * The ONLY automatic bitrate control in the app, and it is narrow
- * by construction: it follows MEASURED DELIVERED throughput (bytes
- * the socket actually accepted, reset-aware across reconnects) and
- * nothing else. Capture state, encoder fps, queue depth, and drops
- * only GATE the signal (an invalid signal holds — it never steps).
+ * The coordinator's per-encoder bitrate proposal policy. It uses local
+ * socket writes, queue pressure and codec/capture gates; socket writes are
+ * not a measurement of receiver delivery or available network capacity.
+ * Invalid or stale signals hold rather than authorizing a proposal.
  *
  * Contract (each rule is pinned by tests):
  * - CEILING: the target never exceeds the user's requested bitrate
  *   (the manual setting is the ceiling; the governor hunts below
  *   it). FLOOR: never below the profile minimum.
- * - GRADUAL: one ladder rung per change (in-range presets plus the
- *   requested value as the top rung).
+ * - GRADUAL: decrease at most one rung (or undo the last upward probe);
+ *   increase by at most 15% and never past the next rung or user ceiling.
  * - MARGIN: step down only with fresh queue/drop pressure AND measured throughput below
- *   85% of the applied rate; step up only while it covers 125% of
- *   the next rung up.
+ *   85% of the applied rate. Gradual upward probes require sustained clear queues
+ *   and measured writes near the current target, not fictitious spare capacity.
  * - HYSTERESIS: down needs 3 consecutive pressured samples, up
  *   needs 12 consecutive relieved ones (at the 5s watchdog cadence:
  *   ~15s to shed load, ~60s of stability to add it back).
@@ -39,8 +40,10 @@ package com.jubersaleem.mobilegamingstreamer.capture
 class SustainableAbrPolicy(
     /** Step down while measured < applied × [marginDown]. */
     val marginDown: Double = 0.85,
-    /** Step up only while measured ≥ next × [headroomUp]. */
-    val headroomUp: Double = 1.25,
+    /** A probe only when measured local writes sustain this fraction of the current target. */
+    val recoveryFraction: Double = 0.90,
+    /** Limit each exploratory increase; accepted socket writes do not prove headroom. */
+    val maxProbeFraction: Double = 0.15,
     /** Consecutive pressured samples before a down-step. */
     val downTicks: Int = 3,
     /** Consecutive relieved samples before an up-step. */
@@ -50,6 +53,12 @@ class SustainableAbrPolicy(
     /** Quiet period after any change before an up-step. */
     val upCooldownMs: Long = 90_000L
 ) {
+    init {
+        require(marginDown in 0.0..1.0 && recoveryFraction > 0.0 && recoveryFraction <= 1.0 &&
+            maxProbeFraction > 0.0 && maxProbeFraction <= 0.25 && downTicks > 0 && upTicks > 0 &&
+            downCooldownMs >= 0 && upCooldownMs >= 0)
+    }
+
     data class Sample(
         val nowMs: Long,
         /** Cumulative library bytes accepted by the socket. */
@@ -80,6 +89,7 @@ class SustainableAbrPolicy(
     private var lastBytes = 0L
     private var lastTs = 0L
     private var lastApplied = 0
+    private var probeOrigin: Int? = null
     private var lastSocketSource: Int? = null
     /** Smoothed measured throughput (bps) over valid samples. */
     var measuredBps: Double = 0.0
@@ -109,6 +119,7 @@ class SustainableAbrPolicy(
             pressuredRun = 0
             relievedRun = 0
             lastChangeMs = sample.nowMs
+            probeOrigin = null
         }
         lastApplied = sample.appliedBps
         if (!sample.signalValid || sample.socketWriteBps?.let { !it.isFinite() || it < 0.0 } == true) {
@@ -142,15 +153,17 @@ class SustainableAbrPolicy(
 
         val rungs = ladder(sample.profileMinBps, sample.requestedBps, quality, fps)
         val applied = sample.appliedBps
-        val downTarget = rungs.filter { it < applied }.maxOrNull()
-        val upTarget = rungs.filter { it > applied }.minOrNull()
+        val ladderDown = rungs.filter { it < applied }.maxOrNull()
+        val downTarget = listOfNotNull(ladderDown, probeOrigin?.takeIf { it < applied }).maxOrNull()
+        val nextRung = rungs.filter { it > applied }.minOrNull()
+        val upTarget = nextRung?.let { minOf(it, (applied * (1.0 + maxProbeFraction)).roundToInt().coerceAtLeast(applied + 1)) }
 
         if (sample.queuePressure && measuredBps < applied * marginDown) {
             pressuredRun++
             relievedRun = 0
         } else {
             pressuredRun = 0
-            if (!sample.queuePressure && upTarget != null && measuredBps >= upTarget * headroomUp) {
+            if (!sample.queuePressure && upTarget != null && measuredBps >= applied * recoveryFraction) {
                 relievedRun++
             } else {
                 relievedRun = 0
@@ -177,8 +190,8 @@ class SustainableAbrPolicy(
             relievedRun = 0
             return Decision.StepUp(
                 upTarget,
-                "measured ${mbps(measuredBps)} ≥ ${mbps(upTarget * headroomUp)} " +
-                    "($upTicks samples) → ${mbps(upTarget.toDouble())}"
+                "cautious recovery probe: clear queues and local writes ${mbps(measuredBps)} " +
+                    "for $upTicks samples; capacity and receiver remain unverified → ${mbps(upTarget.toDouble())}"
             )
         }
         return Decision.Hold
@@ -189,6 +202,7 @@ class SustainableAbrPolicy(
     fun onCommandSubmitted(nowMs: Long, targetBps: Int) {
         require(nowMs >= 0 && targetBps > 0)
         lastChangeMs = nowMs
+        probeOrigin = if (lastApplied > 0 && targetBps > lastApplied) lastApplied else null
         lastApplied = targetBps
         pressuredRun = 0
         relievedRun = 0
@@ -215,6 +229,7 @@ class SustainableAbrPolicy(
         measuredBps = 0.0
         pressuredRun = 0
         relievedRun = 0
+        probeOrigin = null
         lastChangeMs = Long.MIN_VALUE / 2
     }
 

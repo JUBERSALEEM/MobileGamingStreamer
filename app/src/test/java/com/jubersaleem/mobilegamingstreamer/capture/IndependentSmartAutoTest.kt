@@ -91,11 +91,11 @@ class IndependentSmartAutoTest {
             asi.observeMemory(now, false)
             asi.evaluateThermal(now, 0, now, .2f, now)
             asi.updateGroups(now, listOf(AsiCoordinator.GroupInput("a", 30, 30, 2, false)), true)
-            val sample = observation(n, pressure = false).copy(bytes = 2_500_000L + (n - 4L) * 7_500_000L, droppedVideo = 4)
+            val sample = observation(n, pressure = false).copy(bytes = 2_500_000L + (n - 4L) * 3_750_000L, droppedVideo = 4)
             val result = auto.tick("a", now, sample, 8_000_000, target, "1080p", 30, true) { submitted += it; true }
             if (result.submitted) target = result.target!!
         }
-        assertEquals(listOf(6_000_000, 8_000_000), submitted)
+        assertEquals(listOf(6_000_000, 6_900_000), submitted)
     }
 
     @Test fun healthyRecoveryNeedsFreshDeviceAndEncoderSafety() {
@@ -108,12 +108,12 @@ class IndependentSmartAutoTest {
             asi.observeMemory(now, false)
             asi.evaluateThermal(now, 0, now, .2f, now)
             asi.updateGroups(now, listOf(AsiCoordinator.GroupInput("a", 30, 30, 2, false)), true)
-            val sample = SustainableAbrPolicy.Sample(now, n * 7_500_000L, 6_000_000,
+            val sample = SustainableAbrPolicy.Sample(now, n * 3_750_000L, 6_000_000,
                 8_000_000, 4_000_000, true, false)
             last = asi.evaluateIndependentNetwork("a", sample, "1080p", 30, true).independentBitrates.getValue("a")
             if (last.commandedBps != null) break
         }
-        assertEquals(8_000_000, last!!.commandedBps)
+        assertEquals(6_900_000, last!!.commandedBps)
         asi.observeMemory(issuedAt + 1, true)
         var calls = 0
         assertFalse(asi.executeBitrate(issuedAt + 1, "a", last.commandId!!) { calls++; true })

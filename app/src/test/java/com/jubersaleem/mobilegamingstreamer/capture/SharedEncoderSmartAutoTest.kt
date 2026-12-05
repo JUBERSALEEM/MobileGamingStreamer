@@ -51,14 +51,14 @@ class SharedEncoderSmartAutoTest {
             val now = n * 5_000L
             asi.observeMemory(now, false); asi.evaluateThermal(now, 0, now, .2f, now)
             asi.updateGroups(now, listOf(AsiCoordinator.GroupInput("a", 30, 30, 2, false)), true)
-            val sample = o(n, false).copy(bytes = 2_500_000L + (n - 4L) * 7_500_000L, droppedVideo = 4)
+            val sample = o(n, false).copy(bytes = 2_500_000L + (n - 4L) * 3_750_000L, droppedVideo = 4)
             val current = listOf(SharedEncoderSmartAuto.Member("a", sample), SharedEncoderSmartAuto.Member("b", sample))
             val result = auto.tick("a", now, current, sample.codec, 8_000_000, applied, "1080p", 30, true) {
                 if (auto.clearForIncrease("a", now, current)) { sent += it; true } else false
             }
             if (result.submitted) applied = result.target!!
         }
-        assertEquals(listOf(6_000_000, 8_000_000), sent)
+        assertEquals(listOf(6_000_000, 6_900_000), sent)
     }
 
     @Test fun missingReconnectAndMembershipChangesRebaselineBeforeActuation() {

@@ -94,26 +94,50 @@ class SustainableAbrPolicyTest {
         assertTrue(held.all { it is SustainableAbrPolicy.Decision.Hold })
     }
 
-    @Test fun reliefNeedsLongStabilityAndHeadroom() {
+    @Test fun reliefNeedsLongStabilityAndOnlyProbesGradually() {
         val policy = SustainableAbrPolicy()
         runTicks(policy, 3, 4_000_000.0, applied = 4_000_000)
         val base = bytesFor(4_000_000.0, 15.0)
-        // 8 Mbps measured vs 6M next rung × 1.25 = 7.5M: relief, but
-        // only 6 ticks — below the 12-tick hysteresis.
+        // 4 Mbps current-target writes (not 6 Mbps spare capacity): only
+        // 6 ticks, below the 12-tick hysteresis.
         val early = runTicks(
-            policy, 6, 8_000_000.0, startMs = 15_000L,
+            policy, 6, 4_000_000.0, startMs = 15_000L,
             startBytes = base, applied = 4_000_000
         )
         assertTrue(early.all { it is SustainableAbrPolicy.Decision.Hold })
         // Keep the relief going: the up-step lands on one rung only.
         val more = runTicks(
-            policy, 10, 8_000_000.0, startMs = 45_000L,
-            startBytes = base + bytesFor(8_000_000.0, 30.0),
+            policy, 10, 4_000_000.0, startMs = 45_000L,
+            startBytes = base + bytesFor(4_000_000.0, 30.0),
             applied = 4_000_000
         )
         val ups = more.filterIsInstance<SustainableAbrPolicy.Decision.StepUp>()
         assertEquals(1, ups.size)
-        assertEquals(6_000_000, ups.single().targetBps)
+        assertEquals(4_600_000, ups.single().targetBps)
+        assertTrue(ups.single().reason.contains("capacity and receiver remain unverified"))
+    }
+
+    @Test fun failedRecoveryProbeRollsBackToTheLastSubmittedTarget() {
+        val policy = SustainableAbrPolicy(upTicks = 1, downTicks = 1, upCooldownMs = 0, downCooldownMs = 0)
+        fun reading(now: Long, current: Int, rate: Double, pressure: Boolean) = sample(now, 0, current, 8_000_000)
+            .copy(socketWriteBps = rate, queuePressure = pressure)
+        policy.update(reading(0, 6_000_000, 6_000_000.0, false), "1080p", 30)
+        val probe = policy.update(reading(5_000, 6_000_000, 6_000_000.0, false), "1080p", 30)
+            as SustainableAbrPolicy.Decision.StepUp
+        assertEquals(6_900_000, probe.targetBps)
+        policy.onCommandSubmitted(5_000, probe.targetBps)
+        val down = policy.update(reading(10_000, probe.targetBps, 500_000.0, true), "1080p", 30)
+            as SustainableAbrPolicy.Decision.StepDown
+        assertEquals(6_000_000, down.targetBps)
+    }
+
+    @Test fun idleContentDoesNotTriggerExploratoryIncrease() {
+        val policy = SustainableAbrPolicy()
+        for (i in 0..40) {
+            val quiet = sample(i * 5_000L, i * 625_000L, applied = 4_000_000, requested = 6_000_000)
+                .copy(queuePressure = false)
+            assertTrue(policy.update(quiet, "1080p", 30) is SustainableAbrPolicy.Decision.Hold)
+        }
     }
 
     @Test fun ceilingAndFloorAreAbsolute() {
