@@ -1,6 +1,9 @@
 package com.jubersaleem.mobilegamingstreamer.capture
 
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class EncoderWorkloadAdmissionTest {
@@ -15,6 +18,37 @@ class EncoderWorkloadAdmissionTest {
         assertEquals("hw", result.assignments["a"])
         assertNull(result.performancePointsCovered)
         assertTrue(result.reason.contains("soak"))
+    }
+    @Test fun unreadableEvidenceRefusesSafelyWithoutClaimingUnsupported() {
+        val requests = listOf(request("a"))
+        val unknown = EncoderWorkloadAdmission.evaluate(requests, listOf(encoder("hw", 1) { null }), 0)
+        assertFalse(unknown.admitted)
+        assertEquals(EncoderWorkloadAdmission.Verdict.UNKNOWN, unknown.verdict)
+        assertTrue(unknown.reason.contains("unreadable"))
+        val incomplete = EncoderWorkloadAdmission.evaluate(requests, emptyList(), 0, enumerationComplete = false)
+        assertEquals(EncoderWorkloadAdmission.Verdict.UNKNOWN, incomplete.verdict)
+        val declined = EncoderWorkloadAdmission.evaluate(requests, listOf(encoder("hw", 1) { false }), 0)
+        assertEquals(EncoderWorkloadAdmission.Verdict.UNSUPPORTED, declined.verdict)
+        val supported = EncoderWorkloadAdmission.evaluate(requests, listOf(encoder("hw", 1) { true }), 0, enumerationComplete = false)
+        assertTrue(supported.admitted)
+        assertEquals(EncoderWorkloadAdmission.Verdict.ADVERTISED_ASSIGNMENT, supported.verdict)
+    }
+    @Test fun unresolvedCandidateCannotTurnJointAssignmentFailureIntoUnsupported() {
+        val requests = listOf(request("a"), request("b"))
+        val known = encoder("one", 1) { true }
+        val unreadable = encoder("other", 2) { null }
+        val result = EncoderWorkloadAdmission.evaluate(requests, listOf(known, unreadable), 0)
+        assertFalse(result.admitted)
+        assertEquals(EncoderWorkloadAdmission.Verdict.UNKNOWN, result.verdict)
+    }
+    @Test fun thrownQueriesRemainUnknownAndOptionalPointFailureDoesNotCrash() {
+        val broken = encoder("broken", 1) { throw IllegalStateException() }
+        assertEquals(EncoderWorkloadAdmission.Verdict.UNKNOWN,
+            EncoderWorkloadAdmission.evaluate(listOf(request("a")), listOf(broken), 0).verdict)
+        val pointsBroken = encoder("hw", 1) { true }.copy(performancePoint = EncoderWorkloadAdmission.Query { throw IllegalStateException() })
+        val result = EncoderWorkloadAdmission.evaluate(listOf(request("a")), listOf(pointsBroken), 0)
+        assertTrue(result.admitted)
+        assertNull(result.performancePointsCovered)
     }
     @Test fun cannotAssignTwoInstancesToAOneInstanceCodec() {
         val result = EncoderWorkloadAdmission.evaluate(listOf(request("a"), request("b", 1440, 2560)),

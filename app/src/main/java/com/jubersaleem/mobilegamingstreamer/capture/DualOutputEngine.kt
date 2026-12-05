@@ -439,12 +439,12 @@ internal class DualOutputEngine(
                     com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfileRules.snapFps(input.profile.fps),
                     input.profile.effectiveVideoBitrateKbps() * 1000, input.profile.encoderName)
             }, referenceContext?.let { DeviceVitals.readThermal(it) })
+            captureEvent("encoder_admission", "verdict=${admission.verdict}; performancePointCoverage=${admission.performancePointsCovered}")
             if (!admission.admitted) {
                 refusal = admission.reason
                 return false
             }
             admittedEncoders = admission.assignments
-            captureEvent("encoder_admission", "performancePointCoverage=${admission.performancePointsCovered}")
         }
         sessionEpochNs = com.pedro.common.TimeUtils.getCurrentTimeNano()
         this.sourceWidth = sourceWidth

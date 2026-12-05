@@ -6,10 +6,12 @@ import android.media.MediaFormat
 /** Invoked before native encoder allocation, off frame loops. Platform evidence only. */
 internal object EncoderWorkloadReader {
     fun evaluate(requests: List<EncoderWorkloadAdmission.Request>, thermalStatus: Int?): EncoderWorkloadAdmission.Result {
-        val candidates = EncoderCapabilityProbe.listSurfaceAvcEncoders().mapNotNull { info ->
+        val discovered = EncoderCapabilityProbe.listSurfaceAvcEncodersDetailed()
+        var complete = discovered.complete
+        val candidates = discovered.encoders.mapNotNull { info ->
             try {
                 val caps = info.getCapabilitiesForType(MediaFormat.MIMETYPE_VIDEO_AVC)
-                val video = caps.videoCapabilities ?: return@mapNotNull null
+                val video = caps.videoCapabilities ?: run { complete = false; return@mapNotNull null }
                 EncoderWorkloadAdmission.Encoder(info.name, caps.maxSupportedInstances.takeIf { it > 0 },
                     EncoderWorkloadAdmission.Query { request ->
                         try { video.areSizeAndRateSupported(request.width, request.height, request.fps.toDouble()) &&
@@ -25,8 +27,8 @@ internal object EncoderWorkloadReader {
                             }
                         } catch (_: RuntimeException) { null }
                     }, capacityKey = info.canonicalName)
-            } catch (_: RuntimeException) { null }
+            } catch (_: RuntimeException) { complete = false; null }
         }
-        return EncoderWorkloadAdmission.evaluate(requests, candidates, thermalStatus)
+        return EncoderWorkloadAdmission.evaluate(requests, candidates, thermalStatus, complete)
     }
 }

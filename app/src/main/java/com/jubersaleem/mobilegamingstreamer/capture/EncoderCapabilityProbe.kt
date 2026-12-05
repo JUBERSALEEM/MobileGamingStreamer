@@ -34,22 +34,25 @@ object EncoderCapabilityProbe {
      * Hardware AVC encoders usable for surface input, best-first in
      * system order. Shared with [H264SurfaceEncoder.selectEncoder].
      */
-    fun listSurfaceAvcEncoders(): List<MediaCodecInfo> {
-        return try {
-            MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos
-                .filter { info ->
-                    try {
-                        info.isEncoder &&
-                            info.isHardwareAccelerated &&
-                            info.supportedTypes.any { it.equals(MediaFormat.MIMETYPE_VIDEO_AVC, true) } &&
-                            info.getCapabilitiesForType(MediaFormat.MIMETYPE_VIDEO_AVC)
-                                .colorFormats.contains(MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
-                    } catch (_: RuntimeException) { false }
-                }.distinctBy { it.name }
-        } catch (_: Exception) {
-            emptyList()
-        }
+    data class SurfaceEncoderList(val encoders: List<MediaCodecInfo>, val complete: Boolean)
+
+    /** Preserve discovery failures: an unreadable codec is not evidence of absence. */
+    fun listSurfaceAvcEncodersDetailed(): SurfaceEncoderList {
+        var complete = true
+        val encoders = try {
+            MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.filter { info ->
+                try {
+                    info.isEncoder && info.isHardwareAccelerated &&
+                        info.supportedTypes.any { it.equals(MediaFormat.MIMETYPE_VIDEO_AVC, true) } &&
+                        info.getCapabilitiesForType(MediaFormat.MIMETYPE_VIDEO_AVC)
+                            .colorFormats.contains(MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
+                } catch (_: RuntimeException) { complete = false; false }
+            }.distinctBy { it.name }
+        } catch (_: Exception) { complete = false; emptyList() }
+        return SurfaceEncoderList(encoders, complete)
     }
+
+    fun listSurfaceAvcEncoders(): List<MediaCodecInfo> = listSurfaceAvcEncodersDetailed().encoders
 
     /**
      * Tri-state answer for one combo across the listed encoders: true when any
