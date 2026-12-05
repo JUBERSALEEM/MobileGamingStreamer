@@ -188,6 +188,7 @@ object PipelineRecording {
             app?.getSystemService(PowerManager::class.java)?.currentThermalStatus else null
         val monitor = com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.observation
         val forceRender = com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.forceRenderState
+        val asi = com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.asi.snapshot()
         val monitorNow = SystemClock.elapsedRealtime()
         val capture = com.arcstream.studio.capture.ScreenCaptureRegistry.diagnostics.value
         val captureHealth = JSONObject().put("state", capture.sessionState)
@@ -210,6 +211,20 @@ object PipelineRecording {
             .put("encodedWorkloadDecisions", JSONArray(com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.outputState.value.values.distinct().take(3)))
             .put("sharedForceRender", JSONObject().putNullable("requestedFps", forceRender.requestedFps)
                 .putNullable("appliedFps", forceRender.appliedFps).put("result", forceRender.result))
+            .put("asi", JSONObject().put("sequence", asi.sequence).put("decisionElapsedMs", asi.atMs)
+                .put("state", asi.state.name).put("thermalRisk", asi.thermalRisk.name).put("networkRisk", asi.networkRisk.name)
+                .putNullable("thermalStatusAgeAtDecisionMs", asi.thermalStatusAgeMs)
+                .putNullable("headroomAgeAtDecisionMs", asi.headroomAgeMs)
+                .put("previewCommandFps", asi.previewFps).put("recoveryEligible", asi.recoveryEligible)
+                .put("reason", asi.reason).put("rejectedCount", asi.rejected.size)
+                .put("groups", JSONArray().apply { asi.groups.values.take(3).forEach { group ->
+                    put(JSONObject().put("requestedFps", group.requestedFps).put("recommendedFps", group.recommendedFps)
+                        .put("commandedFps", group.commandedFps).put("recommendedSlots", group.recommendedSlots)
+                        .put("commandedSlots", group.commandedSlots).put("reason", group.reason))
+                } })
+                .put("bitrate", asi.bitrate?.let { b -> JSONObject().put("requestedBps", b.requestedBps)
+                    .putNullable("recommendedBps", b.recommendedBps).putNullable("commandedBps", b.commandedBps)
+                    .put("lastSetterBps", b.appliedBps).put("result", b.result).put("reason", b.reason) } ?: JSONObject.NULL))
             .putNullable("thermalHeadroom", monitor.headroom)
             .put("thermalHeadroomForecastSeconds", 10)
             .putNullable("thermalHeadroomSampleAgeMs", monitor.headroomAtMs?.let { (monitorNow - it).coerceAtLeast(0L) })

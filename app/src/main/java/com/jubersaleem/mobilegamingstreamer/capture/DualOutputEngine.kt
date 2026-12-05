@@ -166,7 +166,8 @@ internal class DualOutputEngine(
     private val retiredDestinations = HashSet<String>()
     private val thermalBudget = PerOutputThermalPolicy()
     private val encodedGovernor = EncodedWorkloadGovernor()
-    private var encodedBudgets: Map<String, EncodedWorkloadGovernor.Decision> = emptyMap()
+    private val asi = ThermalWorkloadMonitor.asi
+    private var encodedBudgets: Map<String, AsiCoordinator.GroupPlan> = emptyMap()
     private var nextThermalSampleMs = 0L
     private val previousBackpressure = HashMap<String, Long>()
     private fun adaptSpeculativeWork() {
@@ -188,15 +189,23 @@ internal class DualOutputEngine(
             PerOutputThermalPolicy.Signal(pipeline.id, workload, producing && count > previous)
         }
         val decisions = thermalBudget.update(now, observation.status, observation.atMs, signals)
-        encodedBudgets = encodedGovernor.update(now, observation.status, observation.atMs,
+        val fpsRecommendations = encodedGovernor.update(now, observation.status, observation.atMs,
             freshThermalHeadroom(now, observation.headroom, observation.headroomAtMs), active.map { pipeline ->
             EncodedWorkloadGovernor.Signal(pipeline.id, pipeline.output.fps,
                 signals.first { it.id == pipeline.id }.backpressured)
         })
-        ThermalWorkloadMonitor.publishEncodedCaps(active.map { encodedBudgets.getValue(it.id).fps })
-        for (pipeline in active) decisions[pipeline.id]?.let { pipeline.presentation.mailbox.setLimit(it.slots) }
+        val captureOk = when (captureHealthName) { "RUNNING" -> true; "STALLED", "STOPPED", "STOPPING" -> false; else -> null }
+        val plan = asi.updateGroups(now, active.map { pipeline ->
+            AsiCoordinator.GroupInput(pipeline.id, pipeline.output.fps,
+                fpsRecommendations.getValue(pipeline.id).fps, decisions.getValue(pipeline.id).slots,
+                signals.first { it.id == pipeline.id }.backpressured)
+        }, captureOk)
+        encodedBudgets = plan.groups
+        ThermalWorkloadMonitor.publishEncodedCaps(active.map { encodedBudgets.getValue(it.id).commandedFps })
+        for (pipeline in active) encodedBudgets[pipeline.id]?.let { pipeline.presentation.mailbox.setLimit(it.commandedSlots) }
         ThermalWorkloadMonitor.publishOutputs(decisions.flatMap { (id, decision) ->
-            groupFor(id).map { it.id to (decision.reason + "; " + encodedBudgets[id]?.message.orEmpty()) }
+            groupFor(id).map { it.id to (decision.reason + "; " + fpsRecommendations[id]?.message.orEmpty() +
+                "; ASI: " + encodedBudgets[id]?.reason.orEmpty()) }
         }.toMap())
     }
     private var admittedEncoders: Map<String, String> = emptyMap()
@@ -1066,7 +1075,7 @@ internal class DualOutputEngine(
             //     newest content for its next due presentation.
             val due = activePipelines.filter { pipeline ->
                 outputClocks.getOrPut(pipeline.id) { OutputFrameClock(pipeline.output.fps) }.apply {
-                    setFps(encodedBudgets[pipeline.id]?.fps ?: pipeline.output.fps)
+                    setFps(encodedBudgets[pipeline.id]?.commandedFps ?: pipeline.output.fps)
                 }.take(nowNs, gotFrame || pipeline.id in continuousOutputs)
             }
             if (due.isEmpty()) continue

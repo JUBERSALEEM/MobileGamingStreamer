@@ -745,14 +745,15 @@ class RtmpBroadcastService : Service() {
      * retunes, never restarts. Manual taps stamp the proof line so
      * the dashboard can tell user moves from governor moves.
      */
-    private fun applyEncoderBitrate(bps: Int, manual: Boolean) {
-        val active = display ?: return
+    private fun applyEncoderBitrate(bps: Int, manual: Boolean): Boolean {
+        val active = display ?: return false
         active.setVideoBitrateOnFly(bps)
         appliedBitrateBps = bps
         if (manual) {
             abrLastProof = "manual ${bps / 1000} kbps"
             abrLastProofMs = SystemClock.elapsedRealtime()
         }
+        return true
     }
 
     /**
@@ -1268,25 +1269,45 @@ class RtmpBroadcastService : Service() {
         } catch (_: Exception) {
             return
         }
-        val fromKbps = appliedBitrateBps / 1000
-        when (decision) {
-            is SustainableAbrPolicy.Decision.StepDown -> {
-                applyEncoderBitrate(decision.targetBps, manual = false)
-                abrLastProof = "auto $fromKbps→${decision.targetBps / 1000} kbps · ${decision.reason}"
-                abrLastProofMs = nowMs
-                recordDiagnostic(DiagnosticEventId.ABR_ADJUSTED, abrLastProof)
-                Log.i(TAG, "Governor step down: $abrLastProof")
-                update(currentMessage)
+        val action = when (decision) {
+            is SustainableAbrPolicy.Decision.StepDown -> AsiCoordinator.BitrateAction.DOWN
+            is SustainableAbrPolicy.Decision.StepUp -> AsiCoordinator.BitrateAction.UP
+            SustainableAbrPolicy.Decision.Hold -> AsiCoordinator.BitrateAction.HOLD
+        }
+        val target = when (decision) {
+            is SustainableAbrPolicy.Decision.StepDown -> decision.targetBps
+            is SustainableAbrPolicy.Decision.StepUp -> decision.targetBps
+            SustainableAbrPolicy.Decision.Hold -> null
+        }
+        val reason = when (decision) {
+            is SustainableAbrPolicy.Decision.StepDown -> decision.reason
+            is SustainableAbrPolicy.Decision.StepUp -> decision.reason
+            SustainableAbrPolicy.Decision.Hold -> "No bitrate adjustment proposed"
+        }
+        val asi = ThermalWorkloadMonitor.asi
+        val plan = asi.updateNetwork(nowMs, AsiCoordinator.NetworkInput(valid, action,
+            requestedBitrateBps, appliedBitrateBps, target, reason,
+            pressure = healthMonitor.state == StreamHealth.DEGRADED || healthMonitor.state == StreamHealth.STALLED))
+        val command = plan.bitrate?.commandedBps
+        if (command != null) {
+            val previous = appliedBitrateBps
+            try {
+                val submitted = applyEncoderBitrate(command, manual = false)
+                asi.recordBitrateResult(nowMs, command, submitted, appliedBitrateBps)
+                abrLastProof = if (submitted) "auto ${previous / 1000}→${command / 1000} kbps · $reason (setter returned; output unverified)"
+                    else "Automatic bitrate adjustment failed: no active encoder"
+                if (submitted) recordDiagnostic(DiagnosticEventId.ABR_ADJUSTED, abrLastProof)
+            } catch (error: RuntimeException) {
+                asi.recordBitrateResult(nowMs, command, false, previous)
+                abrLastProof = "Automatic bitrate adjustment failed; previous target retained"
+                Log.w(TAG, "Bitrate adjustment failed: ${error.javaClass.simpleName}")
             }
-            is SustainableAbrPolicy.Decision.StepUp -> {
-                applyEncoderBitrate(decision.targetBps, manual = false)
-                abrLastProof = "auto $fromKbps→${decision.targetBps / 1000} kbps · ${decision.reason}"
-                abrLastProofMs = nowMs
-                recordDiagnostic(DiagnosticEventId.ABR_ADJUSTED, abrLastProof)
-                Log.i(TAG, "Governor step up: $abrLastProof")
-                update(currentMessage)
-            }
-            SustainableAbrPolicy.Decision.Hold -> { }
+            abrLastProofMs = nowMs
+            update(currentMessage)
+        } else if (plan.bitrate?.result == "REJECTED") {
+            abrLastProof = plan.bitrate.reason
+            abrLastProofMs = nowMs
+            update(currentMessage)
         }
     }
 
@@ -1667,6 +1688,7 @@ class RtmpBroadcastService : Service() {
             stopBroadcast(BroadcastStatusMessages.UNABLE_TO_START_PREFIX + reason, armStopLatch = false)
             return
         }
+        ThermalWorkloadMonitor.beginSession()
         directCompletionGeneration.incrementAndGet()
         CrashCapture.crumb(this, "service start received")
         // Invalidate old ownership BEFORE releasing previous resources:

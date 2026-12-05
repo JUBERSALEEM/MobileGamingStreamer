@@ -36,8 +36,10 @@ class ConsolidatedStreamingWiring(unittest.TestCase):
     def test_actual_encoded_admission_is_governed_on_both_routes_and_reported(self):
         independent = (JAVA/'capture/DualOutputEngine.kt').read_text()
         shared = (JAVA/'scene/ReferenceSceneSource.kt').read_text()
-        self.assertIn('setFps(encodedBudgets[pipeline.id]?.fps', independent)
-        self.assertIn('clock.setFps(budget.fps)', shared)
+        self.assertIn('setFps(encodedBudgets[pipeline.id]?.commandedFps', independent)
+        self.assertIn('clock.setFps(plan.groups.getValue("shared").commandedFps)', shared)
+        self.assertIn('asi.updateGroups(', independent)
+        self.assertIn('asi.updateGroups(', shared)
         self.assertIn('publishEncodedCaps', independent)
         self.assertIn('publishEncodedCaps', shared)
         service = (JAVA/'capture/RtmpBroadcastService.kt').read_text()

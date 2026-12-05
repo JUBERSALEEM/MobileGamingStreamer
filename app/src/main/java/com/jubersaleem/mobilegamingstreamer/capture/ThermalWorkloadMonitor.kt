@@ -16,6 +16,8 @@ object ThermalWorkloadMonitor {
     @Volatile var previewFps: Int = 60
         private set
     private var policy = ThermalWorkloadPolicy()
+    // Replaced at service teardown so retired render threads cannot mutate a new session.
+    @Volatile internal var asi = AsiCoordinator(); private set
     private var power: PowerManager? = null
     @Volatile private var status: Int? = null
     data class Observation(val status: Int?, val atMs: Long,
@@ -55,6 +57,9 @@ object ThermalWorkloadMonitor {
         sample()
     }
 
+    /** Called on the service thread only after the previous capture owner has released. */
+    internal fun beginSession() { asi = asi.nextSession() }
+
     /** Called by the existing two-second service heartbeat for BOTH output routes. */
     fun sample() {
         val now = SystemClock.elapsedRealtime()
@@ -65,8 +70,12 @@ object ThermalWorkloadMonitor {
         }
         observation = Observation(status, now, headroom, lastHeadroomMs.takeIf { it >= 0L })
         val next = policy.update(now, status, headroom)
-        previewFps = next.previewFps
-        if (mutable.value != next) mutable.value = next
+        val plan = asi.updateThermal(now, AsiCoordinator.ThermalInput(status, now, headroom,
+            observation.headroomAtMs, next.previewFps))
+        previewFps = plan.previewFps
+        val reported = if (previewFps != next.previewFps) next.copy(previewFps = previewFps,
+            constrained = true, message = "Local preview cap $previewFps FPS: ASI recovery is gradual and requires fresh thermal evidence.") else next
+        if (mutable.value != reported) mutable.value = reported
     }
 
     fun stop() {
@@ -79,7 +88,7 @@ object ThermalWorkloadMonitor {
         lastHeadroomMs = Long.MIN_VALUE / 2
         observation = Observation(null, 0L); outputMutable.value = emptyMap(); encodedAdmissionCaps = emptyList(); captureFreshnessState = "NOT_MEASURED"
         forceRenderState = ForceRenderState(null, null, "NOT_APPLICABLE")
-        policy = ThermalWorkloadPolicy(); previewFps = 60
+        policy = ThermalWorkloadPolicy(); asi = AsiCoordinator(); previewFps = 60
         mutable.value = ThermalWorkloadPolicy.Budget()
     }
 }
