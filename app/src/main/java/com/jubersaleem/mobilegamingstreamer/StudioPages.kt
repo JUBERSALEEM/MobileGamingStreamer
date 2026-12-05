@@ -562,7 +562,7 @@ fun StreamWorkspacePage(
                     ClayToggleRow(
                         title = "Adjust quality automatically",
                         description = if (qualityUi.abrEnabled) {
-                            "May adjust bitrate after sustained queue pressure and slow sending. Single-destination encoders adjust separately; in the independent-output engine, encoders shared by several destinations are held. Targets are not receiver verification."
+                            "May adjust bitrate after sustained queue pressure and slow sending. Isolated destination pressure does not lower its shared encoder; when all destinations on that encoder are pressured, a common adjustment may affect them all. Targets are not receiver verification."
                         } else {
                             "Automatic network bitrate adjustment is off. Device safety may still limit rendering or frame rate."
                         },

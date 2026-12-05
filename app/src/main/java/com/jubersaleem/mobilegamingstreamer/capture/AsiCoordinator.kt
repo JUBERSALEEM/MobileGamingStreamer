@@ -523,8 +523,9 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
             reason = "Network and device workload arbitration")
     }
 
-    /** One transport and one codec only. Shared encoders must not use this path:
-     * changing their target also affects unrelated destinations. */
+    /** One codec group in the independent engine. The owner supplies a single
+     * group-level network sample after assessing every active transport; one
+     * command changes the shared target for all members of that group. */
     @Synchronized fun evaluateIndependentNetwork(group: String, sample: SustainableAbrPolicy.Sample,
         quality: String, fps: Int, automatic: Boolean): Plan {
         require(group.isNotBlank() && sample.nowMs >= 0)

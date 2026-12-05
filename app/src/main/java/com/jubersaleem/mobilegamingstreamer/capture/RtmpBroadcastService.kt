@@ -403,8 +403,8 @@ class RtmpBroadcastService : Service() {
                     stopBroadcast("OS thermal emergency: broadcast stopped to protect gameplay/device. Let it cool before a new session.")
                     return
                 }
-                // Independent encoders get per-destination network decisions;
-                // shared encoders are deliberately excluded to avoid changing a healthy sibling.
+                // The independent engine arbitrates per codec group. An isolated
+                // slow transport does not lower a shared encoder's healthy siblings.
                 activeDualEngine?.tickSmartAuto(SystemClock.elapsedRealtime(), abrEnabled)?.forEach { (id, result) ->
                     abrLastProof = "${dualLabels[id] ?: id}: ${result.reason}"
                     abrLastProofMs = SystemClock.elapsedRealtime()
