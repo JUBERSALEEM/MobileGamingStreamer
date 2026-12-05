@@ -165,14 +165,32 @@ jobs:
           python3 scripts/verify_scene_engine_upstream.py
           python3 scripts/verify_rtmp_transport.py
 
+      - name: Pre-cache Robolectric android-all jar (SDK 34)
+        run: |
+          # Robolectric fetches org.robolectric:android-all-instrumented from Maven at
+          # runtime. The SDK 34 jar (14-robolectric-10818077-i7) is needed by the
+          # scene-engine suite (Robolectric 4.14.1) and the app screenshot tests, and
+          # its runtime fetch is flaky in CI (MavenArtifactFetcher IOException), failing
+          # those suites intermittently. Pre-place it in the Robolectric m2 cache so the
+          # tests never fetch it at runtime. Idempotent: skipped if already cached.
+          M2="$HOME/.m2/repository/org/robolectric/android-all-instrumented/14-robolectric-10818077-i7"
+          mkdir -p "$M2"
+          BASE="https://repo.maven.apache.org/maven2/org/robolectric/android-all-instrumented/14-robolectric-10818077-i7"
+          for ext in jar pom; do
+            if [ ! -s "$M2/android-all-instrumented-14-robolectric-10818077-i7.$ext" ]; then
+              curl -fsSL --retry 5 --retry-delay 2 "$BASE/android-all-instrumented-14-robolectric-10818077-i7.$ext" \
+                -o "$M2/android-all-instrumented-14-robolectric-10818077-i7.$ext"
+            fi
+          done
+          ls -la "$M2"
+
       - name: Run unit tests
         run: |
           # --no-parallel: the app (Robolectric 4.17, SDK 35) and scene-engine
           # (Robolectric 4.14.1, SDK 34) suites fetch different android-all jars
-          # from Maven at runtime. Under parallel execution their concurrent
-          # fetches race and Maven drops one (MavenArtifactFetcher IOException),
-          # which is flaky. Running sequentially makes each fetch reliable and
-          # lets the second suite reuse the first's cached jar.
+          # from Maven at runtime. Running sequentially makes each fetch reliable
+          # and lets the second suite reuse the first's cached jar. The SDK 34 jar
+          # is also pre-cached above, so its (flaky) runtime fetch never happens.
           gradle :app:testDebugUnitTest :scene-engine:testDebugUnitTest :rtmp-transport:testDebugUnitTest --no-daemon --no-parallel 2>&1 | tee unit-test.log
           exit ${PIPESTATUS[0]}
 
@@ -553,6 +571,25 @@ jobs:
         run: |
           set -o pipefail
           gradle :scene-engine:compileDebugKotlin :app:compileDebugKotlin :app:compileDebugAndroidTestKotlin :scene-engine:compileDebugAndroidTestKotlin --no-daemon 2>&1 | tee scene-compile.log
+      - name: Pre-cache Robolectric android-all jar (SDK 34)
+        run: |
+          # Robolectric fetches org.robolectric:android-all-instrumented from Maven at
+          # runtime. The SDK 34 jar (14-robolectric-10818077-i7) is needed by the
+          # scene-engine suite (Robolectric 4.14.1) and the app screenshot tests, and
+          # its runtime fetch is flaky in CI (MavenArtifactFetcher IOException), failing
+          # those suites intermittently. Pre-place it in the Robolectric m2 cache so the
+          # tests never fetch it at runtime. Idempotent: skipped if already cached.
+          M2="$HOME/.m2/repository/org/robolectric/android-all-instrumented/14-robolectric-10818077-i7"
+          mkdir -p "$M2"
+          BASE="https://repo.maven.apache.org/maven2/org/robolectric/android-all-instrumented/14-robolectric-10818077-i7"
+          for ext in jar pom; do
+            if [ ! -s "$M2/android-all-instrumented-14-robolectric-10818077-i7.$ext" ]; then
+              curl -fsSL --retry 5 --retry-delay 2 "$BASE/android-all-instrumented-14-robolectric-10818077-i7.$ext" \
+                -o "$M2/android-all-instrumented-14-robolectric-10818077-i7.$ext"
+            fi
+          done
+          ls -la "$M2"
+
       - name: Execute application and reference tests
         run: |
           set -o pipefail
