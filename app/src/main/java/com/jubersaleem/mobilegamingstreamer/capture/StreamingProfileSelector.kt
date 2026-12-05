@@ -59,11 +59,13 @@ data class AvcEncoderFacts(
 data class DeviceEncoderEvidence(
     /** False when the platform codec list could not be read at all. */
     val codecListReadable: Boolean,
-    val hardwareAvcEncoders: List<AvcEncoderFacts>
+    val hardwareAvcEncoders: List<AvcEncoderFacts>,
+    /** At least one codec could not be classified, so a missing candidate is not a refusal. */
+    val unclassifiedCodecs: Boolean = false
 ) {
-    /** Best advertised instance count, or null when any encoder does not report one. */
+    /** Best advertised instance count, or null when a possible encoder is unreadable. */
     fun advertisedInstanceCeiling(): Int? {
-        if (hardwareAvcEncoders.isEmpty()) return null
+        if (unclassifiedCodecs || hardwareAvcEncoders.isEmpty()) return null
         var best = 0
         for (encoder in hardwareAvcEncoders) {
             val count = encoder.maxInstances ?: return null
@@ -84,8 +86,9 @@ object CapabilityRules {
      */
     fun advertised(evidence: DeviceEncoderEvidence, width: Int, height: Int, fps: Int): CapabilityState {
         if (!evidence.codecListReadable) return CapabilityState.UNKNOWN
-        if (evidence.hardwareAvcEncoders.isEmpty()) return CapabilityState.UNSUPPORTED
-        var anyMissing = false
+        if (evidence.hardwareAvcEncoders.isEmpty())
+            return if (evidence.unclassifiedCodecs) CapabilityState.UNKNOWN else CapabilityState.UNSUPPORTED
+        var anyMissing = evidence.unclassifiedCodecs
         for (encoder in evidence.hardwareAvcEncoders) {
             val answer = encoder.sizeRate.supports(width, height, fps)
             if (answer == true) return CapabilityState.SUPPORTED
@@ -115,7 +118,8 @@ object CapabilityRules {
     fun concurrency(evidence: DeviceEncoderEvidence, pipelines: Int): CapabilityState? {
         if (pipelines <= 1) return null
         if (!evidence.codecListReadable) return CapabilityState.UNKNOWN
-        if (evidence.hardwareAvcEncoders.isEmpty()) return CapabilityState.UNSUPPORTED
+        if (evidence.hardwareAvcEncoders.isEmpty())
+            return if (evidence.unclassifiedCodecs) CapabilityState.UNKNOWN else CapabilityState.UNSUPPORTED
         val ceiling = evidence.advertisedInstanceCeiling()
         // The limit is per codec, not a device-wide total. Distinct advertised
         // codecs might each supply an instance (or might alias the same hardware).

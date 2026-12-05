@@ -18,26 +18,34 @@ object EncoderEvidenceReader {
         } catch (_: Exception) {
             return DeviceEncoderEvidence(codecListReadable = false, hardwareAvcEncoders = emptyList())
         }
-        val encoders = infos
-            .filter { isHardwareSurfaceAvcEncoder(it) }
-            .map { info ->
-                AvcEncoderFacts(
-                    name = info.name,
-                    sizeRate = SizeRateQuery { width, height, fps -> sizeRateAnswer(info, width, height, fps) },
-                    maxInstances = maxInstances(info)
-                )
+        val encoders = mutableListOf<AvcEncoderFacts>()
+        var unclassified = false
+        for (info in infos) {
+            when (isHardwareSurfaceAvcEncoder(info)) {
+                true -> try {
+                    encoders += AvcEncoderFacts(
+                        name = info.name,
+                        sizeRate = SizeRateQuery { width, height, fps -> sizeRateAnswer(info, width, height, fps) },
+                        maxInstances = maxInstances(info)
+                    )
+                } catch (_: Exception) { unclassified = true }
+                null -> unclassified = true
+                false -> Unit
             }
-        return DeviceEncoderEvidence(codecListReadable = true, hardwareAvcEncoders = encoders)
+        }
+        return DeviceEncoderEvidence(codecListReadable = true, hardwareAvcEncoders = encoders,
+            unclassifiedCodecs = unclassified)
     }
 
-    private fun isHardwareSurfaceAvcEncoder(info: MediaCodecInfo): Boolean = try {
+    /** A failed codec query cannot establish that this codec is ineligible. */
+    private fun isHardwareSurfaceAvcEncoder(info: MediaCodecInfo): Boolean? = try {
         info.isEncoder &&
             info.isHardwareAccelerated &&
             info.supportedTypes.any { it.equals(MediaFormat.MIMETYPE_VIDEO_AVC, ignoreCase = true) } &&
             info.getCapabilitiesForType(MediaFormat.MIMETYPE_VIDEO_AVC)
                 .colorFormats.contains(MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
     } catch (_: Exception) {
-        false
+        null
     }
 
     /** null when the platform gives no answer for this size and rate. */

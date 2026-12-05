@@ -61,6 +61,26 @@ class StreamingProfileSelectorTest {
     }
 
     @Test
+    fun unclassifiedCodecIsNotARefusalOrAnInstanceCeiling() {
+        val incomplete = DeviceEncoderEvidence(true, listOf(encoder({ _, _, _ -> false }, max = 1)), true)
+        assertEquals(CapabilityState.UNKNOWN, CapabilityRules.advertised(incomplete, 1920, 1080, 30))
+        assertNull(incomplete.advertisedInstanceCeiling())
+        assertEquals(CapabilityState.NOT_TESTED, CapabilityRules.concurrency(incomplete, 2))
+        val noneReadable = DeviceEncoderEvidence(true, emptyList(), true)
+        assertEquals(CapabilityState.UNKNOWN, CapabilityRules.advertised(noneReadable, 1920, 1080, 30))
+        assertEquals(CapabilityState.UNKNOWN, CapabilityRules.concurrency(noneReadable, 2))
+    }
+
+    @Test
+    fun readablePositiveAdvertisementStillWinsOverUnclassifiedCodecs() {
+        val incomplete = DeviceEncoderEvidence(true, listOf(encoder(budget(px2k, 60))), true)
+        assertEquals(CapabilityState.SUPPORTED, CapabilityRules.advertised(incomplete, 1920, 1080, 60))
+        val selection = one(profile("1080p", 60), StreamingMode.AUTO, incomplete)
+        assertEquals(CapabilityState.SUPPORTED, selection.state)
+        assertTrue(selection.reason.contains("advertises"))
+    }
+
+    @Test
     fun advertisedIsUnsupportedWhenNoHardwareAvcEncoderIsReported() {
         assertEquals(
             CapabilityState.UNSUPPORTED,

@@ -58,18 +58,20 @@ object EncoderCapabilityProbe {
      */
     fun comboAnswer(encoders: List<MediaCodecInfo>, width: Int, height: Int, fps: Int): Boolean? {
         var answered = false
+        var missing = false
         for (info in encoders) {
             try {
                 val video = info.getCapabilitiesForType(MediaFormat.MIMETYPE_VIDEO_AVC)
-                    .videoCapabilities ?: continue
+                    .videoCapabilities
+                if (video == null) { missing = true; continue }
                 val ok = video.areSizeAndRateSupported(width, height, fps.toDouble())
                 answered = true
                 if (ok) return true
             } catch (_: Exception) {
-                continue
+                missing = true
             }
         }
-        return if (answered) false else null
+        return if (answered && !missing) false else null
     }
 
     /** True when any listed encoder reports this size+rate combo. */
@@ -87,13 +89,17 @@ object EncoderCapabilityProbe {
             if (cached != null) return cached
         }
         val result = try {
-            val encoders = listSurfaceAvcEncoders()
-            if (encoders.isEmpty()) {
-                // An empty list may be a query failure, so it is UNKNOWN, not UNSUPPORTED.
+            val evidence = EncoderEvidenceReader.read()
+            if (!evidence.codecListReadable || evidence.hardwareAvcEncoders.isEmpty()) {
+                // Preserve the advisory gate's conservative empty-list behavior.
                 VideoCapabilityGate.unknownStates()
             } else {
                 VideoCapabilityGate.probeStates(portrait) { width, height, fps ->
-                    comboAnswer(encoders, width, height, fps)
+                    when (CapabilityRules.advertised(evidence, width, height, fps)) {
+                        CapabilityState.SUPPORTED -> true
+                        CapabilityState.UNSUPPORTED -> false
+                        CapabilityState.UNKNOWN, CapabilityState.NOT_TESTED -> null
+                    }
                 }
             }
         } catch (_: Exception) {
