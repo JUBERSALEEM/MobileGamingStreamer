@@ -168,9 +168,12 @@ private fun StartupOutputStep(row: StartupGuideOutput, stage:String, actions:Stu
     ClaySurface(shape=RoundedCornerShape(20.compactCorner)) {
         Column(Modifier.fillMaxWidth().padding(14.compactSpace),verticalArrangement=Arrangement.spacedBy(10.compactSpace)) {
             Text(row.label,color=p.text,fontSize=15.compactSp,fontWeight=FontWeight.Bold)
-            Text("Scene: ${row.sceneName} · ${row.requested.orientation.name}\nSaved: ${StartupGuide.profileLine(row.saved)}",color=p.muted,fontSize=11.compactSp)
-            if(row.requested!=row.saved) Text("Required dual geometry: ${StartupGuide.profileLine(row.requested)}",color=p.warning,fontSize=11.compactSp)
-            Text("Selected: ${row.selection.selected?.let(StartupGuide::profileLine) ?: "BLOCKED"}\n${row.route} · ${row.selection.reason}",color=if(row.selection.blocked)p.danger else p.text,fontSize=12.compactSp)
+            ClayInstrumentBay {
+                ClaySectionLabel("Configuration · not yet applied")
+                Text("Scene: ${row.sceneName} · ${row.requested.orientation.name}\nSaved: ${StartupGuide.profileLine(row.saved)}",color=p.muted,fontSize=11.compactSp)
+                if(row.requested!=row.saved) Text("Required dual geometry: ${StartupGuide.profileLine(row.requested)}",color=p.warning,fontSize=11.compactSp)
+                Text("Selected: ${row.selection.selected?.let(StartupGuide::profileLine) ?: "BLOCKED"}\n${row.route} · ${row.selection.reason}",color=if(row.selection.blocked)p.danger else p.text,fontSize=12.compactSp)
+            }
             fun save(profile:DestinationProfile) { actions.onSaveDestinationProfile(row.id,profile) }
             // Start from effective geometry so unrelated quality edits cannot accidentally undo the dual feed's orientation/Fit.
             val current=row.requested

@@ -63,6 +63,19 @@ class ProductWiring(unittest.TestCase):
         update = service.split('private fun update(message:', 1)[1].split('private fun publishState(', 1)[0]
         self.assertNotIn('captureInterrupted && primarySettled', update)
 
+    def test_live_console_and_startup_use_shared_sculpted_bays(self):
+        page = read('StreamControlCentre.kt')
+        startup = read('StartupPipelineDialog.kt')
+        material = read('ClayStudioMaterial.kt')
+        self.assertIn('StreamConsoleModel.readouts(', page)
+        self.assertIn('sessionPresent && qualityUi.encoderOk', page)
+        self.assertIn('receiver playback not verified', page)
+        self.assertIn('ClayInstrumentBay {', page)
+        self.assertIn('ClayInstrumentBay {', startup)
+        self.assertIn('Configuration · not yet applied', startup)
+        self.assertIn('darkClayPerimeter(shape, ClayEngineSpec.darkExtrusionDp', material)
+        self.assertIn('clipPath(boundary)', material)
+
     def test_projection_diagnostic_receiver_has_explicit_export_policy(self):
         activity = pathlib.Path(__file__).resolve().parents[1] / 'app/src/debug/java/com/jubersaleem/mobilegamingstreamer/scene/ProjectionProbeActivity.kt'
         source = activity.read_text()

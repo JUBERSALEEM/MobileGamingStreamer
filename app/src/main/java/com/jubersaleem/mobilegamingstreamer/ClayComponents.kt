@@ -576,6 +576,19 @@ fun ClayStatusPill(
     }
 }
 
+/** Shared recessed instrument bay for grouped live controls and setup readouts. */
+@Composable
+fun ClayInstrumentBay(
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val p = LocalMgsPalette.current
+    Column(modifier.fillMaxWidth().clayMaterial(p, RoundedCornerShape(24.dp), p.inset,
+        relief = ClayRelief.Concave, rank = ClayRank.Control, drop = false)
+        .padding(10.compactSpace), verticalArrangement = Arrangement.spacedBy(8.compactSpace),
+        content = content)
+}
+
 /**
  * Recessed clay statistic tile. Values are technical readouts, so they use
  * the monospace face and turn teal while the measured path is active.

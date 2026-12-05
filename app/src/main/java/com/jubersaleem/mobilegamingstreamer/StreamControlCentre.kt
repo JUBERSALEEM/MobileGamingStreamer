@@ -133,6 +133,24 @@ fun StreamControlCentrePage(
                     }
                     ClayStatusPill(stateLabel, tone)
                 }
+                // A recessed instrument bay is driven by actual app state. "Not
+                // confirmed" is intentionally distinct from healthy or failed.
+                val sessionPresent = broadcastActive || broadcastStarting
+                val readouts = StreamConsoleModel.readouts(capturePhase, captureActive,
+                    sessionPresent && qualityUi.encoderOk,
+                    if (sessionPresent) qualityUi.health else "UNKNOWN", streamAudioMuted)
+                ClayInstrumentBay {
+                    ClaySectionLabel("Local signal path")
+                    readouts.chunked(2).forEach { pair ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.compactSpace)) {
+                            pair.forEach { reading ->
+                                ClayStat(reading.label, reading.value, reading.active, Modifier.weight(1f))
+                            }
+                        }
+                    }
+                    Text("Local indicators only · receiver playback not verified", color = p.muted,
+                        fontSize = 10.compactSp, lineHeight = 14.compactLineSp)
+                }
                 if (broadcastActive && isCaptureInterruptedPhase(capturePhase))
                     CaptureInterruptionBanner(capturePhase, onReconnectCapture)
                 if (broadcastActive) ClayButton("STOP", onStopLive, style = ClayButtonStyle.Raised, modifier = Modifier.fillMaxWidth())
@@ -185,9 +203,12 @@ fun StreamControlCentrePage(
                     }
                 }
                 outputPlanLine?.takeIf { it.isNotBlank() }?.let {
-                    Text("Configured outputs · $it", color = p.muted, fontSize = 11.compactSp, lineHeight = 16.compactLineSp)
-                    Text("Configuration preview only; encoder preparation follows consent. Check delivery on the receiving platform.",
-                        color = p.muted, fontSize = 10.compactSp, lineHeight = 15.compactLineSp)
+                    ClayInstrumentBay {
+                        ClaySectionLabel("Configured output preview")
+                        Text(it, color = p.text, fontSize = 12.compactSp, lineHeight = 17.compactLineSp)
+                        Text("Configuration only; encoder preparation follows consent. Check delivery on the receiving platform.",
+                            color = p.muted, fontSize = 10.compactSp, lineHeight = 15.compactLineSp)
+                    }
                 }
                 ClayButton("ADD RTMP DESTINATION", { editingId = null; showEditor = true },
                     style = ClayButtonStyle.Raised, icon = Icons.Rounded.Add, modifier = Modifier.fillMaxWidth())

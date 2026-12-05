@@ -12,6 +12,7 @@ import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
@@ -45,7 +46,11 @@ internal fun Modifier.clayStudioMaterial(
         offset = DpOffset(0.dp, (recipe.dropDp * .6f).dp)))
     // A compact, rounded extrusion behind the body gives cards and controls a
     // physical lower wall. It is draw-only: touch targets and layout stay intact.
-    if (palette.isDark && drop && !inset) result = result.dropShadow(shape, Shadow(
+    if (palette.isDark && drop && !inset && !action && rank == ClayRank.Card) {
+        // A shape-masked lower wall, not a blurred or rectangular shadow. It is
+        // behind the face and is allowed to extend into the card spacing.
+        result = result.darkClayPerimeter(shape, ClayEngineSpec.darkExtrusionDp(level, recipe.pressure))
+    } else if (palette.isDark && drop && !inset) result = result.dropShadow(shape, Shadow(
         radius = 1.dp, spread = 0.dp,
         color = Color(0xFF07080A),
         offset = DpOffset(0.dp, ClayEngineSpec.darkExtrusionDp(level, recipe.pressure).dp)))
@@ -87,6 +92,28 @@ internal fun Modifier.clayStudioMaterial(
                 offset = DpOffset(0.dp, 0.dp)))
     }
     return result
+}
+
+/** Continuous rounded underside in the same outline as the face. Cached paths
+ * keep text sharp and avoid offscreen content layers. No effect on other materials. */
+private fun Modifier.darkClayPerimeter(shape: Shape, depthDp: Float): Modifier = drawWithCache {
+    val outline = shape.createOutline(size, layoutDirection, this)
+    val boundary = Path().apply {
+        when (outline) {
+            is Outline.Rectangle -> addRect(outline.rect)
+            is Outline.Rounded -> addRoundRect(outline.roundRect)
+            is Outline.Generic -> addPath(outline.path)
+        }
+    }
+    val wall = Brush.horizontalGradient(listOf(Color(0xFF08090B), Color(0xFF1D2026),
+        Color(0xFF15171B), Color(0xFF08090B)))
+    val lowerShade = Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .48f)))
+    val offset = depthDp.dp.toPx()
+    onDrawBehind {
+        translate(top = offset) {
+            clipPath(boundary) { drawRect(wall); drawRect(lowerShade) }
+        }
+    }
 }
 
 /** Smooth, cached face illumination clipped to the same outline as the bevel.
