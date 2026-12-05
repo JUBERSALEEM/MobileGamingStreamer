@@ -63,7 +63,11 @@ class SustainableAbrPolicy(
         /** True only when delivery evidence is meaningful this tick. */
         val signalValid: Boolean,
         /** Fresh queue, congestion or drop evidence; low encoded content rate alone is not congestion. */
-        val queuePressure: Boolean = false
+        val queuePressure: Boolean = false,
+        /** Optional same-window, per-destination socket-write rate; never capacity. */
+        val socketWriteBps: Double? = null,
+        /** Stable local output slot for this rate; a change resets its smoothing. */
+        val socketSource: Int? = null
     )
 
     sealed interface Decision {
@@ -76,6 +80,7 @@ class SustainableAbrPolicy(
     private var lastBytes = 0L
     private var lastTs = 0L
     private var lastApplied = 0
+    private var lastSocketSource: Int? = null
     /** Smoothed measured throughput (bps) over valid samples. */
     var measuredBps: Double = 0.0
         private set
@@ -106,7 +111,13 @@ class SustainableAbrPolicy(
             lastChangeMs = sample.nowMs
         }
         lastApplied = sample.appliedBps
-        if (!sample.signalValid) {
+        if (!sample.signalValid || sample.socketWriteBps?.let { !it.isFinite() || it < 0.0 } == true) {
+            rebaseline(sample)
+            return Decision.Hold
+        }
+        if (sample.socketSource != lastSocketSource) {
+            lastSocketSource = sample.socketSource
+            measuredBps = 0.0
             rebaseline(sample)
             return Decision.Hold
         }
@@ -119,12 +130,13 @@ class SustainableAbrPolicy(
         lastBytes = sample.bytesSendTotal
         lastTs = sample.nowMs
         // Counter reset (reconnect) or stalled clock: re-arm quietly.
-        if (dtMs <= 0L || deltaBytes < 0L) {
+        if (dtMs <= 0L || dtMs > 15_000L || (sample.socketWriteBps == null && deltaBytes < 0L)) {
+            measuredBps = 0.0
             pressuredRun = 0
             relievedRun = 0
             return Decision.Hold
         }
-        val instantBps = deltaBytes * 8.0 * 1_000.0 / dtMs.toDouble()
+        val instantBps = sample.socketWriteBps ?: (deltaBytes * 8.0 * 1_000.0 / dtMs.toDouble())
         measuredBps = if (measuredBps <= 0.0) instantBps
         else measuredBps * 0.6 + instantBps * 0.4
 
@@ -188,6 +200,7 @@ class SustainableAbrPolicy(
         lastBytes = 0L
         lastTs = 0L
         lastApplied = 0
+        lastSocketSource = null
         measuredBps = 0.0
         pressuredRun = 0
         relievedRun = 0
@@ -198,6 +211,7 @@ class SustainableAbrPolicy(
         hasBaseline = true
         lastBytes = sample.bytesSendTotal
         lastTs = sample.nowMs
+        measuredBps = 0.0
         pressuredRun = 0
         relievedRun = 0
     }

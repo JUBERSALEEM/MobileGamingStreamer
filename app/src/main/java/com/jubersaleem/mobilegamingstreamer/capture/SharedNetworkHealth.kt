@@ -6,19 +6,28 @@ package com.jubersaleem.mobilegamingstreamer.capture
 internal object SharedNetworkHealth {
     private const val MAX_AGE_MS = 15_000L
     data class Destination(val slot: Int, val ready: Boolean, val health: StreamHealth, val sampledAtMs: Long?,
-        val queuePressure: Boolean = false)
+        val queuePressure: Boolean = false, val socketWriteBps: Double? = null)
     data class Assessment(val healthy: Boolean, val pressured: Boolean,
-        val limitingSlots: List<Int>, val unknownSlots: List<Int>, val freshQueuePressure: Boolean = false)
+        val limitingSlots: List<Int>, val unknownSlots: List<Int>, val freshQueuePressure: Boolean = false,
+        val pressuredWriteBps: Double? = null, val slowestWriteBps: Double? = null,
+        val pressuredSlot: Int? = null, val slowestSlot: Int? = null)
 
     fun assess(nowMs: Long, destinations: List<Destination>): Assessment {
         require(nowMs >= 0 && destinations.map { it.slot }.distinct().size == destinations.size)
         val limiting = mutableListOf<Int>()
         val unknown = mutableListOf<Int>()
         var queuePressure = false
+        val allRates = mutableListOf<Pair<Int, Double>>()
+        val pressureRates = mutableListOf<Pair<Int, Double>>()
         for (destination in destinations) {
             val at = destination.sampledAtMs
             val fresh = at != null && at >= 0 && nowMs >= at && nowMs - at <= MAX_AGE_MS
-            if (fresh && destination.ready && destination.queuePressure) queuePressure = true
+            val rate = destination.socketWriteBps?.takeIf { it.isFinite() && it >= 0.0 }
+            if (fresh && destination.ready && rate != null) allRates += destination.slot to rate
+            if (fresh && destination.ready && destination.queuePressure) {
+                queuePressure = true
+                if (rate != null) pressureRates += destination.slot to rate
+            }
             when {
                 !fresh -> unknown += destination.slot
                 destination.health == StreamHealth.DEGRADED || destination.health == StreamHealth.STALLED ->
@@ -26,7 +35,10 @@ internal object SharedNetworkHealth {
                 !destination.ready || destination.health != StreamHealth.HEALTHY -> unknown += destination.slot
             }
         }
+        val pressured = pressureRates.minByOrNull { it.second }
+        val slowest = allRates.minByOrNull { it.second }.takeIf { allRates.size == destinations.size }
         return Assessment(destinations.isNotEmpty() && limiting.isEmpty() && unknown.isEmpty(),
-            limiting.isNotEmpty(), limiting, unknown, queuePressure)
+            limiting.isNotEmpty(), limiting, unknown, queuePressure, pressured?.second,
+            slowest?.second, pressured?.first, slowest?.first)
     }
 }

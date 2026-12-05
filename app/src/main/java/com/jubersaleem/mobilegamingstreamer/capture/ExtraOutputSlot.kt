@@ -81,7 +81,7 @@ class ExtraOutputSlot(
     /** Freshness-aware socket evidence for the shared-encoder recovery gate. */
     internal fun sharedNetworkEvidence(slot: Int): SharedNetworkHealth.Destination =
         SharedNetworkHealth.Destination(slot, confirmed && !failed &&
-            driver.state.phase != StreamPhase.RECONNECTING, health.state, health.lastSampleAtMs, health.queuePressure)
+            driver.state.phase != StreamPhase.RECONNECTING, health.state, health.lastSampleAtMs, health.queuePressure, health.socketWriteBps)
 
     /** Retry attempts consumed (dashboard truth). */
     fun reconnects(): Int = driver.state.attemptsUsed

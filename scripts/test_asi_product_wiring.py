@@ -13,7 +13,9 @@ class ProductWiring(unittest.TestCase):
         self.assertIn('healthMonitor.lastSampleAtMs, healthMonitor.queuePressure', service)
         self.assertIn('secondaryHealthMonitor.lastSampleAtMs, secondaryHealthMonitor.queuePressure', service)
         self.assertIn('sharedHealth.freshQueuePressure', service)
-        self.assertIn('health.lastSampleAtMs, health.queuePressure', read('capture/ExtraOutputSlot.kt'))
+        self.assertIn('sharedHealth.pressuredWriteBps else sharedHealth.slowestWriteBps', service)
+        self.assertIn('sharedHealth.pressuredSlot else sharedHealth.slowestSlot', service)
+        self.assertIn('health.lastSampleAtMs, health.queuePressure, health.socketWriteBps', read('capture/ExtraOutputSlot.kt'))
         self.assertIn('sample.queuePressure && measuredBps < applied * marginDown', read('capture/SustainableAbrPolicy.kt'))
 
     def test_projection_diagnostic_receiver_has_explicit_export_policy(self):

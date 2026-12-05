@@ -61,6 +61,10 @@ class StreamHealthMonitor {
     var queuePressure: Boolean = false
         private set
 
+    /** Last completed, reset-aware socket-write window; not network capacity. */
+    var socketWriteBps: Double? = null
+        private set
+
     /** Accepted in-session samples; rejected stale/duplicate/out-of-order samples never count. */
     var samplesAccepted: Int = 0
         private set
@@ -119,6 +123,7 @@ class StreamHealthMonitor {
         senderProgressing = false
         transmissionProgressing = false
         queuePressure = false
+        socketWriteBps = null
         state = StreamHealth.UNKNOWN
     }
 
@@ -147,6 +152,10 @@ class StreamHealthMonitor {
         val now = sample.nowMs
         if (now < sessionStartMs) return state
         if (samplesAccepted > 0 && now <= lastSampleMs) return state
+        val duration = if (samplesAccepted > 0) now - lastSampleMs else 0L
+        socketWriteBps = if (!sample.recovering && !wasRecovering && duration in 1..15_000 &&
+            sample.bytesSendTotal >= lastBytesSend && sample.bytesSendTotal >= 0L)
+            (sample.bytesSendTotal - lastBytesSend) * 8_000.0 / duration else null
         samplesAccepted++
         lastSampleMs = now
 
