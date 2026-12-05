@@ -21,6 +21,7 @@ import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.regex.Pattern
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -67,7 +68,11 @@ class ProjectionCapturePixelTest {
                 sources = listOf(com.arcstream.studio.ui.model.SceneLayer("screen", "Synthetic capture",
                     com.arcstream.studio.ui.model.SceneSourceKind.SCREEN, 0f, 0f, 1f, 1f,
                     fit = com.arcstream.studio.ui.model.LayerFit.FILL)))
-            val capture = ReferenceSceneSource(context, requireNotNull(projection))
+            val firstCapture = CountDownLatch(1)
+            val captureSignals = java.util.concurrent.atomic.AtomicInteger()
+            val capture = ReferenceSceneSource(context, requireNotNull(projection)).apply {
+                onFreshCaptureFrame = { captureSignals.incrementAndGet(); firstCapture.countDown() }
+            }
             source = capture
             assertTrue(capture.init(width, height, 30, 0))
             capture.start(renderer.surfaceTexture)
@@ -98,6 +103,8 @@ class ProjectionCapturePixelTest {
                 bitmap.recycle()
             }
             assertTrue("Actual projection/scene/library output did not cover expected quadrants: $samples", accepted)
+            assertTrue("A real first producer acquisition must signal capture recovery", firstCapture.await(2, TimeUnit.SECONDS))
+            assertEquals("First-frame signal must be one-shot for this source session", 1, captureSignals.get())
         } finally {
             source?.release()
             com.arcstream.studio.engine.BroadcastSceneHolder.endProgramme()

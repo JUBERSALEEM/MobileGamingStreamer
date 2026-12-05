@@ -33,6 +33,8 @@ class ReferenceSceneSource(context: Context, private val projection: MediaProjec
     private val app = context.applicationContext
     private var session: Session? = null
     private var shutdown = CompletableFuture.completedFuture(Unit)
+    /** Signals a real first producer acquisition for this source, not encoder or receiver output. */
+    @Volatile var onFreshCaptureFrame: (() -> Unit)? = null
     @Synchronized fun releaseCompletion(): CompletableFuture<Unit> = shutdown
 
     override fun create(width: Int, height: Int, fps: Int, rotation: Int) =
@@ -86,6 +88,7 @@ class ReferenceSceneSource(context: Context, private val projection: MediaProjec
         var nextBudgetMs = 0L
         var swapPressure = false
         var hasFrame = false
+        var reportedFirstFrame = false
         var callbackRegistered = false
         var counted = false
         var epoch = 0L
@@ -179,6 +182,10 @@ class ReferenceSceneSource(context: Context, private val projection: MediaProjec
                         if (health.acquired(input!!.timestamp, android.os.SystemClock.elapsedRealtime(),
                             readiness.isPostResizeArrival(arrivalCount))) {
                             hasFrame = true; waitingForFresh = false
+                            if (!reportedFirstFrame) {
+                                reportedFirstFrame = true
+                                onFreshCaptureFrame?.invoke()
+                            }
                         }
                         Probe.record(Probe.Stage.CAPTURE_ACQUIRE, at, ptsNs = input!!.timestamp)
                     }

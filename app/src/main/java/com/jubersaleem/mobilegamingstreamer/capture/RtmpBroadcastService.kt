@@ -83,19 +83,19 @@ class RtmpBroadcastService : Service() {
     // P0-C capture/broadcast split. The capture phase (service-owned,
     // policy-decided); the retained broadcast session token (reauth must
     // NOT begin a new session — RTMP identity survives recovery); the
-    // retained source-build inputs for reconstruction; the post-attach
-    // frame-signal latch; the reauth bound (retreats the phase, never
-    // stops the broadcast).
+    // retained source-build inputs for reconstruction and the reauth
+    // bound (retreats the phase, never stops the broadcast).
     private var captureState = CaptureSessionState()
     private var activeSessionToken = -1L
     private var activeAudioMode = AUDIO_MODE_BALANCED
     private var lastSceneConfig: String? = null
     private var lastSceneText: String? = null
     private var lastSceneText2: String? = null
-    private var captureAttachElapsedMs = 0L
     private val reauthTimeout = Runnable {
         if (display != null && captureState.phase == CapturePhase.RECOVERING) {
             captureState = CaptureSessionPolicy.onReauthFailed(captureState)
+            releaseProjection()
+            stopInterruptedSharedSource()
             recordDiagnostic(DiagnosticEventId.CAPTURE_REAUTH_FAILED, "no frame signal within the reauth bound")
             update(CaptureSessionPolicy.CAPTURE_REAUTH_FAILED_MESSAGE)
         }
@@ -1409,9 +1409,37 @@ class RtmpBroadcastService : Service() {
         com.jubersaleem.mobilegamingstreamer.scene.ReferenceScenes.beginProgramme(this, sharedCaptureProfile.sceneId)
         lateinit var source: com.jubersaleem.mobilegamingstreamer.scene.ReferenceSceneSource
         source = com.jubersaleem.mobilegamingstreamer.scene.ReferenceSceneSource(this, projection, sharedCaptureProfile) {
-            handler.post { if (activeVideoSource === source && !stopping) interruptCapture() }
+            handler.post { if (activeVideoSource === source && activeProjection === projection && !stopping) interruptCapture() }
+        }
+        source.onFreshCaptureFrame = {
+            handler.post {
+                if (CaptureCallbackGuard.isCurrent(source, activeVideoSource, stopping) &&
+                    CaptureCallbackGuard.isCurrent(projection, activeProjection, stopping)) {
+                    val advanced = CaptureSessionPolicy.onFramesResumed(captureState)
+                    if (advanced != captureState) {
+                        captureState = advanced
+                        handler.removeCallbacks(reauthTimeout)
+                        recordDiagnostic(DiagnosticEventId.CAPTURE_RECOVERED,
+                            "fresh projection producer frame acquired; encoder and delivery unverified")
+                        update("Screen capture resumed • verifying video output")
+                    }
+                }
+            }
         }
         return source
+    }
+
+    /** Stop the dead shared producer without waiting on EGL from the service thread. */
+    private fun stopInterruptedSharedSource() {
+        (activeVideoSource as? com.jubersaleem.mobilegamingstreamer.scene.ReferenceSceneSource)?.let { source ->
+            try {
+                source.stop()
+                pendingSharedRelease = source.releaseCompletion()
+            } catch (error: Exception) {
+                pendingSharedRelease = java.util.concurrent.CompletableFuture<Unit>().apply { completeExceptionally(error) }
+                Log.e(TAG, "Interrupted capture cleanup could not start: ${error.javaClass.simpleName}")
+            }
+        }
     }
 
     /**
@@ -1420,10 +1448,9 @@ class RtmpBroadcastService : Service() {
      * Android reports no reason code). Releases ONLY the dead session's
      * capture resources (service callback + projection handle); the
      * MultiRtmpStream, encoder, RTMP socket, and audio pipeline are never
-     * touched, `stopping` is never set, and no new session begins. The
-     * video source is deliberately retained, not released: the library
-     * releases it on the recovery swap, and releasing it here would drop
-     * the live scene config the swap rebuilds from.
+     * touched, `stopping` is never set, and no new broadcast session begins.
+     * The dead video producer is stopped asynchronously while its programme
+     * selection is retained. Reattachment waits for native cleanup.
      */
     private fun interruptCapture() {
         val next = CaptureSessionPolicy.onProjectionStopped(captureState)
@@ -1442,6 +1469,7 @@ class RtmpBroadcastService : Service() {
             releaseDualEngine()
         }
         releaseProjection()
+        stopInterruptedSharedSource()
         recordDiagnostic(DiagnosticEventId.CAPTURE_INTERRUPTED, "projection session ended; broadcast retained")
         Log.i(TAG, "Capture interrupted; RTMP broadcast retained for reauthorization")
         update(CaptureSessionPolicy.CAPTURE_INTERRUPTED_MESSAGE)
@@ -1457,10 +1485,11 @@ class RtmpBroadcastService : Service() {
      * `changeAudioSource`. MIC-only audio never died (its microphone leg
      * is projection-independent), so it is never swapped and never gaps.
      *
-     * Success leaves the phase at RECOVERING until the first post-attach
-     * frame signal; any failure releases ONLY the just-built resources,
-     * retains the previous sources and the live broadcast, and retreats
-     * to REAUTHORIZATION_REQUIRED. P0-D: the sequence is Throwable-total
+     * Success leaves the phase at RECOVERING until a producer frame is
+     * acquired; any failure releases the just-built capture resources,
+     * retains the live broadcast and retreats to REAUTHORIZATION_REQUIRED.
+     * The old video source is already stopped; audio and sockets remain.
+     * P0-D: the sequence is Throwable-total
      * (tracked just-built resources + outer boundary) — an attach can
      * never crash the process that carries the live RTMP broadcast.
      */
@@ -1480,17 +1509,25 @@ class RtmpBroadcastService : Service() {
         handler.postDelayed(reauthTimeout, CaptureSessionPolicy.REAUTH_TIMEOUT_MS)
         recordDiagnostic(DiagnosticEventId.CAPTURE_REAUTHORIZING, "fresh consent granted; attaching")
         update(CaptureSessionPolicy.CAPTURE_RECOVERING_MESSAGE)
+        val priorCleanup = pendingSharedRelease
+        if (priorCleanup != null && (!priorCleanup.isDone || priorCleanup.isCompletedExceptionally || priorCleanup.isCancelled)) {
+            val stillReleasing = !priorCleanup.isDone
+            failAttach(if (stillReleasing) "previous capture still releasing" else "previous capture cleanup failed", null, null)
+            update(if (stillReleasing) "Previous capture is still releasing. Wait, then reconnect screen capture again."
+                else "Previous capture cleanup failed. Stop the broadcast before starting again.")
+            return
+        }
+        pendingSharedRelease = null
         // P0-D: this sequence is TOTAL — any throw (even an Error from
         // device-specific framework/library behavior) retreats through
         // failAttach instead of crashing the process, which would kill
         // the live RTMP broadcast. The tracked just-built resources are
-        // cleaned up; the previous sources and the socket stay live.
+        // cleaned up; audio and the socket stay live.
         var builtProjection: MediaProjection? = null
         var builtVideo: VideoSource? = null
         var builtCallback: MediaProjection.Callback? = null
         try {
             val projectionManager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-            val previousVideo = activeVideoSource
             val newProjection = try {
                 projectionManager.getMediaProjection(resultCode, resultData)
             } catch (error: Exception) {
@@ -1510,7 +1547,8 @@ class RtmpBroadcastService : Service() {
                 override fun onStop() {
                     handler.post {
                         try { // P0-D TOTAL
-                            if (callbackRouter.onProjectionStop(token, display != null)) {
+                            if (CaptureCallbackGuard.isCurrent(newProjection, activeProjection, stopping) &&
+                                callbackRouter.onProjectionStop(token, display != null)) {
                                 interruptCapture()
                             }
                         } catch (error: Throwable) {
@@ -1532,16 +1570,21 @@ class RtmpBroadcastService : Service() {
             try {
                 active.changeVideoSource(newVideo)
             } catch (error: Exception) {
-                Log.w(TAG, sanitizeDiagnosticText("capture video swap failed; previous source retained") + " (" + error.javaClass.simpleName + ")")
+                Log.w(TAG, sanitizeDiagnosticText("capture video swap failed; broadcast retained") + " (" + error.javaClass.simpleName + ")")
                 failAttach("video source swap failed", newProjection, newVideo, projectionCallback)
                 return
             }
-            // Video is live on the new session: commit the projection swap
-            // (the old session is already dead and released; nothing of it
-            // remains to stop) and hand frame confirmation to the ticks.
+            // RootEncoder 2.8.1 only starts a replacement when its previous
+            // source reports running. The interrupted source was deliberately
+            // stopped before this swap, so start the replacement explicitly.
+            // Commit ownership first: if start throws, failAttach cleans this
+            // exact source and projection, and later callbacks are identity-gated.
             activeProjection = newProjection
             activeProjectionCallback = projectionCallback
             activeVideoSource = newVideo
+            check(!newVideo.isRunning()) { "Unexpected running replacement capture source" }
+            check(active.getGlInterface().isRunning()) { "Video renderer is not running" }
+            newVideo.start(active.getGlInterface().getSurfaceTexture())
             if (activeAudioMode != AUDIO_MODE_MIC) {
                 // Best-effort: the library rolls back to the previous audio
                 // source when the new start fails, so a failed swap keeps the
@@ -1558,7 +1601,6 @@ class RtmpBroadcastService : Service() {
                     Log.w(TAG, sanitizeDiagnosticText("capture audio swap failed; previous audio retained") + " (" + error.javaClass.simpleName + ")")
                 }
             }
-            captureAttachElapsedMs = SystemClock.elapsedRealtime()
         } catch (error: Throwable) {
             Log.w(TAG, sanitizeDiagnosticText("capture attach failed unexpectedly; broadcast retained") + " (" + error.javaClass.simpleName + ")")
             try {
@@ -1588,6 +1630,10 @@ class RtmpBroadcastService : Service() {
         projectionCallback: MediaProjection.Callback? = null
     ) {
         handler.removeCallbacks(reauthTimeout)
+        if (newProjection != null && activeProjection === newProjection) {
+            activeProjection = null
+            activeProjectionCallback = null
+        }
         if (projectionCallback != null && newProjection != null) {
             try { newProjection.unregisterCallback(projectionCallback) } catch (_: Exception) { }
         }
@@ -1595,7 +1641,14 @@ class RtmpBroadcastService : Service() {
             try { newProjection.stop() } catch (_: Exception) { }
         }
         if (newVideo != null) {
-            try { newVideo.release() } catch (_: Exception) { }
+            try {
+                newVideo.release()
+                if (newVideo is com.jubersaleem.mobilegamingstreamer.scene.ReferenceSceneSource)
+                    pendingSharedRelease = newVideo.releaseCompletion()
+            } catch (error: Exception) {
+                pendingSharedRelease = java.util.concurrent.CompletableFuture<Unit>().apply { completeExceptionally(error) }
+                Log.e(TAG, "Failed reauthorization cleanup could not start: ${error.javaClass.simpleName}")
+            }
         }
         captureState = CaptureSessionPolicy.onReauthFailed(captureState)
         recordDiagnostic(DiagnosticEventId.CAPTURE_REAUTH_FAILED, reason)
@@ -1711,7 +1764,6 @@ class RtmpBroadcastService : Service() {
         // N6 notification epoch (wall clock for the chronometer).
         sessionWallStartMs = System.currentTimeMillis()
         captureState = CaptureSessionPolicy.onStopped(captureState)
-        captureAttachElapsedMs = 0L
         handler.removeCallbacks(startupTimeout)
         handler.removeCallbacks(streamHealthWatchdog)
         handler.removeCallbacks(sessionHeartbeat)
@@ -2023,21 +2075,8 @@ class RtmpBroadcastService : Service() {
                         }
                         is BitrateRouting.Positive -> {
                             val firstConfirmation = routing.firstConfirmation
-                            // P0-C: only a post-attach tick may confirm the
-                            // new capture (the latch is 0 until the swap
-                            // commits, so a mid-swap tick cannot flip early).
-                            val resumed = captureState
-                            if (resumed.phase == CapturePhase.RECOVERING && captureAttachElapsedMs > 0L &&
-                                SystemClock.elapsedRealtime() >= captureAttachElapsedMs
-                            ) {
-                                val advanced = CaptureSessionPolicy.onFramesResumed(resumed)
-                                if (advanced != resumed) {
-                                    captureState = advanced
-                                    handler.removeCallbacks(reauthTimeout)
-                                    recordDiagnostic(DiagnosticEventId.CAPTURE_RECOVERED,
-                                        "post-attach frame signal; capture ACTIVE")
-                                }
-                            }
+                            // Transport bitrate cannot establish that the new projection
+                            // acquired a frame; capture recovery has its own producer signal.
                             primaryConfirmed = true
                             recomputeAggregate()
                             maybeFireLiveTransition()
@@ -2131,8 +2170,15 @@ class RtmpBroadcastService : Service() {
                         // The RTMP broadcast, encoder, and audio pipeline stay
                         // alive; the user reauthorizes or explicitly stops.
                         try { // P0-D TOTAL
-                            if (callbackRouter.onProjectionStop(sessionToken, display != null)) {
-                                interruptCapture()
+                            if (CaptureCallbackGuard.isCurrent(mediaProjection, activeProjection, stopping) &&
+                                callbackRouter.onProjectionStop(sessionToken, display != null || activeDualEngine != null)) {
+                                // This callback can already be queued when the independent
+                                // engine replaces it; do not lose projection termination.
+                                if (activeDualEngine != null) {
+                                    recordDiagnostic(DiagnosticEventId.CAPTURE_STAGE,
+                                        "component=shared_capture stage=projection_terminated source=android_onStop affected=all_outputs")
+                                    stopBroadcast("Screen capture failed: " + FailureReason.CAPTURE_LOST.recovery())
+                                } else interruptCapture()
                             }
                         } catch (error: Throwable) {
                             Log.e(TAG, sanitizeDiagnosticText("capture stop handling failed; broadcast retained") + " (" + error.javaClass.simpleName + ")")
@@ -2296,20 +2342,6 @@ class RtmpBroadcastService : Service() {
                     if (display === stream && outputFps > 0) {
                         lastPositiveFpsAt = SystemClock.elapsedRealtime()
                         lastOutputFps = outputFps
-                    }
-                    // P0-C: encoder fps is the video-specific resume
-                    // signal (see the bitrate branch for the latch rule).
-                    if (display === stream && outputFps > 0 &&
-                        captureState.phase == CapturePhase.RECOVERING && captureAttachElapsedMs > 0L &&
-                        SystemClock.elapsedRealtime() >= captureAttachElapsedMs
-                    ) {
-                        val advanced = CaptureSessionPolicy.onFramesResumed(captureState)
-                        if (advanced != captureState) {
-                            captureState = advanced
-                            handler.removeCallbacks(reauthTimeout)
-                            recordDiagnostic(DiagnosticEventId.CAPTURE_RECOVERED,
-                                "post-attach encoder fps; capture ACTIVE")
-                        }
                     }
                     if (display === stream && streamingConfirmed && recoveryDriver.state.phase != StreamPhase.RECONNECTING &&
                         !CaptureSessionPolicy.isInterrupted(captureState.phase)
@@ -2490,15 +2522,20 @@ class RtmpBroadcastService : Service() {
         val captureCallback = object : MediaProjection.Callback() {
             override fun onStop() {
                 handler.post {
-                    if (!dualGate.accepts(sessionToken) || stopping) return@post
+                    if (!dualGate.accepts(sessionToken) ||
+                        !CaptureCallbackGuard.isCurrent(projection, activeProjection, stopping)) return@post
                     recordDiagnostic(DiagnosticEventId.CAPTURE_STAGE,
                         "component=shared_capture stage=projection_terminated source=android_onStop affected=all_outputs")
                     stopBroadcast("Screen capture failed: " + FailureReason.CAPTURE_LOST.recovery())
                 }
             }
         }
-        activeProjectionCallback = captureCallback
+        val previousCaptureCallback = activeProjectionCallback
         projection.registerCallback(captureCallback, handler)
+        activeProjectionCallback = captureCallback
+        // Register the replacement first; a queued old callback remains guarded
+        // and handles the independent engine if termination raced this handoff.
+        if (previousCaptureCallback != null) projection.unregisterCallback(previousCaptureCallback)
 
         dualLabels = inputs.associate { it.id to it.label }
         dualFullyLive = false

@@ -140,9 +140,9 @@ object CaptureSessionPolicy {
         }
 
     /**
-     * First post-attach frame signal (positive bitrate or encoder fps
-     * tick after the swap): capture is restored. Only RECOVERING may
-     * advance — a stray tick in any other phase changes nothing.
+     * A real producer frame from the currently attached projection was
+     * acquired: capture is restored. This says nothing about encoder output,
+     * socket delivery or playback. Only RECOVERING may advance.
      */
     fun onFramesResumed(state: CaptureSessionState): CaptureSessionState =
         if (state.phase == CapturePhase.RECOVERING) state.copy(phase = CapturePhase.ACTIVE)

@@ -1,0 +1,52 @@
+#!/usr/bin/env python3
+"""Production source wiring only; not a substitute for Android projection tests."""
+from pathlib import Path
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+SRC = ROOT / 'app/src/main/java/com/jubersaleem/mobilegamingstreamer'
+
+class CaptureRecoveryWiring(unittest.TestCase):
+    def test_current_projection_identity_is_checked_on_all_stop_routes(self):
+        service = (SRC / 'capture/RtmpBroadcastService.kt').read_text()
+        self.assertIn('CaptureCallbackGuard.isCurrent(newProjection, activeProjection, stopping)', service)
+        self.assertIn('CaptureCallbackGuard.isCurrent(mediaProjection, activeProjection, stopping)', service)
+        self.assertIn('CaptureCallbackGuard.isCurrent(projection, activeProjection, stopping)', service)
+        initial = service.split('val mediaProjection = projectionManager.getMediaProjection', 1)[1].split('recordStartupCheckpoint("ENCODER"', 1)[0]
+        self.assertIn('display != null || activeDualEngine != null', initial)
+        self.assertIn('if (activeDualEngine != null)', initial)
+        dual = service.split('val captureCallback = object : MediaProjection.Callback()', 1)[1].split('dualLabels =', 1)[0]
+        self.assertLess(dual.index('projection.registerCallback(captureCallback'), dual.index('projection.unregisterCallback(previousCaptureCallback)'))
+
+    def test_reattach_waits_for_cleanup_and_starts_stopped_replacement(self):
+        service = (SRC / 'capture/RtmpBroadcastService.kt').read_text()
+        stop = service.split('private fun stopInterruptedSharedSource()', 1)[1].split('private fun interruptCapture()', 1)[0]
+        self.assertIn('source.stop()', stop)
+        self.assertIn('pendingSharedRelease = source.releaseCompletion()', stop)
+        attach = service.split('private fun attachCapture(', 1)[1].split('private fun failAttach(', 1)[0]
+        self.assertLess(attach.index('!priorCleanup.isDone'), attach.index('getMediaProjection(resultCode, resultData)'))
+        self.assertLess(attach.index('active.changeVideoSource(newVideo)'), attach.index('activeVideoSource = newVideo'))
+        self.assertLess(attach.index('activeVideoSource = newVideo'), attach.index('newVideo.start(active.getGlInterface().getSurfaceTexture())'))
+        self.assertIn('check(!newVideo.isRunning())', attach)
+        timeout = service.split('private val reauthTimeout', 1)[1].split('private var streamingConfirmed', 1)[0]
+        self.assertIn('releaseProjection()', timeout)
+        self.assertIn('stopInterruptedSharedSource()', timeout)
+        fail = service.split('private fun failAttach(', 1)[1].split('private fun denyCaptureReauth()', 1)[0]
+        self.assertIn('pendingSharedRelease = newVideo.releaseCompletion()', fail)
+        self.assertIn('activeProjection = null', fail)
+
+    def test_recovery_uses_current_source_producer_frame_not_encoder_tick(self):
+        service = (SRC / 'capture/RtmpBroadcastService.kt').read_text()
+        self.assertEqual(1, service.count('CaptureSessionPolicy.onFramesResumed(captureState)'))
+        build = service.split('private fun buildVideoSource(', 1)[1].split('private fun interruptCapture()', 1)[0]
+        self.assertIn('source.onFreshCaptureFrame =', build)
+        self.assertIn('CaptureCallbackGuard.isCurrent(source, activeVideoSource, stopping)', build)
+        self.assertIn('CaptureCallbackGuard.isCurrent(projection, activeProjection, stopping)', build)
+        self.assertIn('encoder and delivery unverified', build)
+        source = (SRC / 'scene/ReferenceSceneSource.kt').read_text()
+        acquired = source.split('input!!.updateTexImage()', 1)[1].split('Probe.record(Probe.Stage.CAPTURE_ACQUIRE', 1)[0]
+        self.assertIn('health.acquired(', acquired)
+        self.assertIn('onFreshCaptureFrame?.invoke()', acquired)
+        self.assertIn('if (!reportedFirstFrame)', acquired)
+
+if __name__ == '__main__': unittest.main()
