@@ -1568,6 +1568,7 @@ class RtmpBroadcastService : Service() {
                 }
             }
             val newVideo = buildVideoSource(newProjection)
+            (newVideo as? com.jubersaleem.mobilegamingstreamer.scene.ReferenceSceneSource)?.encodedFrameCount = { active.encodedFrameCount() }
             builtVideo = newVideo
             try {
                 newProjection.registerCallback(projectionCallback, handler)
@@ -2280,6 +2281,7 @@ class RtmpBroadcastService : Service() {
                 videoSource,
                 audioSource
             )
+            (videoSource as? com.jubersaleem.mobilegamingstreamer.scene.ReferenceSceneSource)?.encodedFrameCount = { stream.encodedFrameCount() }
             stream.forceCodecType(CodecUtil.CodecType.HARDWARE, CodecUtil.CodecType.FIRST_COMPATIBLE_FOUND)
 
             var selectedProfile: VideoProfile? = null

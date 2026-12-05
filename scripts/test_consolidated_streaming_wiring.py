@@ -37,7 +37,8 @@ class ConsolidatedStreamingWiring(unittest.TestCase):
         independent = (JAVA/'capture/DualOutputEngine.kt').read_text()
         shared = (JAVA/'scene/ReferenceSceneSource.kt').read_text()
         self.assertIn('setFps(budget.commandedFps)', independent)
-        self.assertIn('clock.setFps(plan.groups.getValue("shared").commandedFps)', shared)
+        self.assertIn('appliedFps = plan.groups.getValue("shared").commandedFps', shared)
+        self.assertIn('clock.setFps(appliedFps)', shared)
         for source in (independent, shared):
             self.assertIn('asi.executeWorkload(evaluation,', source)
         self.assertIn('coordinator.executeSharedForceRender(publishedCaps.sessionId',

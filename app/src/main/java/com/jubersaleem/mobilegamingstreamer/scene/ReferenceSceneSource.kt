@@ -35,6 +35,8 @@ class ReferenceSceneSource(context: Context, private val projection: MediaProjec
     private var shutdown = CompletableFuture.completedFuture(Unit)
     /** Signals a real first producer acquisition for this source, not encoder or receiver output. */
     @Volatile var onFreshCaptureFrame: (() -> Unit)? = null
+    /** Read the current session's synchronized local codec counter, never receiver state. */
+    @Volatile internal var encodedFrameCount: (() -> Long)? = null
     @Synchronized fun releaseCompletion(): CompletableFuture<Unit> = shutdown
 
     override fun create(width: Int, height: Int, fps: Int, rotation: Int) =
@@ -87,6 +89,10 @@ class ReferenceSceneSource(context: Context, private val projection: MediaProjec
         val asi = com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.asi
         var nextBudgetMs = 0L
         var swapPressure = false
+        var offeredFrames = 0L
+        var submittedFrames = 0L
+        var appliedFps = fps
+        val workloadEvidence = com.jubersaleem.mobilegamingstreamer.capture.RuntimeWorkloadEvidence()
         var hasFrame = false
         var reportedFirstFrame = false
         var callbackRegistered = false
@@ -202,17 +208,23 @@ class ReferenceSceneSource(context: Context, private val projection: MediaProjec
                             com.jubersaleem.mobilegamingstreamer.capture.CaptureFrameHealth.State.STOPPING -> false
                             else -> null
                         }
+                        val encoded = encodedFrameCount?.invoke()
+                        val measured = workloadEvidence.sample(budgetAt, appliedFps,
+                            com.jubersaleem.mobilegamingstreamer.capture.RuntimeWorkloadEvidence.Counts(
+                                offeredFrames, submittedFrames, encoded ?: 0L), captureOk == true && encoded != null)
                         val evaluation = asi.evaluateWorkload(budgetAt, listOf(
                             com.jubersaleem.mobilegamingstreamer.capture.AsiCoordinator.WorkloadSample(
-                                "shared", fps, outWidth.toLong() * outHeight * fps, swapPressure,
-                                sharesNetworkEncoder = true, hasMailbox = false)), captureOk)
+                                "shared", fps, outWidth.toLong() * outHeight * fps, swapPressure || measured.pressured,
+                                sharesNetworkEncoder = true, hasMailbox = false,
+                                recoveryEvidenceClear = measured.recoveryClear)), captureOk)
                         asi.executeWorkload(evaluation, { android.os.SystemClock.elapsedRealtime() }) { accepted ->
                             val plan = accepted.plan
-                            clock.setFps(plan.groups.getValue("shared").commandedFps)
+                            appliedFps = plan.groups.getValue("shared").commandedFps
+                            clock.setFps(appliedFps)
                             com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.publishCaptureHealth(health.state)
                             com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.publishEncodedCaps(plan.sessionId, listOf(plan.groups.getValue("shared").commandedFps))
                             com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.publishOutputs(mapOf(
-                                "shared" to (accepted.explanations.getValue("shared") + "; capture=" + health.state)))
+                                "shared" to (accepted.explanations.getValue("shared") + "; capture=" + health.state + "; " + measured.detail)))
                             swapPressure = false
                         }
                     }
@@ -233,6 +245,7 @@ class ReferenceSceneSource(context: Context, private val projection: MediaProjec
                         }
                     }
                     if (hasFrame && clock.take(now, fresh || continuous)) {
+                        offeredFrames++
                         val at = Probe.start()
                         renderer.draw("shared", outWidth, outHeight, scene,
                             transition, texture, matrix, captureWidth, captureHeight)
@@ -242,6 +255,7 @@ class ReferenceSceneSource(context: Context, private val projection: MediaProjec
                         val swapAt = Probe.start()
                         val presentAt = System.nanoTime()
                         check(EGL14.eglSwapBuffers(display, output))
+                        submittedFrames++
                         swapPressure = swapPressure || System.nanoTime() - presentAt > 1_000_000_000L / fps
                         Probe.record(Probe.Stage.EGL_PRESENT, swapAt, ptsNs = lastPts)
                         preview.draw(texture, matrix, captureWidth, captureHeight)

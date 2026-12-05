@@ -63,6 +63,7 @@ class MultiRtmpStream(
     private val encoderOutputCounter = EncoderOutputCounter()
     private val encoderOutputEvidence = EncoderOutputEvidence()
     /** Sampled by the service watchdog; producer counting occurs once before fanout. */
+    internal fun encodedFrameCount(): Long = encoderOutputCounter.snapshot().frames
     internal fun sampleEncodedOutput(nowMs: Long): EncoderOutputEvidence.Window? =
         encoderOutputEvidence.sample(nowMs, encoderOutputCounter.snapshot())
     // Phase-2 (T14): RootEncoder BaseSender logs every video/audio packet by default

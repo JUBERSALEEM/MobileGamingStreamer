@@ -251,12 +251,14 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
             t == Risk.CAUTION || n == Risk.CAUTION || memoryLimited || captureHealthy == false -> State.CAUTION
             groups.values.any { it.commandedFps < it.requestedFps || it.commandedSlots < 2 } -> State.ADAPTING
             t == Risk.UNKNOWN || n == Risk.UNKNOWN || !memoryClear(now) || captureHealthy == null || groups.isEmpty() ||
+                latestGroups?.any { !it.recoveryEvidenceClear } != false ||
                 age(now, groupsAtMs)?.let { it <= 15_000 } != true -> State.INITIALIZING
             rejected.isNotEmpty() -> State.RECOVERING
             else -> State.STABLE
         }
         return Plan(++sequence, now, state, t, n, age(now, thermal.statusAtMs), age(now, thermal.headroomAtMs),
             preview, groups, bitrate, memoryClear(now) && t == Risk.CLEAR && n == Risk.CLEAR && captureHealthy == true && groups.isNotEmpty() &&
+                latestGroups?.none { it.backpressured || !it.recoveryEvidenceClear } == true &&
                 age(now, groupsAtMs)?.let { it <= 15_000 } == true,
             reason, rejected, measurements(now), manualBitrates, trend(now), sessionId,
             memoryLow, memoryAtMs, memoryLimited, prior.executedBitrates, independentBitrates).also {
@@ -349,7 +351,7 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
             prior.groups["shared"] != applied || age(now, groupsAtMs)?.let { it <= 15_000 } != true) return false
         if (cap > currentCap && (!memoryClear(now) || thermalRisk(now) != Risk.CLEAR ||
                 captureHealthy != true || effectiveNetwork(now) != Risk.CLEAR ||
-                latestGroups?.firstOrNull { it.id == "shared" }?.backpressured != false)) return false
+                latestGroups?.firstOrNull { it.id == "shared" }?.let { !it.backpressured && it.recoveryEvidenceClear } != true)) return false
         apply()
         return true
     }

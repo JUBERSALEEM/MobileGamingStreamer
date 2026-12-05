@@ -31,6 +31,19 @@ class ProductWiring(unittest.TestCase):
         self.assertIn('!it.backpressured && it.recoveryEvidenceClear', asi)
         self.assertIn('workloadDetails.getValue(id)', engine)
 
+    def test_shared_scene_receives_its_stream_counter_for_start_and_reattach(self):
+        service = read('capture/RtmpBroadcastService.kt')
+        source = read('scene/ReferenceSceneSource.kt')
+        stream = read('capture/MultiRtmpStream.kt')
+        self.assertIn('encodedFrameCount = { stream.encodedFrameCount() }', service)
+        self.assertIn('encodedFrameCount = { active.encodedFrameCount() }', service)
+        self.assertIn('encoderOutputCounter.snapshot().frames', stream)
+        self.assertIn('offeredFrames++', source)
+        self.assertIn('submittedFrames++', source)
+        self.assertIn('recoveryEvidenceClear = measured.recoveryClear', source)
+        self.assertIn('captureOk == true && encoded != null', source)
+        self.assertIn('measured.detail', source)
+
     def test_projection_diagnostic_receiver_has_explicit_export_policy(self):
         activity = pathlib.Path(__file__).resolve().parents[1] / 'app/src/debug/java/com/jubersaleem/mobilegamingstreamer/scene/ProjectionProbeActivity.kt'
         source = activity.read_text()
