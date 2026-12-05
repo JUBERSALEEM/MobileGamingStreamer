@@ -68,6 +68,41 @@ class DeliveryStatsTest {
     assertEquals(0, stats.snapshot().video30.packets)
     assertNull(stats.snapshot().video30.intervalJitterMs)
   }
+  @Test fun mixedMediaWindowsMatchIndependentReferenceAcrossRingWrap() {
+    data class Sample(val at: Long, val bytes: Long, val video: Boolean)
+    for (slow in listOf(false, true)) {
+      var now = 100L
+      val stats = DeliveryStats { now }; stats.reset()
+      val samples = mutableListOf<Sample>()
+      for (i in 0 until 9000) {
+        now += if (slow) 2L + i % 7 else 1L
+        val video = i % 3 == 0
+        val bytes = 50L + i % 300
+        stats.written(video, bytes)
+        samples += Sample(now, bytes, video)
+      }
+      val retained = samples.takeLast(8192)
+      val oldest = retained.first().at
+      val result = stats.snapshot()
+      fun check(actual: DeliveryStats.Rate, video: Boolean, window: Long) {
+        val entries = retained.asReversed().takeWhile { now - it.at < window }.filter { it.video == video }
+        val span = (now - maxOf(100L, now - window, oldest)).coerceAtLeast(1) / 1000.0
+        assertEquals(entries.size, actual.packets)
+        assertEquals(entries.size / span, actual.fps, 0.00001)
+        assertEquals(entries.sumOf { it.bytes } * 8 / span, actual.bitrateBps, 0.00001)
+        assertEquals(now - oldest < window, actual.truncated)
+        if (entries.size < 2) assertNull(actual.intervalMeanMs) else {
+          val intervals = entries.zipWithNext { a, b -> (a.at - b.at).toDouble() }
+          val mean = intervals.average()
+          val jitter = kotlin.math.sqrt(intervals.map { (it - mean) * (it - mean) }.average())
+          assertEquals(mean, actual.intervalMeanMs!!, 0.00001)
+          assertEquals(jitter, actual.intervalJitterMs!!, 0.00001)
+        }
+      }
+      check(result.video5, true, 5_000); check(result.video30, true, 30_000)
+      check(result.audio5, false, 5_000); check(result.audio30, false, 30_000)
+    }
+  }
   @Test fun localVideoReadinessRequiresAcceptedPublishConfigAndWrittenKeyframe() {
     val stats = DeliveryStats { 42L }; stats.reset()
     successfulPacketWrite(stats, false) { 100L }

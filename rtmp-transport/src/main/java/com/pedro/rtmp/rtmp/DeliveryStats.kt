@@ -49,43 +49,60 @@ class DeliveryStats(private val clockMs: () -> Long = { System.nanoTime() / 1_00
       lastVideoMs = now, avcConfig = value.avcConfig || config, keyframe = value.keyframe || keyframe)
     else value.copy(audioPackets = value.audioPackets + 1, audioBytes = value.audioBytes + bytes, lastAudioMs = now)
   }
-  private fun rate(video: Boolean, seconds: Int, now: Long): Rate {
-    val window = seconds * 1000L
-    val oldest = if (count == times.size) times[head] else epoch
-    val span = (now - maxOf(epoch, now - window, oldest)).coerceAtLeast(1) / 1000.0
+  /** One newest-first pass supplies both media types and windows. */
+  private class WindowAccumulator {
     var packets = 0
     var bytes = 0L
-    var previous = -1L
-    var intervals = 0
-    var mean = 0.0
-    var m2 = 0.0
-    // Ring is already time-ordered. Walk newest first, stop outside the window;
-    // no per-packet lists, sorting, zip pairs or squared-deviation allocations.
-    for (offset in 0 until count) {
-      val i = (head - 1 - offset + times.size) % times.size
-      val age = now - times[i]
-      if (age >= window) break
-      if (age < 0 || kinds[i] != video) continue
-      packets++; bytes += sizes[i]
+    private var previous = -1L
+    private var intervals = 0
+    private var mean = 0.0
+    private var m2 = 0.0
+    fun reset() { packets = 0; bytes = 0; previous = -1; intervals = 0; mean = 0.0; m2 = 0.0 }
+    fun add(at: Long, size: Long) {
+      packets++; bytes += size
       if (previous >= 0) {
-        val interval = (previous - times[i]).toDouble()
+        val deltaInterval = (previous - at).toDouble()
         intervals++
-        val delta = interval - mean
+        val delta = deltaInterval - mean
         mean += delta / intervals
-        m2 += delta * (interval - mean)
+        m2 += delta * (deltaInterval - mean)
       }
-      previous = times[i]
+      previous = at
     }
-    return Rate(packets, packets / span, bytes * 8 / span,
-      if (intervals > 0) mean else null,
-      if (intervals > 0) kotlin.math.sqrt((m2 / intervals).coerceAtLeast(0.0)) else null,
-      count == times.size && now - oldest < window)
+    fun rate(spanSeconds: Double, truncated: Boolean): Rate = Rate(packets, packets / spanSeconds,
+      bytes * 8 / spanSeconds, if (intervals > 0) mean else null,
+      if (intervals > 0) kotlin.math.sqrt((m2 / intervals).coerceAtLeast(0.0)) else null, truncated)
   }
+
+  // Reused only while holding this instance's monitor; results remain immutable.
+  private val video5 = WindowAccumulator(); private val video30 = WindowAccumulator()
+  private val audio5 = WindowAccumulator(); private val audio30 = WindowAccumulator()
 
   @Synchronized fun snapshot(): Snapshot {
     val now = clockMs()
-    return value.copy(video5 = rate(true, 5, now), video30 = rate(true, 30, now),
-      audio5 = rate(false, 5, now), audio30 = rate(false, 30, now))
+    val oldest = if (count == times.size) times[head] else epoch
+    fun span(windowMs: Long) = (now - maxOf(epoch, now - windowMs, oldest)).coerceAtLeast(1) / 1000.0
+    video5.reset(); video30.reset(); audio5.reset(); audio30.reset()
+    var fiveSecondWindowEnded = false
+    for (offset in 0 until count) {
+      val i = (head - 1 - offset + times.size) % times.size
+      val age = now - times[i]
+      if (age >= 30_000) break
+      if (age >= 5_000) fiveSecondWindowEnded = true
+      if (age < 0) continue
+      if (kinds[i]) {
+        video30.add(times[i], sizes[i])
+        if (!fiveSecondWindowEnded) video5.add(times[i], sizes[i])
+      } else {
+        audio30.add(times[i], sizes[i])
+        if (!fiveSecondWindowEnded) audio5.add(times[i], sizes[i])
+      }
+    }
+    val span5 = span(5_000); val span30 = span(30_000)
+    val truncated5 = count == times.size && now - oldest < 5_000
+    val truncated30 = count == times.size && now - oldest < 30_000
+    return value.copy(video5 = video5.rate(span5, truncated5), video30 = video30.rate(span30, truncated30),
+      audio5 = audio5.rate(span5, truncated5), audio30 = audio30.rate(span30, truncated30))
   }
 }
 
