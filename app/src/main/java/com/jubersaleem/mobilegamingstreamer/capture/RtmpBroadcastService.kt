@@ -1260,7 +1260,7 @@ class RtmpBroadcastService : Service() {
      */
     private fun tickGovernor(nowMs: Long) {
         val stream = display ?: return
-        if (!abrEnabled || appliedBitrateBps <= 0 || requestedBitrateBps <= 0) return
+        if (appliedBitrateBps <= 0 || requestedBitrateBps <= 0) return
         val bytes = try {
             stream.getStreamClient().getBytesSend()
         } catch (_: Exception) {
@@ -1272,7 +1272,9 @@ class RtmpBroadcastService : Service() {
             captureState.phase != CapturePhase.RECOVERING &&
             healthMonitor.encoderProgressing
         val range = BitratePolicy.rangeFor(activeProfileQuality, activeProfileFps)
-        val decision = try {
+        // Keep collecting delivery-health evidence when automatic changes are off;
+        // disabling ABR must not leave every future manual increase unassessable.
+        val decision = if (!abrEnabled) SustainableAbrPolicy.Decision.Hold else try {
             abrPolicy.update(
                 SustainableAbrPolicy.Sample(
                     nowMs = nowMs,

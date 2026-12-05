@@ -58,6 +58,10 @@ class ConsolidatedStreamingWiring(unittest.TestCase):
         self.assertIn('asi.recordManualBitrateResult(', applier)
         self.assertNotIn('LiveBitrateRetune.apply(', engine)
         self.assertIn('output unverified', service)
+        governor = service.split('private fun tickGovernor(nowMs: Long)', 1)[1].split('\n    private fun ', 1)[0]
+        self.assertIn('if (!abrEnabled) SustainableAbrPolicy.Decision.Hold', governor)
+        self.assertIn('asi.updateNetwork(', governor)
+        self.assertNotIn('if (!abrEnabled ||', governor)
 
     def test_shared_capture_does_not_erase_pending_frames_or_renew_wait_on_every_resize(self):
         s = (JAVA/'scene/ReferenceSceneSource.kt').read_text()

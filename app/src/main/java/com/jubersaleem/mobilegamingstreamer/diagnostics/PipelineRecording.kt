@@ -216,6 +216,7 @@ object PipelineRecording {
                 .put("result", forceRender.result))
             .put("asi", JSONObject().put("sequence", asi.sequence).put("decisionElapsedMs", asi.atMs)
                 .put("state", asi.state.name).put("thermalRisk", asi.thermalRisk.name).put("networkRisk", asi.networkRisk.name)
+                .put("headroomTrend", asi.headroomTrend.name)
                 .putNullable("thermalStatusAgeAtDecisionMs", asi.thermalStatusAgeMs)
                 .putNullable("headroomAgeAtDecisionMs", asi.headroomAgeMs)
                 .put("previewCommandFps", asi.previewFps).put("recoveryEligible", asi.recoveryEligible)
@@ -224,9 +225,17 @@ object PipelineRecording {
                     .put("capturedAtMs", m.capturedAtMs).put("confidence", m.confidence.name)
                     .put("thermalStatus", measurementJson(m.thermalStatus))
                     .put("thermalHeadroom", measurementJson(m.thermalHeadroom))
-                    .put("network", measurementJson(m.network, false))
+                    .put("network", measurementJson(m.network, false).put("evidence", m.network.value?.let { n -> JSONObject()
+                        .put("valid", n.valid).put("healthPressure", n.pressure).put("healthHealthy", n.healthy)
+                        .put("policyAction", n.action.name).put("requestedBps", n.requestedBps)
+                        .put("lastTargetBps", n.appliedBps).putNullable("proposedBps", n.proposedBps)
+                    } ?: JSONObject.NULL))
                     .put("captureHealthy", measurementJson(m.captureHealthy))
-                    .put("groups", measurementJson(m.groups, false))
+                    .put("groups", measurementJson(m.groups, false).put("evidence", JSONArray().apply {
+                        m.groups.value?.take(3)?.forEach { g -> put(JSONObject().put("requestedFps", g.requestedFps)
+                            .put("proposedFps", g.proposedFps).put("proposedSlots", g.proposedSlots)
+                            .put("backpressured", g.backpressured).put("sharesNetworkEncoder", g.sharesNetworkEncoder)) }
+                    }))
                 } ?: JSONObject.NULL)
                 .put("manualBitrates", JSONArray().apply { asi.manualBitrates.values.take(3).forEach { b ->
                     put(JSONObject().put("requestedBps", b.requestedBps).putNullable("lastTargetBps", b.lastTargetBps)

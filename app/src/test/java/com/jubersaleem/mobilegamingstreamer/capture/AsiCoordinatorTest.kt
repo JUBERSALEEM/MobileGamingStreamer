@@ -129,6 +129,21 @@ class AsiCoordinatorTest {
         assertEquals(15, next.snapshot().previewFps)
     }
 
+    @Test fun headroomTrendUsesDistinctFreshSamplesAndDoesNotInferTemperature() {
+        val asi = AsiCoordinator()
+        asi.updateThermal(0, thermal(0, headroom = .3f))
+        asi.updateThermal(10_000, thermal(10_000, headroom = .35f))
+        assertEquals(AsiCoordinator.HeadroomTrend.UNKNOWN, asi.snapshot().headroomTrend)
+        asi.updateThermal(20_000, thermal(20_000, headroom = .45f))
+        assertEquals(AsiCoordinator.HeadroomTrend.RISING, asi.snapshot().headroomTrend)
+        val stale = asi.updateThermal(40_000, AsiCoordinator.ThermalInput(0, 40_000, .45f, 20_000, 60))
+        assertEquals(AsiCoordinator.HeadroomTrend.UNKNOWN, stale.headroomTrend)
+        asi.updateThermal(50_000, thermal(50_000, headroom = .25f))
+        asi.updateThermal(60_000, thermal(60_000, headroom = .20f))
+        asi.updateThermal(70_000, thermal(70_000, headroom = .15f))
+        assertEquals(AsiCoordinator.HeadroomTrend.FALLING, asi.snapshot().headroomTrend)
+    }
+
     @Test fun snapshotPreservesIndividualTimesAndDoesNotClaimSimultaneity() {
         val asi = AsiCoordinator()
         asi.updateThermal(1_000, thermal(1_000))

@@ -12,6 +12,8 @@ internal class AsiCoordinator {
     enum class State { INITIALIZING, STABLE, CAUTION, ADAPTING, RECOVERING, CRITICAL }
     enum class BitrateAction { HOLD, DOWN, UP }
     enum class Freshness { FRESH, STALE, MISSING, INVALID }
+    /** Direction of recent headroom samples, not temperature or a throttle forecast. */
+    enum class HeadroomTrend { UNKNOWN, RISING, FALLING, STABLE }
     /** Availability of these inputs only; never a performance or delivery guarantee. */
     enum class Confidence { UNKNOWN, LIMITED, OBSERVED_INPUTS }
     data class Measurement<T>(val value: T?, val sampledAtMs: Long?, val ageMs: Long?, val freshness: Freshness)
@@ -47,11 +49,13 @@ internal class AsiCoordinator {
         val bitrate: BitratePlan? = null, val recoveryEligible: Boolean = false,
         val reason: String = "Waiting for observations", val rejected: List<String> = emptyList(),
         val measurements: Measurements? = null,
-        val manualBitrates: Map<String, ManualBitratePlan> = emptyMap())
+        val manualBitrates: Map<String, ManualBitratePlan> = emptyMap(),
+        val headroomTrend: HeadroomTrend = HeadroomTrend.UNKNOWN)
 
     private var thermal = ThermalInput(null, null, null, null, 60)
     private var thermalUpdateAtMs: Long? = null
     private var sawHeadroom = false
+    private val headroomHistory = java.util.ArrayDeque<Pair<Long, Float>>()
     private var networkAtMs: Long? = null
     private var networkInput: NetworkInput? = null
     private var latestGroups: List<GroupInput>? = null
@@ -93,6 +97,17 @@ internal class AsiCoordinator {
         }
         return Measurements(now, status, headroom, network, capture, groups, confidence)
     }
+    private fun trend(now: Long): HeadroomTrend {
+        if (freshThermalHeadroom(now, thermal.headroom, thermal.headroomAtMs) == null) return HeadroomTrend.UNKNOWN
+        val recent = headroomHistory.filter { age(now, it.first)?.let { elapsed -> elapsed <= 60_000 } == true }
+        if (recent.size < 3 || recent.last().first - recent.first().first < 20_000) return HeadroomTrend.UNKNOWN
+        val change = recent.last().second - recent.first().second
+        return when {
+            change >= .1f -> HeadroomTrend.RISING
+            change <= -.1f -> HeadroomTrend.FALLING
+            else -> HeadroomTrend.STABLE
+        }
+    }
     private fun thermalRisk(now: Long): Risk {
         val status = thermal.status?.takeIf { it in 0..6 && age(now, thermal.statusAtMs)?.let { a -> a <= 15_000 } == true }
         val headroom = freshThermalHeadroom(now, thermal.headroom, thermal.headroomAtMs)
@@ -120,7 +135,7 @@ internal class AsiCoordinator {
         return Plan(++sequence, now, state, t, n, age(now, thermal.statusAtMs), age(now, thermal.headroomAtMs),
             preview, groups, bitrate, t == Risk.CLEAR && n == Risk.CLEAR && captureHealthy == true &&
                 age(now, groupsAtMs)?.let { it <= 15_000 } == true,
-            reason, rejected, measurements(now), manualBitrates).also { prior = it }
+            reason, rejected, measurements(now), manualBitrates, trend(now)).also { prior = it }
     }
 
     /** Preview and group recovery cannot override present or unknown thermal risk. */
@@ -130,6 +145,12 @@ internal class AsiCoordinator {
         thermalUpdateAtMs = now
         thermal = input
         if (input.headroom?.let { it.isFinite() && it >= 0f } == true) sawHeadroom = true
+        val sample = freshThermalHeadroom(now, input.headroom, input.headroomAtMs)
+        val sampleAt = input.headroomAtMs
+        if (sample != null && sampleAt != null && (headroomHistory.peekLast()?.first ?: -1L) < sampleAt) {
+            headroomHistory.addLast(sampleAt to sample)
+            while (headroomHistory.size > 6) headroomHistory.removeFirst()
+        }
         val target = input.previewFps.coerceIn(1, 60)
         val increasing = target > prior.previewFps
         val clear = thermalRisk(now) == Risk.CLEAR
@@ -280,6 +301,7 @@ internal class AsiCoordinator {
         next.thermal = thermal
         next.thermalUpdateAtMs = thermalUpdateAtMs
         next.sawHeadroom = sawHeadroom
+        next.headroomHistory.addAll(headroomHistory)
         next.lastPreviewRecoveryMs = lastPreviewRecoveryMs
         next.prior = Plan(previewFps = prior.previewFps)
     }
