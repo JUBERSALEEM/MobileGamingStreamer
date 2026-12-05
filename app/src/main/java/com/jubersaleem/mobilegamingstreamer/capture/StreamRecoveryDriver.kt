@@ -157,12 +157,12 @@ class StreamRecoveryDriver(
     }
 
     /**
-     * Record positive outgoing bitrate. The first frames complete the
+     * Record confirmed local video socket writes. This completes the
      * STARTING → LIVE transition, both on initial startup and after a
      * reconnect episode ended in STARTING. Ignored while RECONNECTING: only
      * a connection success may end an episode.
      */
-    fun onPositiveBitrate() {
+    fun onVideoProgress() {
         if (state.phase == StreamPhase.STARTING) {
             state = state.copy(phase = StreamPhase.LIVE)
         }

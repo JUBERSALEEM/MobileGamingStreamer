@@ -44,6 +44,25 @@ class ProductWiring(unittest.TestCase):
         self.assertIn('captureOk == true && encoded != null', source)
         self.assertIn('measured.detail', source)
 
+    def test_shared_live_requires_per_generation_avc_writes_not_audio_bitrate(self):
+        service = read('capture/RtmpBroadcastService.kt')
+        extra = read('capture/ExtraOutputSlot.kt')
+        router = read('capture/StreamCallbackRouter.kt')
+        ready = service.split('private fun confirmSharedVideoWrites(', 1)[1].split('private fun confirmSecondaryOutput(', 1)[0]
+        self.assertIn('deliveryReadinessSnapshot(0)', ready)
+        self.assertIn('deliveryReadinessSnapshot(1)', ready)
+        self.assertIn('deliveryReadinessSnapshot(slot.index + 2)', ready)
+        self.assertIn('callbackRouter.onVideoConfirmed(', ready)
+        self.assertIn('slot.onVideoEvidence(', ready)
+        callback = service.split('override fun onNewBitrate(bitrate: Long)', 2)[2].split('val (screenWidth', 1)[0]
+        self.assertNotIn('primaryConfirmed = true', callback)
+        self.assertNotIn('confirmOutput("bitrate tick")', extra)
+        self.assertNotIn('confirmOutput("socket bytes advancing")', extra)
+        self.assertNotIn('driver.onVideoProgress()', router.split('fun onNewBitrate(', 1)[1].split('fun onVideoConfirmed(', 1)[0])
+        self.assertIn('val token = secondarySessionToken', service.split('private fun secondaryChecker()', 1)[1].split('Secondary recovery effects', 1)[0])
+        update = service.split('private fun update(message:', 1)[1].split('private fun publishState(', 1)[0]
+        self.assertNotIn('captureInterrupted && primarySettled', update)
+
     def test_projection_diagnostic_receiver_has_explicit_export_policy(self):
         activity = pathlib.Path(__file__).resolve().parents[1] / 'app/src/debug/java/com/jubersaleem/mobilegamingstreamer/scene/ProjectionProbeActivity.kt'
         source = activity.read_text()

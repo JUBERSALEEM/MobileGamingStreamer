@@ -11,7 +11,7 @@ sealed interface BitrateRouting {
     /** Connected but no outgoing video yet: publish the waiting line. */
     data object Zero : BitrateRouting
 
-    /** Positive bitrate: confirm the session; [firstConfirmation] arms one-time setup. */
+    /** Positive audio-inclusive transport bitrate; not video confirmation. */
     data class Positive(val firstConfirmation: Boolean, val bitrate: Long) : BitrateRouting
 }
 
@@ -156,9 +156,8 @@ class StreamCallbackRouter(private val driver: StreamRecoveryDriver) {
     }
 
     /**
-     * Route `onNewBitrate`. Records positive bitrate on the driver outside
-     * reconnect episodes (only a connection success may end an episode) and
-     * returns the effect for the service to execute.
+     * Route audio-inclusive bitrate telemetry outside reconnect episodes.
+     * A positive tick cannot establish video publication or complete startup.
      */
     fun onNewBitrate(
         token: Long,
@@ -173,8 +172,15 @@ class StreamCallbackRouter(private val driver: StreamRecoveryDriver) {
         if (stopping) return BitrateRouting.None
         if (driver.state.phase == StreamPhase.RECONNECTING) return BitrateRouting.None
         if (bitrate <= 0L) return BitrateRouting.Zero
-        driver.onPositiveBitrate()
         return BitrateRouting.Positive(firstConfirmation = !streamingConfirmed, bitrate = bitrate)
+    }
+
+    /** Only current-session video-write evidence may promote the recovery driver. */
+    fun onVideoConfirmed(token: Long, stopping: Boolean): Boolean {
+        if (!gate.isCurrent(token)) { staleDropped++; return false }
+        if (stopping || driver.state.phase != StreamPhase.STARTING) return false
+        driver.onVideoProgress()
+        return true
     }
 
     /**

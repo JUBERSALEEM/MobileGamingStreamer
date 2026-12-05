@@ -246,7 +246,8 @@ class CaptureSessionPolicyTest {
     /** The interruption line never claims video health or a cause. */
     @Test fun interruptionCopyStaysHonest() {
         val line = CaptureSessionPolicy.CAPTURE_INTERRUPTED_MESSAGE
-        assertTrue(line.contains("still live"))
+        assertFalse(line.contains("still live"))
+        assertTrue(line.contains("check destination status"))
         assertTrue(line.contains("Reconnect screen capture"))
         assertFalse(line.contains("BGMI"))
         assertFalse(line.contains("revoked"))

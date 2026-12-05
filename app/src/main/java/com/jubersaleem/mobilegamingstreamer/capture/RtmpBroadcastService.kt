@@ -395,6 +395,7 @@ class RtmpBroadcastService : Service() {
     private val sessionHeartbeat = object : Runnable {
         override fun run() {
             if (display != null || activeDualEngine != null) {
+                display?.let { confirmSharedVideoWrites(it) }
                 val oldPreviewBudget = ThermalWorkloadMonitor.state.value
                 ThermalWorkloadMonitor.sample()
                 if (ThermalWorkloadMonitor.observation.status?.let { it >= 5 } == true) {
@@ -866,9 +867,10 @@ class RtmpBroadcastService : Service() {
      * when the last live-capable output is gone.
      */
     private fun secondaryChecker(): ConnectChecker {
+        val token = secondarySessionToken
         return object : ConnectChecker {
             override fun onConnectionStarted(url: String) {
-                if (!secondaryCallbackRouter.onConnectionStarted(secondarySessionToken, stopping)) return
+                if (!secondaryCallbackRouter.onConnectionStarted(token, stopping)) return
                 secondaryDetail = "connecting…"
                 recordDiagnostic(DiagnosticEventId.SECONDARY_OUTPUT, "$secondaryLabel connecting")
                 update(currentMessage)
@@ -876,7 +878,7 @@ class RtmpBroadcastService : Service() {
 
             override fun onConnectionSuccess() {
                 val outcome = secondaryCallbackRouter.onConnectionSuccess(
-                    secondarySessionToken, stopping, SystemClock.elapsedRealtime()
+                    token, stopping, SystemClock.elapsedRealtime()
                 )
                 when (outcome) {
                     null -> { }
@@ -926,7 +928,7 @@ class RtmpBroadcastService : Service() {
 
             override fun onConnectionFailed(reason: String) {
                 val effect = secondaryCallbackRouter.onConnectionFailed(
-                    secondarySessionToken, reason, stopping, display != null,
+                    token, reason, stopping, display != null,
                     SystemClock.elapsedRealtime()
                 ) ?: return
                 secondaryConfirmed = false
@@ -940,19 +942,19 @@ class RtmpBroadcastService : Service() {
                 // explicit disconnect: teardown (ignored via
                 // `stopping`) or the EXPIRED close above (already
                 // failed). Anything else is an unexpected drop.
-                if (!secondaryCallbackRouter.onDisconnect(secondarySessionToken, stopping)) return
+                if (!secondaryCallbackRouter.onDisconnect(token, stopping)) return
                 if (secondaryFailed || stopping) return
                 failSecondaryOutput("disconnected")
             }
 
             override fun onAuthError() {
-                if (!secondaryCallbackRouter.onAuthError(secondarySessionToken)) return
+                if (!secondaryCallbackRouter.onAuthError(token)) return
                 recordDiagnostic(DiagnosticEventId.SECONDARY_FAILED, "$secondaryLabel key refused")
                 failSecondaryOutput("stream key refused")
             }
 
             override fun onAuthSuccess() {
-                if (!secondaryCallbackRouter.onAuthSuccess(secondarySessionToken, stopping)) return
+                if (!secondaryCallbackRouter.onAuthSuccess(token, stopping)) return
                 secondaryDetail = "key accepted"
                 recordDiagnostic(DiagnosticEventId.SECONDARY_OUTPUT, "$secondaryLabel key accepted")
                 update(currentMessage)
@@ -960,7 +962,7 @@ class RtmpBroadcastService : Service() {
 
             override fun onNewBitrate(bitrate: Long) {
                 when (val routing = secondaryCallbackRouter.onNewBitrate(
-                    secondarySessionToken, bitrate, stopping, secondaryConfirmed
+                    token, bitrate, stopping, secondaryConfirmed
                 )) {
                     BitrateRouting.None -> { }
                     BitrateRouting.Zero -> {
@@ -974,7 +976,7 @@ class RtmpBroadcastService : Service() {
                     is BitrateRouting.Positive -> {
                         secondaryBitrate = routing.bitrate
                         secondaryLastPositiveBitrateAt = SystemClock.elapsedRealtime()
-                        confirmSecondaryOutput("bitrate tick")
+                        // Audio-inclusive bitrate is telemetry, not video readiness.
                     }
                 }
             }
@@ -1153,7 +1155,39 @@ class RtmpBroadcastService : Service() {
         }
     }
 
-    /** First genuine delivery proof on the secondary (tick or bytes). */
+    /** Polled even before LIVE, using each transport's current generation. */
+    private fun confirmSharedVideoWrites(stream: MultiRtmpStream) {
+        if (stopping || display !== stream) return
+        val now = System.nanoTime() / 1_000_000L // DeliveryStats uses the same monotonic clock.
+        val hadConfirmedOutput = streamingConfirmed
+        if (!primaryFailed && !primaryConfirmed &&
+            SharedOutputReadiness.ready(stream.deliveryReadinessSnapshot(0), now) &&
+            callbackRouter.onVideoConfirmed(activeSessionToken, stopping)) {
+            primaryConfirmed = true
+            recomputeAggregate()
+            maybeFireLiveTransition()
+            handler.removeCallbacks(startupTimeout)
+            recordDiagnostic(DiagnosticEventId.STREAM_CONFIRMED,
+                "local AVC configuration and keyframe written; receiver unverified")
+            update(if (CaptureSessionPolicy.isInterrupted(captureState.phase)) currentMessage
+                else "LIVE • Sending video (receiver unverified)")
+            maybeRestoreOverlayOnConfirm()
+        }
+        if (!secondaryStreamUrl.isNullOrBlank() && !secondaryFailed && !secondaryConfirmed &&
+            SharedOutputReadiness.ready(stream.deliveryReadinessSnapshot(1), now) &&
+            secondaryCallbackRouter.onVideoConfirmed(secondarySessionToken, stopping)) {
+            confirmSecondaryOutput("local AVC configuration and keyframe written; receiver unverified")
+        }
+        for (slot in extraSlots) {
+            slot.onVideoEvidence(SharedOutputReadiness.ready(stream.deliveryReadinessSnapshot(slot.index + 2), now))
+        }
+        if (!hadConfirmedOutput && streamingConfirmed) {
+            handler.removeCallbacks(streamHealthWatchdog)
+            handler.postDelayed(streamHealthWatchdog, STREAM_HEALTH_CHECK_INTERVAL_MS)
+        }
+    }
+
+    /** Local configuration and keyframe socket writes, not receiver playback. */
     private fun confirmSecondaryOutput(how: String) {
         if (secondaryConfirmed || secondaryFailed) return
         secondaryConfirmed = true
@@ -1218,10 +1252,8 @@ class RtmpBroadcastService : Service() {
 
     /**
      * Secondary observational sampling (same tick, same monitor
-     * math as the primary). Also the honest backstop confirmation:
-     * bytes advancing on the secondary socket prove delivery even
-     * when the library routes no bitrate tick to the secondary
-     * checker on some devices.
+     * math as the primary). Bytes may be audio; current-generation AVC
+     * write evidence is evaluated separately on the heartbeat.
      */
     private fun sampleSecondaryHealth() {
         val stream = display ?: return
@@ -1255,12 +1287,6 @@ class RtmpBroadcastService : Service() {
         if (next != previous) {
             Log.i(TAG, "Secondary health: $previous -> $next")
             recordDiagnostic(DiagnosticEventId.HEALTH_TRANSITION, "$secondaryLabel: $previous -> $next")
-        }
-        if (!secondaryConfirmed &&
-            secondaryRecoveryDriver.state.phase != StreamPhase.RECONNECTING &&
-            secondaryHealthMonitor.transmissionProgressing
-        ) {
-            confirmSecondaryOutput("socket bytes advancing")
         }
     }
 
@@ -1981,7 +2007,7 @@ class RtmpBroadcastService : Service() {
                         SystemClock.elapsedRealtime()
                     ) ?: return
                     primaryConfirmed = false
-                    streamingConfirmed = false
+                    recomputeAggregate()
                     Log.e(TAG, "RTMP connection failed: " + sanitizeDiagnosticText(reason))
                     recordDiagnostic(DiagnosticEventId.CONNECTION_FAILED, reason)
                     when (effect) {
@@ -2092,27 +2118,15 @@ class RtmpBroadcastService : Service() {
                             update(BroadcastStatusMessages.CONNECTED_WAITING, 0L)
                         }
                         is BitrateRouting.Positive -> {
-                            val firstConfirmation = routing.firstConfirmation
-                            // Transport bitrate cannot establish that the new projection
-                            // acquired a frame; capture recovery has its own producer signal.
-                            primaryConfirmed = true
-                            recomputeAggregate()
-                            maybeFireLiveTransition()
                             lastBitrate = routing.bitrate
                             lastPositiveBitrateAt = SystemClock.elapsedRealtime()
-                            handler.removeCallbacks(startupTimeout)
-                            if (firstConfirmation) {
-                                handler.removeCallbacks(streamHealthWatchdog)
-                                handler.postDelayed(streamHealthWatchdog, STREAM_HEALTH_CHECK_INTERVAL_MS)
-                                recordDiagnostic(DiagnosticEventId.STREAM_CONFIRMED, "first outgoing video frames")
-                            }
-                            // No healthy-video line while capture is
-                            // interrupted: the interruption notice (or the
-                            // recovery line) stays published instead.
-                            if (!CaptureSessionPolicy.isInterrupted(captureState.phase)) {
+                            // A bitrate tick can be entirely audio; only the heartbeat's
+                            // current-generation AVC socket evidence confirms video.
+                            if (primaryConfirmed && !CaptureSessionPolicy.isInterrupted(captureState.phase)) {
                                 update("LIVE • ${routing.bitrate / 1000} kbps", routing.bitrate)
+                            } else if (!streamingConfirmed) {
+                                update(BroadcastStatusMessages.CONNECTED_WAITING, routing.bitrate)
                             }
-                            if (firstConfirmation) maybeRestoreOverlayOnConfirm()
                         }
                     }
                 }
@@ -3056,8 +3070,7 @@ class RtmpBroadcastService : Service() {
 
     /**
      * Extra-output observational sampling (same tick, same monitor
-     * math as the primary/secondary) with the same honest backstop:
-     * bytes advancing on the slot's socket prove delivery.
+     * math as the primary/secondary); bytes alone do not confirm video.
      */
     private fun sampleExtraOutputs() {
         val stream = display ?: return
@@ -3963,23 +3976,16 @@ class RtmpBroadcastService : Service() {
         // the confirmation flag from before the outage is retained. A capture
         // interruption never un-lives the broadcast: the RTMP session is up
         // (audio may still flow) even when no video bitrate arrives.
-        // N4: each output is live on its own confirmation + bitrate,
-        // and only on a settled (non-reconnecting) socket; the
-        // session is live when EITHER output is. Capture
-        // interruption keeps the original never-un-live rule only
-        // while no episode is open (reconnecting still trumps it).
-        // Single-output sessions reduce exactly to the original
-        // formula (the secondary half can never confirm there).
-        val captureInterrupted = CaptureSessionPolicy.isInterrupted(captureState.phase)
+        // Each output must have local AVC write confirmation on its own
+        // settled socket. Capture interruption preserves only an already
+        // confirmed output, never invents a LIVE session.
         val primarySettled = recoveryDriver.state.phase != StreamPhase.RECONNECTING
         val secondarySettled = secondaryStreamUrl == null ||
             secondaryRecoveryDriver.state.phase != StreamPhase.RECONNECTING
-        val primaryLive = primarySettled && primaryConfirmed && lastBitrate > 0L
-        val secondaryLive = secondarySettled && secondaryConfirmed && secondaryBitrate > 0L
-        // Part E: an extra is live on its own confirmation flag (the
-        // slot confirms only on genuine delivery proof: tick or
-        // bytes). Empty in single/dual sessions — the formula below
-        // reduces exactly to history there.
+        val primaryLive = primarySettled && primaryConfirmed
+        val secondaryLive = secondarySettled && secondaryConfirmed
+        // Extra slots confirm only after current-generation AVC socket writes.
+        // This is local progression, not receiver playback.
         val extrasLive = extraSlots.any { it.confirmed }
         // Dual sessions: the aggregate decides, and it is LIVE only when every
         // output is LIVE. The single-output flags are never set on that path,
@@ -3987,8 +3993,7 @@ class RtmpBroadcastService : Service() {
         val transportLive = if (activeDualEngine != null) {
             dualOverallLive
         } else {
-            primaryLive || secondaryLive || extrasLive ||
-                (captureInterrupted && primarySettled && secondarySettled)
+            primaryLive || secondaryLive || extrasLive
         }
         val live = transportLive && (directBroadcastId.isNullOrBlank() || directLiveConfirmed)
         var text = message

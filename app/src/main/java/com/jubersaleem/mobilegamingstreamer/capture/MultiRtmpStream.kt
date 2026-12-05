@@ -97,6 +97,13 @@ class MultiRtmpStream(
         else -> extraClients.getOrNull(slot - 2)?.deliveryStats?.snapshot()
     }
 
+    /** Current-generation publish/video-write evidence without rate-window scans. */
+    fun deliveryReadinessSnapshot(slot: Int): com.pedro.rtmp.rtmp.DeliveryStats.Snapshot? = when (slot) {
+        0 -> primaryClient.deliveryStats.readinessSnapshot()
+        1 -> secondaryClient.deliveryStats.readinessSnapshot()
+        else -> extraClients.getOrNull(slot - 2)?.deliveryStats?.readinessSnapshot()
+    }
+
     /** Secondary output handle (telemetry + independent retry). */
     fun getSecondaryStreamClient(): RtmpStreamClient = secondaryStreamClient
 

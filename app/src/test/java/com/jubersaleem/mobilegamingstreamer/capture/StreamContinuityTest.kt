@@ -104,7 +104,7 @@ class StreamContinuityTest {
     @Test fun shortCaptureGapNeverStops() {
         val driver = StreamRecoveryDriver(FakeTimer(), FakeRetrier())
         driver.startSession()
-        driver.onPositiveBitrate()
+        driver.onVideoProgress()
         // 5s gap (one watchdog interval): still NONE.
         assertEquals(
             WatchdogAction.NONE,
@@ -134,7 +134,7 @@ class StreamContinuityTest {
     @Test fun genuineStallStillStopsAtTwentySeconds() {
         val driver = StreamRecoveryDriver(FakeTimer(), FakeRetrier())
         driver.startSession()
-        driver.onPositiveBitrate()
+        driver.onVideoProgress()
         assertEquals(
             WatchdogAction.STOP_STALLED,
             driver.onWatchdogTick(
@@ -149,7 +149,7 @@ class StreamContinuityTest {
     @Test fun stallExemptWhileCaptureInterrupted() {
         val driver = StreamRecoveryDriver(FakeTimer(), FakeRetrier())
         driver.startSession()
-        driver.onPositiveBitrate()
+        driver.onVideoProgress()
         assertEquals(
             WatchdogAction.NONE,
             driver.onWatchdogTick(
@@ -200,23 +200,25 @@ class StreamContinuityTest {
         assertTrue(stopBody.contains("handler.removeCallbacks(reauthTimeout)"))
     }
 
-    /** 10. Projection revocation interrupts capture and keeps the
-     * broadcast: both onStop callbacks route to interruption, and no
-     * stopBroadcast call exists anywhere near either callback. */
+    /** 10. Shared projection revocation interrupts without stopping the
+     * shared broadcast. The independent engine deliberately terminates its
+     * session on capture loss because it cannot currently reattach in place. */
     @Test fun revocationInterruptsWithoutStoppingBroadcast() {
         val router = StreamCallbackRouter(StreamRecoveryDriver(FakeTimer(), FakeRetrier()))
         val token = router.beginSession()
         assertTrue(router.onProjectionStop(token, hasDisplay = true))
         val body = service()
-        var from = 0
-        repeat(2) {
-            val at = body.indexOf("override fun onStop()", from)
-            assertTrue("projection onStop #${it + 1} missing", at >= 0)
-            val block = body.substring(at, (at + 500).coerceAtMost(body.length))
-            assertTrue(block.contains("interruptCapture()"))
-            assertFalse(block.contains("stopBroadcast"))
-            from = at + 1
-        }
+        val reattached = body.indexOf("override fun onStop()")
+        assertTrue(reattached >= 0)
+        val first = body.substring(reattached, (reattached + 650).coerceAtMost(body.length))
+        assertTrue(first.contains("interruptCapture()"))
+        assertFalse(first.contains("stopBroadcast"))
+        val initial = body.indexOf("override fun onStop()", reattached + 1)
+        assertTrue(initial >= 0)
+        val second = body.substring(initial, (initial + 1300).coerceAtMost(body.length))
+        assertTrue(second.contains("if (activeDualEngine != null)"))
+        assertTrue(second.contains("stopBroadcast(\"Screen capture failed:"))
+        assertTrue(second.contains("else interruptCapture()"))
         // The old terminal permission line is gone everywhere in main.
         assertFalse(body.contains("PROJECTION_ENDED"))
     }

@@ -122,7 +122,7 @@ class ExtraOutputSlotTest {
         assertTrue(h.slot.compact().contains("failed"))
     }
 
-    @Test fun successPlusBitrateConfirmsLive() {
+    @Test fun videoEvidenceNotAudioBitrateConfirmsLive() {
         val h = Harness()
         h.slot.start("rtmp://live.example/app")
         h.slot.onConnectionStarted()
@@ -130,6 +130,8 @@ class ExtraOutputSlotTest {
         assertFalse(h.slot.confirmed)
         assertTrue(h.slot.status().detail.contains("waiting for frames"))
         h.slot.onNewBitrate(4_000_000L)
+        assertFalse(h.slot.confirmed)
+        h.slot.onVideoEvidence(true)
         assertTrue(h.slot.confirmed)
         assertEquals(OutputAggregate.OutputState.LIVE, h.slot.status().state)
         assertEquals(4_000_000L, h.slot.status().bitrateBps)
@@ -194,6 +196,7 @@ class ExtraOutputSlotTest {
         assertEquals(1, h.socket.disconnects)
         h.slot.onConnectionSuccess()
         h.slot.onNewBitrate(4_000_000L)
+        h.slot.onVideoEvidence(true)
         h.slot.onConnectionFailed("Closed", true)
         assertFalse(h.slot.confirmed)
         assertFalse(h.slot.failed)
@@ -250,13 +253,14 @@ class ExtraOutputSlotTest {
         h.slot.start("rtmp://live.example/app")
         h.slot.onConnectionSuccess()
         h.slot.onNewBitrate(4_000_000L)
+        h.slot.onVideoEvidence(true)
         h.advance(ExtraOutputSlot.STARTUP_TIMEOUT_MS + 1)
         h.slot.checkStartupBound()
         assertTrue(h.slot.confirmed)
         assertFalse(h.slot.failed)
     }
 
-    @Test fun socketBytesBackstopConfirmsWithoutABitrateTick() {
+    @Test fun socketBytesAloneDoNotConfirmWithoutVideoEvidence() {
         val h = Harness()
         h.slot.start("rtmp://live.example/app")
         h.slot.onConnectionSuccess()
@@ -265,8 +269,31 @@ class ExtraOutputSlotTest {
         h.advance(5_000L)
         h.telemetry.bytes = 50_000L
         h.slot.sample(h.telemetry, lastEncoderFpsMs = 0L)
-        assertTrue("advancing socket bytes prove delivery", h.slot.confirmed)
+        assertFalse("audio or other socket bytes cannot prove video", h.slot.confirmed)
+        h.slot.onVideoEvidence(false)
+        assertFalse(h.slot.confirmed)
+        h.slot.onVideoEvidence(true)
         assertEquals(OutputAggregate.OutputState.LIVE, h.slot.status().state)
+    }
+
+    @Test fun oldVideoEvidenceCannotConfirmDuringRetryOrAfterStop() {
+        val h = Harness()
+        h.slot.start("rtmp://live.example/app")
+        h.slot.onConnectionFailed("Closed", true)
+        h.slot.onVideoEvidence(true)
+        assertFalse(h.slot.confirmed)
+        h.advance(2_000L)
+        h.slot.onRetryTimerFired(true)
+        h.slot.onConnectionSuccess()
+        h.slot.onVideoEvidence(false)
+        assertFalse(h.slot.confirmed)
+        h.slot.onVideoEvidence(true)
+        assertTrue(h.slot.confirmed)
+        h.slot.stop()
+        h.slot.start("rtmp://live.example/app")
+        h.slot.stop()
+        h.slot.onVideoEvidence(true)
+        assertFalse(h.slot.confirmed)
     }
 
     @Test fun failedSlotSkipsSampling() {

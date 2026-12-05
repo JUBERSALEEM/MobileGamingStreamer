@@ -24,6 +24,8 @@ class DeliveryStats(private val clockMs: () -> Long = { System.nanoTime() / 1_00
     if (value.generation == generation) written(video, bytes, config, keyframe)
   }
   @Synchronized fun generation(): Long = value.generation
+  /** Cheap current-generation state without scanning rate-history rings. */
+  @Synchronized fun readinessSnapshot(): Snapshot = value
   @Synchronized fun isCurrent(generation: Long): Boolean = value.generation == generation
   /** Current accepted publication and socket-write evidence; not receiver or decode proof. */
   @Synchronized fun hasPublishedAvcConfigAndKeyframe(): Boolean =

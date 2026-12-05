@@ -262,18 +262,18 @@ class StreamRecoveryDriverTest {
     }
 
     @Test
-    fun positiveBitrateCompletesLiveTransition() {
+    fun videoProgressCompletesLiveTransition() {
         val h = Harness()
         h.driver.startSession()
-        h.driver.onPositiveBitrate()
+        h.driver.onVideoProgress()
         assertEquals(StreamPhase.LIVE, h.driver.state.phase)
         h.fail()
         h.driver.onRetryTimerFired(stopping = false, hasStream = true, nowMs = 5_000L)
-        // Bitrate arriving mid-episode must not end the episode early.
-        h.driver.onPositiveBitrate()
+        // Evidence arriving mid-episode must not end the episode early.
+        h.driver.onVideoProgress()
         assertEquals(StreamPhase.RECONNECTING, h.driver.state.phase)
         assertEquals(SuccessOutcome.RECOVERED, h.driver.onConnectionSuccess(nowMs = 11_000L))
-        h.driver.onPositiveBitrate()
+        h.driver.onVideoProgress()
         assertEquals(StreamPhase.LIVE, h.driver.state.phase)
     }
 
@@ -397,7 +397,7 @@ class StreamRecoveryDriverTest {
         }
         assertEquals(5, h.retrier.reasons.size)
         assertEquals(SuccessOutcome.RECOVERED, h.driver.onConnectionSuccess(nowMs = 11_000L))
-        h.driver.onPositiveBitrate()
+        h.driver.onVideoProgress()
         assertEquals(StreamPhase.LIVE, h.driver.state.phase)
         nowMs += 50_000L
         repeat(5) { index ->

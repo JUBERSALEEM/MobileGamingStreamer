@@ -241,6 +241,10 @@ class StreamCallbackRouterTest {
             BitrateRouting.Positive(firstConfirmation = true, bitrate = BITRATE),
             h.router.onNewBitrate(tokenB, BITRATE, stopping = false, streamingConfirmed = false)
         )
+        assertEquals(StreamPhase.STARTING, h.driver.state.phase)
+        assertFalse(h.router.onVideoConfirmed(tokenA, stopping = false))
+        assertFalse(h.router.onVideoConfirmed(tokenB, stopping = true))
+        assertTrue(h.router.onVideoConfirmed(tokenB, stopping = false))
         assertEquals(StreamPhase.LIVE, h.driver.state.phase)
         assertEquals(
             BitrateRouting.Positive(firstConfirmation = false, bitrate = BITRATE),

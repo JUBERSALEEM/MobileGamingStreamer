@@ -205,9 +205,8 @@ class ExtraOutputSlot(
 
     /**
      * Observational sampling (same tick, same monitor math as the
-     * primary/secondary) plus the honest backstop confirmation:
-     * bytes advancing on this socket prove delivery even when the
-     * library routes no bitrate tick to this checker on some devices.
+     * primary/secondary). Byte progress is telemetry, not video readiness;
+     * the service supplies current-generation AVC write evidence separately.
      */
     fun sample(telemetry: ExtraOutputTelemetry, lastEncoderFpsMs: Long) {
         if (failed) return
@@ -241,12 +240,6 @@ class ExtraOutputSlot(
             listener.onDiagnostic(
                 this, DiagnosticEventId.HEALTH_TRANSITION, "$label: $previous -> $next"
             )
-        }
-        if (!confirmed &&
-            driver.state.phase != StreamPhase.RECONNECTING &&
-            health.transmissionProgressing
-        ) {
-            confirmOutput("socket bytes advancing")
         }
     }
 
@@ -337,9 +330,16 @@ class ExtraOutputSlot(
             is BitrateRouting.Positive -> {
                 bitrateBps = routing.bitrate
                 lastPositiveBitrateMs = clockMs()
-                confirmOutput("bitrate tick")
+                // A positive audio-inclusive bitrate is not video confirmation.
             }
         }
+    }
+
+    /** Called on the service heartbeat with current-generation local video evidence. */
+    fun onVideoEvidence(ready: Boolean) {
+        if (!ready || confirmed || failed || stopping()) return
+        if (!router.onVideoConfirmed(token, stopping())) return
+        confirmOutput("local AVC configuration and keyframe written; receiver unverified")
     }
 
     private fun handleRecoveryEffect(effect: RecoveryEffect) {

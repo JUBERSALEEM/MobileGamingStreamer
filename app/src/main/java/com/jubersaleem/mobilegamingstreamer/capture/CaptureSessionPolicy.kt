@@ -55,7 +55,7 @@ object CaptureSessionPolicy {
 
     /** Published when a live session's projection ends. RTMP untouched. */
     const val CAPTURE_INTERRUPTED_MESSAGE =
-        "Stream is still live — screen capture ended. Reconnect screen capture to resume video."
+        "Screen capture ended. Reconnect screen capture to resume video; check destination status for the broadcast."
 
     /** Published while a fresh consent result is being attached. */
     const val CAPTURE_RECOVERING_MESSAGE =
@@ -64,7 +64,7 @@ object CaptureSessionPolicy {
     /** Published when the user denies/cancels reauthorization. */
     const val CAPTURE_REAUTH_DENIED_MESSAGE =
         "Screen-capture permission was not granted. " +
-            "The stream stays live without video until you reconnect capture or stop the broadcast."
+            "Video cannot resume until you reconnect capture. Check destination status or stop the broadcast."
 
     /** Published when an attach attempt throws or the reauth bound fires. */
     const val CAPTURE_REAUTH_FAILED_MESSAGE =
