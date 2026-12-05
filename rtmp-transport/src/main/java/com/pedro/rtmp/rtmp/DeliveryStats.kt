@@ -25,6 +25,9 @@ class DeliveryStats(private val clockMs: () -> Long = { System.nanoTime() / 1_00
   }
   @Synchronized fun generation(): Long = value.generation
   @Synchronized fun isCurrent(generation: Long): Boolean = value.generation == generation
+  /** Current accepted publication and socket-write evidence; not receiver or decode proof. */
+  @Synchronized fun hasPublishedAvcConfigAndKeyframe(): Boolean =
+    value.event == Event.PUBLISH_ACCEPTED && value.failure == null && value.avcConfig && value.keyframe
   @Synchronized fun reset() {
     epoch = clockMs(); head = 0; count = 0
     value = Snapshot(value.generation + 1, Event.CONNECTING, epoch, 0, 0, 0, 0, null, null, false, false)

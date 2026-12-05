@@ -1,6 +1,11 @@
 package com.pedro.rtmp.rtmp
 
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 
 class DeliveryStatsTest {
@@ -41,6 +46,24 @@ class DeliveryStatsTest {
     now += 31_000
     assertEquals(0, stats.snapshot().video30.packets)
     assertNull(stats.snapshot().video30.intervalJitterMs)
+  }
+  @Test fun localVideoReadinessRequiresAcceptedPublishConfigAndWrittenKeyframe() {
+    val stats = DeliveryStats { 42L }; stats.reset()
+    successfulPacketWrite(stats, false) { 100L }
+    assertFalse(stats.hasPublishedAvcConfigAndKeyframe())
+    stats.event(DeliveryStats.Event.PUBLISH_ACCEPTED)
+    successfulPacketWrite(stats, true, config = true) { 50L }
+    assertFalse(stats.hasPublishedAvcConfigAndKeyframe())
+    try { successfulPacketWrite(stats, true, keyframe = true) { throw java.io.EOFException() }; fail("must throw") }
+    catch (_: java.io.EOFException) { }
+    assertFalse(stats.hasPublishedAvcConfigAndKeyframe())
+    stats.reset(); stats.event(DeliveryStats.Event.PUBLISH_ACCEPTED)
+    successfulPacketWrite(stats, true, config = true) { 50L }
+    successfulPacketWrite(stats, true, keyframe = true) { 200L }
+    assertTrue(stats.hasPublishedAvcConfigAndKeyframe())
+    stats.event(DeliveryStats.Event.SERVER_REJECTED)
+    assertFalse(stats.hasPublishedAvcConfigAndKeyframe())
+    stats.reset(); assertFalse(stats.hasPublishedAvcConfigAndKeyframe())
   }
   @Test fun failureCodesAreTerminalButWarningsAreNot() {
     for (code in listOf("NetStream.Publish.BadName", "NetStream.Publish.Failed", "NetConnection.Connect.Closed", "NetStream.Unpublish.Success"))

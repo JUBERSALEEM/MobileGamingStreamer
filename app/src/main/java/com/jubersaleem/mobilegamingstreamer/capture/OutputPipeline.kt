@@ -624,24 +624,29 @@ class OutputPipeline(
             }
             // Bounded backlog: a stalled transport must not flush
             // seconds of stale video in a burst after it recovers.
-            if (client != null) when (backlog.onVideoFrame(client.getItemsInCache(), isKeyframe)) {
-                VideoBacklogPolicy.Action.SEND -> {
-                    awaitingKeyframe = false
-                    buffer.position(info.offset)
-                    buffer.limit(info.offset + info.size)
-                    val sendAt = Probe.start()
-                    client.sendVideo(buffer, info)
-                    Probe.record(Probe.Stage.TRANSPORT_ENQUEUE, sendAt, lane = diagnosticLane, queue = client.getItemsInCache())
-                    if (!mediaReported && client.sentVideoFrames > 0L && client.bytesSend > 0L) {
-                        mediaReported = true
-                        onMediaSent?.invoke(current)
+            if (client != null) {
+                when (backlog.onVideoFrame(client.getItemsInCache(), isKeyframe)) {
+                    VideoBacklogPolicy.Action.SEND -> {
+                        awaitingKeyframe = false
+                        buffer.position(info.offset)
+                        buffer.limit(info.offset + info.size)
+                        val sendAt = Probe.start()
+                        client.sendVideo(buffer, info)
+                        Probe.record(Probe.Stage.TRANSPORT_ENQUEUE, sendAt, lane = diagnosticLane, queue = client.getItemsInCache())
+                    }
+                    VideoBacklogPolicy.Action.DROP -> Probe.record(Probe.Stage.TRANSPORT_DROP, lane = diagnosticLane)
+                    VideoBacklogPolicy.Action.DROP_AND_REQUEST_KEYFRAME -> {
+                        Probe.record(Probe.Stage.TRANSPORT_DROP, lane = diagnosticLane)
+                        requestKeyframe()
+                        Log.w(TAG, "[$id] transport backlog: video withheld until a keyframe")
                     }
                 }
-                VideoBacklogPolicy.Action.DROP -> Probe.record(Probe.Stage.TRANSPORT_DROP, lane = diagnosticLane)
-                VideoBacklogPolicy.Action.DROP_AND_REQUEST_KEYFRAME -> {
-                    Probe.record(Probe.Stage.TRANSPORT_DROP, lane = diagnosticLane)
-                    requestKeyframe()
-                    Log.w(TAG, "[$id] transport backlog: video withheld until a keyframe")
+                // Dequeued video and total bytes (which may be audio alone)
+                // do not prove video was written. This remains local socket
+                // evidence, not receiver delivery or decoder confirmation.
+                if (!mediaReported && client.deliveryStats.hasPublishedAvcConfigAndKeyframe()) {
+                    mediaReported = true
+                    onMediaSent?.invoke(current)
                 }
             }
         }

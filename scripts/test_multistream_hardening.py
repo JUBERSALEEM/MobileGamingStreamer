@@ -42,6 +42,13 @@ class MultistreamHardening(unittest.TestCase):
         self.assertIn('generation += 1', supersede)
         self.assertIn('suspended = true', supersede)
 
+    def test_live_promotion_requires_local_written_video_not_audio_bytes(self):
+        send = function(PIPELINE, 'private fun acceptEncoded(', 'private fun copyOf(')
+        self.assertIn('client.deliveryStats.hasPublishedAvcConfigAndKeyframe()', send)
+        self.assertNotIn('client.sentVideoFrames > 0L', send)
+        self.assertNotIn('client.bytesSend > 0L', send)
+        self.assertGreater(send.index('onMediaSent?.invoke(current)'), send.index('hasPublishedAvcConfigAndKeyframe()'))
+
     def test_connected_without_media_has_deadline(self):
         connected = function(ENGINE, "private fun transportConnected(", "private fun transportLost(")
         self.assertIn("scheduleLocked(id, OutputReconnectPolicy.ATTEMPT_TIMEOUT_MS)", connected)
