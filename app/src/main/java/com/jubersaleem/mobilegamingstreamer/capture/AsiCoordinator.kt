@@ -260,7 +260,10 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
      * Source timestamps stay independent; this is not an atomic sensor collection. */
     @Synchronized fun evaluateWorkload(now: Long, samples: List<WorkloadSample>, captureOk: Boolean?): WorkloadEvaluation {
         require(now >= 0 && samples.map { it.id }.distinct().size == samples.size && samples.all { it.pixelsPerSecond >= 0 })
-        if (groupsAtMs?.let { now < it } == true) return WorkloadEvaluation(prior, emptyMap(), accepted = false)
+        // A renderer may still be winding down after this session was retired.
+        // It must not receive a new actionable plan or publish late decisions.
+        if (retired || groupsAtMs?.let { now < it } == true)
+            return WorkloadEvaluation(prior, emptyMap(), accepted = false)
         val status = thermal.status
         val statusAt = thermal.statusAtMs
         val decisions = mailboxPolicy.update(now, status, statusAt, samples.filter { it.hasMailbox }.map {

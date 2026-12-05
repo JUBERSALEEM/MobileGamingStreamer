@@ -35,6 +35,22 @@ class AsiCommandExecutionTest {
         assertEquals(0, calls)
     }
 
+    @Test fun retiredProducerCannotGetOrPublishAnActionableWorkloadPlan() {
+        var publications = 0
+        val asi = AsiCoordinator { publications++ }
+        val sample = AsiCoordinator.WorkloadSample("a", 60, 1920L * 1080 * 60, false)
+        assertTrue(asi.evaluateWorkload(1, listOf(sample), true).accepted)
+        val before = asi.snapshot()
+        val count = publications
+        val next = asi.nextSession()
+        val late = asi.evaluateWorkload(2, listOf(sample), true)
+        assertFalse(late.accepted)
+        assertTrue(late.explanations.isEmpty())
+        assertEquals(before, asi.snapshot())
+        assertEquals(count, publications)
+        assertTrue(next.evaluateWorkload(2, listOf(sample), true).accepted)
+    }
+
     @Test fun manualDecisionSupersedesPendingAutomaticCommand() {
         val asi = AsiCoordinator()
         val auto = asi.updateNetwork(1, AsiCoordinator.NetworkInput(true, AsiCoordinator.BitrateAction.DOWN,
