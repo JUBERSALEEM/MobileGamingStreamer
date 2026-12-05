@@ -59,13 +59,13 @@ internal fun Modifier.clayStudioMaterial(
             ClayRank.Card -> 8f
         } * (1f - recipe.pressure * .55f)
         result = result.innerShadow(shape, Shadow(radius = shoulder.dp, spread = 0.dp,
-            color = light.copy(alpha = if (palette.isDark) .12f else if (action) .35f else .82f),
+            color = light.copy(alpha = if (palette.isDark) .26f else if (action) .35f else .82f),
             offset = DpOffset((shoulder * .42f).dp, (shoulder * .48f).dp)))
             .innerShadow(shape, Shadow(radius = shoulder.dp, spread = 0.dp,
-                color = shadow.copy(alpha = if (palette.isDark) .30f else .26f),
-                offset = DpOffset((-shoulder * .38f).dp, (-shoulder * .48f).dp)))
+            color = shadow.copy(alpha = if (palette.isDark) .44f else .26f),
+            offset = DpOffset((-shoulder * .38f).dp, (-shoulder * .48f).dp)))
             .innerShadow(shape, Shadow(radius = (recipe.bevelDp * 2f).dp, spread = 0.dp,
-                color = light.copy(alpha = if (palette.isDark) .08f else if (action) .22f else .42f),
+                color = light.copy(alpha = if (palette.isDark) .18f else if (action) .22f else .42f),
                 offset = DpOffset(0.dp, 0.dp)))
     }
     return result

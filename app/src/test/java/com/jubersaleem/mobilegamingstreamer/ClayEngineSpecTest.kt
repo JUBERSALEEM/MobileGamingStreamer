@@ -26,5 +26,16 @@ class ClayEngineSpecTest {
             assertTrue(r.featherDp > r.dropDp * 2f)
         }
     }
+    @Test fun darkClayUsesAWiderBevelAndStrongerContrastForVisibleEdges() {
+        // Dark clay must read as a physical 3D cushion on the true-black root: a wider
+        // bevel band and clearly lit-top / shaded-bottom contrast, not a flat plate.
+        for (level in 0..2) {
+            val dark = ClayEngineSpec.resolve(level, true, false, false, 0f, false)
+            val light = ClayEngineSpec.resolve(level, false, false, false, 0f, false)
+            assertTrue("dark bevel must be wider than light", dark.bevelDp > light.bevelDp)
+            assertTrue("dark highlight must be clearly lit", dark.highlight > .2f)
+            assertTrue("dark shade must be clearly receding", dark.shade > .3f)
+        }
+    }
 
 }

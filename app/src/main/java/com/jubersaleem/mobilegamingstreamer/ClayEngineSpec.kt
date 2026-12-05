@@ -12,12 +12,16 @@ internal object ClayEngineSpec {
         pressed: Float, lift: Boolean): Recipe {
         val pressure = if (inset) 1f else pressed.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f
         val depth = when (level.coerceIn(0, 2)) { 0 -> 1.5f; 1 -> 3f; else -> 6f }
+        // Dark clay uses a wider bevel band and a much stronger lit-top / shaded-bottom
+        // contrast than light, so the 3D curved edges are physically visible against the
+        // true-black root (the previous dark values washed out and the clay read flat).
+        // Light mode keeps its compact bevel, guarded against thick painted borders.
         return Recipe(
             dropDp = depth * (if (lift) 1.2f else 1f) * (1f - pressure * .75f),
             featherDp = depth * 2.6f + 3f,
-            bevelDp = 1.25f,
-            highlight = if (dark) .10f else if (action) .08f else .22f,
-            shade = if (dark) .30f else if (action) .14f else if (level == 2) .22f else .065f,
+            bevelDp = if (dark) 2.6f else 1.25f,
+            highlight = if (dark) .30f else if (action) .08f else .22f,
+            shade = if (dark) .38f else if (action) .14f else if (level == 2) .22f else .065f,
             pressure = pressure
         )
     }
