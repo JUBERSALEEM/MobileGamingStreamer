@@ -741,12 +741,11 @@ class RtmpBroadcastService : Service() {
                 abrLastProofMs = now
                 update("Bitrate request held: " + decision.reason)
             } else {
-                val submitted = try { applyEncoderBitrate(command, manual = true) }
-                    catch (error: RuntimeException) {
-                        Log.w(TAG, "Manual bitrate adjustment failed: ${error.javaClass.simpleName}")
-                        false
+                val submitted = decision.commandId?.let { id ->
+                    asi.executeBitrate(SystemClock.elapsedRealtime(), "shared", id) { target ->
+                        display != null && !stopping && applyEncoderBitrate(target, manual = true)
                     }
-                asi.recordManualBitrateResult(now, "shared", command, submitted)
+                } == true
                 update(if (submitted) "LIVE • Bitrate target sent to encoder " + (command / 1000) + " kbps (output unverified)"
                     else "Bitrate request failed; previous target retained")
             }
@@ -1294,17 +1293,14 @@ class RtmpBroadcastService : Service() {
         val command = plan.bitrate?.commandedBps
         if (command != null) {
             val previous = appliedBitrateBps
-            try {
-                val submitted = applyEncoderBitrate(command, manual = false)
-                asi.recordBitrateResult(nowMs, command, submitted, appliedBitrateBps)
-                abrLastProof = if (submitted) "auto ${previous / 1000}→${command / 1000} kbps · $reason (setter returned; output unverified)"
-                    else "Automatic bitrate adjustment failed: no active encoder"
-                if (submitted) recordDiagnostic(DiagnosticEventId.ABR_ADJUSTED, abrLastProof)
-            } catch (error: RuntimeException) {
-                asi.recordBitrateResult(nowMs, command, false, previous)
-                abrLastProof = "Automatic bitrate adjustment failed; previous target retained"
-                Log.w(TAG, "Bitrate adjustment failed: ${error.javaClass.simpleName}")
-            }
+            val submitted = plan.bitrate?.commandId?.let { id ->
+                asi.executeBitrate(SystemClock.elapsedRealtime(), "shared", id) { target ->
+                    display === stream && !stopping && applyEncoderBitrate(target, manual = false)
+                }
+            } == true
+            abrLastProof = if (submitted) "auto ${previous / 1000}→${command / 1000} kbps · $reason (setter returned; output unverified)"
+                else "Automatic bitrate adjustment rejected, expired or failed; previous target retained"
+            if (submitted) recordDiagnostic(DiagnosticEventId.ABR_ADJUSTED, abrLastProof)
             abrLastProofMs = nowMs
             update(currentMessage)
         } else if (plan.bitrate?.result == "REJECTED") {
@@ -3687,6 +3683,7 @@ class RtmpBroadcastService : Service() {
         }
         if (message != BroadcastStatusMessages.STOPPED) persistStreamIncident(message)
         stopping = true
+        ThermalWorkloadMonitor.asi.retire()
         CrashCapture.crumb(this, "service stop")
         handler.removeCallbacks(startupTimeout)
         handler.removeCallbacks(dualStartupDeadline)

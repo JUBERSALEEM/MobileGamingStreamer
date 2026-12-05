@@ -124,8 +124,9 @@ object DeviceVitals {
             val ticksPerSecond = try {
                 android.system.Os.sysconf(android.system.OsConstants._SC_CLK_TCK).toDouble()
             } catch (_: Exception) {
-                100.0
+                return null
             }
+            if (!ticksPerSecond.isFinite() || ticksPerSecond <= 0.0 || now < baseline.jiffies) return null
             val cpuSeconds = (now - baseline.jiffies).coerceAtLeast(0L) / ticksPerSecond
             cpuSeconds * 1_000.0 / dtMs.toDouble() * 100.0
         } catch (_: Exception) {

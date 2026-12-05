@@ -95,6 +95,7 @@ object ThermalWorkloadMonitor {
         lastHeadroomMs = Long.MIN_VALUE / 2
         observation = Observation(null, 0L); outputMutable.value = emptyMap(); encodedAdmissionCaps = emptyList(); captureFreshnessState = "NOT_MEASURED"
         forceRenderState = ForceRenderState(null, null, "NOT_APPLICABLE")
+        asi.retire()
         asi = newCoordinator(); previewFps = 60
         mutable.value = ThermalWorkloadPolicy.Budget()
     }

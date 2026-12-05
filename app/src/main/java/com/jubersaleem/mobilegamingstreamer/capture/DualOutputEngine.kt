@@ -615,8 +615,8 @@ internal class DualOutputEngine(
                 manualBitrateTargets[member.id], sharesNetworkEncoder = false),
                 group.filter { state.byId(it.id)?.state?.isTerminal == false }.map { it.id })
         }
-        val result = AsiManualBitrateActuation.apply(now, asi, requests) { id, target ->
-            outputs[id]?.setVideoBitrate(target) == true
+        val result = AsiManualBitrateActuation.apply(now, asi, requests, clock = { android.os.SystemClock.elapsedRealtime() }) { id, target ->
+            !released.get() && running.get() && groupAlive(id) && outputs[id]?.setVideoBitrate(target) == true
         }
         manualBitrateTargets.putAll(result.submittedGroups)
         return result.submittedMembers

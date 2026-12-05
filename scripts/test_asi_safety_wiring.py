@@ -33,7 +33,7 @@ class AsiSafetyWiring(unittest.TestCase):
                          'healthMonitor.lastSampleAtMs', 'secondaryHealthMonitor.lastSampleAtMs',
                          'slot.sharedNetworkEvidence', 'SharedNetworkHealth.assess',
                          'asi.evaluateNetwork(', 'abrEnabled, sharedHealth',
-                         'asi.recordBitrateResult(nowMs, command, submitted'):
+                         'asi.executeBitrate(SystemClock.elapsedRealtime(), "shared", id)'):
             self.assertIn(required, tick)
         coordinator = (SRC / 'capture/AsiCoordinator.kt').read_text()
         self.assertIn('if (succeeded) bitratePolicy.onCommandSubmitted(now, commanded)', coordinator)

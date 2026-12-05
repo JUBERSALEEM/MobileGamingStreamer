@@ -215,7 +215,7 @@ object PipelineRecording {
             .put("sharedForceRender", JSONObject().putNullable("requestedFps", forceRender.requestedFps)
                 .put("appliedFps", JSONObject.NULL).putNullable("lastSetterFps", forceRender.appliedFps)
                 .put("result", forceRender.result))
-            .put("asi", JSONObject().put("sequence", asi.sequence).put("decisionElapsedMs", asi.atMs)
+            .put("asi", JSONObject().put("sessionId", asi.sessionId).put("sequence", asi.sequence).put("decisionElapsedMs", asi.atMs)
                 .put("state", asi.state.name).put("thermalRisk", asi.thermalRisk.name).put("networkRisk", asi.networkRisk.name)
                 .put("headroomTrend", asi.headroomTrend.name)
                 .putNullable("thermalStatusAgeAtDecisionMs", asi.thermalStatusAgeMs)
@@ -246,7 +246,7 @@ object PipelineRecording {
                 } ?: JSONObject.NULL)
                 .put("manualBitrates", JSONArray().apply { asi.manualBitrates.values.take(3).forEach { b ->
                     put(JSONObject().put("requestedBps", b.requestedBps).putNullable("lastTargetBps", b.lastTargetBps)
-                        .putNullable("commandedBps", b.commandedBps).put("result", b.result).put("reason", b.reason))
+                        .putNullable("commandedBps", b.commandedBps).putNullable("commandId", b.commandId).put("result", b.result).put("reason", b.reason))
                 } })
                 .put("groups", JSONArray().apply { asi.groups.values.take(3).forEach { group ->
                     put(JSONObject().put("requestedFps", group.requestedFps).put("recommendedFps", group.recommendedFps)
@@ -255,7 +255,7 @@ object PipelineRecording {
                 } })
                 .put("bitrate", asi.bitrate?.let { b -> JSONObject().put("requestedBps", b.requestedBps)
                     .putNullable("recommendedBps", b.recommendedBps).putNullable("commandedBps", b.commandedBps)
-                    .put("lastSetterBps", b.appliedBps).put("result", b.result).put("reason", b.reason) } ?: JSONObject.NULL))
+                    .putNullable("commandId", b.commandId).put("lastSetterBps", b.appliedBps).put("result", b.result).put("reason", b.reason) } ?: JSONObject.NULL))
             .putNullable("thermalHeadroom", monitor.headroom)
             .put("thermalHeadroomForecastSeconds", 10)
             .putNullable("thermalHeadroomSampleAgeMs", monitor.headroomAtMs?.let { (monitorNow - it).coerceAtLeast(0L) })
