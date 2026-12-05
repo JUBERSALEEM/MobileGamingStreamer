@@ -35,7 +35,7 @@ class MaterialReferenceScreenshotTest {
                 val p = LocalMgsPalette.current
                 val style = LocalMgsStyle.current
                 if (appearance) Column(Modifier.fillMaxSize().drawBehind { drawMgsRootBackground(p, size, style) }.verticalScroll(rememberScrollState()).padding(18.dp)) {
-                    AppearancePage(ThemeMode.LIGHT, {}, material, {}, palette, {}, onBack = {})
+                    AppearancePage(if (dark) ThemeMode.DARK else ThemeMode.LIGHT, {}, material, {}, palette, {}, onBack = {})
                 } else StudioShell(StudioUiState(page = page,
                     broadcastMetadata = BroadcastMetadata(title = "BGMI Conqueror Rank Push", gameName = "BGMI"),
                     canGoLive = true,
