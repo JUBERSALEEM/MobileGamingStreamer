@@ -14,6 +14,12 @@ class ReferenceRedesignTest(unittest.TestCase):
         self.assertIn('recipe.pressure * .55f', paint)
         self.assertIn('recipe.bevelDp * 2f', paint)
         self.assertIn('else gradient.brush(tones)', paint)
+        self.assertIn('darkClayConvexFace(shape, upper, body, lower)', paint)
+        self.assertIn('Brush.radialGradient(', paint)
+        self.assertIn('clipPath(clip)', paint)
+        self.assertNotIn('matteClayTexture', paint)
+        self.assertNotIn('quadraticTo(', paint)
+        self.assertNotIn('drawCircle(', paint)
         controls = (APP/'ClayComponents.kt').read_text()
         button = controls.split('fun ClayButton(')[1].split('fun ClayTextField(')[0]
         self.assertIn('Modifier.weight(1f, fill = false)', button)

@@ -5,14 +5,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.draw.innerShadow
 import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.unit.DpOffset
@@ -58,12 +56,13 @@ internal fun Modifier.clayStudioMaterial(
         if (inset) mixColor(body, light, .08f) else lower
     )
     val bodyBrush = if (gradient == MgsGradient.DIAGONAL) Brush.verticalGradient(tones) else gradient.brush(tones)
-    result = result.background(bodyBrush, shape)
-    // The subtle contour and dot texture belongs only to neutral raised cards,
-    // never text, colored actions, recessed wells, or tiny controls.
-    if (palette.isDark && !inset && !action && rank == ClayRank.Card) {
-        result = result.matteClayTexture(shape)
-    }
+    // Neutral dark raised forms use a cached, shape-clipped convex face. There
+    // is no decorative texture: light and shade describe the surface itself.
+    // Non-default gradient choices, coloured actions, light mode and recessed
+    // wells retain their existing selectable material behavior.
+    result = if (palette.isDark && !inset && !action && gradient == MgsGradient.DIAGONAL)
+        result.darkClayConvexFace(shape, upper, body, lower)
+    else result.background(bodyBrush, shape)
     if (inset) {
         result = result.innerShadow(shape, Shadow(radius = 9.dp, spread = 0.dp,
             color = shadow.copy(alpha = if (palette.isDark) .62f else .16f), offset = DpOffset(2.dp, 3.dp)))
@@ -90,8 +89,10 @@ internal fun Modifier.clayStudioMaterial(
     return result
 }
 
-/** Cached, shape-clipped ribs and microdots, drawn behind content as in the matte reference. */
-private fun Modifier.matteClayTexture(shape: Shape): Modifier = drawWithCache {
+/** Smooth, cached face illumination clipped to the same outline as the bevel.
+ * A broad overhead pool and restrained side falloff imply convexity across the
+ * face, rather than drawing stripes, dots, or a narrow painted rim. */
+private fun Modifier.darkClayConvexFace(shape: Shape, upper: Color, body: Color, lower: Color): Modifier = drawWithCache {
     val outline = shape.createOutline(size, layoutDirection, this)
     val clip = Path().apply {
         when (outline) {
@@ -100,35 +101,19 @@ private fun Modifier.matteClayTexture(shape: Shape): Modifier = drawWithCache {
             is Outline.Generic -> addPath(outline.path)
         }
     }
-    val ribs = Path().apply {
-        val step = 28.dp.toPx()
-        var x = -size.height
-        while (x < size.width + step) {
-            moveTo(x, size.height)
-            cubicTo(x + size.height * .35f, size.height * .55f,
-                x + size.height * .65f, size.height * .35f, x + size.height, 0f)
-            x += step
-        }
-    }
-    val spacing = 14.dp.toPx()
-    val radius = 1.1.dp.toPx()
-    val dots = Path().apply {
-        var y = spacing * .5f
-        while (y < size.height) {
-            var x = spacing * .5f
-            while (x < size.width) {
-                addOval(Rect(x - radius, y - radius, x + radius, y + radius))
-                x += spacing
-            }
-            y += spacing
-        }
-    }
-    val lineWidth = 1.dp.toPx()
-    val pattern = Color(0x0EFFFFFF)
+    val base = Brush.verticalGradient(listOf(upper, body, lower))
+    val lightCenter = Offset(size.width * .5f, size.height * .12f)
+    val pool = Brush.radialGradient(
+        listOf(Color.White.copy(alpha = .045f), Color.Transparent),
+        center = lightCenter, radius = maxOf(size.width * .72f, size.height * .60f, 1f)
+    )
+    val edges = Brush.horizontalGradient(listOf(Color.Black.copy(alpha = .20f),
+        Color.Transparent, Color.Transparent, Color.Black.copy(alpha = .24f)))
     onDrawBehind {
         clipPath(clip) {
-            drawPath(ribs, color = pattern, style = Stroke(width = lineWidth, cap = StrokeCap.Round))
-            drawPath(dots, color = pattern)
+            drawRect(base)
+            drawRect(pool)
+            drawRect(edges)
         }
     }
 }

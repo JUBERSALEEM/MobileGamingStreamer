@@ -26,11 +26,12 @@ import org.robolectric.annotation.GraphicsMode
 @Config(qualifiers = "w411dp-h880dp", sdk = [34])
 class MaterialReferenceScreenshotTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
-    private fun show(material: MgsMaterial, appearance: Boolean, rose: Boolean = false, landscape: Boolean = false, page: String = "AUDIO", dark: Boolean = false) {
+    private fun show(material: MgsMaterial, appearance: Boolean, rose: Boolean = false, landscape: Boolean = false,
+        page: String = "AUDIO", dark: Boolean = false, wallpaper: MgsWallpaper = MgsWallpaper.AMBIENT) {
         val palette = if (rose) StudioPalette.OBSIDIAN else StudioPalette.DEFAULT
         compose.setContent {
             MgsTheme(darkTheme = dark, material = material, studio = palette,
-                style = MgsStyleSettings(wallpaper = MgsWallpaper.AMBIENT)) {
+                style = MgsStyleSettings(wallpaper = wallpaper)) {
                 val p = LocalMgsPalette.current
                 val style = LocalMgsStyle.current
                 if (appearance) Column(Modifier.fillMaxSize().drawBehind { drawMgsRootBackground(p, size, style) }.verticalScroll(rememberScrollState()).padding(18.dp)) {
@@ -49,7 +50,7 @@ class MaterialReferenceScreenshotTest {
                     ) else emptyList()), StudioActions())
             }
         }
-        compose.onRoot().captureRoboImage("build/outputs/roborazzi/reference_${material.name.lowercase()}_${if (appearance) "appearance" else page.lowercase()}_${if (rose) "rose" else "lavender"}_${if (landscape) "wide" else "phone"}${if (dark) "_dark" else ""}.png")
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/reference_${material.name.lowercase()}_${if (appearance) "appearance" else page.lowercase()}_${if (rose) "rose" else "lavender"}_${if (landscape) "wide" else "phone"}${if (dark) "_dark" else ""}${if (wallpaper == MgsWallpaper.SOFT_MATTE) "_soft_matte" else ""}.png")
     }
     // Exercise the actual dark Clay host routes, not just the light reference pages.
     @Test fun clayDarkLive() = show(MgsMaterial.CLAY, false, page = "STREAM", dark = true)
@@ -57,6 +58,10 @@ class MaterialReferenceScreenshotTest {
     @Test fun clayDarkAccount() = show(MgsMaterial.CLAY, false, page = "SETTINGS", dark = true)
     @Test fun clayDarkEncoder() = show(MgsMaterial.CLAY, false, page = SettingsRoutes.OUTPUT_ENGINEERING, dark = true)
     @Test fun clayDarkTelemetry() = show(MgsMaterial.CLAY, false, page = SettingsRoutes.DIAGNOSTICS, dark = true)
+    @Test fun clayDarkAppearance() = show(MgsMaterial.CLAY, true, dark = true)
+    @Test fun clayDarkSoftMatte() = show(MgsMaterial.CLAY, false, page = "STREAM", dark = true, wallpaper = MgsWallpaper.SOFT_MATTE)
+    @Test @Config(qualifiers = "w880dp-h411dp", sdk = [34])
+    fun clayDarkEncoderLandscape() = show(MgsMaterial.CLAY, false, landscape = true, page = SettingsRoutes.OUTPUT_ENGINEERING, dark = true)
     @Test fun liquidGlassDarkLive() = show(MgsMaterial.GLASS, false, page = "STREAM", dark = true)
     @Test fun liquidGlassDarkTelemetry() = show(MgsMaterial.GLASS, false, page = SettingsRoutes.DIAGNOSTICS, dark = true)
     @Test fun liquidGlassDarkAccount() = show(MgsMaterial.GLASS, false, page = "SETTINGS", dark = true)
