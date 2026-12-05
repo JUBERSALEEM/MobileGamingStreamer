@@ -16,6 +16,12 @@ class ProductWiring(unittest.TestCase):
         self.assertIn('health.lastSampleAtMs, health.queuePressure', read('capture/ExtraOutputSlot.kt'))
         self.assertIn('sample.queuePressure && measuredBps < applied * marginDown', read('capture/SustainableAbrPolicy.kt'))
 
+    def test_projection_diagnostic_receiver_has_explicit_export_policy(self):
+        activity = pathlib.Path(__file__).resolve().parents[1] / 'app/src/debug/java/com/jubersaleem/mobilegamingstreamer/scene/ProjectionProbeActivity.kt'
+        source = activity.read_text()
+        self.assertIn('androidx.core.content.ContextCompat.RECEIVER_EXPORTED', source)
+        self.assertNotIn('else registerReceiver(systemEvents, systemFilter)', source)
+
     def test_stream_page_renders_real_monitor_and_activity_state(self):
         page = read('StreamControlCentre.kt')
         shell = read('AppShell.kt')

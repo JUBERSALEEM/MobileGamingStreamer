@@ -43,8 +43,10 @@ class ProjectionProbeActivity : Activity() {
             addAction(Intent.ACTION_CLOSE_SYSTEM_DIALOGS)
             addAction(Intent.ACTION_CONFIGURATION_CHANGED)
         }
-        if (Build.VERSION.SDK_INT >= 33) registerReceiver(systemEvents, systemFilter, Context.RECEIVER_EXPORTED)
-        else registerReceiver(systemEvents, systemFilter)
+        // System broadcasts can originate outside our UID. The compat API applies
+        // the appropriate platform registration on every supported Android version.
+        androidx.core.content.ContextCompat.registerReceiver(
+            this, systemEvents, systemFilter, androidx.core.content.ContextCompat.RECEIVER_EXPORTED)
         consentRequested = savedInstanceState?.getBoolean("consentRequested") ?: false
         event("create restored=$consentRequested requestedLandscape=${intent.getBooleanExtra("landscape", true)}")
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
