@@ -3,7 +3,7 @@
 Companion to `PHASE6_MANUAL_DEVICE_TESTS.md` (functional) and
 `PLAY_DEVICE_MULTISTREAM_ACCEPTANCE.md` (multistream behaviour). This document is the
 **thermal** acceptance phase of the incident audit. It is the prerequisite for any claim
-that the Phase 1–3 corrections actually reduce heating.
+that the Phase 1–4 corrections actually reduce heating.
 
 **Status: NOT STARTED — not executed on any device.** No physical-device evidence has been
 collected. Every result below is a procedure to run, not a result. The automated checks
@@ -41,9 +41,10 @@ Before any thermal run, record exactly which builds are being compared:
 - **Baseline build**: the last-qualified APK before the Phase 1–3 changes
   (source `d223eb1`, SHA256 `46cbc2d1…2c000a`, version `0.5.77-debug`). Confirm the installed
   APK hash with `sha256sum` of the installed base APK if available, or the build attestation.
-- **Candidate build**: the APK built from the exact pushed candidate commit on this branch
-  (Phase 1 `384ff1b`, Phase 2 `2763c46`, Phase 3 `1ff2653`). Build from the pushed source,
-  never substitute an older APK. Record the candidate commit hash and APK SHA256.
+- **Candidate build**: the APK built from the exact pushed candidate commits on this branch
+  (Phase 1 `384ff1b`, Phase 2 `2763c46`, Phase 3 `1ff2653` + T04 `9da1357`, Phase 4 T16 `3d8d0f3`).
+  Build from the pushed source, never substitute an older APK. Record the candidate commit hash
+  and APK SHA256.
 - **Per-output settings**: record each destination's resolution, FPS, video bitrate,
   orientation, assigned scene, and whether the session used shared or independent encoders.
   These must be **identical** between baseline and candidate runs.
@@ -181,5 +182,5 @@ Phase 5 is **not passed** by the contract suites. It passes only when, on the re
 5. The profile matrix is filled in with observed results, replacing "Unverified" with the
    measured outcome or "Unsupported" where applicable.
 
-Until then, the Phase 1–3 corrections are **source-verified and contract-verified only**,
+Until then, the Phase 1–4 corrections are **source-verified and contract-verified only**,
 and no claim of reduced heating may be made.
