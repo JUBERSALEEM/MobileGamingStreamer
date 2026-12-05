@@ -243,7 +243,7 @@ class PhaseNStructureTest {
         assertTrue(service.contains("if (submitted) \"auto "))
         assertTrue(service.contains("if (submitted) recordDiagnostic(DiagnosticEventId.ABR_ADJUSTED"))
         assertTrue(service.contains("asi.evaluateNetwork("))
-        assertTrue(service.contains("asi.executeBitrate(SystemClock.elapsedRealtime(), \"shared\", id)"))
+        assertTrue(service.contains("asi.executeBitrate(SystemClock.elapsedRealtime(), \"shared\", id, clock = { SystemClock.elapsedRealtime() })"))
         assertFalse("the service must not own a second bitrate governor", service.contains("SustainableAbrPolicy()"))
         val coordinator = src("capture/AsiCoordinator.kt")
         val evaluation = coordinator.substringAfter("fun evaluateNetwork(").substringBefore("fun updateNetwork(")
@@ -251,7 +251,7 @@ class PhaseNStructureTest {
         assertTrue(evaluation.contains("updateNetwork(now, NetworkInput("))
         val execution = coordinator.substringAfter("fun executeBitrate(").substringBefore("private var previewPolicy")
         assertTrue(execution.contains("command.id != id"))
-        assertTrue(execution.contains("recordBitrateResult(now, command.target, succeeded"))
+        assertTrue(execution.contains("recordBitrateResult(completedAt, command.target, succeeded"))
         val acknowledgement = coordinator.substringAfter("fun recordBitrateResult(").substringBefore("fun nextSession(")
         assertTrue(acknowledgement.contains("if (succeeded) bitratePolicy.onCommandSubmitted(now, commanded)"))
     }

@@ -19,7 +19,7 @@ internal object AsiManualBitrateActuation {
             val decision = plan.manualBitrates[id] ?: continue
             val command = decision.commandedBps ?: continue
             val commandId = decision.commandId ?: continue
-            val succeeded = asi.executeBitrate(clock(), id, commandId) { target -> retune(id, target) }
+            val succeeded = asi.executeBitrate(clock(), id, commandId, clock = clock) { target -> retune(id, target) }
             if (succeeded) {
                 submittedGroups[id] = command
                 group.activeMembers.forEach { submittedMembers[it] = command }

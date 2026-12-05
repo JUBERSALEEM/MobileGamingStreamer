@@ -1,0 +1,50 @@
+package com.jubersaleem.mobilegamingstreamer.capture
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class AsiMemoryPreviewTest {
+    @Test fun lowMemoryLimitsOptionalPreviewAndMissingSamplesDoNotRestoreIt() {
+        val asi = AsiCoordinator()
+        asi.updateThermal(0, AsiCoordinator.ThermalInput(0, 0, null, null, 60))
+        val limited = asi.observeMemory(1, true)
+        assertEquals(30, limited.previewFps)
+        assertTrue(limited.memoryPreviewLimited)
+        assertEquals(30, asi.observeMemory(10_000, null).previewFps)
+        assertTrue(asi.snapshot().memoryPreviewLimited)
+    }
+    @Test fun clearSamplesMustBeContinuousForOneMinuteAndThermalMustBeFresh() {
+        val asi = AsiCoordinator()
+        asi.updateThermal(0, AsiCoordinator.ThermalInput(0, 0, null, null, 60))
+        asi.observeMemory(1, true)
+        for (now in 10_000L..70_000L step 10_000L) {
+            asi.updateThermal(now, AsiCoordinator.ThermalInput(0, now, null, null, 60))
+            asi.observeMemory(now, false)
+        }
+        assertFalse(asi.snapshot().memoryPreviewLimited)
+        assertEquals(45, asi.snapshot().previewFps)
+        asi.updateThermal(80_000, AsiCoordinator.ThermalInput(0, 80_000, null, null, 60))
+        assertEquals(45, asi.snapshot().previewFps)
+    }
+    @Test fun newMemoryPressureBlocksPendingIncreasesButNotDecreases() {
+        val asi = AsiCoordinator()
+        asi.updateThermal(0, AsiCoordinator.ThermalInput(0, 0, null, null, 60))
+        asi.updateGroups(1, listOf(AsiCoordinator.GroupInput("a", 60, 60, 2, false)), true)
+        val up = asi.requestManualBitrates(2, listOf(AsiCoordinator.ManualBitrateRequest("a", 6, 4, false))).manualBitrates.getValue("a")
+        asi.observeMemory(3, true)
+        assertFalse(asi.executeBitrate(4, "a", up.commandId!!) { true })
+        val down = asi.requestManualBitrates(5, listOf(AsiCoordinator.ManualBitrateRequest("a", 2, 4, false))).manualBitrates.getValue("a")
+        assertTrue(asi.executeBitrate(6, "a", down.commandId!!) { true })
+    }
+    @Test fun staleGapInterruptsRecoveryAndPressureSurvivesSessionReplacement() {
+        val asi = AsiCoordinator(); asi.observeMemory(0, true); asi.observeMemory(10_000, false)
+        asi.observeMemory(50_000, false)
+        asi.observeMemory(60_000, false)
+        val next = asi.nextSession()
+        assertTrue(next.snapshot().previewFps <= 30)
+        assertTrue(next.observeMemory(70_000, null).memoryPreviewLimited)
+        assertTrue(next.observeMemory(80_000, false).memoryPreviewLimited)
+    }
+}

@@ -6,6 +6,9 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
 import android.content.Intent
+import android.content.IntentFilter
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.pm.ActivityInfo
 import android.content.pm.ServiceInfo
 import android.graphics.Canvas
@@ -22,9 +25,26 @@ import java.util.concurrent.CountDownLatch
 /** Debug-only, non-exported deterministic source; no game/audio/network capture. */
 class ProjectionProbeActivity : Activity() {
     private var consentRequested = false
+    private val systemEvents = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            // Fixed platform action only: no intent extras, names or captured content.
+            when (intent?.action) {
+                Intent.ACTION_SCREEN_OFF -> event("system_screen_off")
+                Intent.ACTION_CLOSE_SYSTEM_DIALOGS -> event("system_close_dialogs")
+                Intent.ACTION_CONFIGURATION_CHANGED -> event("system_configuration_changed")
+            }
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val systemFilter = IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_CLOSE_SYSTEM_DIALOGS)
+            addAction(Intent.ACTION_CONFIGURATION_CHANGED)
+        }
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(systemEvents, systemFilter, Context.RECEIVER_EXPORTED)
+        else registerReceiver(systemEvents, systemFilter)
         consentRequested = savedInstanceState?.getBoolean("consentRequested") ?: false
         event("create restored=$consentRequested requestedLandscape=${intent.getBooleanExtra("landscape", true)}")
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -54,7 +74,11 @@ class ProjectionProbeActivity : Activity() {
 
     override fun onResume() { super.onResume(); event("resume") }
     override fun onPause() { event("pause"); super.onPause() }
-    override fun onDestroy() { event("destroy finishing=$isFinishing"); super.onDestroy() }
+    override fun onDestroy() {
+        event("destroy finishing=$isFinishing")
+        unregisterReceiver(systemEvents)
+        super.onDestroy()
+    }
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig)
         event("configuration orientation=${newConfig.orientation}")

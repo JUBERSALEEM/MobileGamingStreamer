@@ -15,6 +15,14 @@ class ImageArtifactPolicyTest(unittest.TestCase):
             result = subprocess.run(['git', 'check-ignore', '--quiet', name], cwd=ROOT)
             self.assertEqual(0, result.returncode, name)
 
+    def test_android_build_does_not_commit_or_push_generated_evidence(self):
+        source = (ROOT / '.github/workflows/android-build.yml').read_text()
+        self.assertNotIn('git push origin HEAD', source)
+        self.assertNotIn('git add audit/ui-render-review', source)
+        self.assertIn('app/build/outputs/roborazzi/SOURCE.txt', source)
+        self.assertIn('name: scene-studio-screenshots', source)
+        self.assertIn('app/build/outputs/roborazzi/*.png', source)
+
     def test_evidence_is_artifact_only_and_read_only(self):
         source = (ROOT / '.github/workflows/deep-streaming-evidence.yml').read_text()
         self.assertIn('contents: read', source)

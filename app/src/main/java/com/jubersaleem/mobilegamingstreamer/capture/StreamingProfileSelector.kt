@@ -117,7 +117,12 @@ object CapabilityRules {
         if (!evidence.codecListReadable) return CapabilityState.UNKNOWN
         if (evidence.hardwareAvcEncoders.isEmpty()) return CapabilityState.UNSUPPORTED
         val ceiling = evidence.advertisedInstanceCeiling()
-        if (ceiling != null && pipelines > ceiling) return CapabilityState.UNSUPPORTED
+        // The limit is per codec, not a device-wide total. Distinct advertised
+        // codecs might each supply an instance (or might alias the same hardware).
+        // Only a single listed codec can prove oversubscription at this stage;
+        // the production admission search later checks actual compatible groups.
+        if (evidence.hardwareAvcEncoders.size == 1 && ceiling != null && pipelines > ceiling)
+            return CapabilityState.UNSUPPORTED
         return CapabilityState.NOT_TESTED
     }
 }
@@ -249,31 +254,46 @@ private fun describe(rung: Rung, portrait: Boolean, kbps: Int): String {
     return "${rung.nickname()} $orientation ${w}x$h · $kbps kbps"
 }
 
+/** OS-reported constraints, not a measured sustained workload or uplink capacity. */
+data class StartupPreflightConditions(val lowRamDevice: Boolean? = null, val lowMemory: Boolean? = null,
+    val thermalStatus: Int? = null) {
+    fun autoFrameRateLimitReason(): String? = when {
+        lowMemory == true -> "Android reports low available memory"
+        thermalStatus != null && thermalStatus in 3..6 -> "Android reports severe thermal pressure"
+        lowRamDevice == true -> "Android classifies this as a low-RAM device"
+        else -> null
+    }
+}
+
 object StreamingProfileSelector {
 
     /** Select every destination, then judge the concurrency of the selected set. */
     fun selectAll(
         requests: List<StreamRequest>,
         mode: StreamingMode,
-        evidence: DeviceEncoderEvidence
+        evidence: DeviceEncoderEvidence,
+        conditions: StartupPreflightConditions = StartupPreflightConditions()
     ): StreamingSelectionReport {
-        val selections = requests.map { selectOne(it.destinationId, it.label, it.profile, mode, evidence) }
+        val selections = requests.map { selectOne(it.destinationId, it.label, it.profile, mode, evidence, conditions) }
         val chosen = selections.mapNotNull { it.selected }
         // Two destinations that render differently each need their own encoder,
         // using the same rule the router uses.
-        val separate = chosen.any { a -> chosen.any { b -> !DualOutputPlan.sameRendering(a, b) } }
-        val concurrency = if (separate) CapabilityRules.concurrency(evidence, chosen.size) else null
+        val groups = chosen.fold(mutableListOf<DestinationProfile>()) { unique, profile ->
+            if (unique.none { DualOutputPlan.sameRendering(it, profile) }) unique.add(profile)
+            unique
+        }
+        val concurrency = CapabilityRules.concurrency(evidence, groups.size)
         val reason = when (concurrency) {
             CapabilityState.UNSUPPORTED ->
-                "Two different outputs need ${chosen.size} encoders at the same time, but this device " +
+                "The selected output groups need ${groups.size} encoders at the same time, but this device " +
                     "advertises ${evidence.advertisedInstanceCeiling() ?: 0} hardware encoder instance(s). " +
                     "Nothing was lowered. Use one output profile for every selected destination, " +
                     "or stream them in separate sessions."
             CapabilityState.NOT_TESTED ->
-                "Two different outputs run on separate encoders. Running them together has not been " +
+                "Different output groups run on separate encoders. Running them together has not been " +
                     "tested on this device."
             CapabilityState.UNKNOWN ->
-                "This device's encoder list could not be read, so running two different outputs " +
+                "This device's encoder list could not be read, so running different output groups " +
                     "together is unverified."
             CapabilityState.SUPPORTED, null -> null
         }
@@ -286,7 +306,8 @@ object StreamingProfileSelector {
         label: String,
         requested: DestinationProfile,
         mode: StreamingMode,
-        evidence: DeviceEncoderEvidence
+        evidence: DeviceEncoderEvidence,
+        conditions: StartupPreflightConditions = StartupPreflightConditions()
     ): StreamingSelection {
         val requestedRung = Rung(requested.quality, DestinationProfileRules.snapFps(requested.fps))
         val portrait = requested.orientation == OutputOrientation.PORTRAIT
@@ -320,7 +341,8 @@ object StreamingProfileSelector {
             return selectCustom(destinationId, label, requested, requestedRung, portrait, requestedText, ::stateOf)
         }
 
-        val ladder = candidatesFor(mode, requestedRung)
+        val limitReason = if (mode == StreamingMode.AUTO) conditions.autoFrameRateLimitReason() else null
+        val ladder = candidatesFor(mode, requestedRung).filter { limitReason == null || it.fps <= 30 }
         val states = ladder.map { it to stateOf(it) }
         val chosen = states.firstOrNull { it.second == CapabilityState.SUPPORTED }
             ?: states.firstOrNull { it.second == CapabilityState.UNKNOWN }
@@ -342,7 +364,11 @@ object StreamingProfileSelector {
             requestedText = requestedText,
             selectedText = describe(rung, portrait, kbps),
             state = state,
-            reason = reasonFor(mode, requestedRung, rung, state, topState)
+            reason = if (limitReason != null && requestedRung.fps > 30) {
+                "$limitReason; Auto starts at no more than 30 fps. " +
+                    "Selected ${rung.nickname()} (${if (state == CapabilityState.SUPPORTED) "advertised" else "unverified"}); " +
+                    "your saved ${requestedRung.nickname()} is unchanged. Sustainable performance and network capacity are not yet measured."
+            } else reasonFor(mode, requestedRung, rung, state, topState)
         )
     }
 

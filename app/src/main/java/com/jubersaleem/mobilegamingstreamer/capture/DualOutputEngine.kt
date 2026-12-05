@@ -168,7 +168,7 @@ internal class DualOutputEngine(
     private var encodedBudgets: Map<String, AsiCoordinator.GroupPlan> = emptyMap()
     private var nextThermalSampleMs = 0L
     private val previousBackpressure = HashMap<String, Long>()
-    private val encoderCadence = HashMap<String, EncoderCadenceTracker>()
+    private val encoderOutputEvidence = HashMap<String, EncoderOutputEvidence>()
     private fun adaptSpeculativeWork() {
         val now = android.os.SystemClock.elapsedRealtime()
         if (now < nextThermalSampleMs) return
@@ -177,7 +177,7 @@ internal class DualOutputEngine(
         // retirement removes the group, not a temporary lack of connected members.
         val active = synchronized(frameLock) { pipelines.toList() }
         val captureOk = when (captureHealthName) { "RUNNING" -> true; "STALLED", "STOPPED", "STOPPING" -> false; else -> null }
-        encoderCadence.keys.retainAll(active.map { it.id }.toSet())
+        encoderOutputEvidence.keys.retainAll(active.map { it.id }.toSet())
         val samples = active.map { pipeline ->
             val count = pipeline.presentation.mailbox.backpressured
             val previous = previousBackpressure.put(pipeline.id, count) ?: count
@@ -186,9 +186,12 @@ internal class DualOutputEngine(
                 lifecycle != null && lifecycle.state.isActive && lifecycle.state != PipelineState.RECONNECTING
             }
             val workload = if (producing) pipeline.output.width.toLong() * pipeline.output.height * pipeline.output.fps else 0L
+            val window = encoderOutputEvidence.getOrPut(pipeline.id) { EncoderOutputEvidence() }
+                .sample(now, pipeline.output.encodedOutputSnapshot())
+            if (window != null) asi.observeEncodedOutput(pipeline.id, window)
             AsiCoordinator.WorkloadSample(pipeline.id, pipeline.output.fps, workload, producing && count > previous,
-                encodedCadence = encoderCadence.getOrPut(pipeline.id) { EncoderCadenceTracker() }
-                    .sample(now, pipeline.output.encodedFrames))
+                encodedCadence = window?.let { EncoderCadenceTracker.Observation(it.endMs,
+                    it.endMs - it.startMs, it.frames, it.fps) })
         }
         val evaluation = asi.evaluateWorkload(now, samples, captureOk)
         if (!evaluation.accepted) return

@@ -9,7 +9,7 @@ adb install -r "$app"
 adb install -r "$test"
 adb logcat -c
 set +e
-adb shell am instrument -w -r -e class com.jubersaleem.mobilegamingstreamer.capture.IndependentProjectionStartupTest,com.jubersaleem.mobilegamingstreamer.capture.DirectSceneGpuTest,com.jubersaleem.mobilegamingstreamer.capture.DestinationSceneGpuTest,com.jubersaleem.mobilegamingstreamer.scene.SceneCompositorPixelTest,com.jubersaleem.mobilegamingstreamer.scene.ProjectionCapturePixelTest,com.jubersaleem.mobilegamingstreamer.scene.LocalSceneDesignerServiceTest,com.jubersaleem.mobilegamingstreamer.diagnostics.StreamIncidentTest \
+adb shell am instrument -w -r -e class com.jubersaleem.mobilegamingstreamer.capture.EncodedProjectionFreshnessTest,com.jubersaleem.mobilegamingstreamer.capture.IndependentProjectionStartupTest,com.jubersaleem.mobilegamingstreamer.capture.DirectSceneGpuTest,com.jubersaleem.mobilegamingstreamer.capture.DestinationSceneGpuTest,com.jubersaleem.mobilegamingstreamer.scene.SceneCompositorPixelTest,com.jubersaleem.mobilegamingstreamer.scene.ProjectionCapturePixelTest,com.jubersaleem.mobilegamingstreamer.scene.LocalSceneDesignerServiceTest,com.jubersaleem.mobilegamingstreamer.diagnostics.StreamIncidentTest \
   com.jubersaleem.mobilegamingstreamer.debug.test/androidx.test.runner.AndroidJUnitRunner \
   > render-probe-results/instrumentation.txt 2>&1
 rc=$?

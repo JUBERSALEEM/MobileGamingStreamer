@@ -52,6 +52,8 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
         val lastTargetBps: Int?, val sharesNetworkEncoder: Boolean)
     data class ManualBitratePlan(val requestedBps: Int, val lastTargetBps: Int?,
         val commandedBps: Int?, val result: String, val reason: String, val commandId: Long? = null)
+    data class BitrateEvidence(val commandId: Long, val targetBps: Int, val source: String,
+        val submittedAtMs: Long, val output: EncoderOutputEvidence.Window? = null)
     data class Plan(val sequence: Long = 0, val atMs: Long = 0, val state: State = State.INITIALIZING,
         val thermalRisk: Risk = Risk.UNKNOWN, val networkRisk: Risk = Risk.UNKNOWN,
         val thermalStatusAgeMs: Long? = null, val headroomAgeMs: Long? = null,
@@ -60,7 +62,9 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
         val reason: String = "Waiting for observations", val rejected: List<String> = emptyList(),
         val measurements: Measurements? = null,
         val manualBitrates: Map<String, ManualBitratePlan> = emptyMap(),
-        val headroomTrend: HeadroomTrend = HeadroomTrend.UNKNOWN, val sessionId: Long = 0)
+        val headroomTrend: HeadroomTrend = HeadroomTrend.UNKNOWN, val sessionId: Long = 0,
+        val memoryLow: Boolean? = null, val memoryAtMs: Long? = null, val memoryPreviewLimited: Boolean = false,
+        val executedBitrates: Map<String, BitrateEvidence> = emptyMap())
 
     companion object { private val identities = java.util.concurrent.atomic.AtomicLong() }
     val sessionId: Long = identities.incrementAndGet()
@@ -95,7 +99,8 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
     /** Execute on the codec owner's control thread. Check identity, freshness and
      * current safety state immediately before the setter, under the arbitration
      * lock. Returned success means setter returned, never output verification. */
-    @Synchronized fun executeBitrate(now: Long, group: String, id: Long, setter: (Int) -> Boolean): Boolean {
+    @Synchronized fun executeBitrate(now: Long, group: String, id: Long,
+        clock: () -> Long = { now }, setter: (Int) -> Boolean): Boolean {
         val command = pending[group] ?: return false
         if (retired || command.id != id) return false
         val increasing = command.target > command.previous
@@ -104,7 +109,7 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
             captureHealthy == true && groupPlan != null && groupPlan.commandedFps >= groupPlan.requestedFps &&
             groupPlan.commandedSlots >= 2 && latestGroups?.firstOrNull { it.id == group }?.backpressured == false
         val safe = now >= command.issuedMs && now - command.issuedMs <= 15_000 &&
-            (!increasing || thermalRisk(now) == Risk.CLEAR && groupClear &&
+            (!increasing || !memoryLimited && thermalRisk(now) == Risk.CLEAR && groupClear &&
                 (!command.shared || effectiveNetwork(now) == Risk.CLEAR))
         pending.remove(group)
         if (!safe) {
@@ -120,8 +125,11 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
             return false
         }
         val succeeded = try { setter(command.target) } catch (_: Exception) { false }
-        if (command.manual) recordManualBitrateResult(now, group, command.target, succeeded)
-        else recordBitrateResult(now, command.target, succeeded, if (succeeded) command.target else command.previous)
+        val completedAt = clock().coerceAtLeast(now)
+        if (succeeded) prior = prior.copy(executedBitrates = prior.executedBitrates +
+            (group to BitrateEvidence(command.id, command.target, if (command.manual) "MANUAL" else "AUTO", completedAt)))
+        if (command.manual) recordManualBitrateResult(completedAt, group, command.target, succeeded)
+        else recordBitrateResult(completedAt, command.target, succeeded, if (succeeded) command.target else command.previous)
         return succeeded
     }
 
@@ -130,6 +138,10 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
     private val mailboxPolicy = PerOutputThermalPolicy()
     private val bitratePolicy = SustainableAbrPolicy()
     @Synchronized fun measuredSocketBitrateBps(): Long = bitratePolicy.measuredBps.toLong().coerceAtLeast(0L)
+    private var memoryLow: Boolean? = null
+    private var memoryAtMs: Long? = null
+    private var memoryLimited = false
+    private var memoryClearSince: Long? = null
     private var thermal = ThermalInput(null, null, null, null, 60)
     private var thermalUpdateAtMs: Long? = null
     private var sawHeadroom = false
@@ -203,7 +215,7 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
         val n = effectiveNetwork(now)
         val state = when {
             t == Risk.CRITICAL -> State.CRITICAL
-            t == Risk.CAUTION || n == Risk.CAUTION || captureHealthy == false -> State.CAUTION
+            t == Risk.CAUTION || n == Risk.CAUTION || memoryLimited || captureHealthy == false -> State.CAUTION
             groups.values.any { it.commandedFps < it.requestedFps || it.commandedSlots < 2 } -> State.ADAPTING
             t == Risk.UNKNOWN || n == Risk.UNKNOWN || captureHealthy == null || groups.isEmpty() ||
                 age(now, groupsAtMs)?.let { it <= 15_000 } != true -> State.INITIALIZING
@@ -211,9 +223,10 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
             else -> State.STABLE
         }
         return Plan(++sequence, now, state, t, n, age(now, thermal.statusAtMs), age(now, thermal.headroomAtMs),
-            preview, groups, bitrate, t == Risk.CLEAR && n == Risk.CLEAR && captureHealthy == true && groups.isNotEmpty() &&
+            preview, groups, bitrate, !memoryLimited && t == Risk.CLEAR && n == Risk.CLEAR && captureHealthy == true && groups.isNotEmpty() &&
                 age(now, groupsAtMs)?.let { it <= 15_000 } == true,
-            reason, rejected, measurements(now), manualBitrates, trend(now), sessionId).also {
+            reason, rejected, measurements(now), manualBitrates, trend(now), sessionId,
+            memoryLow, memoryAtMs, memoryLimited, prior.executedBitrates).also {
                 prior = it
                 // Diagnostics must never prevent arbitration or actuator execution.
                 try { onDecision(it) } catch (_: Exception) { }
@@ -258,6 +271,26 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
                 "ASI: " + plan.groups.getValue(sample.id).reason).joinToString("; ") })
     }
 
+    /** OS low-memory signal controls optional preview only. Unknown/stale data
+     * cannot clear a previous pressure latch. No CPU/GPU or game FPS is inferred. */
+    @Synchronized fun observeMemory(now: Long, low: Boolean?): Plan {
+        require(now >= 0)
+        val previousAt = memoryAtMs
+        if (previousAt != null && now < previousAt) return prior
+        if (previousAt != null && now - previousAt > 15_000) memoryClearSince = null
+        memoryLow = low
+        memoryAtMs = now
+        when (low) {
+            true -> { memoryLimited = true; memoryClearSince = null }
+            null -> memoryClearSince = null
+            false -> if (memoryLimited) {
+                val clearSince = memoryClearSince ?: now.also { memoryClearSince = it }
+                if (now - clearSince >= 60_000) { memoryLimited = false; memoryClearSince = null }
+            }
+        }
+        return updateThermal(now, thermal)
+    }
+
     /** Preview and group recovery cannot override present or unknown thermal risk. */
     @Synchronized fun updateThermal(now: Long, input: ThermalInput): Plan {
         require(now >= 0)
@@ -271,7 +304,7 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
             headroomHistory.addLast(sampleAt to sample)
             while (headroomHistory.size > 6) headroomHistory.removeFirst()
         }
-        val target = input.previewFps.coerceIn(1, 60)
+        val target = minOf(input.previewFps.coerceIn(1, 60), if (memoryLimited) 30 else 60)
         val increasing = target > prior.previewFps
         val clear = thermalRisk(now) == Risk.CLEAR
         val cooldownReady = lastPreviewRecoveryMs?.let { age(now, it)?.let { a -> a >= 120_000 } == true } ?: true
@@ -302,7 +335,7 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
             val requested = input.requestedFps.coerceIn(1, 120)
             val recommended = input.proposedFps.coerceIn(1, requested)
             val slots = input.proposedSlots.coerceIn(1, 2)
-            val blockRecovery = !thermalClear || input.backpressured || captureOk != true ||
+            val blockRecovery = memoryLimited || !thermalClear || input.backpressured || captureOk != true ||
                 (input.sharesNetworkEncoder && !networkClear)
             val increasing = old != null && recommended > old.commandedFps
             val cooldownReady = groupRecoveryMs[input.id]?.let { age(now, it)?.let { a -> a >= 120_000 } == true } ?: true
@@ -379,7 +412,7 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
         if (networkRisk == Risk.CAUTION) networkPressureLatched = true
         if (networkRisk == Risk.CLEAR && (input.action == BitrateAction.UP && input.healthy || stableHealthy)) networkPressureLatched = false
         val target = input.proposedBps?.coerceAtMost(input.requestedBps)
-        val allowUp = input.healthy && !pressure && networkRisk == Risk.CLEAR && thermalRisk(now) == Risk.CLEAR && captureHealthy == true &&
+        val allowUp = !memoryLimited && input.healthy && !pressure && networkRisk == Risk.CLEAR && thermalRisk(now) == Risk.CLEAR && captureHealthy == true &&
             age(now, groupsAtMs)?.let { it <= 15_000 } == true && prior.groups.isNotEmpty() &&
             prior.groups.values.none { it.commandedFps < it.requestedFps || it.commandedSlots < 2 } &&
             latestGroups?.none { it.backpressured } == true
@@ -417,11 +450,11 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
             val networkClear = !request.sharesNetworkEncoder || effectiveNetwork(now) == Risk.CLEAR
             val increase = current != null && request.requestedBps > current
             val blocked = retired || request.requestedBps <= 0 || current == null ||
-                (increase && (thermalRisk(now) != Risk.CLEAR || !networkClear || !groupClear))
+                (increase && (memoryLimited || thermalRisk(now) != Risk.CLEAR || !networkClear || !groupClear))
             val reason = when {
                 retired -> "Session retired"
                 request.requestedBps <= 0 || current == null -> "Current bitrate target unavailable"
-                blocked -> "Manual increase held: thermal, network, capture or encoder evidence is not clear"
+                blocked -> "Manual increase held: memory, thermal, network, capture or encoder evidence is not clear"
                 else -> "Manual target accepted; codec output requires verification"
             }
             if (blocked) reasons += reason
@@ -440,6 +473,17 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
             result = if (succeeded) "SETTER_RETURNED_UNVERIFIED" else "FAILED")
         return build(now, reason = if (succeeded) "Manual setter returned; output unverified" else "Manual setter failed",
             manualBitrates = prior.manualBitrates + (groupId to updated))
+    }
+
+    /** Attach only full post-setter windows to the last submitted group command.
+     * Evidence is retained across policy HOLD ticks, and does not prove target
+     * readback, causality, or receiver delivery. */
+    @Synchronized fun observeEncodedOutput(group: String, window: EncoderOutputEvidence.Window): Plan {
+        val old = prior.executedBitrates[group] ?: return prior
+        if (retired || window.startMs <= old.submittedAtMs || window.endMs <= window.startMs ||
+            old.output?.endMs?.let { window.endMs <= it } == true) return prior
+        prior = prior.copy(executedBitrates = prior.executedBitrates + (group to old.copy(output = window)))
+        return build(maxOf(window.endMs, prior.atMs), reason = "Post-command codec output measured; target and receiver unverified")
     }
 
     /** Called only after the actuator returns; a successful setter is not codec or receiver readback. */
@@ -461,7 +505,12 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
             next.sawHeadroom = sawHeadroom
             next.headroomHistory.addAll(headroomHistory)
             next.lastPreviewRecoveryMs = lastPreviewRecoveryMs
-            next.prior = Plan(previewFps = prior.previewFps, sessionId = next.sessionId)
+            next.memoryLow = memoryLow
+            next.memoryAtMs = memoryAtMs
+            next.memoryLimited = memoryLimited
+            next.memoryClearSince = memoryClearSince
+            next.prior = Plan(previewFps = prior.previewFps, sessionId = next.sessionId,
+                memoryLow = next.memoryLow, memoryAtMs = next.memoryAtMs, memoryPreviewLimited = next.memoryLimited)
         }
     }
     @Synchronized fun snapshot(): Plan = prior

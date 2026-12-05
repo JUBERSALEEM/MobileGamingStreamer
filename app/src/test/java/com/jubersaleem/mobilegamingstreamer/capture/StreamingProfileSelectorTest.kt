@@ -461,6 +461,54 @@ class StreamingProfileSelectorTest {
     }
 
     @Test
+    fun threeDestinationsWithTwoCompatibleGroupsNeedOnlyTwoEncoders() {
+        val requests = listOf(
+            StreamRequest("a", "A", profile("1080p", 30)),
+            StreamRequest("b", "B", profile("1080p", 30)),
+            StreamRequest("c", "C", profile("720p", 30, portrait = true)))
+        val report = StreamingProfileSelector.selectAll(requests, StreamingMode.AUTO, device(encoder(budget(px2k, 60), max = 2)))
+        assertEquals(CapabilityState.NOT_TESTED, report.concurrency)
+        assertTrue(report.startable)
+    }
+
+    @Test
+    fun perCodecInstanceLimitIsNotADeviceWideLimit() {
+        val requests = listOf(StreamRequest("a", "A", profile("1080p", 30)),
+            StreamRequest("b", "B", profile("720p", 30, portrait = true)))
+        val evidence = DeviceEncoderEvidence(true, listOf(
+            AvcEncoderFacts("one", SizeRateQuery { _, _, _ -> true }, 1),
+            AvcEncoderFacts("two", SizeRateQuery { _, _, _ -> true }, 1)))
+        val report = StreamingProfileSelector.selectAll(requests, StreamingMode.AUTO, evidence)
+        assertEquals(CapabilityState.NOT_TESTED, report.concurrency)
+        assertTrue(report.startable)
+    }
+
+    @Test
+    fun autoLowRamPreflightChoosesLowerFpsAndPreservesSavedProfile() {
+        val original = profile("1080p", 60)
+        val report = StreamingProfileSelector.selectAll(listOf(StreamRequest("a", "A", original)),
+            StreamingMode.AUTO, device(encoder(budget(px2k, 60))), StartupPreflightConditions(lowRamDevice = true))
+        val selection = report.selections.single()
+        assertEquals(30, selection.selected!!.fps)
+        assertEquals("1080p", selection.selected!!.quality)
+        assertEquals(60, selection.requested.fps)
+        assertTrue(selection.reason.contains("low-RAM"))
+        assertTrue(selection.reason.contains("not yet measured"))
+    }
+
+    @Test
+    fun customIsNotSilentlyChangedAndMissingEvidenceIsNotPressure() {
+        val original = profile("1080p", 60)
+        val evidence = device(encoder(budget(px2k, 60)))
+        val custom = StreamingProfileSelector.selectOne("a", "A", original, StreamingMode.CUSTOM,
+            evidence, StartupPreflightConditions(lowMemory = true))
+        assertEquals(60, custom.selected!!.fps)
+        val unknown = StreamingProfileSelector.selectOne("a", "A", original, StreamingMode.AUTO,
+            evidence, StartupPreflightConditions())
+        assertEquals(60, unknown.selected!!.fps)
+    }
+
+    @Test
     fun noDestinationsIsNotStartable() {
         val report = StreamingProfileSelector.selectAll(emptyList(), StreamingMode.AUTO, device(encoder(budget(px2k, 60))))
         assertFalse(report.startable)

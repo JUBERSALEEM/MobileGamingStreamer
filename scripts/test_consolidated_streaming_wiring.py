@@ -53,9 +53,9 @@ class ConsolidatedStreamingWiring(unittest.TestCase):
         applier = (JAVA/'capture/AsiManualBitrateActuation.kt').read_text()
         self.assertIn('AsiManualBitrateActuation.apply(now, asi, requests, clock =', engine)
         self.assertIn('asi.requestManualBitrates(', service)
-        self.assertIn('asi.executeBitrate(SystemClock.elapsedRealtime(), "shared", id)', service)
+        self.assertIn('asi.executeBitrate(SystemClock.elapsedRealtime(), "shared", id, clock = { SystemClock.elapsedRealtime() })', service)
         self.assertIn('asi.requestManualBitrates(', applier)
-        self.assertIn('asi.executeBitrate(clock(), id, commandId)', applier)
+        self.assertIn('asi.executeBitrate(clock(), id, commandId, clock = clock)', applier)
         self.assertNotIn('LiveBitrateRetune.apply(', engine)
         self.assertIn('output unverified', service)
         governor = service.split('private fun tickGovernor(nowMs: Long)', 1)[1].split('\n    private fun ', 1)[0]

@@ -221,6 +221,8 @@ object PipelineRecording {
                 .putNullable("thermalStatusAgeAtDecisionMs", asi.thermalStatusAgeMs)
                 .putNullable("headroomAgeAtDecisionMs", asi.headroomAgeMs)
                 .put("previewCommandFps", asi.previewFps).put("recoveryEligible", asi.recoveryEligible)
+                .putNullable("osLowMemory", asi.memoryLow).putNullable("memorySampleElapsedMs", asi.memoryAtMs)
+                .put("memoryPreviewLimited", asi.memoryPreviewLimited)
                 .put("reason", asi.reason).put("rejectedCount", asi.rejected.size)
                 .put("measurements", asi.measurements?.let { m -> JSONObject()
                     .put("capturedAtMs", m.capturedAtMs).put("confidence", m.confidence.name)
@@ -246,7 +248,18 @@ object PipelineRecording {
                 } ?: JSONObject.NULL)
                 .put("manualBitrates", JSONArray().apply { asi.manualBitrates.values.take(3).forEach { b ->
                     put(JSONObject().put("requestedBps", b.requestedBps).putNullable("lastTargetBps", b.lastTargetBps)
-                        .putNullable("commandedBps", b.commandedBps).putNullable("commandId", b.commandId).put("result", b.result).put("reason", b.reason))
+                        .putNullable("commandedBps", b.commandedBps).putNullable("commandId", b.commandId)
+                        .put("result", b.result).put("reason", b.reason))
+                } })
+                .put("lastBitrateCommands", JSONArray().apply { asi.executedBitrates.values.take(3).forEach { b ->
+                    put(JSONObject().put("commandId", b.commandId).put("targetBps", b.targetBps)
+                        .put("source", b.source).put("submittedAtMs", b.submittedAtMs)
+                        .put("result", "SETTER_RETURNED_UNVERIFIED")
+                        .put("codecOutput", b.output?.let { w -> JSONObject().put("startMs", w.startMs)
+                            .put("endMs", w.endMs).put("frames", w.frames).put("bytes", w.bytes)
+                            .put("fps", w.fps).put("bitrateBps", w.bitrateBps)
+                            .put("meaning", "compressed codec output; not target readback, causality or receiver delivery")
+                        } ?: JSONObject.NULL))
                 } })
                 .put("groups", JSONArray().apply { asi.groups.values.take(3).forEach { group ->
                     put(JSONObject().put("requestedFps", group.requestedFps).put("recommendedFps", group.recommendedFps)

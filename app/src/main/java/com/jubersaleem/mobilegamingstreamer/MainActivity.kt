@@ -180,6 +180,17 @@ class MainActivity : ComponentActivity() {
     private var liveSelectedProfiles: Map<String, DestinationProfile> = emptyMap()
     /** Platform codec read once per process. Read-only; runs no encoder test. */
     private val encoderEvidence: DeviceEncoderEvidence by lazy { EncoderEvidenceReader.read() }
+    private var preflightConditionsAtMs = Long.MIN_VALUE / 2
+    private var preflightConditions = com.jubersaleem.mobilegamingstreamer.capture.StartupPreflightConditions()
+    /** Avoid repeated ActivityManager calls during Compose recomposition. */
+    private fun startupConditions(): com.jubersaleem.mobilegamingstreamer.capture.StartupPreflightConditions {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now - preflightConditionsAtMs >= 5_000) {
+            preflightConditions = com.jubersaleem.mobilegamingstreamer.capture.DeviceVitals.readStartupConditions(this)
+            preflightConditionsAtMs = now
+        }
+        return preflightConditions
+    }
     private val startupCapabilityProbe by lazy { liveCapabilityProbe() }
     private var iframeSeconds by mutableStateOf("2")
     private var profileSupport by mutableStateOf(VideoCapabilityGate.allSupported())
@@ -2599,7 +2610,8 @@ class MainActivity : ComponentActivity() {
                 StreamRequest(req.destinationId, req.label, req.profile)
             },
             mode = streamingMode,
-            evidence = encoderEvidence
+            evidence = encoderEvidence,
+            conditions = startupConditions()
         )
         report.refusal()?.let { (label, reason) ->
             return LiveRouting(
@@ -2850,7 +2862,7 @@ class MainActivity : ComponentActivity() {
             StreamRequest(output.id, output.label,
                 dualProfileOverride(output, dualActive) ?: profiles[output.id] ?: DestinationProfile())
         }
-        val report = StreamingProfileSelector.selectAll(requests, streamingMode, encoderEvidence)
+        val report = StreamingProfileSelector.selectAll(requests, streamingMode, encoderEvidence, startupConditions())
         val requested = report.selections.mapNotNull { selection -> selection.selected?.let {
             DestinationRouting.Requested(selection.destinationId, selection.label, it, endpointConfigured = true)
         } }

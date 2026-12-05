@@ -60,6 +60,11 @@ class MultiRtmpStream(
         }
     }
     private val keyframeCadence = KeyframeCadence()
+    private val encoderOutputCounter = EncoderOutputCounter()
+    private val encoderOutputEvidence = EncoderOutputEvidence()
+    /** Sampled by the service watchdog; producer counting occurs once before fanout. */
+    internal fun sampleEncodedOutput(nowMs: Long): EncoderOutputEvidence.Window? =
+        encoderOutputEvidence.sample(nowMs, encoderOutputCounter.snapshot())
     // Phase-2 (T14): RootEncoder BaseSender logs every video/audio packet by default
     // (isEnableLogs = true). At 30 FPS + ~100 audio packets/s this is real per-packet CPU
     // work on the send thread during multistream. Disable normal per-packet logging at
@@ -324,6 +329,7 @@ class MultiRtmpStream(
     override fun getVideoDataImp(videoBuffer: ByteBuffer, info: MediaCodec.BufferInfo) {
         val sendAt = Probe.start()
         if (info.size > 0 && info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0) {
+            encoderOutputCounter.record(info.size)
             Probe.record(Probe.Stage.ENCODED_VIDEO, ptsNs = info.presentationTimeUs * 1000)
             val isKeyframe = info.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME != 0
             if (keyframeCadence.onFrame(info.presentationTimeUs, isKeyframe)) requestKeyframe()

@@ -742,7 +742,7 @@ class RtmpBroadcastService : Service() {
                 update("Bitrate request held: " + decision.reason)
             } else {
                 val submitted = decision.commandId?.let { id ->
-                    asi.executeBitrate(SystemClock.elapsedRealtime(), "shared", id) { target ->
+                    asi.executeBitrate(SystemClock.elapsedRealtime(), "shared", id, clock = { SystemClock.elapsedRealtime() }) { target ->
                         display != null && !stopping && applyEncoderBitrate(target, manual = true)
                     }
                 } == true
@@ -1259,6 +1259,7 @@ class RtmpBroadcastService : Service() {
     private fun tickGovernor(nowMs: Long) {
         val stream = display ?: return
         if (appliedBitrateBps <= 0 || requestedBitrateBps <= 0) return
+        stream.sampleEncodedOutput(nowMs)?.let { ThermalWorkloadMonitor.asi.observeEncodedOutput("shared", it) }
         val bytes = try {
             stream.getStreamClient().getBytesSend()
         } catch (_: Exception) {
@@ -1294,7 +1295,7 @@ class RtmpBroadcastService : Service() {
         if (command != null) {
             val previous = appliedBitrateBps
             val submitted = plan.bitrate?.commandId?.let { id ->
-                asi.executeBitrate(SystemClock.elapsedRealtime(), "shared", id) { target ->
+                asi.executeBitrate(SystemClock.elapsedRealtime(), "shared", id, clock = { SystemClock.elapsedRealtime() }) { target ->
                     display === stream && !stopping && applyEncoderBitrate(target, manual = false)
                 }
             } == true

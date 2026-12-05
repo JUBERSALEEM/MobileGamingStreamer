@@ -48,6 +48,16 @@ object DeviceVitals {
     /** Opaque CPU baseline for [cpuPercentSince] (null = unreadable). */
     data class CpuBaseline(val jiffies: Long, val elapsedMs: Long)
 
+    /** Lightweight startup snapshot. Each field may independently be unavailable. */
+    fun readStartupConditions(context: Context): StartupPreflightConditions {
+        val manager = try { context.getSystemService(ActivityManager::class.java) } catch (_: RuntimeException) { null }
+        val lowRam = try { manager?.isLowRamDevice } catch (_: RuntimeException) { null }
+        val lowMemory = try { manager?.let { service ->
+            ActivityManager.MemoryInfo().also { service.getMemoryInfo(it) }.lowMemory
+        } } catch (_: RuntimeException) { null }
+        return StartupPreflightConditions(lowRam, lowMemory, readThermal(context))
+    }
+
     fun readMemory(context: Context): Triple<Long?, Long?, Long?> {
         return try {
             val activity = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager

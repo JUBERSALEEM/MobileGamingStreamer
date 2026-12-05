@@ -24,6 +24,9 @@ object ThermalWorkloadMonitor {
     private fun newCoordinator() = AsiCoordinator(nextObserver())
     @Volatile internal var asi = newCoordinator(); private set
     private var power: PowerManager? = null
+    private var activityManager: android.app.ActivityManager? = null
+    private val memoryInfo = android.app.ActivityManager.MemoryInfo()
+    private var lastMemoryMs = Long.MIN_VALUE / 2
     @Volatile private var status: Int? = null
     data class Observation(val status: Int?, val atMs: Long,
         val headroom: Float? = null, val headroomAtMs: Long? = null)
@@ -50,6 +53,7 @@ object ThermalWorkloadMonitor {
     fun start(context: Context) {
         stop()
         power = context.applicationContext.getSystemService(PowerManager::class.java)
+        activityManager = context.applicationContext.getSystemService(android.app.ActivityManager::class.java)
         val ticket = generation
         val observer = PowerManager.OnThermalStatusChangedListener { value ->
             if (ticket == generation) status = value
@@ -73,6 +77,14 @@ object ThermalWorkloadMonitor {
             headroom = try { power?.getThermalHeadroom(10)?.takeIf { it.isFinite() } }
                 catch (_: RuntimeException) { null }
         }
+        // System low-memory state is checked at most every 10 seconds and only
+        // limits the optional local preview. A failed read never means healthy.
+        if (now - lastMemoryMs >= 10_000L) {
+            lastMemoryMs = now
+            val low = try { activityManager?.let { it.getMemoryInfo(memoryInfo); memoryInfo.lowMemory } }
+                catch (_: RuntimeException) { null }
+            asi.observeMemory(now, low)
+        }
         // A listener value is only as old as the callback, not this heartbeat. Read the
         // platform status afresh before assigning a heartbeat timestamp; failed reads
         // become unknown instead of silently refreshing a cached cool status.
@@ -82,7 +94,11 @@ object ThermalWorkloadMonitor {
         observation = Observation(observedStatus, now, headroom, lastHeadroomMs.takeIf { it >= 0L })
         val evaluation = asi.evaluateThermal(now, observedStatus, now, headroom, observation.headroomAtMs)
         previewFps = evaluation.plan.previewFps
-        if (mutable.value != evaluation.preview) mutable.value = evaluation.preview
+        val budget = if (evaluation.plan.memoryPreviewLimited) evaluation.preview.copy(
+            previewFps = evaluation.plan.previewFps, constrained = true,
+            message = "OS low-memory pressure: optional preview capped at ${evaluation.plan.previewFps} FPS; stream quality unchanged. Clear memory evidence is required before recovery.")
+            else evaluation.preview
+        if (mutable.value != budget) mutable.value = budget
     }
 
     fun stop() {
@@ -91,7 +107,8 @@ object ThermalWorkloadMonitor {
             try { power?.removeThermalStatusListener(observer) } catch (_: RuntimeException) { }
         }
         listener = null
-        power = null; status = null; headroom = null
+        power = null; activityManager = null; lastMemoryMs = Long.MIN_VALUE / 2
+        status = null; headroom = null
         lastHeadroomMs = Long.MIN_VALUE / 2
         observation = Observation(null, 0L); outputMutable.value = emptyMap(); encodedAdmissionCaps = emptyList(); captureFreshnessState = "NOT_MEASURED"
         forceRenderState = ForceRenderState(null, null, "NOT_APPLICABLE")

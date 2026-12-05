@@ -11,7 +11,7 @@ import java.util.regex.Pattern
 internal object ProjectionConsentProbe {
     fun approve(device: UiDevice) {
         val allow = device.wait(Until.findObject(By.text(Pattern.compile(
-            "Start now|Start recording|Start", Pattern.CASE_INSENSITIVE))), 15_000)
+            "Start now|Start recording|Start", Pattern.CASE_INSENSITIVE)).pkg("com.android.systemui")), 15_000)
         // SystemUI variants can use a resource-labelled affirmative control rather
         // than one of the English strings. Still click the real consent dialog;
         // never grant projection via appops or reuse a prior token.

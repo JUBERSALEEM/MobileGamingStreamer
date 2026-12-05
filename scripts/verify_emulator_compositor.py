@@ -13,6 +13,8 @@ SCENE = 'com.jubersaleem.mobilegamingstreamer.scene.'
 DIAGNOSTICS = 'com.jubersaleem.mobilegamingstreamer.diagnostics.'
 
 REQUIRED = {
+    (CAPTURE + 'EncodedProjectionFreshnessTest', 'changingProjectionPixelsSurviveOrientationAndTwoEncodedCanvases'),
+} | {
     (CAPTURE + 'IndependentProjectionStartupTest', name) for name in (
         'landscapeCaptureStartsWhenInitialSceneSizeIsPortrait',
         'portraitCaptureStartsWhenInitialSceneSizeIsLandscape',

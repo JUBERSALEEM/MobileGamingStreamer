@@ -45,6 +45,7 @@ class EncodedProjectionFreshnessTest {
         var lastDecodedPts = -1L
         var matched = false
         private val info = MediaCodec.BufferInfo()
+        val encodedOutput = EncoderOutputCounter()
         fun start() {
             val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height).apply {
                 setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
@@ -70,6 +71,7 @@ class EncodedProjectionFreshnessTest {
                 } else if (index >= 0) {
                     try {
                         if (info.size > 0 && info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0) {
+                            encodedOutput.record(info.size)
                             val decode = checkNotNull(decoder)
                             val slot = decode.dequeueInputBuffer(1_000_000)
                             check(slot >= 0) { "Decoder input backpressure" }
@@ -176,10 +178,28 @@ class EncodedProjectionFreshnessTest {
             }
             val scene = SceneState("encoded-fixture", "Synthetic", sources = listOf(SceneLayer("screen", "Screen", SceneSourceKind.SCREEN, 0f, 0f, 1f, 1f)))
             val matrix = FloatArray(16)
+            val asi = AsiCoordinator()
+            val evidence = EncoderOutputEvidence()
+            var postCommandWindow: EncoderOutputEvidence.Window? = null
             val epoch = System.nanoTime(); var pts = 0L
             var sw = 640; var sh = 360
             for ((phase, color) in listOf(Color.RED, Color.GREEN, Color.RED).withIndex()) {
                 endpoints.forEach { it.matched = false }
+                if (phase == 1) {
+                    val at = SystemClock.elapsedRealtime()
+                    val result = AsiManualBitrateActuation.apply(at, asi, listOf(
+                        AsiManualBitrateActuation.Group(AsiCoordinator.ManualBitrateRequest(
+                            "codec", 200_000, 300_000, false), listOf("codec"))),
+                        clock = { SystemClock.elapsedRealtime() }) { _, target ->
+                        endpoints.first().encoder.setParameters(android.os.Bundle().apply {
+                            putInt(MediaCodec.PARAMETER_KEY_VIDEO_BITRATE, target)
+                        })
+                        true
+                    }
+                    assertEquals(200_000, result.submittedGroups["codec"])
+                    // Baseline is after the setter returns; this does not infer rate-control efficacy.
+                    evidence.sample(SystemClock.elapsedRealtime() + 1, endpoints.first().encodedOutput.snapshot())
+                }
                 ProjectionProbeActivity.probeColor = color
                 if (phase > 0) scenario.onActivity { it.requestedOrientation = if (phase == 1)
                     android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }
@@ -187,7 +207,7 @@ class EncodedProjectionFreshnessTest {
                 var expectedSizeApplied = phase == 0
                 val deadline = SystemClock.elapsedRealtime() + 20_000
                 var next = 0L
-                while ((endpoints.any { !it.matched } || !expectedSizeApplied) && SystemClock.elapsedRealtime() < deadline) {
+                while ((endpoints.any { !it.matched } || !expectedSizeApplied || phase == 1 && postCommandWindow == null) && SystemClock.elapsedRealtime() < deadline) {
                     assertNull(error.get())
                     sizes.take()?.let { size ->
                         sw = size.width; sh = size.height
@@ -206,9 +226,22 @@ class EncodedProjectionFreshnessTest {
                         }
                     }
                     endpoints.forEach { it.drain(color == Color.GREEN, phasePts) }
+                    if (phase == 1 && postCommandWindow == null) {
+                        val window = evidence.sample(SystemClock.elapsedRealtime(), endpoints.first().encodedOutput.snapshot())
+                        if (window != null && window.frames > 0 && window.bytes > 0) {
+                            postCommandWindow = window
+                            asi.observeEncodedOutput("codec", window)
+                        }
+                    }
                     SystemClock.sleep(5) // test drain cadence, not production scheduling
                 }
                 assertTrue("Fresh phase $phase never decoded on both output canvases after expected resize", expectedSizeApplied && endpoints.all { it.matched })
+                if (phase == 1) {
+                    assertNotNull("No compressed codec output observed after bitrate setter", postCommandWindow)
+                    val result = asi.snapshot().manualBitrates.getValue("codec")
+                    assertNotNull("Full post-command window not attached", asi.snapshot().executedBitrates.getValue("codec").output)
+                    assertEquals("SETTER_RETURNED_UNVERIFIED", result.result)
+                }
             }
         } catch (failure: Throwable) {
             primaryFailure = failure

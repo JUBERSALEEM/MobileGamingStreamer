@@ -172,8 +172,11 @@ class OutputPipeline(
     /** True once the codec is producing. */
     val isActive: Boolean get() = running.get()
 
-    /** Encoded frames this pipeline has produced (its own, not shared). */
-    val encodedFrames: Long get() = frameCount
+    // This is codec-owned rather than destination-owned. A group leader's
+    // transport may retire while its encoder still feeds surviving siblings.
+    private val encoderOutputCounter = EncoderOutputCounter()
+    internal fun encodedOutputSnapshot(): EncoderOutputCounter.Snapshot =
+        encoderParent?.encodedOutputSnapshot() ?: encoderOutputCounter.snapshot()
 
     val lastErrorLine: String? get() = lastError
 
@@ -523,6 +526,7 @@ class OutputPipeline(
                                     // MediaCodec contract guarantees before
                                     // the first frame; that path sends them.
                                 } else {
+                                    encoderOutputCounter.record(info.size)
                                     fanout { member -> member.acceptEncoded(buffer.duplicate(), info) }
                                 }
                             }

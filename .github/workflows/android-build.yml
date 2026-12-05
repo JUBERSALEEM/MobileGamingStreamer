@@ -209,21 +209,11 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-      - name: Preserve actual rendered evidence on this branch
+      - name: Attest rendered fixture source without modifying the branch
         if: always()
         run: |
-          mkdir -p audit/ui-render-review
           if find app/build/outputs/roborazzi -maxdepth 1 -name 'reference_*.png' 2>/dev/null | grep -q .; then
-            rm -f audit/ui-render-review/reference_*.png
-            find app/build/outputs/roborazzi -maxdepth 1 -name 'reference_*.png' -exec cp {} audit/ui-render-review/ \;
-            printf 'Rendered production Compose UI. Source: %s\nRun: %s\n' "$GITHUB_SHA" "$GITHUB_RUN_ID" > audit/ui-render-review/SOURCE.txt
-            git config user.name arena-agent
-            git config user.email '297053741+arena-agent@users.noreply.github.com'
-            git add audit/ui-render-review
-            if ! git diff --cached --quiet; then
-              git commit -m "Record actual Clay and Neu UI render review evidence"
-              git push origin HEAD:"$GITHUB_REF_NAME"
-            fi
+            printf 'Robolectric production Compose fixtures (not running-app screenshots). Source: %s\nRun: %s\n' "$GITHUB_SHA" "$GITHUB_RUN_ID" > app/build/outputs/roborazzi/SOURCE.txt
           fi
 
       - name: Run Android lint
@@ -242,7 +232,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: scene-studio-screenshots
-          path: app/build/outputs/roborazzi/*.png
+          path: |
+            app/build/outputs/roborazzi/*.png
+            app/build/outputs/roborazzi/SOURCE.txt
           if-no-files-found: error
           retention-days: 30
 
@@ -546,7 +538,7 @@ jobs:
     if: inputs.verify_only == true
     runs-on: ubuntu-latest
     permissions:
-      contents: write
+      contents: read
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -608,21 +600,11 @@ jobs:
         run: |
           set -o pipefail
           gradle :app:testDebugUnitTest --tests '*MaterialReferenceScreenshotTest' --tests '*SceneStudioScreenshotTest' --tests '*NeuReferenceScreenshotTest' --no-daemon 2>&1 | tee ui-render.log
-      - name: Preserve actual rendered evidence on this branch
+      - name: Attest rendered fixture source without modifying the branch
         if: always()
         run: |
-          mkdir -p audit/ui-render-review
           if find app/build/outputs/roborazzi -maxdepth 1 -name 'reference_*.png' 2>/dev/null | grep -q .; then
-            rm -f audit/ui-render-review/reference_*.png
-            find app/build/outputs/roborazzi -maxdepth 1 -name 'reference_*.png' -exec cp {} audit/ui-render-review/ \;
-            printf 'Rendered production Compose UI. Source: %s\nRun: %s\n' "$GITHUB_SHA" "$GITHUB_RUN_ID" > audit/ui-render-review/SOURCE.txt
-            git config user.name arena-agent
-            git config user.email '297053741+arena-agent@users.noreply.github.com'
-            git add audit/ui-render-review
-            if ! git diff --cached --quiet; then
-              git commit -m "Record actual Clay and Neu UI render review evidence"
-              git push origin HEAD:"$GITHUB_REF_NAME"
-            fi
+            printf 'Robolectric production Compose fixtures (not running-app screenshots). Source: %s\nRun: %s\n' "$GITHUB_SHA" "$GITHUB_RUN_ID" > app/build/outputs/roborazzi/SOURCE.txt
           fi
       - name: Expose UI render failures
         if: always()
@@ -648,5 +630,7 @@ jobs:
             scene-engine/build/test-results/**/*.xml
             app/build/reports/lint-results-debug.*
             scene-engine/build/reports/lint-results-debug.*
+            app/build/outputs/roborazzi/*.png
+            app/build/outputs/roborazzi/SOURCE.txt
           if-no-files-found: warn
           retention-days: 7
