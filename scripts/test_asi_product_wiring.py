@@ -20,9 +20,10 @@ class ProductWiring(unittest.TestCase):
         self.assertIn('audioProgress.record(info.size, info.presentationTimeUs)', stream)
         self.assertIn('audioProgress.record(info.size, info.presentationTimeUs)', engine)
         self.assertIn('combinedLocalAudio(captureAudio, audio.state)', engine)
+        self.assertIn('audioInputProgress(audioSource, now)', engine)
         self.assertIn('combinedLocalAudio(captureAudio,', source)
         self.assertIn('captureOk, combinedAudio)', source)
-        self.assertIn('audioCaptureProgress = { (activeAudioSource as? ProcessedMixAudioSource)?.sampleCaptureProgress(it) }', service)
+        self.assertIn('audioCaptureProgress = { audioInputProgress(activeAudioSource, it) }', service)
         self.assertIn('sample.audio == AudioEncodedProgress.State.LOCAL_PROGRESS', learning)
 
     def test_custom_mode_fenced_from_review_to_actual_runtime(self):

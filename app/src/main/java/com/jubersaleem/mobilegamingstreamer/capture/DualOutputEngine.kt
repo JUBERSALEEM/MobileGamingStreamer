@@ -218,7 +218,7 @@ internal class DualOutputEngine(
                     it.endMs - it.startMs, it.frames, it.fps) })
         }
         val audio = audioProgress.sample(now, audioSampleRate)
-        val captureAudio = (audioSource as? ProcessedMixAudioSource)?.sampleCaptureProgress(now)
+        val captureAudio = audioInputProgress(audioSource, now)
         val combinedAudio = combinedLocalAudio(captureAudio, audio.state)
         val evaluation = asi.evaluateWorkload(now, samples, captureOk, combinedAudio)
         val explanations = evaluation.explanations.flatMap { (id, explanation) ->

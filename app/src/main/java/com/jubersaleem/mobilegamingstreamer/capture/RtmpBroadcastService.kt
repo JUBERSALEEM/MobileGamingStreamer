@@ -1477,9 +1477,7 @@ class RtmpBroadcastService : Service() {
         activeHeadset = preferredInput != null
         val built: AudioSource = when (activeAudioMode) {
             AUDIO_MODE_MIC -> ProcessedMixAudioSource(projection, false, micSource).apply { setPreferredDevice(preferredInput); setMicrophoneGain(1.0f) }
-            AUDIO_MODE_GAME -> InternalAudioSource(projection).also { source ->
-                source.setAudioEffect(GameStreamAudioEffect({ source.sampleRate }, { source.isStereo }))
-            }
+            AUDIO_MODE_GAME -> ObservedGameAudioSource(projection)
             AUDIO_MODE_NORMAL, AUDIO_MODE_BOTH -> ProcessedMixAudioSource(projection, true, micSource).apply { setPreferredDevice(preferredInput); setMicrophoneGain(1.0f); setPlaybackGain(1.0f) }
             else -> ProcessedMixAudioSource(projection, true, micSource).apply { setPreferredDevice(preferredInput); setMicrophoneGain(1.6f); setPlaybackGain(1.0f) }
         }
@@ -1648,7 +1646,7 @@ class RtmpBroadcastService : Service() {
             (newVideo as? com.jubersaleem.mobilegamingstreamer.scene.ReferenceSceneSource)?.apply {
                 encodedFrameCount = { active.encodedFrameCount() }
                 audioProgress = { active.sampleAudioProgress(it) }
-                audioCaptureProgress = { (activeAudioSource as? ProcessedMixAudioSource)?.sampleCaptureProgress(it) }
+                audioCaptureProgress = { audioInputProgress(activeAudioSource, it) }
             }
             builtVideo = newVideo
             try {
@@ -2402,7 +2400,7 @@ class RtmpBroadcastService : Service() {
             (videoSource as? com.jubersaleem.mobilegamingstreamer.scene.ReferenceSceneSource)?.apply {
                 encodedFrameCount = { stream.encodedFrameCount() }
                 audioProgress = { stream.sampleAudioProgress(it) }
-                audioCaptureProgress = { (activeAudioSource as? ProcessedMixAudioSource)?.sampleCaptureProgress(it) }
+                audioCaptureProgress = { audioInputProgress(activeAudioSource, it) }
             }
             stream.forceCodecType(CodecUtil.CodecType.HARDWARE, CodecUtil.CodecType.FIRST_COMPATIBLE_FOUND)
 
@@ -3986,6 +3984,7 @@ class RtmpBroadcastService : Service() {
         when (source) {
             is MicrophoneSource -> if (muted) source.mute() else source.unMute()
             is InternalAudioSource -> if (muted) source.mute() else source.unMute()
+            is ObservedGameAudioSource -> if (muted) source.mute() else source.unMute()
             is ProcessedMixAudioSource -> if (muted) source.mute() else source.unMute()
         }
     }
