@@ -67,6 +67,7 @@ class MultiRtmpStream(
     private val encoderOutputEvidence = EncoderOutputEvidence()
     /** Sampled by the service watchdog; producer counting occurs once before fanout. */
     internal fun encodedFrameCount(): Long = encoderOutputCounter.snapshot().frames
+    internal fun encodedOutputSnapshot(): EncoderOutputCounter.Snapshot = encoderOutputCounter.snapshot()
     internal fun sampleEncodedOutput(nowMs: Long): EncoderOutputEvidence.Window? =
         encoderOutputEvidence.sample(nowMs, encoderOutputCounter.snapshot())
     // Phase-2 (T14): RootEncoder BaseSender logs every video/audio packet by default
@@ -84,8 +85,9 @@ class MultiRtmpStream(
     // Part E outputs #3+: same shared encoder, one independent RTMP
     // client per extra destination. Copy-on-write: attach runs on the
     // main thread while the encoder threads fan frames out.
-    private val extraClients = CopyOnWriteArrayList<RtmpClient>()
-    private val extraStreamClients = CopyOnWriteArrayList<RtmpStreamClient>()
+    private data class ExtraOutput(val client: RtmpClient, val streamClient: RtmpStreamClient,
+        val gate: OptionalOutputGate = OptionalOutputGate())
+    private val extraOutputs = CopyOnWriteArrayList<ExtraOutput>()
 
     // Encoder metadata may arrive before outputs #3+ are registered.
     // Serialize registration and metadata publication so no late output misses it.
@@ -100,14 +102,14 @@ class MultiRtmpStream(
     fun deliverySnapshot(slot: Int): com.pedro.rtmp.rtmp.DeliveryStats.Snapshot? = when (slot) {
         0 -> primaryClient.deliveryStats.snapshot()
         1 -> secondaryClient.deliveryStats.snapshot()
-        else -> extraClients.getOrNull(slot - 2)?.deliveryStats?.snapshot()
+        else -> extraOutputs.getOrNull(slot - 2)?.client?.deliveryStats?.snapshot()
     }
 
     /** Current-generation publish/video-write evidence without rate-window scans. */
     fun deliveryReadinessSnapshot(slot: Int): com.pedro.rtmp.rtmp.DeliveryStats.Snapshot? = when (slot) {
         0 -> primaryClient.deliveryStats.readinessSnapshot()
         1 -> secondaryClient.deliveryStats.readinessSnapshot()
-        else -> extraClients.getOrNull(slot - 2)?.deliveryStats?.readinessSnapshot()
+        else -> extraOutputs.getOrNull(slot - 2)?.client?.deliveryStats?.readinessSnapshot()
     }
 
     /** Secondary output handle (telemetry + independent retry). */
@@ -170,9 +172,8 @@ class MultiRtmpStream(
     /**
      * Part E: register one extra output (returns its engine index).
      * The [checker] owns this output's callbacks; the client joins
-     * the codec-config + frame fan-out immediately (a disconnected
-     * client drops sends as a no-op, exactly like the parked
-     * secondary in single-output sessions).
+     * the codec-config fan-out immediately. Encoded frames skip the
+     * dormant client until its first connect, just like the secondary.
      */
     @Synchronized
     fun addExtraOutput(checker: ConnectChecker): Int {
@@ -184,25 +185,25 @@ class MultiRtmpStream(
             client.setVideoInfo(ByteBuffer.wrap(config.sps),
                 config.pps?.let { ByteBuffer.wrap(it) }, config.vps?.let { ByteBuffer.wrap(it) })
         }
-        extraClients.add(client)
-        extraStreamClients.add(RtmpStreamClient(client, keyframeListener))
-        return extraClients.size - 1
+        extraOutputs.add(ExtraOutput(client, RtmpStreamClient(client, keyframeListener)))
+        return extraOutputs.size - 1
     }
 
     /** Extra-output handles (telemetry + independent retry), by index. */
     fun getExtraStreamClient(index: Int): RtmpStreamClient? {
-        return extraStreamClients.getOrNull(index)
+        return extraOutputs.getOrNull(index)?.streamClient
     }
 
     /** Registered extra outputs (0 in single/dual sessions). */
-    fun extraOutputCount(): Int = extraClients.size
+    fun extraOutputCount(): Int = extraOutputs.size
 
     /**
      * Attach one extra output while the encoder runs. Mirrors the
      * secondary connect sequence (resolution + fps before connect).
      */
     fun startExtraStream(index: Int, endPoint: String) {
-        val client = extraClients.getOrNull(index) ?: return
+        val output = extraOutputs.getOrNull(index) ?: return
+        val client = output.client
         if (!(endPoint.startsWith("rtmp://", ignoreCase = true) ||
                 endPoint.startsWith("rtmps://", ignoreCase = true))) {
             return
@@ -210,13 +211,16 @@ class MultiRtmpStream(
         val resolution = super.getVideoResolution()
         client.setVideoResolution(resolution.width, resolution.height)
         client.setFps(super.getVideoFps())
+        // Publish before connect, as for the secondary; reconnect semantics
+        // remain the client's responsibility after first activation.
+        output.gate.activate()
         client.connect(endPoint)
     }
 
     /** Detach one extra output (idempotent, never throws). */
     fun stopExtraStream(index: Int) {
         try {
-            extraClients.getOrNull(index)?.disconnect()
+            extraOutputs.getOrNull(index)?.client?.disconnect()
         } catch (_: Exception) {
         }
     }
@@ -231,7 +235,8 @@ class MultiRtmpStream(
         latestVideoCodec = codec
         primaryClient.setVideoCodec(codec)
         secondaryClient.setVideoCodec(codec)
-        for (extra in extraClients) {
+        for (output in extraOutputs) {
+            val extra = output.client
             try {
                 extra.setVideoCodec(codec)
             } catch (_: Exception) {
@@ -249,7 +254,8 @@ class MultiRtmpStream(
         latestAudioCodec = codec
         primaryClient.setAudioCodec(codec)
         secondaryClient.setAudioCodec(codec)
-        for (extra in extraClients) {
+        for (output in extraOutputs) {
+            val extra = output.client
             try {
                 extra.setAudioCodec(codec)
             } catch (_: Exception) {
@@ -262,7 +268,8 @@ class MultiRtmpStream(
         latestAudioInfo = sampleRate to isStereo
         primaryClient.setAudioInfo(sampleRate, isStereo)
         secondaryClient.setAudioInfo(sampleRate, isStereo)
-        for (extra in extraClients) {
+        for (output in extraOutputs) {
+            val extra = output.client
             try {
                 extra.setAudioInfo(sampleRate, isStereo)
             } catch (_: Exception) {
@@ -297,7 +304,8 @@ class MultiRtmpStream(
             secondaryClient.disconnect()
         } catch (_: Exception) {
         }
-        for (extra in extraClients) {
+        for (output in extraOutputs) {
+            val extra = output.client
             try {
                 extra.disconnect()
             } catch (_: Exception) {
@@ -320,7 +328,9 @@ class MultiRtmpStream(
         // The library clones each send into its own queue (audited in
         // 2.8.1 `BaseSender.sendMediaFrame`), so the shared buffer
         // stays valid for every output in the fan-out.
-        for (extra in extraClients) {
+        for (output in extraOutputs) {
+            if (!output.gate.active) continue
+            val extra = output.client
             try {
                 extra.sendAudio(audioBuffer, info)
             } catch (_: Exception) {
@@ -336,7 +346,8 @@ class MultiRtmpStream(
         latestVideoInfo = VideoInfo(copy(sps), pps?.let { copy(it) }, vps?.let { copy(it) })
         primaryClient.setVideoInfo(sps, pps, vps)
         secondaryClient.setVideoInfo(sps, pps, vps)
-        for (extra in extraClients) {
+        for (output in extraOutputs) {
+            val extra = output.client
             try {
                 extra.setVideoInfo(sps, pps, vps)
             } catch (_: Exception) {
@@ -347,7 +358,7 @@ class MultiRtmpStream(
     override fun getVideoDataImp(videoBuffer: ByteBuffer, info: MediaCodec.BufferInfo) {
         val sendAt = Probe.start()
         if (info.size > 0 && info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0) {
-            encoderOutputCounter.record(info.size)
+            encoderOutputCounter.record(info.size, info.presentationTimeUs)
             Probe.record(Probe.Stage.ENCODED_VIDEO, ptsNs = info.presentationTimeUs * 1000)
             val isKeyframe = info.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME != 0
             if (keyframeCadence.onFrame(info.presentationTimeUs, isKeyframe)) requestKeyframe()
@@ -365,7 +376,9 @@ class MultiRtmpStream(
             secondaryClient.sendVideo(videoBuffer, info)
         } catch (_: Exception) {
         }
-        for (extra in extraClients) {
+        for (output in extraOutputs) {
+            if (!output.gate.active) continue
+            val extra = output.client
             try {
                 extra.sendVideo(videoBuffer, info)
             } catch (_: Exception) {

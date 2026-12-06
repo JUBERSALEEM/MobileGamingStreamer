@@ -169,6 +169,7 @@ internal class DualOutputEngine(
     private var nextThermalSampleMs = 0L
     private val previousBackpressure = HashMap<String, Long>()
     private val encoderOutputEvidence = HashMap<String, EncoderOutputEvidence>()
+    private val videoTimestampEvidence = HashMap<String, VideoTimestampEvidence>()
     private val audioProgress = AudioEncodedProgress()
     // Render-thread counters: demand, accepted mailbox handoffs, and applied pacing.
     private val workloadOffers = HashMap<String, Long>()
@@ -185,10 +186,12 @@ internal class DualOutputEngine(
         val captureOk = when (captureHealthName) { "RUNNING" -> true; "STALLED", "STOPPED", "STOPPING" -> false; else -> null }
         val activeIds = active.map { it.id }.toSet()
         encoderOutputEvidence.keys.retainAll(activeIds)
+        videoTimestampEvidence.keys.retainAll(activeIds)
         workloadEvidence.keys.retainAll(activeIds)
         workloadOffers.keys.retainAll(activeIds)
         workloadSubmissions.keys.retainAll(activeIds)
         workloadTargets.keys.retainAll(activeIds)
+        val previewAttached = NativeScenePreviewRegistry.isAttached()
         val workloadDetails = mutableMapOf<String, String>()
         val observedBackpressure = mutableMapOf<String, Long>()
         val samples = active.map { pipeline ->
@@ -201,6 +204,7 @@ internal class DualOutputEngine(
             }
             val workload = if (producing) pipeline.output.width.toLong() * pipeline.output.height * pipeline.output.fps else 0L
             val snapshot = pipeline.output.encodedOutputSnapshot()
+            val timestamp = videoTimestampEvidence.getOrPut(pipeline.id) { VideoTimestampEvidence() }.sample(now, snapshot)
             val window = encoderOutputEvidence.getOrPut(pipeline.id) { EncoderOutputEvidence() }.sample(now, snapshot)
             if (window != null) asi.observeEncodedOutput(pipeline.id, window)
             val measured = workloadEvidence.getOrPut(pipeline.id) { RuntimeWorkloadEvidence() }.sample(
@@ -210,12 +214,13 @@ internal class DualOutputEngine(
                 producing && captureOk == true)
             workloadDetails[pipeline.id] = measured.detail
             AsiCoordinator.WorkloadSample(pipeline.id, pipeline.output.fps, workload,
-                producing && (count > previous || measured.pressured), recoveryEvidenceClear = measured.recoveryClear,
-                localEvidence = measured.state, appliedFps = workloadTargets[pipeline.id] ?: pipeline.output.fps,
+                producing && (count > previous || measured.pressured), recoveryEvidenceClear = measured.recoveryClear && timestamp.recoveryClear,
+                localEvidence = if (timestamp.recoveryClear) measured.state else RuntimeWorkloadEvidence.State.UNKNOWN, appliedFps = workloadTargets[pipeline.id] ?: pipeline.output.fps,
                 sceneRevision = com.jubersaleem.mobilegamingstreamer.scene.ReferenceScenes.programmeRevision,
-                captureWidth = sourceWidth, captureHeight = sourceHeight, indications = measured.indications,
+                captureWidth = sourceWidth, captureHeight = sourceHeight, previewAttached = previewAttached,
+                indications = measured.indications,
                 encodedCadence = window?.let { EncoderCadenceTracker.Observation(it.endMs,
-                    it.endMs - it.startMs, it.frames, it.fps) })
+                    it.endMs - it.startMs, it.frames, it.fps) }, videoTimestamp = timestamp)
         }
         val audio = audioProgress.sample(now, audioSampleRate)
         val captureAudio = audioInputProgress(audioSource, now)
@@ -364,8 +369,8 @@ internal class DualOutputEngine(
     // ---- audio: encoded ONCE, fanned out ----------------------------
     // Encoding audio per pipeline would capture the microphone twice and
     // run two independent clocks, which drifts the two outputs apart.
-    // One AAC stream shared by every transport keeps A/V aligned by
-    // construction and halves the audio cost.
+    // One AAC stream is shared by every transport; this alone does not
+    // establish A/V alignment or audible receiver playback.
     private var audioEncoder: AudioEncoder? = null
     @Volatile private var audioInfo: android.media.MediaFormat? = null
 

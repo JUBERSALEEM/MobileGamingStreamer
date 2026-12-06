@@ -47,7 +47,7 @@ class MultistreamSetup(unittest.TestCase):
         self.assertIn('if (groups.size == 1)', router)
         self.assertIn('Route.SHARED_ENCODER', router)
         self.assertIn('DualOutputPlan.MAX_INDEPENDENT_PIPELINES', router)
-        self.assertIn('for (extra in extraClients)', (P / 'capture/MultiRtmpStream.kt').read_text())
+        self.assertIn('for (output in extraOutputs)', (P / 'capture/MultiRtmpStream.kt').read_text())
     def test_handoff_revalidates_and_never_substitutes_another_custom_endpoint(self):
         self.assertIn("val handoffBlock = LiveSelectionPolicy.blockReason(", A)
         resolve = A.split("private fun resolveDestinationPlan(", 1)[1].split("val planned =", 1)[0]

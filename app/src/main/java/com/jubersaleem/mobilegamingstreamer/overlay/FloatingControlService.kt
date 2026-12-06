@@ -209,7 +209,9 @@ class FloatingControlService : Service() {
             // Activity provisioning messages are patches, NOT complete service
             // snapshots. Missing extras must never erase live confirmation or stats.
             if (!intent.hasExtra(RtmpBroadcastService.EXTRA_STATUS_SESSION_WALL_START)) {
-                if (!broadcastActive && !directLiveConfirmed) {
+                if (!broadcastActive && !directLiveConfirmed &&
+                    com.jubersaleem.mobilegamingstreamer.capture.CaptureOwnership.gate.holder() !=
+                        com.jubersaleem.mobilegamingstreamer.capture.CaptureOwner.BROADCAST) {
                     displayedAttempt = intent.getStringExtra(StartupPipeline.EXTRA_ATTEMPT)?.takeIf { it.isNotBlank() }
                     directPhase = intent.getStringExtra(RtmpBroadcastService.EXTRA_STATUS_DIRECT_PHASE) ?: directPhase
                     directPhaseDetail = intent.getStringExtra(RtmpBroadcastService.EXTRA_STATUS_DIRECT_DETAIL) ?: directPhaseDetail
@@ -1537,12 +1539,18 @@ class FloatingControlService : Service() {
         val prefs = getSharedPreferences(RtmpBroadcastService.STATE_PREFS, MODE_PRIVATE)
         val savedActive = prefs.getBoolean(RtmpBroadcastService.KEY_ACTIVE, false)
         val heartbeat = prefs.getLong(RtmpBroadcastService.KEY_HEARTBEAT, 0L)
-        val sessionFresh = heartbeat > 0L && System.currentTimeMillis() - heartbeat <= 8_000L
-        broadcastActive = savedActive && sessionFresh
-        if (sessionFresh && (savedActive || displayedAttempt == null))
+        val observation = com.jubersaleem.mobilegamingstreamer.capture.ServiceHeartbeatObservation.assess(
+            savedActive, heartbeat, System.currentTimeMillis())
+        val sessionFresh = observation == com.jubersaleem.mobilegamingstreamer.capture.ServiceHeartbeatObservation.State.ACTIVE
+        broadcastActive = sessionFresh
+        val broadcastOwnsCapture = com.jubersaleem.mobilegamingstreamer.capture.CaptureOwnership.gate.holder() ==
+            com.jubersaleem.mobilegamingstreamer.capture.CaptureOwner.BROADCAST
+        if (sessionFresh && (savedActive || displayedAttempt == null) || savedActive && broadcastOwnsCapture)
+            // A stale token is harmless: the service rechecks it at delivery.
+            // This keeps intentional stop reachable while heartbeat is delayed.
             displayedAttempt = prefs.getString(StartupPipeline.ATTEMPT, null)?.takeIf { it.isNotBlank() }
         broadcastMessage = if (savedActive && !sessionFresh) {
-            "Previous broadcast session ended unexpectedly"
+            "Broadcast status unavailable; waiting for service update"
         } else {
             prefs.getString(RtmpBroadcastService.KEY_MESSAGE, "Broadcast setup ready") ?: "Broadcast setup ready"
         }

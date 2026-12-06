@@ -26,6 +26,21 @@ class StopSessionWiring(unittest.TestCase):
         stop = activity.split('private fun onStopLive()', 1)[1].split('override fun onResume()', 1)[0]
         self.assertIn('putString(StartupPipeline.CANCELLED, attemptToStop)', stop)
         self.assertIn('requestStopForAttempt(this, attemptToStop)', stop)
+    def test_recreated_activity_never_mutates_service_truth_on_delayed_heartbeat(self):
+        restore = activity.split('private fun restoreBroadcastState()', 1)[1].split('override fun onStop()', 1)[0]
+        self.assertIn('ServiceHeartbeatObservation.assess(', restore)
+        self.assertNotIn('putBoolean(RtmpBroadcastService.KEY_ACTIVE', restore)
+        self.assertNotIn('putLong(RtmpBroadcastService.KEY_BITRATE', restore)
+        self.assertIn('ServiceHeartbeatObservation.assess(', overlay)
+        start = activity.split('private fun acknowledgeGoLiveTap(', 1)[1].split('val referenceSharing', 1)[0]
+        self.assertIn('CaptureOwnership.gate.holder()', start)
+        self.assertIn('CaptureOwner.BROADCAST', start)
+        receiver = activity.split('private val broadcastStatusReceiver', 1)[1].split('pendingCrashReport =', 1)[0]
+        self.assertIn('EXTRA_STATUS_SESSION_WALL_START', receiver)
+        self.assertIn('CaptureOwner.BROADCAST', receiver)
+        patch = overlay.split('if (!intent.hasExtra(RtmpBroadcastService.EXTRA_STATUS_SESSION_WALL_START))', 1)[1].split('return', 1)[0]
+        self.assertIn('CaptureOwner.BROADCAST', patch)
+
     def test_notification_identity_is_unique_and_scoped(self):
         notification = service.split('private fun notification(', 1)[1].split('val aggregate =', 1)[0]
         self.assertIn('StopCommandIntent.notification(this, startupAttempt)', notification)

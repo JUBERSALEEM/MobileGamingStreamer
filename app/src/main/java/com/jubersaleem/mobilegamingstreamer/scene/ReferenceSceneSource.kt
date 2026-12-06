@@ -37,6 +37,7 @@ class ReferenceSceneSource(context: Context, private val projection: MediaProjec
     @Volatile var onFreshCaptureFrame: (() -> Unit)? = null
     /** Read the current session's synchronized local codec counter, never receiver state. */
     @Volatile internal var encodedFrameCount: (() -> Long)? = null
+    @Volatile internal var encodedOutputSnapshot: (() -> com.jubersaleem.mobilegamingstreamer.capture.EncoderOutputCounter.Snapshot)? = null
     @Volatile internal var audioProgress: ((Long) -> com.jubersaleem.mobilegamingstreamer.capture.AudioEncodedProgress.Result)? = null
     @Volatile internal var audioCaptureProgress: ((Long) -> com.jubersaleem.mobilegamingstreamer.capture.AudioCaptureProgress.State?)? = null
     @Synchronized fun releaseCompletion(): CompletableFuture<Unit> = shutdown
@@ -96,6 +97,7 @@ class ReferenceSceneSource(context: Context, private val projection: MediaProjec
         var appliedFps = fps
         val workloadEvidence = com.jubersaleem.mobilegamingstreamer.capture.RuntimeWorkloadEvidence()
         val encodedCadence = com.jubersaleem.mobilegamingstreamer.capture.EncoderCadenceTracker()
+        val videoTimestampEvidence = com.jubersaleem.mobilegamingstreamer.capture.VideoTimestampEvidence()
         var hasFrame = false
         var reportedFirstFrame = false
         var callbackRegistered = false
@@ -211,7 +213,9 @@ class ReferenceSceneSource(context: Context, private val projection: MediaProjec
                             com.jubersaleem.mobilegamingstreamer.capture.CaptureFrameHealth.State.STOPPING -> false
                             else -> null
                         }
-                        val encoded = encodedFrameCount?.invoke()
+                        val encodedSnapshot = encodedOutputSnapshot?.invoke()
+                        val encoded = encodedSnapshot?.frames ?: encodedFrameCount?.invoke()
+                        val timestamp = encodedSnapshot?.let { videoTimestampEvidence.sample(budgetAt, it) }
                         val measured = workloadEvidence.sample(budgetAt, appliedFps,
                             com.jubersaleem.mobilegamingstreamer.capture.RuntimeWorkloadEvidence.Counts(
                                 offeredFrames, submittedFrames, encoded ?: 0L, presented = submittedFrames),
@@ -225,10 +229,12 @@ class ReferenceSceneSource(context: Context, private val projection: MediaProjec
                                 "shared", fps, outWidth.toLong() * outHeight * fps, swapPressure || measured.pressured,
                                 sharesNetworkEncoder = true, hasMailbox = false,
                                 encodedCadence = encoded?.let { encodedCadence.sample(budgetAt, it) },
-                                recoveryEvidenceClear = measured.recoveryClear, localEvidence = measured.state,
+                                recoveryEvidenceClear = measured.recoveryClear && timestamp?.recoveryClear == true,
+                                localEvidence = if (timestamp?.recoveryClear == true) measured.state else com.jubersaleem.mobilegamingstreamer.capture.RuntimeWorkloadEvidence.State.UNKNOWN,
                                 appliedFps = appliedFps, sceneRevision = ReferenceScenes.programmeRevision,
                                 captureWidth = captureWidth, captureHeight = captureHeight,
-                                indications = measured.indications)), captureOk, combinedAudio,
+                                previewAttached = com.jubersaleem.mobilegamingstreamer.capture.NativeScenePreviewRegistry.isAttached(),
+                                indications = measured.indications, videoTimestamp = timestamp)), captureOk, combinedAudio,
                             com.jubersaleem.mobilegamingstreamer.capture.AsiCoordinator.AudioLegs(budgetAt, captureAudio,
                                 audio?.state ?: com.jubersaleem.mobilegamingstreamer.capture.AudioEncodedProgress.State.UNKNOWN))
                         asi.executeWorkload(evaluation, { android.os.SystemClock.elapsedRealtime() }) { accepted ->

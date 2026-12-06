@@ -5,7 +5,7 @@ import org.junit.Test
 
 class LocalWorkloadQualificationTest {
     private val group = LocalWorkloadQualification.Group("a", 1920L * 1080 * 60, 60, 60, 1, 0,
-        RuntimeWorkloadEvidence.State.OBSERVED_SUSTAINED)
+        RuntimeWorkloadEvidence.State.OBSERVED_SUSTAINED, 1920, 1080, false)
     private fun LocalWorkloadQualification.tick(now: Long, groups: List<LocalWorkloadQualification.Group> = listOf(group),
         capture: Boolean? = true, memory: Boolean = true, thermal: AsiCoordinator.Risk = AsiCoordinator.Risk.CLEAR,
         network: AsiCoordinator.Risk = AsiCoordinator.Risk.CLEAR) = sample(now, groups, capture, memory, thermal, network, AudioEncodedProgress.State.LOCAL_PROGRESS)
@@ -21,6 +21,24 @@ class LocalWorkloadQualificationTest {
         assertEquals(0L, q.tick(248_000).observedMs)
         q.reset()
         assertEquals(LocalWorkloadQualification.State.UNKNOWN, q.current().state)
+    }
+    @Test fun reducedAppliedRateCannotQualifyTheRequestedProfile() {
+        val q = LocalWorkloadQualification()
+        for (t in 0L..180_000L step 2_000) q.tick(t, listOf(group.copy(appliedFps = 30)))
+        assertEquals(LocalWorkloadQualification.State.OBSERVING, q.current().state)
+        assertEquals(0L, q.current().observedMs)
+        assertEquals(emptyList<LocalWorkloadQualification.Envelope>(), q.current().envelope)
+        assertEquals(0L, q.tick(182_000).observedMs)
+    }
+    @Test fun captureAndPreviewChangesRetireTheLocalEnvelope() {
+        val q = LocalWorkloadQualification()
+        for (t in 0L..120_000L step 2_000) q.tick(t)
+        assertEquals(1920, q.current().envelope.single().captureWidth)
+        assertEquals(0L, q.tick(122_000, listOf(group.copy(captureWidth = 1080, captureHeight = 1920))).observedMs)
+        assertEquals(emptyList<LocalWorkloadQualification.Envelope>(), q.current().envelope)
+        assertEquals(0L, q.tick(124_000, listOf(group.copy(previewAttached = true))).observedMs)
+        assertEquals(LocalWorkloadQualification.State.UNKNOWN, q.tick(126_000, listOf(group.copy(previewAttached = null))).state)
+        assertEquals(LocalWorkloadQualification.State.UNKNOWN, q.tick(128_000, listOf(group.copy(captureWidth = 0))).state)
     }
     @Test fun sparseIntermediateOrMissingInputsCannotQualify() {
         val q = LocalWorkloadQualification()
@@ -45,7 +63,8 @@ class LocalQualificationCoordinatorIntegrationTest {
     @Test fun coordinatorPublishesInvalidatesAndCannotLeakAcrossSessions() {
         val asi = AsiCoordinator()
         val sample = AsiCoordinator.WorkloadSample("one", 60, 1920L * 1080 * 60, false,
-            localEvidence = RuntimeWorkloadEvidence.State.OBSERVED_SUSTAINED)
+            localEvidence = RuntimeWorkloadEvidence.State.OBSERVED_SUSTAINED,
+            captureWidth = 1920, captureHeight = 1080, previewAttached = false)
         for (time in 0L..130_000L step 2_000) {
             asi.observeMemory(time, false)
             asi.updateThermal(time, AsiCoordinator.ThermalInput(0, time, .3f, time, 60))
@@ -63,7 +82,8 @@ class LocalQualificationCoordinatorIntegrationTest {
     @Test fun sharedIntermediateNeverBecomesSustained() {
         val asi = AsiCoordinator()
         val sample = AsiCoordinator.WorkloadSample("shared", 30, 1280L * 720 * 30, false,
-            sharesNetworkEncoder = true, hasMailbox = false, localEvidence = RuntimeWorkloadEvidence.State.LOCAL_PROGRESS)
+            sharesNetworkEncoder = true, hasMailbox = false, localEvidence = RuntimeWorkloadEvidence.State.LOCAL_PROGRESS,
+            captureWidth = 1280, captureHeight = 720, previewAttached = false)
         for (time in 0L..140_000L step 2_000) {
             asi.observeMemory(time, false)
             asi.updateThermal(time, AsiCoordinator.ThermalInput(0, time, .3f, time, 30))

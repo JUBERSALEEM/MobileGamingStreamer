@@ -549,7 +549,7 @@ class OutputPipeline(
                                     // MediaCodec contract guarantees before
                                     // the first frame; that path sends them.
                                 } else {
-                                    encoderOutputCounter.record(info.size)
+                                    encoderOutputCounter.record(info.size, info.presentationTimeUs)
                                     fanout { member -> member.acceptEncoded(buffer.duplicate(), info) }
                                 }
                             }

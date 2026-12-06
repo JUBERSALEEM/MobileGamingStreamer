@@ -3,15 +3,24 @@ package com.jubersaleem.mobilegamingstreamer.capture
 /** Counts compressed access units once per codec, before fanout or transport drops.
  * A snapshot is coherent across frames and bytes. The counter never captures media. */
 internal class EncoderOutputCounter {
-    data class Snapshot(val frames: Long, val bytes: Long)
+    data class Snapshot(val frames: Long, val bytes: Long, val timestamped: Long = 0,
+        val lastPtsUs: Long? = null, val nonMonotonic: Long = 0)
     private var frames = 0L
     private var bytes = 0L
-    @Synchronized fun record(size: Int) {
+    private var timestamped = 0L
+    private var lastPtsUs: Long? = null
+    private var nonMonotonic = 0L
+    @Synchronized fun record(size: Int, ptsUs: Long? = null) {
         if (size <= 0) return
         frames++
         bytes += size.toLong()
+        if (ptsUs != null && ptsUs >= 0) {
+            if (lastPtsUs?.let { ptsUs <= it } == true) nonMonotonic++
+            lastPtsUs = ptsUs
+            timestamped++
+        }
     }
-    @Synchronized fun snapshot() = Snapshot(frames, bytes)
+    @Synchronized fun snapshot() = Snapshot(frames, bytes, timestamped, lastPtsUs, nonMonotonic)
 }
 
 /** Bounded deltas; reset/out-of-order/sparse observations are never extrapolated.

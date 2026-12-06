@@ -447,6 +447,11 @@ class MainActivity : ComponentActivity() {
     private val broadcastStatusReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent?.action != RtmpBroadcastService.ACTION_STATUS) return
+            // Activity provisioning broadcasts are partial patches. Never let
+            // them erase the active service snapshot during delayed delivery.
+            if (!intent.hasExtra(RtmpBroadcastService.EXTRA_STATUS_SESSION_WALL_START) &&
+                (broadcastActive || com.jubersaleem.mobilegamingstreamer.capture.CaptureOwnership.gate.holder() ==
+                    com.jubersaleem.mobilegamingstreamer.capture.CaptureOwner.BROADCAST)) return
             pendingCrashReport = CrashCapture.pendingReport(this@MainActivity)
             broadcastActive = intent.getBooleanExtra(RtmpBroadcastService.EXTRA_STATUS_ACTIVE, false)
             status = intent.getStringExtra(RtmpBroadcastService.EXTRA_STATUS_MESSAGE) ?: status
@@ -560,12 +565,13 @@ class MainActivity : ComponentActivity() {
         val prefs = getSharedPreferences(RtmpBroadcastService.STATE_PREFS, MODE_PRIVATE)
         val savedActive = prefs.getBoolean(RtmpBroadcastService.KEY_ACTIVE, false)
         val heartbeat = prefs.getLong(RtmpBroadcastService.KEY_HEARTBEAT, 0L)
-        val sessionFresh = heartbeat > 0L && System.currentTimeMillis() - heartbeat <= 8_000L
-        broadcastActive = savedActive && sessionFresh
+        val observation = com.jubersaleem.mobilegamingstreamer.capture.ServiceHeartbeatObservation.assess(
+            savedActive, heartbeat, System.currentTimeMillis())
+        broadcastActive = observation == com.jubersaleem.mobilegamingstreamer.capture.ServiceHeartbeatObservation.State.ACTIVE
         broadcastStarting = false
-        status = if (savedActive && !sessionFresh) {
-            prefs.edit().putBoolean(RtmpBroadcastService.KEY_ACTIVE, false).putLong(RtmpBroadcastService.KEY_BITRATE, 0L).apply()
-            "Previous broadcast ended unexpectedly"
+        status = if (observation == com.jubersaleem.mobilegamingstreamer.capture.ServiceHeartbeatObservation.State.UNKNOWN) {
+            // A delayed heartbeat cannot authorize an Activity to rewrite service truth.
+            "Broadcast status unavailable; waiting for service update"
         } else {
             prefs.getString(RtmpBroadcastService.KEY_MESSAGE, "Ready to stream") ?: "Ready to stream"
         }
@@ -1991,6 +1997,11 @@ class MainActivity : ComponentActivity() {
     /** Render the accepted tap before preflight starts. No API work in this callback. */
     private fun acknowledgeGoLiveTap(confirmed: Boolean = false) {
         if (designerHandoff || broadcastActive || broadcastStarting) return
+        if (com.jubersaleem.mobilegamingstreamer.capture.CaptureOwnership.gate.holder() ==
+            com.jubersaleem.mobilegamingstreamer.capture.CaptureOwner.BROADCAST) {
+            status = "Broadcast capture is still owned by the service; wait for its status or stop it explicitly."
+            return
+        }
         val referenceSharing = com.arcstream.studio.capture.ScreenCaptureRegistry.diagnostics.value.sessionState
         if (referenceSharing in listOf("starting", "capturing") ||
             com.jubersaleem.mobilegamingstreamer.capture.CaptureOwnership.gate.holder() ==
@@ -2417,8 +2428,11 @@ class MainActivity : ComponentActivity() {
         // has a fresh live snapshot. Do not overwrite its lifecycle in prefs.
         val serviceState = getSharedPreferences(RtmpBroadcastService.STATE_PREFS, MODE_PRIVATE)
         val serviceHeartbeat = serviceState.getLong(RtmpBroadcastService.KEY_HEARTBEAT, 0L)
-        if (serviceState.getBoolean(RtmpBroadcastService.KEY_ACTIVE, false) &&
-            System.currentTimeMillis() - serviceHeartbeat in 0L..8_000L) return
+        if (com.jubersaleem.mobilegamingstreamer.capture.CaptureOwnership.gate.holder() ==
+            com.jubersaleem.mobilegamingstreamer.capture.CaptureOwner.BROADCAST ||
+            com.jubersaleem.mobilegamingstreamer.capture.ServiceHeartbeatObservation.assess(
+                serviceState.getBoolean(RtmpBroadcastService.KEY_ACTIVE, false), serviceHeartbeat,
+                System.currentTimeMillis()) == com.jubersaleem.mobilegamingstreamer.capture.ServiceHeartbeatObservation.State.ACTIVE) return
         if (outcome.phase == directPhase && outcome.detail == directPhaseDetail) return
         directPhase = outcome.phase
         directPhaseDetail = outcome.detail

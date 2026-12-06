@@ -9,9 +9,13 @@ internal class LocalWorkloadQualification {
     enum class State { UNKNOWN, OBSERVING, LOCAL_WINDOW, PRESSURED, INCONCLUSIVE }
     data class Group(val id: String, val pixelsPerSecond: Long, val requestedFps: Int,
         val appliedFps: Int, val sceneRevision: Long, val bitrateCommand: Long,
-        val evidence: RuntimeWorkloadEvidence.State?)
+        val evidence: RuntimeWorkloadEvidence.State?, val captureWidth: Int = 0, val captureHeight: Int = 0,
+        val previewAttached: Boolean? = null)
+    /** This context is a recent local observation, not a transferable device ceiling. */
+    data class Envelope(val id: String, val requestedPixelsPerSecond: Long, val requestedFps: Int,
+        val appliedFps: Int, val captureWidth: Int, val captureHeight: Int, val previewAttached: Boolean)
     data class Result(val state: State = State.UNKNOWN, val sampledAtMs: Long? = null,
-        val observedMs: Long = 0, val groups: Int = 0)
+        val observedMs: Long = 0, val groups: Int = 0, val envelope: List<Envelope> = emptyList())
     private data class Context(val groups: List<Group>)
     private var context: Context? = null
     private var first: Long? = null
@@ -35,7 +39,9 @@ internal class LocalWorkloadQualification {
             pressure -> State.PRESSURED
             groups.isEmpty() || audio == AudioEncodedProgress.State.UNKNOWN || capture != true || !memoryClear || thermal != AsiCoordinator.Risk.CLEAR || network != AsiCoordinator.Risk.CLEAR -> State.UNKNOWN
             audio != AudioEncodedProgress.State.LOCAL_PROGRESS -> State.OBSERVING
-            groups.any { it.pixelsPerSecond <= 0 || it.requestedFps <= 0 || it.appliedFps <= 0 } -> State.UNKNOWN
+            groups.any { it.pixelsPerSecond <= 0 || it.requestedFps <= 0 || it.appliedFps <= 0 ||
+                it.captureWidth <= 0 || it.captureHeight <= 0 || it.previewAttached == null } -> State.UNKNOWN
+            groups.any { it.appliedFps != it.requestedFps } -> State.OBSERVING
             groups.any { it.evidence == RuntimeWorkloadEvidence.State.LOCAL_PROGRESS } -> State.INCONCLUSIVE
             groups.any { it.evidence != RuntimeWorkloadEvidence.State.OBSERVED_SUSTAINED } -> State.OBSERVING
             else -> null
@@ -46,7 +52,12 @@ internal class LocalWorkloadQualification {
         }
         if (stable != context) { context = stable; first = now }
         val elapsed = now - checkNotNull(first)
-        return Result(if (elapsed >= 120_000) State.LOCAL_WINDOW else State.OBSERVING,
-            now, elapsed, groups.size).also { result = it }
+        val qualified = elapsed >= 120_000
+        val envelope = if (!qualified) emptyList() else ordered.map {
+            Envelope(it.id, it.pixelsPerSecond, it.requestedFps, it.appliedFps,
+                it.captureWidth, it.captureHeight, checkNotNull(it.previewAttached))
+        }
+        return Result(if (qualified) State.LOCAL_WINDOW else State.OBSERVING,
+            now, elapsed, groups.size, envelope).also { result = it }
     }
 }

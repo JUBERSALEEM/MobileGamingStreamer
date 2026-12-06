@@ -28,6 +28,25 @@ class ProductWiring(unittest.TestCase):
         self.assertIn('audioCaptureProgress = { audioInputProgress(activeAudioSource, it) }', service)
         self.assertIn('sample.audio == AudioEncodedProgress.State.LOCAL_PROGRESS', learning)
 
+    def test_codec_timestamps_and_qualification_context_reach_both_routes(self):
+        source = read('scene/ReferenceSceneSource.kt')
+        engine = read('capture/DualOutputEngine.kt')
+        stream = read('capture/MultiRtmpStream.kt')
+        pipeline = read('capture/OutputPipeline.kt')
+        service = read('capture/RtmpBroadcastService.kt')
+        coordinator = read('capture/AsiCoordinator.kt')
+        self.assertIn('encoderOutputCounter.record(info.size, info.presentationTimeUs)', stream)
+        self.assertIn('encoderOutputCounter.record(info.size, info.presentationTimeUs)', pipeline)
+        self.assertIn('encodedOutputSnapshot = { active.encodedOutputSnapshot() }', service)
+        self.assertIn('encodedOutputSnapshot = { stream.encodedOutputSnapshot() }', service)
+        for route in (source, engine):
+            self.assertIn('videoTimestampEvidence', route)
+            self.assertIn('videoTimestamp = timestamp', route)
+            self.assertIn('previewAttached =', route)
+            self.assertIn('captureWidth =', route)
+            self.assertIn('captureHeight =', route)
+        self.assertIn('timestampClear(it)', coordinator)
+
     def test_custom_mode_fenced_from_review_to_actual_runtime(self):
         activity = read('MainActivity.kt')
         service = read('capture/RtmpBroadcastService.kt')
@@ -79,8 +98,9 @@ class ProductWiring(unittest.TestCase):
         self.assertGreater(worker.index('presented.incrementAndGet()'), worker.index('check(EGL14.eglSwapBuffers(display, window))'))
         self.assertIn('recoveryEvidenceClear = measured.recoveryClear', engine)
         self.assertIn('count > previous || measured.pressured', engine)
-        self.assertIn('!input.recoveryEvidenceClear', asi)
-        self.assertIn('!it.backpressured && it.recoveryEvidenceClear', asi)
+        self.assertIn('input.recoveryEvidenceClear &&', asi)
+        self.assertIn('!groupEvidenceClear(input, now)', asi)
+        self.assertIn('!it.backpressured && groupEvidenceClear(it, checkedAt)', asi)
         self.assertIn('workloadDetails.getValue(id)', engine)
 
     def test_shared_scene_receives_its_stream_counter_for_start_and_reattach(self):
@@ -243,7 +263,7 @@ class ProductWiring(unittest.TestCase):
         shared = read('scene/ReferenceSceneSource.kt')
         effect = read('capture/FpsOutputEffect.kt')
         self.assertIn('samples.forEach { fpsOutputEffect.observe(it.id, now, it.encodedCadence) }', coordinator)
-        self.assertIn('it.recoveryEvidenceClear && fpsOutputEffect.clearForRecovery(it.id, now)', coordinator)
+        self.assertIn('it.recoveryEvidenceClear && timestampClear(it) && fpsOutputEffect.clearForRecovery(it.id, now)', coordinator)
         self.assertIn('!fpsOutputEffect.clearForRecovery(id, now)', coordinator)
         self.assertIn('fpsOutputEffect.clearForRecovery(group, checkedAt)', coordinator)
         self.assertIn('encodedCadence = window?.let', independent)

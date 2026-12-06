@@ -86,12 +86,24 @@ class MultistreamHardening(unittest.TestCase):
     def test_shared_encoder_late_outputs_replay_cached_metadata(self):
         shared = (CAPTURE / "MultiRtmpStream.kt").read_text()
         register = function(shared, "fun addExtraOutput(", "/** Extra-output handles")
-        self.assertLess(register.index("latestVideoInfo?.let"), register.index("extraClients.add(client)"))
-        self.assertLess(register.index("latestAudioInfo?.let"), register.index("extraClients.add(client)"))
+        self.assertLess(register.index("latestVideoInfo?.let"), register.index("extraOutputs.add(ExtraOutput(client,"))
+        self.assertLess(register.index("latestAudioInfo?.let"), register.index("extraOutputs.add(ExtraOutput(client,"))
         self.assertIn("latestAudioInfo = sampleRate to isStereo", shared)
         self.assertIn("latestVideoInfo = VideoInfo(copy(sps)", shared)
         self.assertIn("@Synchronized\n    fun addExtraOutput", shared)
         self.assertIn("@Synchronized\n    override fun onVideoInfoImp", shared)
+
+    def test_dormant_extra_skips_frames_but_retains_metadata_and_reconnect(self):
+        shared = (CAPTURE / "MultiRtmpStream.kt").read_text()
+        start = function(shared, "fun startExtraStream(", "/** Detach one extra output")
+        self.assertLess(start.index("output.gate.activate()"), start.index("client.connect(endPoint)"))
+        for name, end, send in [("override fun getAudioDataImp", "override fun onVideoInfoImp", "extra.sendAudio"),
+                                ("override fun getVideoDataImp", None, "extra.sendVideo")]:
+            segment = shared.split(name, 1)[1]
+            if end: segment = segment.split(end, 1)[0]
+            self.assertLess(segment.index("if (!output.gate.active) continue"), segment.index(send))
+        self.assertIn("extra.setVideoInfo(sps, pps, vps)", shared)
+        self.assertIn("extra.setAudioInfo(sampleRate, isStereo)", shared)
 
     def test_pipeline_release_has_an_idempotent_guard(self):
         release = PIPELINE.split("fun release()", 1)[1]

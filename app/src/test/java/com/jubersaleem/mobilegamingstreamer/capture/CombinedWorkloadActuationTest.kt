@@ -93,7 +93,8 @@ class CombinedWorkloadActuationTest {
             asi.updateNetwork(time, AsiCoordinator.NetworkInput(true, AsiCoordinator.BitrateAction.HOLD,
                 4_000_000, 4_000_000, null, "local progress", healthy = true))
             val group = AsiCoordinator.WorkloadSample("shared", 30, 1000, true, sharesNetworkEncoder = true,
-                hasMailbox = false, localEvidence = RuntimeWorkloadEvidence.State.OBSERVED_SUSTAINED)
+                hasMailbox = false, localEvidence = RuntimeWorkloadEvidence.State.OBSERVED_SUSTAINED,
+                captureWidth = 1920, captureHeight = 1080, previewAttached = false)
             val plan = asi.evaluateWorkload(time, listOf(group), true, AudioEncodedProgress.State.LOCAL_PROGRESS)
             assertEquals(WorkloadAssessment.State.PRESSURED, plan.plan.workloadAssessment.state)
             assertEquals(LocalWorkloadQualification.State.OBSERVING, plan.plan.localWorkload.state)

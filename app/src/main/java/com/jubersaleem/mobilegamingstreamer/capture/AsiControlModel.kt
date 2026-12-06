@@ -85,6 +85,10 @@ internal object AsiControlModel {
             LocalWorkloadQualification.State.INCONCLUSIVE -> "Intermediate encoder path; matched frames and sustained capacity unproven"
         }
         workload += Row("Local workload assessment", localDescription)
+        if (localFresh && local.state == LocalWorkloadQualification.State.LOCAL_WINDOW) local.envelope.forEach { envelope ->
+            workload += Row("Observed local context · ${envelope.id}",
+                "${envelope.requestedPixelsPerSecond} requested pixels/s · ${envelope.appliedFps}/${envelope.requestedFps} fps applied/requested · capture ${envelope.captureWidth}×${envelope.captureHeight} · preview ${if (envelope.previewAttached) "attached" else "detached"}; not a device capacity or receiver guarantee")
+        }
         val combined = plan.workloadAssessment
         val combinedFresh = now >= combined.atMs && now - combined.atMs <= 5_000 && combined.groups.isNotEmpty()
         workload += Row("Combined A/V inputs", if (!combinedFresh) "Unknown or stale" else
@@ -96,6 +100,14 @@ internal object AsiControlModel {
             workload += Row("Workload plans", "$capped of ${plan.groups.size} constrained; effect not verified here")
         }
         groupInputs.forEach { group ->
+            val timestamps = group.videoTimestamp?.takeIf { now >= it.atMs && now - it.atMs <= 5_000 }
+            val timestampText = when (timestamps?.state) {
+                VideoTimestampEvidence.State.LOCAL_PROGRESS -> "Local video codec timestamps advancing"
+                VideoTimestampEvidence.State.NON_MONOTONIC -> "Non-monotonic local video timestamps observed; may be codec reordering"
+                VideoTimestampEvidence.State.OBSERVING -> "Observing local video timestamps"
+                else -> "Unknown or stale"
+            }
+            workload += Row("Video timestamps · ${group.id}", "$timestampText; not audio/video sync or receiver evidence")
             val cadence = group.encodedCadence
             if (cadence != null && now >= cadence.atMs && now - cadence.atMs <= 5_000) {
                 workload += Row("Codec cadence · ${group.id}",

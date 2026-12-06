@@ -21,4 +21,20 @@ class OptionalOutputGateTest {
         assertTrue(gate.active)
         assertEquals(201, primary); assertEquals(101, secondary)
     }
+    @Test fun eachDestinationSkipsOnlyItsOwnDormantPacketCalls() {
+        val gates = List(3) { OptionalOutputGate() }
+        val video = IntArray(3)
+        val audio = IntArray(3)
+        fun packets() { gates.forEachIndexed { i, gate -> if (gate.active) { video[i]++; audio[i]++ } } }
+        repeat(1_000) { packets() }
+        gates[1].activate()
+        repeat(1_000) { packets() }
+        gates[2].activate()
+        repeat(1_000) { packets() }
+        assertEquals(listOf(0, 2_000, 1_000), video.toList())
+        assertEquals(video.toList(), audio.toList())
+        // Repeated activation cannot block a retry or affect siblings.
+        gates[1].activate(); packets()
+        assertEquals(listOf(0, 2_001, 1_001), video.toList())
+    }
 }

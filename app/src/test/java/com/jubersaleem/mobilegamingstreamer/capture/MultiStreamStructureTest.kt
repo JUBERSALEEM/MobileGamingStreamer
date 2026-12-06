@@ -53,7 +53,7 @@ class MultiStreamStructureTest {
         // registry (thread-safe: attach on main, fan-out on encoder
         // threads), with per-output handles and lifecycle.
         val engine = src("capture/MultiRtmpStream.kt")
-        assertTrue(engine.contains("extraClients = CopyOnWriteArrayList<RtmpClient>()"))
+        assertTrue(engine.contains("extraOutputs = CopyOnWriteArrayList<ExtraOutput>()"))
         assertTrue(engine.contains("fun addExtraOutput(checker: ConnectChecker): Int"))
         assertTrue(engine.contains("fun getExtraStreamClient(index: Int): RtmpStreamClient?"))
         assertTrue(engine.contains("fun startExtraStream(index: Int, endPoint: String)"))

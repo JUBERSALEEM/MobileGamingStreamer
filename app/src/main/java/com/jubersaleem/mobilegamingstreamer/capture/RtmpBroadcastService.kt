@@ -1673,6 +1673,7 @@ class RtmpBroadcastService : Service() {
             val newVideo = buildVideoSource(newProjection)
             (newVideo as? com.jubersaleem.mobilegamingstreamer.scene.ReferenceSceneSource)?.apply {
                 encodedFrameCount = { active.encodedFrameCount() }
+                encodedOutputSnapshot = { active.encodedOutputSnapshot() }
                 audioProgress = { active.sampleAudioProgress(it) }
                 audioCaptureProgress = { audioInputProgress(activeAudioSource, it) }
             }
@@ -2427,6 +2428,7 @@ class RtmpBroadcastService : Service() {
             )
             (videoSource as? com.jubersaleem.mobilegamingstreamer.scene.ReferenceSceneSource)?.apply {
                 encodedFrameCount = { stream.encodedFrameCount() }
+                encodedOutputSnapshot = { stream.encodedOutputSnapshot() }
                 audioProgress = { stream.sampleAudioProgress(it) }
                 audioCaptureProgress = { audioInputProgress(activeAudioSource, it) }
             }
