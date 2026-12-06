@@ -39,7 +39,8 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
         /** Codec output events in a bounded recent window, not receiver playback or proof of pacing. */
         val encodedCadence: EncoderCadenceTracker.Observation? = null,
         val recoveryEvidenceClear: Boolean = true,
-        val videoTimestamp: VideoTimestampEvidence.Result? = null)
+        val videoTimestamp: VideoTimestampEvidence.Result? = null,
+        val captureCadence: CaptureCadenceTracker.Observation? = null)
     /** One raw encoder/render sample. The shared route does not own a mailbox. */
     data class WorkloadSample(val id: String, val requestedFps: Int, val pixelsPerSecond: Long,
         val backpressured: Boolean, val sharesNetworkEncoder: Boolean = false,
@@ -49,7 +50,8 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
         val appliedFps: Int = requestedFps, val sceneRevision: Long = 0,
         val captureWidth: Int = 0, val captureHeight: Int = 0, val previewAttached: Boolean? = null,
         val indications: Set<RuntimeWorkloadEvidence.Indication> = emptySet(),
-        val videoTimestamp: VideoTimestampEvidence.Result? = null)
+        val videoTimestamp: VideoTimestampEvidence.Result? = null,
+        val captureCadence: CaptureCadenceTracker.Observation? = null)
     data class WorkloadEvaluation(val plan: Plan, val explanations: Map<String, String>, val accepted: Boolean = true)
     data class ThermalEvaluation(val plan: Plan, val preview: ThermalWorkloadPolicy.Budget)
     data class NetworkEvaluation(val plan: Plan, val proposalReason: String)
@@ -551,7 +553,7 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
             GroupInput(it.id, it.requestedFps, if (automaticWorkload) fps.getValue(it.id).fps else it.requestedFps,
                 if (automaticWorkload) decisions[it.id]?.slots ?: 2 else 2,
                 it.backpressured, it.sharesNetworkEncoder, it.encodedCadence,
-                it.recoveryEvidenceClear && timestampClear(it) && fpsOutputEffect.clearForRecovery(it.id, now), it.videoTimestamp)
+                it.recoveryEvidenceClear && timestampClear(it) && fpsOutputEffect.clearForRecovery(it.id, now), it.videoTimestamp, it.captureCadence)
         }, captureOk)
         return WorkloadEvaluation(plan, samples.associate { sample -> sample.id to
             if (!automaticWorkload) "Custom mode: observing pressure; requested FPS and queue settings retained. Actual output is not verified."

@@ -23,8 +23,9 @@ import java.util.concurrent.TimeUnit
  */
 object PipelineRecording {
     data class Destination(val slot: Int, val state: String, val bitrateBps: Long, val reconnects: Int,
-        val requestedWidth: Int? = null, val requestedHeight: Int? = null, val requestedFps: Int? = null,
-        val requestedVideoKbps: Int? = null, val codecWidth: Int? = null, val codecHeight: Int? = null,
+        val selectedWidth: Int? = null, val selectedHeight: Int? = null, val selectedFps: Int? = null,
+        val selectedVideoKbps: Int? = null, val codecWidth: Int? = null, val codecHeight: Int? = null,
+        val originalRequest: com.jubersaleem.mobilegamingstreamer.capture.RequestedMediaEvidence.Entry? = null,
         val sentVideoTotal: Long? = null,
         val delivery: com.pedro.rtmp.rtmp.DeliveryStats.Snapshot? = null)
     data class View(val recording: Boolean = false, val seconds: Int = 0, val samples: Int = 0,
@@ -40,7 +41,6 @@ object PipelineRecording {
     private val records = ArrayList<JSONObject>(120)
     private val events = PipelineEventHistory()
     private var header = JSONObject()
-    private val senderProgress = HashMap<Int, CounterProgress>()
     private var startedMs = 0L
     private var token = 0L
     private var app: Context? = null
@@ -72,10 +72,9 @@ object PipelineRecording {
         app = application
         startedMs = SystemClock.elapsedRealtime()
         records.clear()
-        senderProgress.clear()
         events.clear()
         val info = application.packageManager.getPackageInfo(application.packageName, 0)
-        header = JSONObject().put("schema", 2).put("version", info.versionName)
+        header = JSONObject().put("schema", 3).put("version", info.versionName)
             .put("versionCode", info.longVersionCode).put("package", application.packageName)
             .put("deviceModel", Build.MODEL).put("androidApi", Build.VERSION.SDK_INT)
             .put("sourceIdentity", "unavailable: map installed APK SHA256 to build attestation")
@@ -85,6 +84,9 @@ object PipelineRecording {
                 "Stage event rates are not interchangeable; source posts are not codec consumption.",
                 "Shared RootEncoder internal encoder-input FPS is unavailable.",
                 "VirtualDisplay producer FPS and acquireLatestImage replacement drops are unavailable.",
+                "Dequeue counter is not atomically bound to a transport generation and no delta is reported; socket packet rates include config packets and are not frame rates.",
+                "Original request is optional and consent-fenced; selected profile is not proof of actual output. Missing handoffs remain unknown.",
+                "Capture acquired cadence counts distinct acquired producer timestamps, may miss coalesced buffers, and is not game or receiver FPS.",
                 "Transport enqueue is not wire delivery; receiver playback FPS is unavailable.",
                 "Window percentiles are not whole-session percentiles; 30-second samples may omit short events. The separate ASI change-event history is bounded to 128 entries and may evict older events.",
                 "GC counters are cumulative; individual pause durations are unavailable.",
@@ -155,8 +157,6 @@ object PipelineRecording {
         }
         val outputs = JSONArray()
         destinations.forEach { value ->
-            val progress = senderProgress.getOrPut(value.slot) { CounterProgress() }
-                .sample(snapshot.sessionEpochMs ?: 0L, value.sentVideoTotal, SystemClock.elapsedRealtime())
             outputs.put(JSONObject().put("slot", value.slot)
             .put("transport", value.delivery?.let { d -> JSONObject()
                 .put("generation", d.generation).put("event", d.event.name).put("eventMonotonicMs", d.eventMs)
@@ -165,20 +165,23 @@ object PipelineRecording {
                 .putNullable("lastVideoWrittenMonotonicMs", d.lastVideoMs).putNullable("lastAudioWrittenMonotonicMs", d.lastAudioMs)
                 .put("avcConfigWritten", d.avcConfig).put("keyframeWritten", d.keyframe)
                 .putNullable("lastFailure", d.failure?.name).putNullable("failureMonotonicMs", d.failureMs)
-                .put("videoPacketFps5", d.video5.fps).put("videoPacketFps30", d.video30.fps)
+                .put("videoPacketsPerSecond5", d.video5.fps).put("videoPacketsPerSecond30", d.video30.fps)
                 .put("videoBitrateBps5", d.video5.bitrateBps).put("videoBitrateBps30", d.video30.bitrateBps)
-                .put("audioPacketFps5", d.audio5.fps).put("audioPacketFps30", d.audio30.fps)
+                .put("audioPacketsPerSecond5", d.audio5.fps).put("audioPacketsPerSecond30", d.audio30.fps)
                 .putNullable("videoPacketIntervalMeanMs", d.video5.intervalMeanMs)
                 .putNullable("videoPacketIntervalJitterMs", d.video5.intervalJitterMs)
                 .put("writeWindowTruncated", d.video30.truncated) } ?: JSONObject.NULL)
-            .putNullable("senderVideoFramesTotal", value.sentVideoTotal)
-            .putNullable("senderVideoFps", progress.fps)
-            .putNullable("senderLastProgressObservedElapsedMs", progress.lastProgressMs)
-            .putNullable("senderSilentMs", progress.silentMs)
+            // Separate reads of the dequeue counter and transport snapshot are
+            // not atomic across client replacement. Do not derive a rate across them.
+            .putNullable("senderDequeuedVideoTotalUnattributed", value.sentVideoTotal)
             .put("state", value.state).put("measuredBitrateBps", value.bitrateBps)
             .put("reconnects", value.reconnects).put("probeLane", if (route == "independent") value.slot else 0)
-            .putNullable("requestedWidth", value.requestedWidth).putNullable("requestedHeight", value.requestedHeight)
-            .putNullable("requestedFps", value.requestedFps).putNullable("requestedVideoKbps", value.requestedVideoKbps)
+            .putNullable("selectedWidth", value.selectedWidth).putNullable("selectedHeight", value.selectedHeight)
+            .putNullable("selectedFps", value.selectedFps).putNullable("selectedVideoKbps", value.selectedVideoKbps)
+            .put("originalRequest", value.originalRequest?.let { r -> JSONObject()
+                .put("width", r.width).put("height", r.height).put("fps", r.fps)
+                .putNullable("explicitBitrateKbps", r.explicitBitrateKbps)
+            } ?: JSONObject.NULL)
             .putNullable("codecWidth", value.codecWidth).putNullable("codecHeight", value.codecHeight)) }
         val elapsed = ((SystemClock.elapsedRealtime() - startedMs) / 1000).toInt()
         val resources = JSONObject()
@@ -240,9 +243,16 @@ object PipelineRecording {
                         m.groups.value?.take(3)?.forEach { g -> put(JSONObject().put("requestedFps", g.requestedFps)
                             .put("proposedFps", g.proposedFps).put("proposedSlots", g.proposedSlots)
                             .put("backpressured", g.backpressured).put("sharesNetworkEncoder", g.sharesNetworkEncoder)
+                            .put("captureAcquiredCadence", g.captureCadence?.let { c -> JSONObject()
+                                .put("atMs", c.atMs).put("windowMs", c.windowMs)
+                                .put("acquiredFrames", c.frames).put("fps", c.fps)
+                                .put("freshAtRecording", monitorNow >= c.atMs && monitorNow - c.atMs <= 5_000)
+                                .put("meaning", "distinct acquired producer timestamps; coalescing may reduce count; not game or receiver FPS")
+                            } ?: JSONObject.NULL)
                             .put("codecOutputCadence", g.encodedCadence?.let { c -> JSONObject()
                                 .put("atMs", c.atMs).put("windowMs", c.windowMs)
                                 .put("encodedFrames", c.encodedFrames).put("fps", c.fps)
+                                .put("freshAtRecording", monitorNow >= c.atMs && monitorNow - c.atMs <= 5_000)
                                 .put("meaning", "codec output events; not receiver playback or actuator verification")
                             } ?: JSONObject.NULL)) }
                     }))

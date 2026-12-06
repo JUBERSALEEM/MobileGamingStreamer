@@ -187,6 +187,7 @@ class MainActivity : ComponentActivity() {
     /** Latest completed background platform query; missing evidence is UNKNOWN. */
     private var encoderEvidence by mutableStateOf(DeviceEncoderEvidence(false, emptyList()))
     private var encoderProbeGeneration = 0L
+    private var consentedRequestedProfiles: Map<String, DestinationProfile>? = null
     private var consentedOutputProfiles: Map<String, DestinationProfile>? = null
     private var consentedSessionSettings: StartupSessionSettings? = null
     private fun currentStartupSessionSettings() = StartupSessionSettings(
@@ -294,6 +295,7 @@ class MainActivity : ComponentActivity() {
         // Retire permission/worker ownership before showing a recoverable error.
         startupGate.cancel()
         consentedOutputProfiles = null
+        consentedRequestedProfiles = null
         consentedSessionSettings = null
         provisionCancelled = true
         provisioning = false
@@ -732,6 +734,7 @@ class MainActivity : ComponentActivity() {
         // it so no stale handoff can fire after recreation.
         startupGate.cancel()
         consentedOutputProfiles = null
+        consentedRequestedProfiles = null
         consentedSessionSettings = null
         encoderProbeGeneration++
         provisionCancelled = true
@@ -767,6 +770,7 @@ class MainActivity : ComponentActivity() {
         goLiveTapGeneration += 1L
         broadcastConsentSummary = null
         consentedOutputProfiles = null
+        consentedRequestedProfiles = null
         consentedSessionSettings = null
         resumeAfterMicrophoneDisclosure = false
         CrashCapture.crumb(this, "stop requested")
@@ -857,6 +861,7 @@ class MainActivity : ComponentActivity() {
             }
             startupGate.cancel()
             consentedOutputProfiles = null
+            consentedRequestedProfiles = null
             consentedSessionSettings = null
             pendingLive = false
             broadcastStarting = false
@@ -905,6 +910,7 @@ class MainActivity : ComponentActivity() {
                 CrashCapture.crumb(this, "consent denied")
                 startupGate.cancel()
                 consentedOutputProfiles = null
+                consentedRequestedProfiles = null
                 consentedSessionSettings = null
                 pendingLive = false
                 broadcastStarting = false
@@ -934,6 +940,7 @@ class MainActivity : ComponentActivity() {
             // no session may launch after the user cancelled.
             if (!startupGate.isCurrent(startupToken)) {
                 consentedOutputProfiles = null
+                consentedRequestedProfiles = null
                 consentedSessionSettings = null
                 pendingLive = false
                 broadcastStarting = false
@@ -966,6 +973,7 @@ class MainActivity : ComponentActivity() {
             } else null
             if (handoffBlock != null) {
                 consentedOutputProfiles = null
+                consentedRequestedProfiles = null
                 consentedSessionSettings = null
                 pendingLive = false
                 broadcastStarting = false
@@ -1008,6 +1016,7 @@ class MainActivity : ComponentActivity() {
             val routed = liveRouting.routed
             routed.refusal?.let { refusal ->
                 consentedOutputProfiles = null
+                consentedRequestedProfiles = null
                 consentedSessionSettings = null
                 status = refusal.describe()
                 showStartupStage("ERROR", status)
@@ -1023,9 +1032,11 @@ class MainActivity : ComponentActivity() {
                 startupGate.cancel()
                 return@registerForActivityResult
             }
-            if (!StartupProfileFence.matches(consentedOutputProfiles, liveSelectedProfiles) ||
+            if (!StartupProfileFence.matchesBoth(consentedRequestedProfiles, consentedOutputProfiles,
+                    liveRouting.requestedProfiles, liveSelectedProfiles) ||
                 consentedSessionSettings != currentStartupSessionSettings()) {
                 consentedOutputProfiles = null
+                consentedRequestedProfiles = null
                 consentedSessionSettings = null
                 status = "Output settings or device evidence changed after review. Review the stream again before starting."
                 showStartupStage("ERROR", status)
@@ -1038,6 +1049,7 @@ class MainActivity : ComponentActivity() {
                 return@registerForActivityResult
             }
             consentedOutputProfiles = null
+            consentedRequestedProfiles = null
             consentedSessionSettings = null
             val independent = routed.usesIndependentPipelines
             val plan: LiveOutputPlan? = if (independent) null else resolveOutputPlan(outputs)
@@ -1106,6 +1118,14 @@ class MainActivity : ComponentActivity() {
                     RtmpBroadcastService.EXTRA_OUTPUT_PLAN_V2,
                     DestinationPlanCodec.encode(v2Plan)
                 )
+                // Optional diagnostic-only original request in v2 output order.
+                // The consent fence above validates these exact profiles.
+                val reviewedRequests = v2Plan.entries.mapNotNull { liveRouting.requestedProfiles[it.destinationId] }
+                if (reviewedRequests.size == v2Plan.entries.size) {
+                    com.jubersaleem.mobilegamingstreamer.capture.RequestedMediaEvidence.encode(reviewedRequests)?.let {
+                        putExtra(RtmpBroadcastService.EXTRA_REQUESTED_MEDIA_EVIDENCE, it)
+                    }
+                }
                 putExtra(RtmpBroadcastService.EXTRA_STREAMING_MODE, streamingMode.name)
                 putExtra(RtmpBroadcastService.EXTRA_AUDIO_MODE, audioMode)
                 putExtra(RtmpBroadcastService.EXTRA_VISUAL_MODE, visualMode.name)
@@ -2129,6 +2149,7 @@ class MainActivity : ComponentActivity() {
             return
         }
         consentedSessionSettings = currentStartupSessionSettings()
+        consentedRequestedProfiles = review.outputs.associate { it.id to it.requested }
         consentedOutputProfiles = review.outputs.mapNotNull { output ->
             output.selection.selected?.let { output.id to it }
         }.toMap()
@@ -2704,7 +2725,8 @@ class MainActivity : ComponentActivity() {
     /** The routing decision plus its encoded v2 plan, from one resolution of each endpoint. */
     private class LiveRouting(
         val routed: DestinationRouting.Routed,
-        val decoded: DestinationPlanCodec.Decoded
+        val decoded: DestinationPlanCodec.Decoded,
+        val requestedProfiles: Map<String, DestinationProfile> = emptyMap()
     )
 
     /**
@@ -2808,7 +2830,8 @@ class MainActivity : ComponentActivity() {
             DestinationPlanCodec.build(
                 bound,
                 labels = requested.map { it.first }.associate { it.destinationId to it.label }
-            )
+            ),
+            requestedRaw.associate { (req, _) -> req.destinationId to req.profile }
         )
     }
 

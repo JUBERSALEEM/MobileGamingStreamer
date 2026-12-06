@@ -11,7 +11,7 @@ if not java.exists() or not kernel or not stdlib: raise SystemExit('Kotlin/JVM t
 base = root / 'app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture'
 names = '''AudioProtectionPolicy AudioCaptureProgress AudioEncodedProgress AdaptiveWorkloadLearning StartupProfileFence StreamingProfileSelector EncoderConfig EncoderGroupPlan
 DualOutputPlan AsiCoordinator AsiControlFeed AsiControlModel AsiAutoControlGate AsiManualBitrateActuation
-BitratePolicy EncodedWorkloadGovernor EncoderCadenceTracker EncoderOutputEvidence IndependentSmartAuto
+BitratePolicy EncodedWorkloadGovernor EncoderCadenceTracker CaptureCadenceTracker EncoderOutputEvidence IndependentSmartAuto
 RuntimeWorkloadEvidence OptionalOutputGate OutputPacingActuation OutputFrameClock OutputFramePacing FramePacing OutputFrameMailbox LocalWorkloadQualification FpsOutputEffect BitrateOutputEffect WorkloadAssessment ForceRenderRetryPolicy PerOutputThermalPolicy StreamHealthState
 SharedEncoderSmartAuto SharedNetworkHealth StreamHealthMonitor SustainableAbrPolicy ThermalWorkloadPolicy'''.split()
 files = [base / (n + '.kt') for n in names] + [base.parent / 'destinations/DestinationProfile.kt',

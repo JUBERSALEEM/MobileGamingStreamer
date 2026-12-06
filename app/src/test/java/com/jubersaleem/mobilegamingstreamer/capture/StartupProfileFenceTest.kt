@@ -23,4 +23,12 @@ class StartupProfileFenceTest {
             profile.copy(encoderName = "another"), profile.copy(audioBitrateKbps = 96))
         changed.forEach { assertFalse(StartupProfileFence.matches(reviewed, mapOf("a" to it))) }
     }
+    @Test fun changedOriginalRequestIsRejectedEvenWhenSelectionStaysTheSame() {
+        val requested = mapOf("a" to profile)
+        val selected = mapOf("a" to profile.copy(fps = 30))
+        assertTrue(StartupProfileFence.matchesBoth(requested, selected, requested, selected))
+        assertFalse(StartupProfileFence.matchesBoth(requested, selected, mapOf("a" to profile.copy(fps = 30)), selected))
+        assertFalse(StartupProfileFence.matchesBoth(null, selected, requested, selected))
+    }
+
 }

@@ -108,6 +108,9 @@ internal object AsiControlModel {
                 else -> "Unknown or stale"
             }
             workload += Row("Video timestamps · ${group.id}", "$timestampText; not audio/video sync or receiver evidence")
+            val captured = group.captureCadence?.takeIf { now >= it.atMs && now - it.atMs <= 5_000 }
+            workload += Row("Capture acquired · ${group.id}", if (captured == null) "Unknown or stale" else
+                "${"%.1f".format(java.util.Locale.US, captured.fps)} fps over ${captured.windowMs} ms; distinct acquired producer frames, coalescing may reduce count; not game FPS")
             val cadence = group.encodedCadence
             if (cadence != null && now >= cadence.atMs && now - cadence.atMs <= 5_000) {
                 workload += Row("Codec cadence · ${group.id}",

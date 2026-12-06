@@ -151,7 +151,9 @@ class FloatingControlService : Service() {
     private var measuredBitrate = 0L
     private var abrProof = ""
     private var micMuted = false
-    private var lastFps = 0
+    private val fpsSnapshot = com.jubersaleem.mobilegamingstreamer.capture.FpsStatusSnapshot()
+    private fun freshCodecFps(): Int = fpsSnapshot.value(android.os.SystemClock.elapsedRealtime(),
+        com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.statusOwnerId)
     /** Encoder resolution rung as persisted by the capture service. */
     private var prefsResolution = ""
     private var reconnectsPrimary = 0
@@ -222,6 +224,9 @@ class FloatingControlService : Service() {
                 }
                 return
             }
+            if (!com.jubersaleem.mobilegamingstreamer.capture.StatusObservationFence.current(
+                    intent.getStringExtra(RtmpBroadcastService.EXTRA_STATUS_OWNER),
+                    com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.statusOwnerId)) return
             displayedAttempt = intent.getStringExtra(StartupPipeline.EXTRA_ATTEMPT)?.takeIf { it.isNotBlank() }
             broadcastActive = intent.getBooleanExtra(RtmpBroadcastService.EXTRA_STATUS_ACTIVE, false)
             broadcastMessage = intent.getStringExtra(RtmpBroadcastService.EXTRA_STATUS_MESSAGE) ?: "Broadcast status updated"
@@ -235,7 +240,9 @@ class FloatingControlService : Service() {
             abrProof = intent.getStringExtra(RtmpBroadcastService.EXTRA_STATUS_ABR_PROOF) ?: abrProof
             streamAudioMuted = intent.getBooleanExtra(RtmpBroadcastService.EXTRA_STATUS_STREAM_MUTED, false)
             micMuted = intent.getBooleanExtra(RtmpBroadcastService.EXTRA_STATUS_MIC_MUTED, false)
-            lastFps = intent.getIntExtra(RtmpBroadcastService.EXTRA_STATUS_FPS, 0)
+            fpsSnapshot.observe(com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.statusOwnerId,
+                intent.getIntExtra(RtmpBroadcastService.EXTRA_STATUS_FPS, 0),
+                intent.getLongExtra(RtmpBroadcastService.EXTRA_STATUS_FPS_AT, 0L))
             reconnectsPrimary = intent.getIntExtra(RtmpBroadcastService.EXTRA_STATUS_RECONNECTS_PRIMARY, 0)
             reconnectsSecondary = intent.getIntExtra(RtmpBroadcastService.EXTRA_STATUS_RECONNECTS_SECONDARY, 0)
             droppedVideo = intent.getLongExtra(RtmpBroadcastService.EXTRA_STATUS_DROPPED_VIDEO, 0L)
@@ -733,8 +740,8 @@ class FloatingControlService : Service() {
         val overview = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0,dp(8),0,dp(8)) }
         val vitals = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val resolutionRow = LinearLayout(this)
-        metricResolution = addMetricTile(resolutionRow, "RESOLUTION")
-        metricFps = addMetricTile(resolutionRow, "FPS")
+        metricResolution = addMetricTile(resolutionRow, "PREPARED")
+        metricFps = addMetricTile(resolutionRow, "CODEC FPS")
         vitals.addView(resolutionRow)
         val bitrateInfo = LinearLayout(this)
         metricBitrate = addMetricTile(bitrateInfo, "BITRATE")
@@ -1350,7 +1357,7 @@ class FloatingControlService : Service() {
                 liveSinceMs = liveSinceFor(broadcastActive, directLiveConfirmed, liveStartMs),
                 game = currentGameLabel(),
                 resolution = currentResolutionLabel(),
-                fps = if (broadcastActive || broadcastStarting) lastFps else 0,
+                fps = if (broadcastActive || broadcastStarting) freshCodecFps() else 0,
                 asiSummary = floatingAsi().compact
             ),
             nowMs = System.currentTimeMillis()
@@ -1554,7 +1561,10 @@ class FloatingControlService : Service() {
         val heartbeat = prefs.getLong(RtmpBroadcastService.KEY_HEARTBEAT, 0L)
         val observation = com.jubersaleem.mobilegamingstreamer.capture.ServiceHeartbeatObservation.assess(
             savedActive, heartbeat, System.currentTimeMillis())
-        val sessionFresh = observation == com.jubersaleem.mobilegamingstreamer.capture.ServiceHeartbeatObservation.State.ACTIVE
+        val ownerCurrent = com.jubersaleem.mobilegamingstreamer.capture.StatusObservationFence.current(
+            prefs.getString(RtmpBroadcastService.KEY_STATUS_OWNER, null),
+            com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.statusOwnerId)
+        val sessionFresh = ownerCurrent && observation == com.jubersaleem.mobilegamingstreamer.capture.ServiceHeartbeatObservation.State.ACTIVE
         broadcastActive = sessionFresh
         val broadcastOwnsCapture = com.jubersaleem.mobilegamingstreamer.capture.CaptureOwnership.gate.holder() ==
             com.jubersaleem.mobilegamingstreamer.capture.CaptureOwner.BROADCAST
@@ -1579,8 +1589,12 @@ class FloatingControlService : Service() {
         appliedBitrate = prefs.getInt(RtmpBroadcastService.KEY_APPLIED_BITRATE, 0)
         measuredBitrate = prefs.getLong(RtmpBroadcastService.KEY_MEASURED_BITRATE, 0L)
         abrProof = prefs.getString(RtmpBroadcastService.KEY_ABR_PROOF, "").orEmpty()
-        lastFps = prefs.getInt(RtmpBroadcastService.KEY_OUTPUT_FPS, 0)
-        prefsResolution = prefs.getString(RtmpBroadcastService.KEY_OUTPUT_RESOLUTION, "").orEmpty()
+        if (ownerCurrent) fpsSnapshot.observe(
+            com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.statusOwnerId,
+            prefs.getInt(RtmpBroadcastService.KEY_OUTPUT_FPS, 0),
+            prefs.getLong(RtmpBroadcastService.KEY_OUTPUT_FPS_AT, 0L))
+        else fpsSnapshot.clear()
+        prefsResolution = if (ownerCurrent) prefs.getString(RtmpBroadcastService.KEY_OUTPUT_RESOLUTION, "").orEmpty() else ""
         reconnectsPrimary = prefs.getInt(RtmpBroadcastService.KEY_RECONNECTS_PRIMARY, 0)
         reconnectsSecondary = prefs.getInt(RtmpBroadcastService.KEY_RECONNECTS_SECONDARY, 0)
         droppedVideo = prefs.getLong(RtmpBroadcastService.KEY_DROPPED_VIDEO, 0L)
@@ -1726,7 +1740,7 @@ class FloatingControlService : Service() {
         metricMessages?.text = FloatingMetrics.chatMessages(currentMessageCount())
         metricDuration?.text = FloatingMetrics.duration(liveSince, now)
         metricResolution?.text = FloatingMetrics.resolution(active, currentResolutionLabel())
-        metricFps?.text = FloatingMetrics.fps(active, lastFps)
+        metricFps?.text = FloatingMetrics.fps(active, freshCodecFps())
         metricBitrate?.text = FloatingMetrics.bitrate(active, measuredBitrate)
         connectionLabel?.text = "Transport  " +
             FloatingMetrics.connection(outputsLine, reconnectsPrimary, reconnectsSecondary) +

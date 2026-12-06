@@ -21,7 +21,7 @@ out.mkdir(parents=True, exist_ok=True)
 classes = Path(tempfile.mkdtemp(prefix='classes-', dir=out))
 base = root / 'app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture'
 test = root / 'app/src/test/java/com/jubersaleem/mobilegamingstreamer/capture'
-main = "AudioProtectionPolicy AudioCaptureProgress AudioEncodedProgress AdaptiveWorkloadLearning AdaptiveWorkloadStore AudioStudioStore AudioStudioEngine StartupProfileFence StreamingProfileSelector EncoderConfig EncoderGroupPlan DualOutputPlan AsiCoordinator BitratePolicy EncodedWorkloadGovernor EncoderCadenceTracker EncoderOutputEvidence VideoTimestampEvidence IndependentSmartAuto RuntimeWorkloadEvidence LocalWorkloadQualification FpsOutputEffect BitrateOutputEffect WorkloadAssessment PerOutputThermalPolicy StreamHealthState SharedNetworkHealth StreamHealthMonitor SustainableAbrPolicy ThermalWorkloadPolicy".split()
+main = "AudioProtectionPolicy AudioCaptureProgress AudioEncodedProgress AdaptiveWorkloadLearning AdaptiveWorkloadStore AudioStudioStore AudioStudioEngine StartupProfileFence StreamingProfileSelector EncoderConfig EncoderGroupPlan DualOutputPlan AsiCoordinator BitratePolicy EncodedWorkloadGovernor EncoderCadenceTracker CaptureCadenceTracker EncoderOutputEvidence VideoTimestampEvidence IndependentSmartAuto RuntimeWorkloadEvidence LocalWorkloadQualification FpsOutputEffect BitrateOutputEffect WorkloadAssessment PerOutputThermalPolicy StreamHealthState SharedNetworkHealth StreamHealthMonitor SustainableAbrPolicy ThermalWorkloadPolicy".split()
 files = [base / (name + '.kt') for name in main]
 files += [base.parent / 'destinations/DestinationProfile.kt',
           root / 'rtmp-transport/src/main/java/com/pedro/rtmp/rtmp/DeliveryStats.kt',

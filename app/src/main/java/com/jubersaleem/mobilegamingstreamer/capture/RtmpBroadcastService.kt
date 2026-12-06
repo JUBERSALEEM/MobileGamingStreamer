@@ -111,7 +111,9 @@ class RtmpBroadcastService : Service() {
     private var lastBitrate = 0L
     private var lastPositiveBitrateAt = 0L
     private var lastPositiveFpsAt = 0L
-    private var lastOutputFps = 0
+    private val recentEncoderFps = RecentEncoderFps()
+    // A prepared shared profile is configuration, not codec-format verification.
+    private var reportedPreparedQuality = ""
     private var stopping = false
     private val healthMonitor = StreamHealthMonitor()
     // N4 dual output: the secondary owns its retry budget, recovery
@@ -130,6 +132,8 @@ class RtmpBroadcastService : Service() {
     private var activeDualEngine: DualOutputEngine? = null
     private var pendingDualRelease: java.util.concurrent.CompletableFuture<Unit>? = null
     private var pendingSharedRelease: java.util.concurrent.CompletableFuture<Unit>? = null
+    private var diagnosticSelectedProfiles = emptyList<com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfile>()
+    private var diagnosticRequests = emptyList<RequestedMediaEvidence.Entry>()
     private var sharedCaptureProfile = com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfile(
         scaling = com.jubersaleem.mobilegamingstreamer.destinations.ScalingMode.FILL)
 
@@ -2139,7 +2143,10 @@ class RtmpBroadcastService : Service() {
         lastBitrate = 0L
         lastPositiveBitrateAt = 0L
         lastPositiveFpsAt = 0L
-        lastOutputFps = 0
+        recentEncoderFps.begin(sessionToken)
+        reportedPreparedQuality = ""
+        diagnosticSelectedProfiles = emptyList()
+        diagnosticRequests = emptyList()
         requestedBitrateBps = 0
         appliedBitrateBps = 0
         abrLastProof = ""
@@ -2471,6 +2478,9 @@ class RtmpBroadcastService : Service() {
                 }, independent, requireSelectedBitrate = true)
                 if (problem != null) { refuseDualStart(problem); return }
             }
+            diagnosticSelectedProfiles = dualPlan?.entries?.map { it.toProfile() }.orEmpty()
+            diagnosticRequests = RequestedMediaEvidence.decode(intent.getIntArrayExtra(EXTRA_REQUESTED_MEDIA_EVIDENCE),
+                dualPlan?.entries?.size ?: 0).orEmpty()
             // The collector is tied to the exact reviewed configuration and the
             // current ASI session. Legacy/incomplete handoffs cannot teach it.
             if (dualPlan != null) {
@@ -2681,6 +2691,7 @@ class RtmpBroadcastService : Service() {
                 ?: throw IllegalStateException("Hardware H.264 could not prepare $quality at $fps fps. Try 720p30 or select another lower profile explicitly; planned outputs were not silently lowered.")
             activeProfileLabel = activeProfile.label
             activeProfileQuality = activeProfile.quality
+            reportedPreparedQuality = activeProfile.quality
             activeProfileFps = activeProfile.fps
             // N6: the prepared rate is both the ceiling and the
             // applied truth until a manual tap or governor step
@@ -2720,18 +2731,17 @@ class RtmpBroadcastService : Service() {
             } catch (_: Exception) {
             }
             stream.setFpsListener { outputFps ->
+                // Timestamp on the codec callback thread, not after handler queueing.
+                val sampledAt = SystemClock.elapsedRealtime()
                 handler.post {
-                    // Encoder-output cadence for health sampling, tracked in
-                    // every phase (including reconnecting) for the stalled
-                    // encoder-versus-transmission distinction.
-                    if (display === stream && outputFps > 0) {
-                        lastPositiveFpsAt = SystemClock.elapsedRealtime()
-                        lastOutputFps = outputFps
-                    }
-                    if (display === stream && streamingConfirmed && recoveryDriver.state.phase != StreamPhase.RECONNECTING &&
+                    val now = SystemClock.elapsedRealtime()
+                    if (display !== stream || stopping || activeSessionToken != sessionToken ||
+                        !recentEncoderFps.record(sessionToken, outputFps, sampledAt, now)) return@post
+                    lastPositiveFpsAt = sampledAt
+                    if (streamingConfirmed && recoveryDriver.state.phase != StreamPhase.RECONNECTING &&
                         !CaptureSessionPolicy.isInterrupted(captureState.phase)
                     ) {
-                        update("LIVE • $activeProfileLabel • ${outputFps} FPS • ${lastBitrate / 1000} kbps", lastBitrate)
+                        update("LIVE • $activeProfileLabel • ${lastBitrate / 1000} kbps", lastBitrate)
                     }
                 }
             }
@@ -4426,6 +4436,7 @@ class RtmpBroadcastService : Service() {
     }
 
     private fun publishState(active: Boolean, message: String, bitrate: Long, delivery: String? = null) {
+        val statusOwner = ThermalWorkloadMonitor.statusOwnerId
         val stage = when {
             active -> "LIVE"
             message.startsWith(BroadcastStatusMessages.PARTLY_LIVE_PREFIX) -> "PARTIAL"
@@ -4477,7 +4488,7 @@ class RtmpBroadcastService : Service() {
                 listOf(primary, secondary) + extraOutputStatuses())
                 .mapIndexed { index, value ->
                     val profile = activeDualEngine?.diagnosticProfile(index)
-                        ?: sharedCaptureProfile.takeIf { activeDualEngine == null }
+                        ?: diagnosticSelectedProfiles.getOrNull(index).takeIf { activeDualEngine == null }
                     val requested = profile?.dimensions()
                     val verified = dualLabels.keys.elementAtOrNull(index)?.let { dualVerifiedCanvases[it] }
                         .takeIf { activeDualEngine != null }
@@ -4487,6 +4498,7 @@ class RtmpBroadcastService : Service() {
                             System.nanoTime() / 1_000_000).state.name, value.bitrateBps, value.reconnects,
                         requested?.first, requested?.second, profile?.fps, profile?.effectiveVideoBitrateKbps(),
                         verified?.first, verified?.second,
+                        originalRequest = diagnosticRequests.getOrNull(index),
                         sentVideoTotal = try {
                             val engine = activeDualEngine
                             if (engine != null) engine.diagnosticSentFrames(index)
@@ -4509,6 +4521,7 @@ class RtmpBroadcastService : Service() {
         WidgetMetricsBus.markLive(active)
         getSharedPreferences(STATE_PREFS, Context.MODE_PRIVATE).edit()
             .putBoolean(KEY_ACTIVE, active)
+            .putString(KEY_STATUS_OWNER, statusOwner)
             .putString(KEY_MESSAGE, mediaMessage)
             .putLong(KEY_BITRATE, bitrate)
             .putString(KEY_HEALTH, if (outputMediaDegraded) StreamHealth.DEGRADED.name else healthMonitor.state.name)
@@ -4539,8 +4552,9 @@ class RtmpBroadcastService : Service() {
             .putString(KEY_ABR_PROOF, abrLastProof)
             .putLong(KEY_ABR_PROOF_MS, abrLastProofMs)
             .putBoolean(KEY_MIC_MUTED, micMuted)
-            .putInt(KEY_OUTPUT_FPS, lastOutputFps)
-            .putString(KEY_OUTPUT_RESOLUTION, activeProfileQuality)
+            .putInt(KEY_OUTPUT_FPS, recentEncoderFps.value(activeSessionToken, SystemClock.elapsedRealtime()))
+            .putLong(KEY_OUTPUT_FPS_AT, recentEncoderFps.sampledAt(activeSessionToken))
+            .putString(KEY_OUTPUT_RESOLUTION, reportedPreparedQuality)
             .putLong(KEY_SESSION_WALL_START, sessionWallStartMs)
             .putLong(KEY_STATS_CONCURRENT, directStatsConcurrent ?: -1L)
             .putLong(KEY_STATS_TOTAL, directStatsTotal ?: -1L)
@@ -4554,6 +4568,7 @@ class RtmpBroadcastService : Service() {
             .apply()
         sendBroadcast(Intent(ACTION_STATUS).setPackage(packageName).apply {
             putExtra(EXTRA_STATUS_ACTIVE, active)
+            putExtra(EXTRA_STATUS_OWNER, statusOwner)
             putExtra(EXTRA_STATUS_MESSAGE, mediaMessage)
             putExtra(StartupPipeline.EXTRA_ATTEMPT, startupAttempt)
             putExtra(EXTRA_ASI_SESSION, ThermalWorkloadMonitor.currentSessionId())
@@ -4596,7 +4611,8 @@ class RtmpBroadcastService : Service() {
             putExtra(EXTRA_STATUS_ABR_ENABLED, abrEnabled)
             putExtra(EXTRA_STATUS_ABR_PROOF, abrLastProof)
             putExtra(EXTRA_STATUS_MIC_MUTED, micMuted)
-            putExtra(EXTRA_STATUS_FPS, lastOutputFps)
+            putExtra(EXTRA_STATUS_FPS, recentEncoderFps.value(activeSessionToken, SystemClock.elapsedRealtime()))
+            putExtra(EXTRA_STATUS_FPS_AT, recentEncoderFps.sampledAt(activeSessionToken))
             putExtra(EXTRA_STATUS_SESSION_WALL_START, sessionWallStartMs)
             putExtra(EXTRA_STATUS_STATS_CONCURRENT, directStatsConcurrent ?: -1L)
             putExtra(EXTRA_STATUS_STATS_TOTAL, directStatsTotal ?: -1L)
@@ -5022,6 +5038,9 @@ class RtmpBroadcastService : Service() {
         const val EXTRA_STATUS_ABR_PROOF = "status_abr_proof"
         const val EXTRA_STATUS_MIC_MUTED = "status_mic_muted"
         const val EXTRA_STATUS_FPS = "status_fps"
+        internal const val EXTRA_REQUESTED_MEDIA_EVIDENCE = "requested_media_evidence"
+        const val EXTRA_STATUS_FPS_AT = "status_fps_at_elapsed"
+        internal const val EXTRA_STATUS_OWNER = "status_owner"
         const val EXTRA_STATUS_SESSION_WALL_START = "status_session_wall_start"
         const val EXTRA_STATUS_STATS_CONCURRENT = "status_stats_concurrent"
         const val EXTRA_STATUS_STATS_TOTAL = "status_stats_total"
@@ -5071,7 +5090,9 @@ class RtmpBroadcastService : Service() {
         const val KEY_ABR_PROOF = "abr_proof"
         const val KEY_ABR_PROOF_MS = "abr_proof_ms"
         const val KEY_OUTPUT_FPS = "output_fps"
-        /** Resolution rung the encoder was actually prepared with (e.g. "1440p"). */
+        const val KEY_OUTPUT_FPS_AT = "output_fps_at_elapsed"
+        internal const val KEY_STATUS_OWNER = "status_owner"
+        /** Shared encoder prepared rung; not a measured output format. */
         const val KEY_OUTPUT_RESOLUTION = "output_resolution"
         const val KEY_SESSION_WALL_START = "session_wall_start"
         const val KEY_STATS_CONCURRENT = "stats_concurrent"

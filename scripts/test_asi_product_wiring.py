@@ -190,7 +190,9 @@ class ProductWiring(unittest.TestCase):
         self.assertIn('EncoderCapabilityProbe.probeStates(portrait, evidence)', activity)
         self.assertIn('if (snapshot == null) synchronized(cacheLock)', probe)
         self.assertIn('consentedOutputProfiles = review.outputs.mapNotNull', activity)
-        self.assertIn('StartupProfileFence.matches(consentedOutputProfiles, liveSelectedProfiles)', activity)
+        self.assertIn('StartupProfileFence.matchesBoth(consentedRequestedProfiles, consentedOutputProfiles,', activity)
+        self.assertIn('liveRouting.requestedProfiles, liveSelectedProfiles)', activity)
+        self.assertIn('matches(reviewedRequests, requests) && matches(reviewedSelections, selections)', read('capture/StartupProfileFence.kt'))
         self.assertIn('Review the stream again before starting', activity)
 
     def test_reviewed_media_configuration_reaches_both_real_paths(self):

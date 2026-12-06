@@ -20,6 +20,10 @@ object ThermalWorkloadMonitor {
     internal val autoBitrate = autoBitrateMutable.asStateFlow()
     internal fun publishAutoBitrate(enabled: Boolean) { autoBitrateMutable.value = enabled }
     internal fun currentSessionId(): Long = asi.sessionId
+    // Process-unique and renewed per service session; retained through stop so
+    // its final status remains readable. No device or destination identity.
+    @Volatile internal var statusOwnerId: String = java.util.UUID.randomUUID().toString()
+        private set
     private val asiControlMutable = MutableStateFlow(AsiControlFeed.Snapshot())
     internal val asiControl = asiControlMutable.asStateFlow()
     private val controlFeed = AsiControlFeed { asiControlMutable.value = it }
@@ -117,6 +121,7 @@ object ThermalWorkloadMonitor {
 
     /** Called on the service thread only after the previous capture owner has released. */
     internal fun beginSession(automaticWorkload: Boolean = true) {
+        statusOwnerId = java.util.UUID.randomUUID().toString()
         lateinit var next: AsiCoordinator
         next = asi.nextSession(nextObserver(active = true), automaticWorkload) { sample ->
             AdaptiveWorkloadStore.observe(next.sessionId, sample)

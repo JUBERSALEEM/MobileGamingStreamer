@@ -8,6 +8,10 @@ import com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfile
 internal object StartupProfileFence {
     fun matches(reviewed: Map<String, DestinationProfile>?, selected: Map<String, DestinationProfile>): Boolean =
         !reviewed.isNullOrEmpty() && reviewed == selected
+
+    fun matchesBoth(reviewedRequests: Map<String, DestinationProfile>?, reviewedSelections: Map<String, DestinationProfile>?,
+        requests: Map<String, DestinationProfile>, selections: Map<String, DestinationProfile>): Boolean =
+        matches(reviewedRequests, requests) && matches(reviewedSelections, selections)
 }
 
 /** Session-wide media settings confirmed with the per-output profiles. */

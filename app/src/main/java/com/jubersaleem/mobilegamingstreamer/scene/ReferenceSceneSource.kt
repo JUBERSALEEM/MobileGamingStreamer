@@ -99,6 +99,7 @@ class ReferenceSceneSource(context: Context, private val projection: MediaProjec
         var submittedFrames = 0L
         var appliedFps = fps
         val workloadEvidence = com.jubersaleem.mobilegamingstreamer.capture.RuntimeWorkloadEvidence()
+        val captureCadence = com.jubersaleem.mobilegamingstreamer.capture.CaptureCadenceTracker()
         val encodedCadence = com.jubersaleem.mobilegamingstreamer.capture.EncoderCadenceTracker()
         val videoTimestampEvidence = com.jubersaleem.mobilegamingstreamer.capture.VideoTimestampEvidence()
         var hasFrame = false
@@ -200,6 +201,7 @@ class ReferenceSceneSource(context: Context, private val projection: MediaProjec
                         if (size.differsFrom(captureWidth, captureHeight)) {
                             hasFrame = false
                             health.resizing()
+                            captureCadence.reset()
                             resizeRecovery.resized()
                             if (!waitingForFresh) startedMs = android.os.SystemClock.elapsedRealtime()
                             waitingForFresh = true
@@ -220,6 +222,7 @@ class ReferenceSceneSource(context: Context, private val projection: MediaProjec
                         input!!.updateTexImage(); input!!.getTransformMatrix(matrix)
                         if (health.acquired(input!!.timestamp, android.os.SystemClock.elapsedRealtime(),
                             readiness.isPostResizeArrival(arrivalCount))) {
+                            captureCadence.acquired()
                             hasFrame = true; waitingForFresh = false
                             resizeRecovery.acquired()
                             if (!reportedFirstFrame) {
@@ -282,7 +285,8 @@ class ReferenceSceneSource(context: Context, private val projection: MediaProjec
                                 appliedFps = appliedFps, sceneRevision = ReferenceScenes.programmeRevision,
                                 captureWidth = captureWidth, captureHeight = captureHeight,
                                 previewAttached = com.jubersaleem.mobilegamingstreamer.capture.NativeScenePreviewRegistry.isAttached(),
-                                indications = measured.indications, videoTimestamp = timestamp)), captureOk, combinedAudio,
+                                indications = measured.indications, videoTimestamp = timestamp,
+                                captureCadence = captureCadence.sample(budgetAt))), captureOk, combinedAudio,
                             com.jubersaleem.mobilegamingstreamer.capture.AsiCoordinator.AudioLegs(budgetAt, captureAudio,
                                 audio?.state ?: com.jubersaleem.mobilegamingstreamer.capture.AudioEncodedProgress.State.UNKNOWN))
                         asi.executeWorkload(evaluation, { android.os.SystemClock.elapsedRealtime() }) { accepted ->

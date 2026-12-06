@@ -179,13 +179,14 @@ internal class DualOutputEngine(
     private val workloadSubmissions = HashMap<String, Long>()
     private val workloadTargets = HashMap<String, Int>()
     private val workloadEvidence = HashMap<String, RuntimeWorkloadEvidence>()
-    private fun adaptSpeculativeWork(outputClocks: MutableMap<String, OutputFrameClock>) {
+    private fun adaptSpeculativeWork(outputClocks: MutableMap<String, OutputFrameClock>, captureCadence: CaptureCadenceTracker) {
         val now = android.os.SystemClock.elapsedRealtime()
         if (now < nextThermalSampleMs) return
         nextThermalSampleMs = now + 2_000
         // Keep a group's hysteresis through socket reconnects. Only actual codec
         // retirement removes the group, not a temporary lack of connected members.
         val active = synchronized(frameLock) { pipelines.toList() }
+        val captureWindow = captureCadence.sample(now)
         val captureOk = when (captureHealthName) { "RUNNING" -> true; "STALLED", "STOPPED", "STOPPING" -> false; else -> null }
         val activeIds = active.map { it.id }.toSet()
         encoderOutputEvidence.keys.retainAll(activeIds)
@@ -223,7 +224,7 @@ internal class DualOutputEngine(
                 captureWidth = sourceWidth, captureHeight = sourceHeight, previewAttached = previewAttached,
                 indications = measured.indications,
                 encodedCadence = window?.let { EncoderCadenceTracker.Observation(it.endMs,
-                    it.endMs - it.startMs, it.frames, it.fps) }, videoTimestamp = timestamp)
+                    it.endMs - it.startMs, it.frames, it.fps) }, videoTimestamp = timestamp, captureCadence = captureWindow)
         }
         val audio = audioProgress.sample(now, audioSampleRate)
         val captureAudio = audioInputProgress(audioSource, now)
@@ -1203,6 +1204,7 @@ internal class DualOutputEngine(
         var freshness = CaptureFreshnessDeadline(android.os.SystemClock.elapsedRealtime())
         var resizeRecovery = CaptureResizeRecovery()
         var frameHealth = CaptureFrameHealth(android.os.SystemClock.elapsedRealtime())
+        val captureCadence = CaptureCadenceTracker()
         var reportedProjection: Any? = null
         var lastRejectedCaptureEventMs = Long.MIN_VALUE
         var lastPtsNs = 0L
@@ -1219,6 +1221,7 @@ internal class DualOutputEngine(
                 freshness = CaptureFreshnessDeadline(android.os.SystemClock.elapsedRealtime())
                 resizeRecovery = CaptureResizeRecovery()
                 frameHealth = CaptureFrameHealth(android.os.SystemClock.elapsedRealtime())
+                captureCadence.reset()
                 hasLatchedFrame = false
             }
             if (captureSuspended) {
@@ -1229,6 +1232,7 @@ internal class DualOutputEngine(
                 freshness.resized(android.os.SystemClock.elapsedRealtime())
                 resizeRecovery.resized()
                 frameHealth.resizing()
+                captureCadence.reset()
                 // Fall through to acquisition/deadline evaluation even under a
                 // continuous resize stream. An early continue here can starve
                 // the watchdog indefinitely without ever acquiring a frame.
@@ -1242,7 +1246,7 @@ internal class DualOutputEngine(
             // A static scene is not an animation. Preserve the repeat floor,
             // but do not wake every8ms merely because a scene context exists.
             val activePipelines = snapshot()
-            adaptSpeculativeWork(outputClocks)
+            adaptSpeculativeWork(outputClocks, captureCadence)
             val activeVideo = com.arcstream.studio.engine.VideoFrameProvider.hasActiveVideo
             continuousOutputs.clear()
             for (pipeline in activePipelines) {
@@ -1296,6 +1300,7 @@ internal class DualOutputEngine(
                 }
                 if (frameHealth.acquired(texture.timestamp, android.os.SystemClock.elapsedRealtime(),
                         captureReadiness.isPostResizeArrival(checkNotNull(observedCaptureArrival)))) {
+                    captureCadence.acquired()
                     if (!hasLatchedFrame) {
                         captureResumedAtMs = android.os.SystemClock.elapsedRealtime()
                         captureEvent(if (everCaptured) "first_frame_after_resize" else "first_frame",
