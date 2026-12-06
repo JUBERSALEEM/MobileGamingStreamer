@@ -64,6 +64,9 @@ class StreamHealthMonitor {
     /** Last completed, reset-aware socket-write window; not network capacity. */
     var socketWriteBps: Double? = null
         private set
+    /** Generation of the accepted transport sample; never borrowed across sockets. */
+    var sampledTransportGeneration: Long? = null
+        private set
 
     /** Accepted in-session samples; rejected stale/duplicate/out-of-order samples never count. */
     var samplesAccepted: Int = 0
@@ -124,6 +127,7 @@ class StreamHealthMonitor {
         transmissionProgressing = false
         queuePressure = false
         socketWriteBps = null
+        sampledTransportGeneration = null
         state = StreamHealth.UNKNOWN
     }
 
@@ -152,6 +156,36 @@ class StreamHealthMonitor {
         val now = sample.nowMs
         if (now < sessionStartMs) return state
         if (samplesAccepted > 0 && now <= lastSampleMs) return state
+        val generation = sample.transportGeneration
+        if (generation != null && generation < 0 || generation == null && sampledTransportGeneration != null ||
+            generation != null && sampledTransportGeneration?.let { generation < it } == true) return state
+        val counterRegression = generation != null && generation == sampledTransportGeneration &&
+            (sample.bytesSendTotal < lastBytesSend || sample.sentVideoTotal < lastSentVideo ||
+                sample.sentAudioTotal < lastSentAudio || sample.droppedVideoTotal < lastDroppedVideo ||
+                sample.droppedAudioTotal < lastDroppedAudio)
+        if (generation != null && (generation != sampledTransportGeneration || counterRegression)) {
+            // A replacement may already have larger counters than its predecessor.
+            // An unexplained counter regression is equally unsuitable as progress.
+            // Baseline all socket counters without claiming cross-generation deltas.
+            sampledTransportGeneration = generation
+            samplesAccepted++
+            lastSampleMs = now
+            lastBytesSend = sample.bytesSendTotal.coerceAtLeast(0)
+            lastSentVideo = sample.sentVideoTotal.coerceAtLeast(0)
+            lastSentAudio = sample.sentAudioTotal.coerceAtLeast(0)
+            lastDroppedVideo = sample.droppedVideoTotal.coerceAtLeast(0)
+            lastDroppedAudio = sample.droppedAudioTotal.coerceAtLeast(0)
+            prevPositiveBitrateMs = sample.lastPositiveBitrateMs.coerceAtLeast(0)
+            lastTransmissionProgressMs = 0
+            lastSenderProgressMs = 0
+            lastEncoderProgressMs = 0
+            consecutiveBad = 0; consecutiveGood = 0; consecutiveProgress = 0
+            wasRecovering = sample.recovering; recoveringEndMs = 0
+            encoderProgressing = false; senderProgressing = false; transmissionProgressing = false
+            queuePressure = false; socketWriteBps = null
+            state = if (sample.recovering) StreamHealth.RECOVERING else StreamHealth.UNKNOWN
+            return state
+        }
         val duration = if (samplesAccepted > 0) now - lastSampleMs else 0L
         socketWriteBps = if (!sample.recovering && !wasRecovering && duration in 1..15_000 &&
             sample.bytesSendTotal >= lastBytesSend && sample.bytesSendTotal >= 0L)

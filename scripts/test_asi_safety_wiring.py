@@ -64,10 +64,21 @@ class AsiSafetyWiring(unittest.TestCase):
         for required in ('SharedNetworkHealth.assess', 'asi.evaluateNetwork(', 'abrEnabled, sharedHealth',
                          'asi.executeBitrate(SystemClock.elapsedRealtime(), "shared", id, clock = { SystemClock.elapsedRealtime() },',
                          'sharedNetworkDestinations()', 'latest.memberSlots == sharedHealth.memberSlots',
+                         'latest.memberGenerations == sharedHealth.memberGenerations',
                          'latest.allFreshQueuePressure', 'latest.pressuredSlot == sharedHealth.pressuredSlot',
                          'latest.slowestSlot == sharedHealth.slowestSlot'):
             self.assertIn(required, tick)
+        self.assertIn('primaryGeneration == healthMonitor.sampledTransportGeneration', members)
+        self.assertIn('secondaryGeneration == secondaryHealthMonitor.sampledTransportGeneration', members)
+        self.assertIn('requireGeneration = true', members)
+        for method, slot in [('sampleSecondaryHealth', '1'), ('sampleStreamHealth', '0')]:
+            sample = text.split('private fun ' + method + '(', 1)[1].split('private fun ', 1)[0]
+            self.assertEqual(2, sample.count('stream.deliveryReadinessSnapshot(' + slot + ')?.generation'))
+            self.assertIn('transportGeneration = generation', sample)
+        extra = (SRC / 'capture/ExtraOutputSlot.kt').read_text()
+        self.assertIn('if (telemetry.transportGeneration() != generation) return', extra)
         coordinator = (SRC / 'capture/AsiCoordinator.kt').read_text()
+        self.assertIn('sharedNetworkGenerations != health.memberGenerations', coordinator)
         self.assertIn('if (succeeded) bitratePolicy.onCommandSubmitted(now, commanded)', coordinator)
         self.assertNotIn('SustainableAbrPolicy()', text)
 

@@ -194,4 +194,30 @@ class SharedSocketAdaptationTest {
         assertFalse(SharedNetworkHealth.assess(now, listOf(pressure, unknown)).allFreshQueuePressure)
     }
 
+    @Test fun replacementSocketCannotInheritPressureStreakOrAuthorizeOldProposal() {
+        val asi = AsiCoordinator()
+        fun tick(n: Int, sampled: Long, current: Long): AsiCoordinator.BitratePlan {
+            val now = n * 5_000L
+            asi.updateGroups(now, listOf(AsiCoordinator.GroupInput("shared", 30, 30, 2, false, true)), true)
+            val health = SharedNetworkHealth.assess(now, listOf(SharedNetworkHealth.Destination(
+                0, true, StreamHealth.DEGRADED, now, true, 1_000_000.0, sampled, current)))
+            return asi.evaluateNetwork(SustainableAbrPolicy.Sample(now, 0, 8_000_000, 8_000_000,
+                4_000_000, health.pressuredWriteBps != null, health.freshQueuePressure,
+                health.pressuredWriteBps, health.pressuredSlot), "1080p", 30, true, health).plan.bitrate!!
+        }
+        for (n in 0..2) assertNull(tick(n, 1, 1).commandId)
+        // New socket already exists, but its monitor sample belongs to the old one.
+        assertNull(tick(3, 1, 2).commandId)
+        for (n in 4..6) assertNull(tick(n, 2, 2).commandId)
+        assertTrue(tick(7, 2, 2).commandId != null)
+    }
+    @Test fun mismatchBetweenSampleAndCurrentGenerationIsUnknownEvenWhenPreviouslyHealthy() {
+        val status = SharedNetworkHealth.assess(10_000, listOf(SharedNetworkHealth.Destination(
+            0, true, StreamHealth.HEALTHY, 10_000, false, 8_000_000.0, 1, 2)))
+        assertFalse(status.healthy)
+        assertNull(status.slowestWriteBps)
+        assertEquals(listOf(0), status.unknownSlots)
+        assertEquals(2L, status.memberGenerations.getValue(0))
+    }
+
 }

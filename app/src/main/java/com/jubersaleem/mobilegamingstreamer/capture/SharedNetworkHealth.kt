@@ -6,12 +6,14 @@ package com.jubersaleem.mobilegamingstreamer.capture
 internal object SharedNetworkHealth {
     private const val MAX_AGE_MS = 15_000L
     data class Destination(val slot: Int, val ready: Boolean, val health: StreamHealth, val sampledAtMs: Long?,
-        val queuePressure: Boolean = false, val socketWriteBps: Double? = null)
+        val queuePressure: Boolean = false, val socketWriteBps: Double? = null,
+        val sampledGeneration: Long? = null, val currentGeneration: Long? = null)
     data class Assessment(val healthy: Boolean, val pressured: Boolean,
         val limitingSlots: List<Int>, val unknownSlots: List<Int>, val freshQueuePressure: Boolean = false,
         val pressuredWriteBps: Double? = null, val slowestWriteBps: Double? = null,
         val pressuredSlot: Int? = null, val slowestSlot: Int? = null,
-        val allFreshQueuePressure: Boolean = false, val memberSlots: Set<Int> = emptySet())
+        val allFreshQueuePressure: Boolean = false, val memberSlots: Set<Int> = emptySet(),
+        val memberGenerations: Map<Int, Long?> = emptyMap())
 
     /** Shared codec output is independent of which destination is primary.
      * A recent non-empty counter window means local progress, not playback. */
@@ -29,7 +31,8 @@ internal object SharedNetworkHealth {
         val pressureRates = mutableListOf<Pair<Int, Double>>()
         for (destination in destinations) {
             val at = destination.sampledAtMs
-            val fresh = at != null && at >= 0 && nowMs >= at && nowMs - at <= MAX_AGE_MS
+            val fresh = at != null && at >= 0 && nowMs >= at && nowMs - at <= MAX_AGE_MS &&
+                destination.sampledGeneration == destination.currentGeneration
             val rate = destination.socketWriteBps?.takeIf { it.isFinite() && it >= 0.0 }
             if (fresh && destination.ready && rate != null) allRates += destination.slot to rate
             if (fresh && destination.ready && destination.queuePressure) {
@@ -49,6 +52,6 @@ internal object SharedNetworkHealth {
             limiting.isNotEmpty(), limiting, unknown, queuePressure, pressured?.second,
             slowest?.second, pressured?.first, slowest?.first,
             destinations.isNotEmpty() && pressureRates.size == destinations.size,
-            destinations.map { it.slot }.toSet())
+            destinations.map { it.slot }.toSet(), destinations.associate { it.slot to it.currentGeneration })
     }
 }

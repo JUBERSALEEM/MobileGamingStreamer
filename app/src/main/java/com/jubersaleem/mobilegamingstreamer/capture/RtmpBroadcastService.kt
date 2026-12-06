@@ -1376,7 +1376,8 @@ class RtmpBroadcastService : Service() {
         val previous = secondaryHealthMonitor.state
         val sample = try {
             val client = stream.getSecondaryStreamClient()
-            StreamHealthSample(
+            val generation = stream.deliveryReadinessSnapshot(1)?.generation ?: return
+            val observed = StreamHealthSample(
                 nowMs = SystemClock.elapsedRealtime(),
                 bitrateBps = secondaryBitrate,
                 bytesSendTotal = client.getBytesSend(),
@@ -1393,8 +1394,11 @@ class RtmpBroadcastService : Service() {
                 },
                 lastPositiveBitrateMs = secondaryLastPositiveBitrateAt,
                 lastEncoderFpsMs = lastPositiveFpsAt,
-                recovering = secondaryRecoveryDriver.state.phase == StreamPhase.RECONNECTING
+                recovering = secondaryRecoveryDriver.state.phase == StreamPhase.RECONNECTING,
+                transportGeneration = generation
             )
+            if (stream.deliveryReadinessSnapshot(1)?.generation != generation) return
+            observed
         } catch (_: Exception) {
             return
         }
@@ -1406,12 +1410,23 @@ class RtmpBroadcastService : Service() {
     }
 
     private fun sharedNetworkDestinations(): List<SharedNetworkHealth.Destination> = buildList {
-            if (!primaryFailed) add(SharedNetworkHealth.Destination(0, primaryConfirmed &&
-                recoveryDriver.state.phase != StreamPhase.RECONNECTING, healthMonitor.state, healthMonitor.lastSampleAtMs, healthMonitor.queuePressure, healthMonitor.socketWriteBps))
-            if (!secondaryStreamUrl.isNullOrBlank() && !secondaryFailed) add(SharedNetworkHealth.Destination(1,
-                secondaryConfirmed && secondaryRecoveryDriver.state.phase != StreamPhase.RECONNECTING,
-                secondaryHealthMonitor.state, secondaryHealthMonitor.lastSampleAtMs, secondaryHealthMonitor.queuePressure, secondaryHealthMonitor.socketWriteBps))
-            extraSlots.forEachIndexed { index, slot -> if (!slot.failed) add(slot.sharedNetworkEvidence(index + 2)) }
+        val stream = display
+        val primaryGeneration = stream?.deliveryReadinessSnapshot(0)?.generation
+        val secondaryGeneration = stream?.deliveryReadinessSnapshot(1)?.generation
+        if (!primaryFailed) add(SharedNetworkHealth.Destination(0, primaryConfirmed &&
+            recoveryDriver.state.phase != StreamPhase.RECONNECTING && primaryGeneration != null &&
+            primaryGeneration == healthMonitor.sampledTransportGeneration, healthMonitor.state,
+            healthMonitor.lastSampleAtMs, healthMonitor.queuePressure, healthMonitor.socketWriteBps,
+            healthMonitor.sampledTransportGeneration, primaryGeneration))
+        if (!secondaryStreamUrl.isNullOrBlank() && !secondaryFailed) add(SharedNetworkHealth.Destination(1,
+            secondaryConfirmed && secondaryRecoveryDriver.state.phase != StreamPhase.RECONNECTING &&
+            secondaryGeneration != null && secondaryGeneration == secondaryHealthMonitor.sampledTransportGeneration,
+            secondaryHealthMonitor.state, secondaryHealthMonitor.lastSampleAtMs, secondaryHealthMonitor.queuePressure,
+            secondaryHealthMonitor.socketWriteBps, secondaryHealthMonitor.sampledTransportGeneration, secondaryGeneration))
+        extraSlots.forEachIndexed { index, slot ->
+            if (!slot.failed) add(slot.sharedNetworkEvidence(index + 2,
+                stream?.deliveryReadinessSnapshot(slot.index + 2)?.generation, requireGeneration = true))
+        }
     }
 
     /**
@@ -1462,6 +1477,7 @@ class RtmpBroadcastService : Service() {
                         display === stream && !stopping && !CaptureSessionPolicy.isInterrupted(captureState.phase) &&
                             appliedBitrateBps == previous && requestedBitrateBps == requested && abrEnabled &&
                             latest.memberSlots == sharedHealth.memberSlots &&
+                            latest.memberGenerations == sharedHealth.memberGenerations &&
                             if (command < previous) latest.allFreshQueuePressure &&
                                 latest.pressuredSlot == sharedHealth.pressuredSlot &&
                                 latest.pressuredWriteBps?.let { it < previous * 0.85 } == true
@@ -3478,6 +3494,7 @@ class RtmpBroadcastService : Service() {
                 null
             } ?: continue
             val telemetry = object : ExtraOutputTelemetry {
+                override fun transportGeneration(): Long? = stream.deliveryReadinessSnapshot(slot.index + 2)?.generation
                 override fun bytesSend(): Long = client.getBytesSend()
                 override fun sentVideo(): Long = client.getSentVideoFrames()
                 override fun sentAudio(): Long = client.getSentAudioFrames()
@@ -4071,7 +4088,8 @@ class RtmpBroadcastService : Service() {
         val previous = healthMonitor.state
         val sample = try {
             val client = stream.getStreamClient()
-            StreamHealthSample(
+            val generation = stream.deliveryReadinessSnapshot(0)?.generation ?: return
+            val observed = StreamHealthSample(
                 nowMs = SystemClock.elapsedRealtime(),
                 bitrateBps = lastBitrate,
                 bytesSendTotal = client.getBytesSend(),
@@ -4084,8 +4102,11 @@ class RtmpBroadcastService : Service() {
                 congested = client.hasCongestion(),
                 lastPositiveBitrateMs = lastPositiveBitrateAt,
                 lastEncoderFpsMs = lastPositiveFpsAt,
-                recovering = recoveryDriver.state.phase == StreamPhase.RECONNECTING
+                recovering = recoveryDriver.state.phase == StreamPhase.RECONNECTING,
+                transportGeneration = generation
             )
+            if (stream.deliveryReadinessSnapshot(0)?.generation != generation) return
+            observed
         } catch (_: Exception) {
             return
         }

@@ -49,7 +49,13 @@ class ExtraOutputSlotTest {
     }
 
     private class FakeTelemetry(var bytes: Long = 0L) : ExtraOutputTelemetry {
-        override fun bytesSend(): Long = bytes
+        var generation: Long? = null
+        var changeDuringRead: Long? = null
+        override fun transportGeneration(): Long? = generation
+        override fun bytesSend(): Long {
+            changeDuringRead?.let { generation = it; changeDuringRead = null }
+            return bytes
+        }
         override fun sentVideo(): Long = bytes / 100
         override fun sentAudio(): Long = bytes / 200
         override fun droppedVideo(): Long = 0L
@@ -369,4 +375,29 @@ class ExtraOutputSlotTest {
         assertEquals(1, h.keyframes)
         assertEquals(OutputAggregate.OutputState.CONNECTING, h.slot.status().state)
     }
+    @Test fun extraSocketGenerationRaceRejectsOldHealthAndRequiresNewBaseline() {
+        val h = Harness()
+        h.slot.start("rtmp://live.example/app")
+        h.slot.onConnectionSuccess(); h.slot.onVideoEvidence(true)
+        h.telemetry.generation = 1
+        repeat(4) {
+            h.advance(5_000); h.telemetry.bytes += 1_000_000
+            h.slot.sample(h.telemetry, h.nowMs)
+        }
+        val old = h.slot.sharedNetworkEvidence(2, 1, requireGeneration = true)
+        assertTrue(old.ready)
+        assertTrue(SharedNetworkHealth.assess(h.nowMs, listOf(old)).healthy)
+        h.advance(5_000); h.telemetry.changeDuringRead = 2; h.telemetry.bytes = 20_000_000
+        h.slot.sample(h.telemetry, h.nowMs)
+        val mismatch = h.slot.sharedNetworkEvidence(2, 2, requireGeneration = true)
+        assertFalse(mismatch.ready)
+        assertFalse(SharedNetworkHealth.assess(h.nowMs, listOf(mismatch)).healthy)
+        h.advance(5_000); h.slot.sample(h.telemetry, h.nowMs)
+        val baseline = h.slot.sharedNetworkEvidence(2, 2, requireGeneration = true)
+        assertTrue(baseline.ready)
+        assertEquals(StreamHealth.UNKNOWN, baseline.health)
+        assertEquals(null, baseline.socketWriteBps)
+        assertEquals(0, h.socket.disconnects)
+    }
+
 }

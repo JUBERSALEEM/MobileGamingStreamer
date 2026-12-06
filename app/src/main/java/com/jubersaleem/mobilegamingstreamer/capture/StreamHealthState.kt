@@ -70,7 +70,9 @@ data class StreamHealthSample(
     val congested: Boolean = false,
     val lastPositiveBitrateMs: Long = 0L,
     val lastEncoderFpsMs: Long = 0L,
-    val recovering: Boolean = false
+    val recovering: Boolean = false,
+    /** Socket generation observed before and after counter collection; null means unavailable. */
+    val transportGeneration: Long? = null
 )
 
 /**

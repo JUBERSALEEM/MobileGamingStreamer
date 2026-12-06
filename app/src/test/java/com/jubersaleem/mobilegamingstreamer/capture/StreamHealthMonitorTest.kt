@@ -667,4 +667,33 @@ class StreamHealthMonitorTest {
         h.tick(queueBytes = 3_000_000L, queueItems = 10)
         assertEquals(StreamHealth.DEGRADED, h.tick(queueBytes = 3_500_000L, queueItems = 12))
     }
+    @Test fun replacementGenerationNeverBorrowsMonotonicCountersOrHealthyState() {
+        val m = StreamHealthMonitor(); m.startSession(0)
+        fun sample(now: Long, gen: Long, bytes: Long) = StreamHealthSample(nowMs = now,
+            bytesSendTotal = bytes, sentVideoTotal = bytes, congested = false, transportGeneration = gen)
+        m.onSample(sample(5_000, 1, 1_000_000))
+        m.onSample(sample(10_000, 1, 2_000_000))
+        m.onSample(sample(15_000, 1, 3_000_000))
+        m.onSample(sample(20_000, 1, 4_000_000))
+        assertEquals(StreamHealth.HEALTHY, m.state)
+        // New socket has already written more than the old total. A monotonic
+        // numeric comparison alone cannot identify the replacement.
+        m.onSample(sample(25_000, 2, 10_000_000))
+        assertEquals(null, m.socketWriteBps)
+        assertEquals(StreamHealth.UNKNOWN, m.state)
+        assertFalse(m.transmissionProgressing)
+        assertEquals(2L, m.sampledTransportGeneration)
+        m.onSample(sample(26_000, 1, 50_000_000)) // late retired generation
+        assertEquals(2L, m.sampledTransportGeneration)
+        assertEquals(null, m.socketWriteBps)
+        m.onSample(sample(30_000, 2, 11_000_000))
+        assertEquals(1_600_000.0, m.socketWriteBps!!, .01)
+        assertEquals(StreamHealth.UNKNOWN, m.state)
+        // A counter reset without a generation change is contradictory too.
+        m.onSample(sample(35_000, 2, 100))
+        assertEquals(null, m.socketWriteBps)
+        assertFalse(m.transmissionProgressing)
+        assertEquals(StreamHealth.UNKNOWN, m.state)
+    }
+
 }

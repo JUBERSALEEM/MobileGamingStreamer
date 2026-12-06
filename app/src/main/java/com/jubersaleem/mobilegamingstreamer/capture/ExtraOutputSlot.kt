@@ -80,9 +80,12 @@ class ExtraOutputSlot(
     private var lastPositiveBitrateMs: Long = 0L
 
     /** Freshness-aware socket evidence for the shared-encoder recovery gate. */
-    internal fun sharedNetworkEvidence(slot: Int): SharedNetworkHealth.Destination =
+    internal fun sharedNetworkEvidence(slot: Int, generation: Long? = null, requireGeneration: Boolean = false): SharedNetworkHealth.Destination =
         SharedNetworkHealth.Destination(slot, confirmed && !failed &&
-            driver.state.phase != StreamPhase.RECONNECTING, health.state, health.lastSampleAtMs, health.queuePressure, health.socketWriteBps)
+            driver.state.phase != StreamPhase.RECONNECTING &&
+            (!requireGeneration || generation != null && generation == health.sampledTransportGeneration),
+            health.state, health.lastSampleAtMs, health.queuePressure, health.socketWriteBps,
+            health.sampledTransportGeneration, generation)
 
     /** Retry attempts consumed (dashboard truth). */
     fun reconnects(): Int = driver.state.attemptsUsed
@@ -219,7 +222,8 @@ class ExtraOutputSlot(
         if (failed) return
         val now = clockMs()
         val sample = try {
-            StreamHealthSample(
+            val generation = telemetry.transportGeneration()
+            val observed = StreamHealthSample(
                 nowMs = now,
                 bitrateBps = bitrateBps,
                 bytesSendTotal = telemetry.bytesSend(),
@@ -236,8 +240,11 @@ class ExtraOutputSlot(
                 },
                 lastPositiveBitrateMs = lastPositiveBitrateMs,
                 lastEncoderFpsMs = lastEncoderFpsMs,
-                recovering = driver.state.phase == StreamPhase.RECONNECTING
+                recovering = driver.state.phase == StreamPhase.RECONNECTING,
+                transportGeneration = generation
             )
+            if (telemetry.transportGeneration() != generation) return
+            observed
         } catch (_: Exception) {
             return
         }
@@ -423,6 +430,8 @@ interface ExtraOutputSocket {
 
 /** Counter seam behind one extra engine output (prod wraps the stream client). */
 interface ExtraOutputTelemetry {
+    /** Stable client generation; the production adapter supplies this around sampling. */
+    fun transportGeneration(): Long? = null
     fun bytesSend(): Long
     fun sentVideo(): Long
     fun sentAudio(): Long

@@ -25,12 +25,13 @@ main = '''AudioProtectionPolicy AudioCaptureProgress AudioEncodedProgress Adapti
 DualOutputPlan AsiCoordinator AsiControlFeed AsiControlModel AsiAutoControlGate AsiManualBitrateActuation
 BitratePolicy EncodedWorkloadGovernor EncoderCadenceTracker CaptureCadenceTracker EncoderOutputEvidence IndependentSmartAuto
 RuntimeWorkloadEvidence VideoTimestampEvidence OptionalOutputGate OutputPacingActuation OutputFrameClock OutputFramePacing FramePacing OutputFrameMailbox LocalWorkloadQualification FpsOutputEffect BitrateOutputEffect WorkloadAssessment ForceRenderRetryPolicy PerOutputThermalPolicy StreamHealthState
-SharedEncoderSmartAuto SharedNetworkHealth StreamHealthMonitor SustainableAbrPolicy ThermalWorkloadPolicy'''.split()
+SharedEncoderSmartAuto SharedNetworkHealth StreamHealthMonitor SustainableAbrPolicy ThermalWorkloadPolicy
+OutputAggregate StreamSessionDiagnostics StreamConnectionPolicy StreamRecoveryDriver StreamSessionGate StreamCallbackRouter ExtraOutputSlot'''.split()
 tests = '''RequestedMediaEvidenceTest StartupProfileFenceTest StageCadenceIntegrationTest CaptureCadenceTrackerTest VideoTimestampEvidenceTest AudioLegDiagnosisTest CodecObservationIntegrationTest OptionalOutputGateTest IntegratedPacingLoopTest ForceRenderRetryPolicyTest AudioFreshRecoveryIntegrationTest CombinedWorkloadActuationTest ManualWorkloadIntegrationTest AudioProtectionIntegrationTest AudioCaptureProgressTest AudioEncodedProgressTest AdaptiveWorkloadLearningTest AsiAutoControlGateTest AsiCommandExecutionTest AsiControlFeedTest
 AsiCoordinatorTest AsiManualBitrateActuationTest AsiMemoryPreviewTest AsiWorkloadIntegrationTest
 EncoderOutputEvidenceTest EncoderCadenceTrackerTest IndependentSmartAutoTest RuntimeWorkloadEvidenceTest
 LocalWorkloadQualificationTest FpsOutputEffectTest SharedEncoderSmartAutoTest SharedNetworkHealthTest
-SharedSocketAdaptationTest StreamHealthMonitorTest SustainableAbrPolicyTest'''.split()
+SharedSocketAdaptationTest StreamHealthMonitorTest SustainableAbrPolicyTest ExtraOutputSlotTest'''.split()
 files = [base / (name + '.kt') for name in main] + [test / (name + '.kt') for name in tests]
 files += [base.parent / 'overlay/FloatingAsiModel.kt', base.parent / 'overlay/OverlayRefreshPolicy.kt',
           root / 'app/src/test/java/com/jubersaleem/mobilegamingstreamer/overlay/FloatingAsiModelTest.kt',

@@ -226,6 +226,7 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
     private val mailboxPolicy = PerOutputThermalPolicy()
     private val bitratePolicy = SustainableAbrPolicy()
     private var sharedNetworkMembers: Set<Int>? = null
+    private var sharedNetworkGenerations: Map<Int, Long?>? = null
     private val localQualification = LocalWorkloadQualification()
     private val audioProtection = AudioProtectionPolicy()
     private var automaticWorkload = true
@@ -858,8 +859,10 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
         // unknown peer pressure must not borrow a healthy sibling's quality.
         // Rebaseline after membership changes and do not carry a mixed streak
         // into a later all-peers-pressured window.
-        if (sharedNetworkMembers != health.memberSlots) bitratePolicy.resetEvidence()
+        if (sharedNetworkMembers != health.memberSlots || sharedNetworkGenerations != health.memberGenerations)
+            bitratePolicy.resetEvidence()
         sharedNetworkMembers = health.memberSlots
+        sharedNetworkGenerations = health.memberGenerations
         val mixedPressure = sample.queuePressure && !health.allFreshQueuePressure
         val decision = if (automatic && automaticWorkload && "shared" !in uncertainBitrateGroups && !mixedPressure)
             bitratePolicy.update(sample, quality, fps)
