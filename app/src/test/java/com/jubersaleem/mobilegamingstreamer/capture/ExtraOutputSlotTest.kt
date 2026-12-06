@@ -248,6 +248,60 @@ class ExtraOutputSlotTest {
         assertEquals(1, h.timer.scheduled.size)
     }
 
+    @Test fun recoveredSilentSocketHasItsOwnBoundAndCannotRetryForever() {
+        val h = Harness()
+        h.slot.start("rtmp://live.example/app")
+        h.slot.onConnectionSuccess()
+        h.slot.onVideoEvidence(true)
+        h.slot.onConnectionFailed("Closed", true)
+        h.advance(2_000L)
+        h.slot.onRetryTimerFired(true)
+        h.slot.onConnectionSuccess()
+        assertFalse(h.slot.confirmed)
+        h.advance(ExtraOutputSlot.STARTUP_TIMEOUT_MS - 1)
+        h.slot.checkStartupBound()
+        assertFalse(h.slot.failed)
+        h.advance(1)
+        h.slot.checkStartupBound()
+        assertTrue(h.slot.failed)
+        assertEquals(1, h.socket.disconnects)
+        assertTrue(h.failed.single().contains("did not send video"))
+        assertEquals(1, h.timer.scheduled.size)
+        h.slot.onVideoEvidence(true)
+        assertFalse(h.slot.confirmed)
+    }
+
+    @Test fun initialStartupTimeoutThenSilentReconnectTerminatesInsteadOfLooping() {
+        val h = Harness()
+        h.slot.start("rtmp://live.example/app")
+        h.advance(ExtraOutputSlot.STARTUP_TIMEOUT_MS)
+        h.slot.checkStartupBound()
+        assertEquals(1, h.timer.scheduled.size)
+        h.advance(2_000L)
+        h.slot.onRetryTimerFired(true)
+        h.slot.onConnectionSuccess()
+        h.advance(ExtraOutputSlot.STARTUP_TIMEOUT_MS)
+        h.slot.checkStartupBound()
+        assertTrue(h.slot.failed)
+        assertEquals(1, h.timer.scheduled.size)
+        assertEquals(1, h.socket.disconnects)
+    }
+
+    @Test fun recoveredVideoCancelsTheFreshBound() {
+        val h = Harness()
+        h.slot.start("rtmp://live.example/app")
+        h.slot.onConnectionFailed("Closed", true)
+        h.advance(2_000L)
+        h.slot.onRetryTimerFired(true)
+        h.slot.onConnectionSuccess()
+        h.slot.onVideoEvidence(true)
+        h.advance(ExtraOutputSlot.STARTUP_TIMEOUT_MS + 1)
+        h.slot.checkStartupBound()
+        assertTrue(h.slot.confirmed)
+        assertFalse(h.slot.failed)
+        assertEquals(0, h.socket.disconnects)
+    }
+
     @Test fun confirmedSlotIgnoresTheStartupBound() {
         val h = Harness()
         h.slot.start("rtmp://live.example/app")

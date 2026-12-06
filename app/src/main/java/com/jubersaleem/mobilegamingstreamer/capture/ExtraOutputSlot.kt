@@ -76,6 +76,7 @@ class ExtraOutputSlot(
     var detail: String = ""
         private set
     private var startupDeadlineMs: Long = 0L
+    private var recoveredAwaitingVideo = false
     private var lastPositiveBitrateMs: Long = 0L
 
     /** Freshness-aware socket evidence for the shared-encoder recovery gate. */
@@ -143,6 +144,7 @@ class ExtraOutputSlot(
         bitrateBps = 0L
         lastPositiveBitrateMs = 0L
         detail = "connecting…"
+        recoveredAwaitingVideo = false
         startupDeadlineMs = clockMs() + STARTUP_TIMEOUT_MS
         try {
             socket.setReTries(StreamConnectionPolicy.MAX_ATTEMPTS)
@@ -197,6 +199,11 @@ class ExtraOutputSlot(
         if (deadline <= 0L || clockMs() < deadline) return
         if (driver.state.phase == StreamPhase.RECONNECTING) return
         startupDeadlineMs = 0L
+        if (recoveredAwaitingVideo) {
+            failOutput("reconnected socket did not send video within the startup window")
+            try { socket.disconnect() } catch (_: Exception) { }
+            return
+        }
         listener.onDiagnostic(this, DiagnosticEventId.SECONDARY_OUTPUT, "$label startup timeout; driving retry")
         handleRecoveryEffect(
             driver.onConnectionFailed("extra startup timeout", stopping(), true, clockMs())
@@ -258,6 +265,8 @@ class ExtraOutputSlot(
                     socket.setReTries(StreamConnectionPolicy.MAX_ATTEMPTS)
                 } catch (_: Exception) {
                 }
+                recoveredAwaitingVideo = true
+                startupDeadlineMs = clockMs() + STARTUP_TIMEOUT_MS
                 detail = "reconnected • waiting for frames"
                 listener.onDiagnostic(this, DiagnosticEventId.SECONDARY_OUTPUT, "$label reconnected")
                 listener.onStatusChanged(this)
@@ -364,6 +373,7 @@ class ExtraOutputSlot(
     private fun confirmOutput(how: String) {
         if (confirmed || failed) return
         confirmed = true
+        recoveredAwaitingVideo = false
         detail = ""
         startupDeadlineMs = 0L
         listener.onDiagnostic(

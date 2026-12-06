@@ -145,6 +145,7 @@ class RtmpBroadcastService : Service() {
     private var secondaryLastPositiveBitrateAt = 0L
     private var secondaryDetail = ""
     private var secondaryStartupDeadlineMs = 0L
+    private var secondaryRecoveredAwaitingVideo = false
     private var secondarySessionToken = -1L
     private val secondaryHealthMonitor = StreamHealthMonitor()
     // Part E outputs #3+: live slots (order = engine index) plus the
@@ -275,6 +276,8 @@ class RtmpBroadcastService : Service() {
             if (maybeFallbackSilentSceneSource()) return@Runnable
             if (anyOutputKeepsSession()) {
                 failPrimaryOutput(BroadcastStatusMessages.STARTUP_TIMEOUT_STOP)
+                // A connected-but-silent socket can still be alive at this bound.
+                try { display?.stopPrimaryStream() } catch (_: Exception) { }
             } else {
                 stopBroadcast(BroadcastStatusMessages.STARTUP_TIMEOUT_STOP)
             }
@@ -922,6 +925,8 @@ class RtmpBroadcastService : Service() {
                             display?.getSecondaryStreamClient()
                                 ?.setReTries(StreamConnectionPolicy.MAX_ATTEMPTS)
                         } catch (_: Exception) { }
+                        secondaryRecoveredAwaitingVideo = true
+                        secondaryStartupDeadlineMs = SystemClock.elapsedRealtime() + STARTUP_TIMEOUT_MS
                         secondaryDetail = "reconnected • waiting for frames"
                         recordDiagnostic(DiagnosticEventId.SECONDARY_OUTPUT, "$secondaryLabel reconnected")
                         update(currentMessage)
@@ -1222,6 +1227,7 @@ class RtmpBroadcastService : Service() {
     private fun confirmSecondaryOutput(how: String) {
         if (secondaryConfirmed || secondaryFailed) return
         secondaryConfirmed = true
+        secondaryRecoveredAwaitingVideo = false
         secondaryDetail = ""
         secondaryStartupDeadlineMs = 0L
         recomputeAggregate()
@@ -1273,6 +1279,11 @@ class RtmpBroadcastService : Service() {
         if (secondaryStartupDeadlineMs <= 0L || nowMs < secondaryStartupDeadlineMs) return
         if (secondaryRecoveryDriver.state.phase == StreamPhase.RECONNECTING) return
         secondaryStartupDeadlineMs = 0L
+        if (secondaryRecoveredAwaitingVideo) {
+            failSecondaryOutput("reconnected socket did not send video within the startup window")
+            try { display?.stopSecondaryStream() } catch (_: Exception) { }
+            return
+        }
         recordDiagnostic(DiagnosticEventId.SECONDARY_OUTPUT, "$secondaryLabel startup timeout; driving retry")
         handleSecondaryRecoveryEffect(
             secondaryRecoveryDriver.onConnectionFailed(
@@ -2001,8 +2012,9 @@ class RtmpBroadcastService : Service() {
                             try {
                                 display?.getStreamClient()?.setReTries(StreamConnectionPolicy.MAX_ATTEMPTS)
                             } catch (_: Exception) { }
-                            if (!streamingConfirmed) {
-                                // A reconnected socket still has to produce frames;
+                            if (!primaryConfirmed) {
+                                // A reconnected primary still has to produce frames, even
+                                // when another output has already confirmed the session;
                                 // re-arm the startup bound that scheduling the retry
                                 // had removed. Untouched on a plain first connect.
                                 handler.removeCallbacks(startupTimeout)
@@ -2908,6 +2920,7 @@ class RtmpBroadcastService : Service() {
         secondaryBitrate = 0L
         secondaryLastPositiveBitrateAt = 0L
         secondaryDetail = "connecting…"
+        secondaryRecoveredAwaitingVideo = false
         secondaryStartupDeadlineMs = SystemClock.elapsedRealtime() + STARTUP_TIMEOUT_MS
         recordDiagnostic(DiagnosticEventId.SECONDARY_OUTPUT, "$secondaryLabel attaching to live encoder")
         try {

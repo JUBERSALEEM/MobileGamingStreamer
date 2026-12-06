@@ -71,6 +71,23 @@ class ConsolidatedStreamingWiring(unittest.TestCase):
         self.assertIn('if (automatic && "shared" !in uncertainBitrateGroups) bitratePolicy.update', coordinator)
         self.assertIn('else { bitratePolicy.resetEvidence(); SustainableAbrPolicy.Decision.Hold }', coordinator)
 
+    def test_each_reconnected_shared_destination_rearms_a_video_bound(self):
+        service = (JAVA/'capture/RtmpBroadcastService.kt').read_text()
+        primary = service.split('override fun onConnectionSuccess()', 2)[2].split('override fun onConnectionFailed', 1)[0]
+        self.assertIn('if (!primaryConfirmed)', primary)
+        self.assertIn('handler.postDelayed(startupTimeout, STARTUP_TIMEOUT_MS)', primary)
+        secondary = service.split('private fun secondaryChecker()', 1)[1].split('override fun onConnectionFailed', 1)[0]
+        self.assertIn('secondaryRecoveredAwaitingVideo = true', secondary)
+        self.assertIn('secondaryStartupDeadlineMs = SystemClock.elapsedRealtime() + STARTUP_TIMEOUT_MS', secondary)
+        bound = service.split('private fun checkSecondaryStartupBound(', 1)[1].split('private fun ', 1)[0]
+        self.assertIn('if (secondaryRecoveredAwaitingVideo)', bound)
+        self.assertIn('failSecondaryOutput(', bound)
+        self.assertIn('stopSecondaryStream()', bound)
+        extra = (JAVA/'capture/ExtraOutputSlot.kt').read_text()
+        self.assertIn('recoveredAwaitingVideo = true', extra)
+        self.assertIn('startupDeadlineMs = clockMs() + STARTUP_TIMEOUT_MS', extra)
+        self.assertIn('if (recoveredAwaitingVideo)', extra)
+
     def test_shared_capture_does_not_erase_pending_frames_or_renew_wait_on_every_resize(self):
         s = (JAVA/'scene/ReferenceSceneSource.kt').read_text()
         resize = s.split('sizes.take()?.let', 1)[1].split('val fresh = notified', 1)[0]
