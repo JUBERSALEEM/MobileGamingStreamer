@@ -1133,10 +1133,9 @@ class FloatingControlService : Service() {
     /** Refreshes the pill once a second, so the duration is current. Stops when the pill is gone. */
     private val pillTicker = object : Runnable {
         override fun run() {
-            if (compact != null) {
-                renderDashboard()
-                handler.postDelayed(this, 1000L)
-            }
+            if (!OverlayRefreshPolicy.shouldRefresh(compact != null, compact?.visibility == View.VISIBLE)) return
+            renderDashboard()
+            handler.postDelayed(this, 1000L)
         }
     }
 
@@ -1435,6 +1434,8 @@ class FloatingControlService : Service() {
         refreshDashboardForDisplay()
         renderDashboard()
         compact?.visibility = View.VISIBLE
+        handler.removeCallbacks(pillTicker)
+        if (compact != null) handler.post(pillTicker)
     }
 
     /** Bounded popup motion; no full-screen scrim or touch-consuming backdrop. */

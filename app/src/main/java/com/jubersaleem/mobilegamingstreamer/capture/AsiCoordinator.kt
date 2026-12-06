@@ -85,7 +85,9 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
         val audioAtMs: Long? = null, val audioProtectionLimited: Boolean = false,
         val automaticWorkload: Boolean = true,
         val workloadAssessment: WorkloadAssessment.Result = WorkloadAssessment.Result(),
-        val bitrateOutputEffects: Map<String, BitrateOutputEffect.Evidence> = emptyMap())
+        val bitrateOutputEffects: Map<String, BitrateOutputEffect.Evidence> = emptyMap(),
+        /** Latest per-group local codec windows; observational, not actuator proof. */
+        val observedCodecOutput: Map<String, EncoderOutputEvidence.Window> = emptyMap())
 
     companion object { private val identities = java.util.concurrent.atomic.AtomicLong() }
     val sessionId: Long = identities.incrementAndGet()
@@ -351,7 +353,7 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
             memoryLow, memoryAtMs, memoryLimited, prior.executedBitrates, independentBitrates,
             independentNetworkObservations.toMap(), localQualification.current(), fpsOutputEffect.snapshot(), uncertainBitrateGroups.toSet(),
             audioState, audioAtMs, audioProtection.limited, automaticWorkload,
-            workloadAssessment, bitrateOutputEffect.snapshot()).also {
+            workloadAssessment, bitrateOutputEffect.snapshot(), prior.observedCodecOutput).also {
                 prior = it
                 // Diagnostics must never prevent arbitration or actuator execution.
                 try { onDecision(it) } catch (_: Exception) { }
@@ -629,6 +631,8 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
         if (groupsAtMs?.let { now < it } == true) return prior
         captureHealthy = captureOk
         latestGroups = inputs.toList()
+        val currentIds = inputs.mapTo(mutableSetOf()) { it.id }
+        prior = prior.copy(observedCodecOutput = prior.observedCodecOutput.filterKeys { it in currentIds })
         groupsAtMs = now
         val rejected = mutableListOf<String>()
         groupRecoveryMs.keys.retainAll(inputs.map { it.id }.toSet())
@@ -872,12 +876,24 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
      * Evidence is retained across policy HOLD ticks, and does not prove target
      * readback, causality, or receiver delivery. */
     @Synchronized fun observeEncodedOutput(group: String, window: EncoderOutputEvidence.Window): Plan {
-        val old = prior.executedBitrates[group] ?: return prior
-        if (retired || window.startMs <= old.submittedAtMs || window.endMs <= window.startMs ||
-            old.output?.endMs?.let { window.startMs < it || window.endMs <= it } == true) return prior
-        bitrateOutputEffect.observe(group, window)
-        prior = prior.copy(executedBitrates = prior.executedBitrates + (group to old.copy(output = window)))
-        return build(maxOf(window.endMs, prior.atMs), reason = "Post-command codec output measured; target and receiver unverified")
+        if (retired || window.startMs < 0 || window.endMs <= window.startMs ||
+            window.endMs - window.startMs > 15_000 || window.frames < 0 || window.bytes < 0) return prior
+        val previousWindow = prior.observedCodecOutput[group]
+        val currentGroup = latestGroups?.any { it.id == group } == true
+        val freshObservation = currentGroup && (previousWindow == null ||
+            window.startMs >= previousWindow.endMs && window.endMs > previousWindow.endMs)
+        if (freshObservation) prior = prior.copy(observedCodecOutput = prior.observedCodecOutput + (group to window))
+        val old = prior.executedBitrates[group]
+        val postCommand = old != null && window.startMs > old.submittedAtMs &&
+            old.output?.endMs?.let { window.startMs >= it && window.endMs > it } != false
+        if (postCommand) {
+            bitrateOutputEffect.observe(group, window)
+            prior = prior.copy(executedBitrates = prior.executedBitrates + (group to old!!.copy(output = window)))
+        }
+        if (!freshObservation && !postCommand) return prior
+        return build(maxOf(window.endMs, prior.atMs), reason =
+            if (postCommand) "Post-command codec output measured; target and receiver unverified"
+            else "Local codec output measured; target and receiver unverified")
     }
 
     /** Called only after the actuator returns; a successful setter is not codec or receiver readback. */

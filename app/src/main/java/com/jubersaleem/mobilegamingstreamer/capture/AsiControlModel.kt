@@ -88,6 +88,12 @@ internal object AsiControlModel {
                     "${"%.1f".format(java.util.Locale.US, cadence.fps)} fps over ${cadence.windowMs} ms; output events, not unique capture frames or receiver playback")
             }
         }
+        if (groupsFresh) plan.observedCodecOutput.forEach { (id, window) ->
+            if (groupInputs.any { it.id == id } && now >= window.endMs && now - window.endMs <= 5_000) {
+                val rate = "%.0f".format(java.util.Locale.US, window.bitrateBps / 1000)
+                workload += Row("Codec output · $id", "$rate kbps over ${window.endMs - window.startMs} ms; local encoded bytes, not target or receiver throughput")
+            }
+        }
         val commands = mutableListOf<Row>()
         plan.uncertainBitrateGroups.sorted().forEach { group ->
             val detail = if (group in plan.groups)

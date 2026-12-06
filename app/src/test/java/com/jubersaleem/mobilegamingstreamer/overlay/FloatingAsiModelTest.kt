@@ -14,7 +14,7 @@ class FloatingAsiModelTest {
 
     @Test fun currentSessionDisplaysRealStateWithoutInventedMetrics() {
         val view = FloatingAsiModel.render(snapshot(), 10_001, true, true, 7)
-        assertEquals("ASI CAUTION", view.compact)
+        assertEquals("ABR+ CAUTION —fps —k", view.compact)
         assertTrue(view.detail.contains("ABR ON"))
         assertTrue(view.detail.contains("fps —"))
         assertTrue(view.detail.contains("rate —"))
@@ -35,6 +35,18 @@ class FloatingAsiModelTest {
         assertFalse(custom.canToggle)
         assertTrue(custom.detail.contains("CUSTOM"))
         assertFalse(FloatingAsiModel.render(snapshot(), 10_001, true, null, 7).canToggle)
+    }
+    @Test fun compactUsesFreshLocalCodecWindowNotARequestedTarget() {
+        val plan = snapshot().plan!!.copy(observedCodecOutput = mapOf("a" to
+            com.jubersaleem.mobilegamingstreamer.capture.EncoderOutputEvidence.Window(9_000, 10_000, 30, 250_000)))
+        val fresh = FloatingAsiModel.render(AsiControlFeed.Snapshot(plan), 10_001, true, true, 7)
+        assertTrue(fresh.compact.contains("2000k"))
+        assertTrue(fresh.detail.contains("2000 kbps"))
+        val old = FloatingAsiModel.render(AsiControlFeed.Snapshot(plan.copy(atMs = 15_001)), 15_001, true, true, 7)
+        assertTrue(old.compact.contains("—k"))
+        val multiple = plan.copy(observedCodecOutput = plan.observedCodecOutput + ("b" to
+            com.jubersaleem.mobilegamingstreamer.capture.EncoderOutputEvidence.Window(9_000, 10_000, 30, 250_000)))
+        assertTrue(FloatingAsiModel.render(AsiControlFeed.Snapshot(multiple), 10_001, true, true, 7).compact.contains("—k"))
     }
     @Test fun criticalStillAllowsTurningOffAutomaticBitrate() {
         val plan = snapshot().plan!!.copy(state = AsiCoordinator.State.CRITICAL)

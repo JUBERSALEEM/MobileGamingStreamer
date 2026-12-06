@@ -26,14 +26,15 @@ DualOutputPlan AsiCoordinator AsiControlFeed AsiControlModel AsiAutoControlGate 
 BitratePolicy EncodedWorkloadGovernor EncoderCadenceTracker EncoderOutputEvidence IndependentSmartAuto
 RuntimeWorkloadEvidence OptionalOutputGate OutputPacingActuation OutputFrameClock OutputFramePacing FramePacing OutputFrameMailbox LocalWorkloadQualification FpsOutputEffect BitrateOutputEffect WorkloadAssessment ForceRenderRetryPolicy PerOutputThermalPolicy StreamHealthState
 SharedEncoderSmartAuto SharedNetworkHealth StreamHealthMonitor SustainableAbrPolicy ThermalWorkloadPolicy'''.split()
-tests = '''OptionalOutputGateTest IntegratedPacingLoopTest ForceRenderRetryPolicyTest AudioFreshRecoveryIntegrationTest CombinedWorkloadActuationTest ManualWorkloadIntegrationTest AudioProtectionIntegrationTest AudioCaptureProgressTest AudioEncodedProgressTest AdaptiveWorkloadLearningTest AsiAutoControlGateTest AsiCommandExecutionTest AsiControlFeedTest
+tests = '''CodecObservationIntegrationTest OptionalOutputGateTest IntegratedPacingLoopTest ForceRenderRetryPolicyTest AudioFreshRecoveryIntegrationTest CombinedWorkloadActuationTest ManualWorkloadIntegrationTest AudioProtectionIntegrationTest AudioCaptureProgressTest AudioEncodedProgressTest AdaptiveWorkloadLearningTest AsiAutoControlGateTest AsiCommandExecutionTest AsiControlFeedTest
 AsiCoordinatorTest AsiManualBitrateActuationTest AsiMemoryPreviewTest AsiWorkloadIntegrationTest
 EncoderOutputEvidenceTest EncoderCadenceTrackerTest IndependentSmartAutoTest RuntimeWorkloadEvidenceTest
 LocalWorkloadQualificationTest FpsOutputEffectTest SharedEncoderSmartAutoTest SharedNetworkHealthTest
 SharedSocketAdaptationTest StreamHealthMonitorTest SustainableAbrPolicyTest'''.split()
 files = [base / (name + '.kt') for name in main] + [test / (name + '.kt') for name in tests]
-files += [base.parent / 'overlay/FloatingAsiModel.kt',
+files += [base.parent / 'overlay/FloatingAsiModel.kt', base.parent / 'overlay/OverlayRefreshPolicy.kt',
           root / 'app/src/test/java/com/jubersaleem/mobilegamingstreamer/overlay/FloatingAsiModelTest.kt',
+          root / 'app/src/test/java/com/jubersaleem/mobilegamingstreamer/overlay/OverlayRefreshPolicyTest.kt',
           base.parent / 'destinations/DestinationProfile.kt',
           root / 'rtmp-transport/src/main/java/com/pedro/rtmp/rtmp/DeliveryStats.kt',
           root / 'tools/jvm-harness/stubs/JunitStub.kt', root / 'tools/jvm-harness/Runner.kt']

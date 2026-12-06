@@ -51,7 +51,9 @@ class LiveDashboardView(
         gravity = Gravity.CENTER
         setPadding(dp(6f), 0, dp(6f), 0)
         minHeight = dp(18f)
-        maxLines = 1
+        maxLines = 2
+        maxWidth = dp(150f)
+        ellipsize = android.text.TextUtils.TruncateAt.END
         background = rounded(dp(9f), 0x40000000)
     }
 
@@ -86,7 +88,7 @@ class LiveDashboardView(
         isClickable = true
         setOnClickListener { onFold() }
         addView(iconView, LinearLayout.LayoutParams(metrics.iconPx, metrics.iconPx))
-        addView(statusView, gapped(ViewGroup.LayoutParams.WRAP_CONTENT, dp(18f)))
+        addView(statusView, gapped(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         addView(watchingCell, gapped(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         addView(likesCell, gapped(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         addView(viewsCell, gapped(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
@@ -140,8 +142,10 @@ class LiveDashboardView(
         for (item in FloatingPillLayout.items(state, nowMs)) {
             when (item.element) {
                 PillElement.STATUS -> {
-                    statusView.text = (if(metrics.expanded) "ARCSTREAM  " else "") + item.value +
-                        state.asiSummary.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()
+                    statusView.text = item.value +
+                        state.asiSummary.takeIf { it.isNotBlank() }?.let { "\n$it" }.orEmpty()
+                    statusView.contentDescription = item.value +
+                        state.asiSummary.takeIf { it.isNotBlank() }?.let { ". ASI: $it. Codec output is local, not receiver playback." }.orEmpty()
                     statusView.setTextColor(if(state.chipWord()=="LIVE") metrics.liveColor else metrics.primaryTextColor)
                     statusView.background = rounded(dp(9f), chipColor(state))
                 }

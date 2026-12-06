@@ -26,16 +26,28 @@ internal object FloatingAsiModel {
         val cadence = groups?.value.orEmpty().singleOrNull()?.encodedCadence
             ?.takeIf { now >= it.atMs && now - it.atMs <= 5_000 }
         val fps = cadence?.fps?.takeIf { it.isFinite() && it >= 0 }?.let { "${it.toInt()}fps" } ?: "fps —"
-        val bitrateWindow = plan.executedBitrates.values.singleOrNull()?.output
+        val bitrateWindow = plan.observedCodecOutput.values.singleOrNull()
             ?.takeIf { now >= it.endMs && now - it.endMs <= 5_000 && it.bytes > 0 && it.frames > 0 }
-        val bitrate = bitrateWindow?.bitrateBps?.takeIf { it.isFinite() && it > 0 }
-            ?.let { "${(it / 1000).toInt()}k" } ?: "rate —"
-        val compact = "ASI ${plan.state.name}"
+        val bitrateKbps = bitrateWindow?.bitrateBps?.takeIf { it.isFinite() && it > 0 }
+            ?.let { (it / 1000).toInt() }
+        val bitrate = bitrateKbps?.let { "$it kbps" } ?: "rate —"
+        val compactMode = if (!plan.automaticWorkload) "CUSTOM" else when (autoEnabled) {
+            true -> "ABR+"; false -> "ABR−"; null -> "ABR?"
+        }
+        val compactState = when (plan.state) {
+            AsiCoordinator.State.INITIALIZING -> "INIT"
+            AsiCoordinator.State.STABLE -> "STABLE"
+            AsiCoordinator.State.CAUTION -> "CAUTION"
+            AsiCoordinator.State.ADAPTING -> "ADAPT"
+            AsiCoordinator.State.RECOVERING -> "RECOVER"
+            AsiCoordinator.State.CRITICAL -> "CRITICAL"
+        }
+        val compact = "$compactMode $compactState ${fps.replace("fps —", "—fps")} ${bitrateKbps?.let { "${it}k" } ?: "—k"}"
         val detail = buildString {
             append("ASI ").append(plan.state.name).append(" · ").append(mode).append('\n')
-            append("Thermal: ").append(screen.status).append('\n')
+            append("Operating state: ").append(screen.status).append('\n')
             append("Local codec: ").append(fps).append(" · ").append(bitrate)
-                .append(" (post-command window; not receiver playback)").append('\n')
+                .append(" (recent codec window; not receiver playback)").append('\n')
             append(screen.detail).append('\n')
             screen.signals.forEach { append(it.label).append(": ").append(it.value).append('\n') }
             screen.workload.forEach { append(it.label).append(": ").append(it.value).append('\n') }
