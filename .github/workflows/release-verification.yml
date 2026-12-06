@@ -1,0 +1,65 @@
+name: Release candidate verification (no publication)
+
+on:
+  workflow_dispatch:
+
+# Read-only source access; artifacts are scoped to this run. This does not
+# create, overwrite, attach to, or publish a GitHub or Play release.
+permissions:
+  contents: read
+
+jobs:
+  verify-release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+      - name: Attest exact candidate source
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p release-evidence
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git rev-parse HEAD > release-evidence/source-commit.txt
+          git rev-parse 'HEAD^{tree}' > release-evidence/source-tree.txt
+          date -u +%FT%TZ > release-evidence/build-start-utc.txt
+          test -f debug-signing/debug.keystore
+          python3 scripts/check_duplicate_imports.py
+          python3 scripts/verify_scene_engine_upstream.py
+          python3 scripts/verify_rtmp_transport.py
+          python3 scripts/verify_release_readiness.py
+      - name: Build and lint release variant
+        shell: bash
+        run: |
+          set -o pipefail
+          gradle :app:assembleRelease :app:lintRelease :scene-engine:lintRelease :rtmp-transport:lintRelease --no-daemon --console=plain 2>&1 | tee release-evidence/build.log
+      - name: Verify package, development signer and binary identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK=app/build/outputs/apk/release/app-release.apk
+          test -s "$APK"
+          TOOLS=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          "$TOOLS/apksigner" verify --verbose --print-certs "$APK" > release-evidence/signature.txt
+          "$TOOLS/aapt" dump badging "$APK" > release-evidence/badging.txt
+          grep -F "package: name='com.jubersaleem.mobilegamingstreamer'" release-evidence/badging.txt
+          grep -F 'certificate SHA-256 digest: 9d385472fd3ff39aea1f7925e708808e9c1a1869b849246d16f34fb579974e3b' release-evidence/signature.txt
+          sha256sum "$APK" > release-evidence/apk-sha256.txt
+          cp app/build/outputs/apk/release/output-metadata.json release-evidence/
+          cp "$APK" release-evidence/candidate-release.apk
+          echo "::notice title=Release candidate identity::source=$GITHUB_SHA; $(cat release-evidence/apk-sha256.txt); development signing key, not Play signing"
+      - name: Preserve evidence without publication
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-verification-${{ github.sha }}
+          path: release-evidence/
+          if-no-files-found: error
+          retention-days: 14
