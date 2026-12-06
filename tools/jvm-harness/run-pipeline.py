@@ -11,7 +11,7 @@ root=Path(__file__).resolve().parents[2]; os.chdir(root)
 out=root/'tools/jvm-harness/out/pipeline';out.mkdir(parents=True,exist_ok=True)
 tools=Path(os.environ.get('MGS_KOTLIN_TOOLS', str(root/'.cache/kotlin-tools'))); java=str(tools/'jdk4py/java-runtime/bin/java'); jars=tools/'run_kotlin_kernel/jars';kernel=glob.glob(str(jars/'*all.jar'))[0];std=glob.glob(str(jars/'kotlin-stdlib*.jar'))[0]
 base=root/'app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture';tb=root/'app/src/test/java/com/jubersaleem/mobilegamingstreamer/capture'
-names=['StartupPipeline','GpuCompletionWait','CaptureFrameHealth','EncodedWorkloadGovernor','CaptureSizeMailbox','CaptureResizeReadiness','CaptureFreshnessDeadline','DirectSceneGeometry','SceneBufferGate','CaptureOwnership','CaptureTextureTransform','FramePacing','OutputFramePacing','OutputFrameClock','SessionMediaClock','Pcm16FrameReservoir','MicrophoneAudioDsp','VoiceNoiseReducer','AudioStudioEngine','VideoBacklogPolicy','CaptureFrameGate','PipelineLifecycle','OutputReconnectPolicy','SessionLifecycle','OutputTransform','ResourceCompletion']
+names=['StartupPipeline','StopRequestGate','GpuCompletionWait','CaptureFrameHealth','EncodedWorkloadGovernor','CaptureSizeMailbox','CaptureResizeReadiness','CaptureFreshnessDeadline','DirectSceneGeometry','SceneBufferGate','CaptureOwnership','CaptureTextureTransform','FramePacing','OutputFramePacing','OutputFrameClock','SessionMediaClock','Pcm16FrameReservoir','MicrophoneAudioDsp','VoiceNoiseReducer','AudioStudioEngine','VideoBacklogPolicy','CaptureFrameGate','PipelineLifecycle','OutputReconnectPolicy','SessionLifecycle','OutputTransform','ResourceCompletion']
 main=[base/(n+'.kt') for n in names];tests=[tb/(n+'Test.kt') for n in names if (tb/(n+'Test.kt')).exists()]+[tb/'OutputClockIsolationTest.kt', tb/'AdaptiveOutputClockTest.kt']
 main += [tb/'LegacyAudioStudioReference.kt']
 main += [root/'app/src/main/java/com/jubersaleem/mobilegamingstreamer/destinations/DestinationProfile.kt']
@@ -20,8 +20,8 @@ main += [root/'scene-engine/src/main/java/com/jubersaleem/mobilegamingstreamer/s
 tests += [root/'scene-engine/src/test/java/com/jubersaleem/mobilegamingstreamer/sceneengine/VideoPipelineProbeTest.kt']
 main += [root/'app/src/main/java/com/jubersaleem/mobilegamingstreamer/diagnostics/PipelineEventHistory.kt']
 tests += [root/'app/src/test/java/com/jubersaleem/mobilegamingstreamer/diagnostics/PipelineEventHistoryTest.kt']
-main += [root/'app/src/main/java/com/jubersaleem/mobilegamingstreamer/overlay/OverlayWindowOwner.kt']
-tests += [root/'app/src/test/java/com/jubersaleem/mobilegamingstreamer/overlay/OverlayWindowOwnerTest.kt']
+main += [root/'app/src/main/java/com/jubersaleem/mobilegamingstreamer/overlay/OverlayWindowOwner.kt', root/'app/src/main/java/com/jubersaleem/mobilegamingstreamer/overlay/StopConfirmation.kt']
+tests += [root/'app/src/test/java/com/jubersaleem/mobilegamingstreamer/overlay/OverlayWindowOwnerTest.kt', root/'app/src/test/java/com/jubersaleem/mobilegamingstreamer/overlay/StopConfirmationTest.kt']
 main += [root/'app/src/main/java/com/jubersaleem/mobilegamingstreamer/diagnostics/CounterProgress.kt']
 tests += [root/'app/src/test/java/com/jubersaleem/mobilegamingstreamer/diagnostics/CounterProgressTest.kt']
 main += [root/'scene-engine/src/main/java/com/jubersaleem/mobilegamingstreamer/sceneengine/CaptureEpoch.kt']

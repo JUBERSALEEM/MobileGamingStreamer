@@ -109,8 +109,8 @@ class FloatingCardStructureTest {
 
     @Test
     fun stopFromTheCardRequiresTwoTaps() {
-        assertTrue("first tap goes through the confirmation", panel.contains("stopConfirm.onTap(now)"))
-        assertTrue("the confirmation is not bypassed", panel.indexOf("stopConfirm.onTap(now)") < panel.indexOf("RtmpBroadcastService.requestStop"))
+        assertTrue("first tap goes through the confirmation", panel.contains("stopConfirm.onTap(now, attempt)"))
+        assertTrue("the confirmation is not bypassed", panel.indexOf("stopConfirm.onTap(now, attempt)") < panel.indexOf("RtmpBroadcastService.requestStop"))
     }
 
     @Test

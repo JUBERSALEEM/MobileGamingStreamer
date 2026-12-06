@@ -580,7 +580,7 @@ class RtmpBroadcastService : Service() {
         override fun onReceive(context: Context?, intent: Intent?) {
             when (intent?.action) {
                 ACTION_START -> startBroadcast(intent)
-                ACTION_STOP -> stopBroadcast()
+                ACTION_STOP -> handleStopRequest(intent)
                 ACTION_SET_BITRATE -> setBitrate(intent)
                 ACTION_SET_AUTO_BITRATE -> setAutoBitrate(intent)
                 ACTION_SET_VISUAL_QUALITY -> intent?.let { setVisualQuality(it) }
@@ -704,7 +704,7 @@ class RtmpBroadcastService : Service() {
                 // validation, old-session teardown or chat/encoder operation.
                 if (promoteForStart(it)) startBroadcast(it)
             }
-            ACTION_STOP -> stopBroadcast()
+            ACTION_STOP -> intent?.let { handleStopRequest(it) }
             ACTION_SET_BITRATE -> intent?.let { setBitrate(it) }
             ACTION_SET_AUTO_BITRATE -> intent?.let { setAutoBitrate(it) }
             ACTION_SET_VISUAL_QUALITY -> intent?.let { setVisualQuality(it) }
@@ -753,6 +753,12 @@ class RtmpBroadcastService : Service() {
         recordDiagnostic(DiagnosticEventId.DIRECT_STATS, "stats cadence: $modeRaw")
         ytManualPollPending = false
         try { directWorker?.interrupt() } catch (_: Exception) { }
+    }
+
+    private fun handleStopRequest(intent: Intent) {
+        if (!StopRequestGate.accepts(intent.hasExtra(StartupPipeline.EXTRA_ATTEMPT),
+                intent.getStringExtra(StartupPipeline.EXTRA_ATTEMPT), startupAttempt)) return
+        stopBroadcast()
     }
 
     private fun setAutoBitrate(intent: Intent) {
@@ -4354,8 +4360,11 @@ class RtmpBroadcastService : Service() {
             this, 0, Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
+        // Different PendingIntent identities prevent an old notification from
+        // acquiring a later session's token through FLAG_UPDATE_CURRENT.
+        val stopIntent = StopCommandIntent.notification(this, startupAttempt)
         val stop = PendingIntent.getBroadcast(
-            this, 1, Intent(ACTION_STOP).setPackage(packageName),
+            this, 1, stopIntent,
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
         // N6: elapsed-time chronometer from the session wall epoch
@@ -4580,6 +4589,11 @@ class RtmpBroadcastService : Service() {
         }
         fun requestStop(context: Context) {
             context.sendBroadcast(Intent(ACTION_STOP).setPackage(context.packageName))
+        }
+        /** A delayed scoped stop cannot terminate a replacement attempt. */
+        internal fun requestStopForAttempt(context: Context, attempt: String) {
+            context.sendBroadcast(Intent(ACTION_STOP).setPackage(context.packageName)
+                .putExtra(StartupPipeline.EXTRA_ATTEMPT, attempt))
         }
         fun requestAutoBitrate(context: Context, enabled: Boolean) =
             requestAutoBitrateForSession(context, enabled, ThermalWorkloadMonitor.currentSessionId())

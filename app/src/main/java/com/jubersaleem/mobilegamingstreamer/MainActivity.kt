@@ -306,7 +306,7 @@ class MainActivity : ComponentActivity() {
             prefs.edit().putString(StartupPipeline.CANCELLED, startupAttemptId).apply()
             // A missing acknowledgement must not stop a different running attempt.
             if (StartupPipeline.acceptsAttempt(startupAttemptId, prefs.getString(StartupPipeline.ATTEMPT, null))) {
-                RtmpBroadcastService.requestStop(this)
+                RtmpBroadcastService.requestStopForAttempt(this, startupAttemptId)
             }
         }
         status = message
@@ -437,6 +437,9 @@ class MainActivity : ComponentActivity() {
     private val startupStopReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent?.action == RtmpBroadcastService.ACTION_STOP &&
+                com.jubersaleem.mobilegamingstreamer.capture.StopRequestGate.accepts(
+                    intent.hasExtra(StartupPipeline.EXTRA_ATTEMPT),
+                    intent.getStringExtra(StartupPipeline.EXTRA_ATTEMPT), startupAttemptId) &&
                 (provisioning || pendingLive || awaitingYouTubeGrant || (broadcastStarting && !broadcastActive))) onStopLive()
         }
     }
@@ -758,7 +761,18 @@ class MainActivity : ComponentActivity() {
                 directPhase, com.jubersaleem.mobilegamingstreamer.direct.GoLivePhasePolicy.Event.StoppedBeforeStart
             )
         )
-        RtmpBroadcastService.requestStop(this)
+        val attemptToStop = startupAttemptId.takeIf { it.isNotBlank() }
+            ?: getSharedPreferences(RtmpBroadcastService.STATE_PREFS, MODE_PRIVATE)
+                .getString(StartupPipeline.ATTEMPT, null)?.takeIf { it.isNotBlank() }
+        if (attemptToStop != null) {
+            // A foreground-service start can still be queued while STOP arrives.
+            if (lastGoLiveStartDispatched) getSharedPreferences(RtmpBroadcastService.STATE_PREFS, MODE_PRIVATE)
+                .edit().putString(StartupPipeline.CANCELLED, attemptToStop).apply()
+            RtmpBroadcastService.requestStopForAttempt(this, attemptToStop)
+        } else {
+            // Legacy sessions without attempt identities retain a manual stop.
+            RtmpBroadcastService.requestStop(this)
+        }
         lastGoLiveStartDispatched = false
         startupAttemptId = ""
         showStartupStage("STOPPED", "Startup/stream stopped. Tap Start again to review a fresh attempt.")
@@ -2435,6 +2449,7 @@ class MainActivity : ComponentActivity() {
                     .putExtra(RtmpBroadcastService.EXTRA_STATUS_MESSAGE, status)
                     .putExtra(RtmpBroadcastService.EXTRA_STATUS_DIRECT_PHASE, outcome.phase)
                     .putExtra(RtmpBroadcastService.EXTRA_STATUS_DIRECT_DETAIL, outcome.detail)
+                    .putExtra(StartupPipeline.EXTRA_ATTEMPT, startupAttemptId)
             )
         } catch (_: Exception) {
         }

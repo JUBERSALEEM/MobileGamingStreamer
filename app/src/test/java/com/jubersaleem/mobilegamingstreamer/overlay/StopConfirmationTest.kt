@@ -38,6 +38,25 @@ class StopConfirmationTest {
     }
 
     @Test
+    fun sessionReplacementRequiresFreshConfirmation() {
+        val c = StopConfirmation()
+        assertFalse(c.onTap(1_000L, "old"))
+        assertFalse(c.isArmed(1_001L, "new"))
+        assertFalse(c.onTap(1_001L, "new"))
+        assertTrue(c.onTap(1_002L, "new"))
+        assertFalse(c.onTap(1_003L, "old"))
+    }
+
+    @Test
+    fun missingIdentityCannotArmOrConfirm() {
+        val c = StopConfirmation()
+        c.onTap(1L, "old")
+        assertFalse(c.onTap(2L, null))
+        assertFalse(c.onTap(3L, ""))
+        assertFalse(c.onTap(4L, "old"))
+    }
+
+    @Test
     fun resetDisarms() {
         val c = StopConfirmation()
         c.onTap(0L)

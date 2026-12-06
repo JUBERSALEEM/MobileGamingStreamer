@@ -10,27 +10,32 @@ package com.jubersaleem.mobilegamingstreamer.overlay
 class StopConfirmation(private val windowMs: Long = WINDOW_MS) {
 
     private var armedAtMs: Long? = null
+    private var armedSession: String? = null
 
     /** A tap at [nowMs]. Returns true only when the stop is confirmed. */
-    fun onTap(nowMs: Long): Boolean {
-        if (isArmed(nowMs)) {
-            armedAtMs = null
+    fun onTap(nowMs: Long, session: String? = LEGACY_SESSION): Boolean {
+        if (session.isNullOrBlank()) { reset(); return false }
+        if (isArmed(nowMs, session)) {
+            reset()
             return true
         }
+        armedSession = session
         armedAtMs = nowMs
         return false
     }
 
-    fun isArmed(nowMs: Long): Boolean {
+    fun isArmed(nowMs: Long, session: String? = LEGACY_SESSION): Boolean {
         val at = armedAtMs ?: return false
-        return nowMs - at in 0..windowMs
+        return !session.isNullOrBlank() && session == armedSession && nowMs - at in 0..windowMs
     }
 
     fun reset() {
         armedAtMs = null
+        armedSession = null
     }
 
     companion object {
         const val WINDOW_MS = 3_000L
+        private const val LEGACY_SESSION = "legacy-confirmation"
     }
 }

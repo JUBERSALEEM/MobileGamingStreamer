@@ -394,6 +394,6 @@ class StreamContinuityTest {
         }
         // And the global stop entry points stay exactly the explicit
         // user action, the terminal callbacks, and destruction.
-        assertTrue(service().contains("ACTION_STOP -> stopBroadcast()"))
+        assertTrue(service().contains("ACTION_STOP -> handleStopRequest(intent)"))
     }
 }

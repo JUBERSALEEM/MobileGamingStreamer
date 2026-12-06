@@ -197,7 +197,7 @@ class StreamingLifecycleStructureTest {
 
     @Test
     fun explicitStopPathExists() {
-        assertTrue(service().contains("ACTION_STOP -> stopBroadcast()"))
+        assertTrue(service().contains("ACTION_STOP -> handleStopRequest(intent)"))
         assertTrue(service().contains("Stop broadcast"))
     }
 

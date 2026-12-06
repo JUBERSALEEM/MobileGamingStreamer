@@ -33,6 +33,7 @@ import com.jubersaleem.mobilegamingstreamer.R
 import com.jubersaleem.mobilegamingstreamer.ThemePrefs
 import com.jubersaleem.mobilegamingstreamer.AudioRouteLabels
 import com.jubersaleem.mobilegamingstreamer.capture.RtmpBroadcastService
+import com.jubersaleem.mobilegamingstreamer.capture.StartupPipeline
 import com.jubersaleem.mobilegamingstreamer.chat.ChatManagerHolder
 import com.jubersaleem.mobilegamingstreamer.classifyBroadcastStatus
 import com.jubersaleem.mobilegamingstreamer.isStartingBroadcastMessage
@@ -130,6 +131,7 @@ class FloatingControlService : Service() {
     private var speakerSwitch: PillSwitchView? = null
     private var statusLabel: TextView? = null
     private var footerLabel: TextView? = null
+    private var displayedAttempt: String? = null
     private var broadcastActive = false
     private var broadcastStarting = false
     private var broadcastMessage = "Broadcast setup ready"
@@ -208,6 +210,7 @@ class FloatingControlService : Service() {
             // snapshots. Missing extras must never erase live confirmation or stats.
             if (!intent.hasExtra(RtmpBroadcastService.EXTRA_STATUS_SESSION_WALL_START)) {
                 if (!broadcastActive && !directLiveConfirmed) {
+                    displayedAttempt = intent.getStringExtra(StartupPipeline.EXTRA_ATTEMPT)?.takeIf { it.isNotBlank() }
                     directPhase = intent.getStringExtra(RtmpBroadcastService.EXTRA_STATUS_DIRECT_PHASE) ?: directPhase
                     directPhaseDetail = intent.getStringExtra(RtmpBroadcastService.EXTRA_STATUS_DIRECT_DETAIL) ?: directPhaseDetail
                     broadcastMessage = intent.getStringExtra(RtmpBroadcastService.EXTRA_STATUS_MESSAGE) ?: broadcastMessage
@@ -217,6 +220,7 @@ class FloatingControlService : Service() {
                 }
                 return
             }
+            displayedAttempt = intent.getStringExtra(StartupPipeline.EXTRA_ATTEMPT)?.takeIf { it.isNotBlank() }
             broadcastActive = intent.getBooleanExtra(RtmpBroadcastService.EXTRA_STATUS_ACTIVE, false)
             broadcastMessage = intent.getStringExtra(RtmpBroadcastService.EXTRA_STATUS_MESSAGE) ?: "Broadcast status updated"
             micSource = intent.getIntExtra(RtmpBroadcastService.EXTRA_STATUS_MIC_SOURCE, AudioRouteLabels.SOURCE_NONE)
@@ -833,8 +837,14 @@ class FloatingControlService : Service() {
             setTextColor(clayPalette.onPrimary.toArgb())
             setOnClickListener {
                 if (broadcastActive || broadcastStarting) {
+                    val attempt = displayedAttempt
+                    if (attempt.isNullOrBlank()) {
+                        Toast.makeText(this@FloatingControlService, "Session identity unavailable. Open the app to stop safely.", Toast.LENGTH_LONG).show()
+                        openAppPage(null)
+                        return@setOnClickListener
+                    }
                     val now = android.os.SystemClock.elapsedRealtime()
-                    if (!stopConfirm.onTap(now)) {
+                    if (!stopConfirm.onTap(now, attempt)) {
                         // First tap: arm, show the confirm label, and clear it when the window closes.
                         renderBroadcastState()
                         handler.postDelayed({ renderBroadcastState() }, StopConfirmation.WINDOW_MS + 50L)
@@ -846,13 +856,13 @@ class FloatingControlService : Service() {
                         isEnabled = false
                         stopRequested = true
                         text = "STOPPING…"
-                        RtmpBroadcastService.requestStop(this@FloatingControlService)
+                        RtmpBroadcastService.requestStopForAttempt(this@FloatingControlService, checkNotNull(displayedAttempt))
                     }
                     broadcastStarting -> {
                         isEnabled = false
                         stopRequested = true
                         text = "CANCELLING…"
-                        RtmpBroadcastService.requestStop(this@FloatingControlService)
+                        RtmpBroadcastService.requestStopForAttempt(this@FloatingControlService, checkNotNull(displayedAttempt))
                     }
                     else -> openAppPage(null)
                 }
@@ -1528,6 +1538,8 @@ class FloatingControlService : Service() {
         val heartbeat = prefs.getLong(RtmpBroadcastService.KEY_HEARTBEAT, 0L)
         val sessionFresh = heartbeat > 0L && System.currentTimeMillis() - heartbeat <= 8_000L
         broadcastActive = savedActive && sessionFresh
+        if (sessionFresh && (savedActive || displayedAttempt == null))
+            displayedAttempt = prefs.getString(StartupPipeline.ATTEMPT, null)?.takeIf { it.isNotBlank() }
         broadcastMessage = if (savedActive && !sessionFresh) {
             "Previous broadcast session ended unexpectedly"
         } else {
@@ -1578,7 +1590,7 @@ class FloatingControlService : Service() {
         val status = floatingStatusFor(kind, broadcastActive, broadcastMessage, stopRequested)
             .gatedByLifecycle(directPhase, directLiveConfirmed)
             .withDirectPhase(directPhase)
-        val armed = (broadcastActive || broadcastStarting) && stopConfirm.isArmed(android.os.SystemClock.elapsedRealtime())
+        val armed = (broadcastActive || broadcastStarting) && stopConfirm.isArmed(android.os.SystemClock.elapsedRealtime(), displayedAttempt)
         // The Direct detail says why YouTube is not confirmed (e.g. sign-in
         // needed). It replaces the generic line only while that gap is shown.
         val message = if (directPhase != com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle.DirectPhase.IDLE &&
