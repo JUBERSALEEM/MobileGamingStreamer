@@ -117,7 +117,7 @@ class StreamScreenStructureTest {
         assertTrue(body.contains("destinations.none { it.enabled }"))
         assertTrue(body.contains("onOpenStartupGuide"))
         assertTrue(body.contains("onConnectYouTube"))
-        assertTrue(body.contains("Configuration preview only"))
+        assertTrue(body.contains("Configuration only; encoder preparation follows consent."))
         assertTrue(body.contains("relief = ClayRelief.Concave"))
     }
 

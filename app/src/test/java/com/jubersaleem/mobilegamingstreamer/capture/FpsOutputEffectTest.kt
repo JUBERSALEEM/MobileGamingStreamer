@@ -82,7 +82,7 @@ class FpsEffectCoordinatorIntegrationTest {
             asi.evaluateThermal(time, 0, time, .2f, time)
             asi.observeIndependentTransport("a", time, true, false, true)
             val cadence = EncoderCadenceTracker.Observation(time, 2_000, frames, frames / 2.0)
-            val result = asi.evaluateWorkload(time, listOf(sample.copy(encodedCadence = cadence)), true)
+            val result = asi.evaluateWorkload(time, listOf(sample.copy(encodedCadence = cadence)), true, AudioEncodedProgress.State.LOCAL_PROGRESS)
             assertTrue(asi.executeWorkload(result, { time }) {})
         }
         for (time in listOf(3_000L, 5_000L, 7_000L)) tick(time, 60)

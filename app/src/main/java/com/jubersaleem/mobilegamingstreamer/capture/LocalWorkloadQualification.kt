@@ -22,17 +22,19 @@ internal class LocalWorkloadQualification {
     fun current() = result
 
     fun sample(now: Long, groups: List<Group>, capture: Boolean?, memoryClear: Boolean,
-        thermal: AsiCoordinator.Risk, network: AsiCoordinator.Risk): Result {
+        thermal: AsiCoordinator.Risk, network: AsiCoordinator.Risk,
+        audio: AudioEncodedProgress.State): Result {
         if (now < 0 || last?.let { now <= it } == true) { reset(); return result }
         if (last?.let { now - it > 5_000 } == true) { context = null; first = null }
         last = now
         val ordered = groups.sortedBy { it.id }
         val stable = Context(ordered.map { it.copy(evidence = null) })
-        val pressure = capture == false || thermal == AsiCoordinator.Risk.CAUTION || thermal == AsiCoordinator.Risk.CRITICAL ||
+        val pressure = audio == AudioEncodedProgress.State.STALLED || capture == false || thermal == AsiCoordinator.Risk.CAUTION || thermal == AsiCoordinator.Risk.CRITICAL ||
             (network == AsiCoordinator.Risk.CAUTION || network == AsiCoordinator.Risk.CRITICAL) || groups.any { it.evidence == RuntimeWorkloadEvidence.State.PRESSURED }
         val state = when {
             pressure -> State.PRESSURED
-            groups.isEmpty() || capture != true || !memoryClear || thermal != AsiCoordinator.Risk.CLEAR || network != AsiCoordinator.Risk.CLEAR -> State.UNKNOWN
+            groups.isEmpty() || audio == AudioEncodedProgress.State.UNKNOWN || capture != true || !memoryClear || thermal != AsiCoordinator.Risk.CLEAR || network != AsiCoordinator.Risk.CLEAR -> State.UNKNOWN
+            audio != AudioEncodedProgress.State.LOCAL_PROGRESS -> State.OBSERVING
             groups.any { it.pixelsPerSecond <= 0 || it.requestedFps <= 0 || it.appliedFps <= 0 } -> State.UNKNOWN
             groups.any { it.evidence == RuntimeWorkloadEvidence.State.LOCAL_PROGRESS } -> State.INCONCLUSIVE
             groups.any { it.evidence != RuntimeWorkloadEvidence.State.OBSERVED_SUSTAINED } -> State.OBSERVING

@@ -72,7 +72,8 @@ class PhaseNStructureTest {
         // ...and its async close is observational while live.
         assertTrue(service.contains("if (primaryFailed && anyOutputKeepsSession()) {"))
         // The live bit is per-output; the aggregate needs either.
-        assertTrue(service.contains("secondaryConfirmed && secondaryBitrate > 0L"))
+        assertTrue(service.contains("streamingConfirmed = primaryConfirmed || secondaryConfirmed ||"))
+        assertTrue(service.contains("bitrateBps = if (secondaryConfirmed) secondaryBitrate else 0L"))
     }
 
     @Test
@@ -127,9 +128,9 @@ class PhaseNStructureTest {
         assertTrue("both mix paths must use the mic gate (found $legs)", legs == 3)
         // Each reservoir yields a full-duration block (silence when absent),
         // while the independent mic gate is applied only to the microphone.
-        assertTrue(source.contains("val micData=micPcm.take(tickFrames)"))
-        assertTrue(source.contains("val gameData=gamePcm.take(tickFrames)"))
-        assertTrue(source.contains("micData,gameData,effectiveMicGain(),gameGain * AudioStudioStore.settings.gameGain"))
+        assertTrue(source.contains("micPcm.takeInto(tickFrames,micScratch)"))
+        assertTrue(source.contains("gamePcm.takeInto(tickFrames,gameScratch)"))
+        assertTrue(source.contains("micScratch,gameScratch,effectiveMicGain(),gameGain * AudioStudioStore.settings.gameGain"))
         val service = src("capture/RtmpBroadcastService.kt")
         assertTrue(service.contains("ACTION_SET_MIC_MUTED"))
         assertTrue(service.contains("fun requestMicMuted("))
@@ -240,7 +241,7 @@ class PhaseNStructureTest {
         assertTrue("governor ticks only on the watchdog (found $ticks)", ticks == 2)
         assertTrue(service.contains("checkSecondaryStartupBound(SystemClock.elapsedRealtime())"))
         // Proof travels via extras + diagnostics.
-        assertTrue(service.contains("if (submitted) \"auto "))
+        assertTrue(service.contains("if (submitted) \"shared encoder auto "))
         assertTrue(service.contains("if (submitted) recordDiagnostic(DiagnosticEventId.ABR_ADJUSTED"))
         assertTrue(service.contains("asi.evaluateNetwork("))
         assertTrue(service.contains("asi.executeBitrate(SystemClock.elapsedRealtime(), \"shared\", id, clock = { SystemClock.elapsedRealtime() })"))

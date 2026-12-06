@@ -27,6 +27,9 @@ class AsiCoordinatorTest {
         assertEquals(AsiCoordinator.Risk.UNKNOWN, asi.snapshot().networkRisk)
         asi.observeIndependentTransport("two", 3, true, false, true)
         assertEquals(AsiCoordinator.Risk.CLEAR, asi.snapshot().networkRisk)
+        assertFalse("network alone is not combined A/V recovery evidence", asi.snapshot().recoveryEligible)
+        asi.evaluateWorkload(3, listOf(AsiCoordinator.WorkloadSample("one", 60, 1000, false),
+            AsiCoordinator.WorkloadSample("two", 60, 1000, false)), true, AudioEncodedProgress.State.LOCAL_PROGRESS)
         assertTrue(asi.snapshot().recoveryEligible)
         asi.observeIndependentTransport("one", 4, true, true, true)
         assertEquals(AsiCoordinator.Risk.CAUTION, asi.snapshot().networkRisk)

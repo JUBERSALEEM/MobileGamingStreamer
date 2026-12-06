@@ -81,12 +81,15 @@ class PhaseMStructureTest {
         // delivery only) and the single shared applier. Ungated
         // auto-switching stays banned.
         val service = src("capture/RtmpBroadcastService.kt")
-        for (banned in listOf("autoBitrate", "AutoBitrate", "adaptiveBitrate", "autoAdjust(")) {
+        // Public control names are not automatic controllers. Ban the old
+        // library/controller construction and ungated update API instead.
+        for (banned in listOf("import com.pedro.library.util.BitrateAdapter", "BitrateAdapter(", "adaptiveBitrate(", "autoAdjust(")) {
             assertFalse("no ungated automatic bitrate control may exist: $banned", service.contains(banned))
         }
         assertTrue(
             "governor-gated ABR only",
-            service.contains("SustainableAbrPolicy") && service.contains("tickGovernor(")
+            src("capture/AsiCoordinator.kt").contains("SustainableAbrPolicy()") && service.contains("tickGovernor(") &&
+                service.contains("asi.evaluateNetwork(") && service.contains("asi.executeBitrate(")
         )
         // On-the-fly changes (manual AND governor) flow only through
         // the single shared applier.

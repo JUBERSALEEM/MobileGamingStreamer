@@ -121,7 +121,7 @@ class MultiStreamStructureTest {
         val service = src("capture/RtmpBroadcastService.kt")
         val start = service.indexOf("private fun secondaryChecker()")
         assertTrue("secondaryChecker must exist", start >= 0)
-        val end = service.indexOf("private fun updateScene(", start)
+        val end = service.indexOf("private fun handleSecondaryRecoveryEffect(", start)
         val body = service.substring(start, if (end > start) end else service.length)
         assertTrue(body.contains("DiagnosticEventId.SECONDARY_OUTPUT"))
         assertFalse(
@@ -140,7 +140,7 @@ class MultiStreamStructureTest {
         )
         assertTrue(
             "secondary terminal failures fail the output, never the session",
-            body.contains("failSecondaryOutput(")
+            service.substring(end, service.indexOf("private fun", end + 12)).contains("failSecondaryOutput(")
         )
     }
 

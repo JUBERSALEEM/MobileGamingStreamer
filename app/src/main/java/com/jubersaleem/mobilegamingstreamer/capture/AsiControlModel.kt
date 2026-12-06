@@ -71,6 +71,12 @@ internal object AsiControlModel {
             LocalWorkloadQualification.State.INCONCLUSIVE -> "Intermediate encoder path; matched frames and sustained capacity unproven"
         }
         workload += Row("Local workload assessment", localDescription)
+        val combined = plan.workloadAssessment
+        val combinedFresh = now >= combined.atMs && now - combined.atMs <= 5_000 && combined.groups.isNotEmpty()
+        workload += Row("Combined A/V inputs", if (!combinedFresh) "Unknown or stale" else
+            "${combined.state.name.lowercase().replace('_', ' ')} · " +
+                (if (combined.reasons.isEmpty()) "Local capture, audio, safety and transport progress observed" else combined.reasons.joinToString()) +
+                "; independent samples, not causation, audibility or receiver proof")
         if (groupsFresh && plan.groups.isNotEmpty()) {
             val capped = plan.groups.values.count { it.commandedFps < it.requestedFps || it.commandedSlots < 2 }
             workload += Row("Workload plans", "$capped of ${plan.groups.size} constrained; effect not verified here")
@@ -93,6 +99,18 @@ internal object AsiControlModel {
                 else -> "No codec output in post-command window; target effect unverified"
             }
             commands += Row("${evidence.source.lowercase().replaceFirstChar { it.uppercase() }} target · ${evidence.targetBps / 1000} kbps", proof)
+        }
+        plan.bitrateOutputEffects.forEach { (id, effect) ->
+            val fresh = effect.endMs?.let { now >= it && now - it <= 5_000 } == true
+            val rate = effect.observedBps?.let { "%.0f".format(java.util.Locale.US, it / 1000) }
+            val detail = when {
+                effect.state == BitrateOutputEffect.State.AWAITING_OUTPUT -> "Awaiting codec output; recovery held"
+                !fresh -> "Codec observation stale or unavailable; recovery held"
+                effect.state == BitrateOutputEffect.State.INCONCLUSIVE -> "Insufficient continuous codec output; recovery held"
+                effect.state == BitrateOutputEffect.State.OUTPUT_ABOVE_TARGET -> "Local average $rate kbps exceeds the target band; recovery held; VBR and scene changes can confound this observation"
+                else -> "Local average $rate kbps is consistent with the target band; causality, codec target and receiver remain unverified"
+            }
+            commands += Row("Bitrate output · $id", detail)
         }
         if (commands.isEmpty()) commands += Row("Bitrate commands", "No successful setter recorded in this session")
         plan.fpsOutputEffects.forEach { (id, effect) ->

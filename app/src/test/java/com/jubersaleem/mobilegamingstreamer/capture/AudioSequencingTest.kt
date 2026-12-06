@@ -132,10 +132,12 @@ class AudioSequencingTest {
     @Test
     fun aLateAudioBufferAfterReleaseIsDropped() {
         val engine = src("capture/DualOutputEngine.kt")
-        assertTrue(
-            "the audio callback must drop buffers once release has begun",
-            engine.contains("if (released.get()) return\n            // Same buffer to every live transport")
-        )
+        val callback = engine.substringAfter("override fun getAudioData(audioBuffer:")
+            .substringBefore("override fun onAudioFormat(")
+        val guard = callback.indexOf("if (released.get()) return")
+        assertTrue("release must be checked before observation and before any transport send",
+            guard >= 0 && guard < callback.indexOf("audioProgress.record(") &&
+                guard < callback.indexOf("pipeline.output.sendAudio("))
     }
 
     @Test

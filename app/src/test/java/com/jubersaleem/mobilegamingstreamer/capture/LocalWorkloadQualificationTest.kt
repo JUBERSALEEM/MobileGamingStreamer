@@ -8,7 +8,7 @@ class LocalWorkloadQualificationTest {
         RuntimeWorkloadEvidence.State.OBSERVED_SUSTAINED)
     private fun LocalWorkloadQualification.tick(now: Long, groups: List<LocalWorkloadQualification.Group> = listOf(group),
         capture: Boolean? = true, memory: Boolean = true, thermal: AsiCoordinator.Risk = AsiCoordinator.Risk.CLEAR,
-        network: AsiCoordinator.Risk = AsiCoordinator.Risk.CLEAR) = sample(now, groups, capture, memory, thermal, network)
+        network: AsiCoordinator.Risk = AsiCoordinator.Risk.CLEAR) = sample(now, groups, capture, memory, thermal, network, AudioEncodedProgress.State.LOCAL_PROGRESS)
 
     @Test fun representativeWindowIsSessionLocalAndResetByContextAndPressure() {
         val q = LocalWorkloadQualification()
@@ -50,7 +50,7 @@ class LocalQualificationCoordinatorIntegrationTest {
             asi.observeMemory(time, false)
             asi.updateThermal(time, AsiCoordinator.ThermalInput(0, time, .3f, time, 60))
             asi.observeIndependentTransport("one", time, true, false, true)
-            val evaluated = asi.evaluateWorkload(time, listOf(sample), true)
+            val evaluated = asi.evaluateWorkload(time, listOf(sample), true, AudioEncodedProgress.State.LOCAL_PROGRESS)
             asi.executeWorkload(evaluated, { time }) { }
         }
         assertEquals(LocalWorkloadQualification.State.LOCAL_WINDOW, asi.snapshot().localWorkload.state)
@@ -69,7 +69,7 @@ class LocalQualificationCoordinatorIntegrationTest {
             asi.updateThermal(time, AsiCoordinator.ThermalInput(0, time, .3f, time, 30))
             asi.updateNetwork(time, AsiCoordinator.NetworkInput(true, AsiCoordinator.BitrateAction.HOLD,
                 4_000_000, 4_000_000, null, "local", false, healthy = true))
-            val result = asi.evaluateWorkload(time, listOf(sample), true)
+            val result = asi.evaluateWorkload(time, listOf(sample), true, AudioEncodedProgress.State.LOCAL_PROGRESS)
             asi.executeWorkload(result, { time }) { }
         }
         assertEquals(LocalWorkloadQualification.State.INCONCLUSIVE, asi.snapshot().localWorkload.state)
