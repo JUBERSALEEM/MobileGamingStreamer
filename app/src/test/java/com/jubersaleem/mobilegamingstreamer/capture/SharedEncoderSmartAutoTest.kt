@@ -27,6 +27,7 @@ class SharedEncoderSmartAutoTest {
         val asi = AsiCoordinator(); val auto = SharedEncoderSmartAuto(asi); val sent = mutableListOf<Int>()
         var applied = 8_000_000
         for (n in 0..4) {
+            asi.updateGroups(n * 5_000L, listOf(AsiCoordinator.GroupInput("a", 30, 30, 2, false)), true)
             val result = auto.tick("a", n * 5_000L, members(n, true, true), o(n, true).codec,
                 8_000_000, applied, "1080p", 30, true) { sent += it; true }
             if (result.submitted) applied = result.target!!
@@ -43,6 +44,7 @@ class SharedEncoderSmartAutoTest {
         val asi = AsiCoordinator(); val auto = SharedEncoderSmartAuto(asi); val sent = mutableListOf<Int>()
         var applied = 8_000_000
         for (n in 0..4) {
+            asi.updateGroups(n * 5_000L, listOf(AsiCoordinator.GroupInput("a", 30, 30, 2, false)), true)
             val result = auto.tick("a", n * 5_000L, members(n, true, true), o(n, true).codec,
                 8_000_000, applied, "1080p", 30, true) { sent += it; true }
             if (result.submitted) applied = result.target!!
@@ -68,10 +70,12 @@ class SharedEncoderSmartAutoTest {
         val reconnecting = listOf(SharedEncoderSmartAuto.Member("a", o(4, true)), SharedEncoderSmartAuto.Member("b", o(4, true, gen = 2, live = false)))
         auto.tick("a", 20_000, reconnecting, o(4, true).codec, 8_000_000, 8_000_000, "1080p", 30, true) { calls++; true }
         for (n in 5..8) {
+            asi.updateGroups(n * 5_000L, listOf(AsiCoordinator.GroupInput("a", 30, 30, 2, false)), true)
             val remaining = listOf(SharedEncoderSmartAuto.Member("b", o(n, true, gen = 2)))
             auto.tick("a", n * 5_000L, remaining, o(n, true).codec, 8_000_000, 8_000_000, "1080p", 30, true) { calls++; true }
         }
         assertEquals(0, calls)
+        asi.updateGroups(45_000, listOf(AsiCoordinator.GroupInput("a", 30, 30, 2, false)), true)
         val surviving = listOf(SharedEncoderSmartAuto.Member("b", o(9, true, gen = 2)))
         auto.tick("a", 45_000, surviving, o(9, true).codec, 8_000_000, 8_000_000, "1080p", 30, true) { calls++; true }
         assertEquals(1, calls)

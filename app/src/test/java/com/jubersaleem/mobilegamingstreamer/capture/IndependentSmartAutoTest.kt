@@ -58,6 +58,7 @@ class IndependentSmartAutoTest {
         val calls = mutableListOf<Pair<String, Int>>()
         var a = 8_000_000; var b = 8_000_000
         for (n in 0..4) {
+            asi.updateGroups(n * 5_000L, listOf(AsiCoordinator.GroupInput("a", 30, 30, 2, false), AsiCoordinator.GroupInput("b", 30, 30, 2, false)), true)
             val now = n * 5_000L
             val aResult = auto.tick("a", now, observation(n), 8_000_000, a, "1080p", 30, true) {
                 calls += "a" to it; true
@@ -86,6 +87,7 @@ class IndependentSmartAutoTest {
         val asi = AsiCoordinator(); val auto = IndependentSmartAuto(asi)
         var target = 8_000_000; var calls = 0
         for (n in 0..4) {
+            asi.updateGroups(n * 5_000L, listOf(AsiCoordinator.GroupInput("a", 30, 30, 2, false)), true)
             val result = auto.tick("a", n * 5_000L, observation(n), 8_000_000, target, "1080p", 30, true) { calls++; true }
             if (result.submitted) target = result.target!!
         }
@@ -100,7 +102,10 @@ class IndependentSmartAutoTest {
     @Test fun setterFailureRetainsTargetAndRetirementPreventsLaterExecution() {
         val asi = AsiCoordinator(); val auto = IndependentSmartAuto(asi)
         var calls = 0
-        for (n in 0..4) auto.tick("a", n * 5_000L, observation(n), 8_000_000, 8_000_000, "1080p", 30, true) { calls++; false }
+        for (n in 0..4) {
+            asi.updateGroups(n * 5_000L, listOf(AsiCoordinator.GroupInput("a", 30, 30, 2, false)), true)
+            auto.tick("a", n * 5_000L, observation(n), 8_000_000, 8_000_000, "1080p", 30, true) { calls++; false }
+        }
         assertEquals(1, calls)
         assertEquals("FAILED", asi.snapshot().independentBitrates.getValue("a").result)
         assertTrue(asi.snapshot().executedBitrates.isEmpty())
@@ -125,6 +130,7 @@ class IndependentSmartAutoTest {
         val asi = AsiCoordinator(); val auto = IndependentSmartAuto(asi)
         var target = 8_000_000; val submitted = mutableListOf<Int>()
         for (n in 0..4) {
+            asi.updateGroups(n * 5_000L, listOf(AsiCoordinator.GroupInput("a", 30, 30, 2, false)), true)
             val result = auto.tick("a", n * 5_000L, observation(n), 8_000_000, target, "1080p", 30, true) { submitted += it; true }
             if (result.submitted) target = result.target!!
         }
@@ -168,11 +174,62 @@ class IndependentSmartAutoTest {
         var calls = 0
         val times = listOf(1_000L, 5_000L, 10_000L, 15_000L, 19_000L)
         times.forEachIndexed { n, time ->
+            asi.updateGroups(time, listOf(AsiCoordinator.GroupInput("a", 30, 30, 2, false)), true)
             auto.tick("a", time, observation(n, generation = 2), 8_000_000, 8_000_000, "1080p", 30, true) { calls++; true }
         }
         assertEquals(0, calls)
+        asi.updateGroups(21_000, listOf(AsiCoordinator.GroupInput("a", 30, 30, 2, false)), true)
         auto.tick("a", 21_000, observation(5, generation = 2), 8_000_000, 8_000_000, "1080p", 30, true) { calls++; true }
         assertEquals(1, calls)
+    }
+
+    @Test fun interruptedCaptureCancelsPendingAutomaticDownshiftBeforeCodecSetter() {
+        val asi = AsiCoordinator()
+        val group = AsiCoordinator.GroupInput("a", 30, 30, 2, false)
+        asi.updateGroups(0, listOf(group), true)
+        var proposal: AsiCoordinator.ManualBitratePlan? = null
+        for (n in 0..3) {
+            val sample = SustainableAbrPolicy.Sample(n * 5_000L, n * 625_000L, 8_000_000, 8_000_000, 4_000_000, true, true)
+            proposal = asi.evaluateIndependentNetwork("a", sample, "1080p", 30, true).independentBitrates.getValue("a")
+        }
+        val id = checkNotNull(proposal?.commandId)
+        asi.updateGroups(15_001, listOf(group), false) // capture stopped after proposal
+        var calls = 0
+        assertFalse(asi.executeBitrate(15_001, "a", id) { calls++; true })
+        assertEquals(0, calls)
+        assertEquals("REJECTED", asi.snapshot().independentBitrates.getValue("a").result)
+    }
+
+    @Test fun unknownStaleOrRetiredGroupCannotExecuteAutomaticDownshift() {
+        for (condition in listOf("unknown", "stale", "removed")) {
+            val asi = AsiCoordinator()
+            val group = AsiCoordinator.GroupInput("a", 30, 30, 2, false)
+            asi.updateGroups(0, listOf(group), true)
+            var proposal: AsiCoordinator.ManualBitratePlan? = null
+            for (n in 0..3) {
+                val sample = SustainableAbrPolicy.Sample(n * 5_000L, n * 625_000L, 8_000_000, 8_000_000, 4_000_000, true, true)
+                proposal = asi.evaluateIndependentNetwork("a", sample, "1080p", 30, true).independentBitrates.getValue("a")
+            }
+            when (condition) {
+                "unknown" -> asi.updateGroups(15_001, listOf(group), null)
+                "removed" -> asi.updateGroups(15_001, emptyList(), true)
+                // The group sample from time 0 is older than 15 seconds;
+                // the command itself was just issued at 15 seconds.
+            }
+            var calls = 0
+            assertFalse(asi.executeBitrate(15_001, "a", checkNotNull(proposal?.commandId)) { calls++; true })
+            assertEquals(0, calls)
+            assertEquals("REJECTED", asi.snapshot().independentBitrates.getValue("a").result)
+        }
+    }
+
+    @Test fun manualDownshiftRemainsAvailableDuringCaptureInterruption() {
+        val asi = AsiCoordinator()
+        asi.updateGroups(0, listOf(AsiCoordinator.GroupInput("a", 30, 30, 2, false)), false)
+        val command = asi.requestManualBitrates(1, listOf(AsiCoordinator.ManualBitrateRequest("a", 4_000_000, 8_000_000, false)))
+            .manualBitrates.getValue("a")
+        assertTrue(asi.executeBitrate(1, "a", checkNotNull(command.commandId)) { true })
+        assertEquals("SETTER_RETURNED_UNVERIFIED", asi.snapshot().manualBitrates.getValue("a").result)
     }
 
     @Test fun manualCommandSupersedesAutomaticCommandBeforeExecution() {

@@ -56,6 +56,7 @@ class EncoderOutputEvidenceTest {
     }
     @Test fun automaticCommandEvidenceSurvivesLaterHoldAndSessionRetirement() {
         val asi = AsiCoordinator()
+        asi.updateGroups(10, listOf(AsiCoordinator.GroupInput("shared", 30, 30, 2, false, true)), true)
         val down = AsiCoordinator.NetworkInput(true, AsiCoordinator.BitrateAction.DOWN, 4_000_000,
             4_000_000, 2_000_000, "pressure")
         val plan = asi.updateNetwork(10, down)

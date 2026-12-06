@@ -154,7 +154,13 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
             groupPlan.commandedSlots >= 2 && forceRenderClear(group) && fpsOutputEffect.clearForRecovery(group, checkedAt) &&
             bitrateOutputEffect.clearForRecovery(group, checkedAt) &&
             latestGroups?.firstOrNull { it.id == group }?.let { !it.backpressured && groupEvidenceClear(it, checkedAt) } == true
-        val safe = (!uncertain || command.manual) && checkedAt >= now && checkedAt >= command.issuedMs && checkedAt - command.issuedMs <= 15_000 &&
+        // Automatic network downshifts are not a substitute for capture
+        // recovery: a queued proposal must still belong to a fresh, healthy
+        // capture and the current encoder group when its setter actually runs.
+        // Manual decreases remain available even when capture is interrupted.
+        val automaticCaptureClear = command.manual || captureHealthy == true &&
+            age(checkedAt, groupsAtMs)?.let { it <= 15_000 } == true && groupPlan != null
+        val safe = automaticCaptureClear && (!uncertain || command.manual) && checkedAt >= now && checkedAt >= command.issuedMs && checkedAt - command.issuedMs <= 15_000 &&
             (!increasing || audioClear(checkedAt) && memoryClear(checkedAt) && thermalRisk(checkedAt) == Risk.CLEAR && groupClear &&
                 (if (command.shared) effectiveNetwork(checkedAt) == Risk.CLEAR
                  else independentNetworkRisk(checkedAt, group) == Risk.CLEAR))

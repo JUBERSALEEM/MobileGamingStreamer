@@ -11,6 +11,7 @@ class SharedSocketAdaptationTest {
         val asi = AsiCoordinator(); var commands = 0
         for (n in 0..3) {
             val now = n * 5_000L
+            asi.updateGroups(now, listOf(AsiCoordinator.GroupInput("shared", 30, 30, 2, false, true)), true)
             val health = SharedNetworkHealth.assess(now, listOf(
                 SharedNetworkHealth.Destination(0, true, StreamHealth.HEALTHY, now, false, 8_000_000.0),
                 SharedNetworkHealth.Destination(1, true, StreamHealth.DEGRADED, now, true, 1_000_000.0)))
@@ -31,6 +32,7 @@ class SharedSocketAdaptationTest {
         var commands = 0
         for (n in 1..6) {
             val now = n * 5_000L
+            asi.updateGroups(now, listOf(AsiCoordinator.GroupInput("shared", 30, 30, 2, false, true)), true)
             // The failed primary is absent; the surviving destination supplies
             // its own fresh queue/rate, while codec evidence is group-scoped.
             val health = SharedNetworkHealth.assess(now, listOf(

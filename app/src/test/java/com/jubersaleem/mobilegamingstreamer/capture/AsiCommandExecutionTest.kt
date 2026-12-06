@@ -78,6 +78,7 @@ class AsiCommandExecutionTest {
         assertTrue(asi.executeBitrate(1, "b", b.commandId!!) { true })
         assertTrue(asi.isBitrateTargetUncertain("a"))
         assertFalse(asi.isBitrateTargetUncertain("b"))
+        asi.updateGroups(2, listOf(AsiCoordinator.GroupInput("shared", 30, 30, 2, false, true)), true)
         val first = asi.updateNetwork(2, AsiCoordinator.NetworkInput(true, AsiCoordinator.BitrateAction.DOWN, 8_000_000, 8_000_000, 6_000_000, "pressure"))
         assertFalse(asi.executeBitrate(2, "shared", first.bitrate!!.commandId!!) { false })
         val rejected = asi.updateNetwork(3, AsiCoordinator.NetworkInput(true, AsiCoordinator.BitrateAction.DOWN, 8_000_000, 8_000_000, 6_000_000, "pressure"))
