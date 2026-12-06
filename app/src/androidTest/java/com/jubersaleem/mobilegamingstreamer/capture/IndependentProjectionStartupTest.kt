@@ -41,6 +41,74 @@ class IndependentProjectionStartupTest {
     @Test fun repeatedNativeResizeWithChangingPixelsResumesFreshAcquisition() =
         probe(true, 1080, 1920, true, true)
 
+    /** Runtime regression: a stopped grant cannot be reused, while the same
+     * engine must acquire a frame from a separately consented projection. This
+     * capture-only fixture does not assert codec, audio or receiver continuity. */
+    @Test fun freshConsentReattachesCaptureWithoutRecreatingEngine() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        val device = UiDevice.getInstance(instrumentation)
+        device.wakeUp()
+        ProjectionProbeActivity.grant = null
+        ProjectionProbeActivity.serviceReady = CountDownLatch(1)
+        val first = ActivityScenario.launch<ProjectionProbeActivity>(
+            Intent(context, ProjectionProbeActivity::class.java).putExtra("landscape", true).putExtra("moving", true))
+        var second: ActivityScenario<ProjectionProbeActivity>? = null
+        var oldProjection: MediaProjection? = null
+        var newProjection: MediaProjection? = null
+        var engine: DualOutputEngine? = null
+        try {
+            com.jubersaleem.mobilegamingstreamer.scene.ProjectionConsentProbe.approve(device)
+            assertTrue(ProjectionProbeActivity.serviceReady.await(10, TimeUnit.SECONDS))
+            val grant = requireNotNull(ProjectionProbeActivity.grant)
+            oldProjection = context.getSystemService(MediaProjectionManager::class.java).getMediaProjection(grant.first, grant.second)
+            val stopped = CountDownLatch(1)
+            oldProjection!!.registerCallback(object : MediaProjection.Callback() {
+                override fun onStop() { stopped.countDown() }
+            }, android.os.Handler(android.os.Looper.getMainLooper()))
+            val frames = java.util.concurrent.LinkedBlockingQueue<Any>()
+            val capture = DualOutputEngine(emptyList(), null, 128_000, 48_000,
+                mediaProjection = oldProjection, densityDpi = context.resources.displayMetrics.densityDpi,
+                referenceContext = context, callbacks = object : DualOutputEngine.Callbacks {
+                    override fun onCaptureFrame(projection: Any) { frames.offer(projection) }
+                    override fun onPipelineLive(id: String) = Unit
+                    override fun onPipelineFailed(id: String, reason: FailureReason) = Unit
+                    override fun onPipelineReconnecting(id: String, attempt: Int, reason: FailureReason) = Unit
+                    override fun onRenderFps(fps: Double) = Unit
+                    override fun onAllPipelinesEnded() = Unit
+                })
+            engine = capture
+            var started = false
+            instrumentation.runOnMainSync { started = capture.start(1080, 1920) }
+            assertTrue(started)
+            assertTrue("old projection did not produce an acquired frame", frames.poll(10, TimeUnit.SECONDS) === oldProjection)
+            oldProjection!!.stop()
+            assertTrue("Android stop callback not delivered", stopped.await(10, TimeUnit.SECONDS))
+            assertTrue("capture detach failed", capture.suspendCapture().get(10, TimeUnit.SECONDS))
+            assertTrue("engine terminated while capture was detached", capture.isRunning)
+            ProjectionProbeActivity.grant = null
+            ProjectionProbeActivity.serviceReady = CountDownLatch(1)
+            second = ActivityScenario.launch<ProjectionProbeActivity>(
+                Intent(context, ProjectionProbeActivity::class.java).putExtra("landscape", true).putExtra("moving", true))
+            com.jubersaleem.mobilegamingstreamer.scene.ProjectionConsentProbe.approve(device)
+            assertTrue(ProjectionProbeActivity.serviceReady.await(10, TimeUnit.SECONDS))
+            val freshGrant = requireNotNull(ProjectionProbeActivity.grant)
+            newProjection = context.getSystemService(MediaProjectionManager::class.java)
+                .getMediaProjection(freshGrant.first, freshGrant.second)
+            assertTrue("new consent reused old projection", newProjection !== oldProjection)
+            assertTrue("new projection attachment failed", capture.attachCapture(requireNotNull(newProjection)).get(10, TimeUnit.SECONDS))
+            assertTrue("fresh projection did not produce an acquired frame", frames.poll(10, TimeUnit.SECONDS) === newProjection)
+            assertTrue("engine terminated during reattachment", capture.isRunning)
+        } finally {
+            engine?.releaseAsync()?.get(15, TimeUnit.SECONDS)
+            newProjection?.stop()
+            oldProjection?.stop()
+            second?.close()
+            first.close()
+            context.stopService(Intent(context, ProjectionProbeService::class.java))
+        }
+    }
+
     private fun probe(landscape: Boolean, initialWidth: Int, initialHeight: Int, resize: Boolean = false,
         moving: Boolean = false) {
         val instrumentation = InstrumentationRegistry.getInstrumentation()

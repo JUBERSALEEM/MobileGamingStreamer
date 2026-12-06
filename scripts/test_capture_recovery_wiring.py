@@ -35,6 +35,16 @@ class CaptureRecoveryWiring(unittest.TestCase):
         self.assertIn('pendingSharedRelease = CaptureCleanup.combine(pendingSharedRelease, newVideo.releaseCompletion())', fail)
         self.assertIn('activeProjection = null', fail)
 
+    def test_shared_startup_bound_waits_for_fresh_capture(self):
+        service = (SRC / 'capture/RtmpBroadcastService.kt').read_text()
+        startup = service.split('private val startupTimeout: Runnable = Runnable', 1)[1].split('private fun maybeFallbackSilentSceneSource', 1)[0]
+        self.assertIn('!CaptureSessionPolicy.isVideoFlowing(captureState.phase)', startup)
+        self.assertIn('handler.postDelayed(startupTimeout, STARTUP_TIMEOUT_MS)', startup)
+        self.assertLess(startup.index('!CaptureSessionPolicy.isVideoFlowing'), startup.index('recoveryDriver.isStartupBoundActive'))
+        recovered = service.split('source.onFreshCaptureFrame =', 1)[1].split('return source', 1)[0]
+        self.assertIn('handler.removeCallbacks(startupTimeout)', recovered)
+        self.assertIn('handler.postDelayed(startupTimeout, STARTUP_TIMEOUT_MS)', recovered)
+
     def test_reauth_consent_is_bound_before_picker_and_fenced_at_service_delivery(self):
         service = (SRC / 'capture/RtmpBroadcastService.kt').read_text()
         activity = (SRC / 'MainActivity.kt').read_text()
@@ -65,7 +75,10 @@ class CaptureRecoveryWiring(unittest.TestCase):
 
     def test_recovery_uses_current_source_producer_frame_not_encoder_tick(self):
         service = (SRC / 'capture/RtmpBroadcastService.kt').read_text()
-        self.assertEqual(1, service.count('CaptureSessionPolicy.onFramesResumed(captureState)'))
+        self.assertEqual(2, service.count('CaptureSessionPolicy.onFramesResumed(captureState)'))
+        dual = service.split('override fun onCaptureFrame(projection: Any)', 1)[1].split('override fun onVideoFormat(', 1)[0]
+        self.assertIn('activeProjection !== projection', dual)
+        self.assertIn('CaptureSessionPolicy.onFramesResumed(captureState)', dual)
         build = service.split('private fun buildVideoSource(', 1)[1].split('private fun interruptCapture()', 1)[0]
         self.assertIn('source.onFreshCaptureFrame =', build)
         self.assertIn('CaptureCallbackGuard.isCurrent(source, activeVideoSource, stopping)', build)

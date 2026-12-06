@@ -21,6 +21,15 @@ class ResizeRecoveryWiring(unittest.TestCase):
             rebind = source.split('resizeRecovery.attempt(', 1)[1].split('if (recovery !=', 1)[0]
             self.assertNotIn('acquired()', rebind)
             self.assertNotIn('createVirtualDisplay(', rebind)
+            self.assertLess(rebind.index('setSurface(null)'), rebind.index('replace'))
+            self.assertIn('setSurface(checkNotNull(', rebind)
+        self.assertIn('surfaceTexture !== texture', dual)
+        self.assertIn('input === source', scene)
+        for source, marker in ((dual, 'private fun replaceCaptureSurface('),
+                               (scene, 'fun replaceInputSurface(')):
+            replacement = source.split(marker, 1)[1].split('\n    }' if source is dual else '\n        }', 1)[0]
+            self.assertIn('release()', replacement)
+            self.assertIn('resizing(', replacement)
     def test_capture_failure_has_separate_provenance(self):
         scene = (ROOT / 'scene/ReferenceSceneSource.kt').read_text()
         service = (ROOT / 'capture/RtmpBroadcastService.kt').read_text()

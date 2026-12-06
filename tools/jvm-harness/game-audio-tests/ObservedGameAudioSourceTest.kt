@@ -69,7 +69,8 @@ class ObservedGameAudioSourceTest {
     }
 
     @Test fun failedCleanupIsReportedAndCanBeRetriedByTheOwner() {
-        val source = ObservedGameAudioSource(android.media.projection.MediaProjection())
+        val projection = android.media.projection.MediaProjection()
+        val source = ObservedGameAudioSource(projection)
         val delegate = InternalAudioSource.latest
         source.init(48000, true, false, false)
         delegate.failStart = true; delegate.failedStops = 1
@@ -78,6 +79,7 @@ class ObservedGameAudioSourceTest {
         catch (error: IllegalStateException) { failure = error }
         assertTrue(failure != null)
         assertEquals(1, failure!!.suppressed.size)
+        assertTrue(projection.callbacks.isEmpty())
         assertTrue(!source.isRunning())
         source.stop()
         assertEquals(2, delegate.stopCount)
@@ -103,6 +105,22 @@ class ObservedGameAudioSourceTest {
         assertEquals(1, delegate.stopCount)
         source.stop()
         assertEquals(1, delegate.stopCount)
+    }
+    @Test fun replacingGlobalProjectionStillUnregistersTheOldOwnerCallback() {
+        val oldProjection = android.media.projection.MediaProjection()
+        val old = ObservedGameAudioSource(oldProjection)
+        old.init(48000, true, false, false)
+        old.start(object : GetMicrophoneData { override fun inputPCMData(frame: Frame) {} })
+        assertEquals(1, oldProjection.callbacks.size)
+        val newProjection = android.media.projection.MediaProjection()
+        val replacement = ObservedGameAudioSource(newProjection) // upstream changes its global here
+        old.stop()
+        assertTrue(oldProjection.callbacks.isEmpty())
+        replacement.init(48000, true, false, false)
+        replacement.start(object : GetMicrophoneData { override fun inputPCMData(frame: Frame) {} })
+        assertEquals(1, newProjection.callbacks.size)
+        replacement.stop()
+        assertTrue(newProjection.callbacks.isEmpty())
     }
 
 }

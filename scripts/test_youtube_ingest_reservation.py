@@ -29,11 +29,12 @@ class ReservationWiring(unittest.TestCase):
         self.assertIn('if (!hasLatchedFrame)',render)
         # The persistent deadline replaced the old per-resize timeout call.
         # Check both runtime wiring and the unchanged deadline policy, not a dead API literal.
-        self.assertIn('val freshness = CaptureFreshnessDeadline(',render)
+        self.assertIn('var freshness = CaptureFreshnessDeadline(',render)
         self.assertIn('freshness.resized(',render)
         self.assertIn('freshness.acquired()',render)
         self.assertIn('if (freshness.timedOut(',render)
-        self.assertIn('releaseAsync()',render)
+        self.assertIn('callbacks.onCaptureInterrupted(mediaProjection,',render)
+        self.assertIn('markCaptureSuspended(true)',render)
         deadline=(ROOT/'capture/CaptureFreshnessDeadline.kt').read_text()
         self.assertIn('if (!awaitingFrame) waitingSinceMs = nowMs',deadline)
         self.assertIn('CaptureFrameGate.timedOut(nowMs - waitingSinceMs)',deadline)

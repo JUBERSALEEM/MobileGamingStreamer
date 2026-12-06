@@ -137,11 +137,11 @@ class StreamReauthIsolationTest {
     }
 
     /** Both projection onStop callbacks (start + attach) isolate
-     * capture-death handling: exactly two crash-isolation sites. */
+     * capture-death handling: four crash-isolation sites across initial and reauthorized routes. */
     @Test fun projectionStopCallbacksAreCrashIsolated() {
         val body = service()
         val count = "capture stop handling failed; broadcast retained".toRegex().findAll(body).count()
-        assertEquals(2, count)
+        assertEquals(4, count)
     }
 
     /** Status publishing survives notification Binder faults: the
@@ -156,7 +156,7 @@ class StreamReauthIsolationTest {
     /** interruptCapture releases capture resources only: no stop, no
      * session teardown, no source release (the library swaps it). */
     @Test fun interruptReleasesCaptureOnlyTotal() {
-        val interrupt = segment(service(), "private fun interruptCapture()", "private fun attachCapture(")
+        val interrupt = segment(service(), "private fun interruptCapture()", "private fun attachDualCapture(")
         assertTrue(interrupt.contains("releaseProjection()"))
         assertTrue(interrupt.contains("CaptureSessionPolicy.onProjectionStopped(captureState)"))
         assertFalse(interrupt.contains("stopBroadcast"))
@@ -186,7 +186,7 @@ class StreamReauthIsolationTest {
      * Android exposes no mode-query API, so no read-back exists. */
     @Test fun consentResultModeIsNeverReadBack() {
         val handler = segment(activity(), "private val projectionPermission", "override fun onCreate")
-        assertTrue(handler.contains("requestCaptureReauth(this, result.resultCode, data)"))
+        assertTrue(handler.contains("requestCaptureReauthForAttempt(this, result.resultCode, data, attempt)"))
         assertFalse(handler.contains("data.get"))
         assertFalse(handler.contains("resultData mode"))
     }

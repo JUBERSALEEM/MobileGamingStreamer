@@ -74,7 +74,7 @@ class AudioSequencingTest {
     @Test
     fun theEngineRecordsTheLegItFailedOnAndResetsItEachStart() {
         val engine = src("capture/DualOutputEngine.kt")
-        val startAudio = body(engine, "private fun startAudio(): Boolean {")
+        val startAudio = body(engine, "private fun startAudio(): Boolean = synchronized(audioLifecycleLock) {")
         assertTrue(
             "startAudio must clear the previous failure before it starts",
             startAudio.indexOf("audioFailureLeg = null") in 0 until startAudio.indexOf("source.init(")
@@ -152,7 +152,7 @@ class AudioSequencingTest {
     @Test
     fun theSharedAudioSourceIsReleasedOnlyByTheOwnerThatStartedIt() {
         val engine = src("capture/DualOutputEngine.kt")
-        val stop = body(engine, "private fun stopAudio() {")
+        val stop = body(engine, "private fun stopAudio() = synchronized(audioLifecycleLock) {")
         assertTrue(
             "stopAudio must release the shared source only when this engine took it over",
             stop.indexOf("if (audioOwned)") in 0 until stop.indexOf("audioSource?.release()")

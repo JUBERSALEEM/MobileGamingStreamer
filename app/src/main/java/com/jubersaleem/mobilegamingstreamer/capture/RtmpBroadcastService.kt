@@ -76,6 +76,9 @@ class RtmpBroadcastService : Service() {
     private var activeVideoSource: VideoSource? = null
     private var sessionStartElapsedMs = 0L
     @Volatile private var activeAudioSource: AudioSource? = null
+    // Main-thread observer of an input being prepared on a worker. Mute
+    // controls target both old and pending input until ownership changes.
+    private var pendingDualAudioSource: AudioSource? = null
     private var activeMicSource: Int = AudioRouteLabels.SOURCE_NONE
     private var activeHeadset: Boolean = false
     private var activeProjection: MediaProjection? = null
@@ -91,9 +94,12 @@ class RtmpBroadcastService : Service() {
     private var lastSceneConfig: String? = null
     private var lastSceneText: String? = null
     private var lastSceneText2: String? = null
+    private var pendingDualDetach: java.util.concurrent.CompletableFuture<Boolean>? = null
+    private var dualAttachSequence = 0L
     private val reauthTimeout = Runnable {
-        if (display != null && captureState.phase == CapturePhase.RECOVERING) {
+        if ((display != null || activeDualEngine != null) && captureState.phase == CapturePhase.RECOVERING) {
             captureState = CaptureSessionPolicy.onReauthFailed(captureState)
+            activeDualEngine?.let { pendingDualDetach = it.suspendCapture() }
             releaseProjection()
             stopInterruptedSharedSource()
             recordDiagnostic(DiagnosticEventId.CAPTURE_REAUTH_FAILED, "no frame signal within the reauth bound")
@@ -267,7 +273,14 @@ class RtmpBroadcastService : Service() {
     private var lastSurfaceHint = false
     private var lastWatchdogDiagnosisId: String? = null
     private val handler = Handler(Looper.getMainLooper())
-    private val startupTimeout = Runnable {
+    private val startupTimeout: Runnable = Runnable {
+        // A connected stream cannot demonstrate video while capture is awaiting
+        // consent or a fresh frame. Do not spend the primary's startup bound
+        // during that interruption; a fresh bound starts on real acquisition.
+        if (display != null && !CaptureSessionPolicy.isVideoFlowing(captureState.phase)) {
+            handler.postDelayed(startupTimeout, STARTUP_TIMEOUT_MS)
+            return@Runnable
+        }
         // N4: the startup bound is primary-scoped (single-output
         // identical: primaryConfirmed == streamingConfirmed there).
         // In multi-output mode a dead primary fails over, never stops.
@@ -1553,6 +1566,10 @@ class RtmpBroadcastService : Service() {
                     if (advanced != captureState) {
                         captureState = advanced
                         handler.removeCallbacks(reauthTimeout)
+                        if (!primaryConfirmed && display != null) {
+                            handler.removeCallbacks(startupTimeout)
+                            handler.postDelayed(startupTimeout, STARTUP_TIMEOUT_MS)
+                        }
                         recordDiagnostic(DiagnosticEventId.CAPTURE_RECOVERED,
                             "fresh projection producer frame acquired; encoder and delivery unverified")
                         update("Screen capture resumed • verifying video output")
@@ -1595,17 +1612,9 @@ class RtmpBroadcastService : Service() {
         if (next == captureState) return
         captureState = next
         handler.removeCallbacks(reauthTimeout)
-        // Phase 3: a dual session owns the VirtualDisplay through the
-        // engine, so the dead projection leaves it with nothing to render.
-        // The engine is released here (session retained, exactly as the
-        // shared path retains its broadcast).
-        if (activeDualEngine != null) {
-            recordDiagnostic(
-                DiagnosticEventId.CAPTURE_INTERRUPTED,
-                "screen capture revoked during dual output"
-            )
-            releaseDualEngine()
-        }
+        // Retain independent destinations, their encoders, and the audio
+        // encoder. Only the projection display is detached on its GL owner.
+        activeDualEngine?.let { pendingDualDetach = it.suspendCapture() }
         releaseProjection()
         stopInterruptedSharedSource()
         recordDiagnostic(DiagnosticEventId.CAPTURE_INTERRUPTED, "capture interrupted source=$source; app cleanup requested; broadcast retained")
@@ -1631,7 +1640,120 @@ class RtmpBroadcastService : Service() {
      * (tracked just-built resources + outer boundary) — an attach can
      * never crash the process that carries the live RTMP broadcast.
      */
+    /** Fresh consent creates one new projection display on the retained GL
+     * owner; no transport, encoder, session clock or destination is recreated. */
+    private fun attachDualCapture(engine: DualOutputEngine, resultCode: Int, resultData: Intent?, sequence: Long) {
+        if (sequence != dualAttachSequence) return
+        val next = CaptureSessionPolicy.onReauthStarted(captureState)
+        if (next == captureState || resultData == null || stopping || activeDualEngine !== engine) return
+        val detach = pendingDualDetach
+        if (detach != null && !detach.isDone) {
+            // Keep the newly granted result until the old native owner actually
+            // detaches. A newer request, denial, or stop invalidates this one.
+            update("Finishing previous capture before reconnecting…")
+            detach.whenComplete { detached, error ->
+                handler.post {
+                    if (sequence != dualAttachSequence || activeDualEngine !== engine || stopping ||
+                        pendingDualDetach !== detach) return@post
+                    if (error != null || detached != true)
+                        update("Previous capture cleanup failed. Stop the broadcast before starting again.")
+                    else attachDualCapture(engine, resultCode, resultData, sequence)
+                }
+            }
+            return
+        }
+        if (detach != null && (detach.isCompletedExceptionally || detach.isCancelled || detach.getNow(false) != true)) {
+            update("Previous capture cleanup failed. Stop the broadcast before starting again.")
+            return
+        }
+        pendingDualDetach = null
+        captureState = next
+        handler.removeCallbacks(reauthTimeout)
+        handler.postDelayed(reauthTimeout, CaptureSessionPolicy.REAUTH_TIMEOUT_MS)
+        update(CaptureSessionPolicy.CAPTURE_RECOVERING_MESSAGE)
+        val projection = try {
+            getSystemService(MediaProjectionManager::class.java).getMediaProjection(resultCode, resultData)
+        } catch (error: Exception) {
+            Log.w(TAG, "dual reauthorization refused: " + error.javaClass.simpleName)
+            null
+        }
+        if (projection == null) {
+            failAttach("Android did not provide a MediaProjection session", null, null)
+            return
+        }
+        val callback = object : MediaProjection.Callback() {
+            override fun onStop() {
+                handler.post {
+                    try {
+                        if (activeDualEngine === engine &&
+                            CaptureCallbackGuard.isCurrent(projection, activeProjection, stopping)) interruptCapture()
+                    } catch (error: Throwable) {
+                        Log.e(TAG, "dual capture stop handling failed; broadcast retained (" + error.javaClass.simpleName + ")")
+                    }
+                }
+            }
+        }
+        try {
+            projection.registerCallback(callback, handler)
+            activeProjection = projection
+            activeProjectionCallback = callback
+            engine.attachCapture(projection).whenComplete { attached, error ->
+                handler.post {
+                    if (activeDualEngine !== engine || activeProjection !== projection || stopping) return@post
+                    if (error != null || attached != true) {
+                        pendingDualDetach = engine.suspendCapture()
+                        failAttach("dual capture attachment failed", projection, null, callback)
+                    } else if (activeAudioMode != AUDIO_MODE_MIC) {
+                        restoreDualAudio(engine, projection)
+                    }
+                }
+            }
+        } catch (error: Throwable) {
+            pendingDualDetach = engine.suspendCapture()
+            failAttach("dual capture setup failed (${error.javaClass.simpleName})", projection, null, callback)
+        }
+    }
+
+    /** The playback AudioRecord is bound to the old projection. Recreate only
+     * the input on a worker; retain the AAC encoder and fence its PCM callbacks. */
+    private fun restoreDualAudio(engine: DualOutputEngine, projection: MediaProjection) {
+        val replacement = try { buildAudioSource(projection).source } catch (error: Throwable) {
+            recordDiagnostic(DiagnosticEventId.CAPTURE_REAUTH_FAILED, "dual audio input creation failed (${error.javaClass.simpleName})")
+            update("Screen capture recovering; game audio input could not be restored.")
+            return
+        }
+        try {
+            // Apply privacy controls before the first PCM callback can start.
+            val streamMuted = getSharedPreferences(STATE_PREFS, MODE_PRIVATE).getBoolean(KEY_STREAM_AUDIO_MUTED, false)
+            setAudioSourceMuted(replacement, streamMuted)
+            setAudioSourceMicMuted(replacement, micMuted)
+            pendingDualAudioSource = replacement
+        } catch (error: Throwable) {
+            try { replacement.release() } catch (_: Throwable) { }
+            recordDiagnostic(DiagnosticEventId.CAPTURE_REAUTH_FAILED, "dual audio mute preparation failed")
+            update("Game audio could not be restored safely; check audio settings.")
+            return
+        }
+        Thread({
+            val restored = try { engine.replaceAudioSource(replacement, projection) } catch (_: Throwable) { false }
+            handler.post {
+                if (pendingDualAudioSource === replacement) pendingDualAudioSource = null
+                if (activeDualEngine !== engine || activeProjection !== projection || stopping) return@post
+                activeAudioSource = if (restored) replacement else null
+                if (!restored) {
+                    recordDiagnostic(DiagnosticEventId.CAPTURE_REAUTH_FAILED, "dual audio input replacement failed")
+                    update("Screen capture recovering; game audio input could not be restored.")
+                }
+            }
+        }, "MGS-dual-audio-reattach").apply { isDaemon = true; start() }
+    }
+
     private fun attachCapture(resultCode: Int, resultData: Intent?) {
+        activeDualEngine?.let { engine ->
+            dualAttachSequence += 1
+            attachDualCapture(engine, resultCode, resultData, dualAttachSequence)
+            return
+        }
         val active = display
         if (active == null) {
             publishState(false, BroadcastStatusMessages.NO_ACTIVE_STREAM, 0L)
@@ -1806,6 +1928,7 @@ class RtmpBroadcastService : Service() {
      * broadcast is untouched; the need for action sticks.
      */
     private fun denyCaptureReauth() {
+        dualAttachSequence += 1
         val next = CaptureSessionPolicy.onConsentDenied(captureState)
         if (next == captureState) return
         captureState = next
@@ -2376,8 +2499,8 @@ class RtmpBroadcastService : Service() {
                                 if (activeDualEngine != null) {
                                     recordDiagnostic(DiagnosticEventId.CAPTURE_STAGE,
                                         "component=shared_capture stage=projection_terminated source=android_onStop affected=all_outputs")
-                                    stopBroadcast("Screen capture failed: " + FailureReason.CAPTURE_LOST.recovery())
-                                } else interruptCapture()
+                                }
+                                interruptCapture()
                             }
                         } catch (error: Throwable) {
                             Log.e(TAG, sanitizeDiagnosticText("capture stop handling failed; broadcast retained") + " (" + error.javaClass.simpleName + ")")
@@ -2702,19 +2825,21 @@ class RtmpBroadcastService : Service() {
             "${input.label}: ${input.profile.orientation.name} · ${input.profile.quality} ($w × $h) · ${input.profile.fps} FPS · ${input.profile.effectiveVideoBitrateKbps()} kbps initial target · independent encoder prepared"
         })
 
-        // Screen capture revoked (the user stopped sharing, or the system ended it).
-        // The dual session has no reauthorization path, so it ends with a clear
-        // reason. Without this callback the outputs would keep reporting LIVE
-        // after the VirtualDisplay has stopped producing frames. releaseProjection
-        // unregisters it before its own stop(), so teardown never reaches it.
+        // Android gives no stop reason. Retain the independent encoder/transport
+        // session and require fresh user consent for a replacement projection.
+        // Intentional cleanup unregisters before calling projection.stop().
         val captureCallback = object : MediaProjection.Callback() {
             override fun onStop() {
                 handler.post {
-                    if (!dualGate.accepts(sessionToken) ||
-                        !CaptureCallbackGuard.isCurrent(projection, activeProjection, stopping)) return@post
-                    recordDiagnostic(DiagnosticEventId.CAPTURE_STAGE,
-                        "component=shared_capture stage=projection_terminated source=android_onStop affected=all_outputs")
-                    stopBroadcast("Screen capture failed: " + FailureReason.CAPTURE_LOST.recovery())
+                    try {
+                        if (!dualGate.accepts(sessionToken) ||
+                            !CaptureCallbackGuard.isCurrent(projection, activeProjection, stopping)) return@post
+                        recordDiagnostic(DiagnosticEventId.CAPTURE_STAGE,
+                            "component=shared_capture stage=projection_terminated source=android_onStop affected=all_outputs")
+                        interruptCapture()
+                    } catch (error: Throwable) {
+                        Log.e(TAG, "dual capture stop handling failed; broadcast retained (" + error.javaClass.simpleName + ")")
+                    }
                 }
             }
         }
@@ -2803,6 +2928,28 @@ class RtmpBroadcastService : Service() {
                 guardDiagnosticAction {
                     diagnostics.record(diagnosticToken, DiagnosticEventId.CAPTURE_STAGE,
                         detail, at)
+                }
+            }
+        }
+
+        override fun onCaptureInterrupted(projection: Any?, reason: String) {
+            handler.post {
+                if (dualGate.accepts(token) && !stopping && activeDualEngine != null &&
+                    projection != null && activeProjection === projection)
+                    interruptCaptureFrom("dual_" + reason)
+            }
+        }
+
+        override fun onCaptureFrame(projection: Any) {
+            handler.post {
+                if (!dualGate.accepts(token) || stopping || activeProjection !== projection || activeDualEngine == null) return@post
+                val advanced = CaptureSessionPolicy.onFramesResumed(captureState)
+                if (advanced != captureState) {
+                    captureState = advanced
+                    handler.removeCallbacks(reauthTimeout)
+                    recordDiagnostic(DiagnosticEventId.CAPTURE_RECOVERED,
+                        "fresh independent projection producer frame acquired; encoder and delivery unverified")
+                    update("Screen capture resumed • verifying video output")
                 }
             }
         }
@@ -2926,7 +3073,12 @@ class RtmpBroadcastService : Service() {
         // Full LIVE still requires every output. Once media flows, report PARTIAL
         // honestly while a sibling starts, recovers, or has failed.
         val overall = lifecycle.sessionOverall(startupComplete = dualFullyLive)
-        val message = when (overall) {
+        val message = when {
+            captureState.phase == CapturePhase.RECOVERING ->
+                CaptureSessionPolicy.CAPTURE_RECOVERING_MESSAGE + " · " + lifecycle.describe()
+            CaptureSessionPolicy.isInterrupted(captureState.phase) ->
+                CaptureSessionPolicy.CAPTURE_INTERRUPTED_MESSAGE + " · " + lifecycle.describe()
+            else -> when (overall) {
             SessionOverall.LIVE -> "Sending encoded video · " + lifecycle.describe()
             SessionOverall.PARTIAL ->
                 BroadcastStatusMessages.partlyLive(live, total) + " · " + lifecycle.describe()
@@ -2941,6 +3093,7 @@ class RtmpBroadcastService : Service() {
                 lifecycle.pipelines.any { it.state == PipelineState.CONNECTED } ->
                     "Connected, waiting for media · " + lifecycle.describe()
                 else -> BroadcastStatusMessages.CONNECTING
+            }
             }
         }
         dualOverallLive = overall == SessionOverall.LIVE
@@ -3876,6 +4029,9 @@ class RtmpBroadcastService : Service() {
         // End the session identity first, so no callback from this engine can
         // be applied after the release, even if one is already queued.
         dualGate.invalidate()
+        dualAttachSequence += 1
+        pendingDualDetach = null
+        pendingDualAudioSource = null
         dualMeasuredBitrates.clear()
         dualOverallLive = false
         val engine = activeDualEngine ?: return
@@ -4047,6 +4203,10 @@ class RtmpBroadcastService : Service() {
     private fun setStreamAudioMuted(muted: Boolean) {
         AdaptiveWorkloadStore.retire()
         getSharedPreferences(STATE_PREFS, MODE_PRIVATE).edit().putBoolean(KEY_STREAM_AUDIO_MUTED, muted).apply()
+        val pending = pendingDualAudioSource
+        val current = activeDualEngine?.currentAudioInput()
+        pending?.takeIf { it !== activeAudioSource }?.let { setAudioSourceMuted(it, muted) }
+        current?.takeIf { it !== activeAudioSource && it !== pending }?.let { setAudioSourceMuted(it, muted) }
         setAudioSourceMuted(activeAudioSource, muted)
         update(if (muted) "Stream audio muted" else "Stream audio unmuted")
     }
@@ -4061,7 +4221,14 @@ class RtmpBroadcastService : Service() {
         AdaptiveWorkloadStore.retire()
         getSharedPreferences(STATE_PREFS, MODE_PRIVATE).edit().putBoolean(KEY_MIC_MUTED, muted).apply()
         micMuted = muted
-        if (setAudioSourceMicMuted(activeAudioSource, muted)) {
+        val pending = pendingDualAudioSource
+        val current = activeDualEngine?.currentAudioInput()
+        val pendingHandled = pending?.takeIf { it !== activeAudioSource }
+            ?.let { setAudioSourceMicMuted(it, muted) } ?: false
+        val currentHandled = current?.takeIf { it !== activeAudioSource && it !== pending }
+            ?.let { setAudioSourceMicMuted(it, muted) } ?: false
+        val activeHandled = setAudioSourceMicMuted(activeAudioSource, muted)
+        if (activeHandled || pendingHandled || currentHandled) {
             update(if (muted) "Microphone muted (game audio continues)" else "Microphone live")
         } else if (display != null || activeDualEngine != null) {
             update("Mic mute needs a mic in the mix (GAME mode carries none)")

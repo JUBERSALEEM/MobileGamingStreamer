@@ -57,7 +57,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 internal class DualOutputEngine(
     private val inputs: List<PipelineInput>,
-    private val audioSource: AudioSource?,
+    @Volatile private var audioSource: AudioSource?,
     private val audioBitrate: Int,
     private val audioSampleRate: Int,
     private val audioStereo: Boolean = true,
@@ -70,7 +70,7 @@ internal class DualOutputEngine(
      * throws SecurityException, so a session runs exactly one of the two
      * paths -- never both.
      */
-    private val mediaProjection: android.media.projection.MediaProjection? = null,
+    @Volatile private var mediaProjection: android.media.projection.MediaProjection? = null,
     private val densityDpi: Int = 320,
     private val referenceContext: android.content.Context? = null,
     private val callbacks: Callbacks
@@ -109,6 +109,8 @@ internal class DualOutputEngine(
          * sent. Never fired for a bare connection.
          */
         fun onCaptureEvent(detail: String) {}
+        fun onCaptureInterrupted(projection: Any?, reason: String) {}
+        fun onCaptureFrame(projection: Any) {}
 
         fun onVideoFormat(id: String, width: Int, height: Int, error: String?) {}
 
@@ -253,7 +255,8 @@ internal class DualOutputEngine(
     private val captureSizes = CaptureSizeMailbox()
     // Render-thread state; teardown resets only after joining that thread.
     private val captureReadiness = CaptureResizeReadiness()
-    private var hasLatchedFrame = false
+    @Volatile private var hasLatchedFrame = false
+    @Volatile private var captureResumedAtMs = 0L
     @Volatile var captureHealthName: String = "STARTING"; private set
     private val captureGeneration = java.util.concurrent.atomic.AtomicLong(0)
     private val captureAcquisitions = java.util.concurrent.atomic.AtomicLong(0)
@@ -274,19 +277,38 @@ internal class DualOutputEngine(
                 "lastArrivalMs=$lastCaptureArrivalMs")
         }
     }
-    private val captureResizeCallback = object : android.media.projection.MediaProjection.Callback() {
-        override fun onCapturedContentVisibilityChanged(isVisible: Boolean) {
-            if (released.get()) return
-            capturedContentVisible = isVisible
-            captureEvent("visibility_changed")
+    // One callback per projection; queued events from an old consent must not
+    // resize the replacement projection or change its visibility.
+    private var captureResizeCallback: android.media.projection.MediaProjection.Callback? = null
+    private fun registerResizeCallback(projection: android.media.projection.MediaProjection) {
+        if (android.os.Build.VERSION.SDK_INT < 34) return
+        val callback = object : android.media.projection.MediaProjection.Callback() {
+            override fun onCapturedContentVisibilityChanged(isVisible: Boolean) {
+                if (released.get() || mediaProjection !== projection || captureSuspended) return
+                capturedContentVisible = isVisible
+                captureEvent("visibility_changed")
+            }
+            override fun onCapturedContentResize(width: Int, height: Int) {
+                if (released.get() || !running.get() || mediaProjection !== projection || captureSuspended) return
+                captureSizes.offer(width, height, CaptureSizeMailbox.Requester.PROJECTION_CONTENT)
+                synchronized(frameAvailableLock) { frameAvailableLock.notifyAll() }
+            }
         }
-        override fun onCapturedContentResize(width: Int, height: Int) {
-            if (released.get() || !running.get()) return
-            captureSizes.offer(width, height, CaptureSizeMailbox.Requester.PROJECTION_CONTENT)
-            synchronized(frameAvailableLock) { frameAvailableLock.notifyAll() }
-        }
+        projection.registerCallback(callback, android.os.Handler(android.os.Looper.getMainLooper()))
+        captureResizeCallback = callback
     }
-    private var resizeCallbackRegistered = false
+    private fun unregisterResizeCallback() {
+        val callback = captureResizeCallback
+        captureResizeCallback = null
+        if (callback != null) try { mediaProjection?.unregisterCallback(callback) } catch (_: Exception) { }
+    }
+    private val captureCommands = CaptureOwnerQueue()
+    private val projectionUse = CaptureProjectionUse<android.media.projection.MediaProjection>()
+    @Volatile private var captureSuspended = false
+    private fun markCaptureSuspended(value: Boolean) = synchronized(stateLock) { captureSuspended = value }
+    // GL owner sets this after the new projection is attached; the render loop
+    // resets all freshness state before observing the replacement producer.
+    private var captureResetRequested = false
     private var sourceWidth = 1920
     private var sourceHeight = 1080
     private var scratchSurface: EGLSurface = EGL14.EGL_NO_SURFACE
@@ -372,11 +394,12 @@ internal class DualOutputEngine(
     // One AAC stream is shared by every transport; this alone does not
     // establish A/V alignment or audible receiver playback.
     private var audioEncoder: AudioEncoder? = null
+    private val audioLifecycleLock = Any()
     @Volatile private var audioInfo: android.media.MediaFormat? = null
 
-    private val microphoneCallback = object : GetMicrophoneData {
+    private fun microphoneCallback(source: AudioSource) = object : GetMicrophoneData {
         override fun inputPCMData(frame: Frame) {
-            audioEncoder?.inputPCMData(frame)
+            if (audioSource === source && running.get() && !released.get()) audioEncoder?.inputPCMData(frame)
         }
     }
 
@@ -468,11 +491,7 @@ internal class DualOutputEngine(
 
         // Registered before display creation: Android delivers the initial content
         // size as well as later app/window rotations. Never recreate the projection.
-        if (android.os.Build.VERSION.SDK_INT >= 34) {
-            mediaProjection?.registerCallback(captureResizeCallback,
-                android.os.Handler(android.os.Looper.getMainLooper()))
-            resizeCallbackRegistered = true
-        }
+        mediaProjection?.let { registerResizeCallback(it) }
 
         // eglInitialize / eglCreateContext do NOT require a current
         // context, so they are safe on the caller's thread.
@@ -507,6 +526,7 @@ internal class DualOutputEngine(
                 Probe.resource(Probe.Resource.DUAL_RENDER_WORKER, -1)
                 ready.countDown() // setup exceptions must not strand the startup waiter
                 running.set(false)
+                captureCommands.close()
                 // A context remains current after thread exit unless explicitly detached.
                 // Teardown may take ownership only after this worker has relinquished it.
                 EGL14.eglMakeCurrent(eglDisplay, EGL14.EGL_NO_SURFACE,
@@ -566,27 +586,9 @@ internal class DualOutputEngine(
         GLES20.glTexParameteri(
             GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE
         )
-        val texture = SurfaceTexture(sharedTextureId)
-        texture.setDefaultBufferSize(sourceWidth, sourceHeight)
-        // The producer signals here each time the VirtualDisplay draws.
-        // `updateTexImage` must only run after this fires, otherwise it
-        // throws and the render loop would exit on its first pass.
         val events = android.os.HandlerThread("MGS-native-capture-events").also { it.start() }
         captureEvents = events
-        texture.setOnFrameAvailableListener(
-            SurfaceTexture.OnFrameAvailableListener {
-                Probe.record(Probe.Stage.CAPTURE_ARRIVAL)
-                synchronized(frameAvailableLock) {
-                    captureArrivals.incrementAndGet()
-                    lastCaptureArrivalMs = android.os.SystemClock.elapsedRealtime()
-                    frameAvailable = true
-                    frameAvailableLock.notifyAll()
-                }
-            },
-            android.os.Handler(events.looper)
-        )
-        surfaceTexture = texture
-        captureSurface = Surface(texture)
+        replaceCaptureSurface(sourceWidth, sourceHeight)
         captureEvent("oes_surface_created", "eglCurrent=${EGL14.eglGetCurrentContext() == eglContext}")
 
         if (!renderer.build() || (referenceContext != null && !sceneRenderer.build())) {
@@ -935,6 +937,14 @@ internal class DualOutputEngine(
             val before = state.byId(id)?.state ?: return
             // Deadline and media callbacks can race. Resolve that under the SAME lock.
             if (onlyIfNoMedia && before == PipelineState.LIVE) return
+            if (onlyIfNoMedia) {
+                val defer = CaptureMediaDeadline.deferMs(before, captureSuspended, hasLatchedFrame,
+                    captureResumedAtMs, android.os.SystemClock.elapsedRealtime(), OutputReconnectPolicy.ATTEMPT_TIMEOUT_MS)
+                if (defer > 0) {
+                    scheduleLocked(id, defer) { attemptTimedOut(id, generation) }
+                    return
+                }
+            }
             when (before) {
                 PipelineState.STARTING, PipelineState.CONNECTED, PipelineState.LIVE, PipelineState.RECONNECTING -> {
                     val old = target.supersedeTransport()
@@ -973,6 +983,10 @@ internal class DualOutputEngine(
             if (released.get() || !running.get()) return
             scheduleLocked("__socket_progress__", 5_000L) {
                 try {
+                    if (captureSuspended) {
+                        progressWatchdogs.clear()
+                        return@scheduleLocked
+                    }
                     val liveOutputs = synchronized(stateLock) {
                         outputs.filterKeys { state.byId(it)?.state == PipelineState.LIVE }.toList()
                     }
@@ -1023,9 +1037,18 @@ internal class DualOutputEngine(
 
     /** Watchdog: an attempt that has not connected in time counts as a failed attempt. */
     private fun attemptTimedOut(id: String, generation: Long) {
-        val target = outputs[id] ?: return
-        if (target.currentGeneration() != generation) return
-        if (state.byId(id)?.state == PipelineState.LIVE) return
+        synchronized(stateLock) {
+            val target = outputs[id] ?: return
+            if (target.currentGeneration() != generation) return
+            val current = state.byId(id)?.state
+            if (current == PipelineState.LIVE || current == null || current.isTerminal) return
+            val defer = CaptureMediaDeadline.deferMs(current, captureSuspended, hasLatchedFrame,
+                captureResumedAtMs, android.os.SystemClock.elapsedRealtime(), OutputReconnectPolicy.ATTEMPT_TIMEOUT_MS)
+            if (defer > 0) {
+                scheduleLocked(id, defer) { attemptTimedOut(id, generation) }
+                return
+            }
+        }
         transportLost(id, generation, FailureReason.TRANSPORT_FAILED,
             "connection/media deadline exceeded", onlyIfNoMedia = true)
     }
@@ -1085,23 +1108,118 @@ internal class DualOutputEngine(
         callbacks.onPipelineFailed(id, reason)
     }
 
+    /** GL owner only, after detaching the old display. Releasing the old
+     * SurfaceTexture abandons its BufferQueue, so an old delayed notification
+     * cannot be mistaken for a frame from a newly authorized producer. */
+    private fun replaceCaptureSurface(width: Int, height: Int) {
+        val oldTexture = surfaceTexture
+        synchronized(frameAvailableLock) {
+            surfaceTexture = null
+            frameAvailable = false
+            captureReadiness.resizing(captureArrivals.get())
+        }
+        oldTexture?.setOnFrameAvailableListener(null)
+        captureSurface?.release()
+        captureSurface = null
+        oldTexture?.release()
+        val texture = SurfaceTexture(sharedTextureId)
+        texture.setDefaultBufferSize(width, height)
+        val events = checkNotNull(captureEvents)
+        texture.setOnFrameAvailableListener({
+            synchronized(frameAvailableLock) {
+                if (surfaceTexture !== texture || !running.get() || captureSuspended) return@setOnFrameAvailableListener
+                Probe.record(Probe.Stage.CAPTURE_ARRIVAL)
+                captureArrivals.incrementAndGet()
+                lastCaptureArrivalMs = android.os.SystemClock.elapsedRealtime()
+                frameAvailable = true
+                frameAvailableLock.notifyAll()
+            }
+        }, android.os.Handler(events.looper))
+        captureSurface = Surface(texture)
+        synchronized(frameAvailableLock) { surfaceTexture = texture }
+    }
+
+    /** Retains output codecs, destinations and audio encoder; native work is
+     * serialized on the EGL owner. Queued attaches are rejected on release. */
+    fun suspendCapture(): java.util.concurrent.CompletableFuture<Boolean> {
+        markCaptureSuspended(true)
+        val result = captureCommands.submit {
+            if (!running.get() || released.get()) false else {
+                hasLatchedFrame = false
+                synchronized(frameLock) { pipelines.forEach { it.presentation.invalidate() } }
+                captureHealthName = "INTERRUPTED"
+                capturedContentVisible = null
+                unregisterResizeCallback()
+                captureSizes.clear()
+                virtualDisplay?.release()
+                virtualDisplay = null
+                mediaProjection = null
+                true
+            }
+        }
+        synchronized(frameAvailableLock) { frameAvailableLock.notifyAll() }
+        return result
+    }
+
+    fun attachCapture(projection: android.media.projection.MediaProjection): java.util.concurrent.CompletableFuture<Boolean> {
+        val result = captureCommands.submit {
+            if (!running.get() || released.get() || !captureSuspended || virtualDisplay != null) false
+            else {
+                mediaProjection = projection
+                try {
+                    replaceCaptureSurface(sourceWidth, sourceHeight)
+                    // Android 14+ requires callback registration before creating
+                    // the ONE VirtualDisplay belonging to this new consent.
+                    registerResizeCallback(projection)
+                    captureResetRequested = true
+                    markCaptureSuspended(false) // listener must accept the producer's first frame
+                    if (!createVirtualDisplay()) {
+                        markCaptureSuspended(true)
+                        unregisterResizeCallback(); mediaProjection = null; false
+                    } else true
+                } catch (error: Throwable) {
+                    markCaptureSuspended(true)
+                    unregisterResizeCallback(); mediaProjection = null
+                    virtualDisplay?.release(); virtualDisplay = null
+                    throw error
+                }
+            }
+        }
+        synchronized(frameAvailableLock) { frameAvailableLock.notifyAll() }
+        return result
+    }
+
     private fun renderLoop() {
         var frames = 0L
         var everCaptured = false
         var videoRevision = com.arcstream.studio.engine.VideoFrameProvider.frameRevision
         // Render-thread only. See the presentation block below.
         hasLatchedFrame = false
-        val freshness = CaptureFreshnessDeadline(android.os.SystemClock.elapsedRealtime())
-        val resizeRecovery = CaptureResizeRecovery()
-        val frameHealth = CaptureFrameHealth(android.os.SystemClock.elapsedRealtime())
+        var freshness = CaptureFreshnessDeadline(android.os.SystemClock.elapsedRealtime())
+        var resizeRecovery = CaptureResizeRecovery()
+        var frameHealth = CaptureFrameHealth(android.os.SystemClock.elapsedRealtime())
+        var reportedProjection: Any? = null
+        var lastRejectedCaptureEventMs = Long.MIN_VALUE
         var lastPtsNs = 0L
         // Last presentation per output id. Each output is paced to its own frame rate.
         val outputClocks = HashMap<String, OutputFrameClock>()
         val continuousOutputs = HashSet<String>()
         var windowStart = android.os.SystemClock.elapsedRealtime()
         while (running.get()) {
+            captureCommands.runPending()
             retireTerminalPipelinesOnRenderThread()
             if (!running.get()) break
+            if (captureResetRequested) {
+                captureResetRequested = false
+                freshness = CaptureFreshnessDeadline(android.os.SystemClock.elapsedRealtime())
+                resizeRecovery = CaptureResizeRecovery()
+                frameHealth = CaptureFrameHealth(android.os.SystemClock.elapsedRealtime())
+                hasLatchedFrame = false
+            }
+            if (captureSuspended) {
+                synchronized(frameAvailableLock) { if (running.get() && captureSuspended) frameAvailableLock.wait(100) }
+                continue
+            }
             val texture = surfaceTexture ?: break
             if (applyPendingCaptureSize(texture)) {
                 freshness.resized(android.os.SystemClock.elapsedRealtime())
@@ -1144,6 +1262,7 @@ internal class DualOutputEngine(
             val gotCaptureFrame = observedCaptureArrival != null
             Probe.record(Probe.Stage.RENDER_WAIT, waitAt)
             if (!running.get()) break
+            if (captureSuspended) continue
             val nextVideoRevision = com.arcstream.studio.engine.VideoFrameProvider.frameRevision
             val gotFrame = gotCaptureFrame || nextVideoRevision != videoRevision
             videoRevision = nextVideoRevision
@@ -1163,25 +1282,37 @@ internal class DualOutputEngine(
                     Probe.record(Probe.Stage.CAPTURE_ACQUIRE, latchAt, ptsNs = texture.timestamp)
                 } catch (error: Exception) {
                     captureEvent("latch_failed", "exception=${error.javaClass.simpleName} eglError=${EGL14.eglGetError()}")
-                    // A capture failure while running cannot silently leave outputs LIVE.
                     if (!released.get()) {
-                        for (input in inputs) failOutput(input.id, FailureReason.CAPTURE_READ_FAILED)
-                        releaseAsync()
+                        markCaptureSuspended(true)
+                        callbacks.onCaptureInterrupted(mediaProjection, "latch_failed")
                     }
-                    break
+                    continue
                 }
                 if (frameHealth.acquired(texture.timestamp, android.os.SystemClock.elapsedRealtime(),
                         captureReadiness.isPostResizeArrival(checkNotNull(observedCaptureArrival)))) {
-                    if (!hasLatchedFrame) captureEvent(if (everCaptured) "first_frame_after_resize" else "first_frame",
-                        "producerTimestampNs=${texture.timestamp}")
+                    if (!hasLatchedFrame) {
+                        captureResumedAtMs = android.os.SystemClock.elapsedRealtime()
+                        captureEvent(if (everCaptured) "first_frame_after_resize" else "first_frame",
+                            "producerTimestampNs=${texture.timestamp}")
+                    }
                     hasLatchedFrame = true
                     everCaptured = true
                     freshness.acquired()
                     resizeRecovery.acquired()
+                    mediaProjection?.let { projection ->
+                        if (reportedProjection !== projection) {
+                            reportedProjection = projection
+                            callbacks.onCaptureFrame(projection)
+                        }
+                    }
                 } else {
                     // Release a queued old buffer so the producer can resume. It
                     // cannot satisfy the fresh-frame deadline or feed an encoder.
-                    captureEvent("pre_resize_buffer_drained", "observedArrival=$observedCaptureArrival")
+                    val rejectedAt = android.os.SystemClock.elapsedRealtime()
+                    if (lastRejectedCaptureEventMs == Long.MIN_VALUE || rejectedAt - lastRejectedCaptureEventMs >= 1_000) {
+                        lastRejectedCaptureEventMs = rejectedAt
+                        captureEvent("pre_resize_buffer_drained", "observedArrival=$observedCaptureArrival")
+                    }
                 }
             }
             val health = frameHealth.tick(android.os.SystemClock.elapsedRealtime())
@@ -1191,10 +1322,10 @@ internal class DualOutputEngine(
                 captureEvent("freshness_state", "state=$health repeatedTimestampNotFresh=true")
             }
             if (health == CaptureFrameHealth.State.STALLED) {
-                captureEvent("producer_timestamp_stalled", "captureRecovery=requires_legitimate_new_session")
-                for (input in inputs) failOutput(input.id, FailureReason.CAPTURE_READ_FAILED)
-                releaseAsync()
-                break
+                captureEvent("producer_timestamp_stalled", "captureRecovery=fresh_consent_required")
+                markCaptureSuspended(true)
+                callbacks.onCaptureInterrupted(mediaProjection, "producer_timestamp_stalled")
+                continue
             }
             // Synthetic black frames used to reach the encoder before capture produced
             // anything, and could satisfy transport LIVE proof. Wait for actual capture.
@@ -1204,11 +1335,12 @@ internal class DualOutputEngine(
                     val display = virtualDisplay
                     if (!running.get() || released.get() || surface == null || !surface.isValid || display == null) false
                     else {
-                        // Keep the same projection, VirtualDisplay and SurfaceTexture.
-                        // A rebind is only a retry; prior notifications still must drain.
-                        synchronized(frameAvailableLock) { captureReadiness.resizing(captureArrivals.get()) }
+                        // Detach before abandoning the old, potentially blocked
+                        // BufferQueue. A new consumer on the same GL texture has
+                        // no old queued buffers or accepted old notifications.
                         display.setSurface(null)
-                        display.setSurface(surface)
+                        replaceCaptureSurface(sourceWidth, sourceHeight)
+                        display.setSurface(checkNotNull(captureSurface))
                         true
                     }
                 }
@@ -1217,11 +1349,11 @@ internal class DualOutputEngine(
                 if (freshness.timedOut(android.os.SystemClock.elapsedRealtime())) {
                     val reason = CaptureFrameGate.failureAfterWait(everCaptured)
                     captureEvent("frame_deadline", "failure=${reason.name} waitingSinceMs=${freshness.waitingSinceMs} " +
-                        "captureRebindAttempted=${resizeRecovery.attempted} userRestartRequired=true transportRetriesNotApplicable=true eglCurrent=${EGL14.eglGetCurrentContext() == eglContext}")
+                        "captureRebindAttempted=${resizeRecovery.attempted} freshConsentRequired=true transportRetriesNotApplicable=true eglCurrent=${EGL14.eglGetCurrentContext() == eglContext}")
                     Log.e(TAG, reason.describe())
-                    for (input in inputs) failOutput(input.id, reason)
-                    releaseAsync()
-                    break
+                    markCaptureSuspended(true)
+                    callbacks.onCaptureInterrupted(mediaProjection, "frame_deadline_" + reason.name.lowercase())
+                    continue
                 }
                 continue
             }
@@ -1397,7 +1529,7 @@ internal class DualOutputEngine(
      * requested session rather than silently keep a video-only broadcast. The caller
      * decides how to surface it.
      */
-    private fun startAudio(): Boolean {
+    private fun startAudio(): Boolean = synchronized(audioLifecycleLock) {
         val source = audioSource ?: return true
         audioFailureLeg = null
         try {
@@ -1425,7 +1557,7 @@ internal class DualOutputEngine(
                 return false
             }
             encoder.start(sessionEpochNs / 1_000L)
-            source.start(microphoneCallback)
+            source.start(microphoneCallback(source))
             Log.i(TAG, "shared audio encode started: $audioSampleRate Hz, ${audioBitrate / 1000} kbps")
             return true
         } catch (error: Exception) {
@@ -1440,7 +1572,7 @@ internal class DualOutputEngine(
         }
     }
 
-    private fun stopAudio() {
+    private fun stopAudio() = synchronized(audioLifecycleLock) {
         val steps = CleanupSteps()
         if (audioOwned) {
             audioOwned = false
@@ -1452,6 +1584,47 @@ internal class DualOutputEngine(
         audioInfo = null
         steps.attempt { encoder?.stop() }
         steps.finish()
+    }
+
+    /** Current producer during a worker-side swap; control code also targets
+     * the pending input so a mute cannot miss either side of the handoff. */
+    fun currentAudioInput(): AudioSource? = audioSource
+
+    /** Replace only projection-dependent input, retaining the AAC encoder and
+     * session clock. Call from a worker: AudioRecord stop/start may block. */
+    fun replaceAudioSource(replacement: AudioSource, projection: android.media.projection.MediaProjection): Boolean = synchronized(audioLifecycleLock) {
+        if (!running.get() || released.get() || captureSuspended || mediaProjection !== projection || audioEncoder == null) {
+            replacement.release()
+            return false
+        }
+        val previous = audioSource
+        audioSource = null // late PCM from the previous source is fenced
+        audioOwned = false
+        try {
+            val cleanup = CleanupSteps()
+            cleanup.attempt { previous?.stop() }
+            cleanup.attempt { previous?.release() }
+            cleanup.finish()
+            if (!running.get() || released.get() || captureSuspended || mediaProjection !== projection) { replacement.release(); return false }
+            val effects = replacement is ProcessedMixAudioSource
+            if (!replacement.init(audioSampleRate, audioStereo, effects, effects)) {
+                replacement.release(); return false
+            }
+            audioSource = replacement
+            audioOwned = true
+            replacement.start(microphoneCallback(replacement))
+            if (!running.get() || released.get() || captureSuspended || mediaProjection !== projection) {
+                audioSource = null; audioOwned = false
+                replacement.stop(); replacement.release(); return false
+            }
+            true
+        } catch (error: Throwable) {
+            audioSource = null; audioOwned = false
+            try { replacement.stop() } catch (_: Throwable) { }
+            try { replacement.release() } catch (_: Throwable) { }
+            Log.w(TAG, "audio input replacement failed: " + error.javaClass.simpleName)
+            false
+        }
     }
 
     /** Late-joining transport needs the audio declaration before frames. */
@@ -1555,6 +1728,10 @@ internal class DualOutputEngine(
         // The service owns one VirtualDisplay feeding the native OES texture for every Scene.
         // Do not substitute ProgrammeCapture/ImageReader when a Scene is assigned.
         val surface = captureSurface ?: return false
+        if (!projectionUse.beginDisplayAttempt(projection)) {
+            captureEvent("virtual_display_reuse_refused")
+            return false
+        }
         return try {
             virtualDisplay = projection.createVirtualDisplay(
                 "MobileGamingStreamer-Dual",
@@ -1656,6 +1833,7 @@ internal class DualOutputEngine(
         // Stop accepting frames and wake the renderer FIRST, on the
         // caller's thread, so no new frame work starts behind our back.
         running.set(false)
+        captureCommands.close()
         synchronized(frameAvailableLock) {
             frameAvailableLock.notifyAll()
         }
@@ -1689,11 +1867,8 @@ internal class DualOutputEngine(
         val retirementSteps = CleanupSteps()
         running.set(false)
         captureHealthName = "STOPPING"
-        if (resizeCallbackRegistered) {
-            try { mediaProjection?.unregisterCallback(captureResizeCallback) } catch (_: Exception) { }
-            resizeCallbackRegistered = false
-        }
-        captureSizes.clear()
+        // The EGL worker may be in an attach command. Do not manipulate its
+        // projection or display until it has exited below.
         // Invalidate every transport and cancel every recovery BEFORE any teardown.
         // From here on, a retry or a late callback is discarded.
         val superseded = synchronized(stateLock) {
@@ -1702,14 +1877,6 @@ internal class DualOutputEngine(
             scheduler = null
             outputs.values.map { output -> Pair(output, output.supersedeTransport()) }
         }
-        // Sockets stay open until the audio producer has stopped (below).
-        // Release capture BEFORE the GL objects it renders into.
-        try {
-            virtualDisplay?.release()
-        } catch (error: Exception) {
-            retirementSteps.attempt { throw error }
-        }
-        virtualDisplay = null
         // Wake the renderer out of its bounded frame wait so teardown is
         // prompt instead of up to FRAME_WAIT_MS late.
         synchronized(frameAvailableLock) {
@@ -1726,6 +1893,8 @@ internal class DualOutputEngine(
             if (interrupted) Thread.currentThread().interrupt()
         }
         renderThread = null
+        unregisterResizeCallback()
+        captureSizes.clear()
         retiredReleases.values.forEach { pending -> retirementSteps.attempt { pending.join() } }
         retiredReleases.clear()
         // Setup can finish late after a startup timeout. Joining above ensures

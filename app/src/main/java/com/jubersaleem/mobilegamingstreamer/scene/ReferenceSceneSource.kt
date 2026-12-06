@@ -146,19 +146,7 @@ class ReferenceSceneSource(context: Context, private val projection: MediaProjec
                 GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, key, GLES20.GL_LINEAR)
             for (key in intArrayOf(GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_TEXTURE_WRAP_T))
                 GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, key, GLES20.GL_CLAMP_TO_EDGE)
-            input = SurfaceTexture(texture).also { source ->
-                source.setDefaultBufferSize(captureWidth, captureHeight)
-                source.setOnFrameAvailableListener({
-                    if (active) {
-                        val firstPending = !notified
-                        arrivalCount++
-                        notified = true
-                        Probe.record(Probe.Stage.CAPTURE_ARRIVAL)
-                        if (firstPending) scheduleTick(0)
-                    }
-                }, handler)
-            }
-            inputSurface = Surface(input)
+            replaceInputSurface(captureWidth, captureHeight)
             projection.registerCallback(callback, handler); callbackRegistered = true
             virtualDisplay = checkNotNull(projection.createVirtualDisplay("MGS-NativeScene", captureWidth,
                 captureHeight, app.resources.displayMetrics.densityDpi, DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
@@ -166,6 +154,31 @@ class ReferenceSceneSource(context: Context, private val projection: MediaProjec
             Probe.resource(Probe.Resource.VIRTUAL_DISPLAY, 1)
             epoch = com.pedro.common.TimeUtils.getCurrentTimeNano()
             startedMs = android.os.SystemClock.elapsedRealtime()
+        }
+        /** Handler/GL owner only; caller first detaches the VirtualDisplay.
+         * Abandoning the old consumer releases its queued buffers, while an
+         * identity check rejects callbacks already queued for that consumer. */
+        fun replaceInputSurface(width: Int, height: Int) {
+            val previous = input
+            input = null
+            notified = false
+            readiness.resizing(arrivalCount)
+            previous?.setOnFrameAvailableListener(null)
+            inputSurface?.release(); inputSurface = null
+            previous?.release()
+            val source = SurfaceTexture(texture)
+            source.setDefaultBufferSize(width, height)
+            source.setOnFrameAvailableListener({
+                if (active && input === source) {
+                    val firstPending = !notified
+                    arrivalCount++
+                    notified = true
+                    Probe.record(Probe.Stage.CAPTURE_ARRIVAL)
+                    if (firstPending) scheduleTick(0)
+                }
+            }, handler)
+            input = source
+            inputSurface = Surface(source)
         }
         // Called only on this session's Handler; coalesce producer/resize wakeups.
         fun scheduleTick(delayMs: Long) {
@@ -215,9 +228,9 @@ class ReferenceSceneSource(context: Context, private val projection: MediaProjec
                             val vd = virtualDisplay
                             if (!active || surface == null || !surface.isValid || vd == null) false
                             else {
-                                readiness.resizing(arrivalCount)
                                 vd.setSurface(null)
-                                vd.setSurface(surface)
+                                replaceInputSurface(captureWidth, captureHeight)
+                                vd.setSurface(checkNotNull(inputSurface))
                                 true
                             }
                         }

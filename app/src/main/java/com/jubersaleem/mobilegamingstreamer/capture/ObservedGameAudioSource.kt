@@ -9,8 +9,12 @@ import com.pedro.encoder.input.sources.audio.InternalAudioSource
 /** Preserves RootEncoder's game-only source and effect. Counts its actual PCM
  * callback sizes after capture (also while muted), before the async encoder.
  * No extra recorder, copy, thread, or retained PCM. */
-internal class ObservedGameAudioSource(projection: MediaProjection) : AudioSource() {
-    private val source = InternalAudioSource(projection)
+internal class ObservedGameAudioSource(private val projection: MediaProjection) : AudioSource() {
+    // RootEncoder's InternalAudioSource uses a process-global projection on
+    // stop. A newer source may have replaced that global before this one is
+    // stopped, so retain the exact callback/projection pair we registered.
+    private val projectionCallback = object : MediaProjection.Callback() {}
+    private val source = InternalAudioSource(projection, projectionCallback)
     private val progress = AudioCaptureProgress(false)
     // Serializes delegate lifecycle without holding the PCM callback lock while
     // RootEncoder's stop joins its producer thread.
@@ -53,15 +57,27 @@ internal class ObservedGameAudioSource(projection: MediaProjection) : AudioSourc
             // InternalAudioSource registers projection callback/thread before it
             // creates playback capture. If start fails, attempt its own cleanup;
             // preserve both exceptions if a vendor stop itself fails.
-            try { source.stop(); delegateStopped = true } catch (cleanup: Throwable) {
+            try { stopDelegate() } catch (cleanup: Throwable) {
                 if (cleanup !== error) error.addSuppressed(cleanup)
             }
             throw error
         }
     }
+    private fun stopDelegate() {
+        var failure: Throwable? = null
+        try { source.stop() } catch (error: Throwable) { failure = error }
+        // Always unregister on the projection that owned this source, even if
+        // upstream stopped against a newer global or its recorder stop threw.
+        try { projection.unregisterCallback(projectionCallback) } catch (error: Throwable) {
+            val first = failure
+            if (first == null) failure = error else if (first !== error) first.addSuppressed(error)
+        }
+        if (failure != null) throw failure
+        delegateStopped = true
+    }
     override fun stop() = synchronized(lifecycleLock) {
         synchronized(callbackLock) { active = false; generation += 1 }
-        if (!delegateStopped) { source.stop(); delegateStopped = true }
+        if (!delegateStopped) stopDelegate()
     }
     override fun isRunning(): Boolean = active && source.isRunning()
     override fun release() = synchronized(lifecycleLock) {

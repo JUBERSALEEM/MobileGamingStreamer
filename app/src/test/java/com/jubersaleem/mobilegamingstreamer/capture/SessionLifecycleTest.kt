@@ -153,6 +153,9 @@ class SessionLifecycleTest {
 
     private class RecordingCallbacks : DualOutputEngine.Callbacks {
         val events = mutableListOf<String>()
+        override fun onCaptureEvent(detail: String) { events += "capture:$detail" }
+        override fun onCaptureInterrupted(projection: Any?, reason: String) { events += "interrupted:$projection:$reason" }
+        override fun onCaptureFrame(projection: Any) { events += "frame:$projection" }
         override fun onPipelineLive(id: String) { events += "live:$id" }
         override fun onPipelineFailed(id: String, reason: FailureReason) { events += "failed:$id" }
         override fun onPipelineReconnecting(id: String, attempt: Int, reason: FailureReason) {
@@ -174,6 +177,9 @@ class SessionLifecycleTest {
         gate.invalidate()
 
         // A callback queued from the released engine fires late.
+        firstEngine.onCaptureEvent("old")
+        firstEngine.onCaptureInterrupted("old", "old")
+        firstEngine.onCaptureFrame("old")
         firstEngine.onPipelineLive(horizontal)
         firstEngine.onPipelineFailed(vertical, FailureReason.TRANSPORT_FAILED)
 
@@ -202,11 +208,14 @@ class SessionLifecycleTest {
         val gate = DualSessionGate()
         val sink = RecordingCallbacks()
         val engine = SessionScopedCallbacks(gate, gate.begin(), sink)
+        engine.onCaptureEvent("ready")
+        engine.onCaptureInterrupted("new", "missing")
+        engine.onCaptureFrame("new")
         engine.onPipelineLive(horizontal)
         engine.onPipelineFailed(vertical, FailureReason.INTERNAL)
         engine.onRenderFps(60.0)
         engine.onAllPipelinesEnded()
-        assertEquals(listOf("live:horizontal", "failed:vertical", "fps", "ended"), sink.events)
+        assertEquals(listOf("capture:ready", "interrupted:new:missing", "frame:new", "live:horizontal", "failed:vertical", "fps", "ended"), sink.events)
     }
 
     // ---- Reporting never leaks identifiers ---------------------------------

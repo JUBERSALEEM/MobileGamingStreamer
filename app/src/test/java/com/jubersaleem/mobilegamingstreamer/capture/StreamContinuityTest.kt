@@ -172,9 +172,8 @@ class StreamContinuityTest {
      * paths — and interruption/attach never null or release it: the
      * library releases the old source on the recovery swap. */
     @Test fun videoSourceSurvivesAnythingButTerminalStop() {
-        // Three projection callbacks exist: initial, reauth, and the dual-session
-        // capture callback (which ends a dual session when the projection is revoked).
-        assertEquals(3, "override fun onStop\\(\\)".toRegex().findAll(service()).count())
+        // Initial and fresh-consent callbacks exist for each capture route.
+        assertEquals(4, "override fun onStop\\(\\)".toRegex().findAll(service()).count())
         // The video source is nulled only inside terminal/restart
         // paths: the startBroadcast restart head, teardown on
         // disconnect, stopBroadcast, onDestroy — never by the
@@ -200,25 +199,20 @@ class StreamContinuityTest {
         assertTrue(stopBody.contains("handler.removeCallbacks(reauthTimeout)"))
     }
 
-    /** 10. Shared projection revocation interrupts without stopping the
-     * shared broadcast. The independent engine deliberately terminates its
-     * session on capture loss because it cannot currently reattach in place. */
+    /** 10. Both projection routes interrupt capture without stopping the broadcast. */
     @Test fun revocationInterruptsWithoutStoppingBroadcast() {
         val router = StreamCallbackRouter(StreamRecoveryDriver(FakeTimer(), FakeRetrier()))
         val token = router.beginSession()
         assertTrue(router.onProjectionStop(token, hasDisplay = true))
         val body = service()
-        val reattached = body.indexOf("override fun onStop()")
-        assertTrue(reattached >= 0)
-        val first = body.substring(reattached, (reattached + 650).coerceAtMost(body.length))
-        assertTrue(first.contains("interruptCapture()"))
-        assertFalse(first.contains("stopBroadcast"))
-        val initial = body.indexOf("override fun onStop()", reattached + 1)
-        assertTrue(initial >= 0)
-        val second = body.substring(initial, (initial + 1300).coerceAtMost(body.length))
-        assertTrue(second.contains("if (activeDualEngine != null)"))
-        assertTrue(second.contains("stopBroadcast(\"Screen capture failed:"))
-        assertTrue(second.contains("else interruptCapture()"))
+        val dualAttach = body.substringAfter("private fun attachDualCapture(").substringBefore("private fun restoreDualAudio(")
+        val sharedAttach = body.substringAfter("private fun attachCapture(").substringBefore("private fun failAttach(")
+        val initial = body.substringAfter("val mediaProjection = projectionManager.getMediaProjection").substringBefore("recordStartupCheckpoint(\"ENCODER\"")
+        val dualStart = body.substringAfter("val captureCallback = object : MediaProjection.Callback()").substringBefore("dualLabels =")
+        for (callback in listOf(dualAttach, sharedAttach, initial, dualStart)) {
+            assertTrue(callback.contains("interruptCapture()"))
+            assertFalse(callback.contains("stopBroadcast(\"Screen capture failed:"))
+        }
         // The old terminal permission line is gone everywhere in main.
         assertFalse(body.contains("PROJECTION_ENDED"))
     }
@@ -264,12 +258,12 @@ class StreamContinuityTest {
         assertTrue(effect is RecoveryEffect.Publish)
     }
 
-    /** Reauthorization attaches to the surviving session: exactly two
-     * projection acquisitions (start + attach), no new session token,
+    /** Reauthorization attaches to the surviving session: three
+     * projection acquisition sites (start + shared attach + independent attach), no new session token,
      * no diagnostics restart, no stopSelf on the attach path. */
     @Test fun reauthAttachesToSurvivingSession() {
         val body = service()
-        assertEquals(2, "getMediaProjection\\(".toRegex().findAll(body).count())
+        assertEquals(3, "getMediaProjection\\(".toRegex().findAll(body).count())
         assertEquals(1, "callbackRouter\\.beginSession\\(\\)".toRegex().findAll(body).count())
         assertTrue(body.contains("activeSessionToken"))
         assertEquals(1, "diagnosticToken = sessionToken".toRegex().findAll(body).count())
@@ -311,9 +305,9 @@ class StreamContinuityTest {
      * phase survive; the activity notifies the service on denial. */
     @Test fun deniedReauthSticksNeedForAction() {
         val body = service()
-        assertTrue(body.contains("ACTION_CAPTURE_REAUTH_DENIED -> denyCaptureReauth()"))
+        assertTrue(body.contains("ACTION_CAPTURE_REAUTH_DENIED -> handleCaptureReauthDenied(intent)"))
         assertTrue(body.contains("CaptureSessionPolicy.onConsentDenied(captureState)"))
-        assertTrue(activity().contains("RtmpBroadcastService.notifyCaptureReauthDenied(this)"))
+        assertTrue(activity().contains("RtmpBroadcastService.notifyCaptureReauthDeniedForAttempt(this, attempt)"))
         assertTrue(activity().contains("pendingReauth"))
     }
 
@@ -321,9 +315,9 @@ class StreamContinuityTest {
      * consent to the live service; a dead broadcast refuses it. */
     @Test fun reauthRequestReachesLiveService() {
         val body = service()
-        assertTrue(body.contains("ACTION_REAUTHORIZE_CAPTURE -> attachCapture("))
+        assertTrue(body.contains("ACTION_REAUTHORIZE_CAPTURE -> handleCaptureReauth(intent)"))
         assertTrue(body.contains("fun requestCaptureReauth("))
-        assertTrue(activity().contains("RtmpBroadcastService.requestCaptureReauth(this"))
+        assertTrue(activity().contains("RtmpBroadcastService.requestCaptureReauthForAttempt(this"))
         assertTrue(activity().contains("private fun reconnectCapture()"))
     }
 

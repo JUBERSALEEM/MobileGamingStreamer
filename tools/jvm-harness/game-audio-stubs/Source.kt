@@ -13,15 +13,20 @@ abstract class AudioSource {
     abstract fun isRunning(): Boolean
     abstract fun release()
 }
-class InternalAudioSource(projection: android.media.projection.MediaProjection) : AudioSource() {
-    companion object { lateinit var latest: InternalAudioSource }
-    init { latest = this }
+class InternalAudioSource(projection: android.media.projection.MediaProjection,
+    private val projectionCallback: android.media.projection.MediaProjection.Callback? = null) : AudioSource() {
+    companion object {
+        lateinit var latest: InternalAudioSource
+        lateinit var globalProjection: android.media.projection.MediaProjection
+    }
+    init { latest = this; globalProjection = projection }
     var callback: GetMicrophoneData? = null; var running = false; var muted = false; var effectSet = false
     var failStart = false; var stopCount = 0; var failedStops = 0
     var entered: java.util.concurrent.CountDownLatch? = null; var resume: java.util.concurrent.CountDownLatch? = null
     override fun create(sampleRate: Int, isStereo: Boolean, echoCanceler: Boolean, noiseSuppressor: Boolean) = true
     override fun start(getMicrophoneData: GetMicrophoneData) {
         callback = getMicrophoneData; running = true
+        projectionCallback?.let { globalProjection.callbacks.add(it) }
         entered?.countDown(); resume?.await()
         if (failStart) throw IllegalStateException("start failure")
     }
@@ -29,6 +34,7 @@ class InternalAudioSource(projection: android.media.projection.MediaProjection) 
         stopCount++
         if (failedStops > 0) { failedStops--; throw IllegalStateException("stop failure") }
         running = false; callback = null
+        projectionCallback?.let { globalProjection.unregisterCallback(it) }
     }
     override fun isRunning() = running
     override fun release() {}
