@@ -463,6 +463,17 @@ class StreamingProfileSelectorTest {
     }
 
     @Test
+    fun threeGroupsCanExceedATwoInstanceAdvertisementWithoutMisreportingOne() {
+        val requests = listOf(StreamRequest("a", "A", profile("1440p", 30)),
+            StreamRequest("b", "B", profile("1080p", 30)), StreamRequest("c", "C", profile("720p", 30)))
+        val report = StreamingProfileSelector.selectAll(requests, StreamingMode.AUTO,
+            device(encoder(budget(px2k, 60), max = 2)))
+        assertTrue(report.startable)
+        assertEquals(1, report.resourceEstimate!!.videoEncoderGroups)
+        assertTrue(report.selections.all { it.reason.contains("exceed") && !it.reason.contains("only one") })
+    }
+
+    @Test
     fun sharedAutoFallbackHonorsAllBitrateCeilingsAndDoesNotDropDestinations() {
         val requests = listOf(StreamRequest("a", "A", profile("1080p", 30, bitrate = 5000)),
             StreamRequest("b", "B", profile("720p", 30, bitrate = 2500)),

@@ -37,6 +37,24 @@ class StartupGuideTest {
         assertTrue(detail.contains("capacity, destination reachability and sustained device performance are not measured"))
         assertFalse(detail == review.copy(resourceNote = null).consentDetail(BroadcastMetadata(), "STANDARD"))
     }
+    @Test fun networkSnapshotIsNeverAnUplinkOrDestinationCertification() {
+        assertEquals(StartupNetworkEvidence.State.UNKNOWN, StartupNetworkEvidence.classify(false, true, true))
+        assertEquals(StartupNetworkEvidence.State.UNKNOWN, StartupNetworkEvidence.classify(true, false, true))
+        assertEquals(StartupNetworkEvidence.State.NO_INTERNET_CAPABILITY, StartupNetworkEvidence.classify(true))
+        assertEquals(StartupNetworkEvidence.State.INTERNET_UNVALIDATED, StartupNetworkEvidence.classify(true, true))
+        assertEquals(StartupNetworkEvidence.State.VALIDATED, StartupNetworkEvidence.classify(true, true, true))
+        assertEquals(StartupNetworkEvidence.State.CAPTIVE_PORTAL, StartupNetworkEvidence.classify(true, true, false, true))
+        assertEquals(StartupNetworkEvidence.State.UNKNOWN, StartupNetworkEvidence.classify(true, true, true, true))
+        StartupNetworkEvidence.State.entries.forEach { state ->
+            val note = StartupNetworkEvidence.describe(state)
+            assertTrue(note.contains("not a destination connection test"))
+            assertTrue(note.contains("upload capacity and receiver playback are not measured"))
+            assertTrue(note.contains("can change before publication"))
+        }
+        val unknown = StartupGuideReview(networkNote = StartupNetworkEvidence.describe(StartupNetworkEvidence.State.UNKNOWN))
+        val validated = unknown.copy(networkNote = StartupNetworkEvidence.describe(StartupNetworkEvidence.State.VALIDATED))
+        assertFalse(unknown.consentDetail(BroadcastMetadata(), "STANDARD") == validated.consentDetail(BroadcastMetadata(), "STANDARD"))
+    }
     @Test fun profileReadbackIncludesGeometryFpsAndBitrate() {
         val text=StartupGuide.profileLine(DestinationProfile(orientation=OutputOrientation.PORTRAIT,quality="1080p",fps=60,videoBitrateKbps=9000))
         for(value in listOf("PORTRAIT","1080","1920","60 FPS","9000 kbps","manual target")) assertTrue(text.contains(value))

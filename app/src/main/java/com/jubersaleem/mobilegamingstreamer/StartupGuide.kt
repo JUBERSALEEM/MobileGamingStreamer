@@ -35,7 +35,8 @@ data class StartupGuideReview(
     val blockReason: String? = null,
     val concurrencyNote: String? = null,
     val sceneBlockReason: String? = null,
-    val resourceNote: String? = null
+    val resourceNote: String? = null,
+    val networkNote: String? = null
 ) {
     val independent: Boolean get() = outputs.any { it.route == "independent encoder" }
     fun pictureBlock(mode: com.jubersaleem.mobilegamingstreamer.capture.VisualQualityMode,
@@ -70,6 +71,7 @@ data class StartupGuideReview(
         append("\nTags (local only, not published): ").append(metadata.tags.ifBlank { "(none)" })
         append("\nPicture processing (all video outputs): ").append(picture)
         resourceNote?.let { append("\nSession resource estimate: ").append(it) }
+        networkNote?.let { append("\nNetwork: ").append(it) }
         append("\nTargets above are configuration, not receiver verification. Encoder preparation can report a fallback; live bitrate may adapt.")
     }
 }

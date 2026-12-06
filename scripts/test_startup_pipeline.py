@@ -45,6 +45,22 @@ class StartupPipelineWiring(unittest.TestCase):
         self.assertIn('selectStartupProfiles(', handoff)
         self.assertIn('selectedById[req.destinationId] ?: req.profile', handoff)
 
+    def test_network_snapshot_is_read_without_publishing_and_reaches_review(self):
+        reader = A.split('private fun startupNetworkNote()', 1)[1].split('private fun startupReviewPlan()', 1)[0]
+        self.assertIn('manager.activeNetwork', reader)
+        self.assertIn('manager.getNetworkCapabilities(network)', reader)
+        self.assertIn('if (manager.activeNetwork != network)', reader)
+        self.assertIn('getOrDefault(', reader)
+        self.assertNotIn('openConnection', reader)
+        self.assertNotIn('socket', reader.lower())
+        review = A.split('private fun startupReviewPlan()', 1)[1].split('private fun outputPlanPreview()', 1)[0]
+        self.assertIn('networkNote = startupNetworkNote()', review)
+        self.assertIn('state.startupReview.networkNote?.let', UI)
+        self.assertIn('resourceNote?.let', (P / 'StartupGuide.kt').read_text())
+        self.assertIn('networkNote?.let', (P / 'StartupGuide.kt').read_text())
+        manifest = (P.parents[3] / 'AndroidManifest.xml').read_text()
+        self.assertIn('android.permission.ACCESS_NETWORK_STATE', manifest)
+
     def test_no_overlay_failure_misreported_as_service_dispatch_failure(self):
         handoff = A.split('startForegroundService(liveIntent)', 1)[1].split('broadcastActive = false', 1)[0]
         self.assertIn('lastGoLiveStartDispatched = true', handoff)

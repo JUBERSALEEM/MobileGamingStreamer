@@ -110,6 +110,7 @@ private fun StartupGuideContent(state: StudioUiState, actions: StudioActions) {
                                 Text("Broadcast title: ${state.broadcastMetadata.title}\nYouTube visibility: ${state.broadcastMetadata.privacy.uppercase()}\nTags are local-only. RTMP metadata is configured at the receiving platform.\nShared picture processing: ${state.visualMode.name}",color=p.muted,fontSize=12.compactSp)
                                 state.startupReview.concurrencyNote?.let { Text(it,color=p.muted,fontSize=12.compactSp) }
                                 state.startupReview.resourceNote?.let { Text(it,color=p.muted,fontSize=12.compactSp) }
+                                state.startupReview.networkNote?.let { Text(it,color=p.muted,fontSize=12.compactSp) }
                             }
                             else -> {
                                 StartupOptions("Selection mode (all platforms)",StreamingMode.entries.map{it.label},state.streamingMode.label,

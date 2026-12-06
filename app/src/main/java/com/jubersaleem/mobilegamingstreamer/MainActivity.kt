@@ -3027,6 +3027,26 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** No traffic is sent and no advertised link speed is treated as usable
+     * upload capacity. If the default network changes during the query, or a
+     * platform answer is unavailable, the review remains UNKNOWN. */
+    private fun startupNetworkNote(): String {
+        val state = runCatching {
+            val manager = getSystemService(android.net.ConnectivityManager::class.java)
+                ?: return@runCatching com.jubersaleem.mobilegamingstreamer.capture.StartupNetworkEvidence.State.UNKNOWN
+            val network = manager.activeNetwork
+                ?: return@runCatching com.jubersaleem.mobilegamingstreamer.capture.StartupNetworkEvidence.State.UNKNOWN
+            val caps = manager.getNetworkCapabilities(network)
+                ?: return@runCatching com.jubersaleem.mobilegamingstreamer.capture.StartupNetworkEvidence.State.UNKNOWN
+            if (manager.activeNetwork != network) return@runCatching com.jubersaleem.mobilegamingstreamer.capture.StartupNetworkEvidence.State.UNKNOWN
+            com.jubersaleem.mobilegamingstreamer.capture.StartupNetworkEvidence.classify(true,
+                caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET),
+                caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED),
+                caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL))
+        }.getOrDefault(com.jubersaleem.mobilegamingstreamer.capture.StartupNetworkEvidence.State.UNKNOWN)
+        return com.jubersaleem.mobilegamingstreamer.capture.StartupNetworkEvidence.describe(state)
+    }
+
     private fun startupReviewPlan(): StartupGuideReview {
         val outputs = planOutputs(currentLiveSelection())
         val profiles = destinationProfiles()
@@ -3058,7 +3078,8 @@ class MainActivity : ComponentActivity() {
                 ?: com.jubersaleem.mobilegamingstreamer.scene.ReferenceScenes.assignmentProblem(this, requests.map { it.label to it.profile }),
             sceneBlockReason = com.jubersaleem.mobilegamingstreamer.scene.ReferenceScenes.assignmentProblem(this, requests.map { it.label to it.profile }),
             concurrencyNote = report.concurrencyReason,
-            resourceNote = report.resourceEstimate?.summary()
+            resourceNote = report.resourceEstimate?.summary(),
+            networkNote = startupNetworkNote()
         )
     }
 

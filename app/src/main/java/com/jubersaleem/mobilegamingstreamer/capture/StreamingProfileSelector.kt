@@ -378,7 +378,7 @@ object StreamingProfileSelector {
             } || rows.any { it.requested.videoBitrateKbps > 0 && selected.effectiveVideoBitrateKbps() > it.requested.videoBitrateKbps }) return null
         return rows.map { row -> row.copy(selected = selected, selectedText = candidate.selectedText, state = candidate.state,
             reason = "Smart Auto selected a shared ${selected.quality}${selected.fps} encoder at " +
-                "${selected.effectiveVideoBitrateKbps()} kbps for all selected destinations because Android advertises only one encoder instance. " +
+                "${selected.effectiveVideoBitrateKbps()} kbps for all selected destinations because the selected groups exceed Android's advertised encoder instance limit. " +
                 "Saved profiles, orientation, scenes, audio and destinations are unchanged; sustained performance and network capacity are not measured.") }
     }
 
