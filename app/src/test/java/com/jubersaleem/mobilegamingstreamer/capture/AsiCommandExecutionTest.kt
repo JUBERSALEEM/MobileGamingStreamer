@@ -432,4 +432,54 @@ class AsiCommandExecutionTest {
         assertTrue(asi.snapshot().independentNetworks.getValue("b").valid)
     }
 
+    @Test fun sharedSameTimestampConflictRetiresPendingAndCannotRestoreClearEvidence() {
+        val samples = mutableListOf<AdaptiveWorkloadLearning.Sample>()
+        val asi = AsiCoordinator().nextSession(workloadObserver = { samples.add(it) })
+        asi.updateGroups(1, listOf(AsiCoordinator.GroupInput("shared", 30, 30, 2, false, true)), true)
+        val pressure = AsiCoordinator.NetworkInput(true, AsiCoordinator.BitrateAction.DOWN,
+            8_000_000, 8_000_000, 6_000_000, "pressure", pressure = true)
+        val command = checkNotNull(asi.updateNetwork(1, pressure).bitrate!!.commandId)
+        val clear = pressure.copy(action = AsiCoordinator.BitrateAction.HOLD, proposedBps = null,
+            reason = "clear", pressure = false, healthy = true)
+        asi.updateNetwork(1, clear)
+        asi.updateNetwork(1, clear)
+        assertEquals(AsiCoordinator.Risk.UNKNOWN, asi.snapshot().networkRisk)
+        assertFalse(asi.snapshot().recoveryEligible)
+        var calls = 0
+        assertFalse(asi.executeBitrate(1, "shared", command) { calls++; true })
+        assertEquals(0, calls)
+        assertTrue(samples.isNotEmpty())
+        assertFalse(samples.last().unchangedBitrates)
+        asi.updateNetwork(2, clear)
+        // Prior confirmed pressure is still latched until its usual recovery interval.
+        assertEquals(AsiCoordinator.Risk.CAUTION, asi.snapshot().networkRisk)
+    }
+    @Test fun duplicateSharedRawObservationCannotHideContradictionOrAdvancePolicy() {
+        val asi = AsiCoordinator()
+        asi.updateGroups(1, listOf(AsiCoordinator.GroupInput("shared", 30, 30, 2, false, true)), true)
+        val health = SharedNetworkHealth.assess(1, listOf(SharedNetworkHealth.Destination(
+            0, true, StreamHealth.HEALTHY, 1, false, 8_000_000.0)))
+        val sample = SustainableAbrPolicy.Sample(1, 100, 8_000_000, 8_000_000, 4_000_000,
+            true, false, 8_000_000.0, 0)
+        asi.evaluateNetwork(sample, "1080p", 30, true, health)
+        asi.evaluateNetwork(sample.copy(socketWriteBps = 1_000_000.0), "1080p", 30, true, health)
+        asi.evaluateNetwork(sample, "1080p", 30, true, health)
+        assertEquals(AsiCoordinator.Risk.UNKNOWN, asi.snapshot().networkRisk)
+        assertFalse(asi.snapshot().recoveryEligible)
+    }
+
+    @Test fun independentSameTimeDifferentRawRatesAreContradictory() {
+        val asi = AsiCoordinator()
+        asi.updateGroups(1, listOf(AsiCoordinator.GroupInput("a", 30, 30, 2, false)), true)
+        val sample = SustainableAbrPolicy.Sample(1, 100, 8_000_000, 8_000_000, 4_000_000,
+            true, false, 8_000_000.0, 0)
+        asi.evaluateIndependentNetwork("a", sample, "1080p", 30, true, true)
+        asi.evaluateIndependentNetwork("a", sample.copy(socketWriteBps = 1_000_000.0), "1080p", 30, true, true)
+        assertFalse(asi.snapshot().independentNetworks.getValue("a").valid)
+        asi.evaluateIndependentNetwork("a", sample, "1080p", 30, true, true)
+        assertFalse(asi.snapshot().independentNetworks.getValue("a").valid)
+        asi.evaluateIndependentNetwork("a", sample.copy(nowMs = 2), "1080p", 30, true, true)
+        assertTrue(asi.snapshot().independentNetworks.getValue("a").valid)
+    }
+
 }
