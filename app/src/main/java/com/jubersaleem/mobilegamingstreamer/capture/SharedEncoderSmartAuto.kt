@@ -88,7 +88,7 @@ internal class SharedEncoderSmartAuto(private val asi: AsiCoordinator) {
         val target = decision.commandedBps ?: return IndependentSmartAuto.Outcome(null, false,
             verification ?: decision.reason, verification != null || changedMixed)
         val commandId = decision.commandId ?: return IndependentSmartAuto.Outcome(null, false, "Command identity unavailable")
-        val success = asi.executeBitrate(clock(), id, commandId, clock, retune)
+        val success = asi.executeBitrate(clock(), id, commandId, clock, setter = retune)
         return IndependentSmartAuto.Outcome(target, success, if (success)
             "Shared encoder target affects ${members.size} destinations · ${decision.reason} · setter returned; output unverified"
             else "Shared target rejected, expired or failed; actual codec target unknown if the setter failed", notify = true)

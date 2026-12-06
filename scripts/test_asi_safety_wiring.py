@@ -56,11 +56,16 @@ class AsiSafetyWiring(unittest.TestCase):
         tick = text.split('private fun tickGovernor(', 1)[1].split('private fun', 1)[0]
         self.assertIn('SharedNetworkHealth.codecProgress(nowMs, encodedWindow)', tick)
         self.assertNotIn('healthMonitor.encoderProgressing', tick)
+        members = text.split('private fun sharedNetworkDestinations(', 1)[1].split('private fun tickGovernor(', 1)[0]
         for required in ('!primaryFailed', '!secondaryFailed', '!slot.failed',
                          'healthMonitor.lastSampleAtMs', 'secondaryHealthMonitor.lastSampleAtMs',
-                         'slot.sharedNetworkEvidence', 'SharedNetworkHealth.assess',
-                         'asi.evaluateNetwork(', 'abrEnabled, sharedHealth',
-                         'asi.executeBitrate(SystemClock.elapsedRealtime(), "shared", id, clock = { SystemClock.elapsedRealtime() })'):
+                         'slot.sharedNetworkEvidence'):
+            self.assertIn(required, members)
+        for required in ('SharedNetworkHealth.assess', 'asi.evaluateNetwork(', 'abrEnabled, sharedHealth',
+                         'asi.executeBitrate(SystemClock.elapsedRealtime(), "shared", id, clock = { SystemClock.elapsedRealtime() },',
+                         'sharedNetworkDestinations()', 'latest.memberSlots == sharedHealth.memberSlots',
+                         'latest.allFreshQueuePressure', 'latest.pressuredSlot == sharedHealth.pressuredSlot',
+                         'latest.slowestSlot == sharedHealth.slowestSlot'):
             self.assertIn(required, tick)
         coordinator = (SRC / 'capture/AsiCoordinator.kt').read_text()
         self.assertIn('if (succeeded) bitratePolicy.onCommandSubmitted(now, commanded)', coordinator)

@@ -1405,6 +1405,15 @@ class RtmpBroadcastService : Service() {
         }
     }
 
+    private fun sharedNetworkDestinations(): List<SharedNetworkHealth.Destination> = buildList {
+            if (!primaryFailed) add(SharedNetworkHealth.Destination(0, primaryConfirmed &&
+                recoveryDriver.state.phase != StreamPhase.RECONNECTING, healthMonitor.state, healthMonitor.lastSampleAtMs, healthMonitor.queuePressure, healthMonitor.socketWriteBps))
+            if (!secondaryStreamUrl.isNullOrBlank() && !secondaryFailed) add(SharedNetworkHealth.Destination(1,
+                secondaryConfirmed && secondaryRecoveryDriver.state.phase != StreamPhase.RECONNECTING,
+                secondaryHealthMonitor.state, secondaryHealthMonitor.lastSampleAtMs, secondaryHealthMonitor.queuePressure, secondaryHealthMonitor.socketWriteBps))
+            extraSlots.forEachIndexed { index, slot -> if (!slot.failed) add(slot.sharedNetworkEvidence(index + 2)) }
+    }
+
     /**
      * N6 governor tick (runs on the existing watchdog cadence — no
      * new loop). Feeds primary delivery evidence to the policy and
@@ -1421,17 +1430,11 @@ class RtmpBroadcastService : Service() {
         // actual decisions below use per-destination measured windows instead.
         val bytes = try { stream.getStreamClient().getBytesSend() } catch (_: Exception) { 0L }
         val range = BitratePolicy.rangeFor(activeProfileQuality, activeProfileFps)
+        val requested = requestedBitrateBps
         // Shared video changes affect every still-active transport. Never infer a
         // healthy common path from the primary alone; stale/connecting/reconnecting
         // destinations block increases, while confirmed pressure is retained locally.
-        val destinations = buildList {
-            if (!primaryFailed) add(SharedNetworkHealth.Destination(0, primaryConfirmed &&
-                recoveryDriver.state.phase != StreamPhase.RECONNECTING, healthMonitor.state, healthMonitor.lastSampleAtMs, healthMonitor.queuePressure, healthMonitor.socketWriteBps))
-            if (!secondaryStreamUrl.isNullOrBlank() && !secondaryFailed) add(SharedNetworkHealth.Destination(1,
-                secondaryConfirmed && secondaryRecoveryDriver.state.phase != StreamPhase.RECONNECTING,
-                secondaryHealthMonitor.state, secondaryHealthMonitor.lastSampleAtMs, secondaryHealthMonitor.queuePressure, secondaryHealthMonitor.socketWriteBps))
-            extraSlots.forEachIndexed { index, slot -> if (!slot.failed) add(slot.sharedNetworkEvidence(index + 2)) }
-        }
+        val destinations = sharedNetworkDestinations()
         val sharedHealth = SharedNetworkHealth.assess(nowMs, destinations)
         // Diagnose a pressured output with its own measured socket window, not
         // the unrelated primary's bytes. Recovery needs every active output's
@@ -1444,7 +1447,7 @@ class RtmpBroadcastService : Service() {
         val asi = ThermalWorkloadMonitor.asi
         val evaluation = try {
             asi.evaluateNetwork(SustainableAbrPolicy.Sample(nowMs, bytes, appliedBitrateBps,
-                requestedBitrateBps, range.minBps, valid, sharedHealth.freshQueuePressure, writeRate, writeSlot), activeProfileQuality, activeProfileFps,
+                requested, range.minBps, valid, sharedHealth.freshQueuePressure, writeRate, writeSlot), activeProfileQuality, activeProfileFps,
                 abrEnabled, sharedHealth)
         } catch (_: Exception) { return }
         val plan = evaluation.plan
@@ -1453,9 +1456,19 @@ class RtmpBroadcastService : Service() {
         if (command != null) {
             val previous = appliedBitrateBps
             val submitted = plan.bitrate?.commandId?.let { id ->
-                asi.executeBitrate(SystemClock.elapsedRealtime(), "shared", id, clock = { SystemClock.elapsedRealtime() }) { target ->
-                    display === stream && !stopping && applyEncoderBitrate(target, manual = false)
-                }
+                asi.executeBitrate(SystemClock.elapsedRealtime(), "shared", id, clock = { SystemClock.elapsedRealtime() },
+                    validate = {
+                        val latest = SharedNetworkHealth.assess(SystemClock.elapsedRealtime(), sharedNetworkDestinations())
+                        display === stream && !stopping && !CaptureSessionPolicy.isInterrupted(captureState.phase) &&
+                            appliedBitrateBps == previous && requestedBitrateBps == requested && abrEnabled &&
+                            latest.memberSlots == sharedHealth.memberSlots &&
+                            if (command < previous) latest.allFreshQueuePressure &&
+                                latest.pressuredSlot == sharedHealth.pressuredSlot &&
+                                latest.pressuredWriteBps?.let { it < previous * 0.85 } == true
+                            else latest.healthy && !latest.freshQueuePressure &&
+                                latest.slowestSlot == sharedHealth.slowestSlot &&
+                                latest.slowestWriteBps?.let { it >= previous * 0.90 } == true
+                    }) { target -> applyEncoderBitrate(target, manual = false) }
             } == true
             abrLastProof = if (submitted) "shared encoder auto ${previous / 1000}→${command / 1000} kbps · affects all destinations · $reason (setter returned; output unverified)"
                 else "Automatic bitrate adjustment rejected, expired or failed; actual target may be unknown"

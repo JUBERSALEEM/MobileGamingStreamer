@@ -333,20 +333,19 @@ class StreamContinuityTest {
         val body = service()
         assertTrue(body.contains("CaptureSessionPolicy.isInterrupted(captureState.phase)"))
         assertTrue(body.contains("captureInterrupted"))
-        // All three consumers of "healthy delivery" are
-        // capture-gated: the confirmation bitrate line, the
-        // watchdog fps line, and the governor validity.
-        assertEquals(
-            3,
-            "!CaptureSessionPolicy\\.isInterrupted\\(captureState\\.phase\\)"
-                .toRegex().findAll(body).count()
-        )
-        val governorGate = body.substringAfter("val valid = streamingConfirmed")
-            .substringBefore("signalValid = valid")
-        assertTrue(
-            "governor validity must freeze while capture is interrupted",
-            governorGate.contains("!CaptureSessionPolicy.isInterrupted(captureState.phase)")
-        )
+        assertTrue(body.contains("primaryConfirmed && !CaptureSessionPolicy.isInterrupted(captureState.phase)"))
+        val fpsUpdate = body.substringAfter("!recentEncoderFps.record(sessionToken").substringBefore("update(\"LIVE")
+        assertTrue(fpsUpdate.contains("!CaptureSessionPolicy.isInterrupted(captureState.phase)"))
+        // Scope the checks to the real governor and execution-time guard,
+        // rather than counting mentions or accidentally searching the whole file.
+        val governor = body.substringAfter("private fun tickGovernor(").substringBefore("private fun ")
+        val validity = governor.substringAfter("val valid = destinations.any").substringBefore("val asi =")
+        assertTrue("governor validity must freeze while capture is interrupted",
+            validity.contains("!CaptureSessionPolicy.isInterrupted(captureState.phase)"))
+        val executionGuard = governor.substringAfter("validate = {").substringBefore("}) { target")
+        assertTrue("queued adjustment must recheck capture", executionGuard.contains(
+            "!CaptureSessionPolicy.isInterrupted(captureState.phase)"))
+
     }
 
     /** The capture phase rides every status broadcast and survives

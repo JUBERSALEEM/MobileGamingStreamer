@@ -16,7 +16,7 @@ class AsiAutoControlGateTest {
 
     @Test fun switchingAutoOffAndBackOnRearmsSharedPressureEvidence() {
         val asi = AsiCoordinator()
-        val health = SharedNetworkHealth.Assessment(healthy = false, pressured = true, limitingSlots = listOf(0), unknownSlots = emptyList(), freshQueuePressure = true)
+        val health = SharedNetworkHealth.Assessment(healthy = false, pressured = true, limitingSlots = listOf(0), unknownSlots = emptyList(), freshQueuePressure = true, allFreshQueuePressure = true, memberSlots = setOf(0))
         fun sample(n: Int) = SustainableAbrPolicy.Sample(n * 5_000L, n * 625_000L, 8_000_000, 8_000_000, 4_000_000, true, true)
         for (n in 0..2) asi.evaluateNetwork(sample(n), "1080p", 30, true, health)
         asi.resetAutomaticBitrateEvidence(10_001)

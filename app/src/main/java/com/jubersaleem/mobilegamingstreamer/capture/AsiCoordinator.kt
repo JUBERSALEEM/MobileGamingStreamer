@@ -149,7 +149,7 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
      * current safety state immediately before the setter, under the arbitration
      * lock. Returned success means setter returned, never output verification. */
     @Synchronized fun executeBitrate(now: Long, group: String, id: Long,
-        clock: () -> Long = { now }, setter: (Int) -> Boolean): Boolean {
+        clock: () -> Long = { now }, validate: () -> Boolean = { true }, setter: (Int) -> Boolean): Boolean {
         val command = pending[group] ?: return false
         if (retired || command.id != id) return false
         // `now` is captured by callers before entering this synchronized method.
@@ -174,7 +174,10 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
                 (if (command.shared) effectiveNetwork(checkedAt) == Risk.CLEAR
                  else independentNetworkRisk(checkedAt, group) == Risk.CLEAR))
         pending.remove(group)
-        if (!safe) {
+        // Validation only reads current owner evidence; it must not perform
+        // I/O or mutate the codec. A refusal is not a failed setter.
+        val ownerStillSafe = safe && try { validate() } catch (_: Exception) { false }
+        if (!ownerStillSafe) {
             if (command.independentAuto) {
                 val old = prior.independentBitrates[group]
                 if (old?.commandId == id) build(maxOf(now, checkedAt, prior.atMs), reason = "Command expired or safety evidence changed",
@@ -222,6 +225,7 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
     private val encodedPolicy = EncodedWorkloadGovernor()
     private val mailboxPolicy = PerOutputThermalPolicy()
     private val bitratePolicy = SustainableAbrPolicy()
+    private var sharedNetworkMembers: Set<Int>? = null
     private val localQualification = LocalWorkloadQualification()
     private val audioProtection = AudioProtectionPolicy()
     private var automaticWorkload = true
@@ -830,7 +834,15 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
         if (networkAtMs?.let { now < it } == true)
             return NetworkEvaluation(prior.copy(bitrate = prior.bitrate?.copy(commandedBps = null,
                 result = "REJECTED", reason = "Out-of-order network sample")), "Out-of-order network sample")
-        val decision = if (automatic && automaticWorkload && "shared" !in uncertainBitrateGroups) bitratePolicy.update(sample, quality, fps)
+        // A shared setter affects every remaining destination. Isolated or
+        // unknown peer pressure must not borrow a healthy sibling's quality.
+        // Rebaseline after membership changes and do not carry a mixed streak
+        // into a later all-peers-pressured window.
+        if (sharedNetworkMembers != health.memberSlots) bitratePolicy.resetEvidence()
+        sharedNetworkMembers = health.memberSlots
+        val mixedPressure = sample.queuePressure && !health.allFreshQueuePressure
+        val decision = if (automatic && automaticWorkload && "shared" !in uncertainBitrateGroups && !mixedPressure)
+            bitratePolicy.update(sample, quality, fps)
             else { bitratePolicy.resetEvidence(); SustainableAbrPolicy.Decision.Hold }
         val action = when (decision) {
             is SustainableAbrPolicy.Decision.StepDown -> BitrateAction.DOWN
@@ -845,8 +857,11 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
         val reason = when (decision) {
             is SustainableAbrPolicy.Decision.StepDown -> decision.reason
             is SustainableAbrPolicy.Decision.StepUp -> decision.reason
-            SustainableAbrPolicy.Decision.Hold -> if ("shared" in uncertainBitrateGroups)
-                "Codec target unknown after a failed command; automatic changes held" else "No bitrate adjustment proposed"
+            SustainableAbrPolicy.Decision.Hold -> when {
+                "shared" in uncertainBitrateGroups -> "Codec target unknown after a failed command; automatic changes held"
+                mixedPressure -> "Only some shared destinations have fresh queue pressure; common encoder target held"
+                else -> "No bitrate adjustment proposed"
+            }
         }
         return NetworkEvaluation(updateNetwork(now, NetworkInput(sample.signalValid, action,
             sample.requestedBps, sample.appliedBps, target, reason, health.pressured || health.freshQueuePressure, health.healthy,

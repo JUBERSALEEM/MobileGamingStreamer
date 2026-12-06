@@ -7,9 +7,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SharedSocketAdaptationTest {
-    @Test fun pressureUsesTheSlowDestinationsSocketInsteadOfPrimaryBytes() {
+    @Test fun slowPressuredSiblingDoesNotDownshiftHealthySharedPeer() {
         val asi = AsiCoordinator(); var commands = 0
-        for (n in 0..3) {
+        for (n in 0..5) {
             val now = n * 5_000L
             asi.updateGroups(now, listOf(AsiCoordinator.GroupInput("shared", 30, 30, 2, false, true)), true)
             val health = SharedNetworkHealth.assess(now, listOf(
@@ -18,13 +18,11 @@ class SharedSocketAdaptationTest {
             val sample = SustainableAbrPolicy.Sample(now, n * 5_000_000L, 8_000_000, 8_000_000,
                 4_000_000, true, health.freshQueuePressure, health.pressuredWriteBps)
             val decision = asi.evaluateNetwork(sample, "1080p", 30, true, health).plan.bitrate!!
-            if (decision.commandId != null) {
-                assertEquals(6_000_000, decision.commandedBps)
-                assertTrue(asi.executeBitrate(now, "shared", decision.commandId!!) { commands++; true })
-            }
+            decision.commandId?.let { asi.executeBitrate(now, "shared", it) { commands++; true } }
+            assertTrue(decision.reason.contains("common encoder target held"))
         }
-        assertEquals(1, commands)
-        assertEquals("SETTER_RETURNED_UNVERIFIED", asi.snapshot().bitrate!!.result)
+        assertEquals(0, commands)
+        assertEquals(AsiCoordinator.Risk.CAUTION, asi.snapshot().networkRisk)
     }
 
     @Test fun survivingSecondaryUsesSharedCodecEvidenceAfterPrimaryFails() {
@@ -112,4 +110,88 @@ class SharedSocketAdaptationTest {
         monitor.onSample(StreamHealthSample(nowMs = 36_000, bytesSendTotal = 600, recovering = true))
         assertNull(monitor.socketWriteBps)
     }
+    @Test fun mixedPressureHoldsCommonEncoderAndRequiresNewAllPeerStreak() {
+        val asi = AsiCoordinator(); var commands = 0
+        fun tick(n: Int, both: Boolean) {
+            val now = n * 5_000L
+            asi.updateGroups(now, listOf(AsiCoordinator.GroupInput("shared", 30, 30, 2, false, true)), true)
+            val health = SharedNetworkHealth.assess(now, listOf(
+                SharedNetworkHealth.Destination(0, true, if (both) StreamHealth.DEGRADED else StreamHealth.HEALTHY,
+                    now, both, if (both) 1_000_000.0 else 8_000_000.0),
+                SharedNetworkHealth.Destination(1, true, StreamHealth.DEGRADED, now, true, 1_000_000.0)))
+            val sample = SustainableAbrPolicy.Sample(now, n * 5_000_000L, 8_000_000, 8_000_000,
+                4_000_000, true, health.freshQueuePressure, health.pressuredWriteBps, health.pressuredSlot)
+            val decision = asi.evaluateNetwork(sample, "1080p", 30, true, health).plan.bitrate!!
+            decision.commandId?.let { assertTrue(asi.executeBitrate(now, "shared", it) { commands++; true }) }
+        }
+        for (n in 0..6) tick(n, false)
+        assertEquals(0, commands)
+        // Mixed evidence must not contribute to the all-member downshift streak.
+        for (n in 7..9) tick(n, true)
+        assertEquals(0, commands)
+        tick(10, true)
+        assertEquals(1, commands)
+    }
+
+    @Test fun executionTimePeerChangeRejectsPendingCommonDownshiftWithoutCallingSetter() {
+        val asi = AsiCoordinator()
+        var pending: Long? = null
+        var latest = SharedNetworkHealth.assess(0, emptyList())
+        for (n in 0..3) {
+            val now = n * 5_000L
+            asi.updateGroups(now, listOf(AsiCoordinator.GroupInput("shared", 30, 30, 2, false, true)), true)
+            latest = SharedNetworkHealth.assess(now, listOf(
+                SharedNetworkHealth.Destination(0, true, StreamHealth.DEGRADED, now, true, 1_000_000.0),
+                SharedNetworkHealth.Destination(1, true, StreamHealth.DEGRADED, now, true, 1_000_000.0)))
+            val sample = SustainableAbrPolicy.Sample(now, 0, 8_000_000, 8_000_000, 4_000_000,
+                true, true, latest.pressuredWriteBps, latest.pressuredSlot)
+            pending = asi.evaluateNetwork(sample, "1080p", 30, true, latest).plan.bitrate!!.commandId
+        }
+        val proposal = checkNotNull(pending)
+        val before = latest.memberSlots
+        latest = SharedNetworkHealth.assess(15_001, listOf(
+            SharedNetworkHealth.Destination(0, true, StreamHealth.HEALTHY, 15_001, false, 8_000_000.0),
+            SharedNetworkHealth.Destination(1, true, StreamHealth.DEGRADED, 15_001, true, 1_000_000.0)))
+        var calls = 0
+        assertFalse(asi.executeBitrate(15_001, "shared", proposal,
+            validate = { latest.memberSlots == before && latest.allFreshQueuePressure }) { calls++; true })
+        assertEquals(0, calls)
+        assertFalse(asi.isBitrateTargetUncertain("shared"))
+        assertEquals("REJECTED", asi.snapshot().bitrate!!.result)
+    }
+
+    @Test fun pendingDownshiftIsSupersededByMixedObservationAndMembershipChangeRearms() {
+        val asi = AsiCoordinator()
+        fun tick(n: Int, slots: List<Int>, mixed: Boolean = false): AsiCoordinator.BitratePlan {
+            val now = n * 5_000L
+            asi.updateGroups(now, listOf(AsiCoordinator.GroupInput("shared", 30, 30, 2, false, true)), true)
+            val health = SharedNetworkHealth.assess(now, slots.mapIndexed { index, slot ->
+                SharedNetworkHealth.Destination(slot, true, StreamHealth.HEALTHY, now,
+                    !(mixed && index == 0), 1_000_000.0)
+            })
+            return asi.evaluateNetwork(SustainableAbrPolicy.Sample(now, 0, 8_000_000, 8_000_000,
+                4_000_000, true, health.freshQueuePressure, health.pressuredWriteBps, health.pressuredSlot),
+                "1080p", 30, true, health).plan.bitrate!!
+        }
+        for (n in 0..2) assertNull(tick(n, listOf(0, 1)).commandId)
+        val id = checkNotNull(tick(3, listOf(0, 1)).commandId)
+        assertNull(tick(4, listOf(0, 1), mixed = true).commandId)
+        var calls = 0
+        assertFalse(asi.executeBitrate(20_000, "shared", id) { calls++; true })
+        assertEquals(0, calls)
+        for (n in 5..6) assertNull(tick(n, listOf(0, 1)).commandId)
+        // A failed or removed member must not allow its old pressure streak to
+        // become proof about the surviving member's new membership.
+        for (n in 7..9) assertNull(tick(n, listOf(1)).commandId)
+        assertTrue(tick(10, listOf(1)).commandId != null)
+    }
+    @Test fun staleOrRateUnknownPeerPreventsAllPeerPressure() {
+        val now = 20_000L
+        val pressure = SharedNetworkHealth.Destination(0, true, StreamHealth.DEGRADED, now, true, 1_000_000.0)
+        val stale = pressure.copy(slot = 1, sampledAtMs = 0)
+        val unknown = pressure.copy(slot = 1, socketWriteBps = null)
+        assertFalse(SharedNetworkHealth.assess(now, listOf(pressure, stale)).allFreshQueuePressure)
+        assertFalse(SharedNetworkHealth.assess(now, listOf(pressure, unknown)).allFreshQueuePressure)
+    }
+
 }

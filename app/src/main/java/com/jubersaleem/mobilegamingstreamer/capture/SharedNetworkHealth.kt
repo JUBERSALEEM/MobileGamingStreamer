@@ -10,7 +10,8 @@ internal object SharedNetworkHealth {
     data class Assessment(val healthy: Boolean, val pressured: Boolean,
         val limitingSlots: List<Int>, val unknownSlots: List<Int>, val freshQueuePressure: Boolean = false,
         val pressuredWriteBps: Double? = null, val slowestWriteBps: Double? = null,
-        val pressuredSlot: Int? = null, val slowestSlot: Int? = null)
+        val pressuredSlot: Int? = null, val slowestSlot: Int? = null,
+        val allFreshQueuePressure: Boolean = false, val memberSlots: Set<Int> = emptySet())
 
     /** Shared codec output is independent of which destination is primary.
      * A recent non-empty counter window means local progress, not playback. */
@@ -46,6 +47,8 @@ internal object SharedNetworkHealth {
         val slowest = allRates.minByOrNull { it.second }.takeIf { allRates.size == destinations.size }
         return Assessment(destinations.isNotEmpty() && limiting.isEmpty() && unknown.isEmpty(),
             limiting.isNotEmpty(), limiting, unknown, queuePressure, pressured?.second,
-            slowest?.second, pressured?.first, slowest?.first)
+            slowest?.second, pressured?.first, slowest?.first,
+            destinations.isNotEmpty() && pressureRates.size == destinations.size,
+            destinations.map { it.slot }.toSet())
     }
 }

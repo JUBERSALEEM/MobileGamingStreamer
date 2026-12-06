@@ -49,14 +49,15 @@ class AsiWorkloadIntegrationTest {
 
     @Test fun bitratePolicyAndAcknowledgementBelongToSameSession() {
         val asi = AsiCoordinator()
-        val health = SharedNetworkHealth.Assessment(true, false, emptyList(), emptyList())
         var plan = asi.snapshot()
         for (tick in 0..3) {
             val now = tick * 5_000L
             asi.evaluateThermal(now, 0, now, .3f, now)
             asi.evaluateWorkload(now, listOf(sample("shared", shared = true)), true)
+            val health = SharedNetworkHealth.assess(now, listOf(SharedNetworkHealth.Destination(
+                0, true, StreamHealth.DEGRADED, now, true, 1_000_000.0)))
             plan = asi.evaluateNetwork(SustainableAbrPolicy.Sample(now, tick * 625_000L,
-                6_000_000, 6_000_000, 4_000_000, true, true), "1080p", 30, true, health).plan
+                6_000_000, 6_000_000, 4_000_000, true, true, health.pressuredWriteBps, health.pressuredSlot), "1080p", 30, true, health).plan
         }
         assertEquals(4_000_000, plan.bitrate!!.commandedBps)
         val submitted = asi.recordBitrateResult(15_000, 4_000_000, true, 4_000_000)
@@ -90,9 +91,10 @@ class AsiWorkloadIntegrationTest {
             monitor.onSample(StreamHealthSample(nowMs = now, bytesSendTotal = bytes,
                 congested = tick >= 6))
             val health = SharedNetworkHealth.assess(now, listOf(SharedNetworkHealth.Destination(
-                0, true, monitor.state, monitor.lastSampleAtMs, monitor.queuePressure)))
+                0, true, monitor.state, monitor.lastSampleAtMs, monitor.queuePressure, monitor.socketWriteBps)))
             val plan = asi.evaluateNetwork(SustainableAbrPolicy.Sample(now, bytes, 6_000_000,
-                6_000_000, 4_000_000, true, health.freshQueuePressure), "1080p", 30, true, health).plan
+                6_000_000, 4_000_000, monitor.socketWriteBps != null, health.freshQueuePressure,
+                health.pressuredWriteBps ?: health.slowestWriteBps, health.pressuredSlot ?: health.slowestSlot), "1080p", 30, true, health).plan
             val id = plan.bitrate?.commandId
             if (id != null) {
                 assertTrue("quiet samples must not cause a command", tick >= 8)

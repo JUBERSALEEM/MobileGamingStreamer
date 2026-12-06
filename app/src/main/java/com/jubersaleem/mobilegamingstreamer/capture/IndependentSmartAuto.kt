@@ -59,7 +59,7 @@ internal class IndependentSmartAuto(private val asi: AsiCoordinator) {
         val decision = asi.evaluateIndependentNetwork(id, sample, quality, fps, enabled, transportProgress).independentBitrates.getValue(id)
         val target = decision.commandedBps ?: return Outcome(null, false, verification ?: decision.reason, verification != null)
         val commandId = decision.commandId ?: return Outcome(null, false, "Command identity unavailable")
-        val success = asi.executeBitrate(clock(), id, commandId, clock, retune)
+        val success = asi.executeBitrate(clock(), id, commandId, clock, setter = retune)
         return Outcome(target, success, if (success) decision.reason + " · setter returned; codec/receiver unverified"
             else "Automatic adjustment rejected, expired or failed; actual codec target unknown if the setter failed", notify = true)
     }
