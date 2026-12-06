@@ -1092,6 +1092,7 @@ internal class DualOutputEngine(
         // Render-thread only. See the presentation block below.
         hasLatchedFrame = false
         val freshness = CaptureFreshnessDeadline(android.os.SystemClock.elapsedRealtime())
+        val resizeRecovery = CaptureResizeRecovery()
         val frameHealth = CaptureFrameHealth(android.os.SystemClock.elapsedRealtime())
         var lastPtsNs = 0L
         // Last presentation per output id. Each output is paced to its own frame rate.
@@ -1104,6 +1105,7 @@ internal class DualOutputEngine(
             val texture = surfaceTexture ?: break
             if (applyPendingCaptureSize(texture)) {
                 freshness.resized(android.os.SystemClock.elapsedRealtime())
+                resizeRecovery.resized()
                 frameHealth.resizing()
                 // Fall through to acquisition/deadline evaluation even under a
                 // continuous resize stream. An early continue here can starve
@@ -1175,6 +1177,7 @@ internal class DualOutputEngine(
                     hasLatchedFrame = true
                     everCaptured = true
                     freshness.acquired()
+                    resizeRecovery.acquired()
                 } else {
                     // Release a queued old buffer so the producer can resume. It
                     // cannot satisfy the fresh-frame deadline or feed an encoder.
@@ -1196,10 +1199,25 @@ internal class DualOutputEngine(
             // Synthetic black frames used to reach the encoder before capture produced
             // anything, and could satisfy transport LIVE proof. Wait for actual capture.
             if (!hasLatchedFrame) {
+                val recovery = resizeRecovery.attempt(android.os.SystemClock.elapsedRealtime(), freshness.waitingSinceMs) {
+                    val surface = captureSurface
+                    val display = virtualDisplay
+                    if (!running.get() || released.get() || surface == null || !surface.isValid || display == null) false
+                    else {
+                        // Keep the same projection, VirtualDisplay and SurfaceTexture.
+                        // A rebind is only a retry; prior notifications still must drain.
+                        synchronized(frameAvailableLock) { captureReadiness.resizing(captureArrivals.get()) }
+                        display.setSurface(null)
+                        display.setSurface(surface)
+                        true
+                    }
+                }
+                if (recovery != CaptureResizeRecovery.Outcome.NOT_DUE)
+                    captureEvent("resize_surface_rebind", "result=$recovery frameStillUnverified=true")
                 if (freshness.timedOut(android.os.SystemClock.elapsedRealtime())) {
                     val reason = CaptureFrameGate.failureAfterWait(everCaptured)
                     captureEvent("frame_deadline", "failure=${reason.name} waitingSinceMs=${freshness.waitingSinceMs} " +
-                        "captureRecovery=not_attempted_requires_user_restart transportRetriesNotApplicable=true eglCurrent=${EGL14.eglGetCurrentContext() == eglContext}")
+                        "captureRebindAttempted=${resizeRecovery.attempted} userRestartRequired=true transportRetriesNotApplicable=true eglCurrent=${EGL14.eglGetCurrentContext() == eglContext}")
                     Log.e(TAG, reason.describe())
                     for (input in inputs) failOutput(input.id, reason)
                     releaseAsync()
@@ -1285,13 +1303,14 @@ internal class DualOutputEngine(
     /** Runs exclusively on the EGL owner, before latching/drawing another frame. */
     private fun applyPendingCaptureSize(texture: SurfaceTexture): Boolean {
         val size = captureSizes.take() ?: return false
-        if (size.width == sourceWidth && size.height == sourceHeight) return false
+        if (!size.differsFrom(sourceWidth, sourceHeight)) return false
         val capture = virtualDisplay ?: return false
         // Keep the producer buffer and VirtualDisplay identical. Resizing only
         // one lets Android bake bars into the source before our crop even runs.
         // Invalidate freshness, NEVER pending availability. A queued buffer must
         // still be acquired/released or the producer can remain backpressured.
-        // Sequence boundary prevents that old notification proving new freshness.
+        // Notifications already observed at the boundary cannot prove freshness.
+        // A delayed notification for an older queued buffer is not distinguishable here.
         hasLatchedFrame = false
         synchronized(frameAvailableLock) { captureReadiness.resizing(captureArrivals.get()) }
         captureGeneration.incrementAndGet()

@@ -29,7 +29,8 @@ import java.util.concurrent.TimeUnit
  */
 class ReferenceSceneSource(context: Context, private val projection: MediaProjection,
     private val profile: DestinationProfile? = null,
-    private val onCaptureError: () -> Unit = {}) : VideoSource() {
+    private val onCaptureError: (CaptureFailure) -> Unit = {}) : VideoSource() {
+    enum class CaptureFailure { ANDROID_PROJECTION_STOP, NO_FRESH_FRAME, TIMESTAMP_STALLED, PRODUCER_OR_RENDER_FAILURE }
     private val app = context.applicationContext
     private var session: Session? = null
     private var shutdown = CompletableFuture.completedFuture(Unit)
@@ -88,6 +89,7 @@ class ReferenceSceneSource(context: Context, private val projection: MediaProjec
         var arrivalCount = 0L
         var waitingForFresh = true
         val readiness = com.jubersaleem.mobilegamingstreamer.capture.CaptureResizeReadiness()
+        val resizeRecovery = com.jubersaleem.mobilegamingstreamer.capture.CaptureResizeRecovery()
         val health = com.jubersaleem.mobilegamingstreamer.capture.CaptureFrameHealth(android.os.SystemClock.elapsedRealtime())
         val asi = com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.asi
         var nextBudgetMs = 0L
@@ -109,7 +111,7 @@ class ReferenceSceneSource(context: Context, private val projection: MediaProjec
         val renderer = DirectSceneGlRenderer()
         val preview = com.jubersaleem.mobilegamingstreamer.capture.NativeScenePreview()
         val callback = object : MediaProjection.Callback() {
-            override fun onStop() { fail() }
+            override fun onStop() { fail(CaptureFailure.ANDROID_PROJECTION_STOP) }
             override fun onCapturedContentResize(width: Int, height: Int) {
                 if (active && width > 0 && height > 0) {
                     sizes.offer(width, height, CaptureSizeMailbox.Requester.PROJECTION_CONTENT)
@@ -176,14 +178,20 @@ class ReferenceSceneSource(context: Context, private val projection: MediaProjec
                 if (!active) return
                 try {
                     sizes.take()?.let { size ->
-                        hasFrame = false // pending old buffers must still be drained
-                        readiness.resizing(arrivalCount)
-                        health.resizing()
-                        if (!waitingForFresh) startedMs = android.os.SystemClock.elapsedRealtime()
-                        waitingForFresh = true
-                        input?.setDefaultBufferSize(size.width, size.height)
-                        virtualDisplay?.resize(size.width, size.height, app.resources.displayMetrics.densityDpi)
-                        captureWidth = size.width; captureHeight = size.height
+                        // An initial/same-size callback is not a resize. In
+                        // particular opening a window must not discard the
+                        // currently valid frame or start a false deadline.
+                        if (size.differsFrom(captureWidth, captureHeight)) {
+                            hasFrame = false // pending old buffers must still be drained
+                            readiness.resizing(arrivalCount)
+                            health.resizing()
+                            resizeRecovery.resized()
+                            if (!waitingForFresh) startedMs = android.os.SystemClock.elapsedRealtime()
+                            waitingForFresh = true
+                            input?.setDefaultBufferSize(size.width, size.height)
+                            virtualDisplay?.resize(size.width, size.height, app.resources.displayMetrics.densityDpi)
+                            captureWidth = size.width; captureHeight = size.height
+                        }
                     }
                     val fresh = notified
                     if (fresh) {
@@ -193,6 +201,7 @@ class ReferenceSceneSource(context: Context, private val projection: MediaProjec
                         if (health.acquired(input!!.timestamp, android.os.SystemClock.elapsedRealtime(),
                             readiness.isPostResizeArrival(arrivalCount))) {
                             hasFrame = true; waitingForFresh = false
+                            resizeRecovery.acquired()
                             if (!reportedFirstFrame) {
                                 reportedFirstFrame = true
                                 onFreshCaptureFrame?.invoke()
@@ -200,9 +209,28 @@ class ReferenceSceneSource(context: Context, private val projection: MediaProjec
                         }
                         Probe.record(Probe.Stage.CAPTURE_ACQUIRE, at, ptsNs = input!!.timestamp)
                     }
-                    check(hasFrame || android.os.SystemClock.elapsedRealtime() - startedMs < 4_000L) { "No capture frames" }
-                    check(health.tick(android.os.SystemClock.elapsedRealtime()) !=
-                        com.jubersaleem.mobilegamingstreamer.capture.CaptureFrameHealth.State.STALLED) { "Producer timestamp stalled" }
+                    if (!hasFrame) {
+                        val recovery = resizeRecovery.attempt(android.os.SystemClock.elapsedRealtime(), startedMs) {
+                            val surface = inputSurface
+                            val vd = virtualDisplay
+                            if (!active || surface == null || !surface.isValid || vd == null) false
+                            else {
+                                readiness.resizing(arrivalCount)
+                                vd.setSurface(null)
+                                vd.setSurface(surface)
+                                true
+                            }
+                        }
+                        if (recovery != com.jubersaleem.mobilegamingstreamer.capture.CaptureResizeRecovery.Outcome.NOT_DUE)
+                            android.util.Log.i("MGS-NativeScene", "Resize surface rebind $recovery; fresh frame not yet verified")
+                    }
+                    if (!hasFrame && android.os.SystemClock.elapsedRealtime() - startedMs >= 4_000L) {
+                        fail(CaptureFailure.NO_FRESH_FRAME); return
+                    }
+                    if (health.tick(android.os.SystemClock.elapsedRealtime()) ==
+                        com.jubersaleem.mobilegamingstreamer.capture.CaptureFrameHealth.State.STALLED) {
+                        fail(CaptureFailure.TIMESTAMP_STALLED); return
+                    }
                     val budgetAt = android.os.SystemClock.elapsedRealtime()
                     if (budgetAt >= nextBudgetMs) {
                         nextBudgetMs = budgetAt + 2_000
@@ -283,10 +311,10 @@ class ReferenceSceneSource(context: Context, private val projection: MediaProjec
                     if (active) scheduleTick(if (hasFrame)
                         clock.nextWakeDelayMs(com.pedro.common.TimeUtils.getCurrentTimeNano(), continuous)
                         else 50L)
-                } catch (_: Throwable) { fail() }
+                } catch (_: Throwable) { fail(CaptureFailure.PRODUCER_OR_RENDER_FAILURE) }
             }
         }
-        fun fail() { if (active) { active = false; Probe.record(Probe.Stage.STAGE_ERROR); onCaptureError() } }
+        fun fail(reason: CaptureFailure) { if (active) { active = false; Probe.record(Probe.Stage.STAGE_ERROR); onCaptureError(reason) } }
         fun cleanup() {
             val steps = com.jubersaleem.mobilegamingstreamer.capture.CleanupSteps()
             try {

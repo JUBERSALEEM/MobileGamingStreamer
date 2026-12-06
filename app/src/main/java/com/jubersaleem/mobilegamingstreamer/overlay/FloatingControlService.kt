@@ -973,15 +973,17 @@ class FloatingControlService : Service() {
             CollapseTarget.PILL -> showCompact()
             CollapseTarget.BUBBLE -> {
                 panel?.visibility = View.GONE
+                applyPanelLayout()
                 bubble?.visibility = View.VISIBLE
                 scheduleDim()
             }
         }
     }
 
-    /** Scrolls the card to the chat section. The chat section is already part of the card. */
+    /** Only the visible chat panel needs window focus for its EditText/IME.
+     * A hidden panel must not retain focus while the game or system UI is active. */
     private fun panelWindowFlags(base: Int): Int =
-        if (activeTab == "CHAT") {
+        if (activeTab == "CHAT" && panel?.visibility == View.VISIBLE) {
             (base and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()) or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
         } else {
             base or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
@@ -1431,6 +1433,7 @@ class FloatingControlService : Service() {
         handler.removeCallbacks(dimRunnable)
         compact?.visibility = View.GONE
         panel?.visibility = View.GONE
+        applyPanelLayout()
         bubble?.visibility = View.VISIBLE
         bubble?.alpha = 1f
         scheduleDim()
@@ -1439,6 +1442,7 @@ class FloatingControlService : Service() {
     private fun showCompact() {
         handler.removeCallbacks(dimRunnable)
         panel?.visibility = View.GONE
+        applyPanelLayout()
         bubble?.visibility = View.GONE
         // Picks up a Light/Dark change made since the bar was built.
         refreshDashboardForDisplay()
@@ -1476,6 +1480,7 @@ class FloatingControlService : Service() {
         renderSession()
         renderFooter()
         panel?.let { showPopup(it) }
+        applyPanelLayout()
         handler.removeCallbacks(sessionTicker)
         handler.post(sessionTicker)
     }

@@ -1539,8 +1539,11 @@ class RtmpBroadcastService : Service() {
     private fun buildVideoSource(projection: MediaProjection): VideoSource {
         com.jubersaleem.mobilegamingstreamer.scene.ReferenceScenes.beginProgramme(this, sharedCaptureProfile.sceneId)
         lateinit var source: com.jubersaleem.mobilegamingstreamer.scene.ReferenceSceneSource
-        source = com.jubersaleem.mobilegamingstreamer.scene.ReferenceSceneSource(this, projection, sharedCaptureProfile) {
-            handler.post { if (activeVideoSource === source && activeProjection === projection && !stopping) interruptCapture() }
+        source = com.jubersaleem.mobilegamingstreamer.scene.ReferenceSceneSource(this, projection, sharedCaptureProfile) { failure ->
+            handler.post {
+                if (activeVideoSource === source && activeProjection === projection && !stopping)
+                    interruptCaptureFrom("scene_" + failure.name.lowercase())
+            }
         }
         source.onFreshCaptureFrame = {
             handler.post {
@@ -1584,7 +1587,9 @@ class RtmpBroadcastService : Service() {
      * The dead video producer is stopped asynchronously while its programme
      * selection is retained. Reattachment waits for native cleanup.
      */
-    private fun interruptCapture() {
+    private fun interruptCapture() = interruptCaptureFrom("android_projection_onStop")
+
+    private fun interruptCaptureFrom(source: String) {
         AdaptiveWorkloadStore.retire()
         val next = CaptureSessionPolicy.onProjectionStopped(captureState)
         if (next == captureState) return
@@ -1603,8 +1608,8 @@ class RtmpBroadcastService : Service() {
         }
         releaseProjection()
         stopInterruptedSharedSource()
-        recordDiagnostic(DiagnosticEventId.CAPTURE_INTERRUPTED, "projection session ended; broadcast retained")
-        Log.i(TAG, "Capture interrupted; RTMP broadcast retained for reauthorization")
+        recordDiagnostic(DiagnosticEventId.CAPTURE_INTERRUPTED, "capture interrupted source=$source; app cleanup requested; broadcast retained")
+        Log.i(TAG, "Capture interrupted source=$source; app cleanup requested; RTMP retained for reauthorization")
         update(CaptureSessionPolicy.CAPTURE_INTERRUPTED_MESSAGE)
     }
 

@@ -8,7 +8,9 @@ package com.jubersaleem.mobilegamingstreamer.capture
  */
 internal class CaptureSizeMailbox {
     enum class Requester { DISPLAY_CONFIGURATION, PROJECTION_CONTENT }
-    data class Size(val width: Int, val height: Int, val requester: Requester = Requester.DISPLAY_CONFIGURATION)
+    data class Size(val width: Int, val height: Int, val requester: Requester = Requester.DISPLAY_CONFIGURATION) {
+        fun differsFrom(width: Int, height: Int): Boolean = this.width != width || this.height != height
+    }
     private var pending: Size? = null
     private var contentAuthority = false
 
