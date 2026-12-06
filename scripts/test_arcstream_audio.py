@@ -6,7 +6,7 @@ class ArcstreamAudio(unittest.TestCase):
     def test_dsp_in_both_capture_routes(self):
         mix=(R/'capture/ProcessedMixAudioSource.kt').read_text()
         service=(R/'capture/RtmpBroadcastService.kt').read_text()
-        self.assertIn('gameProcessor?.process(raw,AudioStudioStore.settings)',mix)
+        self.assertIn('gameProcessor?.processOwned(raw,AudioStudioStore.settings)',mix)
         self.assertIn('GameStreamAudioEffect({ source.sampleRate }, { source.isStereo })',service)
         self.assertIn('finishMix(Pcm16AudioMixer.mix',mix)
     def test_native_ns_ownership_and_no_double_suppression(self):

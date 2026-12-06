@@ -2229,10 +2229,12 @@ class RtmpBroadcastService : Service() {
                     EncoderGroupPlan.groups(dualPlan.pipelineEntries.map {
                         EncoderGroupPlan.Member(it.destinationId, it.toProfile(), settings.iframeSeconds)
                     }).map { it.first().id }.toSet()
-                AdaptiveWorkloadStore.begin(this, ThermalWorkloadMonitor.currentSessionId(),
-                    if (ThermalWorkloadMonitor.audioTopologyMonitored)
-                        AdaptiveWorkloadStore.key(this, profiles, settings, reviewed = true) else null, expectedGroups,
-                    AdaptiveWorkloadStore.captureSize(this, profiles, reviewed = true))
+                AudioStudioStore.withStableSettings(this) {
+                    AdaptiveWorkloadStore.begin(this, ThermalWorkloadMonitor.currentSessionId(),
+                        if (ThermalWorkloadMonitor.audioTopologyMonitored)
+                            AdaptiveWorkloadStore.key(this, profiles, settings, reviewed = true) else null, expectedGroups,
+                        AdaptiveWorkloadStore.captureSize(this, profiles, reviewed = true))
+                }
             }
             val plan = LiveOutputPlanCodec.decode(intent.getStringExtra(EXTRA_OUTPUT_PLAN))
             val planEntry = plan?.encoderEntry()

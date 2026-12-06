@@ -66,8 +66,9 @@ internal object AdaptiveWorkloadStore {
         val inputs = audio.getDevices(android.media.AudioManager.GET_DEVICES_INPUTS)
             .map { "${it.id}:${it.type}" }.sorted().joinToString(",")
         val preview = NativeScenePreviewRegistry.isAttached()
+        val audioSettings = AudioStudioStore.withStableSettings(context) { it }
         AdaptiveWorkloadKey.create(outputs, settings,
-            "${Build.FINGERPRINT}|${BuildConfig.VERSION_CODE}|$packageUpdate|$streamMuted|$micMuted|$preview|$inputs|${capture.first}x${capture.second}")
+            "${Build.FINGERPRINT}|${BuildConfig.VERSION_CODE}|$packageUpdate|$streamMuted|$micMuted|$preview|$inputs|${capture.first}x${capture.second}|$audioSettings")
     } catch (_: Exception) { null }
 
     fun records(context: Context, now: Long): List<AdaptiveWorkloadLearning.Record> = synchronized(storageLock) {

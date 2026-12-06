@@ -27,7 +27,7 @@ class ProcessedMixAudioSource(
  private var gameProcessor:StereoGameProcessor?=null
  private var masterProcessor:StreamMasterProcessor?=null
  private fun finishMix(data:ByteArray):ByteArray {
-  val result=masterProcessor?.process(data,AudioStudioStore.settings)?:data
+  val result=masterProcessor?.processOwned(data,AudioStudioStore.settings)?:data
   AudioStudioStore.masterPeak=masterProcessor?.peak?:0f
   AudioStudioStore.clipCount=masterProcessor?.clippedSamples?:0L
   return result
@@ -81,7 +81,7 @@ class ProcessedMixAudioSource(
   }
  }
  private val gameCallback=object:GetMicrophoneData{
-  override fun inputPCMData(frame:Frame){if(!running || !validFrame(frame))return;val raw=frame.buffer.copyOfRange(frame.offset,frame.offset+frame.size);val data=gameProcessor?.process(raw,AudioStudioStore.settings)?:raw;offerLatest(gameFrames,Frame(data,0,data.size,frame.timeStamp))}
+  override fun inputPCMData(frame:Frame){if(!running || !validFrame(frame))return;val raw=frame.buffer.copyOfRange(frame.offset,frame.offset+frame.size);val data=gameProcessor?.processOwned(raw,AudioStudioStore.settings)?:raw;offerLatest(gameFrames,Frame(data,0,data.size,frame.timeStamp))}
  }
  private var gameManager=SafeMicrophoneManager(gameCallback)
  override fun create(sampleRate:Int,isStereo:Boolean,echoCanceler:Boolean,noiseSuppressor:Boolean):Boolean{
@@ -176,6 +176,10 @@ class ProcessedMixAudioSource(
   val tickNs=10_000_000L
   val micPcm=Pcm16FrameReservoir(channels,sampleRate/10)
   val gamePcm=Pcm16FrameReservoir(channels,sampleRate/10)
+  // Scratch never crosses the asynchronous encoder boundary. Every mixed
+  // output remains a new buffer because RootEncoder queues Frame references.
+  val micScratch=ByteArray(tickFrames*channels*2)
+  val gameScratch=ByteArray(tickFrames*channels*2)
   val clock=PcmSampleClock(sampleRate,com.pedro.common.TimeUtils.getCurrentTimeMicro())
   var deadline=System.nanoTime()+30_000_000L // bounded startup jitter buffer
   Log.i(TAG,"Mixer fixed PCM cadence: rate=$sampleRate channels=$channels frames=$tickFrames tick=10ms buffer=30ms")
@@ -194,10 +198,10 @@ class ProcessedMixAudioSource(
    }
    while(true){val packet=micFrames.poll()?:break;micPcm.append(packet.buffer)}
    while(true){val packet=gameFrames.poll()?:break;gamePcm.append(packet.buffer)}
-   val micData=micPcm.take(tickFrames)
-   val gameData=gamePcm.take(tickFrames)
-   val data=if(muted)ByteArray(micData.size)else finishMix(Pcm16AudioMixer.mix(
-    micData,gameData,effectiveMicGain(),gameGain * AudioStudioStore.settings.gameGain))
+   micPcm.takeInto(tickFrames,micScratch)
+   gamePcm.takeInto(tickFrames,gameScratch)
+   val data=if(muted)ByteArray(micScratch.size)else finishMix(Pcm16AudioMixer.mix(
+    micScratch,gameScratch,effectiveMicGain(),gameGain * AudioStudioStore.settings.gameGain))
    val timestamp=clock.next(tickFrames)
    Probe.record(Probe.Stage.AUDIO_PCM_OUTPUT, ptsNs = timestamp * 1000)
    if(running&&Thread.currentThread()===mixerThread)output?.inputPCMData(Frame(data,0,data.size,timestamp))

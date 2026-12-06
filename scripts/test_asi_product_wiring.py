@@ -8,6 +8,23 @@ def read(path):
     return (root / path).read_text()
 
 class ProductWiring(unittest.TestCase):
+    def test_audio_dsp_context_fences_learning_and_real_mixer_uses_owned_buffers(self):
+        store = read('capture/AudioStudioStore.kt')
+        learning = read('capture/AdaptiveWorkloadStore.kt')
+        service = read('capture/RtmpBroadcastService.kt')
+        audio = read('capture/ProcessedMixAudioSource.kt')
+        self.assertIn('if (settings != s) AdaptiveWorkloadStore.retire()', store)
+        self.assertIn('AudioStudioStore.withStableSettings(context)', learning)
+        self.assertIn('|$audioSettings', learning)
+        registration = service.split('AudioStudioStore.withStableSettings(this)', 1)[1].split('val plan =', 1)[0]
+        self.assertIn('AdaptiveWorkloadStore.key(', registration)
+        self.assertIn('AdaptiveWorkloadStore.begin(', registration)
+        self.assertIn('gameProcessor?.processOwned(raw,AudioStudioStore.settings)', audio)
+        self.assertIn('masterProcessor?.processOwned(data,AudioStudioStore.settings)', audio)
+        self.assertIn('micPcm.takeInto(tickFrames,micScratch)', audio)
+        self.assertIn('gamePcm.takeInto(tickFrames,gameScratch)', audio)
+        self.assertIn('Frame(data,0,data.size,timestamp)', audio)
+
     def test_network_decision_gets_fresh_per_destination_queue_evidence(self):
         service = read('capture/RtmpBroadcastService.kt')
         self.assertIn('healthMonitor.lastSampleAtMs, healthMonitor.queuePressure', service)

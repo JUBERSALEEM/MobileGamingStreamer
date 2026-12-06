@@ -1,6 +1,8 @@
 package com.jubersaleem.mobilegamingstreamer.capture
 
-import org.junit.Assert.*
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class Pcm16FrameReservoirTest {
@@ -45,6 +47,43 @@ class Pcm16FrameReservoirTest {
             assertArrayEquals(ramp(4, 2, 5), fifo.take(4))
             fifo.clear()
             assertTrue(fifo.take(4).all { b -> b == 0.toByte() })
+        }
+    }
+
+    @Test fun reusableScratchMatchesBoundedReferenceAcrossWrapOverflowAndSilence() {
+        for (channels in 1..2) {
+            val rng = java.util.Random(20261204L + channels)
+            val frameBytes = channels * 2
+            val capacity = 19
+            val fifo = Pcm16FrameReservoir(channels, capacity)
+            val expected = java.util.ArrayDeque<ByteArray>()
+            var dropped = 0L
+            repeat(2500) {
+                if (rng.nextInt(4) != 0) {
+                    val frames = rng.nextInt(35)
+                    val input = ByteArray(frames * frameBytes).also(rng::nextBytes)
+                    fifo.append(input)
+                    repeat(frames) { frame ->
+                        expected.addLast(input.copyOfRange(frame * frameBytes, (frame + 1) * frameBytes))
+                        if (expected.size > capacity) { expected.removeFirst(); dropped++ }
+                    }
+                } else {
+                    val frames = 1 + rng.nextInt(25)
+                    val output = ByteArray(frames * frameBytes) { 0x7f }
+                    val reference = ByteArray(output.size)
+                    repeat(frames) { frame -> if (expected.isNotEmpty()) {
+                        val data = expected.removeFirst()
+                        System.arraycopy(data, 0, reference, frame * frameBytes, frameBytes)
+                    } }
+                    fifo.takeInto(frames, output)
+                    assertArrayEquals(reference, output)
+                }
+                assertEquals(dropped, fifo.droppedFrames)
+            }
+            fifo.clear()
+            val reused = ByteArray(16 * frameBytes) { 42 }
+            fifo.takeInto(16, reused)
+            assertTrue(reused.all { it == 0.toByte() })
         }
     }
 

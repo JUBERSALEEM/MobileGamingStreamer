@@ -19,6 +19,33 @@ class AudioStudioEngineTest {
         val input=ByteArray(960){it.toByte()}
         assertTrue(input.contentEquals(VoiceOptimizer(48000,2).process(input,settings=AudioStudioSettings(microphone=false))))
     }
+    @Test fun ownedGameAndMasterProcessingMatchesCopyApiOverChangingSettings() {
+        val rng = java.util.Random(42)
+        for (channels in 1..2) {
+            val gameReference = LegacyStereoGameProcessor(48000, channels)
+            val gameOwned = StereoGameProcessor(48000, channels)
+            val masterReference = LegacyStreamMasterProcessor(channels)
+            val masterOwned = StreamMasterProcessor(channels)
+            repeat(500) { n ->
+                val input = ByteArray((1 + rng.nextInt(80)) * channels * 2).also(rng::nextBytes)
+                val settings = AudioStudioSettings(game = n % 4 != 0, gameBass = (n % 3 - 1) * .15f,
+                    gameClarity = (n % 3 - 1) * .1f, gameDynamics = n % 3 == 0,
+                    masterGain = if (n % 2 == 0) .7f else 1.5f, limiter = n % 5 != 0)
+                val original = input.copyOf()
+                val expected = gameReference.process(input, settings)
+                val owned = input.copyOf()
+                assertTrue(gameOwned.processOwned(owned, settings) === owned)
+                assertTrue(expected.contentEquals(owned))
+                assertTrue(input.contentEquals(original))
+                val mastered = masterReference.process(expected, settings)
+                assertTrue(masterOwned.processOwned(owned, settings) === owned)
+                assertTrue(mastered.contentEquals(owned))
+                assertEquals(masterReference.peak, masterOwned.peak)
+                assertEquals(masterReference.clippedSamples, masterOwned.clippedSamples)
+            }
+        }
+    }
+
     @Test fun masterZeroSilencesBothChannels() {
         val input=ByteArray(960){50};assertTrue(StreamMasterProcessor(2).process(input,AudioStudioSettings(masterGain=0f)).all{it==0.toByte()})
     }

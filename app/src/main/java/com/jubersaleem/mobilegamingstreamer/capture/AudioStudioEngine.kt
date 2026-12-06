@@ -49,10 +49,14 @@ class StereoGameProcessor(sampleRate: Int, private val channels: Int) {
     private val clarityAlpha = (1 - exp(-2 * PI * 2500 / sampleRate)).toFloat()
     private var envelope = 0f
     init { require(sampleRate in 8000..192000 && channels in 1..2) }
-    fun process(input: ByteArray, settings: AudioStudioSettings): ByteArray {
+    /** Public copy-preserving API for caller-owned buffers. */
+    fun process(input: ByteArray, settings: AudioStudioSettings): ByteArray = processOwned(input.copyOf(), settings)
+
+    /** Input is exclusively owned by this producer until it enqueues it. */
+    internal fun processOwned(out: ByteArray, settings: AudioStudioSettings): ByteArray {
         val s = settings.validated()
-        if (!s.game) return input.copyOf()
-        val out = input.copyOf()
+        if (!s.game) return out
+        val input = out
         val stride = channels * 2
         var i = 0
         while (i + stride <= out.size) {
@@ -77,8 +81,12 @@ class StreamMasterProcessor(private val channels: Int) {
     init { require(channels in 1..2) }
     @Volatile var peak: Float = 0f; private set
     @Volatile var clippedSamples: Long = 0L; private set
-    fun process(input: ByteArray, settings: AudioStudioSettings): ByteArray {
-        val s = settings.validated(); val out = input.copyOf(); var blockPeak = 0f
+    /** Public API preserves the caller's input. */
+    fun process(input: ByteArray, settings: AudioStudioSettings): ByteArray = processOwned(input.copyOf(), settings)
+    /** The mixer owns this fresh output; it is not reused after encoder submission. */
+    internal fun processOwned(out: ByteArray, settings: AudioStudioSettings): ByteArray {
+        val input = out
+        val s = settings.validated(); var blockPeak = 0f
         val stride = channels * 2; var i = 0
         while (i + stride <= out.size) {
             var p = 0f

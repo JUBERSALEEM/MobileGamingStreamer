@@ -44,8 +44,8 @@ class AudioNoiseHardening(unittest.TestCase):
 
     def test_mixer_does_not_silence_game_when_mic_is_interrupted(self):
         loop = MIX.split("private fun mixLoop()", 1)[1].split("private fun offerLatest", 1)[0]
-        self.assertIn("val micData=micPcm.take(tickFrames)", loop)
-        self.assertIn("val gameData=gamePcm.take(tickFrames)", loop)
+        self.assertIn("micPcm.takeInto(tickFrames,micScratch)", loop)
+        self.assertIn("gamePcm.takeInto(tickFrames,gameScratch)", loop)
         self.assertIn("clock.next(tickFrames)", loop)
         self.assertIn("micPcm.append(packet.buffer)", loop)
         self.assertIn("gamePcm.append(packet.buffer)", loop)

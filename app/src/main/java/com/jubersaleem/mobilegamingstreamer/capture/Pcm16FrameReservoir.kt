@@ -20,21 +20,31 @@ internal class Pcm16FrameReservoir(channels: Int, capacityFrames: Int) {
         head = (head + overflow) % bytes.size
         count -= overflow
         droppedFrames += (start + overflow) / frameBytes
-        for (i in start until data.size) {
-            bytes[(head + count) % bytes.size] = data[i]
-            count++
-        }
+        // At most two contiguous transfers, including wrap. Counts remain in
+        // whole interleaved frames and oldest overflow is still discarded.
+        val tail = (head + count) % bytes.size
+        val first = minOf(incoming, bytes.size - tail)
+        System.arraycopy(data, start, bytes, tail, first)
+        System.arraycopy(data, start + first, bytes, 0, incoming - first)
+        count += incoming
     }
 
     /** Missing samples are silence for this leg, never a replay of its last packet. */
     fun take(frames: Int): ByteArray {
-        require(frames > 0)
-        val output = ByteArray(frames * frameBytes)
+        require(frames > 0 && frames <= Int.MAX_VALUE / frameBytes)
+        return ByteArray(frames * frameBytes).also { takeInto(frames, it) }
+    }
+
+    /** Reusable caller-owned scratch; silence the missing suffix every time. */
+    fun takeInto(frames: Int, output: ByteArray) {
+        require(frames > 0 && frames <= Int.MAX_VALUE / frameBytes && output.size == frames * frameBytes)
         val available = minOf(count, output.size)
-        for (i in 0 until available) output[i] = bytes[(head + i) % bytes.size]
+        val first = minOf(available, bytes.size - head)
+        System.arraycopy(bytes, head, output, 0, first)
+        System.arraycopy(bytes, 0, output, first, available - first)
+        java.util.Arrays.fill(output, available, output.size, 0.toByte())
         head = (head + available) % bytes.size
         count -= available
-        return output
     }
 
     fun clear() { head = 0; count = 0 }
