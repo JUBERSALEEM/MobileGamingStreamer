@@ -21,12 +21,12 @@ out.mkdir(parents=True, exist_ok=True)
 classes = Path(tempfile.mkdtemp(prefix='classes-', dir=out))
 base = root / 'app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture'
 test = root / 'app/src/test/java/com/jubersaleem/mobilegamingstreamer/capture'
-main = '''AudioCaptureProgress AudioEncodedProgress AdaptiveWorkloadLearning StartupProfileFence StreamingProfileSelector EncoderConfig EncoderGroupPlan
+main = '''AudioProtectionPolicy AudioCaptureProgress AudioEncodedProgress AdaptiveWorkloadLearning StartupProfileFence StreamingProfileSelector EncoderConfig EncoderGroupPlan
 DualOutputPlan AsiCoordinator AsiControlFeed AsiControlModel AsiAutoControlGate AsiManualBitrateActuation
 BitratePolicy EncodedWorkloadGovernor EncoderCadenceTracker EncoderOutputEvidence IndependentSmartAuto
 RuntimeWorkloadEvidence LocalWorkloadQualification FpsOutputEffect PerOutputThermalPolicy StreamHealthState
 SharedEncoderSmartAuto SharedNetworkHealth StreamHealthMonitor SustainableAbrPolicy ThermalWorkloadPolicy'''.split()
-tests = '''AudioCaptureProgressTest AudioEncodedProgressTest AdaptiveWorkloadLearningTest AsiAutoControlGateTest AsiCommandExecutionTest AsiControlFeedTest
+tests = '''AudioProtectionIntegrationTest AudioCaptureProgressTest AudioEncodedProgressTest AdaptiveWorkloadLearningTest AsiAutoControlGateTest AsiCommandExecutionTest AsiControlFeedTest
 AsiCoordinatorTest AsiManualBitrateActuationTest AsiMemoryPreviewTest AsiWorkloadIntegrationTest
 EncoderOutputEvidenceTest EncoderCadenceTrackerTest IndependentSmartAutoTest RuntimeWorkloadEvidenceTest
 LocalWorkloadQualificationTest FpsOutputEffectTest SharedEncoderSmartAutoTest SharedNetworkHealthTest

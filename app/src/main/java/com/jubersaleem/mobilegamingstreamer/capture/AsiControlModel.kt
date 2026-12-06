@@ -38,9 +38,17 @@ internal object AsiControlModel {
         }
         val groupsFresh = fresh(m?.groups)
         val groupInputs = if (groupsFresh) m?.groups?.value.orEmpty() else emptyList()
+        val audioFresh = plan.audioAtMs?.let { now >= it && now - it <= 5000 } == true
+        val audio = if (!audioFresh) "Unknown or stale" else when (plan.audioState) {
+            AudioEncodedProgress.State.UNKNOWN -> "Input or AAC output unavailable"
+            AudioEncodedProgress.State.OBSERVING -> "Observing local input and AAC output"
+            AudioEncodedProgress.State.LOCAL_PROGRESS -> "Local input and AAC output progressing; sync unverified"
+            AudioEncodedProgress.State.STALLED -> "Input or AAC output stalled; cause unconfirmed"
+        }
         val signals = listOf(Row("Thermal risk", status), Row("Memory", memory), Row("Capture", capture),
-            Row("Transport", network))
+            Row("Audio", audio), Row("Transport", network))
         val indications = mutableListOf<String>()
+        if (plan.audioProtectionLimited) indications += "audio input or encoder interruption"
         if (status == "CAUTION" || status == "CRITICAL") indications += "thermal pressure"
         if (memory.startsWith("OS reports")) indications += "OS memory pressure"
         if (capture.startsWith("Local capture interrupted")) indications += "capture interruption"
@@ -100,6 +108,7 @@ internal object AsiControlModel {
             commands += Row("Pacing · $id · ${effect.targetFps} fps", description)
         }
         val recovery = when {
+            plan.audioProtectionLimited -> "Observed audio interruption: optional preview cap requested and workload increases held until local audio progress is stable. Cause and receiver playback are unverified."
             plan.uncertainBitrateGroups.isNotEmpty() -> "A codec target is unknown after a failed command; automatic bitrate changes are held until a safely gated manual resubmission."
             plan.rejected.isNotEmpty() -> "A recent recovery or command was held by safety evidence or cooldown."
             plan.recoveryEligible -> "Local recovery inputs currently clear across observed groups; changes still require per-group policy cooldown and execution checks."
