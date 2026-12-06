@@ -167,7 +167,11 @@ class RtmpBroadcastService : Service() {
     // accepted throughput (see SustainableAbrPolicy for the rules).
     private var abrEnabled = true
     private var requestedBitrateBps = 0
+    // Last submitted target is retained internally to permit a safety-gated
+    // manual resubmission; it is not reported as current after a failed setter.
     private var appliedBitrateBps = 0
+    private fun reportedBitrateTargetBps(): Int =
+        if (ThermalWorkloadMonitor.asi.isBitrateTargetUncertain("shared")) 0 else appliedBitrateBps
     private var abrLastProof = ""
     private var abrLastProofMs = 0L
     // N3/N6 YouTube Direct control plane: best-effort live/complete
@@ -739,26 +743,34 @@ class RtmpBroadcastService : Service() {
     }
 
     private fun setBitrate(intent: Intent) {
-        // M3: manual on-the-fly choices clamp into the ACTIVE profile's
-        // safe range (then the global rails). The overlay presets keep
-        // sending raw values; the service is the clamp authority.
+        // Live manual targets are ceilings. An impossible below-floor request
+        // is refused rather than silently raised above the user's limit.
         // N6: the manual choice is ALSO the governor ceiling (the
         // governor hunts at or below it, never above).
         val raw = intent.getIntExtra(EXTRA_BITRATE, 4_000_000)
         val dual = activeDualEngine
         if (dual != null) {
-            val applied = dual.setVideoBitrate(raw)
+            val result = dual.setVideoBitrate(raw)
+            val applied = result.submittedMembers
             requestedBitrateBps = raw.coerceIn(BitratePolicy.GLOBAL_MIN_BPS, BitratePolicy.GLOBAL_MAX_BPS)
             // There is no single verified applied bitrate across independent groups.
             appliedBitrateBps = 0
-            abrLastProof = if (applied.isEmpty()) "Bitrate change held or refused; no encoder target submitted"
+            abrLastProof = if (applied.isEmpty()) "No bitrate setter confirmed; a failed command may have left its codec target unknown"
                 else "Target sent (output unverified): " + applied.entries.joinToString { (id, bps) -> "${dualLabels[id] ?: id}: ${bps / 1000} kbps" } +
                     "; other groups may have been held or refused"
+            if (result.belowFloorMembers.isNotEmpty()) abrLastProof += "; ceiling below profile minimum: " +
+                result.belowFloorMembers.entries.joinToString { (id, bps) -> "${dualLabels[id] ?: id} (${bps / 1000} kbps minimum)" }
             abrLastProofMs = SystemClock.elapsedRealtime()
             update(abrLastProof)
             return
         }
-        val requested = BitratePolicy.clampBitrate(activeProfileQuality, activeProfileFps, raw)
+        val requested = BitratePolicy.manualTargetOrNull(activeProfileQuality, activeProfileFps, raw)
+        if (requested == null) {
+            abrLastProof = "Bitrate ceiling is below this profile's supported minimum; choose a lower output profile or a higher ceiling. No target was sent."
+            abrLastProofMs = SystemClock.elapsedRealtime()
+            update(abrLastProof)
+            return
+        }
         requestedBitrateBps = requested
         if (display != null) {
             val now = SystemClock.elapsedRealtime()
@@ -777,8 +789,12 @@ class RtmpBroadcastService : Service() {
                         display != null && !stopping && applyEncoderBitrate(target, manual = true)
                     }
                 } == true
+                if (!submitted) {
+                    abrLastProof = "Bitrate request rejected or failed; actual target may be unknown"
+                    abrLastProofMs = SystemClock.elapsedRealtime()
+                }
                 update(if (submitted) "LIVE • Bitrate target sent to encoder " + (command / 1000) + " kbps (output unverified)"
-                    else "Bitrate request failed; previous target retained")
+                    else abrLastProof)
             }
         } else {
             publishState(false, BroadcastStatusMessages.NO_ACTIVE_STREAM, 0L)
@@ -1357,7 +1373,7 @@ class RtmpBroadcastService : Service() {
                 }
             } == true
             abrLastProof = if (submitted) "shared encoder auto ${previous / 1000}→${command / 1000} kbps · affects all destinations · $reason (setter returned; output unverified)"
-                else "Automatic bitrate adjustment rejected, expired or failed; previous target retained"
+                else "Automatic bitrate adjustment rejected, expired or failed; actual target may be unknown"
             if (submitted) recordDiagnostic(DiagnosticEventId.ABR_ADJUSTED, abrLastProof)
             abrLastProofMs = nowMs
             update(currentMessage)
@@ -4172,7 +4188,7 @@ class RtmpBroadcastService : Service() {
             .putInt(KEY_RECONNECTS_SECONDARY, secondary.reconnects)
             .putString(KEY_EXTRA_OUTPUTS_LINE, extrasCompactLine())
             .putInt(KEY_REQUESTED_BITRATE, requestedBitrateBps)
-            .putInt(KEY_APPLIED_BITRATE, appliedBitrateBps)
+            .putInt(KEY_APPLIED_BITRATE, reportedBitrateTargetBps())
             .putLong(KEY_MEASURED_BITRATE, measuredBps)
             .putBoolean(KEY_ABR_ENABLED, abrEnabled)
             .putString(KEY_ABR_PROOF, abrLastProof)
@@ -4229,7 +4245,7 @@ class RtmpBroadcastService : Service() {
             putExtra(EXTRA_STATUS_RECONNECTS_SECONDARY, secondary.reconnects)
             putExtra(EXTRA_STATUS_EXTRA_OUTPUTS, extrasCompactLine())
             putExtra(EXTRA_STATUS_REQUESTED_BITRATE, requestedBitrateBps)
-            putExtra(EXTRA_STATUS_APPLIED_BITRATE, appliedBitrateBps)
+            putExtra(EXTRA_STATUS_APPLIED_BITRATE, reportedBitrateTargetBps())
             putExtra(EXTRA_STATUS_MEASURED_BITRATE, measuredBps)
             putExtra(EXTRA_STATUS_ABR_ENABLED, abrEnabled)
             putExtra(EXTRA_STATUS_ABR_PROOF, abrLastProof)

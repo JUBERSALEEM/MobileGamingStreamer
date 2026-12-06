@@ -50,6 +50,12 @@ internal class AsiControlFeed(private val sink: (Snapshot) -> Unit) {
                 event("Pacing output", detail)
             }
         }
+        for (group in plan.uncertainBitrateGroups - previous?.uncertainBitrateGroups.orEmpty()) {
+            event("Bitrate target uncertain", "A command for $group failed or could not be confirmed; automatic changes are held. The codec may have changed before failure.")
+        }
+        for (group in previous?.uncertainBitrateGroups.orEmpty() - plan.uncertainBitrateGroups) {
+            event("Bitrate target resubmitted", "A manual setter returned for $group; codec target and output remain unverified.")
+        }
         for ((group, evidence) in plan.executedBitrates) {
             val old = previous?.executedBitrates?.get(group)
             if (old?.commandId != evidence.commandId) {

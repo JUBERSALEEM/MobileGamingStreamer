@@ -68,7 +68,7 @@ class PhaseMStructureTest {
     fun serviceIsTheBitrateClampAuthority() {
         val service = src("capture/RtmpBroadcastService.kt")
         assertTrue(service.contains("EXTRA_STREAM_BITRATE"))
-        assertTrue(service.contains("BitratePolicy.clampBitrate(activeProfileQuality, activeProfileFps, raw)"))
+        assertTrue(service.contains("BitratePolicy.manualTargetOrNull(activeProfileQuality, activeProfileFps, raw)"))
         assertTrue(service.contains("BitratePolicy.clampBitrate(candidate.quality, candidate.fps, customBitrateBps)"))
     }
 

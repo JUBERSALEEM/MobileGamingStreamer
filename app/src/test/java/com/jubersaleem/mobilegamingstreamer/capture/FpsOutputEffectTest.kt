@@ -40,6 +40,15 @@ class FpsOutputEffectTest {
         effects.retain(emptySet())
         assertTrue(effects.snapshot().isEmpty())
     }
+    @Test fun sparsePositiveOutputCannotBeMistakenForAHealthyTargetBand() {
+        val effects = FpsOutputEffect()
+        effects.applied("a", 1, 30, 0)
+        for (end in listOf(3_000L, 5_000L, 7_000L)) effects.observe("a", end, window(end, 1))
+        assertEquals(FpsOutputEffect.State.INCONCLUSIVE, effects.snapshot().getValue("a").state)
+        assertFalse(effects.clearForRecovery("a", 7_000))
+        for (end in listOf(9_000L, 11_000L, 13_000L)) effects.observe("a", end, window(end, 60))
+        assertEquals(FpsOutputEffect.State.OUTPUT_WITHIN_BAND, effects.snapshot().getValue("a").state)
+    }
     @Test fun supersededAndOutOfOrderSamplesCannotSatisfyNewCommand() {
         val effects = FpsOutputEffect()
         effects.applied("a", 1, 15, 1_000)

@@ -103,7 +103,7 @@ class SustainableAbrPolicy(
         val range = BitratePolicy.rangeFor(quality, fps)
         val floor = maxOf(profileMinBps, range.minBps, BitratePolicy.GLOBAL_MIN_BPS)
         val ceiling = minOf(requestedBps, range.maxBps, BitratePolicy.GLOBAL_MAX_BPS)
-            .coerceAtLeast(floor)
+        if (ceiling < floor) return emptyList()
         val rungs = mutableSetOf(floor, ceiling)
         for (preset in BitratePolicy.PRESETS_MBPS) {
             val bps = preset * 1_000_000

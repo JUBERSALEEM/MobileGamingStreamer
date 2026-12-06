@@ -52,8 +52,9 @@ internal class FpsOutputEffect {
         }
         val fps = a.frames * 1000.0 / a.duration
         val state = when {
-            a.duration < 6_000 || a.frames == 0L -> State.INCONCLUSIVE
+            a.duration < 6_000 -> State.INCONCLUSIVE
             fps > a.evidence.targetFps * 1.2 + 2 -> State.OUTPUT_ABOVE_BAND
+            fps < a.evidence.targetFps * .70 -> State.INCONCLUSIVE
             else -> State.OUTPUT_WITHIN_BAND
         }
         a.evidence = a.evidence.copy(state = state, outputAtMs = end,

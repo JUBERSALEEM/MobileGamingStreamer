@@ -22,6 +22,69 @@ class AsiCommandExecutionTest {
         assertFalse(asi.executeBitrate(4, "a", second.commandId!!) { calls++; true })
     }
 
+    @Test fun failedSetterInvalidatesOldProofHoldsAutomaticAndRequiresSafeManualResubmission() {
+        var presentation = AsiControlFeed.Snapshot()
+        val feed = AsiControlFeed { presentation = it }
+        val ticket = feed.begin(true)
+        val asi = AsiCoordinator { feed.publish(ticket, it) }
+        fun clear(time: Long) {
+            asi.observeMemory(time, false)
+            asi.evaluateThermal(time, 0, time, .2f, time)
+            asi.updateGroups(time, listOf(AsiCoordinator.GroupInput("a", 30, 30, 2, false),
+                AsiCoordinator.GroupInput("b", 30, 30, 2, false)), true)
+            asi.observeIndependentTransport("a", time, true, false, true)
+            asi.observeIndependentTransport("b", time, true, false, true)
+        }
+        clear(1)
+        val initial = request(asi, 2)
+        assertTrue(asi.executeBitrate(2, "a", initial.commandId!!) { true })
+        asi.observeEncodedOutput("a", EncoderOutputEvidence.Window(3, 1003, 30, 2000))
+        assertTrue(asi.snapshot().executedBitrates.containsKey("a"))
+        val failed = request(asi, 1004, 1_000_000)
+        assertFalse(asi.executeBitrate(1004, "a", failed.commandId!!) { throw IllegalStateException("partial apply") })
+        assertTrue(asi.isBitrateTargetUncertain("a"))
+        assertFalse(asi.snapshot().executedBitrates.containsKey("a"))
+        assertFalse(asi.snapshot().recoveryEligible)
+        asi.observeEncodedOutput("a", EncoderOutputEvidence.Window(1005, 2005, 30, 2000))
+        assertFalse(asi.snapshot().executedBitrates.containsKey("a"))
+        assertTrue(AsiControlModel.render(presentation, 2005, true).commands.any { it.value.contains("Unknown after failed command") })
+        assertTrue(presentation.history.any { it.title == "Bitrate target uncertain" })
+        var calls = 0
+        for (n in 1..6) {
+            val now = 2_000L + n * 5_000L
+            val sample = SustainableAbrPolicy.Sample(now, n * 625_000L, 4_000_000, 8_000_000, 2_000_000, true, true)
+            val decision = asi.evaluateIndependentNetwork("a", sample, "720p", 30, true, true).independentBitrates.getValue("a")
+            assertEquals(null, decision.commandId)
+        }
+        asi.observeMemory(32_001, true)
+        val held = request(asi, 32_001, 1_000_000)
+        assertEquals("REJECTED", held.result)
+        assertTrue(asi.isBitrateTargetUncertain("a"))
+        for (time in 33_000L..93_000L step 10_000) clear(time)
+        val retry = request(asi, 93_001, 1_000_000)
+        assertTrue(asi.executeBitrate(93_001, "a", retry.commandId!!) { calls++; true })
+        assertEquals(1, calls)
+        assertFalse(asi.isBitrateTargetUncertain("a"))
+        assertEquals("SETTER_RETURNED_UNVERIFIED", asi.snapshot().manualBitrates.getValue("a").result)
+        assertTrue(presentation.history.any { it.title == "Bitrate target resubmitted" })
+        assertTrue(asi.nextSession().snapshot().uncertainBitrateGroups.isEmpty())
+    }
+
+    @Test fun failedGroupDoesNotStopAnIndependentSiblingAndSharedAutoIsFenced() {
+        val asi = AsiCoordinator()
+        val a = request(asi, 0)
+        assertFalse(asi.executeBitrate(0, "a", a.commandId!!) { false })
+        val b = asi.requestManualBitrates(1, listOf(AsiCoordinator.ManualBitrateRequest("b", 2_000_000, 4_000_000, false))).manualBitrates.getValue("b")
+        assertTrue(asi.executeBitrate(1, "b", b.commandId!!) { true })
+        assertTrue(asi.isBitrateTargetUncertain("a"))
+        assertFalse(asi.isBitrateTargetUncertain("b"))
+        val first = asi.updateNetwork(2, AsiCoordinator.NetworkInput(true, AsiCoordinator.BitrateAction.DOWN, 8_000_000, 8_000_000, 6_000_000, "pressure"))
+        assertFalse(asi.executeBitrate(2, "shared", first.bitrate!!.commandId!!) { false })
+        val rejected = asi.updateNetwork(3, AsiCoordinator.NetworkInput(true, AsiCoordinator.BitrateAction.DOWN, 8_000_000, 8_000_000, 6_000_000, "pressure"))
+        assertEquals(null, rejected.bitrate!!.commandId)
+        assertTrue(rejected.bitrate!!.reason.contains("unknown"))
+    }
+
     @Test fun timeoutRetirementAndSessionReplacementPreventExecution() {
         val asi = AsiCoordinator(); var calls = 0
         val timed = request(asi, 0)

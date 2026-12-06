@@ -156,6 +156,13 @@ class SustainableAbrPolicyTest {
         assertTrue(decisions.all { it is SustainableAbrPolicy.Decision.Hold })
     }
 
+    @Test fun impossibleCeilingNeverCreatesRungsAboveTheManualLimit() {
+        val policy = SustainableAbrPolicy()
+        assertTrue(policy.ladder(4_000_000, 2_000_000, "1080p", 30).isEmpty())
+        val decisions = runTicks(policy, 8, 1_000_000.0, applied = 8_000_000, requested = 2_000_000)
+        assertTrue(decisions.all { it is SustainableAbrPolicy.Decision.Hold })
+    }
+
     @Test fun invalidSignalHoldsAndRearms() {
         val policy = SustainableAbrPolicy()
         runTicks(policy, 3, 6_000_000.0)

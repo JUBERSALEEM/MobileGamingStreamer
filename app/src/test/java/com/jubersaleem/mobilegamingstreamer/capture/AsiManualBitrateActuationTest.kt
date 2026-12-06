@@ -31,6 +31,33 @@ class AsiManualBitrateActuationTest {
         assertEquals("SETTER_RETURNED_UNVERIFIED", asi.snapshot().manualBitrates.getValue("b").result)
     }
 
+    @Test fun realGroupedActuationDoesNotReapplyUntilFreshSafetyAllowsManualRetry() {
+        val asi = AsiCoordinator()
+        fun clear(now: Long) {
+            asi.observeMemory(now, false)
+            asi.evaluateThermal(now, 0, now, .2f, now)
+            asi.updateGroups(now, listOf(AsiCoordinator.GroupInput("a", 30, 30, 2, false)), true)
+            asi.observeIndependentTransport("a", now, true, false, true)
+        }
+        val group = AsiManualBitrateActuation.Group(
+            AsiCoordinator.ManualBitrateRequest("a", 2_000_000, 4_000_000, false), listOf("a", "child"))
+        var calls = 0
+        clear(0)
+        val failed = AsiManualBitrateActuation.apply(1, asi, listOf(group)) { _, _ -> calls++; false }
+        assertTrue(failed.submittedMembers.isEmpty())
+        assertTrue(asi.isBitrateTargetUncertain("a"))
+        asi.observeIndependentTransport("a", 2, true, true, true)
+        val blocked = AsiManualBitrateActuation.apply(3, asi, listOf(group)) { _, _ -> calls++; true }
+        assertTrue(blocked.submittedMembers.isEmpty())
+        assertEquals(1, calls)
+        clear(4)
+        val retry = AsiManualBitrateActuation.apply(5, asi, listOf(group)) { _, _ -> calls++; true }
+        assertEquals(mapOf("a" to 2_000_000, "child" to 2_000_000), retry.submittedMembers)
+        assertEquals(2, calls)
+        assertFalse(asi.isBitrateTargetUncertain("a"))
+        assertEquals("SETTER_RETURNED_UNVERIFIED", asi.snapshot().manualBitrates.getValue("a").result)
+    }
+
     @Test fun allSharedMembersReceiveSameAcknowledgedCommandWithoutDoubleRetune() {
         val asi = AsiCoordinator()
         asi.updateThermal(0, AsiCoordinator.ThermalInput(4, 0, .95f, 0, 15))

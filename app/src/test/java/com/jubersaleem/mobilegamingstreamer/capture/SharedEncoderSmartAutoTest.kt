@@ -83,6 +83,10 @@ class SharedEncoderSmartAutoTest {
         assertFalse(auto.clearForIncrease("a", 0, members(0, false, false)))
         auto.tick("a", 5_000, members(1, false, false), o(1, false).codec, 8_000_000, 6_000_000, "1080p", 30, false) { false }
         assertTrue(auto.clearForIncrease("a", 5_000, members(1, false, false)))
+        val resetCounter = members(1, false, false).map { member ->
+            if (member.id == "b") member.copy(observation = member.observation!!.copy(bytes = 0)) else member
+        }
+        assertFalse(auto.clearForIncrease("a", 5_001, resetCounter))
         assertFalse(auto.clearForIncrease("a", 5_001, listOf(SharedEncoderSmartAuto.Member("a", o(1, false)), SharedEncoderSmartAuto.Member("b", o(1, true)))))
         assertFalse(auto.clearForIncrease("a", 20_001, members(1, false, false)))
     }

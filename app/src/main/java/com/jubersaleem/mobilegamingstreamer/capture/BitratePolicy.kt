@@ -49,6 +49,15 @@ object BitratePolicy {
             .coerceIn(GLOBAL_MIN_BPS, GLOBAL_MAX_BPS)
     }
 
+    /** Live manual targets are ceilings. Never raise a request to the profile
+     * floor: the caller must refuse an impossible ceiling instead. Values above
+     * the supported maximum can be safely lowered to that maximum. */
+    fun manualTargetOrNull(quality: String, fps: Int, requestedBps: Int): Int? {
+        val range = rangeFor(quality, fps)
+        if (requestedBps < maxOf(range.minBps, GLOBAL_MIN_BPS)) return null
+        return minOf(requestedBps, range.maxBps, GLOBAL_MAX_BPS)
+    }
+
     /** Presets inside the profile range (the UI disables the rest). */
     fun presetsFor(quality: String, fps: Int): List<Int> {
         val range = rangeFor(quality, fps)

@@ -152,6 +152,22 @@ class ProductWiring(unittest.TestCase):
         self.assertIn('client.setAudioInfo(audioSampleRate, audioStereo)', pipeline)
         self.assertIn('input.profile.encoderName', engine)
 
+    def test_uncertain_codec_targets_stop_automatic_control_and_are_not_published_as_applied(self):
+        coordinator = read('capture/AsiCoordinator.kt')
+        engine = read('capture/DualOutputEngine.kt')
+        service = read('capture/RtmpBroadcastService.kt')
+        shared = read('capture/SharedEncoderSmartAuto.kt')
+        self.assertIn('uncertainBitrateGroups.add(group)', coordinator)
+        self.assertIn('prior.executedBitrates - group', coordinator)
+        self.assertIn('automatic && "shared" !in uncertainBitrateGroups', coordinator)
+        self.assertIn('automatic && group !in uncertainBitrateGroups', coordinator)
+        self.assertIn('target > previous || asi.isBitrateTargetUncertain(id)', engine)
+        self.assertIn('current.bytes >= observation.bytes', engine)
+        self.assertIn('current.bytes >= prior.bytes', shared)
+        self.assertIn('putInt(KEY_APPLIED_BITRATE, reportedBitrateTargetBps())', service)
+        self.assertIn('putExtra(EXTRA_STATUS_APPLIED_BITRATE, reportedBitrateTargetBps())', service)
+        self.assertIn('Unknown after failed command', read('capture/AsiControlModel.kt'))
+
     def test_fps_output_evidence_gates_real_recovery_and_rechecks_before_execution(self):
         coordinator = read('capture/AsiCoordinator.kt')
         independent = read('capture/DualOutputEngine.kt')

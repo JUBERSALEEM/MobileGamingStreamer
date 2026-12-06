@@ -22,7 +22,7 @@ tests = root / 'app/src/test/java/com/jubersaleem/mobilegamingstreamer'
 capture = ['BitratePolicy', 'StreamingProfileSelector', 'EncoderConfig', 'EncoderGroupPlan', 'DualOutputPlan', 'DestinationRouting', 'MediaExecutionConfig', 'VisualQuality']
 files = [base / 'capture' / (name + '.kt') for name in capture] + [base / 'destinations/DestinationProfile.kt', base / 'destinations/DestinationPlanCodec.kt', base / 'StartupGuide.kt', base / 'BroadcastMetadata.kt']
 imports = '\n'.join('import org.junit.Assert.' + x for x in ['assertEquals','assertTrue','assertFalse','assertNull','assertNotNull','assertArrayEquals','fail'])
-for name in ['destinations/DestinationPlanCodecTest.kt', 'capture/MediaConfigurationIntegrationTest.kt', 'capture/StreamingProfileSelectorTest.kt', 'StartupGuideTest.kt']:
+for name in ['destinations/DestinationPlanCodecTest.kt', 'capture/MediaConfigurationIntegrationTest.kt', 'capture/StreamingProfileSelectorTest.kt', 'capture/BitratePolicyTest.kt', 'StartupGuideTest.kt']:
     source = tests / name
     copied = classes.parent / source.name
     copied.write_text(source.read_text().replace('import org.junit.Assert.*', imports))

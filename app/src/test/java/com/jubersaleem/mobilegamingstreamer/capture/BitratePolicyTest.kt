@@ -36,6 +36,14 @@ class BitratePolicyTest {
     }
 
     @Test
+    fun liveManualCeilingIsNeverRaisedToTheProfileFloor() {
+        assertNull(BitratePolicy.manualTargetOrNull("1440p", 30, 4_000_000))
+        assertNull(BitratePolicy.manualTargetOrNull("720p", 30, 100))
+        assertEquals(8_000_000, BitratePolicy.manualTargetOrNull("1440p", 30, 8_000_000))
+        assertEquals(12_000_000, BitratePolicy.manualTargetOrNull("1080p", 30, 18_000_000))
+    }
+
+    @Test
     fun profileRangeWinsOverGlobalRails() {
         // The profile floor/ceiling bind first (2M > global 500k);
         // the global rails are a backstop that never widens a profile.

@@ -685,7 +685,7 @@ internal class DualOutputEngine(
                 val current = output.smartAutoObservation(state.byId(member.id)?.state == PipelineState.LIVE,
                     captureHealthName == "RUNNING")
                 val increasing = target > manualBitrateTargets.getValue(member.id)
-                val networkStillClear = current != null && observation != null &&
+                val networkStillClear = current != null && observation != null && current.bytes >= observation.bytes &&
                     current.queued < current.queueHighWater && current.droppedVideo == observation.droppedVideo &&
                     current.withheldVideo == observation.withheldVideo
                 !released.get() && running.get() && current?.live == true && current.captureHealthy &&
@@ -698,14 +698,24 @@ internal class DualOutputEngine(
         return results
     }
 
-    /** A manual request produces at most one command per actual encoder group. */
-    fun setVideoBitrate(requestedBps: Int): Map<String, Int> {
+    data class ManualBitrateResult(val submittedMembers: Map<String, Int>, val belowFloorMembers: Map<String, Int>)
+
+    /** A manual request produces at most one command per actual encoder group.
+     * Incompatible ceilings are reported per destination, not raised. */
+    fun setVideoBitrate(requestedBps: Int): ManualBitrateResult {
         val now = android.os.SystemClock.elapsedRealtime()
         val groups = encodeGroups.filter { group -> groupAlive(group.first().id) && outputs[group.first().id] != null }
-        val requests = groups.map { group ->
+        val belowFloor = linkedMapOf<String, Int>()
+        val requests = groups.mapNotNull { group ->
             val member = group.first()
+            val target = BitratePolicy.manualTargetOrNull(member.profile.quality, member.profile.fps, requestedBps)
+            if (target == null) {
+                val floor = BitratePolicy.rangeFor(member.profile.quality, member.profile.fps).minBps
+                group.filter { state.byId(it.id)?.state?.isTerminal == false }.forEach { belowFloor[it.id] = floor }
+                return@mapNotNull null
+            }
             AsiManualBitrateActuation.Group(AsiCoordinator.ManualBitrateRequest(member.id,
-                BitratePolicy.clampBitrate(member.profile.quality, member.profile.fps, requestedBps),
+                target,
                 manualBitrateTargets[member.id], sharesNetworkEncoder = false),
                 group.filter { state.byId(it.id)?.state?.isTerminal == false }.map { it.id })
         }
@@ -713,7 +723,7 @@ internal class DualOutputEngine(
         val result = AsiManualBitrateActuation.apply(now, asi, requests, clock = { android.os.SystemClock.elapsedRealtime() }) { id, target ->
             val group = groupFor(id)
             val previous = manualBitrateTargets[id]
-            val increasing = previous != null && target > previous
+            val increasing = previous != null && (target > previous || asi.isBitrateTargetUncertain(id))
             val networkClear = if (!increasing) true else if (group.size > 1) sharedEncoderAuto.clearForIncrease(
                 id, android.os.SystemClock.elapsedRealtime(), sharedAutoMembers(group)) else {
                 val current = outputs[id]?.smartAutoObservation(state.byId(id)?.state == PipelineState.LIVE,
@@ -726,7 +736,7 @@ internal class DualOutputEngine(
         result.submittedGroups.forEach { (id, target) ->
             asi.noteIndependentManualSubmission(id, android.os.SystemClock.elapsedRealtime(), target)
         }
-        return result.submittedMembers
+        return ManualBitrateResult(result.submittedMembers, belowFloor)
     }
 
     private fun bringUp(input: PipelineInput, sourceWidth: Int, sourceHeight: Int) {

@@ -74,6 +74,9 @@ internal object AsiControlModel {
             }
         }
         val commands = mutableListOf<Row>()
+        plan.uncertainBitrateGroups.sorted().forEach { group ->
+            commands += Row("Bitrate target · $group", "Unknown after failed command; automatic changes held. A safe manual resubmission is required; codec readback remains unavailable.")
+        }
         for (evidence in plan.executedBitrates.values.sortedByDescending { it.submittedAtMs }) {
             val proof = when {
                 evidence.output == null -> "Setter returned; awaiting post-command codec window"
@@ -97,6 +100,7 @@ internal object AsiControlModel {
             commands += Row("Pacing · $id · ${effect.targetFps} fps", description)
         }
         val recovery = when {
+            plan.uncertainBitrateGroups.isNotEmpty() -> "A codec target is unknown after a failed command; automatic bitrate changes are held until a safely gated manual resubmission."
             plan.rejected.isNotEmpty() -> "A recent recovery or command was held by safety evidence or cooldown."
             plan.recoveryEligible -> "Local recovery inputs currently clear across observed groups; changes still require per-group policy cooldown and execution checks."
             else -> "Local recovery inputs are not all clear or not measured; each group has separate execution gates."

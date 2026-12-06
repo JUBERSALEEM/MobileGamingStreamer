@@ -20,7 +20,7 @@ internal class SharedEncoderSmartAuto(private val asi: AsiCoordinator) {
             val current = member.observation ?: return@all false
             val prior = group.members[member.id] ?: return@all false
             current.live && current.captureHealthy && now >= prior.at && now - prior.at <= 15_000 &&
-                current.generation == prior.generation && !prior.pressure &&
+                current.generation == prior.generation && current.bytes >= prior.bytes && !prior.pressure &&
                 current.queued < current.queueHighWater && current.droppedVideo == prior.dropped &&
                 current.withheldVideo == prior.withheld
         }
@@ -91,6 +91,6 @@ internal class SharedEncoderSmartAuto(private val asi: AsiCoordinator) {
         val success = asi.executeBitrate(clock(), id, commandId, clock, retune)
         return IndependentSmartAuto.Outcome(target, success, if (success)
             "Shared encoder target affects ${members.size} destinations · ${decision.reason} · setter returned; output unverified"
-            else "Shared target rejected, expired or failed; previous target retained", notify = true)
+            else "Shared target rejected, expired or failed; actual codec target unknown if the setter failed", notify = true)
     }
 }
