@@ -70,12 +70,46 @@ class AdaptiveWorkloadLearningTest {
         assertEquals(60, decision.selections.single().selected!!.fps)
     }
 
+    @Test fun oldPressureWithoutAudioGateCannotInfluenceStartup() {
+        val high = StreamingProfileSelector.selectAll(listOf(request), StreamingMode.AUTO, device).selections
+        val low = StreamingProfileSelector.selectAll(listOf(request.copy(profile = request.profile.copy(fps = 30))), StreamingMode.AUTO, device).selections
+        fun oldKey(rows: List<StreamingSelection>): String {
+            val digest = java.security.MessageDigest.getInstance("SHA-256")
+            fun add(value: String) {
+                val bytes = value.toByteArray(Charsets.UTF_8)
+                digest.update(java.nio.ByteBuffer.allocate(4).putInt(bytes.size).array())
+                digest.update(bytes)
+            }
+            add("asi-local-workload-v3-extended-av"); add("build-1"); add(settings.toString())
+            rows.sortedBy { it.destinationId }.forEach { add(it.destinationId); add(it.selected!!.toString()); add("stable scene") }
+            return digest.digest().joinToString("") { "%02x".format(it.toInt() and 255) }
+        }
+        val now = 10_000L
+        val records = listOf(AdaptiveWorkloadLearning.Record(oldKey(high), AdaptiveWorkloadLearning.Observation.PRESSURE,
+                now - 1, setOf(AdaptiveWorkloadLearning.groupDigest("shared"))),
+            AdaptiveWorkloadLearning.Record(oldKey(low), AdaptiveWorkloadLearning.Observation.LOCAL_WINDOW, now - 2))
+        val result = ExperienceDrivenStartup.select(listOf(request), StreamingMode.AUTO, device,
+            StartupPreflightConditions(), records, now, ::keyDefault)
+        assertEquals(60, result.selections.single().selected!!.fps)
+        assertEquals(request.profile, result.selections.single().requested)
+    }
+
     @Test fun twoMinutesOfProgressCannotQualifyForFutureStartup() {
         val collector = AdaptiveWorkloadLearning.Collector(setOf("shared"))
         for (t in 0L until AdaptiveWorkloadLearning.MIN_STARTUP_WINDOW_MS step 2_000)
             assertNull(collector.observe(sample(t, RuntimeWorkloadEvidence.State.LOCAL_PROGRESS)))
         assertEquals(AdaptiveWorkloadLearning.Observation.LOCAL_WINDOW,
             collector.observe(sample(AdaptiveWorkloadLearning.MIN_STARTUP_WINDOW_MS, RuntimeWorkloadEvidence.State.LOCAL_PROGRESS)))
+    }
+
+    @Test fun unknownOrStalledAudioCannotTeachAStartupPressureReduction() {
+        val collector = AdaptiveWorkloadLearning.Collector(setOf("shared"))
+        for (t in 0L..12_000L step 2_000) {
+            val audio = if (t < 6_000) AudioEncodedProgress.State.UNKNOWN else AudioEncodedProgress.State.STALLED
+            assertNull(collector.observe(sample(t, RuntimeWorkloadEvidence.State.PRESSURED).copy(audio = audio)))
+        }
+        assertEquals(AdaptiveWorkloadLearning.Observation.PRESSURE,
+            collector.observe(sample(14_000, RuntimeWorkloadEvidence.State.PRESSURED)))
     }
 
     @Test fun localWindowRequiresContinuouslyAdvancingAudioCodecOutput() {
@@ -206,7 +240,7 @@ class AdaptiveWorkloadLearningTest {
             val evaluation = asi.evaluateWorkload(t, listOf(AsiCoordinator.WorkloadSample(
                 "a", 60, 1920L * 1080 * 60, true,
                 localEvidence = RuntimeWorkloadEvidence.State.PRESSURED,
-                appliedFps = appliedFps, sceneRevision = 7)), true)
+                appliedFps = appliedFps, sceneRevision = 7)), true, AudioEncodedProgress.State.LOCAL_PROGRESS)
             asi.executeWorkload(evaluation, { t }) { appliedFps = it.plan.groups.getValue("a").commandedFps }
         }
         assertTrue(seen.contains(AdaptiveWorkloadLearning.Observation.PRESSURE))

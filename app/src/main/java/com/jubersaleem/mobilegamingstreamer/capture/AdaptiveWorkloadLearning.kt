@@ -16,7 +16,7 @@ internal object AdaptiveWorkloadKey {
             digest.update(java.nio.ByteBuffer.allocate(4).putInt(bytes.size).array())
             digest.update(bytes)
         }
-        add("asi-local-workload-v3-extended-av"); add(platform); add(settings.toString())
+        add("asi-local-workload-v4-audio-gated-pressure"); add(platform); add(settings.toString())
         outputs.sortedBy { it.id }.forEach { add(it.id); add(it.profile.toString()); add(it.scene) }
         return digest.digest().joinToString("") { "%02x".format(it.toInt() and 255) }
     }
@@ -108,8 +108,12 @@ internal object AdaptiveWorkloadLearning {
             if (old != null && sample.atMs <= old) { retire(); return null }
             if (old != null && sample.atMs - old > 5_000) { goodSince = null }
             last = sample.atMs
+            // A pressure record can later lower startup FPS. Unknown or
+            // stalled audio is contradictory workload evidence, not a clean
+            // observation attributable to this video-only intervention.
             val safe = sample.capture == true && sample.memoryClear && sample.thermal == AsiCoordinator.Risk.CLEAR &&
-                sample.network == AsiCoordinator.Risk.CLEAR && groups.all { it.appliedFps == it.requestedFps }
+                sample.network == AsiCoordinator.Risk.CLEAR && sample.audio == AudioEncodedProgress.State.LOCAL_PROGRESS &&
+                groups.all { it.appliedFps == it.requestedFps }
             if (!safe) { goodSince = null; return null }
             val pressure = groups.any { it.evidence == RuntimeWorkloadEvidence.State.PRESSURED } &&
                 groups.all { it.evidence == RuntimeWorkloadEvidence.State.PRESSURED ||
