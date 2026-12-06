@@ -863,9 +863,13 @@ class RtmpBroadcastService : Service() {
             } else {
                 val submitted = decision.commandId?.let { id ->
                     asi.executeBitrate(SystemClock.elapsedRealtime(), "shared", id, clock = { SystemClock.elapsedRealtime() },
-                        validate = { display === stream && !stopping && requestedBitrateBps == requested && appliedBitrateBps == previous }) { target ->
-                        applyEncoderBitrate(target, manual = true)
-                    }
+                        validate = {
+                            val increasing = command > previous || asi.isBitrateTargetUncertain("shared")
+                            val checkedAt = SystemClock.elapsedRealtime()
+                            display === stream && !stopping && requestedBitrateBps == requested && appliedBitrateBps == previous &&
+                                (!increasing || asi.sharedTransportClearForIncrease(checkedAt,
+                                    SharedNetworkHealth.assess(checkedAt, sharedNetworkDestinations())))
+                        }) { target -> applyEncoderBitrate(target, manual = true) }
                 } == true
                 if (!submitted) {
                     abrLastProof = "Bitrate request rejected or failed; actual target may be unknown"

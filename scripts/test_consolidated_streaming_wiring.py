@@ -71,6 +71,7 @@ class ConsolidatedStreamingWiring(unittest.TestCase):
         self.assertIn('asi.requestManualBitrates(', service)
         self.assertIn('asi.executeBitrate(SystemClock.elapsedRealtime(), "shared", id, clock = { SystemClock.elapsedRealtime() },', service)
         self.assertIn('display === stream && !stopping && requestedBitrateBps == requested && appliedBitrateBps == previous', service)
+        self.assertIn('asi.sharedTransportClearForIncrease(', service)
         self.assertIn('asi.requestManualBitrates(', applier)
         self.assertIn('asi.executeBitrate(clock(), id, commandId, clock = clock,', applier)
         self.assertIn('validate = { validate(id, command) }', applier)

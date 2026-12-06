@@ -220,4 +220,32 @@ class SharedSocketAdaptationTest {
         assertEquals(2L, status.memberGenerations.getValue(0))
     }
 
+    @Test fun sharedManualIncreaseCannotUseEvidenceFromReplacedSocket() {
+        val asi = AsiCoordinator()
+        asi.observeMemory(0, false); asi.observeAudio(0, AudioEncodedProgress.State.LOCAL_PROGRESS)
+        asi.evaluateThermal(0, 0, 0, .2f, 0)
+        asi.updateGroups(1, listOf(AsiCoordinator.GroupInput("shared", 30, 30, 2, false, true)), true)
+        fun health(gen: Long) = SharedNetworkHealth.assess(1, listOf(SharedNetworkHealth.Destination(
+            0, true, StreamHealth.HEALTHY, 1, false, 8_000_000.0, gen, gen)))
+        asi.evaluateNetwork(SustainableAbrPolicy.Sample(1, 0, 4_000_000, 8_000_000,
+            2_000_000, true, false, 8_000_000.0, 0), "720p", 30, true, health(1))
+        assertTrue(asi.sharedTransportClearForIncrease(2, health(1)))
+        assertFalse(asi.sharedTransportClearForIncrease(20_000, health(1)))
+        val mismatched = SharedNetworkHealth.assess(2, listOf(SharedNetworkHealth.Destination(
+            0, true, StreamHealth.HEALTHY, 2, false, 8_000_000.0, 1, 2)))
+        assertFalse(asi.sharedTransportClearForIncrease(2, mismatched))
+        val withoutRate = SharedNetworkHealth.assess(2, listOf(SharedNetworkHealth.Destination(
+            0, true, StreamHealth.HEALTHY, 2, false, null, 1, 1)))
+        assertFalse(asi.sharedTransportClearForIncrease(2, withoutRate))
+        val plan = asi.requestManualBitrates(2, listOf(AsiCoordinator.ManualBitrateRequest(
+            "shared", 6_000_000, 4_000_000, true))).manualBitrates.getValue("shared")
+        val command = checkNotNull(plan.commandId)
+        var calls = 0
+        assertFalse(asi.executeBitrate(2, "shared", command,
+            validate = { asi.sharedTransportClearForIncrease(2, health(2)) }) { calls++; true })
+        assertEquals(0, calls)
+        assertFalse(asi.isBitrateTargetUncertain("shared"))
+        assertEquals("REJECTED", asi.snapshot().manualBitrates.getValue("shared").result)
+    }
+
 }

@@ -924,6 +924,15 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
             health.limitingSlots, health.unknownSlots)), reason)
     }
 
+    /** Revalidate actual current transport identity before a shared manual
+     * increase. Socket progress is only local evidence, never capacity. */
+    @Synchronized fun sharedTransportClearForIncrease(now: Long, current: SharedNetworkHealth.Assessment): Boolean =
+        !retired && effectiveNetwork(now) == Risk.CLEAR && current.healthy && !current.freshQueuePressure &&
+            current.memberSlots.isNotEmpty() && current.memberSlots == sharedNetworkMembers &&
+            current.memberGenerations == sharedNetworkGenerations &&
+            current.memberGenerations.values.all { it != null } &&
+            current.slowestWriteBps?.let { it.isFinite() && it > 0.0 } == true
+
     /** Network proposals apply only to the shared encoder. Upward changes require
      * both the existing ABR hysteresis and clear thermal/capture/group conditions. */
     @Synchronized fun updateNetwork(now: Long, input: NetworkInput): Plan {
