@@ -33,4 +33,22 @@ class ObservedGameAudioSourceTest {
         assertEquals(AudioCaptureProgress.State.UNKNOWN, audioInputProgress(source, 12000))
         source.release()
     }
+
+    @Test fun lateCallbacksCannotCrossStopAndRestart() {
+        val source = ObservedGameAudioSource(android.media.projection.MediaProjection())
+        val delegate = InternalAudioSource.latest
+        source.init(48000, true, false, false)
+        var received = 0
+        val sink = object : GetMicrophoneData { override fun inputPCMData(frame: Frame) { received++ } }
+        source.start(sink)
+        val oldCallback = checkNotNull(delegate.callback)
+        source.stop()
+        source.start(sink)
+        val frame = Frame(ByteArray(384000), 0, 384000, 0)
+        oldCallback.inputPCMData(frame)
+        assertEquals(0, received)
+        delegate.emit(frame)
+        assertEquals(1, received)
+        source.stop()
+    }
 }
