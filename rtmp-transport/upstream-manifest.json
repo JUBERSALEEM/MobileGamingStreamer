@@ -237,12 +237,12 @@
     {
       "path": "com/pedro/rtmp/rtmp/RtmpClient.kt",
       "upstreamSha256": "345baeb0bc41af45683c2295f5fc962fdfbd8ff69a6919202360cf93a327f393",
-      "localSha256": "a00c2d7a9144bec31338daf421294d6a9b1be5cab225babbcdd5f9381c396863"
+      "localSha256": "82af78dc0fc625fb8a2ce427b8cf6116d8195c20f9f4cce6b218f0eb217d1a63"
     },
     {
       "path": "com/pedro/rtmp/rtmp/RtmpSender.kt",
       "upstreamSha256": "970c295fdb2bda43995664bff02e876eb3a21fbbebb0eacb1a8bf251e409fcf0",
-      "localSha256": "30a7833e485508fe1df3e3a804a0b8a8956467600a826710702d8702ede78587"
+      "localSha256": "034ae617e572927326d951935f6fe467d097522a4efdeb02bd9b70df262c63e5"
     },
     {
       "path": "com/pedro/rtmp/rtmp/chunk/ChunkStreamId.kt",
