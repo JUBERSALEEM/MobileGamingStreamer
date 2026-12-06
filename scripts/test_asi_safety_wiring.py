@@ -42,7 +42,9 @@ class AsiSafetyWiring(unittest.TestCase):
         self.assertGreater(shared.index('clock.setFps(appliedFps)', guard), guard)
         service = (SRC / 'capture/RtmpBroadcastService.kt').read_text()
         guard = service.index('coordinator.executeSharedForceRender(publishedCaps.sessionId')
+        self.assertGreater(service.index('forceRenderRetry.tryStart(', guard), guard)
         self.assertGreater(service.index('setForceRender(true, admittedCap)', guard), guard)
+        self.assertIn('exhausted = forceRenderRetry.exhausted(publishedCaps.sessionId, admittedCap)', service)
         monitor = (SRC / 'capture/ThermalWorkloadMonitor.kt').read_text()
         begin = monitor.split('internal fun beginSession(', 1)[1].split('fun sample()', 1)[0]
         self.assertLess(begin.index('asi.nextSession('), begin.index('encodedCaps = EncodedCaps('))

@@ -399,6 +399,7 @@ class RtmpBroadcastService : Service() {
     private val diagnostics = StreamSessionDiagnostics()
     private var diagnosticToken = -1L
     private var lastOutputSafetyMessages: Map<String, String> = emptyMap()
+    private val forceRenderRetry = ForceRenderRetryPolicy()
     private var lastCaptureHealthName: String? = null
     private val sessionHeartbeat = object : Runnable {
         override fun run() {
@@ -442,9 +443,14 @@ class RtmpBroadcastService : Service() {
                         coordinator.executeSharedForceRender(publishedCaps.sessionId, admittedCap,
                             appliedForceRenderFps, { SystemClock.elapsedRealtime() }) {
                             if (display === activeDisplay && !stopping) {
-                                activeDisplay.getGlInterface().setForceRender(true, admittedCap)
-                                appliedForceRenderFps = admittedCap
-                                ThermalWorkloadMonitor.publishForceRender(admittedCap, appliedForceRenderFps, true)
+                                if (forceRenderRetry.tryStart(publishedCaps.sessionId, admittedCap, SystemClock.elapsedRealtime())) {
+                                    activeDisplay.getGlInterface().setForceRender(true, admittedCap)
+                                    forceRenderRetry.returned(publishedCaps.sessionId, admittedCap)
+                                    appliedForceRenderFps = admittedCap
+                                    ThermalWorkloadMonitor.publishForceRender(admittedCap, appliedForceRenderFps, true)
+                                } else if (forceRenderRetry.exhausted(publishedCaps.sessionId, admittedCap)) {
+                                    ThermalWorkloadMonitor.publishForceRender(admittedCap, appliedForceRenderFps, false, exhausted = true)
+                                }
                             }
                         }
                     } catch (error: RuntimeException) {
@@ -453,7 +459,8 @@ class RtmpBroadcastService : Service() {
                         if (ThermalWorkloadMonitor.forceRenderState.result != "FAILED") {
                             Log.w(TAG, "Forced-render cadence update failed: ${error.javaClass.simpleName}")
                         }
-                        ThermalWorkloadMonitor.publishForceRender(admittedCap, appliedForceRenderFps, false)
+                        ThermalWorkloadMonitor.publishForceRender(admittedCap, appliedForceRenderFps, false,
+                            exhausted = forceRenderRetry.exhausted(publishedCaps.sessionId, admittedCap))
                     }
                 }
                 if (oldPreviewBudget != ThermalWorkloadMonitor.state.value || lastOutputSafetyMessages != outputSafety ||
