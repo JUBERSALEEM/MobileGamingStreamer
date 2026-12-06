@@ -246,4 +246,44 @@ class IndependentSmartAutoTest {
         assertTrue(asi.executeBitrate(15_001, "a", manual.commandId!!) { calls++; true })
         assertEquals(1, calls)
     }
+    @Test fun ownerValidationRefusalDoesNotPretendSetterFailed() {
+        val asi = AsiCoordinator(); val auto = IndependentSmartAuto(asi); var calls = 0
+        for (n in 0..4) {
+            val now = n * 5_000L
+            asi.updateGroups(now, listOf(AsiCoordinator.GroupInput("a", 30, 30, 2, false)), true)
+            auto.tick("a", now, observation(n), 8_000_000, 8_000_000, "1080p", 30, true,
+                validate = { false }) { calls++; true }
+        }
+        assertEquals(0, calls)
+        val rejected = asi.snapshot().independentBitrates.getValue("a")
+        assertEquals("REJECTED", rejected.result)
+        assertEquals(null, rejected.commandedBps)
+        assertEquals(null, rejected.commandId)
+        assertFalse(asi.isBitrateTargetUncertain("a"))
+        // A rejected precondition does not permanently poison the codec target.
+        for (n in 5..7) {
+            val now = n * 5_000L
+            asi.updateGroups(now, listOf(AsiCoordinator.GroupInput("a", 30, 30, 2, false)), true)
+            auto.tick("a", now, observation(n), 8_000_000, 8_000_000, "1080p", 30, true,
+                validate = { true }) { calls++; true }
+        }
+        assertEquals(1, calls)
+        assertEquals("SETTER_RETURNED_UNVERIFIED", asi.snapshot().independentBitrates.getValue("a").result)
+    }
+
+    @Test fun automaticDecreaseRechecksCurrentPressureAndGeneration() {
+        val auto = IndependentSmartAuto(AsiCoordinator())
+        auto.tick("a", 0, observation(0), 8_000_000, 8_000_000, "1080p", 30, true) { false }
+        auto.tick("a", 5_000, observation(1), 8_000_000, 8_000_000, "1080p", 30, true) { false }
+        val current = observation(1)
+        assertTrue(auto.clearForDecrease("a", 5_000, current))
+        assertFalse(auto.clearForDecrease("a", 5_000, current.copy(queued = 0)))
+        assertFalse(auto.clearForDecrease("a", 5_000, current.copy(generation = 2)))
+        assertFalse(auto.clearForDecrease("a", 5_000, current.copy(captureHealthy = false)))
+        assertFalse(auto.clearForDecrease("a", 5_000, current.copy(queueHighWater = 0)))
+        assertFalse(auto.clearForDecrease("a", 5_000, current.copy(queued = -1)))
+        assertFalse(auto.clearForDecrease("a", 20_001, current))
+        assertTrue(auto.clearForDecrease("a", 5_001, current.copy(queued = 0, droppedVideo = current.droppedVideo + 1)))
+    }
+
 }

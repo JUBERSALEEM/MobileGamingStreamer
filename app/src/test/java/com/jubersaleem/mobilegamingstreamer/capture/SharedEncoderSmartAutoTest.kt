@@ -94,4 +94,31 @@ class SharedEncoderSmartAutoTest {
         assertFalse(auto.clearForIncrease("a", 5_001, listOf(SharedEncoderSmartAuto.Member("a", o(1, false)), SharedEncoderSmartAuto.Member("b", o(1, true)))))
         assertFalse(auto.clearForIncrease("a", 20_001, members(1, false, false)))
     }
+    @Test fun currentPeerPressureAndValidationFenceTheActualCommonSetter() {
+        val asi = AsiCoordinator(); val auto = SharedEncoderSmartAuto(asi)
+        var calls = 0
+        for (n in 0..4) {
+            val now = n * 5_000L
+            asi.updateGroups(now, listOf(AsiCoordinator.GroupInput("a", 30, 30, 2, false)), true)
+            val current = members(n, true, true)
+            auto.tick("a", now, current, o(n, true).codec, 8_000_000, 8_000_000, "1080p", 30, true,
+                validate = { _ -> auto.clearForDecrease("a", now, current.map { member ->
+                    if (member.id == "b") member.copy(observation = member.observation!!.copy(queued = 0)) else member
+                }) }) { calls++; true }
+        }
+        assertEquals(0, calls)
+        assertEquals("REJECTED", asi.snapshot().independentBitrates.getValue("a").result)
+        assertFalse(asi.isBitrateTargetUncertain("a"))
+        val original = members(4, true, true)
+        assertTrue(auto.clearForDecrease("a", 20_000, original))
+        assertFalse(auto.clearForDecrease("a", 20_000, original.map {
+            if (it.id == "b") it.copy(observation = it.observation!!.copy(generation = 2)) else it
+        }))
+        assertFalse(auto.clearForDecrease("a", 20_000, original.drop(1)))
+        assertFalse(auto.clearForDecrease("a", 20_000, original.map {
+            if (it.id == "b") it.copy(observation = it.observation!!.copy(queueHighWater = 0)) else it
+        }))
+        assertFalse(auto.clearForDecrease("a", 35_001, original))
+    }
+
 }

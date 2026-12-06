@@ -244,7 +244,7 @@ class PhaseNStructureTest {
         assertTrue(service.contains("if (submitted) \"shared encoder auto "))
         assertTrue(service.contains("if (submitted) recordDiagnostic(DiagnosticEventId.ABR_ADJUSTED"))
         assertTrue(service.contains("asi.evaluateNetwork("))
-        assertTrue(service.contains("asi.executeBitrate(SystemClock.elapsedRealtime(), \"shared\", id, clock = { SystemClock.elapsedRealtime() })"))
+        assertTrue(service.contains("asi.executeBitrate(SystemClock.elapsedRealtime(), \"shared\", id, clock = { SystemClock.elapsedRealtime() },"))
         assertFalse("the service must not own a second bitrate governor", service.contains("SustainableAbrPolicy()"))
         val coordinator = src("capture/AsiCoordinator.kt")
         val evaluation = coordinator.substringAfter("fun evaluateNetwork(").substringBefore("fun updateNetwork(")

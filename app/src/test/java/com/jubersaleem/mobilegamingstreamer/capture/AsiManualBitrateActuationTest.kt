@@ -71,4 +71,17 @@ class AsiManualBitrateActuationTest {
         assertFalse(asi.snapshot().manualBitrates.getValue("a").result == "APPLIED")
         assertTrue(asi.snapshot().manualBitrates.getValue("a").result.contains("UNVERIFIED"))
     }
+    @Test fun groupPreconditionRejectionDoesNotContaminateCodecTargetOrSibling() {
+        val asi = AsiCoordinator(); var calls = 0
+        val groups = listOf("a", "b").map { id -> AsiManualBitrateActuation.Group(
+            AsiCoordinator.ManualBitrateRequest(id, 2_000_000, 4_000_000, false), listOf(id)) }
+        val result = AsiManualBitrateActuation.apply(1, asi, groups, validate = { id, _ -> id != "a" }) { _, _ -> calls++; true }
+        assertEquals(1, calls)
+        assertEquals(mapOf("b" to 2_000_000), result.submittedGroups)
+        assertEquals("REJECTED", asi.snapshot().manualBitrates.getValue("a").result)
+        assertEquals(null, asi.snapshot().manualBitrates.getValue("a").commandId)
+        assertEquals(null, asi.snapshot().manualBitrates.getValue("a").commandedBps)
+        assertFalse(asi.isBitrateTargetUncertain("a"))
+    }
+
 }

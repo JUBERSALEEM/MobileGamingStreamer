@@ -19,16 +19,34 @@ internal class SharedEncoderSmartAuto(private val asi: AsiCoordinator) {
         return members.all { member ->
             val current = member.observation ?: return@all false
             val prior = group.members[member.id] ?: return@all false
-            current.live && current.captureHealthy && now >= prior.at && now - prior.at <= 15_000 &&
+            current.live && current.captureHealthy && current.queueHighWater > 0 && current.queued >= 0 &&
+                current.bytes >= 0 && current.droppedVideo >= 0 && current.withheldVideo >= 0 && now >= prior.at && now - prior.at <= 15_000 &&
                 current.generation == prior.generation && current.bytes >= prior.bytes && !prior.pressure &&
                 current.queued < current.queueHighWater && current.droppedVideo == prior.dropped &&
                 current.withheldVideo == prior.withheld
         }
     }
 
+    /** Require current pressure from every same-generation member immediately
+     * before a common decrease. A past drop alone cannot prove it persists. */
+    fun clearForDecrease(id: String, now: Long, members: List<Member>): Boolean {
+        val group = groups[id] ?: return false
+        if (members.isEmpty() || members.map { it.id }.toSet() != group.members.keys) return false
+        return members.all { member ->
+            val current = member.observation ?: return@all false
+            val prior = group.members[member.id] ?: return@all false
+            current.live && current.captureHealthy && prior.pressure && current.queueHighWater > 0 && current.queued >= 0 &&
+                current.bytes >= 0 && current.droppedVideo >= 0 && current.withheldVideo >= 0 && now >= prior.at && now - prior.at <= 15_000 &&
+                current.generation == prior.generation && current.bytes >= prior.bytes &&
+                current.droppedVideo >= prior.dropped && current.withheldVideo >= prior.withheld &&
+                (current.queued >= current.queueHighWater || current.droppedVideo > prior.dropped ||
+                    current.withheldVideo > prior.withheld)
+        }
+    }
+
     fun tick(id: String, now: Long, members: List<Member>, codec: EncoderOutputCounter.Snapshot,
         requested: Int, submittedTarget: Int, quality: String, fps: Int, enabled: Boolean,
-        clock: () -> Long = { now }, retune: (Int) -> Boolean): IndependentSmartAuto.Outcome {
+        clock: () -> Long = { now }, validate: (Int) -> Boolean = { true }, retune: (Int) -> Boolean): IndependentSmartAuto.Outcome {
         require(members.map { it.id }.distinct().size == members.size)
         val observations = members.mapNotNull { member -> member.observation?.let { member.id to it } }.toMap()
         if (members.isEmpty() || observations.size != members.size || observations.values.any { !it.live || !it.captureHealthy }) {
@@ -88,7 +106,7 @@ internal class SharedEncoderSmartAuto(private val asi: AsiCoordinator) {
         val target = decision.commandedBps ?: return IndependentSmartAuto.Outcome(null, false,
             verification ?: decision.reason, verification != null || changedMixed)
         val commandId = decision.commandId ?: return IndependentSmartAuto.Outcome(null, false, "Command identity unavailable")
-        val success = asi.executeBitrate(clock(), id, commandId, clock, setter = retune)
+        val success = asi.executeBitrate(clock(), id, commandId, clock, validate = { validate(target) }, setter = retune)
         return IndependentSmartAuto.Outcome(target, success, if (success)
             "Shared encoder target affects ${members.size} destinations · ${decision.reason} · setter returned; output unverified"
             else "Shared target rejected, expired or failed; actual codec target unknown if the setter failed", notify = true)

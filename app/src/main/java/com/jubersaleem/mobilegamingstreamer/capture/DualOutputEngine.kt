@@ -678,17 +678,18 @@ internal class DualOutputEngine(
                 val outcome = sharedEncoderAuto.tick(member.id, now, members, output.encodedOutputSnapshot(),
                     requestedBitrateTargets.getValue(member.id), manualBitrateTargets.getValue(member.id),
                     member.profile.quality, member.profile.fps, enabled,
-                    clock = { android.os.SystemClock.elapsedRealtime() }) { target ->
-                    val current = sharedAutoMembers(group)
-                    val matching = current.size == members.size && current.zip(members).all { (fresh, old) ->
-                        fresh.id == old.id && fresh.observation?.live == true && fresh.observation.captureHealthy &&
-                            old.observation != null && fresh.observation.generation == old.observation.generation
-                    }
-                    val increasing = target > manualBitrateTargets.getValue(member.id)
-                    !released.get() && running.get() && groupAlive(member.id) && matching &&
-                        (!increasing || sharedEncoderAuto.clearForIncrease(member.id,
-                            android.os.SystemClock.elapsedRealtime(), current)) && output.setVideoBitrate(target)
-                }
+                    clock = { android.os.SystemClock.elapsedRealtime() }, validate = { target ->
+                        val current = sharedAutoMembers(group)
+                        val matching = current.size == members.size && current.zip(members).all { (fresh, old) ->
+                            fresh.id == old.id && fresh.observation?.live == true && fresh.observation.captureHealthy &&
+                                old.observation != null && fresh.observation.generation == old.observation.generation
+                        }
+                        val increasing = target > manualBitrateTargets.getValue(member.id)
+                        val at = android.os.SystemClock.elapsedRealtime()
+                        !released.get() && running.get() && groupAlive(member.id) && matching &&
+                            if (increasing) sharedEncoderAuto.clearForIncrease(member.id, at, current)
+                            else sharedEncoderAuto.clearForDecrease(member.id, at, current)
+                    }) { target -> output.setVideoBitrate(target) }
                 if (outcome.submitted && outcome.target != null) manualBitrateTargets[member.id] = outcome.target
                 if (outcome.notify) results[member.id] = outcome
                 continue
@@ -698,17 +699,16 @@ internal class DualOutputEngine(
             val outcome = independentAuto.tick(member.id, now, observation,
                 requestedBitrateTargets.getValue(member.id), manualBitrateTargets.getValue(member.id),
                 member.profile.quality, member.profile.fps, enabled,
-                clock = { android.os.SystemClock.elapsedRealtime() }) { target ->
-                val current = output.smartAutoObservation(state.byId(member.id)?.state == PipelineState.LIVE,
-                    captureHealthName == "RUNNING")
-                val increasing = target > manualBitrateTargets.getValue(member.id)
-                val networkStillClear = current != null && observation != null && current.bytes >= observation.bytes &&
-                    current.queued < current.queueHighWater && current.droppedVideo == observation.droppedVideo &&
-                    current.withheldVideo == observation.withheldVideo
-                !released.get() && running.get() && current?.live == true && current.captureHealthy &&
-                    observation != null && current.generation == observation.generation &&
-                    (!increasing || networkStillClear) && output.setVideoBitrate(target)
-            }
+                clock = { android.os.SystemClock.elapsedRealtime() }, validate = { target ->
+                    val current = output.smartAutoObservation(state.byId(member.id)?.state == PipelineState.LIVE,
+                        captureHealthName == "RUNNING")
+                    val increasing = target > manualBitrateTargets.getValue(member.id)
+                    val at = android.os.SystemClock.elapsedRealtime()
+                    !released.get() && running.get() && current?.live == true && current.captureHealthy &&
+                        observation != null && current.generation == observation.generation &&
+                        if (increasing) independentAuto.clearForIncrease(member.id, at, current)
+                        else independentAuto.clearForDecrease(member.id, at, current)
+                }) { target -> output.setVideoBitrate(target) }
             if (outcome.submitted && outcome.target != null) manualBitrateTargets[member.id] = outcome.target
             if (outcome.notify) results[member.id] = outcome
         }
@@ -737,18 +737,19 @@ internal class DualOutputEngine(
                 group.filter { state.byId(it.id)?.state?.isTerminal == false }.map { it.id })
         }
         requests.forEach { requestedBitrateTargets[it.request.groupId] = it.request.requestedBps }
-        val result = AsiManualBitrateActuation.apply(now, asi, requests, clock = { android.os.SystemClock.elapsedRealtime() }) { id, target ->
-            val group = groupFor(id)
-            val previous = manualBitrateTargets[id]
-            val increasing = previous != null && (target > previous || asi.isBitrateTargetUncertain(id))
-            val networkClear = if (!increasing) true else if (group.size > 1) sharedEncoderAuto.clearForIncrease(
-                id, android.os.SystemClock.elapsedRealtime(), sharedAutoMembers(group)) else {
-                val current = outputs[id]?.smartAutoObservation(state.byId(id)?.state == PipelineState.LIVE,
-                    captureHealthName == "RUNNING")
-                independentAuto.clearForIncrease(id, android.os.SystemClock.elapsedRealtime(), current)
-            }
-            previous != null && !released.get() && running.get() && groupAlive(id) && networkClear && outputs[id]?.setVideoBitrate(target) == true
-        }
+        val result = AsiManualBitrateActuation.apply(now, asi, requests, clock = { android.os.SystemClock.elapsedRealtime() },
+            validate = { id, target ->
+                val group = groupFor(id)
+                val previous = manualBitrateTargets[id]
+                val increasing = previous != null && (target > previous || asi.isBitrateTargetUncertain(id))
+                val networkClear = if (!increasing) true else if (group.size > 1) sharedEncoderAuto.clearForIncrease(
+                    id, android.os.SystemClock.elapsedRealtime(), sharedAutoMembers(group)) else {
+                    val current = outputs[id]?.smartAutoObservation(state.byId(id)?.state == PipelineState.LIVE,
+                        captureHealthName == "RUNNING")
+                    independentAuto.clearForIncrease(id, android.os.SystemClock.elapsedRealtime(), current)
+                }
+                previous != null && !released.get() && running.get() && groupAlive(id) && networkClear && outputs[id] != null
+            }) { id, target -> outputs[id]?.setVideoBitrate(target) == true }
         manualBitrateTargets.putAll(result.submittedGroups)
         result.submittedGroups.forEach { (id, target) ->
             asi.noteIndependentManualSubmission(id, android.os.SystemClock.elapsedRealtime(), target)

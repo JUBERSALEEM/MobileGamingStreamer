@@ -9,7 +9,8 @@ internal object AsiManualBitrateActuation {
     data class Group(val request: AsiCoordinator.ManualBitrateRequest, val activeMembers: List<String>)
     data class Result(val submittedGroups: Map<String, Int>, val submittedMembers: Map<String, Int>)
 
-    fun apply(now: Long, asi: AsiCoordinator, groups: List<Group>, clock: () -> Long = { now }, retune: (String, Int) -> Boolean): Result {
+    fun apply(now: Long, asi: AsiCoordinator, groups: List<Group>, clock: () -> Long = { now },
+        validate: (String, Int) -> Boolean = { _, _ -> true }, retune: (String, Int) -> Boolean): Result {
         require(groups.map { it.request.groupId }.distinct().size == groups.size)
         val plan = asi.requestManualBitrates(now, groups.map { it.request })
         val submittedGroups = linkedMapOf<String, Int>()
@@ -19,7 +20,8 @@ internal object AsiManualBitrateActuation {
             val decision = plan.manualBitrates[id] ?: continue
             val command = decision.commandedBps ?: continue
             val commandId = decision.commandId ?: continue
-            val succeeded = asi.executeBitrate(clock(), id, commandId, clock = clock) { target -> retune(id, target) }
+            val succeeded = asi.executeBitrate(clock(), id, commandId, clock = clock,
+                validate = { validate(id, command) }) { target -> retune(id, target) }
             if (succeeded) {
                 submittedGroups[id] = command
                 group.activeMembers.forEach { submittedMembers[it] = command }

@@ -181,14 +181,14 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
             if (command.independentAuto) {
                 val old = prior.independentBitrates[group]
                 if (old?.commandId == id) build(maxOf(now, checkedAt, prior.atMs), reason = "Command expired or safety evidence changed",
-                    independentBitrates = prior.independentBitrates + (group to old.copy(result = "REJECTED", reason = "Command expired or safety evidence changed")))
+                    independentBitrates = prior.independentBitrates + (group to old.copy(commandedBps = null, commandId = null, result = "REJECTED", reason = "Command expired or safety evidence changed")))
             } else if (command.manual) {
                 val old = prior.manualBitrates[group]
                 if (old?.commandId == id) build(maxOf(now, checkedAt, prior.atMs), reason = "Command expired or safety evidence changed",
-                    manualBitrates = prior.manualBitrates + (group to old.copy(result = "REJECTED", reason = "Command expired or safety evidence changed")))
+                    manualBitrates = prior.manualBitrates + (group to old.copy(commandedBps = null, commandId = null, result = "REJECTED", reason = "Command expired or safety evidence changed")))
             } else {
                 val old = prior.bitrate
-                if (old?.commandId == id) build(maxOf(now, checkedAt, prior.atMs), bitrate = old.copy(result = "REJECTED", reason = "Command expired or safety evidence changed"),
+                if (old?.commandId == id) build(maxOf(now, checkedAt, prior.atMs), bitrate = old.copy(commandedBps = null, commandId = null, result = "REJECTED", reason = "Command expired or safety evidence changed"),
                     reason = "Command expired or safety evidence changed")
             }
             return false

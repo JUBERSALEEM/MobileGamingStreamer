@@ -847,11 +847,13 @@ class RtmpBroadcastService : Service() {
             return
         }
         requestedBitrateBps = requested
-        if (display != null) {
+        val stream = display
+        if (stream != null) {
             val now = SystemClock.elapsedRealtime()
+            val previous = appliedBitrateBps
             val asi = ThermalWorkloadMonitor.asi
             val decision = asi.requestManualBitrates(now, listOf(AsiCoordinator.ManualBitrateRequest(
-                "shared", requested, appliedBitrateBps.takeIf { it > 0 }, sharesNetworkEncoder = true)))
+                "shared", requested, previous.takeIf { it > 0 }, sharesNetworkEncoder = true)))
                 .manualBitrates.getValue("shared")
             val command = decision.commandedBps
             if (command == null) {
@@ -860,8 +862,9 @@ class RtmpBroadcastService : Service() {
                 update("Bitrate request held: " + decision.reason)
             } else {
                 val submitted = decision.commandId?.let { id ->
-                    asi.executeBitrate(SystemClock.elapsedRealtime(), "shared", id, clock = { SystemClock.elapsedRealtime() }) { target ->
-                        display != null && !stopping && applyEncoderBitrate(target, manual = true)
+                    asi.executeBitrate(SystemClock.elapsedRealtime(), "shared", id, clock = { SystemClock.elapsedRealtime() },
+                        validate = { display === stream && !stopping && requestedBitrateBps == requested && appliedBitrateBps == previous }) { target ->
+                        applyEncoderBitrate(target, manual = true)
                     }
                 } == true
                 if (!submitted) {
