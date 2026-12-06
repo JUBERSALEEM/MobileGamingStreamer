@@ -14,6 +14,20 @@ class DeliveryHealthTest {
       assertEquals(OutputAggregate.OutputState.FAILED, DeliveryHealth.present(live, stats.snapshot(), 1000L).state)
     }
   }
+  @Test fun latePublishCallbackCannotEraseFailureInTheSameTransportGeneration() {
+    var now = 1_000L
+    val stats = DeliveryStats { now }; stats.reset()
+    stats.event(DeliveryStats.Event.PUBLISH_ACCEPTED); stats.written(true, 1000)
+    stats.event(DeliveryStats.Event.WRITE_FAILED)
+    now += 1; stats.event(DeliveryStats.Event.PUBLISH_ACCEPTED) // delayed callback from failed transport
+    val result = DeliveryHealth.present(live, stats.snapshot(), now)
+    assertEquals(OutputAggregate.OutputState.FAILED, result.state)
+    assertEquals("WRITE_FAILED", result.detail)
+    assertTrue(OutputAggregate.combine(result, live.copy(label = "Other")).live)
+    // A fresh transport generation may independently become live.
+    stats.reset(); stats.event(DeliveryStats.Event.PUBLISH_ACCEPTED); stats.written(true, 1000)
+    assertEquals(OutputAggregate.OutputState.LIVE, DeliveryHealth.present(live, stats.snapshot(), now).state)
+  }
   @Test fun audioCannotMaskStaleVideoAndResumptionClearsDegraded() {
     var now = 1000L; val stats = DeliveryStats { now }; stats.reset(); stats.event(DeliveryStats.Event.PUBLISH_ACCEPTED)
     stats.written(true, 1000)

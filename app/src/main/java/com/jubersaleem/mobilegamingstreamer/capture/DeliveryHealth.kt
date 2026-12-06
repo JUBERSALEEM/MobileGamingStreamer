@@ -6,6 +6,11 @@ import com.pedro.rtmp.rtmp.DeliveryStats
 internal object DeliveryHealth {
     fun present(base: OutputAggregate.OutputStatus, stats: DeliveryStats.Snapshot?, nowMs: Long): OutputAggregate.OutputStatus {
         if (stats == null || base.state != OutputAggregate.OutputState.LIVE) return base
+        // A delayed publish callback in the same transport generation must not
+        // erase an already observed terminal failure. DeliveryStats retains the
+        // first/most recent failure until its generation is reset; reconnecting
+        // states are intentionally left to the independent retry controller.
+        stats.failure?.let { return base.copy(state = OutputAggregate.OutputState.FAILED, detail = it.name) }
         return when (stats.event) {
             DeliveryStats.Event.SERVER_REJECTED, DeliveryStats.Event.SERVER_UNPUBLISHED,
             DeliveryStats.Event.SERVER_CLOSED, DeliveryStats.Event.READ_FAILED,
