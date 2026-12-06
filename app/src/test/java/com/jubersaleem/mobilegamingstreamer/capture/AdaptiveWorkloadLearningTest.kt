@@ -146,6 +146,60 @@ class AdaptiveWorkloadLearningTest {
         assertTrue(window)
     }
 
+    @Test fun failedPacingApplicationCannotTeachStartupPressure() {
+        val collector = AdaptiveWorkloadLearning.Collector(setOf("a"))
+        val learned = mutableListOf<AdaptiveWorkloadLearning.Observation>()
+        val asi = AsiCoordinator().nextSession(workloadObserver = { collector.observe(it)?.let(learned::add) })
+        fun evaluate(t: Long, state: RuntimeWorkloadEvidence.State, cadence: EncoderCadenceTracker.Observation? = null): AsiCoordinator.WorkloadEvaluation {
+            asi.observeMemory(t, false); asi.evaluateThermal(t, 0, t, .2f, t)
+            asi.observeIndependentTransport("a", t, true, false, true)
+            return asi.evaluateWorkload(t, listOf(AsiCoordinator.WorkloadSample("a", 60, 1920L * 1080 * 60,
+                false, localEvidence = state, encodedCadence = cadence)), true, AudioEncodedProgress.State.LOCAL_PROGRESS)
+        }
+        val first = evaluate(0, RuntimeWorkloadEvidence.State.OBSERVING)
+        try {
+            asi.executeWorkload(first, { 0 }) { throw IllegalStateException("partial owner failure") }
+            throw AssertionError("owner failure must propagate")
+        } catch (_: IllegalStateException) { }
+        assertEquals(FpsOutputEffect.State.APPLICATION_FAILED, asi.snapshot().fpsOutputEffects.getValue("a").state)
+        val pressured = evaluate(2_000, RuntimeWorkloadEvidence.State.PRESSURED)
+        // Runtime protection still sees pressure; it must not become startup learning
+        // when the applied pacing is unknown after a partial owner failure.
+        assertEquals(WorkloadAssessment.State.PRESSURED, pressured.plan.workloadAssessment.state)
+        assertTrue(learned.isEmpty())
+        assertTrue(asi.executeWorkload(pressured, { 2_000 }) {})
+        assertEquals(FpsOutputEffect.State.AWAITING_OUTPUT, asi.snapshot().fpsOutputEffects.getValue("a").state)
+        for (t in listOf(5_000L, 7_000L, 9_000L)) {
+            val cadence = EncoderCadenceTracker.Observation(t, 2_000, 120, 60.0)
+            evaluate(t, RuntimeWorkloadEvidence.State.PRESSURED, cadence)
+            if (t < 9_000) assertTrue(learned.isEmpty())
+        }
+        assertEquals(FpsOutputEffect.State.OUTPUT_WITHIN_BAND, asi.snapshot().fpsOutputEffects.getValue("a").state)
+        assertEquals(listOf(AdaptiveWorkloadLearning.Observation.PRESSURE), learned)
+    }
+
+    @Test fun legacyPressureWithUncertainPacingCannotInfluenceStartup() {
+        val high = StreamingProfileSelector.selectAll(listOf(request), StreamingMode.AUTO, device).selections
+        val low = StreamingProfileSelector.selectAll(listOf(request.copy(profile = request.profile.copy(fps = 30))), StreamingMode.AUTO, device).selections
+        fun oldKey(rows: List<StreamingSelection>): String {
+            val digest = java.security.MessageDigest.getInstance("SHA-256")
+            fun add(value: String) {
+                val bytes = value.toByteArray(Charsets.UTF_8)
+                digest.update(java.nio.ByteBuffer.allocate(4).putInt(bytes.size).array()); digest.update(bytes)
+            }
+            add("asi-local-workload-v4-audio-gated-pressure"); add("build-1"); add(settings.toString())
+            rows.sortedBy { it.destinationId }.forEach { add(it.destinationId); add(it.selected!!.toString()); add("stable scene") }
+            return digest.digest().joinToString("") { "%02x".format(it.toInt() and 255) }
+        }
+        val now = 10_000L
+        val records = listOf(AdaptiveWorkloadLearning.Record(oldKey(high), AdaptiveWorkloadLearning.Observation.PRESSURE,
+                now - 1, setOf(AdaptiveWorkloadLearning.groupDigest("shared"))),
+            AdaptiveWorkloadLearning.Record(oldKey(low), AdaptiveWorkloadLearning.Observation.LOCAL_WINDOW, now - 2))
+        val result = ExperienceDrivenStartup.select(listOf(request), StreamingMode.AUTO, device,
+            StartupPreflightConditions(), records, now, ::keyDefault)
+        assertEquals(60, result.selections.single().selected!!.fps)
+    }
+
     @Test fun independentGroupsRequireTheWholeTopologyAndRealDemand() {
         val c = AdaptiveWorkloadLearning.Collector(setOf("a", "b"))
         for (t in 0L..140_000 step 2_000) assertNull(c.observe(sample(t, RuntimeWorkloadEvidence.State.OBSERVED_SUSTAINED, ids = listOf("a"))))

@@ -16,7 +16,9 @@ internal object AdaptiveWorkloadKey {
             digest.update(java.nio.ByteBuffer.allocate(4).putInt(bytes.size).array())
             digest.update(bytes)
         }
-        add("asi-local-workload-v4-audio-gated-pressure"); add(platform); add(settings.toString())
+        // v4 pressure could be recorded after a failed or unverified pacing
+        // command. Keep history but never select startup profiles from it.
+        add("asi-local-workload-v5-actuator-gated-pressure"); add(platform); add(settings.toString())
         outputs.sortedBy { it.id }.forEach { add(it.id); add(it.profile.toString()); add(it.scene) }
         return digest.digest().joinToString("") { "%02x".format(it.toInt() and 255) }
     }

@@ -455,8 +455,16 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
         // Learning and local qualification must consume the same assessed group
         // evidence as runtime. In particular raw mailbox pressure cannot be
         // hidden by an otherwise healthy-looking codec counter.
-        fun assessedEvidence(sample: WorkloadSample): RuntimeWorkloadEvidence.State? =
-            when (workloadAssessment.groups[sample.id]) {
+        fun assessedEvidence(sample: WorkloadSample): RuntimeWorkloadEvidence.State? {
+            // Pressure still drives immediate runtime protection, but cannot be
+            // attributed to a stable startup profile while an actuator failed,
+            // is uncertain, or lacks recent post-command output. The aggregate
+            // assessment deliberately prioritizes pressure over these unknowns.
+            if (sample.id in uncertainBitrateGroups || !forceRenderClear(sample.id) ||
+                !fpsOutputEffect.clearForRecovery(sample.id, now) ||
+                !bitrateOutputEffect.clearForRecovery(sample.id, now))
+                return RuntimeWorkloadEvidence.State.UNKNOWN
+            return when (workloadAssessment.groups[sample.id]) {
                 WorkloadAssessment.State.PRESSURED -> if (sample.localEvidence == RuntimeWorkloadEvidence.State.PRESSURED)
                     RuntimeWorkloadEvidence.State.PRESSURED else RuntimeWorkloadEvidence.State.OBSERVING
                 WorkloadAssessment.State.UNKNOWN -> RuntimeWorkloadEvidence.State.UNKNOWN
@@ -464,6 +472,7 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
                 WorkloadAssessment.State.LOCAL_PROGRESS -> sample.localEvidence
                 null -> RuntimeWorkloadEvidence.State.UNKNOWN
             }
+        }
         localQualification.sample(now, samples.map {
             val evidence = assessedEvidence(it)
             LocalWorkloadQualification.Group(it.id, it.pixelsPerSecond, it.requestedFps, it.appliedFps,
