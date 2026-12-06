@@ -36,13 +36,13 @@ class AsiCoordinatorTest {
         assertFalse(asi.snapshot().recoveryEligible)
         asi.resetIndependentNetwork("one", 5)
         assertEquals(AsiCoordinator.Risk.UNKNOWN, asi.snapshot().networkRisk)
-        asi.observeMemory(20_000, false)
+        asi.observeMemory(20_000, false); asi.observeAudio(20_000, AudioEncodedProgress.State.LOCAL_PROGRESS)
         assertEquals(AsiCoordinator.Risk.UNKNOWN, asi.snapshot().networkRisk)
     }
 
     @Test fun independentManualIncreaseRequiresFreshProgressAndRechecksPressureBeforeSetter() {
         val asi = AsiCoordinator()
-        asi.observeMemory(0, false); asi.updateThermal(0, thermal(0))
+        asi.observeMemory(0, false); asi.observeAudio(0, AudioEncodedProgress.State.LOCAL_PROGRESS); asi.updateThermal(0, thermal(0))
         asi.updateGroups(1, listOf(group("a", shared = false)), true)
         val request = AsiCoordinator.ManualBitrateRequest("a", 6_000_000, 4_000_000, false)
         assertNull(asi.requestManualBitrates(2, listOf(request)).manualBitrates.getValue("a").commandId)
@@ -110,7 +110,7 @@ class AsiCoordinatorTest {
 
     @Test fun unknownRuntimeWorkloadBlocksRecoveryButNotADecrease() {
         val asi = AsiCoordinator()
-        asi.observeMemory(0, false)
+        asi.observeMemory(0, false); asi.observeAudio(0, AudioEncodedProgress.State.LOCAL_PROGRESS)
         asi.updateThermal(0, thermal(0))
         val limited = group("independent", 30, 1, false, false).copy(recoveryEvidenceClear = false)
         assertEquals(30, asi.updateGroups(1, listOf(limited), true).groups.getValue("independent").commandedFps)
@@ -120,6 +120,7 @@ class AsiCoordinatorTest {
         val held = heldPlan.groups.getValue("independent")
         assertEquals(30, held.commandedFps)
         assertEquals(1, held.commandedSlots)
+        asi.observeIndependentTransport("independent", 3, true, false, true)
         val restored = asi.updateGroups(3, listOf(proposed.copy(recoveryEvidenceClear = true)), true).groups.getValue("independent")
         assertEquals(45, restored.commandedFps)
         assertEquals(2, restored.commandedSlots)
@@ -138,7 +139,7 @@ class AsiCoordinatorTest {
 
     @Test fun networkPressureHoldsSharedFpsRecoveryUntilNetworkRecommendationRecovers() {
         val asi = AsiCoordinator()
-        asi.observeMemory(0, false)
+        asi.observeMemory(0, false); asi.observeAudio(0, AudioEncodedProgress.State.LOCAL_PROGRESS)
         asi.updateThermal(0, thermal(0))
         asi.updateGroups(1, listOf(group(proposed = 30)), true)
         asi.updateNetwork(2, network(AsiCoordinator.BitrateAction.DOWN, 2_000_000))
@@ -167,28 +168,30 @@ class AsiCoordinatorTest {
 
     @Test fun graduallyRestoresEvenWhenUnderlyingRecommendationAdvancedWhileBlocked() {
         val asi = AsiCoordinator()
-        asi.observeMemory(0, false)
+        asi.observeMemory(0, false); asi.observeAudio(0, AudioEncodedProgress.State.LOCAL_PROGRESS)
         asi.updateThermal(0, thermal(0, status = 4, preview = 15))
         asi.updateGroups(1, listOf(group(proposed = 15)), true)
         asi.updateThermal(2, thermal(2, preview = 60))
         assertEquals(30, asi.snapshot().previewFps)
         assertEquals(30, asi.updateThermal(3, thermal(3, preview = 60)).previewFps)
+        asi.updateNetwork(3, network(AsiCoordinator.BitrateAction.HOLD).copy(healthy = true))
         assertEquals(30, asi.updateGroups(4, listOf(group()), true).groups.getValue("shared").commandedFps)
         assertEquals(30, asi.updateGroups(5, listOf(group()), true).groups.getValue("shared").commandedFps)
-        asi.observeMemory(120_002, false)
+        asi.observeMemory(120_002, false); asi.observeAudio(120_002, AudioEncodedProgress.State.LOCAL_PROGRESS)
         assertEquals(45, asi.updateThermal(120_002, thermal(120_002, preview = 60)).previewFps)
+        asi.updateNetwork(120_002, network(AsiCoordinator.BitrateAction.HOLD).copy(healthy = true))
         assertEquals(45, asi.updateGroups(120_004, listOf(group()), true).groups.getValue("shared").commandedFps)
     }
 
     @Test fun pressureLatchClearsOnSustainedHealthyDeliveryEvenAtBitrateCeiling() {
         val asi = AsiCoordinator()
-        asi.observeMemory(0, false)
+        asi.observeMemory(0, false); asi.observeAudio(0, AudioEncodedProgress.State.LOCAL_PROGRESS)
         asi.updateThermal(0, thermal(0))
         asi.updateGroups(1, listOf(group(proposed = 30)), true)
         asi.updateNetwork(2, network(AsiCoordinator.BitrateAction.HOLD, pressure = true))
         for (time in 0L..90_000L step 10_000L) {
             val now = time + 3
-            asi.observeMemory(now, false)
+            asi.observeMemory(now, false); asi.observeAudio(now, AudioEncodedProgress.State.LOCAL_PROGRESS)
             asi.updateThermal(now, thermal(now))
             asi.updateNetwork(now, network(AsiCoordinator.BitrateAction.HOLD).copy(healthy = true))
             // The aggregate assessment also requires fresh workload membership.
@@ -225,7 +228,7 @@ class AsiCoordinatorTest {
 
     @Test fun snapshotPreservesIndividualTimesAndDoesNotClaimSimultaneity() {
         val asi = AsiCoordinator()
-        asi.observeMemory(1_000, false)
+        asi.observeMemory(1_000, false); asi.observeAudio(1_000, AudioEncodedProgress.State.LOCAL_PROGRESS)
         asi.updateThermal(1_000, thermal(1_000))
         asi.updateGroups(3_000, listOf(group()), true)
         val plan = asi.updateNetwork(5_000, network(AsiCoordinator.BitrateAction.HOLD).copy(healthy = true))
@@ -244,7 +247,7 @@ class AsiCoordinatorTest {
 
     @Test fun unknownOrPressuredSiblingBlocksSharedBitrateRecovery() {
         val asi = AsiCoordinator()
-        asi.observeMemory(0, false)
+        asi.observeMemory(0, false); asi.observeAudio(0, AudioEncodedProgress.State.LOCAL_PROGRESS)
         asi.updateThermal(0, thermal(0))
         asi.updateGroups(1, listOf(group()), true)
         val unknown = asi.updateNetwork(2, network(AsiCoordinator.BitrateAction.UP, 6_000_000).copy(healthy = false))
@@ -303,7 +306,7 @@ class AsiCoordinatorTest {
 
     @Test fun manualDecisionsIsolateIndependentGroups() {
         val asi = AsiCoordinator()
-        asi.observeMemory(0, false)
+        asi.observeMemory(0, false); asi.observeAudio(0, AudioEncodedProgress.State.LOCAL_PROGRESS)
         asi.updateThermal(0, thermal(0))
         asi.updateGroups(1, listOf(group("slow", 30, 1, true, false), group("healthy", shared = false)), true)
         asi.observeIndependentTransport("slow", 1, true, true, true)

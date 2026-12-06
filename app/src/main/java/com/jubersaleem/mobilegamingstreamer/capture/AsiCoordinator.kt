@@ -146,7 +146,7 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
             bitrateOutputEffect.clearForRecovery(group, checkedAt) &&
             latestGroups?.firstOrNull { it.id == group }?.let { !it.backpressured && it.recoveryEvidenceClear } == true
         val safe = (!uncertain || command.manual) && checkedAt >= now && checkedAt >= command.issuedMs && checkedAt - command.issuedMs <= 15_000 &&
-            (!increasing || !audioProtection.limited && memoryClear(checkedAt) && thermalRisk(checkedAt) == Risk.CLEAR && groupClear &&
+            (!increasing || audioClear(checkedAt) && memoryClear(checkedAt) && thermalRisk(checkedAt) == Risk.CLEAR && groupClear &&
                 (if (command.shared) effectiveNetwork(checkedAt) == Risk.CLEAR
                  else independentNetworkRisk(checkedAt, group) == Risk.CLEAR))
         pending.remove(group)
@@ -362,6 +362,24 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
         return ThermalEvaluation(plan, reported)
     }
 
+    /** Record independently sampled combined PCM/AAC progress for this session.
+     * A missing, stale or stalled observation never authorizes added workload. */
+    @Synchronized fun observeAudio(now: Long, audio: AudioEncodedProgress.State): Boolean {
+        if (retired || now < 0 || audioAtMs?.let { now < it } == true) return false
+        if (audioAtMs == now) {
+            if (audio == audioState) return true
+            // Conflicting same-timestamp observations cannot authorize recovery.
+            audioState = AudioEncodedProgress.State.UNKNOWN
+            localQualification.reset()
+            build(maxOf(now, prior.atMs), reason = "Conflicting audio observations; recovery held")
+            return false
+        }
+        audioState = audio
+        audioAtMs = now
+        audioProtection.observe(now, audio)
+        return true
+    }
+
     /** Evaluate raw workload with one as-of thermal snapshot and one policy owner.
      * Source timestamps stay independent; this is not an atomic sensor collection. */
     @Synchronized fun evaluateWorkload(now: Long, samples: List<WorkloadSample>, captureOk: Boolean?,
@@ -371,9 +389,7 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
         // It must not receive a new actionable plan or publish late decisions.
         if (retired || groupsAtMs?.let { now < it } == true)
             return WorkloadEvaluation(prior, emptyMap(), accepted = false)
-        audioState = audio
-        audioAtMs = now
-        audioProtection.observe(now, audio)
+        if (!observeAudio(now, audio)) return WorkloadEvaluation(prior, emptyMap(), accepted = false)
         samples.forEach { fpsOutputEffect.observe(it.id, now, it.encodedCadence) }
         // Use the groups being sampled, not the previous render tick's topology.
         val networks = samples.associate { it.id to if (it.sharesNetworkEncoder) effectiveNetwork(now)
@@ -457,9 +473,10 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
             val increasing = next.commandedFps > (applied?.commandedFps ?: next.requestedFps) ||
                 next.commandedSlots > (applied?.commandedSlots ?: 2)
             val input = latestGroups?.firstOrNull { it.id == id }
-            if (increasing && (audioProtection.limited || !memoryClear(now) || thermalRisk(now) != Risk.CLEAR ||
+            if (increasing && (!audioClear(now) || !memoryClear(now) || thermalRisk(now) != Risk.CLEAR ||
                     captureHealthy != true || input == null || input.backpressured || !input.recoveryEvidenceClear ||
-                    !fpsOutputEffect.clearForRecovery(id, now) || !bitrateOutputEffect.clearForRecovery(id, now) || input.sharesNetworkEncoder && effectiveNetwork(now) != Risk.CLEAR)) return false
+                    !fpsOutputEffect.clearForRecovery(id, now) || !bitrateOutputEffect.clearForRecovery(id, now) ||
+                    (if (input.sharesNetworkEncoder) effectiveNetwork(now) else independentNetworkRisk(now, id)) != Risk.CLEAR)) return false
         }
         val changed = plan.groups.any { (id, group) ->
             val previous = appliedWorkloadGroups[id]
@@ -504,7 +521,7 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
         // The group input was computed before applying this new pacing target.
         // Use that recent pre-application proof, not the new target's pending
         // output window (which would deadlock the shared force-render increase).
-        if (cap > currentCap && (audioProtection.limited || !memoryClear(now) || thermalRisk(now) != Risk.CLEAR ||
+        if (cap > currentCap && (!audioClear(now) || !bitrateOutputEffect.clearForRecovery("shared", now) || !memoryClear(now) || thermalRisk(now) != Risk.CLEAR ||
                 age(now, groupsAtMs)?.let { it <= 5_000 } != true ||
                 captureHealthy != true || effectiveNetwork(now) != Risk.CLEAR ||
                 latestGroups?.firstOrNull { it.id == "shared" }?.let { !it.backpressured && it.recoveryEvidenceClear } != true)) return false
@@ -577,14 +594,13 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
         val rejected = mutableListOf<String>()
         groupRecoveryMs.keys.retainAll(inputs.map { it.id }.toSet())
         val thermalClear = thermalRisk(now) == Risk.CLEAR
-        val networkClear = !networkPressureLatched || effectiveNetwork(now) == Risk.CLEAR
         val groups = inputs.associate { input ->
             val old = prior.groups[input.id]
             val requested = input.requestedFps.coerceIn(1, 120)
             val recommended = input.proposedFps.coerceIn(1, requested)
             val slots = input.proposedSlots.coerceIn(1, 2)
-            val blockRecovery = !memoryClear(now) || audioProtection.limited || !bitrateOutputEffect.clearForRecovery(input.id, now) || !thermalClear || input.backpressured || !input.recoveryEvidenceClear || captureOk != true ||
-                (input.sharesNetworkEncoder && !networkClear)
+            val blockRecovery = !memoryClear(now) || !audioClear(now) || !bitrateOutputEffect.clearForRecovery(input.id, now) || !thermalClear || input.backpressured || !input.recoveryEvidenceClear || captureOk != true ||
+                (if (input.sharesNetworkEncoder) effectiveNetwork(now) else independentNetworkRisk(now, input.id)) != Risk.CLEAR
             val increasing = old != null && recommended > old.commandedFps
             val cooldownReady = groupRecoveryMs[input.id]?.let { age(now, it)?.let { a -> a >= 120_000 } == true } ?: true
             val fps = when {
@@ -662,7 +678,7 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
         if (networkRisk == Risk.CAUTION) networkPressureLatched = true
         if (networkRisk == Risk.CLEAR && (input.action == BitrateAction.UP && input.healthy || stableHealthy)) networkPressureLatched = false
         val target = input.proposedBps?.coerceAtMost(input.requestedBps)
-        val allowUp = !audioProtection.limited && bitrateOutputEffect.clearForRecovery("shared", now) && memoryClear(now) && input.healthy && !pressure && networkRisk == Risk.CLEAR && thermalRisk(now) == Risk.CLEAR && captureHealthy == true &&
+        val allowUp = audioClear(now) && bitrateOutputEffect.clearForRecovery("shared", now) && memoryClear(now) && input.healthy && !pressure && networkRisk == Risk.CLEAR && thermalRisk(now) == Risk.CLEAR && captureHealthy == true &&
             age(now, groupsAtMs)?.let { it <= 15_000 } == true && prior.groups.isNotEmpty() &&
             prior.groups.values.none { it.commandedFps < it.requestedFps || it.commandedSlots < 2 } &&
             latestGroups?.none { it.backpressured || !it.recoveryEvidenceClear } == true
@@ -732,7 +748,7 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
         }
         val currentGroup = prior.groups[group]
         val up = target != null && target > sample.appliedBps
-        val clear = !audioProtection.limited && bitrateOutputEffect.clearForRecovery(group, sample.nowMs) && memoryClear(sample.nowMs) && thermalRisk(sample.nowMs) == Risk.CLEAR &&
+        val clear = audioClear(sample.nowMs) && bitrateOutputEffect.clearForRecovery(group, sample.nowMs) && memoryClear(sample.nowMs) && thermalRisk(sample.nowMs) == Risk.CLEAR &&
             captureHealthy == true && age(sample.nowMs, groupsAtMs)?.let { it <= 15_000 } == true &&
             currentGroup != null && currentGroup.commandedFps >= currentGroup.requestedFps &&
             currentGroup.commandedSlots >= 2 && independentNetworkRisk(sample.nowMs, group) == Risk.CLEAR &&
@@ -787,7 +803,7 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
                 else independentNetworkRisk(now, request.groupId) == Risk.CLEAR
             val increase = request.groupId in uncertainBitrateGroups || current != null && request.requestedBps > current
             val blocked = retired || request.requestedBps <= 0 || current == null ||
-                (increase && (audioProtection.limited || !memoryClear(now) || thermalRisk(now) != Risk.CLEAR || !networkClear || !groupClear))
+                (increase && (!audioClear(now) || !memoryClear(now) || thermalRisk(now) != Risk.CLEAR || !networkClear || !groupClear))
             val reason = when {
                 retired -> "Session retired"
                 request.requestedBps <= 0 || current == null -> "Current bitrate target unavailable"

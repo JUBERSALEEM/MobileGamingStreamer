@@ -49,7 +49,7 @@ class SharedEncoderSmartAutoTest {
         }
         for (n in 5..30) {
             val now = n * 5_000L
-            asi.observeMemory(now, false); asi.evaluateThermal(now, 0, now, .2f, now)
+            asi.observeMemory(now, false); asi.observeAudio(now, AudioEncodedProgress.State.LOCAL_PROGRESS); asi.evaluateThermal(now, 0, now, .2f, now)
             asi.updateGroups(now, listOf(AsiCoordinator.GroupInput("a", 30, 30, 2, false)), true)
             val sample = o(n, false).copy(bytes = 2_500_000L + (n - 4L) * 3_750_000L, droppedVideo = 4)
             val current = listOf(SharedEncoderSmartAuto.Member("a", sample), SharedEncoderSmartAuto.Member("b", sample))

@@ -9,7 +9,7 @@ class AsiManualBitrateActuationTest {
     @Test fun oneCommandPerEncoderGroupAndFailureDoesNotAffectSiblings() {
         val asi = AsiCoordinator()
         asi.updateThermal(0, AsiCoordinator.ThermalInput(0, 0, .3f, 0, 60))
-        asi.observeMemory(0, false)
+        asi.observeMemory(0, false); asi.observeAudio(0, AudioEncodedProgress.State.LOCAL_PROGRESS)
         asi.updateGroups(1, listOf(
             AsiCoordinator.GroupInput("a", 60, 60, 2, false),
             AsiCoordinator.GroupInput("b", 60, 60, 2, false)), true)
@@ -34,7 +34,7 @@ class AsiManualBitrateActuationTest {
     @Test fun realGroupedActuationDoesNotReapplyUntilFreshSafetyAllowsManualRetry() {
         val asi = AsiCoordinator()
         fun clear(now: Long) {
-            asi.observeMemory(now, false)
+            asi.observeMemory(now, false); asi.observeAudio(now, AudioEncodedProgress.State.LOCAL_PROGRESS)
             asi.evaluateThermal(now, 0, now, .2f, now)
             asi.updateGroups(now, listOf(AsiCoordinator.GroupInput("a", 30, 30, 2, false)), true)
             asi.observeIndependentTransport("a", now, true, false, true)

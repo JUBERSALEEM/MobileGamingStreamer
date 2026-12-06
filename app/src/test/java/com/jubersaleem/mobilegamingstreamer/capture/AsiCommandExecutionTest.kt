@@ -28,7 +28,7 @@ class AsiCommandExecutionTest {
         val ticket = feed.begin(true)
         val asi = AsiCoordinator { feed.publish(ticket, it) }
         fun clear(time: Long) {
-            asi.observeMemory(time, false)
+            asi.observeMemory(time, false); asi.observeAudio(time, AudioEncodedProgress.State.LOCAL_PROGRESS)
             asi.evaluateThermal(time, 0, time, .2f, time)
             asi.updateGroups(time, listOf(AsiCoordinator.GroupInput("a", 30, 30, 2, false),
                 AsiCoordinator.GroupInput("b", 30, 30, 2, false)), true)
@@ -148,11 +148,11 @@ class AsiCommandExecutionTest {
     @Test fun changedSafetyEvidenceSupersedesWorkloadAndBlocksForceRenderRecovery() {
         val asi = AsiCoordinator()
         val sample = AsiCoordinator.WorkloadSample("shared", 60, 1000, false, true, false)
-        asi.observeMemory(1, false)
+        asi.observeMemory(1, false); asi.observeAudio(1, AudioEncodedProgress.State.LOCAL_PROGRESS)
         asi.evaluateThermal(1, 0, 1, .2f, 1)
         asi.updateNetwork(1, AsiCoordinator.NetworkInput(true, AsiCoordinator.BitrateAction.HOLD,
             4_000_000, 4_000_000, null, "healthy", healthy = true))
-        val plan = asi.evaluateWorkload(2, listOf(sample), true)
+        val plan = asi.evaluateWorkload(2, listOf(sample), true, AudioEncodedProgress.State.LOCAL_PROGRESS)
         assertTrue(asi.executeWorkload(plan, { 2 }) {})
         var calls = 0
         assertTrue(asi.executeSharedForceRender(asi.sessionId, 60, 30, { 2 }) { calls++ })
@@ -171,11 +171,12 @@ class AsiCommandExecutionTest {
         assertEquals(15, constrained.plan.groups.getValue("a").commandedFps)
         assertTrue(asi.executeWorkload(constrained, { 0 }) {})
         for (time in 1_000L..121_000L step 2_000L) {
-            asi.observeMemory(time, false)
+            asi.observeMemory(time, false); asi.observeAudio(time, AudioEncodedProgress.State.LOCAL_PROGRESS)
             asi.evaluateThermal(time, 0, time, .2f, time)
             // Recovery also requires fresh post-command codec cadence evidence.
             val evidence = EncoderCadenceTracker.Observation(time, 2_000, 30, 15.0)
-            val result = asi.evaluateWorkload(time, listOf(sample.copy(encodedCadence = evidence)), true)
+            asi.observeIndependentTransport("a", time, true, false, true)
+            val result = asi.evaluateWorkload(time, listOf(sample.copy(encodedCadence = evidence)), true, AudioEncodedProgress.State.LOCAL_PROGRESS)
             if (time < 121_000L) assertTrue(asi.executeWorkload(result, { time }) {})
             else assertEquals(30, result.plan.groups.getValue("a").commandedFps)
         }
@@ -231,7 +232,7 @@ class AsiCommandExecutionTest {
     @Test fun increasedWorkIsRevalidatedAgainstNewThermalPressure() {
         val asi = AsiCoordinator()
         asi.updateThermal(0, AsiCoordinator.ThermalInput(0, 0, .3f, 0, 60))
-        asi.observeMemory(0, false)
+        asi.observeMemory(0, false); asi.observeAudio(0, AudioEncodedProgress.State.LOCAL_PROGRESS)
         asi.updateGroups(1, listOf(AsiCoordinator.GroupInput("a", 60, 60, 2, false)), true)
         asi.observeIndependentTransport("a", 1, true, false, true)
         val decision = asi.requestManualBitrates(2, listOf(AsiCoordinator.ManualBitrateRequest("a", 6_000_000, 4_000_000, false))).manualBitrates.getValue("a")

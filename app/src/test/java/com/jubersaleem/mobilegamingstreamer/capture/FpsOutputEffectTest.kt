@@ -70,15 +70,15 @@ class FpsEffectCoordinatorIntegrationTest {
         val ticket = feed.begin(true)
         val asi = AsiCoordinator { feed.publish(ticket, it) }
         val sample = AsiCoordinator.WorkloadSample("a", 60, 1000, false)
-        asi.observeMemory(0, false)
+        asi.observeMemory(0, false); asi.observeAudio(0, AudioEncodedProgress.State.LOCAL_PROGRESS)
         asi.evaluateThermal(0, 4, 0, .95f, 0)
         asi.observeIndependentTransport("a", 0, true, false, true)
-        val constrained = asi.evaluateWorkload(0, listOf(sample), true)
+        val constrained = asi.evaluateWorkload(0, listOf(sample), true, AudioEncodedProgress.State.LOCAL_PROGRESS)
         assertEquals(15, constrained.plan.groups.getValue("a").commandedFps)
         assertTrue(asi.executeWorkload(constrained, { 0 }) {})
         assertEquals(FpsOutputEffect.State.AWAITING_OUTPUT, asi.snapshot().fpsOutputEffects.getValue("a").state)
         fun tick(time: Long, frames: Long) {
-            asi.observeMemory(time, false)
+            asi.observeMemory(time, false); asi.observeAudio(time, AudioEncodedProgress.State.LOCAL_PROGRESS)
             asi.evaluateThermal(time, 0, time, .2f, time)
             asi.observeIndependentTransport("a", time, true, false, true)
             val cadence = EncoderCadenceTracker.Observation(time, 2_000, frames, frames / 2.0)
@@ -134,10 +134,11 @@ class FpsEffectExecutionRaceTest {
         assertTrue(asi.executeWorkload(first, { 0 }) {})
         var recovery: AsiCoordinator.WorkloadEvaluation? = null
         for (time in 1_000L..121_000L step 2_000L) {
-            asi.observeMemory(time, false)
+            asi.observeMemory(time, false); asi.observeAudio(time, AudioEncodedProgress.State.LOCAL_PROGRESS)
             asi.evaluateThermal(time, 0, time, .2f, time)
+            asi.observeIndependentTransport("a", time, true, false, true)
             val cadence = EncoderCadenceTracker.Observation(time, 2_000, 30, 15.0)
-            val next = asi.evaluateWorkload(time, listOf(sample.copy(encodedCadence = cadence)), true)
+            val next = asi.evaluateWorkload(time, listOf(sample.copy(encodedCadence = cadence)), true, AudioEncodedProgress.State.LOCAL_PROGRESS)
             if (time == 121_000L) recovery = next else assertTrue(asi.executeWorkload(next, { time }) {})
         }
         assertEquals(30, recovery!!.plan.groups.getValue("a").commandedFps)
@@ -151,17 +152,17 @@ class SharedForceRenderEffectIntegrationTest {
     @Test fun freshPreApplicationProofAllowsSharedForceRenderIncreaseWithoutWaitingOnItself() {
         val asi = AsiCoordinator()
         val sample = AsiCoordinator.WorkloadSample("shared", 60, 1000, false, sharesNetworkEncoder = true, hasMailbox = false)
-        asi.observeMemory(0, false)
+        asi.observeMemory(0, false); asi.observeAudio(0, AudioEncodedProgress.State.LOCAL_PROGRESS)
         asi.evaluateThermal(0, 4, 0, .95f, 0)
-        val first = asi.evaluateWorkload(0, listOf(sample), true)
+        val first = asi.evaluateWorkload(0, listOf(sample), true, AudioEncodedProgress.State.LOCAL_PROGRESS)
         assertTrue(asi.executeWorkload(first, { 0 }) {})
         for (time in 1_000L..121_000L step 2_000L) {
-            asi.observeMemory(time, false)
+            asi.observeMemory(time, false); asi.observeAudio(time, AudioEncodedProgress.State.LOCAL_PROGRESS)
             asi.evaluateThermal(time, 0, time, .2f, time)
             asi.updateNetwork(time, AsiCoordinator.NetworkInput(true, AsiCoordinator.BitrateAction.HOLD,
                 4_000_000, 4_000_000, null, "healthy", healthy = true))
             val cadence = EncoderCadenceTracker.Observation(time, 2_000, 30, 15.0)
-            val evaluation = asi.evaluateWorkload(time, listOf(sample.copy(encodedCadence = cadence)), true)
+            val evaluation = asi.evaluateWorkload(time, listOf(sample.copy(encodedCadence = cadence)), true, AudioEncodedProgress.State.LOCAL_PROGRESS)
             assertTrue(asi.executeWorkload(evaluation, { time }) {})
             if (time == 121_000L) {
                 assertEquals(30, evaluation.plan.groups.getValue("shared").commandedFps)
