@@ -243,6 +243,25 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
     private val independentPolicies = mutableMapOf<String, SustainableAbrPolicy>()
     private val independentNetworkAtMs = mutableMapOf<String, Long>()
     private val independentNetworkObservations = mutableMapOf<String, IndependentNetworkObservation>()
+    private val independentNetworkConflicts = mutableSetOf<String>()
+
+    /** A timestamp cannot order mutually incompatible observations. Keep it
+     * unknown until a strictly newer sample; neither duplicate restores it. */
+    private fun conflictIndependentNetwork(group: String, candidate: IndependentNetworkObservation) {
+        val old = independentNetworkObservations[group] ?: return
+        if (group in independentNetworkConflicts || old == candidate) return
+        independentNetworkConflicts.add(group)
+        independentNetworkObservations[group] = IndependentNetworkObservation(candidate.sampledAtMs,
+            valid = false, queuePressure = old.queuePressure || candidate.queuePressure, transportProgress = null)
+        independentPolicies[group]?.resetEvidence()
+        if (pending[group]?.independentAuto == true) issue(group, candidate.sampledAtMs, null, 0, shared = false, manual = false)
+        localQualification.reset()
+        // Reject the in-progress learning window too; a record already written
+        // before this contradiction cannot be retracted here.
+        try { onWorkload(AdaptiveWorkloadLearning.Sample(candidate.sampledAtMs, emptyList(), null, false,
+            Risk.UNKNOWN, Risk.UNKNOWN, unchangedBitrates = false)) } catch (_: Exception) { }
+        build(maxOf(candidate.sampledAtMs, prior.atMs), reason = "Conflicting independent transport observations; recovery held")
+    }
     @Synchronized fun measuredSocketBitrateBps(): Long = bitratePolicy.measuredBps.toLong().coerceAtLeast(0L)
     private var memoryLow: Boolean? = null
     private var memoryAtMs: Long? = null
@@ -782,6 +801,7 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
             bitrateOutputEffect.failed(id)
             independentNetworkObservations.remove(id)
             independentNetworkAtMs.remove(id)
+            independentNetworkConflicts.remove(id)
             independentPolicies.remove(id)
         }
         if (removed.isNotEmpty()) localQualification.reset()
@@ -946,10 +966,13 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
         quality: String, fps: Int, automatic: Boolean, transportProgress: Boolean? = null): Plan {
         require(group.isNotBlank() && sample.nowMs >= 0)
         if (retired || independentNetworkAtMs[group]?.let { sample.nowMs <= it } == true) {
+            if (!retired && independentNetworkAtMs[group] == sample.nowMs)
+                conflictIndependentNetwork(group, IndependentNetworkObservation(sample.nowMs, sample.signalValid, sample.queuePressure, transportProgress))
             val held = ManualBitratePlan(sample.requestedBps, sample.appliedBps, null,
-                "REJECTED", if (retired) "Session retired" else "Stale independent network sample")
+                "REJECTED", if (retired) "Session retired" else "Stale or conflicting independent network sample")
             return prior.copy(independentBitrates = prior.independentBitrates + (group to held))
         }
+        independentNetworkConflicts.remove(group)
         independentNetworkAtMs[group] = sample.nowMs
         independentNetworkObservations[group] = IndependentNetworkObservation(sample.nowMs, sample.signalValid, sample.queuePressure, transportProgress)
         val policy = independentPolicies.getOrPut(group) { SustainableAbrPolicy() }
@@ -981,7 +1004,13 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
 
     @Synchronized fun resetIndependentNetwork(group: String, now: Long) {
         independentPolicies[group]?.resetEvidence()
-        independentNetworkAtMs.remove(group)
+        // An explicit reset invalidates evidence; it must not make two
+        // contradictory observations at the same instant clear again.
+        val conflictAt = independentNetworkAtMs[group]
+        if (group !in independentNetworkConflicts || conflictAt == null || now > conflictAt) {
+            independentNetworkAtMs.remove(group)
+            independentNetworkConflicts.remove(group)
+        }
         val removed = independentNetworkObservations.remove(group) != null
         if (pending[group]?.independentAuto == true) pending.remove(group)
         if (removed && !retired) build(maxOf(now, prior.atMs), reason = "Independent transport evidence reset")
@@ -991,8 +1020,14 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
     @Synchronized fun observeIndependentTransport(group: String, now: Long, valid: Boolean, pressure: Boolean,
         transportProgress: Boolean? = null) {
         if (retired || now < 0 || independentNetworkAtMs[group]?.let { now < it } == true) return
+        val observation = IndependentNetworkObservation(now, valid, pressure, transportProgress)
+        if (independentNetworkAtMs[group] == now) {
+            conflictIndependentNetwork(group, observation)
+            return
+        }
+        independentNetworkConflicts.remove(group)
         independentNetworkAtMs[group] = now
-        independentNetworkObservations[group] = IndependentNetworkObservation(now, valid, pressure, transportProgress)
+        independentNetworkObservations[group] = observation
         build(maxOf(now, prior.atMs), reason = "Independent transport observation")
     }
 

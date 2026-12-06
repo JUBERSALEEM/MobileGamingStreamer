@@ -373,4 +373,63 @@ class AsiCommandExecutionTest {
         assertEquals(0, calls)
         assertEquals("REJECTED", asi.snapshot().manualBitrates.getValue("a").result)
     }
+    @Test fun independentSameTimestampConflictCannotBecomeClearOrExecutePendingAuto() {
+        val asi = AsiCoordinator()
+        asi.updateGroups(1, listOf(AsiCoordinator.GroupInput("a", 30, 30, 2, false)), true)
+        asi.observeIndependentTransport("a", 1, true, true, true)
+        asi.observeIndependentTransport("a", 1, true, false, true)
+        asi.observeIndependentTransport("a", 1, true, false, true)
+        assertFalse(asi.snapshot().independentNetworks.getValue("a").valid)
+        assertFalse(asi.snapshot().recoveryEligible)
+        asi.observeIndependentTransport("a", 2, true, false, true)
+        assertTrue(asi.snapshot().independentNetworks.getValue("a").valid)
+        assertFalse(asi.snapshot().independentNetworks.getValue("a").queuePressure)
+
+        var proposal: AsiCoordinator.ManualBitratePlan? = null
+        for (n in 1..4) {
+            val now = n * 5_000L
+            asi.updateGroups(now, listOf(AsiCoordinator.GroupInput("a", 30, 30, 2, false)), true)
+            val sample = SustainableAbrPolicy.Sample(now, n * 625_000L, 8_000_000, 8_000_000,
+                4_000_000, true, true, 1_000_000.0, 0)
+            proposal = asi.evaluateIndependentNetwork("a", sample, "1080p", 30, true, true).independentBitrates.getValue("a")
+        }
+        val command = checkNotNull(proposal?.commandId)
+        asi.observeIndependentTransport("a", 20_000, true, false, true)
+        var calls = 0
+        assertFalse(asi.executeBitrate(20_000, "a", command) { calls++; true })
+        assertEquals(0, calls)
+        assertFalse(asi.snapshot().independentNetworks.getValue("a").valid)
+        assertFalse(asi.isBitrateTargetUncertain("a"))
+    }
+    @Test fun conflictingDuplicateEvaluationInvalidatesPriorIndependentEvidence() {
+        val asi = AsiCoordinator()
+        asi.updateGroups(1, listOf(AsiCoordinator.GroupInput("a", 30, 30, 2, false)), true)
+        val sample = SustainableAbrPolicy.Sample(1, 0, 8_000_000, 8_000_000, 4_000_000, true, false, 8_000_000.0)
+        asi.evaluateIndependentNetwork("a", sample, "1080p", 30, true, true)
+        val rejected = asi.evaluateIndependentNetwork("a", sample.copy(queuePressure = true), "1080p", 30, true, true)
+        assertEquals("REJECTED", rejected.independentBitrates.getValue("a").result)
+        assertFalse(asi.snapshot().independentNetworks.getValue("a").valid)
+        asi.observeIndependentTransport("a", 1, true, false, true)
+        assertFalse(asi.snapshot().independentNetworks.getValue("a").valid)
+        asi.resetIndependentNetwork("a", 1)
+        asi.observeIndependentTransport("a", 1, true, false, true)
+        assertFalse(asi.snapshot().independentNetworks.containsKey("a"))
+        asi.observeIndependentTransport("a", 2, true, false, true)
+        assertTrue(asi.snapshot().independentNetworks.getValue("a").valid)
+    }
+
+    @Test fun conflictingIndependentObservationRetiresLearningAndLeavesSiblingIntact() {
+        val samples = mutableListOf<AdaptiveWorkloadLearning.Sample>()
+        val asi = AsiCoordinator().nextSession(workloadObserver = { samples.add(it) })
+        asi.updateGroups(1, listOf(AsiCoordinator.GroupInput("a", 30, 30, 2, false),
+            AsiCoordinator.GroupInput("b", 30, 30, 2, false)), true)
+        asi.observeIndependentTransport("a", 1, true, false, true)
+        asi.observeIndependentTransport("b", 1, true, false, true)
+        asi.observeIndependentTransport("a", 1, true, true, true)
+        assertTrue(samples.isNotEmpty())
+        assertFalse(samples.last().unchangedBitrates)
+        assertFalse(asi.snapshot().independentNetworks.getValue("a").valid)
+        assertTrue(asi.snapshot().independentNetworks.getValue("b").valid)
+    }
+
 }
