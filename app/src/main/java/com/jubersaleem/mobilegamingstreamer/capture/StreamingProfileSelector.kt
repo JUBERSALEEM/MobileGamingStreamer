@@ -90,11 +90,22 @@ object CapabilityRules {
             return if (evidence.unclassifiedCodecs) CapabilityState.UNKNOWN else CapabilityState.UNSUPPORTED
         var anyMissing = evidence.unclassifiedCodecs
         for (encoder in evidence.hardwareAvcEncoders) {
-            val answer = encoder.sizeRate.supports(width, height, fps)
+            val answer = try { encoder.sizeRate.supports(width, height, fps) } catch (_: RuntimeException) { null }
             if (answer == true) return CapabilityState.SUPPORTED
             if (answer == null) anyMissing = true
         }
         return if (anyMissing) CapabilityState.UNKNOWN else CapabilityState.UNSUPPORTED
+    }
+
+    /** Nullable routing adapter: false is reserved for complete negative evidence.
+     * A positive is an advertisement only, not proof of simultaneous operation. */
+    fun advertisedProfileAnswer(evidence: DeviceEncoderEvidence, profile: DestinationProfile): Boolean? {
+        val (width, height) = profile.dimensions()
+        return when (advertised(evidence, width, height, DestinationProfileRules.snapFps(profile.fps))) {
+            CapabilityState.SUPPORTED -> true
+            CapabilityState.UNSUPPORTED -> false
+            CapabilityState.UNKNOWN, CapabilityState.NOT_TESTED -> null
+        }
     }
 
     /**

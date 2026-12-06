@@ -111,6 +111,24 @@ class ProductWiring(unittest.TestCase):
         self.assertIn('RtmpBroadcastService.requestAutoBitrate', activity)
         self.assertIn('receiver playback remain unverified', read('capture/AsiControlFeed.kt'))
 
+    def test_startup_unknown_evidence_reaches_routing_and_joint_admission(self):
+        activity = read('MainActivity.kt')
+        routing = read('capture/DestinationRouting.kt')
+        selector = read('capture/StreamingProfileSelector.kt')
+        service = read('capture/RtmpBroadcastService.kt')
+        engine = read('capture/DualOutputEngine.kt')
+        pipeline = read('capture/OutputPipeline.kt')
+        self.assertIn('CapabilityRules.advertisedProfileAnswer(encoderEvidence, profile)', activity)
+        self.assertIn('capabilityProbe: (DestinationProfile) -> Boolean?', routing)
+        self.assertIn('Refusal.UnverifiedOutput', routing)
+        self.assertIn('catch (_: RuntimeException) { null }', selector)
+        start = service.index('private fun startDual', 0) if 'private fun startDual' in service else service.index('val iframeSeconds = EncoderConfig.iframeOrDefault', service.index('independent.firstOrNull { it.url.isBlank() }'))
+        preceding = service[service.index('independent.firstOrNull { it.url.isBlank() }'):service.index('val iframeSeconds = EncoderConfig.iframeOrDefault', start)]
+        self.assertNotIn('isComboSupported', preceding)
+        self.assertIn('EncoderWorkloadReader.evaluate(', engine)
+        self.assertIn('listSurfaceAvcEncodersDetailed()', pipeline)
+        self.assertIn('configuration could not be verified', pipeline)
+
     def test_projection_diagnostic_receiver_has_explicit_export_policy(self):
         activity = pathlib.Path(__file__).resolve().parents[1] / 'app/src/debug/java/com/jubersaleem/mobilegamingstreamer/scene/ProjectionProbeActivity.kt'
         source = activity.read_text()

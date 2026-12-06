@@ -107,6 +107,14 @@ class StreamingProfileSelectorTest {
     }
 
     @Test
+    fun throwingCodecQueryIsUnknownAndDoesNotHideAnotherPositive() {
+        val broken = encoder({ _, _, _ -> throw IllegalStateException("unreadable") })
+        assertEquals(CapabilityState.UNKNOWN, CapabilityRules.advertised(device(broken), 1920, 1080, 30))
+        assertEquals(CapabilityState.UNKNOWN, CapabilityRules.advertised(device(broken, encoder({ _, _, _ -> false })), 1920, 1080, 30))
+        assertEquals(CapabilityState.SUPPORTED, CapabilityRules.advertised(device(broken, encoder({ _, _, _ -> true })), 1920, 1080, 30))
+    }
+
+    @Test
     fun oneYesAnswerOutweighsMissingAnswers() {
         val evidence = device(encoder({ _, _, _ -> null }), encoder(budget(px2k, 60)))
         assertEquals(CapabilityState.SUPPORTED, CapabilityRules.advertised(evidence, 2560, 1440, 60))
@@ -456,6 +464,23 @@ class StreamingProfileSelectorTest {
         val refusal = report.refusal()
         assertNotNull(refusal)
         assertTrue(refusal?.second.orEmpty(), refusal?.second.orEmpty().contains("encoder"))
+    }
+
+    @Test
+    fun selectionAndRoutingPreserveUnknownAndRejectOnlyUnsupportedEvidence() {
+        val requests = listOf(StreamRequest("a", "A", profile("1080p", 60)),
+            StreamRequest("b", "B", profile("1080p", 60, portrait = true)))
+        val unknown = device(readable = false)
+        val report = StreamingProfileSelector.selectAll(requests, StreamingMode.AUTO, unknown)
+        assertTrue(report.selections.all { it.state == CapabilityState.UNKNOWN })
+        val routed = DestinationRouting.route(report.selections.map {
+            DestinationRouting.Requested(it.destinationId, it.label, it.selected!!, true)
+        }, capabilityProbe = { CapabilityRules.advertisedProfileAnswer(unknown, it) })
+        assertTrue(routed.refusal is DestinationRouting.Refusal.UnverifiedOutput)
+        val declined = device(encoder({ _, _, _ -> false }))
+        assertEquals(false, CapabilityRules.advertisedProfileAnswer(declined, requests.first().profile))
+        val confirmed = device(encoder({ _, _, _ -> true }))
+        assertEquals(true, CapabilityRules.advertisedProfileAnswer(confirmed, requests.first().profile))
     }
 
     @Test

@@ -296,6 +296,30 @@ class DestinationRoutingTest {
     }
 
     @Test
+    fun unreadableOrThrowingIndependentProbeIsNotReportedUnsupported() {
+        val requests = listOf(req("youtube", "YouTube", landscape()), req("default", "RTMP", portrait()))
+        for (probe in listOf<(DestinationProfile) -> Boolean?>(
+            { profile -> if (profile.orientation == OutputOrientation.PORTRAIT) null else true },
+            { profile -> if (profile.orientation == OutputOrientation.PORTRAIT) throw IllegalStateException() else true }
+        )) {
+            val result = DestinationRouting.route(requests, capabilityProbe = probe)
+            assertFalse(result.isStartable)
+            assertTrue(result.bound.isEmpty())
+            val refusal = result.refusal as DestinationRouting.Refusal.UnverifiedOutput
+            assertEquals("RTMP", refusal.label)
+            assertTrue(refusal.describe().contains("could not be verified"))
+            assertFalse(refusal.describe().contains("cannot encode"))
+        }
+    }
+
+    @Test
+    fun missingEvidenceDoesNotBlockSingleSharedPreparePath() {
+        val result = DestinationRouting.route(listOf(req("one", "One", landscape())), capabilityProbe = { null })
+        assertTrue(result.isStartable)
+        assertEquals(DestinationRouting.Route.SHARED_ENCODER, result.bound.single().route)
+    }
+
+    @Test
     fun aRefusedSessionNeverReportsASharedEncoderSizeItDoesNotSend() {
         val routed = DestinationRouting.route(
             listOf(

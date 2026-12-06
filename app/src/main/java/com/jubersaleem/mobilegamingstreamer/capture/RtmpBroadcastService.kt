@@ -2482,19 +2482,9 @@ class RtmpBroadcastService : Service() {
             return refuseDualStart("${entry.label} has no stream URL")
         }
 
-        val encoders = EncoderCapabilityProbe.listSurfaceAvcEncoders()
-        if (encoders.isEmpty()) return refuseDualStart("this device has no hardware H.264 encoder")
-        independent.firstOrNull { entry ->
-            val (w, h) = entry.dimensions()
-            !EncoderCapabilityProbe.isComboSupported(
-                encoders, w, h, DestinationProfileRules.snapFps(entry.fps)
-            )
-        }?.let { entry ->
-            val (w, h) = entry.dimensions()
-            val fps = DestinationProfileRules.snapFps(entry.fps)
-            return refuseDualStart("${entry.label} needs ${w}x$h at $fps fps, which this device cannot encode")
-        }
-
+        // The engine performs one joint tri-state workload admission before any
+        // EGL or codec allocation. Do not pre-empt it with a second boolean
+        // codec probe: unreadable capabilities are not proof of unsupported.
         com.jubersaleem.mobilegamingstreamer.scene.ReferenceScenes.beginProgrammes(this, independent.map { it.toProfile() })
         val composition = com.arcstream.studio.engine.BroadcastSceneHolder.programmeScene()
         val sourceWidth = composition.aspect.width

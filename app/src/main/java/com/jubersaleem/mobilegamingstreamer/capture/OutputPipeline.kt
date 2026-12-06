@@ -228,10 +228,18 @@ class OutputPipeline(
         }
         val active = try {
             // A generic MIME lookup can choose software despite hardware preflight.
-            val hardware = EncoderCapabilityProbe.listSurfaceAvcEncoders().firstOrNull {
-                (encoderName.isBlank() || it.name == encoderName) &&
-                    EncoderCapabilityProbe.isComboSupported(listOf(it), width, height, fps)
-            } ?: throw IllegalStateException("No matching hardware H.264 encoder for ${width}x$height@$fps")
+            val discovered = EncoderCapabilityProbe.listSurfaceAvcEncodersDetailed()
+            val eligible = discovered.encoders.filter { encoderName.isBlank() || it.name == encoderName }
+            var unknown = !discovered.complete
+            val hardware = eligible.firstOrNull {
+                when (EncoderCapabilityProbe.comboAnswer(listOf(it), width, height, fps)) {
+                    true -> true
+                    false -> false
+                    null -> { unknown = true; false }
+                }
+            } ?: throw IllegalStateException(if (unknown)
+                "Hardware H.264 configuration could not be verified for ${width}x$height@$fps"
+                else "No matching hardware H.264 encoder advertises ${width}x$height@$fps")
             MediaCodec.createByCodecName(hardware.name)
         } catch (error: Exception) {
             lastError = "encoder create failed: " + (error.message ?: "unknown")

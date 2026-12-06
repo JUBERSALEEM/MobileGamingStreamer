@@ -96,6 +96,13 @@ object DestinationRouting {
                     "or lower frame rate for $label."
         }
 
+        /** Codec evidence is missing, not a finding that the profile is unsupported. */
+        data class UnverifiedOutput(val label: String, val width: Int, val height: Int, val fps: Int) : Refusal {
+            override fun describe(): String =
+                "$label: encoder support for ${width}x$height at $fps fps could not be verified. " +
+                    "Independent outputs need a confirmed hardware assignment; nothing was lowered."
+        }
+
         /**
          * Two targets would publish to the same YouTube ingest or stream key,
          * or a destination is set up in a way YouTube rejects. The reason
@@ -154,13 +161,13 @@ object DestinationRouting {
     /**
      * Route a session.
      *
-     * @param capabilityProbe true when the device reports that a profile is
-     *   encodable. Applied to every distinct profile of an INDEPENDENT
-     *   session. The shared single-output path keeps its existing checks.
+     * @param capabilityProbe true for a positive advertisement, false only for a
+     *   complete negative, null for missing evidence. Independent admission
+     *   requires a confirmed assignment; shared startup keeps its prepare checks.
      */
     fun route(
         requested: List<Requested>,
-        capabilityProbe: (DestinationProfile) -> Boolean = { true }
+        capabilityProbe: (DestinationProfile) -> Boolean? = { true }
     ): Routed {
         if (requested.isEmpty()) {
             return Routed(emptyList(), Refusal.NoDestinations)
@@ -211,14 +218,13 @@ object DestinationRouting {
         // first one that is not, by name. Never fall back to the shared encoder.
         for (group in groups) {
             val profile = group.first().profile
-            if (!capabilityProbe(profile)) {
+            val answer = try { capabilityProbe(profile) } catch (_: RuntimeException) { null }
+            if (answer != true) {
                 val (w, h) = profile.dimensions()
-                return Routed(
-                    emptyList(),
-                    Refusal.UnsupportedOutput(
-                        group.first().label, w, h, DestinationProfileRules.snapFps(profile.fps)
-                    )
-                )
+                val fps = DestinationProfileRules.snapFps(profile.fps)
+                return Routed(emptyList(), if (answer == false)
+                    Refusal.UnsupportedOutput(group.first().label, w, h, fps)
+                else Refusal.UnverifiedOutput(group.first().label, w, h, fps))
             }
         }
 

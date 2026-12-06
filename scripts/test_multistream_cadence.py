@@ -44,7 +44,9 @@ class MultistreamCadenceWiring(unittest.TestCase):
 
     def test_dual_output_cannot_fall_back_to_software_codec(self):
         text = (APP / 'capture/OutputPipeline.kt').read_text()
-        self.assertIn('EncoderCapabilityProbe.listSurfaceAvcEncoders()', text)
+        self.assertIn('EncoderCapabilityProbe.listSurfaceAvcEncodersDetailed()', text)
+        self.assertIn('EncoderCapabilityProbe.comboAnswer(listOf(it), width, height, fps)', text)
+        self.assertIn('Hardware H.264 configuration could not be verified', text)
         self.assertIn('MediaCodec.createByCodecName(hardware.name)', text)
         self.assertNotIn('MediaCodec.createEncoderByType(', text)
 

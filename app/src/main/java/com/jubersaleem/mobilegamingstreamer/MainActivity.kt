@@ -43,6 +43,7 @@ import com.jubersaleem.mobilegamingstreamer.capture.VisualQualityPolicy
 import com.jubersaleem.mobilegamingstreamer.capture.VisualQualitySettings
 import com.jubersaleem.mobilegamingstreamer.capture.StreamHealth
 import com.jubersaleem.mobilegamingstreamer.capture.CapabilityState
+import com.jubersaleem.mobilegamingstreamer.capture.CapabilityRules
 import com.jubersaleem.mobilegamingstreamer.capture.VideoCapabilityGate
 import com.jubersaleem.mobilegamingstreamer.chat.ChatBus
 import com.jubersaleem.mobilegamingstreamer.chat.ChatDeviceAuth
@@ -2649,19 +2650,13 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * Whether this device can encode one profile. Read once per resolution
-     * from the platform codec list, so the refusal happens before the service
-     * is started rather than after it.
+     * Tri-state advertised capability for independent routing. Unknown safely
+     * blocks a joint assignment without claiming the profile is unsupported.
      */
-    private fun liveCapabilityProbe(): (DestinationProfile) -> Boolean {
-        val encoders = EncoderCapabilityProbe.listSurfaceAvcEncoders()
-        return { profile ->
-            val (w, h) = profile.dimensions()
-            encoders.isNotEmpty() &&
-                EncoderCapabilityProbe.isComboSupported(
-                    encoders, w, h, DestinationProfileRules.snapFps(profile.fps)
-                )
-        }
+    private fun liveCapabilityProbe(): (DestinationProfile) -> Boolean? {
+        // Use the same tri-state evidence as profile selection. A failed codec
+        // enumeration or unreadable answer must not become "unsupported".
+        return { profile -> CapabilityRules.advertisedProfileAnswer(encoderEvidence, profile) }
     }
 
     private fun provisioningNowIso(): String {
