@@ -212,6 +212,7 @@ internal class DualOutputEngine(
                 producing && (count > previous || measured.pressured), recoveryEvidenceClear = measured.recoveryClear,
                 localEvidence = measured.state, appliedFps = workloadTargets[pipeline.id] ?: pipeline.output.fps,
                 sceneRevision = com.jubersaleem.mobilegamingstreamer.scene.ReferenceScenes.programmeRevision,
+                captureWidth = sourceWidth, captureHeight = sourceHeight,
                 encodedCadence = window?.let { EncoderCadenceTracker.Observation(it.endMs,
                     it.endMs - it.startMs, it.frames, it.fps) })
         }

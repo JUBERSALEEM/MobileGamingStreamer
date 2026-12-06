@@ -68,12 +68,41 @@ object ThermalWorkloadMonitor {
     private var lastHeadroomMs = Long.MIN_VALUE / 2
     private var generation = 0L
     private var listener: PowerManager.OnThermalStatusChangedListener? = null
+    private var audioManager: android.media.AudioManager? = null
+    private var audioCallback: android.media.AudioDeviceCallback? = null
+    private var audioInputs: List<String>? = null
+    @Volatile internal var audioTopologyMonitored = false; private set
+    private fun audioInputSignature(manager: android.media.AudioManager): List<String> =
+        manager.getDevices(android.media.AudioManager.GET_DEVICES_INPUTS).map { "${it.id}:${it.type}" }.sorted()
+
+    private fun startAudioTopology(context: Context) {
+        val manager = context.getSystemService(Context.AUDIO_SERVICE) as? android.media.AudioManager ?: return
+        try {
+            audioInputs = audioInputSignature(manager)
+            val ticket = generation
+            val callback = object : android.media.AudioDeviceCallback() {
+                private fun changed() {
+                    if (ticket != generation) return
+                    val current = try { audioInputSignature(manager) } catch (_: RuntimeException) { null }
+                    if (current == null || current != audioInputs) AdaptiveWorkloadStore.retire()
+                    audioInputs = current
+                    if (current == null) audioTopologyMonitored = false
+                }
+                override fun onAudioDevicesAdded(addedDevices: Array<out android.media.AudioDeviceInfo>) = changed()
+                override fun onAudioDevicesRemoved(removedDevices: Array<out android.media.AudioDeviceInfo>) = changed()
+            }
+            manager.registerAudioDeviceCallback(callback, android.os.Handler(android.os.Looper.getMainLooper()))
+            audioManager = manager; audioCallback = callback; audioTopologyMonitored = true
+        } catch (_: RuntimeException) { audioInputs = null; audioTopologyMonitored = false }
+    }
+
 
     /** Called from the service main thread. Idempotent, no Activity retained. */
     fun start(context: Context) {
         stop()
         power = context.applicationContext.getSystemService(PowerManager::class.java)
         activityManager = context.applicationContext.getSystemService(android.app.ActivityManager::class.java)
+        startAudioTopology(context.applicationContext)
         val ticket = generation
         val observer = PowerManager.OnThermalStatusChangedListener { value ->
             if (ticket == generation) status = value
@@ -88,7 +117,10 @@ object ThermalWorkloadMonitor {
 
     /** Called on the service thread only after the previous capture owner has released. */
     internal fun beginSession() {
-        val next = asi.nextSession(nextObserver(active = true))
+        lateinit var next: AsiCoordinator
+        next = asi.nextSession(nextObserver(active = true)) { sample ->
+            AdaptiveWorkloadStore.observe(next.sessionId, sample)
+        }
         // The old coordinator is retired before clearing its published values.
         // Its render callbacks cannot republish after nextSession returns.
         encodedCaps = EncodedCaps(next.sessionId, emptyList())
@@ -102,6 +134,7 @@ object ThermalWorkloadMonitor {
     /** Invalidate both control and presentation before native teardown. */
     internal fun retireSession() {
         asi.retire()
+        AdaptiveWorkloadStore.retire()
         controlFeed.begin(false)
         outputEvidenceMutable.value = null
         outputMutable.value = emptyMap()
@@ -146,10 +179,13 @@ object ThermalWorkloadMonitor {
             try { power?.removeThermalStatusListener(observer) } catch (_: RuntimeException) { }
         }
         listener = null
+        audioCallback?.let { callback -> try { audioManager?.unregisterAudioDeviceCallback(callback) } catch (_: RuntimeException) { } }
+        audioCallback = null; audioManager = null; audioInputs = null; audioTopologyMonitored = false
         power = null; activityManager = null; lastMemoryMs = Long.MIN_VALUE / 2
         status = null; headroom = null
         lastHeadroomMs = Long.MIN_VALUE / 2
         asi.retire()
+        AdaptiveWorkloadStore.retire()
         autoBitrateMutable.value = null
         outputEvidenceMutable.value = null
         observation = Observation(null, 0L); outputMutable.value = emptyMap(); encodedCaps = EncodedCaps(0, emptyList()); captureFreshnessState = "NOT_MEASURED"

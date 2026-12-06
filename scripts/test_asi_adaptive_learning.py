@@ -1,0 +1,40 @@
+#!/usr/bin/env python3
+"""Compile and run real ASI/controller/learning code on the local JVM.
+Requires MGS_KOTLIN_TOOLS or .cache/kotlin-tools; not an Android build or device test.
+"""
+from pathlib import Path
+import glob
+import os
+import subprocess
+import tempfile
+
+root = Path(__file__).resolve().parents[1]
+tools = Path(os.environ.get('MGS_KOTLIN_TOOLS', root / '.cache/kotlin-tools'))
+java = tools / 'jdk4py/java-runtime/bin/java'
+jars = tools / 'run_kotlin_kernel/jars'
+kernel = glob.glob(str(jars / '*all.jar'))
+stdlib = glob.glob(str(jars / 'kotlin-stdlib-*.jar'))
+if not java.is_file() or not kernel or not stdlib:
+    raise SystemExit('Missing local JVM/Kotlin compiler. No checks executed.')
+out = root / 'tools/jvm-harness/out/asi-adaptive-learning'
+out.mkdir(parents=True, exist_ok=True)
+classes = Path(tempfile.mkdtemp(prefix='classes-', dir=out))
+base = root / 'app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture'
+test = root / 'app/src/test/java/com/jubersaleem/mobilegamingstreamer/capture'
+main = '''AdaptiveWorkloadLearning StartupProfileFence StreamingProfileSelector EncoderConfig EncoderGroupPlan
+DualOutputPlan AsiCoordinator AsiControlFeed AsiControlModel AsiAutoControlGate AsiManualBitrateActuation
+BitratePolicy EncodedWorkloadGovernor EncoderCadenceTracker EncoderOutputEvidence IndependentSmartAuto
+RuntimeWorkloadEvidence LocalWorkloadQualification FpsOutputEffect PerOutputThermalPolicy StreamHealthState
+SharedEncoderSmartAuto SharedNetworkHealth StreamHealthMonitor SustainableAbrPolicy ThermalWorkloadPolicy'''.split()
+tests = '''AdaptiveWorkloadLearningTest AsiAutoControlGateTest AsiCommandExecutionTest AsiControlFeedTest
+AsiCoordinatorTest AsiManualBitrateActuationTest AsiMemoryPreviewTest AsiWorkloadIntegrationTest
+EncoderOutputEvidenceTest EncoderCadenceTrackerTest IndependentSmartAutoTest RuntimeWorkloadEvidenceTest
+LocalWorkloadQualificationTest FpsOutputEffectTest SharedEncoderSmartAutoTest SharedNetworkHealthTest
+SharedSocketAdaptationTest StreamHealthMonitorTest SustainableAbrPolicyTest'''.split()
+files = [base / (name + '.kt') for name in main] + [test / (name + '.kt') for name in tests]
+files += [base.parent / 'destinations/DestinationProfile.kt',
+          root / 'rtmp-transport/src/main/java/com/pedro/rtmp/rtmp/DeliveryStats.kt',
+          root / 'tools/jvm-harness/stubs/JunitStub.kt', root / 'tools/jvm-harness/Runner.kt']
+subprocess.run([str(java), '-Xmx2g', '-cp', kernel[0], 'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler',
+                '-no-stdlib', '-no-reflect', '-cp', stdlib[0], '-d', str(classes)] + list(map(str, files)), check=True, cwd=root)
+subprocess.run([str(java), '-cp', str(classes) + ':' + stdlib[0], 'RunnerKt', str(classes)], check=True, cwd=root)

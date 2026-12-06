@@ -46,8 +46,15 @@ internal object NativeScenePreviewRegistry {
         @Synchronized fun close() { if (open) { open = false; release() } }
     }
     private val current = AtomicReference<Request?>()
-    fun attach(request: Request) { current.getAndSet(request)?.close() }
-    fun detach(request: Request) { current.compareAndSet(request, null); request.close() }
+    fun attach(request: Request) {
+        AdaptiveWorkloadStore.retire()
+        current.getAndSet(request)?.close()
+    }
+    fun detach(request: Request) {
+        if (current.compareAndSet(request, null)) AdaptiveWorkloadStore.retire()
+        request.close()
+    }
+    fun isAttached(): Boolean = current.get()?.open == true
     fun acquire(): Request? = current.get()?.takeIf { it.retain() }
 }
 

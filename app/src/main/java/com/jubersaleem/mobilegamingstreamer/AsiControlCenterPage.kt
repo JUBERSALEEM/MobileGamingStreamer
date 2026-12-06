@@ -18,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.jubersaleem.mobilegamingstreamer.capture.AsiControlModel
+import com.jubersaleem.mobilegamingstreamer.capture.AdaptiveWorkloadStore
 import com.jubersaleem.mobilegamingstreamer.capture.CapabilityState
 import com.jubersaleem.mobilegamingstreamer.capture.StreamingMode
 import com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor
@@ -35,6 +36,7 @@ internal fun AsiControlCenterPage(sessionPresent: Boolean, mode: StreamingMode, 
     val snapshot by ThermalWorkloadMonitor.asiControl.collectAsState()
     val actualAuto by ThermalWorkloadMonitor.autoBitrate.collectAsState()
     val outputEvidence by ThermalWorkloadMonitor.outputEvidence.collectAsState()
+    val learningStatus by AdaptiveWorkloadStore.status.collectAsState()
     var now by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
     LaunchedEffect(sessionPresent) {
         now = SystemClock.elapsedRealtime()
@@ -68,6 +70,9 @@ internal fun AsiControlCenterPage(sessionPresent: Boolean, mode: StreamingMode, 
                 CapabilityState.NOT_TESTED -> "Not tested"
             })
         }, "Latest editor probe only; orientation and output profiles may differ. Advertisement is not sustained-workload qualification.")
+        AsiSection("Local startup experience", listOf(AsiControlModel.Row("This session",
+            if (sessionPresent) learningStatus else "No active learning session")),
+            "Smart Auto may use matching local pressure and a prior two-minute local progress window for six hours. This is not a device, audio or receiver certification; changing scene, audio, preview or bitrate can invalidate learning.")
         AsiSection("Protection signals", view.signals, "Local observations only; transport writes do not verify receiver playback.")
         AsiSection("Current workload", view.workload + listOf(
             AsiControlModel.Row("Configured outputs", configuredOutput?.takeIf { it.isNotBlank() } ?: "Not configured"),

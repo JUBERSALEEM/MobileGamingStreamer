@@ -1,0 +1,225 @@
+package com.jubersaleem.mobilegamingstreamer.capture
+
+import com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfile
+import com.jubersaleem.mobilegamingstreamer.destinations.OutputOrientation
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class AdaptiveWorkloadLearningTest {
+    private val device = DeviceEncoderEvidence(true, listOf(AvcEncoderFacts("hardware", SizeRateQuery { _, _, _ -> true }, 4)))
+    private val settings = StartupSessionSettings("BOTH", 2, "STANDARD", "0,0,0")
+    private val request = StreamRequest("a", "First", DestinationProfile(quality = "1080p", fps = 60))
+    private fun key(rows: List<StreamingSelection>, scene: String = "stable scene", setting: StartupSessionSettings = settings): String? =
+        AdaptiveWorkloadKey.create(rows.map { AdaptiveWorkloadKey.Output(it.destinationId, it.selected!!, scene) }, setting, "build-1")
+    private fun sample(now: Long, state: RuntimeWorkloadEvidence.State, fps: Int = 60,
+        ids: List<String> = listOf("shared"), scene: Long = 7) = AdaptiveWorkloadLearning.Sample(now,
+        ids.map { AdaptiveWorkloadLearning.Group(it, fps, fps, scene, state) }, true, true,
+        AsiCoordinator.Risk.CLEAR, AsiCoordinator.Risk.CLEAR, true)
+    private fun collect(state: RuntimeWorkloadEvidence.State, duration: Long, ids: List<String>): AdaptiveWorkloadLearning.Observation? {
+        val collector = AdaptiveWorkloadLearning.Collector(ids.toSet())
+        var result: AdaptiveWorkloadLearning.Observation? = null
+        for (now in 0L..duration step 2_000) result = collector.observe(sample(now, state, ids = ids)) ?: result
+        return result
+    }
+
+    @Test fun realWindowsInfluenceTheRealWholeSessionStartupSelection() {
+        assertEquals(AdaptiveWorkloadLearning.Observation.PRESSURE, collect(RuntimeWorkloadEvidence.State.PRESSURED, 6_000, listOf("shared")))
+        assertEquals(AdaptiveWorkloadLearning.Observation.LOCAL_WINDOW, collect(RuntimeWorkloadEvidence.State.LOCAL_PROGRESS, 120_000, listOf("shared")))
+        val base = StreamingProfileSelector.selectAll(listOf(request), StreamingMode.AUTO, device)
+        val lower = StreamingProfileSelector.selectAll(listOf(request.copy(profile = request.profile.copy(fps = 30))), StreamingMode.AUTO, device)
+        val now = 9_000_000L
+        val records = listOf(AdaptiveWorkloadLearning.Record(key(base.selections)!!, AdaptiveWorkloadLearning.Observation.PRESSURE, now - 1_000, setOf(AdaptiveWorkloadLearning.groupDigest("shared"))),
+            AdaptiveWorkloadLearning.Record(key(lower.selections)!!, AdaptiveWorkloadLearning.Observation.LOCAL_WINDOW, now - 2_000))
+        val roundtrip = AdaptiveWorkloadLearning.decode(AdaptiveWorkloadLearning.encode(records, now), now)
+        val selected = ExperienceDrivenStartup.select(listOf(request), StreamingMode.AUTO, device, StartupPreflightConditions(), roundtrip, now, ::keyDefault)
+        assertEquals(30, selected.selections.single().selected!!.fps)
+        assertEquals(request.profile, selected.selections.single().requested)
+        assertTrue(selected.selections.single().reason.contains("not certified"))
+        assertEquals(60, ExperienceDrivenStartup.select(listOf(request), StreamingMode.CUSTOM, device,
+            StartupPreflightConditions(), roundtrip, now, ::keyDefault).selections.single().selected!!.fps)
+        assertEquals(60, ExperienceDrivenStartup.select(listOf(request), StreamingMode.AUTO, device,
+            StartupPreflightConditions(), roundtrip, now + AdaptiveWorkloadLearning.MAX_AGE_MS + 1, ::keyDefault).selections.single().selected!!.fps)
+    }
+    private fun keyDefault(rows: List<StreamingSelection>) = key(rows)
+
+    @Test fun independentGroupsRequireTheWholeTopologyAndRealDemand() {
+        val c = AdaptiveWorkloadLearning.Collector(setOf("a", "b"))
+        for (t in 0L..140_000 step 2_000) assertNull(c.observe(sample(t, RuntimeWorkloadEvidence.State.OBSERVED_SUSTAINED, ids = listOf("a"))))
+        for (t in 142_000L..260_000 step 2_000) assertNull(c.observe(sample(t, RuntimeWorkloadEvidence.State.OBSERVED_SUSTAINED, ids = listOf("a", "b"))))
+        assertEquals(AdaptiveWorkloadLearning.Observation.LOCAL_WINDOW,
+            c.observe(sample(262_000, RuntimeWorkloadEvidence.State.OBSERVED_SUSTAINED, ids = listOf("a", "b"))))
+        val sparse = AdaptiveWorkloadLearning.Collector(setOf("shared"))
+        for (t in 0L..200_000 step 2_000) assertNull(sparse.observe(sample(t, RuntimeWorkloadEvidence.State.UNKNOWN)))
+    }
+
+    @Test fun oneSharedEncoderAdaptsAllOfItsDestinationsTogether() {
+        val second = StreamRequest("b", "Second", request.profile)
+        val requests = listOf(request, second)
+        val high = StreamingProfileSelector.selectAll(requests, StreamingMode.AUTO, device)
+        val lowRequests = requests.map { it.copy(profile = it.profile.copy(fps = 30)) }
+        val low = StreamingProfileSelector.selectAll(lowRequests, StreamingMode.AUTO, device)
+        val now = 10_000L
+        val records = listOf(AdaptiveWorkloadLearning.Record(key(high.selections)!!,
+            AdaptiveWorkloadLearning.Observation.PRESSURE, now - 1, setOf(AdaptiveWorkloadLearning.groupDigest("shared"))),
+            AdaptiveWorkloadLearning.Record(key(low.selections)!!, AdaptiveWorkloadLearning.Observation.LOCAL_WINDOW, now - 2))
+        val decision = ExperienceDrivenStartup.select(requests, StreamingMode.AUTO, device,
+            StartupPreflightConditions(), records, now, ::keyDefault)
+        assertEquals(listOf(30, 30), decision.selections.map { it.selected!!.fps })
+        assertEquals(listOf(60, 60), decision.selections.map { it.requested.fps })
+    }
+
+    @Test fun sustainedRequalificationSupersedesOldPressureAndCanObservePressureAgain() {
+        val c = AdaptiveWorkloadLearning.Collector(setOf("shared"))
+        assertEquals(AdaptiveWorkloadLearning.Observation.PRESSURE,
+            c.observe(sample(0, RuntimeWorkloadEvidence.State.PRESSURED)))
+        for (t in 2_000L..120_000L step 2_000) assertNull(c.observe(sample(t, RuntimeWorkloadEvidence.State.LOCAL_PROGRESS)))
+        assertEquals(AdaptiveWorkloadLearning.Observation.LOCAL_WINDOW,
+            c.observe(sample(122_000, RuntimeWorkloadEvidence.State.LOCAL_PROGRESS)))
+        assertEquals(AdaptiveWorkloadLearning.Observation.PRESSURE,
+            c.observe(sample(124_000, RuntimeWorkloadEvidence.State.PRESSURED)))
+        assertNull(c.observe(sample(126_000, RuntimeWorkloadEvidence.State.PRESSURED)))
+    }
+
+    @Test fun resizedCaptureCannotBeAttributedToTheOriginalContext() {
+        val c = AdaptiveWorkloadLearning.Collector(setOf("shared"), 1920 to 1080)
+        val before = sample(0, RuntimeWorkloadEvidence.State.LOCAL_PROGRESS).let {
+            it.copy(groups = it.groups.map { group -> group.copy(captureWidth = 1920, captureHeight = 1080) })
+        }
+        assertNull(c.observe(before))
+        val resized = before.copy(atMs = 2_000, groups = before.groups.map { it.copy(captureWidth = 1280, captureHeight = 720) })
+        assertNull(c.observe(resized))
+        assertFalse(c.active)
+        for (t in 4_000L..140_000 step 2_000) assertNull(c.observe(before.copy(atMs = t)))
+    }
+
+    @Test fun independentPressureDoesNotLowerAHealthySibling() {
+        val second = StreamRequest("b", "Second", request.profile.copy(orientation = OutputOrientation.PORTRAIT))
+        val requests = listOf(request, second)
+        val high = StreamingProfileSelector.selectAll(requests, StreamingMode.AUTO, device)
+        val lowRequests = listOf(request.copy(profile = request.profile.copy(fps = 30)), second)
+        val low = StreamingProfileSelector.selectAll(lowRequests, StreamingMode.AUTO, device)
+        val now = 10_000L
+        val records = listOf(AdaptiveWorkloadLearning.Record(key(high.selections)!!,
+            AdaptiveWorkloadLearning.Observation.PRESSURE, now - 1,
+            setOf(AdaptiveWorkloadLearning.groupDigest("a"))),
+            AdaptiveWorkloadLearning.Record(key(low.selections)!!, AdaptiveWorkloadLearning.Observation.LOCAL_WINDOW, now - 2))
+        val decision = ExperienceDrivenStartup.select(requests, StreamingMode.AUTO, device,
+            StartupPreflightConditions(), records, now, ::keyDefault)
+        assertEquals(30, decision.selections[0].selected!!.fps)
+        assertEquals(60, decision.selections[1].selected!!.fps)
+        assertEquals(second.profile, decision.selections[1].requested)
+    }
+
+    @Test fun interruptedOrChangedContextsNeverTeachAStaleProfile() {
+        val c = AdaptiveWorkloadLearning.Collector(setOf("shared"))
+        c.observe(sample(0, RuntimeWorkloadEvidence.State.PRESSURED))
+        assertNull(c.observe(sample(2_000, RuntimeWorkloadEvidence.State.PRESSURED).copy(network = AsiCoordinator.Risk.UNKNOWN)))
+        assertNull(c.observe(sample(4_000, RuntimeWorkloadEvidence.State.PRESSURED, scene = 8)))
+        for (t in 6_000L..20_000 step 2_000) assertNull(c.observe(sample(t, RuntimeWorkloadEvidence.State.PRESSURED, scene = 8)))
+        val changed = AdaptiveWorkloadLearning.Collector(setOf("shared"))
+        changed.observe(sample(0, RuntimeWorkloadEvidence.State.LOCAL_PROGRESS))
+        changed.observe(sample(2_000, RuntimeWorkloadEvidence.State.LOCAL_PROGRESS).copy(unchangedBitrates = false))
+        for (t in 4_000L..140_000 step 2_000) assertNull(changed.observe(sample(t, RuntimeWorkloadEvidence.State.LOCAL_PROGRESS)))
+    }
+
+    @Test fun coordinatorFeedsTheSamePressureToLearningAndExecutesRuntimeReduction() {
+        val collector = AdaptiveWorkloadLearning.Collector(setOf("a"))
+        val seen = mutableListOf<AdaptiveWorkloadLearning.Observation>()
+        val asi = AsiCoordinator().nextSession(workloadObserver = { sample ->
+            collector.observe(sample)?.let { seen.add(it) }
+        })
+        var appliedFps = 60
+        for (t in 0L..14_000 step 2_000) {
+            asi.observeMemory(t, false)
+            asi.evaluateThermal(t, 0, t, .2f, t)
+            asi.observeIndependentTransport("a", t, true, false, true)
+            val evaluation = asi.evaluateWorkload(t, listOf(AsiCoordinator.WorkloadSample(
+                "a", 60, 1920L * 1080 * 60, true,
+                localEvidence = RuntimeWorkloadEvidence.State.PRESSURED,
+                appliedFps = appliedFps, sceneRevision = 7)), true)
+            asi.executeWorkload(evaluation, { t }) { appliedFps = it.plan.groups.getValue("a").commandedFps }
+        }
+        assertTrue(seen.contains(AdaptiveWorkloadLearning.Observation.PRESSURE))
+        assertEquals(30, appliedFps)
+        val count = seen.size
+        asi.retire()
+        asi.evaluateWorkload(16_000, listOf(AsiCoordinator.WorkloadSample("a", 60, 100, true,
+            localEvidence = RuntimeWorkloadEvidence.State.PRESSURED)), true)
+        assertEquals(count, seen.size)
+    }
+
+    @Test fun twoObservedSessionsDriveAReviewedStartupWithoutOverridingManualMode() {
+        val second = StreamRequest("b", "Second", request.profile.copy(orientation = OutputOrientation.PORTRAIT))
+        val requests = listOf(request, second)
+        val high = StreamingProfileSelector.selectAll(requests, StreamingMode.AUTO, device)
+        val low = StreamingProfileSelector.selectAll(listOf(request.copy(profile = request.profile.copy(fps = 30)), second), StreamingMode.AUTO, device)
+        val now = 1_000_000L
+        val records = mutableListOf<AdaptiveWorkloadLearning.Record>()
+        fun session(fps: Int, pressured: Boolean, duration: Long, context: String) {
+            val collector = AdaptiveWorkloadLearning.Collector(setOf("a", "b"))
+            val asi = AsiCoordinator().nextSession(workloadObserver = { sample ->
+                collector.observe(sample)?.let { result -> records += AdaptiveWorkloadLearning.Record(
+                    context, result, now + sample.atMs, collector.pressuredGroups) }
+            })
+            var applied = fps
+            for (t in 0L..duration step 2_000) {
+                asi.observeMemory(t, false)
+                asi.evaluateThermal(t, 0, t, .2f, t)
+                asi.observeIndependentTransport("a", t, true, false, true)
+                asi.observeIndependentTransport("b", t, true, false, true)
+                val output = asi.evaluateWorkload(t, listOf(
+                    AsiCoordinator.WorkloadSample("a", fps, 1920L * 1080 * fps, pressured,
+                        localEvidence = if (pressured) RuntimeWorkloadEvidence.State.PRESSURED else RuntimeWorkloadEvidence.State.OBSERVED_SUSTAINED,
+                        appliedFps = applied, sceneRevision = 7),
+                    AsiCoordinator.WorkloadSample("b", 60, 1920L * 1080 * 60, false,
+                        localEvidence = RuntimeWorkloadEvidence.State.OBSERVED_SUSTAINED,
+                        appliedFps = 60, sceneRevision = 7)), true)
+                asi.executeWorkload(output, { t }) { applied = it.plan.groups.getValue("a").commandedFps }
+            }
+            asi.retire()
+        }
+        session(60, true, 14_000, key(high.selections)!!)
+        session(30, false, 124_000, key(low.selections)!!)
+        val wall = now + 125_000
+        assertEquals(setOf(AdaptiveWorkloadLearning.Observation.PRESSURE, AdaptiveWorkloadLearning.Observation.LOCAL_WINDOW), records.map { it.observation }.toSet())
+        val stored = AdaptiveWorkloadLearning.decode(AdaptiveWorkloadLearning.encode(records, wall), wall)
+        val auto = ExperienceDrivenStartup.select(requests, StreamingMode.AUTO, device,
+            StartupPreflightConditions(), stored, wall, ::keyDefault)
+        assertEquals(30, auto.selections[0].selected!!.fps)
+        assertEquals(60, auto.selections[1].selected!!.fps)
+        val manual = ExperienceDrivenStartup.select(requests, StreamingMode.CUSTOM, device,
+            StartupPreflightConditions(), stored, wall, ::keyDefault)
+        assertEquals(60, manual.selections[0].selected!!.fps)
+    }
+
+    @Test fun newerSuccessSupersedesPressureAndCandidateMustAlsoBeFresh() {
+        val high = StreamingProfileSelector.selectAll(listOf(request), StreamingMode.AUTO, device)
+        val low = StreamingProfileSelector.selectAll(listOf(request.copy(profile = request.profile.copy(fps = 30))), StreamingMode.AUTO, device)
+        val now = 10_000L
+        val highKey = key(high.selections)!!
+        val lowKey = key(low.selections)!!
+        val records = listOf(AdaptiveWorkloadLearning.Record(highKey, AdaptiveWorkloadLearning.Observation.PRESSURE, now - 5, setOf(AdaptiveWorkloadLearning.groupDigest("shared"))),
+            AdaptiveWorkloadLearning.Record(highKey, AdaptiveWorkloadLearning.Observation.LOCAL_WINDOW, now - 2),
+            AdaptiveWorkloadLearning.Record(lowKey, AdaptiveWorkloadLearning.Observation.LOCAL_WINDOW, now - 4))
+        val selected = ExperienceDrivenStartup.select(listOf(request), StreamingMode.AUTO, device,
+            StartupPreflightConditions(), records, now, ::keyDefault)
+        assertEquals(60, selected.selections.single().selected!!.fps)
+        val changedScene = ExperienceDrivenStartup.select(listOf(request), StreamingMode.AUTO, device,
+            StartupPreflightConditions(), records, now) { key(it, scene = "new programme") }
+        assertEquals(60, changedScene.selections.single().selected!!.fps)
+    }
+
+    @Test fun contextAndSafetyEvidenceMustMatchExactly() {
+        val base = StreamingProfileSelector.selectAll(listOf(request), StreamingMode.AUTO, device).selections
+        assertTrue(key(base) != key(base, scene = "different scene"))
+        assertTrue(key(base) != key(base, setting = settings.copy(audioMode = "MIC")))
+        assertTrue(key(base) != key(base.map { it.copy(selected = it.selected!!.copy(orientation = OutputOrientation.PORTRAIT)) }))
+        val c = AdaptiveWorkloadLearning.Collector(setOf("shared"))
+        for (t in 0L..140_000 step 2_000) assertNull(c.observe(sample(t, RuntimeWorkloadEvidence.State.LOCAL_PROGRESS).copy(capture = null)))
+        assertTrue(AdaptiveWorkloadLearning.decode("v1\ninvalid|LOCAL_WINDOW|1", 2).isEmpty())
+        assertFalse(AdaptiveWorkloadLearning.decode("v1\n" + "a".repeat(64) + "|LOCAL_WINDOW|20", 10).isNotEmpty())
+    }
+}

@@ -8,6 +8,7 @@ package com.jubersaleem.mobilegamingstreamer.capture
  * encoded or receiver output. A separate session gets a separate instance.
  */
 internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
+    private var onWorkload: (AdaptiveWorkloadLearning.Sample) -> Unit = {}
     enum class Risk { UNKNOWN, CLEAR, CAUTION, CRITICAL }
     enum class State { INITIALIZING, STABLE, CAUTION, ADAPTING, RECOVERING, CRITICAL }
     enum class BitrateAction { HOLD, DOWN, UP }
@@ -41,7 +42,8 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
         val hasMailbox: Boolean = true, val encodedCadence: EncoderCadenceTracker.Observation? = null,
         val recoveryEvidenceClear: Boolean = true,
         val localEvidence: RuntimeWorkloadEvidence.State? = null,
-        val appliedFps: Int = requestedFps, val sceneRevision: Long = 0)
+        val appliedFps: Int = requestedFps, val sceneRevision: Long = 0,
+        val captureWidth: Int = 0, val captureHeight: Int = 0)
     data class WorkloadEvaluation(val plan: Plan, val explanations: Map<String, String>, val accepted: Boolean = true)
     data class ThermalEvaluation(val plan: Plan, val preview: ThermalWorkloadPolicy.Budget)
     data class NetworkEvaluation(val plan: Plan, val proposalReason: String)
@@ -358,6 +360,18 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
             LocalWorkloadQualification.Group(it.id, it.pixelsPerSecond, it.requestedFps, it.appliedFps,
                 it.sceneRevision, prior.executedBitrates[it.id]?.commandId ?: 0L, evidence)
         }, captureOk, memoryClear(now), thermalRisk(now), allOutputNetworkRisk(now))
+        // Learning sees the very same session-fenced, fresh evidence as control.
+        // It must never be able to stop rendering or authorize a command.
+        try {
+            onWorkload(AdaptiveWorkloadLearning.Sample(now, samples.map {
+                val evidence = if (it.localEvidence != RuntimeWorkloadEvidence.State.PRESSURED &&
+                    (!fpsOutputEffect.clearForRecovery(it.id, now) || it.id in uncertainBitrateGroups))
+                    RuntimeWorkloadEvidence.State.UNKNOWN else it.localEvidence
+                AdaptiveWorkloadLearning.Group(it.id, it.requestedFps, it.appliedFps, it.sceneRevision, evidence,
+                    it.captureWidth, it.captureHeight)
+            }, captureOk, memoryClear(now), thermalRisk(now), allOutputNetworkRisk(now),
+                prior.executedBitrates.isEmpty() && uncertainBitrateGroups.isEmpty() && pending.isEmpty()))
+        } catch (_: Exception) { /* learning is optional, control is not */ }
         val status = thermal.status
         val statusAt = thermal.statusAtMs
         val decisions = mailboxPolicy.update(now, status, statusAt, samples.filter { it.hasMailbox }.map {
@@ -774,9 +788,11 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
             reason = if (succeeded) "Bitrate setter returned; output unverified" else "Bitrate setter failed")
     }
     /** Detach retired producer threads while preserving the preview safety history. */
-    @Synchronized fun nextSession(decisionObserver: (Plan) -> Unit = onDecision): AsiCoordinator {
+    @Synchronized fun nextSession(decisionObserver: (Plan) -> Unit = onDecision,
+        workloadObserver: (AdaptiveWorkloadLearning.Sample) -> Unit = onWorkload): AsiCoordinator {
         retire()
         return AsiCoordinator(decisionObserver).also { next ->
+            next.onWorkload = workloadObserver
             next.previewPolicy = previewPolicy.copyHistory()
             next.thermal = thermal
             next.thermalUpdateAtMs = thermalUpdateAtMs

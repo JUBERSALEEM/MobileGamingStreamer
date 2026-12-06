@@ -2658,14 +2658,9 @@ class MainActivity : ComponentActivity() {
         // Step 2: the streaming mode turns each saved profile into the configuration
         // this device advertises. A selection that cannot run stops the session with a
         // named reason. Nothing is lowered silently: each change is shown before start.
-        val report = StreamingProfileSelector.selectAll(
-            requests = requestedRaw.map { (req, _) ->
-                StreamRequest(req.destinationId, req.label, req.profile)
-            },
-            mode = streamingMode,
-            evidence = encoderEvidence,
-            conditions = startupConditions()
-        )
+        val report = selectStartupProfiles(requestedRaw.map { (req, _) ->
+            StreamRequest(req.destinationId, req.label, req.profile)
+        })
         report.refusal()?.let { (label, reason) ->
             return LiveRouting(
                 DestinationRouting.Routed(emptyList(), DestinationRouting.Refusal.InvalidProfile(label, reason)),
@@ -2901,6 +2896,20 @@ class MainActivity : ComponentActivity() {
      * A differing profile is reported here *before* the tap, which is
      * the whole point of saving profiles independently.
      */
+    /** Both review and handoff run the same whole-session experience selection. */
+    private fun selectStartupProfiles(requests: List<StreamRequest>): com.jubersaleem.mobilegamingstreamer.capture.StreamingSelectionReport {
+        val now = System.currentTimeMillis()
+        return com.jubersaleem.mobilegamingstreamer.capture.ExperienceDrivenStartup.select(
+            requests, streamingMode, encoderEvidence, startupConditions(),
+            com.jubersaleem.mobilegamingstreamer.capture.AdaptiveWorkloadStore.records(this, now), now
+        ) { selections ->
+            val profiles = selections.mapNotNull { row -> row.selected?.let { row.destinationId to it } }.toMap()
+            if (profiles.size != selections.size) null else
+                com.jubersaleem.mobilegamingstreamer.capture.AdaptiveWorkloadStore.key(
+                    this, profiles, currentStartupSessionSettings(), reviewed = false)
+        }
+    }
+
     private fun startupReviewPlan(): StartupGuideReview {
         val outputs = planOutputs(currentLiveSelection())
         val profiles = destinationProfiles()
@@ -2909,7 +2918,7 @@ class MainActivity : ComponentActivity() {
             StreamRequest(output.id, output.label,
                 dualProfileOverride(output, dualActive) ?: profiles[output.id] ?: DestinationProfile())
         }
-        val report = StreamingProfileSelector.selectAll(requests, streamingMode, encoderEvidence, startupConditions())
+        val report = selectStartupProfiles(requests)
         val requested = report.selections.mapNotNull { selection -> selection.selected?.let {
             DestinationRouting.Requested(selection.destinationId, selection.label, it, endpointConfigured = true)
         } }

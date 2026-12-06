@@ -1,0 +1,168 @@
+package com.jubersaleem.mobilegamingstreamer.capture
+
+import com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfile
+import java.security.MessageDigest
+
+/** Privacy-preserving identity of an exact reviewed workload, not a device benchmark.
+ * Neither endpoints nor scene content are stored; the digest is only local. */
+internal object AdaptiveWorkloadKey {
+    data class Output(val id: String, val profile: DestinationProfile, val scene: String)
+    fun create(outputs: List<Output>, settings: StartupSessionSettings, platform: String): String? {
+        if (outputs.isEmpty() || outputs.any { it.id.isBlank() || it.scene.isBlank() } ||
+            outputs.map { it.id }.distinct().size != outputs.size || platform.isBlank()) return null
+        val digest = MessageDigest.getInstance("SHA-256")
+        fun add(value: String) {
+            val bytes = value.toByteArray(Charsets.UTF_8)
+            digest.update(java.nio.ByteBuffer.allocate(4).putInt(bytes.size).array())
+            digest.update(bytes)
+        }
+        add("asi-local-workload-v1"); add(platform); add(settings.toString())
+        outputs.sortedBy { it.id }.forEach { add(it.id); add(it.profile.toString()); add(it.scene) }
+        return digest.digest().joinToString("") { "%02x".format(it.toInt() and 255) }
+    }
+}
+
+/** Bounded real-workload experience. Local observations are not a device capacity,
+ * uplink, receiver or audio certification. A result can only influence the exact
+ * reviewed context and expires. The session collector is owned by ASI's monitor. */
+internal object AdaptiveWorkloadLearning {
+    enum class Observation { PRESSURE, LOCAL_WINDOW }
+    data class Record(val key: String, val observation: Observation, val wallMs: Long,
+        /** Hashed encoder-group identifiers, only present on a pressure record. */
+        val pressuredGroups: Set<String> = emptySet())
+    fun groupDigest(id: String): String = MessageDigest.getInstance("SHA-256")
+        .digest(id.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it.toInt() and 255) }
+    const val MAX_AGE_MS = 6 * 60 * 60 * 1000L
+    private const val MAX_RECORDS = 32
+
+    fun valid(records: List<Record>, nowWallMs: Long): List<Record> = records.filter {
+        it.key.matches(Regex("[0-9a-f]{64}")) && it.wallMs > 0 && nowWallMs >= it.wallMs &&
+            nowWallMs - it.wallMs <= MAX_AGE_MS && it.pressuredGroups.size <= 3 &&
+            it.pressuredGroups.all { group -> group.matches(Regex("[0-9a-f]{64}")) }
+    }.sortedByDescending { it.wallMs }.distinctBy { it.key to it.observation }.take(MAX_RECORDS)
+
+    fun encode(records: List<Record>, nowWallMs: Long): String =
+        (listOf("v1") + valid(records, nowWallMs).map { "${it.key}|${it.observation.name}|${it.wallMs}|${it.pressuredGroups.sorted().joinToString(",")}" }).joinToString("\n")
+
+    fun decode(raw: String?, nowWallMs: Long): List<Record> {
+        if (raw == null || raw.length > 8192) return emptyList()
+        val lines = raw.lines()
+        if (lines.firstOrNull() != "v1") return emptyList()
+        return valid(lines.drop(1).mapNotNull { line ->
+            val fields = line.split('|')
+            if (fields.size != 4) return@mapNotNull null
+            val kind = Observation.entries.firstOrNull { it.name == fields[1] } ?: return@mapNotNull null
+            Record(fields[0], kind, fields[2].toLongOrNull() ?: return@mapNotNull null,
+                if (fields[3].isEmpty()) emptySet() else fields[3].split(',').toSet())
+        }, nowWallMs)
+    }
+
+    data class Group(val id: String, val requestedFps: Int, val appliedFps: Int,
+        val sceneRevision: Long, val evidence: RuntimeWorkloadEvidence.State?,
+        val captureWidth: Int = 0, val captureHeight: Int = 0)
+    data class Sample(val atMs: Long, val groups: List<Group>, val capture: Boolean?,
+        val memoryClear: Boolean, val thermal: AsiCoordinator.Risk, val network: AsiCoordinator.Risk,
+        val unchangedBitrates: Boolean)
+
+    /** A scene edit, bitrate command, capture interruption or context change
+     * retires the collector; old samples can never be attributed to a new setup. */
+    class Collector(private val expectedGroups: Set<String>, private val expectedCapture: Pair<Int, Int>? = null) {
+        init { require(expectedGroups.isNotEmpty() && expectedGroups.none { it.isBlank() }) }
+        private var identity: List<Triple<String, Int, Long>>? = null
+        private var last: Long? = null
+        private var goodSince: Long? = null
+        var pressuredGroups: Set<String> = emptySet(); private set
+        private var retired = false
+        val active: Boolean get() = !retired
+        private var lastEmission: Observation? = null
+        private var lastEmissionAt = 0L
+        private fun emit(kind: Observation, now: Long): Observation? {
+            if (lastEmission == kind && now - lastEmissionAt < 30 * 60_000L) return null
+            lastEmission = kind; lastEmissionAt = now
+            return kind
+        }
+        fun retire() { retired = true }
+        fun observe(sample: Sample): Observation? {
+            if (retired || sample.atMs < 0) return null
+            val groups = sample.groups.sortedBy { it.id }
+            val context = groups.map { Triple(it.id, it.requestedFps, it.sceneRevision) }
+            if (!sample.unchangedBitrates) { retire(); return null }
+            if (groups.map { it.id }.toSet() != expectedGroups || groups.map { it.id }.distinct().size != groups.size) {
+                goodSince = null; last = null; return null
+            }
+            if (groups.any { it.requestedFps <= 0 || it.appliedFps <= 0 ||
+                    expectedCapture != null && (it.captureWidth != expectedCapture.first || it.captureHeight != expectedCapture.second) }) {
+                retire(); return null
+            }
+            if (identity == null) identity = context else if (identity != context) { retire(); return null }
+            val old = last
+            if (old != null && sample.atMs <= old) { retire(); return null }
+            if (old != null && sample.atMs - old > 5_000) { goodSince = null }
+            last = sample.atMs
+            val safe = sample.capture == true && sample.memoryClear && sample.thermal == AsiCoordinator.Risk.CLEAR &&
+                sample.network == AsiCoordinator.Risk.CLEAR && groups.all { it.appliedFps == it.requestedFps }
+            if (!safe) { goodSince = null; return null }
+            val pressure = groups.any { it.evidence == RuntimeWorkloadEvidence.State.PRESSURED } &&
+                groups.all { it.evidence == RuntimeWorkloadEvidence.State.PRESSURED ||
+                    it.evidence == RuntimeWorkloadEvidence.State.OBSERVED_SUSTAINED || it.evidence == RuntimeWorkloadEvidence.State.LOCAL_PROGRESS }
+            val clear = groups.all { it.evidence == RuntimeWorkloadEvidence.State.OBSERVED_SUSTAINED ||
+                it.evidence == RuntimeWorkloadEvidence.State.LOCAL_PROGRESS }
+            if (pressure) {
+                goodSince = null
+                pressuredGroups = groups.filter { it.evidence == RuntimeWorkloadEvidence.State.PRESSURED }
+                    .map { groupDigest(it.id) }.toSet()
+                // PRESSURED already represents six continuous seconds of measured
+                // local handoff/output failure in RuntimeWorkloadEvidence.
+                emit(Observation.PRESSURE, sample.atMs)?.let { return it }
+            }
+            if (clear) {
+                if (goodSince == null) goodSince = sample.atMs
+                if (sample.atMs - checkNotNull(goodSince) >= 120_000)
+                    emit(Observation.LOCAL_WINDOW, sample.atMs)?.let { return it }
+            } else goodSince = null
+            return null
+        }
+    }
+}
+
+/** Whole-session selection: never infer a different scene, topology or bitrate from
+ * a previously observed one. The normal advertised-capability checks still run. */
+internal object ExperienceDrivenStartup {
+    fun select(requests: List<StreamRequest>, mode: StreamingMode, evidence: DeviceEncoderEvidence,
+        conditions: StartupPreflightConditions, records: List<AdaptiveWorkloadLearning.Record>, nowWallMs: Long,
+        keyFor: (List<StreamingSelection>) -> String?): StreamingSelectionReport {
+        val initial = StreamingProfileSelector.selectAll(requests, mode, evidence, conditions)
+        if (mode != StreamingMode.AUTO || !initial.startable || initial.selections.none { it.selected?.fps == 60 }) return initial
+        val currentKey = keyFor(initial.selections) ?: return initial
+        val fresh = AdaptiveWorkloadLearning.valid(records, nowWallMs)
+        val pressure = fresh.firstOrNull { it.key == currentKey }
+        if (pressure?.observation != AdaptiveWorkloadLearning.Observation.PRESSURE || pressure.pressuredGroups.isEmpty()) return initial
+        val groups = EncoderGroupPlan.groups(initial.selections.map { selection ->
+            EncoderGroupPlan.Member(selection.destinationId, checkNotNull(selection.selected), EncoderConfig.DEFAULT_IFRAME_SECONDS)
+        })
+        val affected = groups.filter { group ->
+            val groupId = if (groups.size == 1) "shared" else group.first().id
+            AdaptiveWorkloadLearning.groupDigest(groupId) in pressure.pressuredGroups
+        }.flatMap { group -> group.map { it.id } }.toSet()
+        if (affected.isEmpty()) return initial
+        val reducedRequests = requests.map { it.copy(profile = if (it.destinationId in affected && it.profile.fps == 60)
+            it.profile.copy(fps = 30) else it.profile) }
+        val reduced = StreamingProfileSelector.selectAll(reducedRequests, mode, evidence, conditions)
+        if (!reduced.startable || reduced.selections.size != initial.selections.size) return initial
+        // Never change resolution or any non-rate selection in this learning step.
+        if (initial.selections.zip(reduced.selections).any { (a, b) ->
+            val x = a.selected ?: return@any true
+            val y = b.selected ?: return@any true
+            x.quality != y.quality || x.copy(fps = y.fps, videoBitrateKbps = y.videoBitrateKbps) != y
+        }) return initial
+        val candidateKey = keyFor(reduced.selections) ?: return initial
+        if (fresh.firstOrNull { it.key == candidateKey }?.observation != AdaptiveWorkloadLearning.Observation.LOCAL_WINDOW) return initial
+        val revised = initial.selections.zip(reduced.selections).map { (original, candidate) ->
+            if (original.selected == candidate.selected) original else original.copy(
+                selected = candidate.selected, selectedText = candidate.selectedText, state = candidate.state,
+                reason = "Recent local workload pressure at the original setting and a 2-minute local progress window at this setting influenced Smart Auto. " +
+                    "Your saved profile is unchanged; current workload, audio, network capacity and receiver playback are not certified.")
+        }
+        return reduced.copy(selections = revised)
+    }
+}

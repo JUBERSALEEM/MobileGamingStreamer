@@ -220,7 +220,8 @@ class ReferenceSceneSource(context: Context, private val projection: MediaProjec
                                 sharesNetworkEncoder = true, hasMailbox = false,
                                 encodedCadence = encoded?.let { encodedCadence.sample(budgetAt, it) },
                                 recoveryEvidenceClear = measured.recoveryClear, localEvidence = measured.state,
-                                appliedFps = appliedFps, sceneRevision = ReferenceScenes.programmeRevision)), captureOk)
+                                appliedFps = appliedFps, sceneRevision = ReferenceScenes.programmeRevision,
+                                captureWidth = captureWidth, captureHeight = captureHeight)), captureOk)
                         asi.executeWorkload(evaluation, { android.os.SystemClock.elapsedRealtime() }) { accepted ->
                             val plan = accepted.plan
                             appliedFps = plan.groups.getValue("shared").commandedFps

@@ -152,6 +152,25 @@ class ProductWiring(unittest.TestCase):
         self.assertIn('client.setAudioInfo(audioSampleRate, audioStereo)', pipeline)
         self.assertIn('input.profile.encoderName', engine)
 
+    def test_real_workload_learning_is_used_by_review_handoff_and_both_render_paths(self):
+        activity = read('MainActivity.kt')
+        coordinator = read('capture/AsiCoordinator.kt')
+        service = read('capture/RtmpBroadcastService.kt')
+        monitor = read('capture/ThermalWorkloadMonitor.kt')
+        store = read('capture/AdaptiveWorkloadStore.kt')
+        self.assertGreaterEqual(activity.count('selectStartupProfiles('), 3)
+        self.assertIn('ExperienceDrivenStartup.select(', activity)
+        self.assertIn('AdaptiveWorkloadStore.key(', activity)
+        self.assertIn('AdaptiveWorkloadStore.begin(this, ThermalWorkloadMonitor.currentSessionId()', service)
+        self.assertIn('EncoderGroupPlan.groups(dualPlan.pipelineEntries.map', service)
+        self.assertIn('reviewed = true', service)
+        self.assertIn('onWorkload(AdaptiveWorkloadLearning.Sample(', coordinator)
+        self.assertIn('AdaptiveWorkloadStore.observe(next.sessionId, sample)', monitor)
+        self.assertIn('writer.execute {', store)
+        self.assertIn('AdaptiveWorkloadStore.retire()', service)
+        self.assertIn('asi.evaluateWorkload(', read('capture/DualOutputEngine.kt'))
+        self.assertIn('asi.evaluateWorkload(', read('scene/ReferenceSceneSource.kt'))
+
     def test_uncertain_codec_targets_stop_automatic_control_and_are_not_published_as_applied(self):
         coordinator = read('capture/AsiCoordinator.kt')
         engine = read('capture/DualOutputEngine.kt')

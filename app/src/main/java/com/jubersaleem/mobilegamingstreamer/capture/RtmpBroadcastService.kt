@@ -746,6 +746,7 @@ class RtmpBroadcastService : Service() {
     }
 
     private fun setBitrate(intent: Intent) {
+        AdaptiveWorkloadStore.retire()
         // Live manual targets are ceilings. An impossible below-floor request
         // is refused rather than silently raised above the user's limit.
         // N6: the manual choice is ALSO the governor ceiling (the
@@ -829,6 +830,7 @@ class RtmpBroadcastService : Service() {
      * then applies it to the live display if one runs.
      */
     private fun setVisualQuality(intent: Intent) {
+        AdaptiveWorkloadStore.retire()
         val modeRaw = intent.getStringExtra(EXTRA_VISUAL_MODE)
         val customRaw = intent.getStringExtra(EXTRA_VISUAL_CUSTOM)
         try {
@@ -1531,6 +1533,7 @@ class RtmpBroadcastService : Service() {
      * selection is retained. Reattachment waits for native cleanup.
      */
     private fun interruptCapture() {
+        AdaptiveWorkloadStore.retire()
         val next = CaptureSessionPolicy.onProjectionStopped(captureState)
         if (next == captureState) return
         captureState = next
@@ -2212,6 +2215,24 @@ class RtmpBroadcastService : Service() {
                     MediaExecutionConfig.Output(it.label, it.toProfile())
                 }, independent, requireSelectedBitrate = true)
                 if (problem != null) { refuseDualStart(problem); return }
+            }
+            // The collector is tied to the exact reviewed configuration and the
+            // current ASI session. Legacy/incomplete handoffs cannot teach it.
+            if (dualPlan != null) {
+                val settings = StartupSessionSettings(
+                    intent.getStringExtra(EXTRA_AUDIO_MODE).orEmpty(),
+                    intent.getIntExtra(EXTRA_IFRAME_SECONDS, 0),
+                    intent.getStringExtra(EXTRA_VISUAL_MODE).orEmpty(),
+                    intent.getStringExtra(EXTRA_VISUAL_CUSTOM).orEmpty())
+                val profiles = dualPlan.entries.associate { it.destinationId to it.toProfile() }
+                val expectedGroups = if (dualPlan.pipelineEntries.isEmpty()) setOf("shared") else
+                    EncoderGroupPlan.groups(dualPlan.pipelineEntries.map {
+                        EncoderGroupPlan.Member(it.destinationId, it.toProfile(), settings.iframeSeconds)
+                    }).map { it.first().id }.toSet()
+                AdaptiveWorkloadStore.begin(this, ThermalWorkloadMonitor.currentSessionId(),
+                    if (ThermalWorkloadMonitor.audioTopologyMonitored)
+                        AdaptiveWorkloadStore.key(this, profiles, settings, reviewed = true) else null, expectedGroups,
+                    AdaptiveWorkloadStore.captureSize(this, profiles, reviewed = true))
             }
             val plan = LiveOutputPlanCodec.decode(intent.getStringExtra(EXTRA_OUTPUT_PLAN))
             val planEntry = plan?.encoderEntry()
@@ -3949,6 +3970,7 @@ class RtmpBroadcastService : Service() {
     }
 
     private fun setStreamAudioMuted(muted: Boolean) {
+        AdaptiveWorkloadStore.retire()
         getSharedPreferences(STATE_PREFS, MODE_PRIVATE).edit().putBoolean(KEY_STREAM_AUDIO_MUTED, muted).apply()
         setAudioSourceMuted(activeAudioSource, muted)
         update(if (muted) "Stream audio muted" else "Stream audio unmuted")
@@ -3961,6 +3983,7 @@ class RtmpBroadcastService : Service() {
      * of pretending.
      */
     private fun setMicMuted(muted: Boolean) {
+        AdaptiveWorkloadStore.retire()
         getSharedPreferences(STATE_PREFS, MODE_PRIVATE).edit().putBoolean(KEY_MIC_MUTED, muted).apply()
         micMuted = muted
         if (setAudioSourceMicMuted(activeAudioSource, muted)) {
