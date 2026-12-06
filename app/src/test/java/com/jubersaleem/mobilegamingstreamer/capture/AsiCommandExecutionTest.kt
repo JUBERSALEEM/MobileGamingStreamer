@@ -167,7 +167,7 @@ class AsiCommandExecutionTest {
         val asi = AsiCoordinator()
         val sample = AsiCoordinator.WorkloadSample("shared", 60, 1000, false, true, false)
         asi.observeMemory(1, false); asi.observeAudio(1, AudioEncodedProgress.State.LOCAL_PROGRESS)
-        asi.evaluateThermal(1, 0, 1, .2f, 1)
+        asi.updateThermal(1, AsiCoordinator.ThermalInput(0, 1, .2f, 1, 15))
         asi.updateNetwork(1, AsiCoordinator.NetworkInput(true, AsiCoordinator.BitrateAction.HOLD,
             4_000_000, 4_000_000, null, "healthy", healthy = true))
         val workload = asi.evaluateWorkload(2, listOf(sample), true, AudioEncodedProgress.State.LOCAL_PROGRESS)
@@ -186,6 +186,7 @@ class AsiCommandExecutionTest {
         assertFalse(asi.reportSharedForceRender(asi.sessionId, 30, 4, returned = true))
         assertTrue(asi.reportSharedForceRender(asi.sessionId, 60, 4, returned = true))
         assertEquals(FpsOutputEffect.State.AWAITING_OUTPUT, asi.snapshot().fpsOutputEffects.getValue("shared").state)
+        assertEquals(15, asi.updateThermal(4, AsiCoordinator.ThermalInput(0, 4, .2f, 4, 60)).previewFps)
         assertEquals("REJECTED", asi.requestManualBitrates(4, listOf(request)).manualBitrates.getValue("shared").result)
         for (time in listOf(2_005L, 4_005L, 6_005L)) {
             asi.observeMemory(time, false); asi.observeAudio(time, AudioEncodedProgress.State.LOCAL_PROGRESS)
@@ -196,6 +197,7 @@ class AsiCommandExecutionTest {
             asi.evaluateWorkload(time, listOf(sample.copy(encodedCadence = cadence)), true, AudioEncodedProgress.State.LOCAL_PROGRESS)
         }
         assertEquals(FpsOutputEffect.State.OUTPUT_WITHIN_BAND, asi.snapshot().fpsOutputEffects.getValue("shared").state)
+        assertEquals(30, asi.updateThermal(6_005, AsiCoordinator.ThermalInput(0, 6_005, .2f, 6_005, 60)).previewFps)
         assertTrue(asi.requestManualBitrates(6_005, listOf(request)).manualBitrates.getValue("shared").commandId != null)
         asi.retire()
         assertFalse(asi.reportSharedForceRender(asi.sessionId, 60, 6_006, returned = false))

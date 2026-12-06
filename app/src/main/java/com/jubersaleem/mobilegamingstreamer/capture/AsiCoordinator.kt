@@ -608,7 +608,8 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
         // In idle there is no stream audio to observe. Once a workload has
         // been sampled, however, restoring preview must not race missing audio.
         val audioUnavailableInSession = groupsAtMs != null && !audioClear(now)
-        val sharedForceRenderUncertain = sharedForceRenderFailed && latestGroups?.any { it.id == "shared" } == true
+        val sharedForceRenderUncertain = latestGroups?.any { it.id == "shared" } == true &&
+            (!forceRenderClear("shared") || !fpsOutputEffect.clearForRecovery("shared", now))
         val blocked = increasing && (!memoryClear(now) || audioProtection.limited || audioUnavailableInSession || sharedForceRenderUncertain || !clear || !cooldownReady)
         val preview = when {
             blocked -> prior.previewFps
