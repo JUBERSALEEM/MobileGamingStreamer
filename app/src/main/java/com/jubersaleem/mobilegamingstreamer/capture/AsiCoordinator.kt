@@ -75,7 +75,8 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
         val executedBitrates: Map<String, BitrateEvidence> = emptyMap(),
         val independentBitrates: Map<String, ManualBitratePlan> = emptyMap(),
         val independentNetworks: Map<String, IndependentNetworkObservation> = emptyMap(),
-        val localWorkload: LocalWorkloadQualification.Result = LocalWorkloadQualification.Result())
+        val localWorkload: LocalWorkloadQualification.Result = LocalWorkloadQualification.Result(),
+        val fpsOutputEffects: Map<String, FpsOutputEffect.Evidence> = emptyMap())
 
     companion object { private val identities = java.util.concurrent.atomic.AtomicLong() }
     val sessionId: Long = identities.incrementAndGet()
@@ -128,7 +129,8 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
         val groupPlan = prior.groups[group]
         val groupClear = age(checkedAt, groupsAtMs)?.let { it <= 15_000 } == true &&
             captureHealthy == true && groupPlan != null && groupPlan.commandedFps >= groupPlan.requestedFps &&
-            groupPlan.commandedSlots >= 2 && latestGroups?.firstOrNull { it.id == group }?.let { !it.backpressured && it.recoveryEvidenceClear } == true
+            groupPlan.commandedSlots >= 2 && fpsOutputEffect.clearForRecovery(group, checkedAt) &&
+            latestGroups?.firstOrNull { it.id == group }?.let { !it.backpressured && it.recoveryEvidenceClear } == true
         val safe = checkedAt >= now && checkedAt >= command.issuedMs && checkedAt - command.issuedMs <= 15_000 &&
             (!increasing || memoryClear(checkedAt) && thermalRisk(checkedAt) == Risk.CLEAR && groupClear &&
                 (if (command.shared) effectiveNetwork(checkedAt) == Risk.CLEAR
@@ -174,6 +176,7 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
     private val mailboxPolicy = PerOutputThermalPolicy()
     private val bitratePolicy = SustainableAbrPolicy()
     private val localQualification = LocalWorkloadQualification()
+    private val fpsOutputEffect = FpsOutputEffect()
     private val independentPolicies = mutableMapOf<String, SustainableAbrPolicy>()
     private val independentNetworkAtMs = mutableMapOf<String, Long>()
     private val independentNetworkObservations = mutableMapOf<String, IndependentNetworkObservation>()
@@ -303,7 +306,7 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
                 age(now, groupsAtMs)?.let { it <= 15_000 } == true,
             reason, rejected, measurements(now), manualBitrates, trend(now), sessionId,
             memoryLow, memoryAtMs, memoryLimited, prior.executedBitrates, independentBitrates,
-            independentNetworkObservations.toMap(), localQualification.current()).also {
+            independentNetworkObservations.toMap(), localQualification.current(), fpsOutputEffect.snapshot()).also {
                 prior = it
                 // Diagnostics must never prevent arbitration or actuator execution.
                 try { onDecision(it) } catch (_: Exception) { }
@@ -333,9 +336,14 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
         // It must not receive a new actionable plan or publish late decisions.
         if (retired || groupsAtMs?.let { now < it } == true)
             return WorkloadEvaluation(prior, emptyMap(), accepted = false)
+        samples.forEach { fpsOutputEffect.observe(it.id, now, it.encodedCadence) }
         localQualification.sample(now, samples.map {
+            // A missing or conflicting post-command output window cannot extend
+            // a local steady-workload observation. It is not itself a diagnosis.
+            val evidence = if (it.localEvidence != RuntimeWorkloadEvidence.State.PRESSURED &&
+                !fpsOutputEffect.clearForRecovery(it.id, now)) RuntimeWorkloadEvidence.State.UNKNOWN else it.localEvidence
             LocalWorkloadQualification.Group(it.id, it.pixelsPerSecond, it.requestedFps, it.appliedFps,
-                it.sceneRevision, prior.executedBitrates[it.id]?.commandId ?: 0L, it.localEvidence)
+                it.sceneRevision, prior.executedBitrates[it.id]?.commandId ?: 0L, evidence)
         }, captureOk, memoryClear(now), thermalRisk(now), allOutputNetworkRisk(now))
         val status = thermal.status
         val statusAt = thermal.statusAtMs
@@ -348,7 +356,8 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
             })
         val plan = updateGroups(now, samples.map {
             GroupInput(it.id, it.requestedFps, fps.getValue(it.id).fps, decisions[it.id]?.slots ?: 2,
-                it.backpressured, it.sharesNetworkEncoder, it.encodedCadence, it.recoveryEvidenceClear)
+                it.backpressured, it.sharesNetworkEncoder, it.encodedCadence,
+                it.recoveryEvidenceClear && fpsOutputEffect.clearForRecovery(it.id, now))
         }, captureOk)
         return WorkloadEvaluation(plan, samples.associate { sample -> sample.id to
             listOfNotNull(decisions[sample.id]?.reason, fps.getValue(sample.id).message,
@@ -377,7 +386,7 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
             val input = latestGroups?.firstOrNull { it.id == id }
             if (increasing && (!memoryClear(now) || thermalRisk(now) != Risk.CLEAR ||
                     captureHealthy != true || input == null || input.backpressured || !input.recoveryEvidenceClear ||
-                    input.sharesNetworkEncoder && effectiveNetwork(now) != Risk.CLEAR)) return false
+                    !fpsOutputEffect.clearForRecovery(id, now) || input.sharesNetworkEncoder && effectiveNetwork(now) != Risk.CLEAR)) return false
         }
         val changed = plan.groups.any { (id, group) ->
             val previous = appliedWorkloadGroups[id]
@@ -386,14 +395,26 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
         // Invalidate before callbacks: a partially applied or throwing owner callback
         // is not evidence that the old operating context survived unchanged.
         if (changed) localQualification.reset()
+        val fpsChanges = plan.groups.filter { (id, group) ->
+            group.commandedFps != (appliedWorkloadGroups[id]?.commandedFps ?: group.requestedFps)
+        }
         try { apply(evaluation) } catch (error: Throwable) {
             localQualification.reset()
-            build(clock().coerceAtLeast(now), reason = "Workload application failed; local effect unknown")
+            val failedAt = clock().coerceAtLeast(now)
+            plan.groups.forEach { (id, group) -> fpsOutputEffect.failed(id, plan.sequence, group.commandedFps, failedAt) }
+            build(failedAt, reason = "Workload application failed; local effect unknown")
             throw error
+        }
+        val appliedAt = clock().coerceAtLeast(now)
+        fpsOutputEffect.retain(plan.groups.keys)
+        val previouslyFailed = fpsOutputEffect.snapshot().filterValues { it.state == FpsOutputEffect.State.APPLICATION_FAILED }.keys
+        plan.groups.filterKeys { it in fpsChanges || it in previouslyFailed }.forEach { (id, group) ->
+            fpsOutputEffect.applied(id, plan.sequence, group.commandedFps, appliedAt)
         }
         appliedWorkloadSequence = plan.sequence
         appliedWorkloadGroups = plan.groups
-        if (changed) build(clock().coerceAtLeast(now), reason = "Workload applied; gathering a new local observation window")
+        if (changed || previouslyFailed.isNotEmpty()) build(clock().coerceAtLeast(now),
+            reason = "Workload owner callback returned; gathering a new local observation window")
         return true
     }
 
@@ -407,7 +428,11 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
         val applied = appliedWorkloadGroups["shared"] ?: return false
         if (retired || session != sessionId || cap <= 0 || cap != applied.commandedFps ||
             prior.groups["shared"] != applied || age(now, groupsAtMs)?.let { it <= 15_000 } != true) return false
+        // The group input was computed before applying this new pacing target.
+        // Use that recent pre-application proof, not the new target's pending
+        // output window (which would deadlock the shared force-render increase).
         if (cap > currentCap && (!memoryClear(now) || thermalRisk(now) != Risk.CLEAR ||
+                age(now, groupsAtMs)?.let { it <= 5_000 } != true ||
                 captureHealthy != true || effectiveNetwork(now) != Risk.CLEAR ||
                 latestGroups?.firstOrNull { it.id == "shared" }?.let { !it.backpressured && it.recoveryEvidenceClear } != true)) return false
         apply()

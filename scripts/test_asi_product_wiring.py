@@ -111,6 +111,20 @@ class ProductWiring(unittest.TestCase):
         self.assertIn('RtmpBroadcastService.requestAutoBitrate', activity)
         self.assertIn('receiver playback remain unverified', read('capture/AsiControlFeed.kt'))
 
+    def test_fps_output_evidence_gates_real_recovery_and_rechecks_before_execution(self):
+        coordinator = read('capture/AsiCoordinator.kt')
+        independent = read('capture/DualOutputEngine.kt')
+        shared = read('scene/ReferenceSceneSource.kt')
+        effect = read('capture/FpsOutputEffect.kt')
+        self.assertIn('samples.forEach { fpsOutputEffect.observe(it.id, now, it.encodedCadence) }', coordinator)
+        self.assertIn('it.recoveryEvidenceClear && fpsOutputEffect.clearForRecovery(it.id, now)', coordinator)
+        self.assertIn('!fpsOutputEffect.clearForRecovery(id, now)', coordinator)
+        self.assertIn('fpsOutputEffect.clearForRecovery(group, checkedAt)', coordinator)
+        self.assertIn('encodedCadence = window?.let', independent)
+        self.assertIn('encodedCadence = encoded?.let', shared)
+        self.assertIn('OUTPUT_ABOVE_BAND', effect)
+        self.assertIn('receiver unverified', read('capture/AsiControlModel.kt'))
+
     def test_startup_unknown_evidence_reaches_routing_and_joint_admission(self):
         activity = read('MainActivity.kt')
         routing = read('capture/DestinationRouting.kt')

@@ -83,6 +83,19 @@ internal object AsiControlModel {
             commands += Row("${evidence.source.lowercase().replaceFirstChar { it.uppercase() }} target · ${evidence.targetBps / 1000} kbps", proof)
         }
         if (commands.isEmpty()) commands += Row("Bitrate commands", "No successful setter recorded in this session")
+        plan.fpsOutputEffects.forEach { (id, effect) ->
+            val fresh = effect.outputAtMs?.let { now >= it && now - it <= 5_000 } == true
+            val observed = effect.outputFps?.let { "%.1f".format(java.util.Locale.US, it) }
+            val description = when {
+                effect.state == FpsOutputEffect.State.APPLICATION_FAILED -> "Owner callback failed; actual pacing is unknown"
+                effect.state == FpsOutputEffect.State.AWAITING_OUTPUT -> "Pacing callback returned; awaiting post-command codec output"
+                !fresh -> "Post-command codec observation stale or unavailable; recovery held"
+                effect.state == FpsOutputEffect.State.INCONCLUSIVE -> "Insufficient or quiet codec output; recovery held"
+                effect.state == FpsOutputEffect.State.OUTPUT_ABOVE_BAND -> "Codec output $observed fps exceeds the local target band; recovery held"
+                else -> "Owner callback returned; codec output $observed fps within the local target band; causal effect and receiver unverified"
+            }
+            commands += Row("Pacing · $id · ${effect.targetFps} fps", description)
+        }
         val recovery = when {
             plan.rejected.isNotEmpty() -> "A recent recovery or command was held by safety evidence or cooldown."
             plan.recoveryEligible -> "Local recovery inputs currently clear across observed groups; changes still require per-group policy cooldown and execution checks."

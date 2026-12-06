@@ -37,6 +37,19 @@ internal class AsiControlFeed(private val sink: (Snapshot) -> Unit) {
             val changed = plan.groups.values.count { it.commandedFps < it.requestedFps || it.commandedSlots < 2 }
             event("Encoder workload plan", "$changed of ${plan.groups.size} groups have a reduced pacing or queue plan; application is not verified here")
         }
+        for ((group, evidence) in plan.fpsOutputEffects) {
+            val old = previous?.fpsOutputEffects?.get(group)
+            if (old?.commandId != evidence.commandId || old.state != evidence.state) {
+                val detail = when (evidence.state) {
+                    FpsOutputEffect.State.AWAITING_OUTPUT -> "Pacing callback returned for ${evidence.targetFps} fps; awaiting codec output."
+                    FpsOutputEffect.State.INCONCLUSIVE -> "Post-command codec output is insufficient or quiet; recovery held."
+                    FpsOutputEffect.State.OUTPUT_WITHIN_BAND -> "Local codec cadence observed within target band; causality and receiver remain unverified."
+                    FpsOutputEffect.State.OUTPUT_ABOVE_BAND -> "Local codec cadence above target band; recovery held."
+                    FpsOutputEffect.State.APPLICATION_FAILED -> "Pacing callback failed; actual effect is unknown."
+                }
+                event("Pacing output", detail)
+            }
+        }
         for ((group, evidence) in plan.executedBitrates) {
             val old = previous?.executedBitrates?.get(group)
             if (old?.commandId != evidence.commandId) {

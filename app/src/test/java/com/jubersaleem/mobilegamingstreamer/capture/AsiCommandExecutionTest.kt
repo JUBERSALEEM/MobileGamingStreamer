@@ -107,10 +107,12 @@ class AsiCommandExecutionTest {
         val constrained = asi.evaluateWorkload(0, listOf(sample), true)
         assertEquals(15, constrained.plan.groups.getValue("a").commandedFps)
         assertTrue(asi.executeWorkload(constrained, { 0 }) {})
-        for (time in 1_000L..121_000L step 10_000L) {
+        for (time in 1_000L..121_000L step 2_000L) {
             asi.observeMemory(time, false)
             asi.evaluateThermal(time, 0, time, .2f, time)
-            val result = asi.evaluateWorkload(time, listOf(sample), true)
+            // Recovery also requires fresh post-command codec cadence evidence.
+            val evidence = EncoderCadenceTracker.Observation(time, 2_000, 30, 15.0)
+            val result = asi.evaluateWorkload(time, listOf(sample.copy(encodedCadence = evidence)), true)
             if (time < 121_000L) assertTrue(asi.executeWorkload(result, { time }) {})
             else assertEquals(30, result.plan.groups.getValue("a").commandedFps)
         }
