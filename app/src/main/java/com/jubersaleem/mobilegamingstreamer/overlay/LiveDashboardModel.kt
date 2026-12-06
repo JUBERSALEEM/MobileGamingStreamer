@@ -59,7 +59,9 @@ data class LiveDashboardState(
     /** Output resolution label (e.g. "1440p"); blank = unknown. */
     val resolution: String = "",
     /** Output frame rate (e.g. 60); 0 = unknown, shown as "—". */
-    val fps: Int = 0
+    val fps: Int = 0,
+    /** Fresh session-owned ASI summary, or blank if unavailable. */
+    val asiSummary: String = ""
 ) {
     /** Duration line: only ticks once LIVE has been confirmed. */
     fun durationText(nowMs: Long): String {

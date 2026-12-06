@@ -4577,10 +4577,14 @@ class RtmpBroadcastService : Service() {
         fun requestStop(context: Context) {
             context.sendBroadcast(Intent(ACTION_STOP).setPackage(context.packageName))
         }
-        fun requestAutoBitrate(context: Context, enabled: Boolean) {
+        fun requestAutoBitrate(context: Context, enabled: Boolean) =
+            requestAutoBitrateForSession(context, enabled, ThermalWorkloadMonitor.currentSessionId())
+        /** The caller supplies the session it actually displayed; stale overlays
+         * must not send a request to a replacement broadcast. */
+        internal fun requestAutoBitrateForSession(context: Context, enabled: Boolean, sessionId: Long) {
             context.sendBroadcast(Intent(ACTION_SET_AUTO_BITRATE).setPackage(context.packageName)
                 .putExtra(EXTRA_ABR_ENABLED, enabled)
-                .putExtra(EXTRA_ASI_SESSION, ThermalWorkloadMonitor.currentSessionId()))
+                .putExtra(EXTRA_ASI_SESSION, sessionId))
         }
         fun requestBitrate(context: Context, bitrate: Int) {
             context.sendBroadcast(Intent(ACTION_SET_BITRATE).setPackage(context.packageName).putExtra(EXTRA_BITRATE, bitrate))

@@ -140,7 +140,8 @@ class LiveDashboardView(
         for (item in FloatingPillLayout.items(state, nowMs)) {
             when (item.element) {
                 PillElement.STATUS -> {
-                    statusView.text = (if(metrics.expanded) "ARCSTREAM  " else "") + item.value
+                    statusView.text = (if(metrics.expanded) "ARCSTREAM  " else "") + item.value +
+                        state.asiSummary.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()
                     statusView.setTextColor(if(state.chipWord()=="LIVE") metrics.liveColor else metrics.primaryTextColor)
                     statusView.background = rounded(dp(9f), chipColor(state))
                 }

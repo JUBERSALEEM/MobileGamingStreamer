@@ -32,7 +32,9 @@ EncoderOutputEvidenceTest EncoderCadenceTrackerTest IndependentSmartAutoTest Run
 LocalWorkloadQualificationTest FpsOutputEffectTest SharedEncoderSmartAutoTest SharedNetworkHealthTest
 SharedSocketAdaptationTest StreamHealthMonitorTest SustainableAbrPolicyTest'''.split()
 files = [base / (name + '.kt') for name in main] + [test / (name + '.kt') for name in tests]
-files += [base.parent / 'destinations/DestinationProfile.kt',
+files += [base.parent / 'overlay/FloatingAsiModel.kt',
+          root / 'app/src/test/java/com/jubersaleem/mobilegamingstreamer/overlay/FloatingAsiModelTest.kt',
+          base.parent / 'destinations/DestinationProfile.kt',
           root / 'rtmp-transport/src/main/java/com/pedro/rtmp/rtmp/DeliveryStats.kt',
           root / 'tools/jvm-harness/stubs/JunitStub.kt', root / 'tools/jvm-harness/Runner.kt']
 subprocess.run([str(java), '-Xmx2g', '-cp', kernel[0], 'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler',

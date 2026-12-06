@@ -120,6 +120,7 @@ class EncodedProjectionFreshnessTest {
     @Test fun changingProjectionPixelsSurviveOrientationAndTwoEncodedCanvases() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
+        ProjectionProbeActivity.clearEvents()
         ProjectionProbeActivity.grant = null
         ProjectionProbeActivity.probeColor = Color.RED
         ProjectionProbeActivity.serviceReady = CountDownLatch(1)
@@ -235,7 +236,10 @@ class EncodedProjectionFreshnessTest {
                     }
                     SystemClock.sleep(5) // test drain cadence, not production scheduling
                 }
-                assertTrue("Fresh phase $phase never decoded on both output canvases after expected resize", expectedSizeApplied && endpoints.all { it.matched })
+                assertTrue("Fresh phase $phase never decoded on both output canvases after expected resize; " +
+                    "size=${sw}x$sh expectedSizeApplied=$expectedSizeApplied " +
+                    "matched=${endpoints.map { it.matched }} probeEvents=${ProjectionProbeActivity.eventSummary()}",
+                    expectedSizeApplied && endpoints.all { it.matched })
                 if (phase == 1) {
                     assertNotNull("No compressed codec output observed after bitrate setter", postCommandWindow)
                     val result = asi.snapshot().manualBitrates.getValue("codec")

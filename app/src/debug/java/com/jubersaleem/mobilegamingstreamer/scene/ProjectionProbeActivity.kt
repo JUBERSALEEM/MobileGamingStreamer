@@ -50,8 +50,13 @@ class ProjectionProbeActivity : Activity() {
         consentRequested = savedInstanceState?.getBoolean("consentRequested") ?: false
         event("create restored=$consentRequested requestedLandscape=${intent.getBooleanExtra("landscape", true)}")
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        requestedOrientation = if (intent.getBooleanExtra("landscape", true))
-            ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        // Set the initial orientation only. Reapplying the launch intent on
+        // recreation reverses a test-requested rotation and can leave the next
+        // phase waiting for a resize that has already happened.
+        if (savedInstanceState == null) {
+            requestedOrientation = if (intent.getBooleanExtra("landscape", true))
+                ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        }
         setContentView(object : View(this) {
             private val paint = Paint()
             private var tick = 0

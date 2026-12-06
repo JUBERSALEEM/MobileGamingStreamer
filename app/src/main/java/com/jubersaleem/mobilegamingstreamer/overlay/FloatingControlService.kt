@@ -24,6 +24,7 @@ import android.view.View
 import android.view.WindowManager
 import android.widget.Button
 import android.widget.ImageView
+import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -117,11 +118,15 @@ class FloatingControlService : Service() {
             if (panel?.visibility != View.VISIBLE) return
             refreshBroadcastState()
             renderFooter()
+            renderAsi()
             handler.postDelayed(this, 1000L)
         }
     }
     private var statusReceiverRegistered = false
     private var stopButton: Button? = null
+    private var asiDetails: TextView? = null
+    private var asiAutoButton: Button? = null
+    private var displayedAsiSession: Long? = null
     private var speakerSwitch: PillSwitchView? = null
     private var statusLabel: TextView? = null
     private var footerLabel: TextView? = null
@@ -651,20 +656,23 @@ class FloatingControlService : Service() {
         statusLabel = status
         content.addView(status)
 
-        // Separate STREAM / CHAT / AUDIO / SETUP surfaces,
+        // Separate STREAM / ASI / CHAT / AUDIO / SETUP surfaces,
         // with a persisted merged layout for users who prefer one scroll card.
         mergedPanel = bubblePrefs.getBoolean("floating_merged_panel", false)
         tabContainers.clear()
         tabButtons.clear()
         val tabs = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        listOf("STREAM", "CHAT", "AUDIO", "SETUP").forEach { name ->
+        listOf("STREAM", "ASI", "CHAT", "AUDIO", "SETUP").forEach { name ->
             val button = clayOverlayButton(name, 10f).apply {
                 setOnClickListener { activeTab = name; applyPanelLayout() }
             }
             tabButtons[name] = button
-            tabs.addView(button, LinearLayout.LayoutParams(0, dp(40), 1f))
+            tabs.addView(button, LinearLayout.LayoutParams(dp(76), dp(48)))
         }
-        content.addView(tabs)
+        content.addView(HorizontalScrollView(this@FloatingControlService).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(tabs)
+        })
         content.addView(clayOverlayButton("", 10f).apply {
             fun refreshLabel() { text = if (mergedPanel) "LAYOUT: MERGED · tap for separate tabs" else "⋯  Layout options · separate tabs" }
             refreshLabel()
@@ -677,16 +685,42 @@ class FloatingControlService : Service() {
         })
         val streamSection = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val setupSection = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val asiSection = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val chatContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         tabContainers["STREAM"] = streamSection
+        tabContainers["ASI"] = asiSection
         tabContainers["CHAT"] = chatContainer
         val audioSection = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         tabContainers["AUDIO"] = audioSection
         tabContainers["SETUP"] = setupSection
         content.addView(streamSection)
+        content.addView(asiSection)
         content.addView(chatContainer)
         content.addView(audioSection)
         content.addView(setupSection)
+
+        asiSection.addView(sectionLabel("ADAPTIVE STREAMING INTELLIGENCE"))
+        asiDetails = TextView(this).apply {
+            textSize = 12f
+            setTextColor(clayPalette.text.toArgb())
+            setPadding(dp(8), dp(8), dp(8), dp(8))
+            text = "ASI observations unavailable"
+        }.also { asiSection.addView(it) }
+        asiAutoButton = clayOverlayButton("Automatic bitrate unavailable", 11f).apply {
+            contentDescription = "Toggle automatic bitrate for the displayed streaming session"
+            setOnClickListener {
+                val session = displayedAsiSession ?: return@setOnClickListener
+                val view = floatingAsi()
+                if (!view.canToggle || view.sessionId != session || view.autoEnabled == null) return@setOnClickListener
+                RtmpBroadcastService.requestAutoBitrateForSession(this@FloatingControlService, !view.autoEnabled, session)
+                isEnabled = false
+                text = "Automatic bitrate change requested"
+            }
+        }.also { asiSection.addView(it, LinearLayout.LayoutParams(-1, dp(48))) }
+        asiSection.addView(clayOverlayButton("OPEN ASI CONTROL CENTER", 11f).apply {
+            setOnClickListener { openAppPage(com.jubersaleem.mobilegamingstreamer.SettingsRoutes.ASI_CONTROL) }
+        }, LinearLayout.LayoutParams(-1, dp(48)))
+        renderAsi()
 
         val overview = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0,dp(8),0,dp(8)) }
         val vitals = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -1226,6 +1260,26 @@ class FloatingControlService : Service() {
         compact?.visibility = if (wasVisible) View.VISIBLE else View.GONE
     }
 
+    private fun floatingAsi(): FloatingAsiModel.View = FloatingAsiModel.render(
+        com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.asiControl.value,
+        android.os.SystemClock.elapsedRealtime(), broadcastActive || broadcastStarting,
+        com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.autoBitrate.value,
+        com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.currentSessionId())
+
+    private fun renderAsi() {
+        val value = floatingAsi()
+        displayedAsiSession = value.sessionId
+        asiDetails?.text = value.detail
+        asiAutoButton?.apply {
+            isEnabled = value.canToggle
+            text = when {
+                !value.canToggle -> "Automatic bitrate unavailable in this session"
+                value.autoEnabled == true -> "DISABLE AUTOMATIC BITRATE"
+                else -> "ENABLE AUTOMATIC BITRATE"
+            }
+        }
+    }
+
     /** Push the current service truth into the dashboard. */
     private fun renderDashboard() {
         val view = liveDashboardView ?: return
@@ -1275,7 +1329,8 @@ class FloatingControlService : Service() {
                 liveSinceMs = liveSinceFor(broadcastActive, directLiveConfirmed, liveStartMs),
                 game = currentGameLabel(),
                 resolution = currentResolutionLabel(),
-                fps = if (broadcastActive || broadcastStarting) lastFps else 0
+                fps = if (broadcastActive || broadcastStarting) lastFps else 0,
+                asiSummary = floatingAsi().compact
             ),
             nowMs = System.currentTimeMillis()
         )
@@ -1454,7 +1509,8 @@ class FloatingControlService : Service() {
         compact?.let { try { detachOverlay(it) } catch (_: Exception) { } }; compact = null
         bubble?.let { try { detachOverlay(it) } catch (_: Exception) { } }; bubble = null
         floatingAudioPanel = null
-        stopButton = null; speakerSwitch = null; streamAudioSwitch = null; micSwitch = null
+        stopButton = null; asiDetails = null; asiAutoButton = null; displayedAsiSession = null
+        speakerSwitch = null; streamAudioSwitch = null; micSwitch = null
         statusLabel = null; footerLabel = null
         liveDashboardView = null
         clearMetricViews()
@@ -1894,6 +1950,7 @@ class FloatingControlService : Service() {
         compact = null
         bubble = null
         stopButton = null
+        asiDetails = null; asiAutoButton = null; displayedAsiSession = null
         speakerSwitch = null
         streamAudioSwitch = null
         micSwitch = null
