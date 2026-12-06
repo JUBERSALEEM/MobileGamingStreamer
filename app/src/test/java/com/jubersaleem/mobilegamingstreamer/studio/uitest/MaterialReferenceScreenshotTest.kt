@@ -10,6 +10,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.unit.dp
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.jubersaleem.mobilegamingstreamer.*
@@ -58,6 +59,15 @@ class MaterialReferenceScreenshotTest {
     @Test fun clayDarkAccount() = show(MgsMaterial.CLAY, false, page = "SETTINGS", dark = true)
     @Test fun clayDarkEncoder() = show(MgsMaterial.CLAY, false, page = SettingsRoutes.OUTPUT_ENGINEERING, dark = true)
     @Test fun clayDarkTelemetry() = show(MgsMaterial.CLAY, false, page = SettingsRoutes.DIAGNOSTICS, dark = true)
+    @Test fun clayDarkAsiControlCenter() {
+        show(MgsMaterial.CLAY, false, page = SettingsRoutes.ASI_CONTROL, dark = true)
+        compose.onNodeWithText("WAITING FOR A STREAMING SESSION").assertExists()
+        compose.onNodeWithText("No active learning session").assertExists()
+        compose.onNodeWithText("BACK TO STREAM").assertExists()
+    }
+    @Test @Config(qualifiers = "w880dp-h411dp", sdk = [34])
+    fun clayDarkAsiControlCenterLandscape() = show(MgsMaterial.CLAY, false, landscape = true,
+        page = SettingsRoutes.ASI_CONTROL, dark = true)
     @Test fun clayDarkAppearance() = show(MgsMaterial.CLAY, true, dark = true)
     @Test fun clayDarkSoftMatte() = show(MgsMaterial.CLAY, false, page = "STREAM", dark = true, wallpaper = MgsWallpaper.SOFT_MATTE)
     @Test @Config(qualifiers = "w880dp-h411dp", sdk = [34])
