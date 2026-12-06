@@ -1,6 +1,7 @@
 package com.jubersaleem.mobilegamingstreamer.capture
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -61,6 +62,21 @@ class AudioLegDiagnosisTest {
         val rows = AsiControlModel.render(view, 3_000, true).signals.associate { it.label to it.value }
         assertEquals("Unknown or unavailable", rows.getValue("PCM input"))
         assertEquals("Unknown or unavailable", rows.getValue("AAC output"))
+    }
+    @Test fun contradictoryLegAggregateRevokesApprovedIncreaseBeforeSetter() {
+        val asi = AsiCoordinator()
+        asi.observeMemory(0, false); asi.evaluateThermal(0, 0, 0, .2f, 0)
+        asi.updateGroups(0, listOf(AsiCoordinator.GroupInput("a", 30, 30, 2, false)), true)
+        asi.observeIndependentTransport("a", 0, true, false, true)
+        asi.observeAudio(1, AudioEncodedProgress.State.LOCAL_PROGRESS)
+        val request = AsiCoordinator.ManualBitrateRequest("a", 6_000_000, 4_000_000, false)
+        val command = asi.requestManualBitrates(1, listOf(request)).manualBitrates.getValue("a").commandId!!
+        asi.evaluateWorkload(2, sample, true, AudioEncodedProgress.State.LOCAL_PROGRESS,
+            AsiCoordinator.AudioLegs(2, AudioCaptureProgress.State.STALLED, AudioEncodedProgress.State.LOCAL_PROGRESS))
+        var called = false
+        assertFalse(asi.executeBitrate(2, "a", command) { called = true; true })
+        assertFalse(called)
+        assertNull(asi.requestManualBitrates(2, listOf(request)).manualBitrates.getValue("a").commandId)
     }
     @Test fun mismatchedLegsAreNotDisplayed() {
         val asi = AsiCoordinator()
