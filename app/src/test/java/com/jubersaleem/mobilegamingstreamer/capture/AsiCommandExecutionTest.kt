@@ -201,6 +201,35 @@ class AsiCommandExecutionTest {
         assertFalse(asi.reportSharedForceRender(asi.sessionId, 60, 6_006, returned = false))
     }
 
+    @Test fun forceRenderFailureDoesNotBlockSafeDownshiftOrIndependentSibling() {
+        val asi = AsiCoordinator()
+        asi.observeMemory(1, false); asi.observeAudio(1, AudioEncodedProgress.State.LOCAL_PROGRESS)
+        asi.evaluateThermal(1, 0, 1, .2f, 1)
+        asi.updateNetwork(1, AsiCoordinator.NetworkInput(true, AsiCoordinator.BitrateAction.HOLD,
+            4_000_000, 4_000_000, null, "healthy", healthy = true))
+        asi.observeIndependentTransport("sibling", 1, true, false, true)
+        val shared = AsiCoordinator.WorkloadSample("shared", 60, 1000, false, true, false,
+            localEvidence = RuntimeWorkloadEvidence.State.LOCAL_PROGRESS)
+        val sibling = AsiCoordinator.WorkloadSample("sibling", 60, 1000, false,
+            localEvidence = RuntimeWorkloadEvidence.State.LOCAL_PROGRESS)
+        val initial = asi.evaluateWorkload(2, listOf(shared, sibling), true, AudioEncodedProgress.State.LOCAL_PROGRESS)
+        assertTrue(asi.executeWorkload(initial, { 2 }) {})
+        assertTrue(asi.reportSharedForceRender(asi.sessionId, 60, 3, returned = false))
+        val observation = asi.evaluateWorkload(4, listOf(shared, sibling), true, AudioEncodedProgress.State.LOCAL_PROGRESS)
+        assertEquals(WorkloadAssessment.State.UNKNOWN, observation.plan.workloadAssessment.groups.getValue("shared"))
+        assertEquals(WorkloadAssessment.State.LOCAL_PROGRESS, observation.plan.workloadAssessment.groups.getValue("sibling"))
+        val requests = listOf(
+            AsiCoordinator.ManualBitrateRequest("shared", 2_000_000, 4_000_000, true),
+            AsiCoordinator.ManualBitrateRequest("sibling", 6_000_000, 4_000_000, false))
+        val decisions = asi.requestManualBitrates(4, requests).manualBitrates
+        val sharedCommand = checkNotNull(decisions.getValue("shared").commandId)
+        val siblingCommand = checkNotNull(decisions.getValue("sibling").commandId)
+        var writes = 0
+        assertTrue(asi.executeBitrate(4, "shared", sharedCommand, { 4 }) { writes++; true })
+        assertTrue(asi.executeBitrate(4, "sibling", siblingCommand, { 4 }) { writes++; true })
+        assertEquals(2, writes)
+    }
+
     @Test fun unappliedRecoveryDoesNotBecomeAnAppliedBaseline() {
         val asi = AsiCoordinator()
         val sample = AsiCoordinator.WorkloadSample("a", 60, 1000, false)
