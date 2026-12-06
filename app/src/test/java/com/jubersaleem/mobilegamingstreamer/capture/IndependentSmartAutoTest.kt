@@ -219,7 +219,7 @@ class IndependentSmartAutoTest {
             var calls = 0
             assertFalse(asi.executeBitrate(15_001, "a", checkNotNull(proposal?.commandId)) { calls++; true })
             assertEquals(0, calls)
-            assertEquals("REJECTED", asi.snapshot().independentBitrates.getValue("a").result)
+            assertEquals(if (condition == "removed") "SUPERSEDED" else "REJECTED", asi.snapshot().independentBitrates.getValue("a").result)
         }
     }
 

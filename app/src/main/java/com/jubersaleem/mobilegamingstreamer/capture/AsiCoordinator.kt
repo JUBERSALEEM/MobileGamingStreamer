@@ -678,10 +678,24 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
     @Synchronized fun updateGroups(now: Long, inputs: List<GroupInput>, captureOk: Boolean?): Plan {
         require(now >= 0 && inputs.map { it.id }.distinct().size == inputs.size)
         if (groupsAtMs?.let { now < it } == true) return prior
+        val currentIds = inputs.mapTo(mutableSetOf()) { it.id }
+        val removed = latestGroups.orEmpty().map { it.id }.filter { it !in currentIds }
+        // IDs may be reused by a newly constructed output. A pending command
+        // from before its disappearance must never become actionable again.
+        // Losing an executed setter's owner also makes its target uncertain;
+        // late output cannot be attributed to that old command or a new codec.
+        removed.forEach { id ->
+            issue(id, now, null, 0, shared = id == "shared", manual = false)
+            if (id in prior.executedBitrates || id in uncertainBitrateGroups) uncertainBitrateGroups.add(id)
+            independentNetworkObservations.remove(id)
+            independentNetworkAtMs.remove(id)
+            independentPolicies.remove(id)
+        }
+        if (removed.isNotEmpty()) localQualification.reset()
         captureHealthy = captureOk
         latestGroups = inputs.toList()
-        val currentIds = inputs.mapTo(mutableSetOf()) { it.id }
-        prior = prior.copy(observedCodecOutput = prior.observedCodecOutput.filterKeys { it in currentIds })
+        prior = prior.copy(observedCodecOutput = prior.observedCodecOutput.filterKeys { it in currentIds },
+            executedBitrates = prior.executedBitrates.filterKeys { it !in removed })
         groupsAtMs = now
         val rejected = mutableListOf<String>()
         groupRecoveryMs.keys.retainAll(inputs.map { it.id }.toSet())

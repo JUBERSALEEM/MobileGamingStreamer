@@ -70,6 +70,21 @@ class EncoderOutputEvidenceTest {
         assertEquals(window, observed.executedBitrates.getValue("shared").output)
         assertTrue(asi.nextSession().snapshot().executedBitrates.isEmpty())
     }
+    @Test fun removedGroupCannotAttributeDelayedOutputToItsOldCommand() {
+        val asi = AsiCoordinator()
+        val group = AsiCoordinator.GroupInput("a", 30, 30, 2, false)
+        asi.updateGroups(1, listOf(group), true)
+        val id = asi.requestManualBitrates(2, listOf(AsiCoordinator.ManualBitrateRequest("a", 2_000_000, 4_000_000, false))).manualBitrates.getValue("a").commandId!!
+        assertTrue(asi.executeBitrate(2, "a", id) { true })
+        asi.updateGroups(3, emptyList(), false)
+        asi.observeEncodedOutput("a", EncoderOutputEvidence.Window(4, 1004, 30, 2000))
+        assertFalse(asi.snapshot().executedBitrates.containsKey("a"))
+        asi.updateGroups(1005, listOf(group), true)
+        asi.observeEncodedOutput("a", EncoderOutputEvidence.Window(1006, 2006, 30, 2000))
+        assertFalse(asi.snapshot().executedBitrates.containsKey("a"))
+        assertTrue(asi.isBitrateTargetUncertain("a"))
+        assertFalse(asi.snapshot().recoveryEligible)
+    }
     @Test fun failedSetterNeverAcceptsOutputAsConfirmation() {
         val asi = AsiCoordinator()
         val id = asi.requestManualBitrates(1, listOf(AsiCoordinator.ManualBitrateRequest("a", 2, 4, false))).manualBitrates.getValue("a").commandId!!

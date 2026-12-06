@@ -86,6 +86,22 @@ class AsiCommandExecutionTest {
         assertTrue(rejected.bitrate!!.reason.contains("unknown"))
     }
 
+    @Test fun disappearingAndReappearingGroupCannotReviveAnOldPendingCommand() {
+        val asi = AsiCoordinator()
+        val group = AsiCoordinator.GroupInput("a", 30, 30, 2, false)
+        asi.updateGroups(1, listOf(group), true)
+        val pending = request(asi, 2)
+        asi.updateGroups(3, emptyList(), false)
+        asi.updateGroups(4, listOf(group), true)
+        var calls = 0
+        assertFalse(asi.executeBitrate(5, "a", pending.commandId!!) { calls++; true })
+        assertEquals(0, calls)
+        assertEquals("SUPERSEDED", asi.snapshot().manualBitrates.getValue("a").result)
+        val fresh = request(asi, 6)
+        assertTrue(asi.executeBitrate(6, "a", fresh.commandId!!) { calls++; true })
+        assertEquals(1, calls)
+    }
+
     @Test fun timeoutRetirementAndSessionReplacementPreventExecution() {
         val asi = AsiCoordinator(); var calls = 0
         val timed = request(asi, 0)
