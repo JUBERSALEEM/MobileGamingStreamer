@@ -444,8 +444,18 @@ class RtmpBroadcastService : Service() {
                             appliedForceRenderFps, { SystemClock.elapsedRealtime() }) {
                             if (display === activeDisplay && !stopping) {
                                 if (forceRenderRetry.tryStart(publishedCaps.sessionId, admittedCap, SystemClock.elapsedRealtime())) {
-                                    activeDisplay.getGlInterface().setForceRender(true, admittedCap)
+                                    try {
+                                        activeDisplay.getGlInterface().setForceRender(true, admittedCap)
+                                    } catch (error: RuntimeException) {
+                                        // The coordinator lock is still held here, so a
+                                        // newer owner command cannot overtake this failure.
+                                        coordinator.reportSharedForceRender(publishedCaps.sessionId, admittedCap,
+                                            SystemClock.elapsedRealtime(), returned = false)
+                                        throw error
+                                    }
                                     forceRenderRetry.returned(publishedCaps.sessionId, admittedCap)
+                                    coordinator.reportSharedForceRender(publishedCaps.sessionId, admittedCap,
+                                        SystemClock.elapsedRealtime(), returned = true)
                                     appliedForceRenderFps = admittedCap
                                     ThermalWorkloadMonitor.publishForceRender(admittedCap, appliedForceRenderFps, true)
                                 } else if (forceRenderRetry.exhausted(publishedCaps.sessionId, admittedCap)) {

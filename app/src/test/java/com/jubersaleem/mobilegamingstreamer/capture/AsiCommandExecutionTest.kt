@@ -163,6 +163,44 @@ class AsiCommandExecutionTest {
         assertEquals(1, calls)
     }
 
+    @Test fun failedSharedForceRenderHoldsRecoveryUntilASetterReturnsAndIsSessionFenced() {
+        val asi = AsiCoordinator()
+        val sample = AsiCoordinator.WorkloadSample("shared", 60, 1000, false, true, false)
+        asi.observeMemory(1, false); asi.observeAudio(1, AudioEncodedProgress.State.LOCAL_PROGRESS)
+        asi.evaluateThermal(1, 0, 1, .2f, 1)
+        asi.updateNetwork(1, AsiCoordinator.NetworkInput(true, AsiCoordinator.BitrateAction.HOLD,
+            4_000_000, 4_000_000, null, "healthy", healthy = true))
+        val workload = asi.evaluateWorkload(2, listOf(sample), true, AudioEncodedProgress.State.LOCAL_PROGRESS)
+        assertTrue(asi.executeWorkload(workload, { 2 }) {})
+        val request = AsiCoordinator.ManualBitrateRequest("shared", 6_000_000, 4_000_000, true)
+        val pending = asi.requestManualBitrates(2, listOf(request)).manualBitrates.getValue("shared")
+        assertTrue(pending.commandId != null)
+        assertTrue(asi.reportSharedForceRender(asi.sessionId, 60, 3, returned = false))
+        assertEquals(AsiCoordinator.State.CAUTION, asi.snapshot().state)
+        assertFalse(asi.snapshot().recoveryEligible)
+        var writes = 0
+        assertFalse(asi.executeBitrate(3, "shared", pending.commandId!!, { 3 }) { writes++; true })
+        assertEquals(0, writes)
+        assertEquals("REJECTED", asi.requestManualBitrates(4, listOf(request)).manualBitrates.getValue("shared").result)
+        assertFalse(asi.reportSharedForceRender(asi.sessionId + 1, 60, 4, returned = true))
+        assertFalse(asi.reportSharedForceRender(asi.sessionId, 30, 4, returned = true))
+        assertTrue(asi.reportSharedForceRender(asi.sessionId, 60, 4, returned = true))
+        assertEquals(FpsOutputEffect.State.AWAITING_OUTPUT, asi.snapshot().fpsOutputEffects.getValue("shared").state)
+        assertEquals("REJECTED", asi.requestManualBitrates(4, listOf(request)).manualBitrates.getValue("shared").result)
+        for (time in listOf(2_005L, 4_005L, 6_005L)) {
+            asi.observeMemory(time, false); asi.observeAudio(time, AudioEncodedProgress.State.LOCAL_PROGRESS)
+            asi.evaluateThermal(time, 0, time, .2f, time)
+            asi.updateNetwork(time, AsiCoordinator.NetworkInput(true, AsiCoordinator.BitrateAction.HOLD,
+                4_000_000, 4_000_000, null, "healthy", healthy = true))
+            val cadence = EncoderCadenceTracker.Observation(time, 2_000, 120, 60.0)
+            asi.evaluateWorkload(time, listOf(sample.copy(encodedCadence = cadence)), true, AudioEncodedProgress.State.LOCAL_PROGRESS)
+        }
+        assertEquals(FpsOutputEffect.State.OUTPUT_WITHIN_BAND, asi.snapshot().fpsOutputEffects.getValue("shared").state)
+        assertTrue(asi.requestManualBitrates(6_005, listOf(request)).manualBitrates.getValue("shared").commandId != null)
+        asi.retire()
+        assertFalse(asi.reportSharedForceRender(asi.sessionId, 60, 6_006, returned = false))
+    }
+
     @Test fun unappliedRecoveryDoesNotBecomeAnAppliedBaseline() {
         val asi = AsiCoordinator()
         val sample = AsiCoordinator.WorkloadSample("a", 60, 1000, false)
