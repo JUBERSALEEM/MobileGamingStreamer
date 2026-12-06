@@ -227,11 +227,12 @@ class ReferenceSceneSource(context: Context, private val projection: MediaProjec
                                 encodedCadence = encoded?.let { encodedCadence.sample(budgetAt, it) },
                                 recoveryEvidenceClear = measured.recoveryClear, localEvidence = measured.state,
                                 appliedFps = appliedFps, sceneRevision = ReferenceScenes.programmeRevision,
-                                captureWidth = captureWidth, captureHeight = captureHeight)), captureOk, combinedAudio)
+                                captureWidth = captureWidth, captureHeight = captureHeight,
+                                indications = measured.indications)), captureOk, combinedAudio)
                         asi.executeWorkload(evaluation, { android.os.SystemClock.elapsedRealtime() }) { accepted ->
                             val plan = accepted.plan
-                            appliedFps = plan.groups.getValue("shared").commandedFps
-                            clock.setFps(appliedFps)
+                            appliedFps = com.jubersaleem.mobilegamingstreamer.capture.OutputPacingActuation.apply(
+                                clock, plan.groups.getValue("shared"))
                             com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.publishCaptureHealth(health.state)
                             com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.publishEncodedCaps(plan.sessionId, listOf(plan.groups.getValue("shared").commandedFps))
                             com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.publishOutputs(mapOf(

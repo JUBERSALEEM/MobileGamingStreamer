@@ -75,6 +75,9 @@ class MultiRtmpStream(
     // creation; genuine send failures still log via BaseSender's error path regardless.
     private val primaryClient = RtmpClient(primaryChecker).also { it.setLogs(false) }
     private val secondaryClient = RtmpClient(secondaryChecker).also { it.setLogs(false) }
+    // A single-output session must not allocate a throwaway MediaFrameInfo
+    // for the dormant second sender on every encoded audio/video callback.
+    private val secondaryGate = OptionalOutputGate()
     private val primaryStreamClient = RtmpStreamClient(primaryClient, keyframeListener)
     private val secondaryStreamClient = RtmpStreamClient(secondaryClient, keyframeListener)
     private val dualClient = DualRtmpStreamClient(primaryStreamClient, secondaryStreamClient)
@@ -136,6 +139,8 @@ class MultiRtmpStream(
         val resolution = super.getVideoResolution()
         secondaryClient.setVideoResolution(resolution.width, resolution.height)
         secondaryClient.setFps(super.getVideoFps())
+        // Publish before connect; the sender owns its connection/retry gating.
+        secondaryGate.activate()
         secondaryClient.connect(endPoint)
     }
 
@@ -308,7 +313,7 @@ class MultiRtmpStream(
             primaryClient.sendAudio(audioBuffer, info)
         } catch (_: Exception) {
         }
-        try {
+        if (secondaryGate.active) try {
             secondaryClient.sendAudio(audioBuffer, info)
         } catch (_: Exception) {
         }
@@ -356,7 +361,7 @@ class MultiRtmpStream(
         } catch (_: Exception) {
             Probe.record(Probe.Stage.STAGE_ERROR)
         }
-        try {
+        if (secondaryGate.active) try {
             secondaryClient.sendVideo(videoBuffer, info)
         } catch (_: Exception) {
         }

@@ -16,7 +16,7 @@ internal object AdaptiveWorkloadKey {
             digest.update(java.nio.ByteBuffer.allocate(4).putInt(bytes.size).array())
             digest.update(bytes)
         }
-        add("asi-local-workload-v2-aac"); add(platform); add(settings.toString())
+        add("asi-local-workload-v3-extended-av"); add(platform); add(settings.toString())
         outputs.sortedBy { it.id }.forEach { add(it.id); add(it.profile.toString()); add(it.scene) }
         return digest.digest().joinToString("") { "%02x".format(it.toInt() and 255) }
     }
@@ -33,6 +33,9 @@ internal object AdaptiveWorkloadLearning {
     fun groupDigest(id: String): String = MessageDigest.getInstance("SHA-256")
         .digest(id.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it.toInt() and 255) }
     const val MAX_AGE_MS = 6 * 60 * 60 * 1000L
+    // This longer correlated local window is not a certification of device
+    // capacity, receiver playback or long-term thermal/battery sustainability.
+    const val MIN_STARTUP_WINDOW_MS = 10 * 60_000L
     private const val MAX_RECORDS = 32
 
     fun valid(records: List<Record>, nowWallMs: Long): List<Record> = records.filter {
@@ -119,7 +122,7 @@ internal object AdaptiveWorkloadLearning {
             // sync, audibility or receiver output. Missing audio restarts the window.
             if (clear && sample.audio == AudioEncodedProgress.State.LOCAL_PROGRESS) {
                 if (goodSince == null) goodSince = sample.atMs
-                if (sample.atMs - checkNotNull(goodSince) >= 120_000)
+                if (sample.atMs - checkNotNull(goodSince) >= MIN_STARTUP_WINDOW_MS)
                     emit(Observation.LOCAL_WINDOW, sample.atMs)?.let { return it }
             } else goodSince = null
             return null
@@ -162,7 +165,7 @@ internal object ExperienceDrivenStartup {
         val revised = initial.selections.zip(reduced.selections).map { (original, candidate) ->
             if (original.selected == candidate.selected) original else original.copy(
                 selected = candidate.selected, selectedText = candidate.selectedText, state = candidate.state,
-                reason = "Recent local workload pressure at the original setting and a 2-minute local progress window at this setting influenced Smart Auto. " +
+                reason = "Recent local workload pressure at the original setting and a 10-minute local progress window at this setting influenced Smart Auto. " +
                     "Your saved profile is unchanged; current workload, audio, network capacity and receiver playback are not certified.")
         }
         return reduced.copy(selections = revised)

@@ -83,6 +83,13 @@ class MultiStreamStructureTest {
         assertTrue(engine.contains("fun startSecondaryStream(endPoint: String)"))
         assertTrue(engine.contains("fun stopSecondaryStream()"))
         assertTrue(engine.contains("secondaryClient.connect(endPoint)"))
+        val start = engine.substringAfter("fun startSecondaryStream(endPoint: String)").substringBefore("fun stopSecondaryStream()")
+        assertTrue(start.indexOf("secondaryGate.activate()") < start.indexOf("secondaryClient.connect(endPoint)"))
+        val audio = engine.substringAfter("override fun getAudioDataImp(").substringBefore("override fun onVideoInfoImp(")
+        val video = engine.substringAfter("override fun getVideoDataImp(")
+        assertTrue(audio.contains("if (secondaryGate.active) try"))
+        assertTrue(video.contains("if (secondaryGate.active) try"))
+        assertTrue(engine.substringAfter("fun stopSecondaryStream()").substringBefore("fun stopPrimaryStream()").contains("secondaryClient.disconnect()"))
         // Full stop still tears down both outputs.
         assertTrue(engine.contains("primaryClient.disconnect()"))
         assertTrue(engine.contains("secondaryClient.disconnect()"))

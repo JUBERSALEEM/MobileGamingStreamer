@@ -43,7 +43,8 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
         val recoveryEvidenceClear: Boolean = true,
         val localEvidence: RuntimeWorkloadEvidence.State? = null,
         val appliedFps: Int = requestedFps, val sceneRevision: Long = 0,
-        val captureWidth: Int = 0, val captureHeight: Int = 0)
+        val captureWidth: Int = 0, val captureHeight: Int = 0,
+        val indications: Set<RuntimeWorkloadEvidence.Indication> = emptySet())
     data class WorkloadEvaluation(val plan: Plan, val explanations: Map<String, String>, val accepted: Boolean = true)
     data class ThermalEvaluation(val plan: Plan, val preview: ThermalWorkloadPolicy.Budget)
     data class NetworkEvaluation(val plan: Plan, val proposalReason: String)
@@ -413,7 +414,8 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
         workloadAssessment = WorkloadAssessment.assess(now, samples.map {
             WorkloadAssessment.Group(it.id, networks.getValue(it.id), it.localEvidence, it.backpressured,
                 fpsOutputEffect.clearForRecovery(it.id, now),
-                it.id !in uncertainBitrateGroups && forceRenderClear(it.id) && bitrateOutputEffect.clearForRecovery(it.id, now))
+                it.id !in uncertainBitrateGroups && forceRenderClear(it.id) && bitrateOutputEffect.clearForRecovery(it.id, now),
+                it.indications)
         }, captureOk, memoryClear(now), thermalRisk(now), audio)
         // Learning and local qualification must consume the same assessed group
         // evidence as runtime. In particular raw mailbox pressure cannot be

@@ -27,7 +27,7 @@ class AdaptiveWorkloadLearningTest {
 
     @Test fun realWindowsInfluenceTheRealWholeSessionStartupSelection() {
         assertEquals(AdaptiveWorkloadLearning.Observation.PRESSURE, collect(RuntimeWorkloadEvidence.State.PRESSURED, 6_000, listOf("shared")))
-        assertEquals(AdaptiveWorkloadLearning.Observation.LOCAL_WINDOW, collect(RuntimeWorkloadEvidence.State.LOCAL_PROGRESS, 120_000, listOf("shared")))
+        assertEquals(AdaptiveWorkloadLearning.Observation.LOCAL_WINDOW, collect(RuntimeWorkloadEvidence.State.LOCAL_PROGRESS, AdaptiveWorkloadLearning.MIN_STARTUP_WINDOW_MS, listOf("shared")))
         val base = StreamingProfileSelector.selectAll(listOf(request), StreamingMode.AUTO, device)
         val lower = StreamingProfileSelector.selectAll(listOf(request.copy(profile = request.profile.copy(fps = 30))), StreamingMode.AUTO, device)
         val now = 9_000_000L
@@ -45,6 +45,39 @@ class AdaptiveWorkloadLearningTest {
     }
     private fun keyDefault(rows: List<StreamingSelection>) = key(rows)
 
+    @Test fun legacyTwoMinuteCandidateCannotAuthorizeTheNewLongWindowStartup() {
+        val high = StreamingProfileSelector.selectAll(listOf(request), StreamingMode.AUTO, device).selections
+        val low = StreamingProfileSelector.selectAll(listOf(request.copy(profile = request.profile.copy(fps = 30))), StreamingMode.AUTO, device).selections
+        fun legacy(rows: List<StreamingSelection>): String {
+            val digest = java.security.MessageDigest.getInstance("SHA-256")
+            fun add(value: String) {
+                val bytes = value.toByteArray(Charsets.UTF_8)
+                digest.update(java.nio.ByteBuffer.allocate(4).putInt(bytes.size).array())
+                digest.update(bytes)
+            }
+            add("asi-local-workload-v2-aac"); add("build-1"); add(settings.toString())
+            rows.sortedBy { it.destinationId }.forEach { add(it.destinationId); add(it.selected!!.toString()); add("stable scene") }
+            return digest.digest().joinToString("") { "%02x".format(it.toInt() and 255) }
+        }
+        assertTrue(legacy(low) != key(low))
+        val now = 10_000L
+        val records = listOf(
+            AdaptiveWorkloadLearning.Record(key(high)!!, AdaptiveWorkloadLearning.Observation.PRESSURE, now - 1,
+                setOf(AdaptiveWorkloadLearning.groupDigest("shared"))),
+            AdaptiveWorkloadLearning.Record(legacy(low), AdaptiveWorkloadLearning.Observation.LOCAL_WINDOW, now - 2))
+        val decision = ExperienceDrivenStartup.select(listOf(request), StreamingMode.AUTO, device,
+            StartupPreflightConditions(), records, now, ::keyDefault)
+        assertEquals(60, decision.selections.single().selected!!.fps)
+    }
+
+    @Test fun twoMinutesOfProgressCannotQualifyForFutureStartup() {
+        val collector = AdaptiveWorkloadLearning.Collector(setOf("shared"))
+        for (t in 0L until AdaptiveWorkloadLearning.MIN_STARTUP_WINDOW_MS step 2_000)
+            assertNull(collector.observe(sample(t, RuntimeWorkloadEvidence.State.LOCAL_PROGRESS)))
+        assertEquals(AdaptiveWorkloadLearning.Observation.LOCAL_WINDOW,
+            collector.observe(sample(AdaptiveWorkloadLearning.MIN_STARTUP_WINDOW_MS, RuntimeWorkloadEvidence.State.LOCAL_PROGRESS)))
+    }
+
     @Test fun localWindowRequiresContinuouslyAdvancingAudioCodecOutput() {
         val collector = AdaptiveWorkloadLearning.Collector(setOf("shared"))
         for (t in 0L..140_000 step 2_000)
@@ -54,10 +87,10 @@ class AdaptiveWorkloadLearningTest {
             assertNull(collector.observe(sample(t, RuntimeWorkloadEvidence.State.LOCAL_PROGRESS)))
         assertNull(collector.observe(sample(202_000, RuntimeWorkloadEvidence.State.LOCAL_PROGRESS)
             .copy(audio = AudioEncodedProgress.State.STALLED)))
-        for (t in 204_000L..322_000 step 2_000)
+        for (t in 204_000L..802_000 step 2_000)
             assertNull(collector.observe(sample(t, RuntimeWorkloadEvidence.State.LOCAL_PROGRESS)))
         assertEquals(AdaptiveWorkloadLearning.Observation.LOCAL_WINDOW,
-            collector.observe(sample(324_000, RuntimeWorkloadEvidence.State.LOCAL_PROGRESS)))
+            collector.observe(sample(804_000, RuntimeWorkloadEvidence.State.LOCAL_PROGRESS)))
     }
 
     @Test fun actualCoordinatorCannotTeachSuccessWithoutAudioProgress() {
@@ -66,7 +99,7 @@ class AdaptiveWorkloadLearningTest {
         val asi = AsiCoordinator().nextSession(workloadObserver = { value ->
             if (collector.observe(value) == AdaptiveWorkloadLearning.Observation.LOCAL_WINDOW) window = true
         })
-        for (t in 0L..260_000L step 2_000) {
+        for (t in 0L..730_000L step 2_000) {
             asi.observeMemory(t, false)
             asi.evaluateThermal(t, 0, t, .2f, t)
             asi.observeIndependentTransport("a", t, true, false, true)
@@ -74,7 +107,7 @@ class AdaptiveWorkloadLearningTest {
             val evaluation = asi.evaluateWorkload(t, listOf(AsiCoordinator.WorkloadSample("a", 60, 1920L * 1080 * 60,
                 false, localEvidence = RuntimeWorkloadEvidence.State.OBSERVED_SUSTAINED)), true, audio)
             asi.executeWorkload(evaluation, { t }) { }
-            if (t < 250_000) assertFalse(window)
+            if (t < 730_000) assertFalse(window)
         }
         assertTrue(window)
     }
@@ -82,9 +115,9 @@ class AdaptiveWorkloadLearningTest {
     @Test fun independentGroupsRequireTheWholeTopologyAndRealDemand() {
         val c = AdaptiveWorkloadLearning.Collector(setOf("a", "b"))
         for (t in 0L..140_000 step 2_000) assertNull(c.observe(sample(t, RuntimeWorkloadEvidence.State.OBSERVED_SUSTAINED, ids = listOf("a"))))
-        for (t in 142_000L..260_000 step 2_000) assertNull(c.observe(sample(t, RuntimeWorkloadEvidence.State.OBSERVED_SUSTAINED, ids = listOf("a", "b"))))
+        for (t in 142_000L..740_000 step 2_000) assertNull(c.observe(sample(t, RuntimeWorkloadEvidence.State.OBSERVED_SUSTAINED, ids = listOf("a", "b"))))
         assertEquals(AdaptiveWorkloadLearning.Observation.LOCAL_WINDOW,
-            c.observe(sample(262_000, RuntimeWorkloadEvidence.State.OBSERVED_SUSTAINED, ids = listOf("a", "b"))))
+            c.observe(sample(742_000, RuntimeWorkloadEvidence.State.OBSERVED_SUSTAINED, ids = listOf("a", "b"))))
         val sparse = AdaptiveWorkloadLearning.Collector(setOf("shared"))
         for (t in 0L..200_000 step 2_000) assertNull(sparse.observe(sample(t, RuntimeWorkloadEvidence.State.UNKNOWN)))
     }
@@ -109,12 +142,12 @@ class AdaptiveWorkloadLearningTest {
         val c = AdaptiveWorkloadLearning.Collector(setOf("shared"))
         assertEquals(AdaptiveWorkloadLearning.Observation.PRESSURE,
             c.observe(sample(0, RuntimeWorkloadEvidence.State.PRESSURED)))
-        for (t in 2_000L..120_000L step 2_000) assertNull(c.observe(sample(t, RuntimeWorkloadEvidence.State.LOCAL_PROGRESS)))
+        for (t in 2_000L..600_000L step 2_000) assertNull(c.observe(sample(t, RuntimeWorkloadEvidence.State.LOCAL_PROGRESS)))
         assertEquals(AdaptiveWorkloadLearning.Observation.LOCAL_WINDOW,
-            c.observe(sample(122_000, RuntimeWorkloadEvidence.State.LOCAL_PROGRESS)))
+            c.observe(sample(602_000, RuntimeWorkloadEvidence.State.LOCAL_PROGRESS)))
         assertEquals(AdaptiveWorkloadLearning.Observation.PRESSURE,
-            c.observe(sample(124_000, RuntimeWorkloadEvidence.State.PRESSURED)))
-        assertNull(c.observe(sample(126_000, RuntimeWorkloadEvidence.State.PRESSURED)))
+            c.observe(sample(604_000, RuntimeWorkloadEvidence.State.PRESSURED)))
+        assertNull(c.observe(sample(606_000, RuntimeWorkloadEvidence.State.PRESSURED)))
     }
 
     @Test fun resizedCaptureCannotBeAttributedToTheOriginalContext() {
@@ -229,8 +262,8 @@ class AdaptiveWorkloadLearningTest {
             asi.retire()
         }
         session(60, true, 14_000, key(high.selections)!!)
-        session(30, false, 140_000, key(low.selections)!!)
-        val wall = now + 141_000
+        session(30, false, 640_000, key(low.selections)!!)
+        val wall = now + 641_000
         assertEquals(setOf(AdaptiveWorkloadLearning.Observation.PRESSURE, AdaptiveWorkloadLearning.Observation.LOCAL_WINDOW), records.map { it.observation }.toSet())
         val stored = AdaptiveWorkloadLearning.decode(AdaptiveWorkloadLearning.encode(records, wall), wall)
         val auto = ExperienceDrivenStartup.select(requests, StreamingMode.AUTO, device,

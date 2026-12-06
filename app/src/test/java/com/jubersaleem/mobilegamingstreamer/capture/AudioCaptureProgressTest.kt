@@ -32,7 +32,7 @@ class AudioCaptureProgressTest {
         })
         encoded.record(80, 0)
         var frames = 1L
-        for (t in 0L..150_000L step 2000) {
+        for (t in 0L..650_000L step 2000) {
             if (t > 0) {
                 capture.microphone(384000)
                 // Deliberately stall the game leg halfway through otherwise healthy AAC.
@@ -47,7 +47,7 @@ class AudioCaptureProgressTest {
             val evaluation = run.evaluateWorkload(t, listOf(AsiCoordinator.WorkloadSample("a", 60, 100, false,
                 localEvidence = RuntimeWorkloadEvidence.State.LOCAL_PROGRESS)), true, audio)
             run.executeWorkload(evaluation, { t }) { }
-            if (t < 138000) assertNull(learned)
+            if (t < 618000) assertNull(learned)
         }
         assertEquals(AdaptiveWorkloadLearning.Observation.LOCAL_WINDOW, learned)
         run.retire()

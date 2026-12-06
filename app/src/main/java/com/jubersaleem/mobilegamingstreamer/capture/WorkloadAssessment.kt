@@ -6,7 +6,7 @@ internal object WorkloadAssessment {
     enum class State { UNKNOWN, OBSERVING, LOCAL_PROGRESS, PRESSURED }
     data class Group(val id: String, val network: AsiCoordinator.Risk,
         val workload: RuntimeWorkloadEvidence.State?, val backpressured: Boolean, val pacingClear: Boolean,
-        val bitrateClear: Boolean)
+        val bitrateClear: Boolean, val indications: Set<RuntimeWorkloadEvidence.Indication> = emptySet())
     data class Result(val atMs: Long = 0, val state: State = State.UNKNOWN,
         val groups: Map<String, State> = emptyMap(), val reasons: List<String> = emptyList())
     fun assess(now: Long, groups: List<Group>, capture: Boolean?, memoryClear: Boolean,
@@ -25,7 +25,18 @@ internal object WorkloadAssessment {
                 group.workload == RuntimeWorkloadEvidence.State.OBSERVING -> State.OBSERVING
                 else -> State.LOCAL_PROGRESS
             }
-            if (state != State.LOCAL_PROGRESS) reasons += "${group.id}: ${state.name.lowercase()} local output or transport"
+            if (group.network == AsiCoordinator.Risk.CAUTION || group.network == AsiCoordinator.Risk.CRITICAL)
+                reasons += "${group.id}: transport pressure observed"
+            if (group.backpressured) reasons += "${group.id}: local render/encoder backpressure observed"
+            if (group.workload == RuntimeWorkloadEvidence.State.PRESSURED) group.indications.sortedBy { it.name }.forEach {
+                reasons += "${group.id}: " + when (it) {
+                    RuntimeWorkloadEvidence.Indication.HANDOFF_DEFICIT -> "local handoff deficit"
+                    RuntimeWorkloadEvidence.Indication.PRESENTATION_DEFICIT -> "local presentation deficit"
+                    RuntimeWorkloadEvidence.Indication.ENCODER_OUTPUT_DEFICIT -> "local encoder-output deficit"
+                }
+            }
+            if (state != State.LOCAL_PROGRESS && group.indications.isEmpty() && !group.backpressured && group.network != AsiCoordinator.Risk.CAUTION && group.network != AsiCoordinator.Risk.CRITICAL)
+                reasons += "${group.id}: ${state.name.lowercase()} local output or transport"
             group.id to state
         }
         val state = when {

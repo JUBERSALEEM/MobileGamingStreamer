@@ -1,0 +1,123 @@
+package com.jubersaleem.mobilegamingstreamer.capture
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** Deterministic local integration of production coordinator, counter diagnosis,
+ * clock and mailbox. Synthetic codec windows are not Android or receiver proof. */
+class IntegratedPacingLoopTest {
+    @Test fun diagnosticStageMustRemainConsistentBeforeItIsReported() {
+        val evidence = RuntimeWorkloadEvidence()
+        evidence.sample(0, 30, RuntimeWorkloadEvidence.Counts(0, 0, 0, 0), true)
+        val first = evidence.sample(2_000, 30, RuntimeWorkloadEvidence.Counts(60, 0, 0, 0), true)
+        assertTrue(first.indications.isEmpty())
+        val second = evidence.sample(4_000, 30, RuntimeWorkloadEvidence.Counts(120, 60, 0, 0), true)
+        assertTrue(second.indications.isEmpty())
+        val third = evidence.sample(6_000, 30, RuntimeWorkloadEvidence.Counts(180, 120, 0, 0), true)
+        assertTrue(third.pressured) // pressure is still real; the specific stage is not yet stable
+        assertTrue(third.indications.isEmpty())
+        val fourth = evidence.sample(8_000, 30, RuntimeWorkloadEvidence.Counts(240, 180, 0, 0), true)
+        assertEquals(setOf(RuntimeWorkloadEvidence.Indication.PRESENTATION_DEFICIT), fourth.indications)
+    }
+
+    @Test fun sharedAndIndependentRoutesUseProductionPacingOwnersAndIsolateSibling() {
+        runPressureLoop(shared = true)
+        runPressureLoop(shared = false)
+    }
+    private fun runPressureLoop(shared: Boolean) {
+        val asi = AsiCoordinator()
+        val group = if (shared) "shared" else "a"
+        val clock = OutputFrameClock(60)
+        val mailbox = if (shared) null else OutputFrameMailbox()
+        val siblingClock = OutputFrameClock(60)
+        val observer = RuntimeWorkloadEvidence()
+        var applied = 60
+        var injectedFailure = false
+        for (time in 0L..18_000L step 2_000) {
+            asi.observeMemory(time, false); asi.evaluateThermal(time, 0, time, .2f, time)
+            if (shared) asi.updateNetwork(time, AsiCoordinator.NetworkInput(true, AsiCoordinator.BitrateAction.HOLD,
+                4_000_000, 4_000_000, null, "local progress", healthy = true))
+            else {
+                asi.observeIndependentTransport("a", time, true, false, true)
+                asi.observeIndependentTransport("b", time, true, false, true)
+            }
+            val counts = RuntimeWorkloadEvidence.Counts(time * 60 / 1000, 0, 0, 0)
+            val measured = observer.sample(time, 60, counts, true, directToCodec = !shared)
+            val samples = mutableListOf(AsiCoordinator.WorkloadSample(group, 60, 1920L * 1080 * 60,
+                measured.pressured, sharesNetworkEncoder = shared, hasMailbox = !shared,
+                localEvidence = measured.state, appliedFps = applied, indications = measured.indications))
+            if (!shared) samples += AsiCoordinator.WorkloadSample("b", 60, 1920L * 1080 * 60, false,
+                localEvidence = RuntimeWorkloadEvidence.State.LOCAL_PROGRESS)
+            val evaluation = asi.evaluateWorkload(time, samples, true, AudioEncodedProgress.State.LOCAL_PROGRESS)
+            if (measured.pressured) {
+                assertTrue(evaluation.plan.workloadAssessment.reasons.any { it.contains("handoff deficit") })
+                val ui = AsiControlModel.render(AsiControlFeed.Snapshot(evaluation.plan), time, true)
+                assertTrue(ui.workload.any { it.value.contains("handoff deficit") && it.value.contains("not causation") })
+            }
+            if (!injectedFailure && evaluation.plan.groups.getValue(group).commandedFps < 60) {
+                try {
+                    asi.executeWorkload(evaluation, { time }) { throw IllegalStateException("injected owner failure") }
+                    throw AssertionError("expected actuator failure")
+                } catch (_: IllegalStateException) { }
+                assertEquals(FpsOutputEffect.State.APPLICATION_FAILED, asi.snapshot().fpsOutputEffects.getValue(group).state)
+                assertEquals(60, applied)
+                injectedFailure = true
+            } else assertTrue(asi.executeWorkload(evaluation, { time }) { accepted ->
+                applied = OutputPacingActuation.apply(clock, accepted.plan.groups.getValue(group), mailbox)
+                if (!shared) OutputPacingActuation.apply(siblingClock, accepted.plan.groups.getValue("b"))
+            })
+        }
+        assertTrue(injectedFailure)
+        assertEquals(30, applied)
+        fun frames(c: OutputFrameClock): Int = (0..120).count { c.take(1_000_000_000L + it * 8_333_333L, true) }
+        val adapted = frames(clock)
+        val healthy = frames(siblingClock)
+        assertTrue(adapted in 29..32)
+        assertTrue(healthy in 59..62)
+        if (mailbox != null) {
+            val lease = checkNotNull(mailbox.acquire())
+            assertTrue(mailbox.acquire() == null)
+            mailbox.abandon(lease)
+        }
+        assertEquals(FpsOutputEffect.State.AWAITING_OUTPUT, asi.snapshot().fpsOutputEffects.getValue(group).state)
+        var sawContradiction = false
+        var sawConsistent = false
+        var sawRecovery = false
+        for (time in 20_000L..150_000L step 2_000) {
+            asi.observeMemory(time, false); asi.evaluateThermal(time, 0, time, .2f, time)
+            if (shared) asi.updateNetwork(time, AsiCoordinator.NetworkInput(true, AsiCoordinator.BitrateAction.HOLD,
+                4_000_000, 4_000_000, null, "local progress", healthy = true))
+            else {
+                asi.observeIndependentTransport("a", time, true, false, true)
+                asi.observeIndependentTransport("b", time, true, false, true)
+            }
+            // Deliberately contradictory output first, then fresh windows at
+            // the current actuator target. This is synthetic codec evidence.
+            val outputFps = if (time <= 26_000) 60 else applied
+            val cadence = EncoderCadenceTracker.Observation(time, 2_000, outputFps * 2L, outputFps.toDouble())
+            val groups = mutableListOf(AsiCoordinator.WorkloadSample(group, 60, 1920L * 1080 * 60,
+                false, sharesNetworkEncoder = shared, hasMailbox = !shared, encodedCadence = cadence,
+                localEvidence = RuntimeWorkloadEvidence.State.LOCAL_PROGRESS, appliedFps = applied))
+            if (!shared) groups += AsiCoordinator.WorkloadSample("b", 60, 1920L * 1080 * 60, false,
+                localEvidence = RuntimeWorkloadEvidence.State.LOCAL_PROGRESS)
+            val evaluation = asi.evaluateWorkload(time, groups, true, AudioEncodedProgress.State.LOCAL_PROGRESS)
+            when (evaluation.plan.fpsOutputEffects[group]?.state) {
+                FpsOutputEffect.State.OUTPUT_ABOVE_BAND -> { sawContradiction = true; assertEquals(30, evaluation.plan.groups.getValue(group).commandedFps) }
+                FpsOutputEffect.State.OUTPUT_WITHIN_BAND -> sawConsistent = true
+                else -> Unit
+            }
+            assertTrue(asi.executeWorkload(evaluation, { time }) { accepted ->
+                applied = OutputPacingActuation.apply(clock, accepted.plan.groups.getValue(group), mailbox)
+                if (!shared) OutputPacingActuation.apply(siblingClock, accepted.plan.groups.getValue("b"))
+            })
+            if (applied == 45) sawRecovery = true
+        }
+        assertTrue(sawContradiction)
+        assertTrue(sawConsistent)
+        assertTrue(sawRecovery)
+        assertEquals(45, applied)
+        assertEquals(FpsOutputEffect.State.OUTPUT_WITHIN_BAND, asi.snapshot().fpsOutputEffects.getValue(group).state)
+    }
+}

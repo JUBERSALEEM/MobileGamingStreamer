@@ -213,7 +213,7 @@ internal class DualOutputEngine(
                 producing && (count > previous || measured.pressured), recoveryEvidenceClear = measured.recoveryClear,
                 localEvidence = measured.state, appliedFps = workloadTargets[pipeline.id] ?: pipeline.output.fps,
                 sceneRevision = com.jubersaleem.mobilegamingstreamer.scene.ReferenceScenes.programmeRevision,
-                captureWidth = sourceWidth, captureHeight = sourceHeight,
+                captureWidth = sourceWidth, captureHeight = sourceHeight, indications = measured.indications,
                 encodedCadence = window?.let { EncoderCadenceTracker.Observation(it.endMs,
                     it.endMs - it.startMs, it.frames, it.fps) })
         }
@@ -227,9 +227,9 @@ internal class DualOutputEngine(
         asi.executeWorkload(evaluation, { android.os.SystemClock.elapsedRealtime() }) { accepted ->
             val budgets = accepted.plan.groups
             for (pipeline in active) budgets[pipeline.id]?.let { budget ->
-                outputClocks.getOrPut(pipeline.id) { OutputFrameClock(pipeline.output.fps) }.setFps(budget.commandedFps)
-                workloadTargets[pipeline.id] = budget.commandedFps
-                pipeline.presentation.mailbox.setLimit(budget.commandedSlots)
+                workloadTargets[pipeline.id] = OutputPacingActuation.apply(
+                    outputClocks.getOrPut(pipeline.id) { OutputFrameClock(pipeline.output.fps) },
+                    budget, pipeline.presentation.mailbox)
             }
             ThermalWorkloadMonitor.publishEncodedCaps(accepted.plan.sessionId, active.map { budgets.getValue(it.id).commandedFps })
             ThermalWorkloadMonitor.publishOutputs(explanations)

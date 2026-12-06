@@ -101,7 +101,7 @@ internal object AdaptiveWorkloadStore {
             val identity = key ?: return
             mutableStatus.value = if (observation == AdaptiveWorkloadLearning.Observation.PRESSURE)
                 "Local encoder/render pressure observed; storing limited startup experience"
-                else "Two-minute local progress window observed; storing limited startup experience"
+                else "Ten-minute local progress window observed; storing limited startup experience"
             Triple(context, identity, observation to activeCollector.pressuredGroups)
         }
         // Never read or write preferences under the coordinator/render monitor.
