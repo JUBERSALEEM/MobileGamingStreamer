@@ -111,6 +111,18 @@ class ProductWiring(unittest.TestCase):
         self.assertIn('RtmpBroadcastService.requestAutoBitrate', activity)
         self.assertIn('receiver playback remain unverified', read('capture/AsiControlFeed.kt'))
 
+    def test_refreshed_codec_evidence_is_generation_fenced_and_reviewed_profiles_are_rechecked(self):
+        activity = read('MainActivity.kt')
+        probe = read('capture/EncoderCapabilityProbe.kt')
+        self.assertIn('private var encoderEvidence by mutableStateOf(DeviceEncoderEvidence(false, emptyList()))', activity)
+        self.assertIn('val ticket = ++encoderProbeGeneration', activity)
+        self.assertIn('ticket == encoderProbeGeneration && !isFinishing && !isDestroyed', activity)
+        self.assertIn('EncoderCapabilityProbe.probeStates(portrait, evidence)', activity)
+        self.assertIn('if (snapshot == null) synchronized(cacheLock)', probe)
+        self.assertIn('consentedOutputProfiles = review.outputs.mapNotNull', activity)
+        self.assertIn('StartupProfileFence.matches(consentedOutputProfiles, liveSelectedProfiles)', activity)
+        self.assertIn('Review the stream again before starting', activity)
+
     def test_fps_output_evidence_gates_real_recovery_and_rechecks_before_execution(self):
         coordinator = read('capture/AsiCoordinator.kt')
         independent = read('capture/DualOutputEngine.kt')

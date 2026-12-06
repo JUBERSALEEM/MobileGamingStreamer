@@ -67,7 +67,7 @@ internal fun AsiControlCenterPage(sessionPresent: Boolean, mode: StreamingMode, 
                 CapabilityState.UNKNOWN -> "Unknown"
                 CapabilityState.NOT_TESTED -> "Not tested"
             })
-        }, "Cached editor probe only; orientation and output profiles may differ. Advertisement is not sustained-workload qualification.")
+        }, "Latest editor probe only; orientation and output profiles may differ. Advertisement is not sustained-workload qualification.")
         AsiSection("Protection signals", view.signals, "Local observations only; transport writes do not verify receiver playback.")
         AsiSection("Current workload", view.workload + listOf(
             AsiControlModel.Row("Configured outputs", configuredOutput?.takeIf { it.isNotBlank() } ?: "Not configured"),

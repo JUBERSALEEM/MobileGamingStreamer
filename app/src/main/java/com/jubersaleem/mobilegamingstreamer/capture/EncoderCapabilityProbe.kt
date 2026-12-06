@@ -85,30 +85,27 @@ object EncoderCapabilityProbe {
         fps: Int
     ): Boolean = comboAnswer(encoders, width, height, fps) == true
 
-    /** Synchronous honest probe (call off the main thread). Cached. */
-    fun probeStates(portrait: Boolean): Map<String, CapabilityState> {
-        synchronized(cacheLock) {
+    /** Synchronous honest probe (call off the main thread). Cached for callers
+     * without a fresh snapshot. A supplied snapshot bypasses that cache, so a
+     * refreshed Activity review and its editor labels use the same evidence. */
+    fun probeStates(portrait: Boolean, snapshot: DeviceEncoderEvidence? = null): Map<String, CapabilityState> {
+        if (snapshot == null) synchronized(cacheLock) {
             val cached = if (portrait) cachedPortrait else cachedLandscape
             if (cached != null) return cached
         }
         val result = try {
-            val evidence = EncoderEvidenceReader.read()
-            if (!evidence.codecListReadable || evidence.hardwareAvcEncoders.isEmpty()) {
-                // Preserve the advisory gate's conservative empty-list behavior.
-                VideoCapabilityGate.unknownStates()
-            } else {
-                VideoCapabilityGate.probeStates(portrait) { width, height, fps ->
-                    when (CapabilityRules.advertised(evidence, width, height, fps)) {
-                        CapabilityState.SUPPORTED -> true
-                        CapabilityState.UNSUPPORTED -> false
-                        CapabilityState.UNKNOWN, CapabilityState.NOT_TESTED -> null
-                    }
+            val evidence = snapshot ?: EncoderEvidenceReader.read()
+            VideoCapabilityGate.probeStates(portrait) { width, height, fps ->
+                when (CapabilityRules.advertised(evidence, width, height, fps)) {
+                    CapabilityState.SUPPORTED -> true
+                    CapabilityState.UNSUPPORTED -> false
+                    CapabilityState.UNKNOWN, CapabilityState.NOT_TESTED -> null
                 }
             }
         } catch (_: Exception) {
             VideoCapabilityGate.unknownStates()
         }
-        synchronized(cacheLock) {
+        if (snapshot == null) synchronized(cacheLock) {
             if (portrait) cachedPortrait = result else cachedLandscape = result
         }
         return result

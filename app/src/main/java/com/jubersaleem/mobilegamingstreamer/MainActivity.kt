@@ -32,6 +32,7 @@ import com.jubersaleem.mobilegamingstreamer.capture.StreamRequest
 import com.jubersaleem.mobilegamingstreamer.capture.StreamingMode
 import com.jubersaleem.mobilegamingstreamer.capture.StreamingModeCodec
 import com.jubersaleem.mobilegamingstreamer.capture.StreamingProfileSelector
+import com.jubersaleem.mobilegamingstreamer.capture.StartupProfileFence
 import com.jubersaleem.mobilegamingstreamer.capture.MgsMicAccessibilityService
 import com.jubersaleem.mobilegamingstreamer.capture.RtmpBroadcastService
 import com.jubersaleem.mobilegamingstreamer.capture.ScreenCaptureService
@@ -179,8 +180,10 @@ class MainActivity : ComponentActivity() {
     private var streamingMode by mutableStateOf(StreamingMode.AUTO)
     /** Selected configuration per destination for the GO LIVE being resolved. */
     private var liveSelectedProfiles: Map<String, DestinationProfile> = emptyMap()
-    /** Platform codec read once per process. Read-only; runs no encoder test. */
-    private val encoderEvidence: DeviceEncoderEvidence by lazy { EncoderEvidenceReader.read() }
+    /** Latest completed background platform query; missing evidence is UNKNOWN. */
+    private var encoderEvidence by mutableStateOf(DeviceEncoderEvidence(false, emptyList()))
+    private var encoderProbeGeneration = 0L
+    private var consentedOutputProfiles: Map<String, DestinationProfile>? = null
     private var preflightConditionsAtMs = Long.MIN_VALUE / 2
     private var preflightConditions = com.jubersaleem.mobilegamingstreamer.capture.StartupPreflightConditions()
     /** Avoid repeated ActivityManager calls during Compose recomposition. */
@@ -282,6 +285,7 @@ class MainActivity : ComponentActivity() {
     private fun failStartup(message: String) {
         // Retire permission/worker ownership before showing a recoverable error.
         startupGate.cancel()
+        consentedOutputProfiles = null
         provisionCancelled = true
         provisioning = false
         pendingLive = false
@@ -678,6 +682,8 @@ class MainActivity : ComponentActivity() {
         // A provisioning round must never outlive the activity: cancel
         // it so no stale handoff can fire after recreation.
         startupGate.cancel()
+        consentedOutputProfiles = null
+        encoderProbeGeneration++
         provisionCancelled = true
         try {
             provisionThread?.interrupt()
@@ -710,6 +716,7 @@ class MainActivity : ComponentActivity() {
         goLiveTapPending = false
         goLiveTapGeneration += 1L
         broadcastConsentSummary = null
+        consentedOutputProfiles = null
         resumeAfterMicrophoneDisclosure = false
         CrashCapture.crumb(this, "stop requested")
         // Clear the pre-service grant wait before broadcasting STOP, so the
@@ -772,6 +779,7 @@ class MainActivity : ComponentActivity() {
         if (granted) requestProjection()
         else {
             startupGate.cancel()
+            consentedOutputProfiles = null
             pendingLive = false
             broadcastStarting = false
             provisioned = null
@@ -809,6 +817,7 @@ class MainActivity : ComponentActivity() {
                 showStartupStage("ERROR", status + ". Tap Start again and confirm Android screen sharing.")
                 CrashCapture.crumb(this, "consent denied")
                 startupGate.cancel()
+                consentedOutputProfiles = null
                 pendingLive = false
                 broadcastStarting = false
                 // A denied consent sinks the provisioned endpoint with
@@ -835,6 +844,7 @@ class MainActivity : ComponentActivity() {
             // P1: a STOP that raced consent sinks this completion —
             // no session may launch after the user cancelled.
             if (!startupGate.isCurrent(startupToken)) {
+                consentedOutputProfiles = null
                 pendingLive = false
                 broadcastStarting = false
                 provisioned = null
@@ -865,6 +875,7 @@ class MainActivity : ComponentActivity() {
                 "YouTube preparation is no longer available. Tap GO LIVE for a fresh attempt."
             } else null
             if (handoffBlock != null) {
+                consentedOutputProfiles = null
                 pendingLive = false
                 broadcastStarting = false
                 provisioned = null
@@ -905,6 +916,7 @@ class MainActivity : ComponentActivity() {
             )
             val routed = liveRouting.routed
             routed.refusal?.let { refusal ->
+                consentedOutputProfiles = null
                 status = refusal.describe()
                 showStartupStage("ERROR", status)
                 CrashCapture.crumb(this, "output routing refused")
@@ -919,6 +931,19 @@ class MainActivity : ComponentActivity() {
                 startupGate.cancel()
                 return@registerForActivityResult
             }
+            if (!StartupProfileFence.matches(consentedOutputProfiles, liveSelectedProfiles)) {
+                consentedOutputProfiles = null
+                status = "Output settings or device evidence changed after review. Review the stream again before starting."
+                showStartupStage("ERROR", status)
+                pendingLive = false
+                provisioned = null
+                broadcastStarting = false
+                startupGate.cancel()
+                applyDirectPhase(com.jubersaleem.mobilegamingstreamer.direct.GoLivePhasePolicy.Outcome(
+                    "FAILED", status, com.jubersaleem.mobilegamingstreamer.direct.GoLivePhasePolicy.Stage.OUTPUT_ROUTING))
+                return@registerForActivityResult
+            }
+            consentedOutputProfiles = null
             val independent = routed.usesIndependentPipelines
             val plan: LiveOutputPlan? = if (independent) null else resolveOutputPlan(outputs)
             if (!independent && plan == null) {
@@ -1458,10 +1483,12 @@ class MainActivity : ComponentActivity() {
                     actions = StudioActions(
                         onPageChange = { target -> page = target; persistNav() },
                         onGoLive = {
+                            if (!broadcastActive && !broadcastStarting && !pendingLive) refreshEncoderSupport()
                             startupGuideVisible = true
                             showStartupStage("DESTINATIONS", "Review platforms, each output layout and scene before publication.")
                         },
                         onOpenStartupGuide = {
+                            if (!broadcastActive && !broadcastStarting && !pendingLive) refreshEncoderSupport()
                             startupGuideVisible = true
                             if (broadcastActive) {
                                 showStartupStage("LIVE", status)
@@ -1968,6 +1995,9 @@ class MainActivity : ComponentActivity() {
             showStartupStage("REVIEW", "Review destinations, privacy, audio and publication before Android permissions.")
             return
         }
+        consentedOutputProfiles = review.outputs.mapNotNull { output ->
+            output.selection.selected?.let { output.id to it }
+        }.toMap()
         com.jubersaleem.mobilegamingstreamer.scene.ReferenceScenes.freezeReviewedScenes(this,
             review.outputs.mapNotNull { it.selection.selected })
         broadcastConsentSummary = null
@@ -4407,26 +4437,26 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    /**
-     * M2: pre-flight encoder probe on a background thread (the
-     * MediaCodecList query can take tens of ms). Fail-open: any error
-     * keeps the current map, and the prepare ladder stays authoritative.
-     */
+    /** Refresh both selection and editor labels from the same background query.
+     * Newer requests supersede late results; a failed read becomes UNKNOWN. */
     private fun refreshEncoderSupport() {
         val portrait = orientation == "PORTRAIT"
+        val ticket = ++encoderProbeGeneration
         Thread({
-            val states = try {
-                EncoderCapabilityProbe.probeStates(portrait)
-            } catch (_: Exception) {
-                null
-            } ?: return@Thread
+            val evidence = try { EncoderEvidenceReader.read() } catch (_: Exception) {
+                DeviceEncoderEvidence(false, emptyList())
+            }
+            val states = try { EncoderCapabilityProbe.probeStates(portrait, evidence) }
+                catch (_: Exception) { VideoCapabilityGate.unknownStates() }
             try {
                 runOnUiThread {
-                    profileStates = states
-                    profileSupport = states.mapValues { it.value != CapabilityState.UNSUPPORTED }
+                    if (ticket == encoderProbeGeneration && !isFinishing && !isDestroyed) {
+                        encoderEvidence = evidence
+                        profileStates = states
+                        profileSupport = states.mapValues { it.value != CapabilityState.UNSUPPORTED }
+                    }
                 }
-            } catch (_: Exception) {
-            }
+            } catch (_: Exception) { }
         }, "MGS-EncoderProbe").apply { isDaemon = true; start() }
     }
 
