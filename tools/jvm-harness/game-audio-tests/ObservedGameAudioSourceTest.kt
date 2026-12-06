@@ -123,4 +123,86 @@ class ObservedGameAudioSourceTest {
         assertTrue(newProjection.callbacks.isEmpty())
     }
 
+    @Test fun rollbackAfterNewSourceConstructionStartsOnItsOwnProjection() {
+        val oldProjection = android.media.projection.MediaProjection()
+        val old = ObservedGameAudioSource(oldProjection)
+        old.init(48000, true, false, false)
+        old.start(object : GetMicrophoneData { override fun inputPCMData(frame: Frame) {} })
+        val newProjection = android.media.projection.MediaProjection()
+        val replacement = ObservedGameAudioSource(newProjection)
+        old.stop()
+        old.start(object : GetMicrophoneData { override fun inputPCMData(frame: Frame) {} })
+        assertEquals(1, oldProjection.callbacks.size)
+        assertTrue(newProjection.callbacks.isEmpty())
+        old.stop(); replacement.release()
+        assertTrue(oldProjection.callbacks.isEmpty())
+    }
+
+    @Test fun constructorDoesNotOverwriteGlobalDuringInFlightStart() {
+        val projection = android.media.projection.MediaProjection()
+        val source = ObservedGameAudioSource(projection)
+        val delegate = InternalAudioSource.latest
+        source.init(48000, true, false, false)
+        val entered = java.util.concurrent.CountDownLatch(1)
+        val resume = java.util.concurrent.CountDownLatch(1)
+        delegate.entered = entered; delegate.resume = resume
+        val worker = Thread { source.start(object : GetMicrophoneData { override fun inputPCMData(frame: Frame) {} }) }
+        worker.start(); assertTrue(entered.await(5, java.util.concurrent.TimeUnit.SECONDS))
+        try {
+            try {
+                ObservedGameAudioSource(android.media.projection.MediaProjection())
+                throw AssertionError("expected a busy input to be rejected")
+            } catch (_: IllegalStateException) { }
+            assertTrue(InternalAudioSource.globalProjection === projection)
+        } finally { resume.countDown(); worker.join(5_000) }
+        assertTrue(!worker.isAlive); source.stop(); assertTrue(projection.callbacks.isEmpty())
+    }
+
+    @Test fun concurrentStartsNeverBorrowAnotherSourcesProjection() {
+        val firstProjection = android.media.projection.MediaProjection()
+        val first = ObservedGameAudioSource(firstProjection)
+        val firstDelegate = InternalAudioSource.latest
+        first.init(48000, true, false, false)
+        val secondProjection = android.media.projection.MediaProjection()
+        val second = ObservedGameAudioSource(secondProjection)
+        second.init(48000, true, false, false)
+        val entered = java.util.concurrent.CountDownLatch(1)
+        val release = java.util.concurrent.CountDownLatch(1)
+        firstDelegate.entered = entered; firstDelegate.resume = release
+        val sink = object : GetMicrophoneData { override fun inputPCMData(frame: Frame) {} }
+        val firstWorker = Thread { first.start(sink) }
+        val secondWorker = Thread { second.start(sink) }
+        firstWorker.start(); assertTrue(entered.await(5, java.util.concurrent.TimeUnit.SECONDS))
+        secondWorker.start()
+        try { assertEquals(1, firstProjection.callbacks.size); assertTrue(secondProjection.callbacks.isEmpty()) }
+        finally { release.countDown(); firstWorker.join(5_000); secondWorker.join(5_000) }
+        assertTrue(!firstWorker.isAlive && !secondWorker.isAlive)
+        assertEquals(1, firstProjection.callbacks.size); assertEquals(1, secondProjection.callbacks.size)
+        first.stop(); second.stop()
+        assertTrue(firstProjection.callbacks.isEmpty() && secondProjection.callbacks.isEmpty())
+    }
+
+    @Test fun librarySingletonDoesNotRetainProjectionAfterLifecycleCalls() {
+        val projection = android.media.projection.MediaProjection()
+        val source = ObservedGameAudioSource(projection)
+        assertTrue(com.pedro.encoder.input.sources.MediaProjectionHandler.mediaProjection == null)
+        source.init(48000, true, false, false)
+        source.start(object : GetMicrophoneData { override fun inputPCMData(frame: Frame) {} })
+        assertTrue(com.pedro.encoder.input.sources.MediaProjectionHandler.mediaProjection == null)
+        assertEquals(1, projection.callbacks.size)
+        source.stop()
+        assertTrue(com.pedro.encoder.input.sources.MediaProjectionHandler.mediaProjection == null)
+        assertTrue(projection.callbacks.isEmpty())
+    }
+
+    @Test fun releaseCleansPreparedDelegateEvenWhenRecordingNeverStarted() {
+        val source = ObservedGameAudioSource(android.media.projection.MediaProjection())
+        val delegate = InternalAudioSource.latest
+        source.init(48000, true, false, false)
+        source.release()
+        assertEquals(1, delegate.stopCount)
+        source.release()
+        assertEquals(1, delegate.stopCount)
+    }
+
 }

@@ -83,6 +83,7 @@ class ReferenceSceneSource(context: Context, private val projection: MediaProjec
         var outputSurface: Surface? = null
         var inputSurface: Surface? = null
         var input: SurfaceTexture? = null
+        val captureConsumerFence = com.jubersaleem.mobilegamingstreamer.capture.CaptureConsumerFence<SurfaceTexture>()
         var virtualDisplay: VirtualDisplay? = null
         var texture = 0
         var notified = false
@@ -161,6 +162,7 @@ class ReferenceSceneSource(context: Context, private val projection: MediaProjec
         fun replaceInputSurface(width: Int, height: Int) {
             val previous = input
             input = null
+            captureConsumerFence.replace(null)
             notified = false
             readiness.resizing(arrivalCount)
             previous?.setOnFrameAvailableListener(null)
@@ -169,7 +171,7 @@ class ReferenceSceneSource(context: Context, private val projection: MediaProjec
             val source = SurfaceTexture(texture)
             source.setDefaultBufferSize(width, height)
             source.setOnFrameAvailableListener({
-                if (active && input === source) {
+                if (active && captureConsumerFence.accepts(source)) {
                     val firstPending = !notified
                     arrivalCount++
                     notified = true
@@ -178,6 +180,7 @@ class ReferenceSceneSource(context: Context, private val projection: MediaProjec
                 }
             }, handler)
             input = source
+            captureConsumerFence.replace(source)
             inputSurface = Surface(source)
         }
         // Called only on this session's Handler; coalesce producer/resize wakeups.
@@ -195,15 +198,19 @@ class ReferenceSceneSource(context: Context, private val projection: MediaProjec
                         // particular opening a window must not discard the
                         // currently valid frame or start a false deadline.
                         if (size.differsFrom(captureWidth, captureHeight)) {
-                            hasFrame = false // pending old buffers must still be drained
-                            readiness.resizing(arrivalCount)
+                            hasFrame = false
                             health.resizing()
                             resizeRecovery.resized()
                             if (!waitingForFresh) startedMs = android.os.SystemClock.elapsedRealtime()
                             waitingForFresh = true
-                            input?.setDefaultBufferSize(size.width, size.height)
-                            virtualDisplay?.resize(size.width, size.height, app.resources.displayMetrics.densityDpi)
+                            val vd = checkNotNull(virtualDisplay)
+                            // Free the old queue before attaching a replacement;
+                            // old listener callbacks cannot identify this producer.
+                            vd.setSurface(null)
+                            replaceInputSurface(size.width, size.height)
+                            vd.resize(size.width, size.height, app.resources.displayMetrics.densityDpi)
                             captureWidth = size.width; captureHeight = size.height
+                            vd.setSurface(checkNotNull(inputSurface))
                         }
                     }
                     val fresh = notified

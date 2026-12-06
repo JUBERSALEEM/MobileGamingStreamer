@@ -142,6 +142,7 @@ internal class DualOutputEngine(
     private lateinit var eglConfig: EGLConfig
     private var sharedTextureId = 0
     private var surfaceTexture: SurfaceTexture? = null
+    private val captureConsumerFence = CaptureConsumerFence<SurfaceTexture>()
     private var captureSurface: Surface? = null
 
     private val renderer = OutputGlProgram()
@@ -1115,6 +1116,7 @@ internal class DualOutputEngine(
         val oldTexture = surfaceTexture
         synchronized(frameAvailableLock) {
             surfaceTexture = null
+            captureConsumerFence.replace(null)
             frameAvailable = false
             captureReadiness.resizing(captureArrivals.get())
         }
@@ -1127,7 +1129,7 @@ internal class DualOutputEngine(
         val events = checkNotNull(captureEvents)
         texture.setOnFrameAvailableListener({
             synchronized(frameAvailableLock) {
-                if (surfaceTexture !== texture || !running.get() || captureSuspended) return@setOnFrameAvailableListener
+                if (!captureConsumerFence.accepts(texture) || !running.get() || captureSuspended) return@setOnFrameAvailableListener
                 Probe.record(Probe.Stage.CAPTURE_ARRIVAL)
                 captureArrivals.incrementAndGet()
                 lastCaptureArrivalMs = android.os.SystemClock.elapsedRealtime()
@@ -1136,7 +1138,10 @@ internal class DualOutputEngine(
             }
         }, android.os.Handler(events.looper))
         captureSurface = Surface(texture)
-        synchronized(frameAvailableLock) { surfaceTexture = texture }
+        synchronized(frameAvailableLock) {
+            surfaceTexture = texture
+            captureConsumerFence.replace(texture)
+        }
     }
 
     /** Retains output codecs, destinations and audio encoder; native work is
@@ -1220,8 +1225,7 @@ internal class DualOutputEngine(
                 synchronized(frameAvailableLock) { if (running.get() && captureSuspended) frameAvailableLock.wait(100) }
                 continue
             }
-            val texture = surfaceTexture ?: break
-            if (applyPendingCaptureSize(texture)) {
+            if (applyPendingCaptureSize()) {
                 freshness.resized(android.os.SystemClock.elapsedRealtime())
                 resizeRecovery.resized()
                 frameHealth.resizing()
@@ -1230,6 +1234,8 @@ internal class DualOutputEngine(
                 // the watchdog indefinitely without ever acquiring a frame.
             }
 
+            if (captureSuspended) continue
+            val texture = surfaceTexture ?: break
             // 1. Wait for the producer (VirtualDisplay) to signal a frame.
             //    Bounded so teardown can always stop this thread.
             val waitAt = Probe.start()
@@ -1433,28 +1439,35 @@ internal class DualOutputEngine(
     }
 
     /** Runs exclusively on the EGL owner, before latching/drawing another frame. */
-    private fun applyPendingCaptureSize(texture: SurfaceTexture): Boolean {
+    private fun applyPendingCaptureSize(): Boolean {
         val size = captureSizes.take() ?: return false
         if (!size.differsFrom(sourceWidth, sourceHeight)) return false
         val capture = virtualDisplay ?: return false
-        // Keep the producer buffer and VirtualDisplay identical. Resizing only
-        // one lets Android bake bars into the source before our crop even runs.
-        // Invalidate freshness, NEVER pending availability. A queued buffer must
-        // still be acquired/released or the producer can remain backpressured.
-        // Notifications already observed at the boundary cannot prove freshness.
-        // A delayed notification for an older queued buffer is not distinguishable here.
+        // A callback sequence alone cannot distinguish a delayed notification
+        // for a buffer produced before resize. Detach the old queue, retire it
+        // on the GL owner, then resize and attach a new queue to the SAME display.
+        // Abandoning that queue releases its unconsumed buffers and the listener
+        // identity fence rejects any old callbacks already in flight.
         hasLatchedFrame = false
-        synchronized(frameAvailableLock) { captureReadiness.resizing(captureArrivals.get()) }
+        synchronized(frameLock) { pipelines.forEach { it.presentation.invalidate() } }
         captureGeneration.incrementAndGet()
         captureEvent("resize_begin", "requested=${size.width}x${size.height} requester=${size.requester}")
-        texture.setDefaultBufferSize(size.width, size.height)
-        capture.resize(size.width, size.height, densityDpi)
-        sourceWidth = size.width
-        sourceHeight = size.height
+        try {
+            capture.setSurface(null)
+            replaceCaptureSurface(size.width, size.height)
+            capture.resize(size.width, size.height, densityDpi)
+            sourceWidth = size.width
+            sourceHeight = size.height
+            capture.setSurface(checkNotNull(captureSurface))
+        } catch (error: Exception) {
+            captureEvent("resize_surface_transition_failed", "exception=${error.javaClass.simpleName}")
+            markCaptureSuspended(true)
+            callbacks.onCaptureInterrupted(mediaProjection, "resize_surface_transition_failed")
+            return false
+        }
         captureEvent("resize_applied")
         synchronized(frameLock) {
             for (pipeline in pipelines) {
-                pipeline.presentation.invalidate()
                 pipeline.placement = (OutputTransform.resolveFor(
                     sourceWidth, sourceHeight, pipeline.profile
                 ) as OutputTransform.Result.Success).placement

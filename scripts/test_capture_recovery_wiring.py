@@ -35,6 +35,24 @@ class CaptureRecoveryWiring(unittest.TestCase):
         self.assertIn('pendingSharedRelease = CaptureCleanup.combine(pendingSharedRelease, newVideo.releaseCompletion())', fail)
         self.assertIn('activeProjection = null', fail)
 
+    def test_shared_consent_wait_and_audio_privacy_reach_production_calls(self):
+        service = (SRC / 'capture/RtmpBroadcastService.kt').read_text()
+        attach = service.split('private fun attachSharedCapture(', 1)[1].split('private fun failAttach(', 1)[0]
+        self.assertIn('CaptureConsentWait.await(priorCleanup', attach)
+        self.assertIn('sequence == sharedAttachSequence', attach)
+        self.assertIn('pendingSharedRelease === priorCleanup', attach)
+        self.assertIn('activeSessionToken == session', attach)
+        self.assertLess(attach.index('CaptureConsentWait.await(priorCleanup'), attach.index('getMediaProjection(resultCode, resultData)'))
+        audio = attach.split('AudioInputReplacement.replace(newAudio', 1)[1].split('activeAudioSource = newAudio', 1)[0]
+        self.assertLess(audio.index('setAudioSourceMuted(replacement, streamMuted)'), audio.index('active.changeAudioSource(replacement)'))
+        self.assertLess(audio.index('setAudioSourceMicMuted(replacement, micMuted)'), audio.index('active.changeAudioSource(replacement)'))
+        self.assertIn('replacement.stop()', audio)
+        self.assertIn('replacement.release()', audio)
+        denied = service.split('private fun denyCaptureReauth()', 1)[1].split('private fun promoteForStart', 1)[0]
+        for token in ('dualAttachSequence += 1', 'sharedAttachSequence += 1', 'if (wasRecovering)',
+                      'it.suspendCapture()', 'releaseProjection()', 'stopInterruptedSharedSource()'):
+            self.assertIn(token, denied)
+
     def test_shared_startup_bound_waits_for_fresh_capture(self):
         service = (SRC / 'capture/RtmpBroadcastService.kt').read_text()
         startup = service.split('private val startupTimeout: Runnable = Runnable', 1)[1].split('private fun maybeFallbackSilentSceneSource', 1)[0]

@@ -21,9 +21,9 @@ class DualCaptureReattach(unittest.TestCase):
     def test_fresh_consent_and_identity_fences_reach_real_owner(self):
         attach = SERVICE.split('private fun attachDualCapture(', 1)[1].split('private fun restoreDualAudio(', 1)[0]
         self.assertIn('getMediaProjection(resultCode, resultData)', attach)
-        self.assertIn('detach.whenComplete', attach)
+        self.assertIn('CaptureConsentWait.await(detach', attach)
         self.assertIn('sequence != dualAttachSequence', attach)
-        self.assertIn('pendingDualDetach !== detach', attach)
+        self.assertIn('pendingDualDetach === detach', attach)
         self.assertIn('engine.attachCapture(projection)', attach)
         self.assertIn('activeProjection !== projection', attach)
         body = ENGINE.split('fun attachCapture(projection:', 1)[1].split('private fun renderLoop()', 1)[0]
@@ -31,7 +31,7 @@ class DualCaptureReattach(unittest.TestCase):
         self.assertIn('registerResizeCallback(projection)', body)
         self.assertIn('createVirtualDisplay()', body)
         self.assertNotIn('beginSession(', body)
-        self.assertIn('surfaceTexture !== texture', ENGINE)
+        self.assertIn('captureConsumerFence.accepts(texture)', ENGINE)
         self.assertIn('mediaProjection !== projection', ENGINE)
         self.assertIn('captureCommands.close()', ENGINE)
         self.assertIn('target.onCaptureFrame(projection)', SCOPED)

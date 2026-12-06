@@ -139,12 +139,20 @@ internal class IsolatedEncoderSurface(
                         program.draw(textures[frame.lease.slot], identity, 0f, 0f, 1f, 1f,
                             width, height, 0, 0, width, height)
                         awaitConsumerGpu() // fence completion, not an unscoped queue drain
-                        check(EGLExt.eglPresentationTimeANDROID(display, window, frame.ptsNs))
-                        val swapAt = Probe.start()
-                        check(EGL14.eglSwapBuffers(display, window))
-                        Probe.record(Probe.Stage.EGL_PRESENT, swapAt, lane = diagnosticLane, ptsNs = frame.ptsNs)
-                        presented.incrementAndGet()
-                        onPresented(frame.ptsNs)
+                        // Resize/close or expiry can happen while the GPU fence
+                        // is pending. Do not knowingly swap an invalidated frame.
+                        // A swap already in flight cannot be revoked without
+                        // blocking the producer owner on the codec window.
+                        if (mailbox.presentable(frame, System.nanoTime())) {
+                            check(EGLExt.eglPresentationTimeANDROID(display, window, frame.ptsNs))
+                            val swapAt = Probe.start()
+                            check(EGL14.eglSwapBuffers(display, window))
+                            Probe.record(Probe.Stage.EGL_PRESENT, swapAt, lane = diagnosticLane, ptsNs = frame.ptsNs)
+                            presented.incrementAndGet()
+                            onPresented(frame.ptsNs)
+                        } else {
+                            Probe.record(Probe.Stage.ENCODER_STALE, lane = diagnosticLane)
+                        }
                     } else {
                         Probe.record(Probe.Stage.ENCODER_STALE, lane = diagnosticLane)
                         awaitConsumerGpu()

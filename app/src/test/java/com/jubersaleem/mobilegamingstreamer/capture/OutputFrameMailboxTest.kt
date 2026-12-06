@@ -36,6 +36,20 @@ class OutputFrameMailboxTest {
         assertFalse(m.presentable(f,2)); m.complete(f);enqueue(m,3)
         assertTrue(m.presentable(m.take()!!,4))
     }
+    @Test fun invalidationDuringGpuWaitRevokesFrameBeforeSwapWithoutBlockingProducer() {
+        val m = OutputFrameMailbox(); enqueue(m); val frame = m.take()!!
+        assertTrue(m.presentable(frame, 2)) // consumer passed its first check
+        m.invalidate() // producer resized while consumer waited on its GPU fence
+        assertFalse(m.presentable(frame, 3)) // post-fence check must suppress swap
+        m.complete(frame); enqueue(m, 4)
+        val fresh = m.take()!!; assertTrue(m.presentable(fresh, 5)); m.complete(fresh)
+    }
+    @Test fun frameExpiringDuringGpuWaitIsNotPresentable() {
+        val m = OutputFrameMailbox(); enqueue(m); val frame = m.take()!!
+        assertTrue(m.presentable(frame, 2))
+        assertFalse(m.presentable(frame, OutputFrameMailbox.MAX_AGE_NS + 2))
+        m.complete(frame)
+    }
     @Test fun staleContentIsNotAdvertisedAsFreshAfterStall() {
         val m=OutputFrameMailbox();enqueue(m);val f=m.take()!!
         assertFalse(m.presentable(f,OutputFrameMailbox.MAX_AGE_NS+2));m.complete(f)

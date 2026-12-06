@@ -96,6 +96,7 @@ class RtmpBroadcastService : Service() {
     private var lastSceneText2: String? = null
     private var pendingDualDetach: java.util.concurrent.CompletableFuture<Boolean>? = null
     private var dualAttachSequence = 0L
+    private var sharedAttachSequence = 0L
     private val reauthTimeout = Runnable {
         if ((display != null || activeDualEngine != null) && captureState.phase == CapturePhase.RECOVERING) {
             captureState = CaptureSessionPolicy.onReauthFailed(captureState)
@@ -1622,24 +1623,6 @@ class RtmpBroadcastService : Service() {
         update(CaptureSessionPolicy.CAPTURE_INTERRUPTED_MESSAGE)
     }
 
-    /**
-     * P0-C reauthorization attach: a fresh consent result becomes the new
-     * capture session WITHOUT touching the broadcast. No beginSession, no
-     * encoder or socket work: a new projection + callback, a rebuilt video
-     * source swapped through the library `changeVideoSource` (the same
-     * seam as live scene switching), and — only when the audio mode
-     * includes game playback — a rebuilt audio source through
-     * `changeAudioSource`. MIC-only audio never died (its microphone leg
-     * is projection-independent), so it is never swapped and never gaps.
-     *
-     * Success leaves the phase at RECOVERING until a producer frame is
-     * acquired; any failure releases the just-built capture resources,
-     * retains the live broadcast and retreats to REAUTHORIZATION_REQUIRED.
-     * The old video source is already stopped; audio and sockets remain.
-     * P0-D: the sequence is Throwable-total
-     * (tracked just-built resources + outer boundary) — an attach can
-     * never crash the process that carries the live RTMP broadcast.
-     */
     /** Fresh consent creates one new projection display on the retained GL
      * owner; no transport, encoder, session clock or destination is recreated. */
     private fun attachDualCapture(engine: DualOutputEngine, resultCode: Int, resultData: Intent?, sequence: Long) {
@@ -1651,15 +1634,20 @@ class RtmpBroadcastService : Service() {
             // Keep the newly granted result until the old native owner actually
             // detaches. A newer request, denial, or stop invalidates this one.
             update("Finishing previous capture before reconnecting…")
-            detach.whenComplete { detached, error ->
-                handler.post {
-                    if (sequence != dualAttachSequence || activeDualEngine !== engine || stopping ||
-                        pendingDualDetach !== detach) return@post
-                    if (error != null || detached != true)
-                        update("Previous capture cleanup failed. Stop the broadcast before starting again.")
-                    else attachDualCapture(engine, resultCode, resultData, sequence)
-                }
-            }
+            CaptureConsentWait.await(detach, CaptureSessionPolicy.REAUTH_TIMEOUT_MS,
+                dispatch = { action -> handler.post { action() }; Unit },
+                schedule = { delay, action -> handler.postDelayed({ action() }, delay); Unit },
+                alive = { sequence == dualAttachSequence && activeDualEngine === engine && !stopping && pendingDualDetach === detach },
+                successful = { it == true },
+                ready = { attachDualCapture(engine, resultCode, resultData, sequence) },
+                failed = {
+                    dualAttachSequence += 1
+                    update("Previous capture cleanup failed. Stop the broadcast before starting again.")
+                },
+                timedOut = {
+                    dualAttachSequence += 1
+                    update("Previous capture is still releasing. Reconnect screen capture again when it finishes.")
+                })
             return
         }
         if (detach != null && (detach.isCompletedExceptionally || detach.isCancelled || detach.getNow(false) != true)) {
@@ -1716,8 +1704,13 @@ class RtmpBroadcastService : Service() {
 
     /** The playback AudioRecord is bound to the old projection. Recreate only
      * the input on a worker; retain the AAC encoder and fence its PCM callbacks. */
-    private fun restoreDualAudio(engine: DualOutputEngine, projection: MediaProjection) {
+    private fun restoreDualAudio(engine: DualOutputEngine, projection: MediaProjection, retries: Int = 3) {
+        if (activeDualEngine !== engine || activeProjection !== projection || stopping) return
         val replacement = try { buildAudioSource(projection).source } catch (error: Throwable) {
+            if (error is PlaybackCaptureBusyException && retries > 0) {
+                handler.postDelayed({ restoreDualAudio(engine, projection, retries - 1) }, 500L)
+                return
+            }
             recordDiagnostic(DiagnosticEventId.CAPTURE_REAUTH_FAILED, "dual audio input creation failed (${error.javaClass.simpleName})")
             update("Screen capture recovering; game audio input could not be restored.")
             return
@@ -1759,25 +1752,69 @@ class RtmpBroadcastService : Service() {
             publishState(false, BroadcastStatusMessages.NO_ACTIVE_STREAM, 0L)
             return
         }
+        sharedAttachSequence += 1
+        attachSharedCapture(active, resultCode, resultData, sharedAttachSequence)
+    }
+
+    /**
+     * P0-C reauthorization attach: a fresh consent result becomes the new
+     * capture session WITHOUT touching the broadcast. No beginSession, no
+     * encoder or socket work: a new projection + callback, a rebuilt video
+     * source swapped through the library `changeVideoSource` (the same
+     * seam as live scene switching), and — only when the audio mode
+     * includes game playback — a rebuilt audio source through
+     * `changeAudioSource`. MIC-only audio never died (its microphone leg
+     * is projection-independent), so it is never swapped and never gaps.
+     *
+     * Source attachment leaves the phase at RECOVERING until a producer frame is
+     * acquired; any failure releases the just-built capture resources,
+     * retains the live broadcast and retreats to REAUTHORIZATION_REQUIRED.
+     * The old video source is already stopped; audio and sockets remain.
+     * P0-D: the sequence is Throwable-total
+     * (tracked just-built resources + outer boundary) — an attach can
+     * never crash the process that carries the live RTMP broadcast.
+     */
+    /** Keep an unused consent result while the old producer retires; do not
+     * consume it until teardown succeeds. All continuations run on the service
+     * handler and are fenced against newer consent, stop and session changes. */
+    private fun attachSharedCapture(active: MultiRtmpStream, resultCode: Int, resultData: Intent?, sequence: Long) {
+        if (sequence != sharedAttachSequence || stopping || display !== active || activeDualEngine != null) return
         val next = CaptureSessionPolicy.onReauthStarted(captureState)
         if (next == captureState || resultData == null) {
             Log.w(TAG, "capture reauth ignored (phase=${captureState.phase}, hasResult=${resultData != null})")
             return
         }
+        val priorCleanup = pendingSharedRelease
+        if (priorCleanup != null && !priorCleanup.isDone) {
+            val session = activeSessionToken
+            update("Finishing previous capture before reconnecting…")
+            CaptureConsentWait.await(priorCleanup, CaptureSessionPolicy.REAUTH_TIMEOUT_MS,
+                dispatch = { action -> handler.post { action() }; Unit },
+                schedule = { delay, action -> handler.postDelayed({ action() }, delay); Unit },
+                alive = { sequence == sharedAttachSequence && !stopping && display === active &&
+                    activeSessionToken == session && pendingSharedRelease === priorCleanup },
+                successful = { true },
+                ready = { attachSharedCapture(active, resultCode, resultData, sequence) },
+                failed = {
+                    sharedAttachSequence += 1
+                    update("Previous capture cleanup failed. Stop the broadcast before starting again.")
+                },
+                timedOut = {
+                    sharedAttachSequence += 1
+                    update("Previous capture is still releasing. Reconnect screen capture again when it finishes.")
+                })
+            return
+        }
+        if (priorCleanup != null && (priorCleanup.isCompletedExceptionally || priorCleanup.isCancelled)) {
+            update("Previous capture cleanup failed. Stop the broadcast before starting again.")
+            return
+        }
+        pendingSharedRelease = null
         captureState = next
         handler.removeCallbacks(reauthTimeout)
         handler.postDelayed(reauthTimeout, CaptureSessionPolicy.REAUTH_TIMEOUT_MS)
         recordDiagnostic(DiagnosticEventId.CAPTURE_REAUTHORIZING, "fresh consent granted; attaching")
         update(CaptureSessionPolicy.CAPTURE_RECOVERING_MESSAGE)
-        val priorCleanup = pendingSharedRelease
-        if (priorCleanup != null && (!priorCleanup.isDone || priorCleanup.isCompletedExceptionally || priorCleanup.isCancelled)) {
-            val stillReleasing = !priorCleanup.isDone
-            failAttach(if (stillReleasing) "previous capture still releasing" else "previous capture cleanup failed", null, null)
-            update(if (stillReleasing) "Previous capture is still releasing. Wait, then reconnect screen capture again."
-                else "Previous capture cleanup failed. Stop the broadcast before starting again.")
-            return
-        }
-        pendingSharedRelease = null
         // P0-D: this sequence is TOTAL — any throw (even an Error from
         // device-specific framework/library behavior) retreats through
         // failAttach instead of crashing the process, which would kill
@@ -1851,22 +1888,7 @@ class RtmpBroadcastService : Service() {
             check(!newVideo.isRunning()) { "Unexpected running replacement capture source" }
             check(active.getGlInterface().isRunning()) { "Video renderer is not running" }
             newVideo.start(active.getGlInterface().getSurfaceTexture())
-            if (activeAudioMode != AUDIO_MODE_MIC) {
-                // Best-effort: the library rolls back to the previous audio
-                // source when the new start fails, so a failed swap keeps the
-                // (mic-alive) old chain and must not fail video recovery.
-                try {
-                    val newAudio = buildAudioSource(newProjection).source
-                    active.changeAudioSource(newAudio)
-                    activeAudioSource = newAudio
-                    val streamMuted = getSharedPreferences(STATE_PREFS, MODE_PRIVATE)
-                        .getBoolean(KEY_STREAM_AUDIO_MUTED, false)
-                    if (streamMuted) setAudioSourceMuted(newAudio, true)
-                    if (micMuted) setAudioSourceMicMuted(newAudio, true)
-                } catch (error: Exception) {
-                    Log.w(TAG, sanitizeDiagnosticText("capture audio swap failed; previous audio retained") + " (" + error.javaClass.simpleName + ")")
-                }
-            }
+            if (activeAudioMode != AUDIO_MODE_MIC) restoreSharedAudio(active, newProjection)
         } catch (error: Throwable) {
             Log.w(TAG, sanitizeDiagnosticText("capture attach failed unexpectedly; broadcast retained") + " (" + error.javaClass.simpleName + ")")
             try {
@@ -1881,6 +1903,43 @@ class RtmpBroadcastService : Service() {
                 // broadcast.
                 Log.e(TAG, "capture attach cleanup failed")
             }
+        }
+    }
+
+    /** RootEncoder starts a replacement inside changeAudioSource. Keep this
+     * on the service owner so mute/stop controls serialize with the swap; a
+     * busy global library projection is retried only for the same session. */
+    private fun restoreSharedAudio(active: MultiRtmpStream, projection: MediaProjection, retries: Int = 3) {
+        if (display !== active || activeProjection !== projection || stopping || activeDualEngine != null) return
+        val newAudio = try { buildAudioSource(projection).source } catch (error: Throwable) {
+            if (error is PlaybackCaptureBusyException && retries > 0) {
+                handler.postDelayed({ restoreSharedAudio(active, projection, retries - 1) }, 500L)
+                return
+            }
+            recordDiagnostic(DiagnosticEventId.CAPTURE_REAUTH_FAILED, "shared audio input creation failed")
+            update("Screen capture recovering; audio input could not be restored. Check audio settings.")
+            return
+        }
+        try {
+            AudioInputReplacement.replace(newAudio, prepare = { replacement ->
+                val streamMuted = getSharedPreferences(STATE_PREFS, MODE_PRIVATE)
+                    .getBoolean(KEY_STREAM_AUDIO_MUTED, false)
+                setAudioSourceMuted(replacement, streamMuted)
+                setAudioSourceMicMuted(replacement, micMuted)
+            }, swap = { replacement -> active.changeAudioSource(replacement) }, cleanup = { replacement ->
+                val steps = CleanupSteps()
+                steps.attempt { replacement.stop() }
+                steps.attempt { replacement.release() }
+                steps.finish()
+            })
+            activeAudioSource = newAudio
+        } catch (error: Throwable) {
+            // The library may attempt rollback, but the previous projection-
+            // bound recorder may be dead. Neither audibility nor continuity
+            // follows from a failed swap.
+            Log.w(TAG, "capture audio swap failed; audio continuity unverified (" + error.javaClass.simpleName + ")")
+            recordDiagnostic(DiagnosticEventId.CAPTURE_REAUTH_FAILED, "shared audio input replacement failed")
+            update("Screen capture recovering; audio input could not be restored. Check audio settings.")
         }
     }
 
@@ -1929,10 +1988,17 @@ class RtmpBroadcastService : Service() {
      */
     private fun denyCaptureReauth() {
         dualAttachSequence += 1
+        sharedAttachSequence += 1
+        val wasRecovering = captureState.phase == CapturePhase.RECOVERING
         val next = CaptureSessionPolicy.onConsentDenied(captureState)
         if (next == captureState) return
         captureState = next
         handler.removeCallbacks(reauthTimeout)
+        if (wasRecovering) {
+            activeDualEngine?.let { pendingDualDetach = it.suspendCapture() }
+            releaseProjection()
+            stopInterruptedSharedSource()
+        }
         recordDiagnostic(DiagnosticEventId.CAPTURE_REAUTH_FAILED, "user denied reauthorization")
         update(CaptureSessionPolicy.CAPTURE_REAUTH_DENIED_MESSAGE)
     }
@@ -4030,6 +4096,7 @@ class RtmpBroadcastService : Service() {
         // be applied after the release, even if one is already queued.
         dualGate.invalidate()
         dualAttachSequence += 1
+        sharedAttachSequence += 1
         pendingDualDetach = null
         pendingDualAudioSource = null
         dualMeasuredBitrates.clear()

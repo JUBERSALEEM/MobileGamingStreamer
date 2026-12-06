@@ -23,13 +23,24 @@ class ResizeRecoveryWiring(unittest.TestCase):
             self.assertNotIn('createVirtualDisplay(', rebind)
             self.assertLess(rebind.index('setSurface(null)'), rebind.index('replace'))
             self.assertIn('setSurface(checkNotNull(', rebind)
-        self.assertIn('surfaceTexture !== texture', dual)
-        self.assertIn('input === source', scene)
+        self.assertIn('captureConsumerFence.accepts(texture)', dual)
+        self.assertIn('captureConsumerFence.accepts(source)', scene)
         for source, marker in ((dual, 'private fun replaceCaptureSurface('),
                                (scene, 'fun replaceInputSurface(')):
             replacement = source.split(marker, 1)[1].split('\n    }' if source is dual else '\n        }', 1)[0]
             self.assertIn('release()', replacement)
             self.assertIn('resizing(', replacement)
+    def test_encoded_android_fixture_requires_post_handoff_pixels(self):
+        fixture = (Path(__file__).resolve().parents[1] / 'app/src/androidTest/java/com/jubersaleem/mobilegamingstreamer/capture/EncodedProjectionFreshnessTest.kt').read_text()
+        resize = fixture.split('sizes.take()?.let { size ->', 1)[1].split('val now = System.nanoTime()', 1)[0]
+        self.assertLess(resize.index('vd!!.setSurface(null)'), resize.index('texture = installConsumer('))
+        self.assertLess(resize.index('texture = installConsumer('), resize.index('vd!!.resize('))
+        self.assertLess(resize.index('vd!!.resize('), resize.index('vd!!.setSurface(checkNotNull(sourceSurface))'))
+        self.assertIn('consumerFence.replace(null)', resize)
+        self.assertIn('endpoints.forEach { it.matched = false }', resize)
+        self.assertIn('transitionCount > 0', resize)
+        self.assertIn('phasePts = (System.nanoTime() - epoch) / 1000', resize)
+
     def test_capture_failure_has_separate_provenance(self):
         scene = (ROOT / 'scene/ReferenceSceneSource.kt').read_text()
         service = (ROOT / 'capture/RtmpBroadcastService.kt').read_text()

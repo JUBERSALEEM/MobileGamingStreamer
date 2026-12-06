@@ -136,6 +136,8 @@ class EncodedProjectionFreshnessTest {
         val error = AtomicReference<String?>()
         val sizes = CaptureSizeMailbox()
         val arrival = AtomicBoolean(false)
+        val arrivalLock = Any()
+        val consumerFence = CaptureConsumerFence<SurfaceTexture>()
         val renderer = DirectSceneGlRenderer()
         var primaryFailure: Throwable? = null
         try {
@@ -165,10 +167,20 @@ class EncodedProjectionFreshnessTest {
             GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
             GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
             GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
-            val texture = SurfaceTexture(names[0]); source = texture
-            texture.setDefaultBufferSize(640, 360)
-            texture.setOnFrameAvailableListener({ arrival.set(true) }, Handler(events.looper))
-            sourceSurface = Surface(texture)
+            fun installConsumer(width: Int, height: Int): SurfaceTexture {
+                val next = SurfaceTexture(names[0])
+                next.setDefaultBufferSize(width, height)
+                next.setOnFrameAvailableListener({
+                    synchronized(arrivalLock) {
+                        if (consumerFence.accepts(next)) arrival.set(true)
+                    }
+                }, Handler(events.looper))
+                synchronized(arrivalLock) { consumerFence.replace(next) }
+                source = next
+                sourceSurface = Surface(next)
+                return next
+            }
+            var texture = installConsumer(640, 360)
             vd = projection!!.createVirtualDisplay("Synthetic-encoded-projection", 640, 360,
                 context.resources.displayMetrics.densityDpi, DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, sourceSurface, null, null)
             assertNotNull(vd)
@@ -204,20 +216,37 @@ class EncodedProjectionFreshnessTest {
                 ProjectionProbeActivity.probeColor = color
                 if (phase > 0) scenario.onActivity { it.requestedOrientation = if (phase == 1)
                     android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }
-                val phasePts = (System.nanoTime() - epoch) / 1000
+                var phasePts = (System.nanoTime() - epoch) / 1000
+                var transitionCount = 0
                 var expectedSizeApplied = phase == 0
                 val deadline = SystemClock.elapsedRealtime() + 20_000
                 var next = 0L
                 while ((endpoints.any { !it.matched } || !expectedSizeApplied || phase == 1 && postCommandWindow == null) && SystemClock.elapsedRealtime() < deadline) {
                     assertNull(error.get())
                     sizes.take()?.let { size ->
-                        sw = size.width; sh = size.height
-                        if (phase > 0 && ((sw > sh) == (phase == 2))) expectedSizeApplied = true
-                        texture.setDefaultBufferSize(sw, sh); vd!!.resize(sw, sh, context.resources.displayMetrics.densityDpi)
-                        endpoints.forEach { it.presenter!!.invalidate() }
+                        if (size.width != sw || size.height != sh) {
+                            // Mirror the production handoff: one projection/display,
+                            // a new BufferQueue, and no old callback may prove freshness.
+                            endpoints.forEach { it.presenter!!.invalidate() }
+                            vd!!.setSurface(null)
+                            synchronized(arrivalLock) { consumerFence.replace(null); arrival.set(false) }
+                            texture.setOnFrameAvailableListener(null)
+                            sourceSurface?.release(); sourceSurface = null
+                            texture.release(); source = null
+                            texture = installConsumer(size.width, size.height)
+                            vd!!.resize(size.width, size.height, context.resources.displayMetrics.densityDpi)
+                            sw = size.width; sh = size.height
+                            vd!!.setSurface(checkNotNull(sourceSurface))
+                            transitionCount++
+                            // Discard earlier decoded matches: only an encoded
+                            // frame submitted after this handoff can pass.
+                            phasePts = (System.nanoTime() - epoch) / 1000
+                            endpoints.forEach { it.matched = false }
+                        }
+                        if (phase > 0 && transitionCount > 0 && ((sw > sh) == (phase == 2))) expectedSizeApplied = true
                     }
                     val now = System.nanoTime()
-                    if (arrival.getAndSet(false)) {
+                    if (synchronized(arrivalLock) { arrival.getAndSet(false) }) {
                         texture.updateTexImage(); texture.getTransformMatrix(matrix)
                         if (now >= next) {
                             pts = maxOf(pts + 1, now - epoch); next = now + 100_000_000
@@ -237,7 +266,7 @@ class EncodedProjectionFreshnessTest {
                     SystemClock.sleep(5) // test drain cadence, not production scheduling
                 }
                 assertTrue("Fresh phase $phase never decoded on both output canvases after expected resize; " +
-                    "size=${sw}x$sh expectedSizeApplied=$expectedSizeApplied " +
+                    "size=${sw}x$sh transitions=$transitionCount expectedSizeApplied=$expectedSizeApplied " +
                     "matched=${endpoints.map { it.matched }} probeEvents=${ProjectionProbeActivity.eventSummary()}",
                     expectedSizeApplied && endpoints.all { it.matched })
                 if (phase == 1) {
@@ -252,6 +281,7 @@ class EncodedProjectionFreshnessTest {
             throw failure
         } finally {
             vd?.release()
+            synchronized(arrivalLock) { consumerFence.replace(null); arrival.set(false) }
             val cleanup = CleanupSteps()
             endpoints.asReversed().forEach { endpoint -> cleanup.attempt { endpoint.release() } }
             cleanup.attempt {

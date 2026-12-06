@@ -24,6 +24,13 @@ class ConsolidatedStreamingWiring(unittest.TestCase):
         self.assertLess(consumer.index('awaitConsumerGpu()'), consumer.index('mailbox.complete(frame)'))
         self.assertLess(consumer.index('mailbox.close()'), consumer.index('mailbox.complete(frame)'))
 
+    def test_consumer_rechecks_frame_after_gpu_wait_before_swap(self):
+        s = (JAVA/'capture/IsolatedEncoderSurface.kt').read_text()
+        consumer = s.split('val frame = mailbox.take()', 1)[1]
+        wait = consumer.index('awaitConsumerGpu()')
+        swap = consumer.index('eglSwapBuffers(')
+        self.assertIn('mailbox.presentable(frame, System.nanoTime())', consumer[wait:swap])
+
     def test_preview_swap_is_off_the_render_owner_with_bounded_retirement(self):
         s = (JAVA/'capture/NativeScenePreview.kt').read_text()
         draw = s.split('fun draw(texture:', 1)[1].split('private fun closeSurface()', 1)[0]
@@ -92,12 +99,17 @@ class ConsolidatedStreamingWiring(unittest.TestCase):
         self.assertIn('startupDeadlineMs = clockMs() + STARTUP_TIMEOUT_MS', extra)
         self.assertIn('if (recoveredAwaitingVideo)', extra)
 
-    def test_shared_capture_does_not_erase_pending_frames_or_renew_wait_on_every_resize(self):
+    def test_shared_capture_replaces_old_queue_without_renewing_wait_on_every_resize(self):
         s = (JAVA/'scene/ReferenceSceneSource.kt').read_text()
         resize = s.split('sizes.take()?.let', 1)[1].split('val fresh = notified', 1)[0]
-        self.assertNotIn('notified = false', resize)
         self.assertIn('if (!waitingForFresh) startedMs', resize)
-        self.assertIn('readiness.resizing(arrivalCount)', resize)
+        self.assertLess(resize.index('vd.setSurface(null)'), resize.index('replaceInputSurface(size.width, size.height)'))
+        self.assertLess(resize.index('replaceInputSurface(size.width, size.height)'), resize.index('vd.resize('))
+        self.assertLess(resize.index('vd.resize('), resize.index('vd.setSurface(checkNotNull(inputSurface))'))
+        replacement = s.split('fun replaceInputSurface(', 1)[1].split('// Called only on', 1)[0]
+        self.assertIn('captureConsumerFence.replace(null)', replacement)
+        self.assertIn('readiness.resizing(arrivalCount)', replacement)
+        self.assertIn('previous?.release()', replacement)
         self.assertIn('CaptureSizeMailbox.Requester.PROJECTION_CONTENT', s)
         self.assertIn('health.acquired(input!!.timestamp', s)
 

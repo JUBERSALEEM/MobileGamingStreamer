@@ -17,7 +17,9 @@ class InternalAudioSource(projection: android.media.projection.MediaProjection,
     private val projectionCallback: android.media.projection.MediaProjection.Callback? = null) : AudioSource() {
     companion object {
         lateinit var latest: InternalAudioSource
-        lateinit var globalProjection: android.media.projection.MediaProjection
+        var globalProjection: android.media.projection.MediaProjection
+            get() = checkNotNull(com.pedro.encoder.input.sources.MediaProjectionHandler.mediaProjection)
+            set(value) { com.pedro.encoder.input.sources.MediaProjectionHandler.mediaProjection = value }
     }
     init { latest = this; globalProjection = projection }
     var callback: GetMicrophoneData? = null; var running = false; var muted = false; var effectSet = false

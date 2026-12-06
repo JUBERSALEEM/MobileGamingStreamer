@@ -273,7 +273,9 @@ class StreamContinuityTest {
         assertFalse(attachBody.contains("beginSession()"))
         assertFalse(attachBody.contains("stopSelf"))
         assertFalse(attachBody.contains("diagnostics.startSession"))
-        assertFalse(attachBody.contains(".release()"))
+        assertFalse(attachBody.contains("active.release()"))
+        assertFalse(attachBody.contains("engine.releaseAsync()"))
+        assertTrue(attachBody.contains("replacement.release()"))
     }
 
     /** The attach path swaps sources through the library seams (encoder
@@ -282,7 +284,8 @@ class StreamContinuityTest {
     @Test fun attachSwapsSourcesThroughLibrarySeams() {
         val body = service()
         assertTrue(body.contains("active.changeVideoSource(newVideo)"))
-        assertTrue(body.contains("active.changeAudioSource(newAudio)"))
+        assertTrue(body.contains("active.changeAudioSource(replacement)"))
+        assertTrue(body.contains("AudioInputReplacement.replace(newAudio"))
         assertTrue(body.contains("activeAudioMode != AUDIO_MODE_MIC"))
     }
 
