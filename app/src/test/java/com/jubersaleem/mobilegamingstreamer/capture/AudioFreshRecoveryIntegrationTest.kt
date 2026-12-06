@@ -45,6 +45,23 @@ class AudioFreshRecoveryIntegrationTest {
         assertEquals(45, asi.updateGroups(3, listOf(target), true).groups.getValue("a").commandedFps)
     }
 
+    @Test fun optionalPreviewRecoveryWaitsForAudioDuringAStreamButNotWhileIdle() {
+        val asi = AsiCoordinator()
+        asi.observeMemory(0, false)
+        asi.updateThermal(0, AsiCoordinator.ThermalInput(4, 0, .95f, 0, 15))
+        val sample = AsiCoordinator.WorkloadSample("a", 30, 1000, false)
+        asi.evaluateWorkload(1, listOf(sample), true, AudioEncodedProgress.State.UNKNOWN)
+        val held = asi.updateThermal(2, AsiCoordinator.ThermalInput(0, 2, .2f, 2, 60))
+        assertEquals(15, held.previewFps)
+        assertTrue(held.rejected.any { it.contains("audio") })
+        asi.observeAudio(3, AudioEncodedProgress.State.LOCAL_PROGRESS)
+        assertEquals(30, asi.updateThermal(3, AsiCoordinator.ThermalInput(0, 3, .2f, 3, 60)).previewFps)
+        val idle = AsiCoordinator()
+        idle.observeMemory(0, false)
+        idle.updateThermal(0, AsiCoordinator.ThermalInput(4, 0, .95f, 0, 15))
+        assertEquals(30, idle.updateThermal(1, AsiCoordinator.ThermalInput(0, 1, .2f, 1, 60)).previewFps)
+    }
+
     @Test fun stalledOrMissingAudioCannotBeReportedAsStableOrQualified() {
         val asi = AsiCoordinator()
         asi.observeMemory(0, false); asi.evaluateThermal(0, 0, 0, .2f, 0)

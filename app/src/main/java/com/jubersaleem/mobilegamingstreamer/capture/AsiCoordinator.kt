@@ -363,7 +363,7 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
         val budget = previewPolicy.update(now, freshStatus, freshThermalHeadroom(now, headroom, headroomAtMs))
         val plan = updateThermal(now, ThermalInput(status, statusAtMs, headroom, headroomAtMs, budget.previewFps))
         val reported = if (plan.previewFps != budget.previewFps) budget.copy(previewFps = plan.previewFps,
-            constrained = true, message = "Local preview cap ${plan.previewFps} FPS: ASI recovery is gradual and requires fresh thermal evidence.") else budget
+            constrained = true, message = "Local preview cap ${plan.previewFps} FPS: gradual recovery requires fresh memory, thermal and, during a stream, audio evidence and cooldown.") else budget
         return ThermalEvaluation(plan, reported)
     }
 
@@ -578,7 +578,10 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
         val increasing = target > prior.previewFps
         val clear = thermalRisk(now) == Risk.CLEAR
         val cooldownReady = lastPreviewRecoveryMs?.let { age(now, it)?.let { a -> a >= 120_000 } == true } ?: true
-        val blocked = increasing && (!memoryClear(now) || audioProtection.limited || !clear || !cooldownReady)
+        // In idle there is no stream audio to observe. Once a workload has
+        // been sampled, however, restoring preview must not race missing audio.
+        val audioUnavailableInSession = groupsAtMs != null && !audioClear(now)
+        val blocked = increasing && (!memoryClear(now) || audioProtection.limited || audioUnavailableInSession || !clear || !cooldownReady)
         val preview = when {
             blocked -> prior.previewFps
             increasing -> minOf(target, prior.previewFps + 15).also { lastPreviewRecoveryMs = now }
