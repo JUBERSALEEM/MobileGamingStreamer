@@ -22,7 +22,9 @@ class ProductWiring(unittest.TestCase):
         self.assertIn('combinedLocalAudio(captureAudio, audio.state)', engine)
         self.assertIn('audioInputProgress(audioSource, now)', engine)
         self.assertIn('combinedLocalAudio(captureAudio,', source)
-        self.assertIn('captureOk, combinedAudio)', source)
+        self.assertIn('captureOk, combinedAudio,', source)
+        self.assertIn('AudioLegs(budgetAt, captureAudio,', source)
+        self.assertIn('AudioLegs(now, captureAudio, audio.state)', engine)
         self.assertIn('audioCaptureProgress = { audioInputProgress(activeAudioSource, it) }', service)
         self.assertIn('sample.audio == AudioEncodedProgress.State.LOCAL_PROGRESS', learning)
 

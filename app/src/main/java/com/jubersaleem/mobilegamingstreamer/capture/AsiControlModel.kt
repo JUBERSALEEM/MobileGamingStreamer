@@ -45,8 +45,22 @@ internal object AsiControlModel {
             AudioEncodedProgress.State.LOCAL_PROGRESS -> "Local input and AAC output progressing; sync unverified"
             AudioEncodedProgress.State.STALLED -> "Input or AAC output stalled; cause unconfirmed"
         }
+        val legs = plan.audioLegs?.takeIf { now >= it.atMs && now - it.atMs <= 5_000 }
+        fun inputState(state: AudioCaptureProgress.State?): String = when (state) {
+            AudioCaptureProgress.State.LOCAL_PROGRESS -> "Local PCM input progressing"
+            AudioCaptureProgress.State.STALLED -> "Required PCM input stalled"
+            AudioCaptureProgress.State.OBSERVING -> "Observing required PCM input"
+            AudioCaptureProgress.State.UNKNOWN, null -> "Unknown or unavailable"
+        }
+        fun encoderState(state: AudioEncodedProgress.State?): String = when (state) {
+            AudioEncodedProgress.State.LOCAL_PROGRESS -> "Local AAC output progressing"
+            AudioEncodedProgress.State.STALLED -> "Local AAC output stalled"
+            AudioEncodedProgress.State.OBSERVING -> "Observing local AAC output"
+            AudioEncodedProgress.State.UNKNOWN, null -> "Unknown or unavailable"
+        }
         val signals = listOf(Row("Thermal risk", status), Row("Memory", memory), Row("Capture", capture),
-            Row("Audio", audio), Row("Transport", network))
+            Row("Audio", audio), Row("PCM input", inputState(legs?.capture)),
+            Row("AAC output", encoderState(legs?.encoded)), Row("Transport", network))
         val indications = mutableListOf<String>()
         if (plan.audioProtectionLimited) indications += "audio input or encoder interruption"
         if (status == "CAUTION" || status == "CRITICAL") indications += "thermal pressure"

@@ -29,6 +29,9 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
         val groups: Measurement<List<GroupInput>>,
         val confidence: Confidence
     )
+    /** Local input and AAC observations at a single sampling tick; not A/V synchronization. */
+    data class AudioLegs(val atMs: Long, val capture: AudioCaptureProgress.State?,
+        val encoded: AudioEncodedProgress.State)
     data class ThermalInput(val status: Int?, val statusAtMs: Long?, val headroom: Float?,
         val headroomAtMs: Long?, val previewFps: Int)
     data class GroupInput(val id: String, val requestedFps: Int, val proposedFps: Int,
@@ -87,7 +90,8 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
         val workloadAssessment: WorkloadAssessment.Result = WorkloadAssessment.Result(),
         val bitrateOutputEffects: Map<String, BitrateOutputEffect.Evidence> = emptyMap(),
         /** Latest per-group local codec windows; observational, not actuator proof. */
-        val observedCodecOutput: Map<String, EncoderOutputEvidence.Window> = emptyMap())
+        val observedCodecOutput: Map<String, EncoderOutputEvidence.Window> = emptyMap(),
+        val audioLegs: AudioLegs? = null)
 
     companion object { private val identities = java.util.concurrent.atomic.AtomicLong() }
     val sessionId: Long = identities.incrementAndGet()
@@ -206,6 +210,8 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
     private var automaticWorkload = true
     private var audioState = AudioEncodedProgress.State.UNKNOWN
     private var audioAtMs: Long? = null
+    private var audioLegsAtMs: Long? = null
+    private var audioLegsConflicted = false
     private val fpsOutputEffect = FpsOutputEffect()
     private val bitrateOutputEffect = BitrateOutputEffect()
     // Setter exceptions may leave shared GL cadence partially changed. A
@@ -353,7 +359,7 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
             memoryLow, memoryAtMs, memoryLimited, prior.executedBitrates, independentBitrates,
             independentNetworkObservations.toMap(), localQualification.current(), fpsOutputEffect.snapshot(), uncertainBitrateGroups.toSet(),
             audioState, audioAtMs, audioProtection.limited, automaticWorkload,
-            workloadAssessment, bitrateOutputEffect.snapshot(), prior.observedCodecOutput).also {
+            workloadAssessment, bitrateOutputEffect.snapshot(), prior.observedCodecOutput, prior.audioLegs).also {
                 prior = it
                 // Diagnostics must never prevent arbitration or actuator execution.
                 try { onDecision(it) } catch (_: Exception) { }
@@ -383,6 +389,9 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
             if (audio == audioState) return true
             // Conflicting same-timestamp observations cannot authorize recovery.
             audioState = AudioEncodedProgress.State.UNKNOWN
+            prior = prior.copy(audioLegs = null)
+            audioLegsAtMs = now
+            audioLegsConflicted = true
             localQualification.reset()
             build(maxOf(now, prior.atMs), reason = "Conflicting audio observations; recovery held")
             return false
@@ -396,13 +405,27 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
     /** Evaluate raw workload with one as-of thermal snapshot and one policy owner.
      * Source timestamps stay independent; this is not an atomic sensor collection. */
     @Synchronized fun evaluateWorkload(now: Long, samples: List<WorkloadSample>, captureOk: Boolean?,
-        audio: AudioEncodedProgress.State = AudioEncodedProgress.State.UNKNOWN): WorkloadEvaluation {
+        audio: AudioEncodedProgress.State = AudioEncodedProgress.State.UNKNOWN,
+        audioLegs: AudioLegs? = null): WorkloadEvaluation {
         require(now >= 0 && samples.map { it.id }.distinct().size == samples.size && samples.all { it.pixelsPerSecond >= 0 })
         // A renderer may still be winding down after this session was retired.
         // It must not receive a new actionable plan or publish late decisions.
         if (retired || groupsAtMs?.let { now < it } == true)
             return WorkloadEvaluation(prior, emptyMap(), accepted = false)
-        if (!observeAudio(now, audio)) return WorkloadEvaluation(prior, emptyMap(), accepted = false)
+        // A supplied pair that disagrees with the aggregate is not permission to
+        // increase workload or claim progress. Missing leg detail on legacy callers
+        // remains supported; production callers provide both in the same sample.
+        val consistentLegs = audioLegs?.takeIf { it.atMs == now && combinedLocalAudio(it.capture, it.encoded) == audio }
+        val effectiveAudio = if (audioLegs != null && consistentLegs == null) AudioEncodedProgress.State.UNKNOWN else audio
+        if (!observeAudio(now, effectiveAudio)) return WorkloadEvaluation(prior, emptyMap(), accepted = false)
+        // Do not present contradictory or differently sampled legs as a diagnosis.
+        if (audioLegsAtMs == now) {
+            if (prior.audioLegs != consistentLegs) audioLegsConflicted = true
+        } else {
+            audioLegsAtMs = now
+            audioLegsConflicted = false
+        }
+        prior = prior.copy(audioLegs = if (audioLegsConflicted) null else consistentLegs)
         samples.forEach { fpsOutputEffect.observe(it.id, now, it.encodedCadence) }
         // Use the groups being sampled, not the previous render tick's topology.
         val networks = samples.associate { it.id to if (it.sharesNetworkEncoder) effectiveNetwork(now)
@@ -418,7 +441,7 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
                 fpsOutputEffect.clearForRecovery(it.id, now),
                 it.id !in uncertainBitrateGroups && forceRenderClear(it.id) && bitrateOutputEffect.clearForRecovery(it.id, now),
                 it.indications)
-        }, captureOk, memoryClear(now), thermalRisk(now), audio)
+        }, captureOk, memoryClear(now), thermalRisk(now), effectiveAudio)
         // Learning and local qualification must consume the same assessed group
         // evidence as runtime. In particular raw mailbox pressure cannot be
         // hidden by an otherwise healthy-looking codec counter.
@@ -435,7 +458,7 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
             val evidence = assessedEvidence(it)
             LocalWorkloadQualification.Group(it.id, it.pixelsPerSecond, it.requestedFps, it.appliedFps,
                 it.sceneRevision, prior.executedBitrates[it.id]?.commandId ?: 0L, evidence)
-        }, captureOk, memoryClear(now), thermalRisk(now), currentNetwork, audio)
+        }, captureOk, memoryClear(now), thermalRisk(now), currentNetwork, effectiveAudio)
         // Learning sees the very same session-fenced, fresh evidence as control.
         // It must never be able to stop rendering or authorize a command.
         try {
@@ -444,7 +467,7 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
                 AdaptiveWorkloadLearning.Group(it.id, it.requestedFps, it.appliedFps, it.sceneRevision, evidence,
                     it.captureWidth, it.captureHeight)
             }, captureOk, memoryClear(now), thermalRisk(now), currentNetwork,
-                prior.executedBitrates.isEmpty() && uncertainBitrateGroups.isEmpty() && pending.isEmpty(), audio))
+                prior.executedBitrates.isEmpty() && uncertainBitrateGroups.isEmpty() && pending.isEmpty(), effectiveAudio))
         } catch (_: Exception) { /* learning is optional, control is not */ }
         val status = thermal.status
         val statusAt = thermal.statusAtMs

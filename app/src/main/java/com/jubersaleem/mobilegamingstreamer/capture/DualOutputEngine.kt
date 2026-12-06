@@ -220,7 +220,8 @@ internal class DualOutputEngine(
         val audio = audioProgress.sample(now, audioSampleRate)
         val captureAudio = audioInputProgress(audioSource, now)
         val combinedAudio = combinedLocalAudio(captureAudio, audio.state)
-        val evaluation = asi.evaluateWorkload(now, samples, captureOk, combinedAudio)
+        val evaluation = asi.evaluateWorkload(now, samples, captureOk, combinedAudio,
+            AsiCoordinator.AudioLegs(now, captureAudio, audio.state))
         val explanations = evaluation.explanations.flatMap { (id, explanation) ->
             groupFor(id).map { it.id to (explanation + "; " + workloadDetails.getValue(id) + "; audio input=" + (captureAudio ?: "UNKNOWN") + "; AAC=" + audio.state) }
         }.toMap()

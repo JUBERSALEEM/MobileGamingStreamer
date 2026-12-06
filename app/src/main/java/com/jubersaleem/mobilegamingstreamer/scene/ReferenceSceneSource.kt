@@ -228,7 +228,9 @@ class ReferenceSceneSource(context: Context, private val projection: MediaProjec
                                 recoveryEvidenceClear = measured.recoveryClear, localEvidence = measured.state,
                                 appliedFps = appliedFps, sceneRevision = ReferenceScenes.programmeRevision,
                                 captureWidth = captureWidth, captureHeight = captureHeight,
-                                indications = measured.indications)), captureOk, combinedAudio)
+                                indications = measured.indications)), captureOk, combinedAudio,
+                            com.jubersaleem.mobilegamingstreamer.capture.AsiCoordinator.AudioLegs(budgetAt, captureAudio,
+                                audio?.state ?: com.jubersaleem.mobilegamingstreamer.capture.AudioEncodedProgress.State.UNKNOWN))
                         asi.executeWorkload(evaluation, { android.os.SystemClock.elapsedRealtime() }) { accepted ->
                             val plan = accepted.plan
                             appliedFps = com.jubersaleem.mobilegamingstreamer.capture.OutputPacingActuation.apply(
