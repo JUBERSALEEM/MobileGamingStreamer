@@ -121,5 +121,12 @@ class CaptureRecoveryWiring(unittest.TestCase):
         self.assertIn('CaptureOutputHealth.message(captureState.phase, aggregate.alive, message)', publish)
         self.assertIn('captureInterrupted -> "PARTIAL"', publish)
         self.assertIn('currentActive = active', publish)
+        self.assertIn('active && !aggregate.live -> "PARTIAL"', publish)
+        self.assertIn('outputMediaDegraded || (active && !aggregate.live) -> StreamHealth.UNKNOWN', publish)
+        self.assertIn('OutputAggregate.combineAll(projectedOutputs.first(), projectedOutputs.drop(1))', publish)
+        compact = service.split('private fun extrasCompactLine()', 1)[1].split('private fun ', 1)[0]
+        self.assertIn('extraOutputStatuses()', compact)
+        self.assertIn('OutputAggregate.describe(it)', compact)
+        self.assertNotIn('slot.compact()', compact)
 
 if __name__ == '__main__': unittest.main()

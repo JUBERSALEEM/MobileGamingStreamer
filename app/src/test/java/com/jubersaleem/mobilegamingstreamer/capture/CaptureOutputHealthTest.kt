@@ -11,7 +11,7 @@ class CaptureOutputHealthTest {
     @Test fun repeatedSocketVideoCannotHideInterruptedSharedCapture() {
         var now = 1_000L
         val stats = DeliveryStats { now }; stats.reset(); stats.event(DeliveryStats.Event.PUBLISH_ACCEPTED)
-        stats.written(true, 2_000)
+        stats.written(true, 2_000, config = true); stats.written(true, 2_000, keyframe = true)
         val live = OutputAggregate.OutputStatus("A", OutputAggregate.OutputState.LIVE)
         var capture = CaptureSessionPolicy.onCaptureStarted(CaptureSessionState())
         assertEquals(OutputAggregate.OutputState.LIVE, CaptureOutputHealth.present(DeliveryHealth.present(live, stats.snapshot(), now), capture.phase).state)

@@ -409,7 +409,19 @@ class OutputPipeline(
             backlog.droppedFrames, encodedOutputSnapshot(), live, captureHealthy)
     }
 
-    fun deliverySnapshot(): com.pedro.rtmp.rtmp.DeliveryStats.Snapshot = activeClient.deliveryStats.snapshot()
+    /** Avoid returning the previous client's diagnostics if a transport swap
+     * races the bounded rate-window scan. No socket I/O under transportLock. */
+    fun deliverySnapshot(): com.pedro.rtmp.rtmp.DeliveryStats.Snapshot? {
+        return TransportSnapshotFence.capture(
+            owner = { synchronized(transportLock) {
+                if (closed || suspended) null else generation to activeClient
+            } },
+            read = { it.deliveryStats.snapshot() },
+            current = { ownerGeneration, client, snapshot -> synchronized(transportLock) {
+                !closed && !suspended && generation == ownerGeneration && activeClient === client &&
+                    client.deliveryStats.isCurrent(snapshot.generation)
+            } })
+    }
 
     fun diagnosticSentFrames(): Long? = synchronized(transportLock) {
         if (closed || suspended) null else activeClient.sentVideoFrames

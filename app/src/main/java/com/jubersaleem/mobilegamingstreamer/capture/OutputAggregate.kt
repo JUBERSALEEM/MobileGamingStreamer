@@ -104,7 +104,7 @@ object OutputAggregate {
         return !combineAll(primary, extras).alive
     }
 
-    private fun describe(output: OutputStatus): String {
+    internal fun describe(output: OutputStatus): String {
         val head = output.label + " " + when (output.state) {
             OutputState.IDLE -> "idle"
             OutputState.CONNECTING -> "connecting…"

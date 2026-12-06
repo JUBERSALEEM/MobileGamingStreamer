@@ -17,7 +17,7 @@ class DeliveryHealthTest {
   @Test fun latePublishCallbackCannotEraseFailureInTheSameTransportGeneration() {
     var now = 1_000L
     val stats = DeliveryStats { now }; stats.reset()
-    stats.event(DeliveryStats.Event.PUBLISH_ACCEPTED); stats.written(true, 1000)
+    stats.event(DeliveryStats.Event.PUBLISH_ACCEPTED); stats.written(true, 1000, config = true); stats.written(true, 1000, keyframe = true)
     stats.event(DeliveryStats.Event.WRITE_FAILED)
     now += 1; stats.event(DeliveryStats.Event.PUBLISH_ACCEPTED) // delayed callback from failed transport
     val result = DeliveryHealth.present(live, stats.snapshot(), now)
@@ -25,12 +25,12 @@ class DeliveryHealthTest {
     assertEquals("WRITE_FAILED", result.detail)
     assertTrue(OutputAggregate.combine(result, live.copy(label = "Other")).live)
     // A fresh transport generation may independently become live.
-    stats.reset(); stats.event(DeliveryStats.Event.PUBLISH_ACCEPTED); stats.written(true, 1000)
+    stats.reset(); stats.event(DeliveryStats.Event.PUBLISH_ACCEPTED); stats.written(true, 1000, config = true); stats.written(true, 1000, keyframe = true)
     assertEquals(OutputAggregate.OutputState.LIVE, DeliveryHealth.present(live, stats.snapshot(), now).state)
   }
   @Test fun audioCannotMaskStaleVideoAndResumptionClearsDegraded() {
     var now = 1000L; val stats = DeliveryStats { now }; stats.reset(); stats.event(DeliveryStats.Event.PUBLISH_ACCEPTED)
-    stats.written(true, 1000)
+    stats.written(true, 1000, config = true); stats.written(true, 1000, keyframe = true)
     now = 15000L; stats.written(false, 1000)
     val degraded = DeliveryHealth.present(live, stats.snapshot(), now)
     assertEquals(OutputAggregate.OutputState.DEGRADED, degraded.state)
@@ -50,13 +50,47 @@ class DeliveryHealthTest {
   }
   @Test fun sustainedLowBitrateIsDegradedButNeverAServerDisconnect() {
     var now = 1000L; val stats = DeliveryStats { now }; stats.reset(); stats.event(DeliveryStats.Event.PUBLISH_ACCEPTED)
+    stats.written(true, 100, config = true); stats.written(true, 100, keyframe = true)
     for (i in 1..40) { now += 1000; stats.written(true, 100) }
     val result = DeliveryHealth.present(live, stats.snapshot(), now)
     assertEquals(OutputAggregate.OutputState.DEGRADED, result.state)
     assertEquals(DeliveryStats.Event.PUBLISH_ACCEPTED, stats.snapshot().event)
     assertTrue(OutputAggregate.combine(result, null).alive)
   }
-  @Test fun missingTelemetryDoesNotInventFailure() {
-    assertEquals(live, DeliveryHealth.present(live, null, 100000))
+  @Test fun missingTelemetryIsUnknownNotAHealthyOutputOrDisconnect() {
+    val output = DeliveryHealth.present(live, null, 100000)
+    assertEquals(OutputAggregate.OutputState.DEGRADED, output.state)
+    assertEquals(StreamHealth.UNKNOWN, output.health)
+    assertTrue(output.detail.contains("unavailable", ignoreCase = true))
+    assertTrue(OutputAggregate.combine(output, null).alive)
   }
+  @Test fun acceptedSocketWithoutCurrentVideoCannotBorrowOldLiveConfirmation() {
+    val stats = DeliveryStats { 1_000L }; stats.reset(); stats.event(DeliveryStats.Event.PUBLISH_ACCEPTED)
+    assertEquals(OutputAggregate.OutputState.CONNECTING, DeliveryHealth.present(live, stats.snapshot(), 1_000).state)
+    stats.written(true, 1000) // not configuration or keyframe
+    assertEquals(OutputAggregate.OutputState.CONNECTING, DeliveryHealth.present(live, stats.snapshot(), 1_000).state)
+  }
+  @Test fun futureSocketTimestampsDoNotAppearFresh() {
+    val stats = DeliveryStats { 10_000L }; stats.reset(); stats.event(DeliveryStats.Event.PUBLISH_ACCEPTED)
+    stats.written(true, 1000, config = true, keyframe = true)
+    val output = DeliveryHealth.present(live, stats.snapshot(), 5_000)
+    assertEquals(OutputAggregate.OutputState.DEGRADED, output.state)
+    assertEquals(StreamHealth.UNKNOWN, output.health)
+    assertTrue(OutputAggregate.combine(output, null).alive)
+  }
+  @Test fun acceptedButNeverVideoIsNotConnectingForever() {
+    val stats = DeliveryStats { 1_000L }; stats.reset(); stats.event(DeliveryStats.Event.PUBLISH_ACCEPTED)
+    val output = DeliveryHealth.present(live, stats.snapshot(), 11_000L)
+    assertEquals(OutputAggregate.OutputState.DEGRADED, output.state)
+    assertEquals(StreamHealth.DEGRADED, output.health)
+    assertTrue(OutputAggregate.combine(output, null).alive)
+  }
+  @Test fun futureAudioIsNotClaimedToBeContinuing() {
+    var now = 1_000L; val stats = DeliveryStats { now }; stats.reset(); stats.event(DeliveryStats.Event.PUBLISH_ACCEPTED)
+    stats.written(true, 1000, config = true); stats.written(true, 1000, keyframe = true)
+    now = 20_000; stats.written(false, 1000)
+    val result = DeliveryHealth.present(live, stats.snapshot(), 15_000)
+    assertFalse(result.detail.contains("audio continues"))
+  }
+
 }

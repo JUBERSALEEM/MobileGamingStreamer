@@ -31,6 +31,11 @@ class IndependentSmartAutoWiring(unittest.TestCase):
         self.assertIn('asi.evaluateIndependentNetwork(', controller)
         self.assertIn('asi.executeBitrate(', controller)
         self.assertIn('asi.observeEncodedOutput(', controller)
+        snapshot = pipeline.split('fun deliverySnapshot()', 1)[1].split('fun diagnosticSentFrames()', 1)[0]
+        self.assertIn('TransportSnapshotFence.capture(', snapshot)
+        self.assertIn('generation == ownerGeneration', snapshot)
+        self.assertIn('activeClient === client', snapshot)
+        self.assertIn('client.deliveryStats.isCurrent(snapshot.generation)', snapshot)
         setter = pipeline.split('fun setVideoBitrate(', 1)[1].split('/** Ask the codec', 1)[0]
         self.assertIn('synchronized(codecControlLock)', setter)
         self.assertIn('active.setParameters(', setter)

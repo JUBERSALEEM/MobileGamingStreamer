@@ -3537,15 +3537,9 @@ class RtmpBroadcastService : Service() {
     }
 
     /** Short tails for outputs #3+ ("Kick live • Backup retry 1/5"). */
-    private fun extrasCompactLine(): String {
-        return extraSlots.joinToString(" • ") { slot ->
-            try {
-                slot.compact()
-            } catch (_: Exception) {
-                "${slot.label} unknown"
-            }
-        }
-    }
+    private fun extrasCompactLine(): String = extraOutputStatuses()
+        .filter { it.state != OutputAggregate.OutputState.IDLE }
+        .joinToString(" • ") { OutputAggregate.describe(it) }
 
     /**
      * N3/N6 Direct control plane: best-effort live/complete
@@ -4399,19 +4393,7 @@ class RtmpBroadcastService : Service() {
     private fun secondaryCompact(): String? {
         if (secondaryStreamUrl.isNullOrBlank()) return null
         val status = secondaryOutputStatus()
-        val tail = when (status.state) {
-            OutputAggregate.OutputState.LIVE ->
-                if (status.bitrateBps > 0L) "live ${status.bitrateBps / 1000} kbps" else "live"
-            OutputAggregate.OutputState.DEGRADED -> "degraded — video delivery unhealthy"
-            OutputAggregate.OutputState.CONNECTING -> "connecting…"
-            OutputAggregate.OutputState.RECONNECTING ->
-                if (status.detail.isNotBlank()) "retrying (${status.detail})" else "retrying…"
-            OutputAggregate.OutputState.FAILED ->
-                if (status.detail.isNotBlank()) "failed (${status.detail})" else "failed"
-            OutputAggregate.OutputState.STOPPED -> "stopped"
-            OutputAggregate.OutputState.IDLE -> return null
-        }
-        return "$secondaryLabel $tail"
+        return if (status.state == OutputAggregate.OutputState.IDLE) null else OutputAggregate.describe(status)
     }
 
     private fun update(message: String, bitrate: Long = 0L, delivery: String? = null) {
@@ -4493,18 +4475,27 @@ class RtmpBroadcastService : Service() {
         val dualStatuses = dualOutputStatuses()
         val primary = dualStatuses.getOrNull(0) ?: primaryOutputStatus()
         val secondary = dualStatuses.getOrNull(1) ?: secondaryOutputStatus()
-        val aggregate = currentOutputAggregate()
-        val outputMediaDegraded = (if (dualStatuses.isNotEmpty()) dualStatuses else
-            listOf(primary, secondary) + extraOutputStatuses()).any { it.state == OutputAggregate.OutputState.DEGRADED }
+        val projectedOutputs = if (dualStatuses.isNotEmpty()) dualStatuses else listOf(primary, secondary) + extraOutputStatuses()
+        // Use one set of projected observations for the aggregate, message and health.
+        val aggregate = OutputAggregate.combineAll(projectedOutputs.first(), projectedOutputs.drop(1))
+        val degradedOutputs = projectedOutputs.filter { it.state == OutputAggregate.OutputState.DEGRADED }
+        val outputMediaDegraded = degradedOutputs.isNotEmpty()
+        val publishedHealth = when {
+            degradedOutputs.any { it.health == StreamHealth.DEGRADED || it.health == StreamHealth.STALLED } -> StreamHealth.DEGRADED
+            outputMediaDegraded || (active && !aggregate.live) -> StreamHealth.UNKNOWN
+            else -> healthMonitor.state
+        }
         val captureInterrupted = CaptureSessionPolicy.isInterrupted(captureState.phase) && aggregate.alive
         val mediaMessage = when {
             captureInterrupted -> CaptureOutputHealth.message(captureState.phase, aggregate.alive, message)
             active && outputMediaDegraded ->
                 BroadcastStatusMessages.DEGRADED_PREFIX + "video delivery needs attention. " + aggregate.outputsLine
+            active && !aggregate.live -> "Current video delivery unverified. " + aggregate.outputsLine
             else -> message
         }
         val stage = when {
             captureInterrupted -> "PARTIAL"
+            active && !aggregate.live -> "PARTIAL"
             active -> "LIVE"
             message.startsWith(BroadcastStatusMessages.PARTLY_LIVE_PREFIX) -> "PARTIAL"
             message == BroadcastStatusMessages.STOPPED || message == BroadcastStatusMessages.SERVICE_STOPPED -> "STOPPED"
@@ -4570,7 +4561,7 @@ class RtmpBroadcastService : Service() {
             .putString(KEY_STATUS_OWNER, statusOwner)
             .putString(KEY_MESSAGE, mediaMessage)
             .putLong(KEY_BITRATE, bitrate)
-            .putString(KEY_HEALTH, if (outputMediaDegraded) StreamHealth.DEGRADED.name else healthMonitor.state.name)
+            .putString(KEY_HEALTH, publishedHealth.name)
             .putString(KEY_CAPTURE_STATE, captureState.phase.name)
             .putLong(KEY_DROPPED_VIDEO, healthMonitor.sessionDroppedVideo)
             .putLong(KEY_DROPPED_AUDIO, healthMonitor.sessionDroppedAudio)
@@ -4620,7 +4611,7 @@ class RtmpBroadcastService : Service() {
             putExtra(EXTRA_ASI_SESSION, ThermalWorkloadMonitor.currentSessionId())
             putExtra(StartupPipeline.EXTRA_STAGE, startupCheckpoint)
             putExtra(EXTRA_STATUS_BITRATE, bitrate)
-            putExtra(EXTRA_STATUS_HEALTH, if (outputMediaDegraded) StreamHealth.DEGRADED.name else healthMonitor.state.name)
+            putExtra(EXTRA_STATUS_HEALTH, publishedHealth.name)
             putExtra(EXTRA_STATUS_AEC, aec)
             putExtra(EXTRA_STATUS_NS, ns)
             putExtra(EXTRA_STATUS_VOICE, voiceOptimized)
