@@ -233,6 +233,7 @@ class FloatingControlService : Service() {
             appliedBitrate = intent.getIntExtra(RtmpBroadcastService.EXTRA_STATUS_APPLIED_BITRATE, 0)
             measuredBitrate = intent.getLongExtra(RtmpBroadcastService.EXTRA_STATUS_MEASURED_BITRATE, 0L)
             abrProof = intent.getStringExtra(RtmpBroadcastService.EXTRA_STATUS_ABR_PROOF) ?: abrProof
+            streamAudioMuted = intent.getBooleanExtra(RtmpBroadcastService.EXTRA_STATUS_STREAM_MUTED, false)
             micMuted = intent.getBooleanExtra(RtmpBroadcastService.EXTRA_STATUS_MIC_MUTED, false)
             lastFps = intent.getIntExtra(RtmpBroadcastService.EXTRA_STATUS_FPS, 0)
             reconnectsPrimary = intent.getIntExtra(RtmpBroadcastService.EXTRA_STATUS_RECONNECTS_PRIMARY, 0)
@@ -257,6 +258,7 @@ class FloatingControlService : Service() {
                 ?: com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle.DirectPhase.IDLE
             directPhaseDetail = intent.getStringExtra(RtmpBroadcastService.EXTRA_STATUS_DIRECT_DETAIL).orEmpty()
             renderBroadcastState()
+            renderStreamAudioState()
             renderMicState()
             renderDashboard()
             renderSession()
@@ -768,8 +770,11 @@ class FloatingControlService : Service() {
                 contentDescription = "Request ${kbps} kilobits per second video"
                 setPadding(dp(1), 0, dp(1), 0)
                 setOnClickListener {
-                    RtmpBroadcastService.requestBitrate(this@FloatingControlService, kbps * 1000)
-                    status.text = "Requested ${kbps} kbps video"
+                    val attempt = displayedAttempt
+                    if ((broadcastActive || broadcastStarting) && !attempt.isNullOrBlank()) {
+                        RtmpBroadcastService.requestBitrateForAttempt(this@FloatingControlService, kbps * 1000, attempt)
+                        status.text = "Requested ${kbps} kbps video; awaiting service"
+                    } else status.text = "Session unavailable; open the app"
                 }
             }
             bitrateRow.addView(button, LinearLayout.LayoutParams(0, dp(48), 1f))
@@ -788,8 +793,10 @@ class FloatingControlService : Service() {
         val streamSw = pillSwitch().apply {
             contentDescription = "Stream audio"
             onCheckedChange = { on ->
-                streamAudioMuted = !on
-                RtmpBroadcastService.requestStreamAudioMuted(this@FloatingControlService, streamAudioMuted)
+                val attempt = displayedAttempt
+                if ((broadcastActive || broadcastStarting) && !attempt.isNullOrBlank())
+                    RtmpBroadcastService.requestStreamAudioMutedForAttempt(this@FloatingControlService, !on, attempt)
+                // Do not show a requested mute as applied until the service reports it.
                 renderStreamAudioState()
             }
         }
@@ -799,8 +806,9 @@ class FloatingControlService : Service() {
         val micSw = pillSwitch().apply {
             contentDescription = "Microphone"
             onCheckedChange = { on ->
-                micMuted = !on
-                RtmpBroadcastService.requestMicMuted(this@FloatingControlService, micMuted)
+                val attempt = displayedAttempt
+                if ((broadcastActive || broadcastStarting) && !attempt.isNullOrBlank())
+                    RtmpBroadcastService.requestMicMutedForAttempt(this@FloatingControlService, !on, attempt)
                 renderMicState()
             }
         }

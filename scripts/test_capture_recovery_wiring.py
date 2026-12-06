@@ -35,6 +35,21 @@ class CaptureRecoveryWiring(unittest.TestCase):
         self.assertIn('pendingSharedRelease = CaptureCleanup.combine(pendingSharedRelease, newVideo.releaseCompletion())', fail)
         self.assertIn('activeProjection = null', fail)
 
+    def test_reauth_consent_is_bound_before_picker_and_fenced_at_service_delivery(self):
+        service = (SRC / 'capture/RtmpBroadcastService.kt').read_text()
+        activity = (SRC / 'MainActivity.kt').read_text()
+        handler = service.split('private fun handleCaptureReauth(intent:', 1)[1].split('private fun handleStreamAudioMuted(', 1)[0]
+        self.assertLess(handler.index('matchesLiveAttempt(intent)'), handler.index('attachCapture('))
+        self.assertIn('if (matchesLiveAttempt(intent)) denyCaptureReauth()', handler)
+        self.assertIn('pendingReauthAttempt = attempt', activity)
+        self.assertIn('requestCaptureReauthForAttempt(this, result.resultCode, data, attempt)', activity)
+        self.assertIn('notifyCaptureReauthDeniedForAttempt(this, attempt)', activity)
+        self.assertIn('capture_reauth_attempt_ui', activity)
+        self.assertIn('capture_reauth_deferred_ui', activity)
+        for name in ('requestCaptureReauthForAttempt', 'notifyCaptureReauthDeniedForAttempt'):
+            body = service.split('fun ' + name + '(', 1)[1].split('\n        }', 1)[0]
+            self.assertIn('StartupPipeline.EXTRA_ATTEMPT, attempt', body)
+
     def test_terminal_paths_preserve_all_capture_cleanup_barriers(self):
         service = (SRC / 'capture/RtmpBroadcastService.kt').read_text()
         self.assertIn('CaptureCleanup.combine(pendingSharedRelease, sourceToRelease?.releaseCompletion())', service)

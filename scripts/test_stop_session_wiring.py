@@ -41,6 +41,28 @@ class StopSessionWiring(unittest.TestCase):
         patch = overlay.split('if (!intent.hasExtra(RtmpBroadcastService.EXTRA_STATUS_SESSION_WALL_START))', 1)[1].split('return', 1)[0]
         self.assertIn('CaptureOwner.BROADCAST', patch)
 
+    def test_overlay_and_activity_mutations_are_bound_to_displayed_session(self):
+        guard = service.split('private fun acceptsSessionControl(', 1)[1].split('private fun setBitrate(', 1)[0]
+        self.assertIn('LiveSessionControlGate.accepts(', service)
+        self.assertIn('matchesLiveAttempt(intent)', guard)
+        self.assertIn('intent.hasExtra(value)', guard)
+        self.assertIn('acceptsSessionControl(intent, EXTRA_STREAM_AUDIO_MUTED)', guard)
+        self.assertIn('acceptsSessionControl(intent, EXTRA_MIC_MUTED)', guard)
+        self.assertIn('if (!acceptsSessionControl(intent, EXTRA_BITRATE)) return', service)
+        for name in ('requestBitrateForAttempt', 'requestStreamAudioMutedForAttempt', 'requestMicMutedForAttempt'):
+            self.assertIn('RtmpBroadcastService.' + name, overlay)
+            body = service.split('fun ' + name + '(', 1)[1].split('\n        }', 1)[0]
+            self.assertIn('StartupPipeline.EXTRA_ATTEMPT, attempt', body)
+        self.assertIn('RtmpBroadcastService.requestMicMutedForAttempt(this@MainActivity, it, attempt)', activity)
+        self.assertIn('RtmpBroadcastService.requestAutoBitrateForSession(this@MainActivity, it, session)', activity)
+        self.assertIn('if (acceptsSessionControl(intent, EXTRA_VISUAL_MODE)) setVisualQuality(intent)', service)
+        self.assertIn('if (matchesLiveAttempt(intent)) updateScene(', service)
+        self.assertIn('.putExtra(StartupPipeline.EXTRA_ATTEMPT, displayedControlAttempt)', activity)
+        self.assertIn('sceneTransition.encode(), attempt)', activity)
+        self.assertIn('EXTRA_STATUS_STREAM_MUTED', overlay)
+        self.assertNotIn('streamAudioMuted = !on', overlay)
+        self.assertNotIn('micMuted = !on', overlay)
+
     def test_notification_identity_is_unique_and_scoped(self):
         notification = service.split('private fun notification(', 1)[1].split('val aggregate =', 1)[0]
         self.assertIn('StopCommandIntent.notification(this, startupAttempt)', notification)

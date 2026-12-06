@@ -583,19 +583,12 @@ class RtmpBroadcastService : Service() {
                 ACTION_STOP -> handleStopRequest(intent)
                 ACTION_SET_BITRATE -> setBitrate(intent)
                 ACTION_SET_AUTO_BITRATE -> setAutoBitrate(intent)
-                ACTION_SET_VISUAL_QUALITY -> intent?.let { setVisualQuality(it) }
-                ACTION_SET_STREAM_AUDIO_MUTED -> setStreamAudioMuted(intent.getBooleanExtra(EXTRA_STREAM_AUDIO_MUTED, false))
-                ACTION_SET_MIC_MUTED -> setMicMuted(intent.getBooleanExtra(EXTRA_MIC_MUTED, false))
-                ACTION_UPDATE_SCENE -> updateScene(
-                    intent?.getStringExtra(EXTRA_SCENE_CONFIG),
-                    intent?.getStringExtra(EXTRA_SCENE_TRANSITION),
-                    null
-                )
-                ACTION_REAUTHORIZE_CAPTURE -> attachCapture(
-                    intent?.getIntExtra(EXTRA_RESULT_CODE, 0) ?: 0,
-                    intent?.let { parcelableIntent(it, EXTRA_RESULT_DATA) }
-                )
-                ACTION_CAPTURE_REAUTH_DENIED -> denyCaptureReauth()
+                ACTION_SET_VISUAL_QUALITY -> handleVisualQuality(intent, null)
+                ACTION_SET_STREAM_AUDIO_MUTED -> handleStreamAudioMuted(intent)
+                ACTION_SET_MIC_MUTED -> handleMicMuted(intent)
+                ACTION_UPDATE_SCENE -> handleSceneUpdate(intent, null)
+                ACTION_REAUTHORIZE_CAPTURE -> handleCaptureReauth(intent)
+                ACTION_CAPTURE_REAUTH_DENIED -> handleCaptureReauthDenied(intent)
                 ACTION_MANUAL_STATS_POLL -> requestManualStatsPoll()
                 ACTION_RECHECK_YOUTUBE -> requestYouTubeRecheck()
                 ACTION_SET_STATS_MODE -> intent?.let {
@@ -707,14 +700,10 @@ class RtmpBroadcastService : Service() {
             ACTION_STOP -> intent?.let { handleStopRequest(it) }
             ACTION_SET_BITRATE -> intent?.let { setBitrate(it) }
             ACTION_SET_AUTO_BITRATE -> intent?.let { setAutoBitrate(it) }
-            ACTION_SET_VISUAL_QUALITY -> intent?.let { setVisualQuality(it) }
-            ACTION_SET_STREAM_AUDIO_MUTED -> intent?.let { setStreamAudioMuted(it.getBooleanExtra(EXTRA_STREAM_AUDIO_MUTED, false)) }
-            ACTION_SET_MIC_MUTED -> intent?.let { setMicMuted(it.getBooleanExtra(EXTRA_MIC_MUTED, false)) }
-            ACTION_UPDATE_SCENE -> updateScene(
-                intent?.getStringExtra(EXTRA_SCENE_CONFIG),
-                intent?.getStringExtra(EXTRA_SCENE_TRANSITION),
-                startId
-            )
+            ACTION_SET_VISUAL_QUALITY -> intent?.let { handleVisualQuality(it, startId) }
+            ACTION_SET_STREAM_AUDIO_MUTED -> intent?.let { handleStreamAudioMuted(it) }
+            ACTION_SET_MIC_MUTED -> intent?.let { handleMicMuted(it) }
+            ACTION_UPDATE_SCENE -> intent?.let { handleSceneUpdate(it, startId) }
             ACTION_MANUAL_STATS_POLL -> requestManualStatsPoll()
                 ACTION_RECHECK_YOUTUBE -> requestYouTubeRecheck()
             ACTION_SET_STATS_MODE -> intent?.let {
@@ -778,7 +767,38 @@ class RtmpBroadcastService : Service() {
         ThermalWorkloadMonitor.publishAutoBitrate(abrEnabled)
     }
 
+    private fun matchesLiveAttempt(intent: Intent): Boolean = LiveSessionControlGate.accepts(
+        intent.getStringExtra(StartupPipeline.EXTRA_ATTEMPT), startupAttempt, stopping,
+        display != null || activeDualEngine != null)
+    private fun acceptsSessionControl(intent: Intent, value: String): Boolean =
+        intent.hasExtra(value) && matchesLiveAttempt(intent)
+
+    private fun handleVisualQuality(intent: Intent, startId: Int?) {
+        if (acceptsSessionControl(intent, EXTRA_VISUAL_MODE)) setVisualQuality(intent)
+        else if (display == null && activeDualEngine == null && startId != null) stopSelf(startId)
+    }
+    private fun handleSceneUpdate(intent: Intent, startId: Int?) {
+        if (matchesLiveAttempt(intent)) updateScene(intent.getStringExtra(EXTRA_SCENE_CONFIG),
+            intent.getStringExtra(EXTRA_SCENE_TRANSITION), startId)
+        else if (display == null && activeDualEngine == null && startId != null) stopSelf(startId)
+    }
+    private fun handleCaptureReauth(intent: Intent) {
+        if (!matchesLiveAttempt(intent) || !intent.hasExtra(EXTRA_RESULT_CODE) || !intent.hasExtra(EXTRA_RESULT_DATA)) return
+        attachCapture(intent.getIntExtra(EXTRA_RESULT_CODE, 0), parcelableIntent(intent, EXTRA_RESULT_DATA))
+    }
+    private fun handleCaptureReauthDenied(intent: Intent) {
+        if (matchesLiveAttempt(intent)) denyCaptureReauth()
+    }
+    private fun handleStreamAudioMuted(intent: Intent) {
+        if (!acceptsSessionControl(intent, EXTRA_STREAM_AUDIO_MUTED)) return
+        setStreamAudioMuted(intent.getBooleanExtra(EXTRA_STREAM_AUDIO_MUTED, false))
+    }
+    private fun handleMicMuted(intent: Intent) {
+        if (!acceptsSessionControl(intent, EXTRA_MIC_MUTED)) return
+        setMicMuted(intent.getBooleanExtra(EXTRA_MIC_MUTED, false))
+    }
     private fun setBitrate(intent: Intent) {
+        if (!acceptsSessionControl(intent, EXTRA_BITRATE)) return
         AdaptiveWorkloadStore.retire()
         // Live manual targets are ceilings. An impossible below-floor request
         // is refused rather than silently raised above the user's limit.
@@ -4297,6 +4317,7 @@ class RtmpBroadcastService : Service() {
             putExtra(EXTRA_STATUS_ACTIVE, active)
             putExtra(EXTRA_STATUS_MESSAGE, mediaMessage)
             putExtra(StartupPipeline.EXTRA_ATTEMPT, startupAttempt)
+            putExtra(EXTRA_ASI_SESSION, ThermalWorkloadMonitor.currentSessionId())
             putExtra(StartupPipeline.EXTRA_STAGE, startupCheckpoint)
             putExtra(EXTRA_STATUS_BITRATE, bitrate)
             putExtra(EXTRA_STATUS_HEALTH, if (outputMediaDegraded) StreamHealth.DEGRADED.name else healthMonitor.state.name)
@@ -4606,30 +4627,52 @@ class RtmpBroadcastService : Service() {
                 .putExtra(EXTRA_ABR_ENABLED, enabled)
                 .putExtra(EXTRA_ASI_SESSION, sessionId))
         }
+        private fun currentAttempt(context: Context): String? =
+            context.getSharedPreferences(STATE_PREFS, Context.MODE_PRIVATE).getString(StartupPipeline.ATTEMPT, null)
         fun requestBitrate(context: Context, bitrate: Int) {
-            context.sendBroadcast(Intent(ACTION_SET_BITRATE).setPackage(context.packageName).putExtra(EXTRA_BITRATE, bitrate))
+            currentAttempt(context)?.let { requestBitrateForAttempt(context, bitrate, it) }
+        }
+        internal fun requestBitrateForAttempt(context: Context, bitrate: Int, attempt: String) {
+            context.sendBroadcast(Intent(ACTION_SET_BITRATE).setPackage(context.packageName)
+                .putExtra(EXTRA_BITRATE, bitrate).putExtra(StartupPipeline.EXTRA_ATTEMPT, attempt))
         }
         fun requestStreamAudioMuted(context: Context, muted: Boolean) {
+            currentAttempt(context)?.let { requestStreamAudioMutedForAttempt(context, muted, it) }
+        }
+        internal fun requestStreamAudioMutedForAttempt(context: Context, muted: Boolean, attempt: String) {
             context.sendBroadcast(Intent(ACTION_SET_STREAM_AUDIO_MUTED).setPackage(context.packageName)
-                .putExtra(EXTRA_STREAM_AUDIO_MUTED, muted))
+                .putExtra(EXTRA_STREAM_AUDIO_MUTED, muted).putExtra(StartupPipeline.EXTRA_ATTEMPT, attempt))
         }
         fun requestMicMuted(context: Context, muted: Boolean) {
+            currentAttempt(context)?.let { requestMicMutedForAttempt(context, muted, it) }
+        }
+        internal fun requestMicMutedForAttempt(context: Context, muted: Boolean, attempt: String) {
             context.sendBroadcast(Intent(ACTION_SET_MIC_MUTED).setPackage(context.packageName)
-                .putExtra(EXTRA_MIC_MUTED, muted))
+                .putExtra(EXTRA_MIC_MUTED, muted).putExtra(StartupPipeline.EXTRA_ATTEMPT, attempt))
         }
         /** P0-C: attach a fresh consent result to the live broadcast (no new session). */
         fun requestCaptureReauth(context: Context, resultCode: Int, resultData: Intent) {
+            currentAttempt(context)?.let { requestCaptureReauthForAttempt(context, resultCode, resultData, it) }
+        }
+        internal fun requestCaptureReauthForAttempt(context: Context, resultCode: Int, resultData: Intent, attempt: String) {
             context.sendBroadcast(Intent(ACTION_REAUTHORIZE_CAPTURE).setPackage(context.packageName)
-                .putExtra(EXTRA_RESULT_CODE, resultCode)
-                .putExtra(EXTRA_RESULT_DATA, resultData))
+                .putExtra(EXTRA_RESULT_CODE, resultCode).putExtra(EXTRA_RESULT_DATA, resultData)
+                .putExtra(StartupPipeline.EXTRA_ATTEMPT, attempt))
         }
         /** P0-C: the user denied/cancelled reauth consent; need-for-action sticks. */
         fun notifyCaptureReauthDenied(context: Context) {
-            context.sendBroadcast(Intent(ACTION_CAPTURE_REAUTH_DENIED).setPackage(context.packageName))
+            currentAttempt(context)?.let { notifyCaptureReauthDeniedForAttempt(context, it) }
+        }
+        internal fun notifyCaptureReauthDeniedForAttempt(context: Context, attempt: String) {
+            context.sendBroadcast(Intent(ACTION_CAPTURE_REAUTH_DENIED).setPackage(context.packageName)
+                .putExtra(StartupPipeline.EXTRA_ATTEMPT, attempt))
         }
         /** H8 push: absent extra = "no scene" (swap home to passthrough). */
-        fun requestSceneUpdate(context: Context, sceneConfig: String?, transition: String? = null) {
+        fun requestSceneUpdate(context: Context, sceneConfig: String?, transition: String? = null,
+            attempt: String? = currentAttempt(context)) {
+            if (attempt.isNullOrBlank()) return
             val update = Intent(ACTION_UPDATE_SCENE).setPackage(context.packageName)
+                .putExtra(StartupPipeline.EXTRA_ATTEMPT, attempt)
             if (sceneConfig != null) update.putExtra(EXTRA_SCENE_CONFIG, sceneConfig)
             // J4: absent/garbage transition extra = CUT (today's behavior).
             if (transition != null) update.putExtra(EXTRA_SCENE_TRANSITION, transition)
@@ -4651,7 +4694,7 @@ class RtmpBroadcastService : Service() {
         const val EXTRA_EXTRA_LABELS = "extra_labels"
         // N6 governor switch (default true) + N3 provisioned ids.
         const val EXTRA_ABR_ENABLED = "abr_enabled"
-        private const val EXTRA_ASI_SESSION = "asi_session"
+        internal const val EXTRA_ASI_SESSION = "asi_session"
         const val EXTRA_DIRECT_BROADCAST_ID = "direct_broadcast_id"
         const val EXTRA_DIRECT_VIDEO_ID = "direct_video_id"
         const val EXTRA_QUALITY = "quality"

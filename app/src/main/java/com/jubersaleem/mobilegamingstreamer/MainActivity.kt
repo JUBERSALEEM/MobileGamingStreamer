@@ -148,6 +148,8 @@ class MainActivity : ComponentActivity() {
     private var metadataPresets by mutableStateOf<List<MetadataPreset>>(emptyList())
     private var showStreamKeyDialog by mutableStateOf(false)
     private var captureActive by mutableStateOf(false)
+    private var displayedControlAttempt: String? = null
+    private var displayedAsiControlSession: Long? = null
     private var broadcastActive by mutableStateOf(false)
     private var broadcastStarting by mutableStateOf(false)
     private var notificationsAllowed by mutableStateOf(true)
@@ -297,6 +299,7 @@ class MainActivity : ComponentActivity() {
         provisioning = false
         pendingLive = false
         pendingReauth = false
+        pendingReauthAttempt = null
         captureRequestDeferred = false
         captureTestRequested = false
         provisioned = null
@@ -363,6 +366,8 @@ class MainActivity : ComponentActivity() {
     private var audioMode by mutableStateOf("BALANCED")
     private var pendingLive by mutableStateOf(false)
     private var pendingReauth by mutableStateOf(false)
+    // Captured before launching Android's picker; never retarget its result.
+    private var pendingReauthAttempt: String? = null
     // Provisioning may complete while Android/auth UI has this Activity paused.
     private var captureTestRequested = false
     private var captureRequestDeferred = false
@@ -452,6 +457,15 @@ class MainActivity : ComponentActivity() {
             if (!intent.hasExtra(RtmpBroadcastService.EXTRA_STATUS_SESSION_WALL_START) &&
                 (broadcastActive || com.jubersaleem.mobilegamingstreamer.capture.CaptureOwnership.gate.holder() ==
                     com.jubersaleem.mobilegamingstreamer.capture.CaptureOwner.BROADCAST)) return
+            if (intent.hasExtra(RtmpBroadcastService.EXTRA_STATUS_SESSION_WALL_START)) {
+                val reportedAttempt = intent.getStringExtra(StartupPipeline.EXTRA_ATTEMPT)?.takeIf { it.isNotBlank() }
+                if (displayedControlAttempt != null && displayedControlAttempt != reportedAttempt && pushLiveInFlight) {
+                    pushLiveInFlight = false; pendingPushEncoding = null
+                    lastPushOutcome = DeliveryOutcome.FAILED; lastPushOutcomeEncoding = null
+                }
+                displayedControlAttempt = reportedAttempt
+                displayedAsiControlSession = intent.getLongExtra(RtmpBroadcastService.EXTRA_ASI_SESSION, -1L).takeIf { it > 0 }
+            }
             pendingCrashReport = CrashCapture.pendingReport(this@MainActivity)
             broadcastActive = intent.getBooleanExtra(RtmpBroadcastService.EXTRA_STATUS_ACTIVE, false)
             status = intent.getStringExtra(RtmpBroadcastService.EXTRA_STATUS_MESSAGE) ?: status
@@ -569,6 +583,10 @@ class MainActivity : ComponentActivity() {
             savedActive, heartbeat, System.currentTimeMillis())
         broadcastActive = observation == com.jubersaleem.mobilegamingstreamer.capture.ServiceHeartbeatObservation.State.ACTIVE
         broadcastStarting = false
+        displayedControlAttempt = if (broadcastActive) prefs.getString(StartupPipeline.ATTEMPT, null)?.takeIf { it.isNotBlank() } else null
+        displayedAsiControlSession = if (broadcastActive) com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.asiControl.value.plan
+            ?.takeIf { it.sessionId == com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.currentSessionId() }
+            ?.sessionId else null
         status = if (observation == com.jubersaleem.mobilegamingstreamer.capture.ServiceHeartbeatObservation.State.UNKNOWN) {
             // A delayed heartbeat cannot authorize an Activity to rewrite service truth.
             "Broadcast status unavailable; waiting for service update"
@@ -744,6 +762,8 @@ class MainActivity : ComponentActivity() {
         // startup receiver cannot re-enter cancellation on its own echo.
         awaitingYouTubeGrant = false
         goLiveResumeArmed = false
+        pendingReauth = false
+        pendingReauthAttempt = null
         startupGate.cancel()
         provisionCancelled = true
         try {
@@ -810,6 +830,13 @@ class MainActivity : ComponentActivity() {
         if (!pendingLive && !pendingReauth) return@registerForActivityResult
         if (granted) requestProjection()
         else {
+            if (pendingReauth) {
+                val attempt = pendingReauthAttempt
+                pendingReauth = false; pendingReauthAttempt = null
+                status = CaptureSessionPolicy.CAPTURE_REAUTH_DENIED_MESSAGE
+                if (attempt != null) RtmpBroadcastService.notifyCaptureReauthDeniedForAttempt(this, attempt)
+                return@registerForActivityResult
+            }
             startupGate.cancel()
             consentedOutputProfiles = null
             consentedSessionSettings = null
@@ -842,9 +869,10 @@ class MainActivity : ComponentActivity() {
                 // Denied reauth: the service sticks the need-for-action
                 // state (same string — the broadcast confirms it); the
                 // local set covers the stop-raced-denial window.
-                pendingReauth = false
+                val attempt = pendingReauthAttempt
+                pendingReauth = false; pendingReauthAttempt = null
                 status = CaptureSessionPolicy.CAPTURE_REAUTH_DENIED_MESSAGE
-                RtmpBroadcastService.notifyCaptureReauthDenied(this)
+                if (attempt != null) RtmpBroadcastService.notifyCaptureReauthDeniedForAttempt(this, attempt)
             } else {
                 status = "Screen sharing permission was not granted"
                 showStartupStage("ERROR", status + ". Tap Start again and confirm Android screen sharing.")
@@ -867,13 +895,14 @@ class MainActivity : ComponentActivity() {
             return@registerForActivityResult
         }
         if (pendingReauth) {
-            pendingReauth = false
-            if (!broadcastActive) {
-                status = "Broadcast ended — tap GO LIVE for a fresh session"
+            val attempt = pendingReauthAttempt
+            pendingReauth = false; pendingReauthAttempt = null
+            if (attempt.isNullOrBlank()) {
+                status = "Capture session identity unavailable; reconnect screen capture again"
                 return@registerForActivityResult
             }
             status = CaptureSessionPolicy.CAPTURE_RECOVERING_MESSAGE
-            RtmpBroadcastService.requestCaptureReauth(this, result.resultCode, data)
+            RtmpBroadcastService.requestCaptureReauthForAttempt(this, result.resultCode, data, attempt)
         } else if (pendingLive) {
             // P1: a STOP that raced consent sinks this completion —
             // no session may launch after the user cancelled.
@@ -1206,6 +1235,10 @@ class MainActivity : ComponentActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         // Progress identity is safe to retain; projection consent/endpoints are not.
         outState.putString("startup_attempt_ui", startupAttemptId)
+        if (pendingReauth) {
+            outState.putString("capture_reauth_attempt_ui", pendingReauthAttempt)
+            outState.putBoolean("capture_reauth_deferred_ui", captureRequestDeferred)
+        }
         outState.putBoolean("startup_dispatched_ui", lastGoLiveStartDispatched)
         outState.putBoolean("startup_guide_ui", startupGuideVisible)
         outState.putString("startup_stage_ui", startupStage)
@@ -1216,6 +1249,9 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         if (savedInstanceState != null) {
             startupAttemptId = savedInstanceState.getString("startup_attempt_ui").orEmpty()
+            pendingReauthAttempt = savedInstanceState.getString("capture_reauth_attempt_ui")?.takeIf { it.isNotBlank() }
+            pendingReauth = pendingReauthAttempt != null
+            captureRequestDeferred = pendingReauth && savedInstanceState.getBoolean("capture_reauth_deferred_ui", false)
             lastGoLiveStartDispatched = savedInstanceState.getBoolean("startup_dispatched_ui", false)
             startupGuideVisible = savedInstanceState.getBoolean("startup_guide_ui", false)
             val previous = savedInstanceState.getString("startup_stage_ui", "DESTINATIONS")
@@ -1658,7 +1694,9 @@ class MainActivity : ComponentActivity() {
                         onAbrChange = {
                             abrEnabled = it
                             appPreferences.edit().putBoolean("abr_enabled", it).apply()
-                            if (broadcastActive || broadcastStarting) RtmpBroadcastService.requestAutoBitrate(this@MainActivity, it)
+                            if (broadcastActive || broadcastStarting) displayedAsiControlSession?.let { session ->
+                                RtmpBroadcastService.requestAutoBitrateForSession(this@MainActivity, it, session)
+                            }
                         },
                         onDirectTitleChange = {
                             directTitle = it
@@ -1669,7 +1707,9 @@ class MainActivity : ComponentActivity() {
                             appPreferences.edit().putString("direct_privacy", it).apply()
                         },
                         onMicMuteChange = {
-                            RtmpBroadcastService.requestMicMuted(this@MainActivity, it)
+                            displayedControlAttempt?.let { attempt ->
+                                RtmpBroadcastService.requestMicMutedForAttempt(this@MainActivity, it, attempt)
+                            }
                         },
                         onDestinationChange = { setLegacyDestination(it) },
                         onSaveDestination = { saveDestination() },
@@ -1746,11 +1786,11 @@ class MainActivity : ComponentActivity() {
                                 // live scene re-asserts nothing), and a
                                 // delivery resolves through the ack — the
                                 // switch records a flight, not the truth.
-                                if (pushed != liveSceneEncoding && !pushLiveInFlight) {
+                                if (pushed != liveSceneEncoding && !pushLiveInFlight && displayedControlAttempt != null) {
                                     RtmpBroadcastService.requestSceneUpdate(
                                         this@MainActivity,
                                         pushed,
-                                        sceneTransition.encode()
+                                        sceneTransition.encode(), displayedControlAttempt
                                     )
                                     pushLiveInFlight = true
                                     pendingPushEncoding = pushed
@@ -3524,11 +3564,12 @@ class MainActivity : ComponentActivity() {
             .apply()
         // Only a running broadcast gets the live command (prepare-time
         // application covers the next start; never wake an idle service).
-        if (broadcastActive || broadcastStarting) {
+        if ((broadcastActive || broadcastStarting) && displayedControlAttempt != null) {
             try {
                 startService(
                     Intent(this, RtmpBroadcastService::class.java)
                         .setAction(RtmpBroadcastService.ACTION_SET_VISUAL_QUALITY)
+                        .putExtra(StartupPipeline.EXTRA_ATTEMPT, displayedControlAttempt)
                         .putExtra(RtmpBroadcastService.EXTRA_VISUAL_MODE, visualMode.name)
                         .putExtra(
                             RtmpBroadcastService.EXTRA_VISUAL_CUSTOM,
@@ -3864,7 +3905,9 @@ class MainActivity : ComponentActivity() {
             }
             return
         }
-        RtmpBroadcastService.requestSceneUpdate(this, sendable, sceneTransition.encode())
+        val attempt = displayedControlAttempt
+        if (attempt.isNullOrBlank()) { sceneError = "Session unavailable; wait for the service status."; return }
+        RtmpBroadcastService.requestSceneUpdate(this, sendable, sceneTransition.encode(), attempt)
         pushLiveInFlight = true
         pendingPushEncoding = sendable
         lastPushOutcome = null
@@ -4461,9 +4504,10 @@ class MainActivity : ComponentActivity() {
             capturePermissionInFlight = false
             captureTestRequested = false
             if (pendingReauth) {
-                pendingReauth = false
+                val attempt = pendingReauthAttempt
+                pendingReauth = false; pendingReauthAttempt = null
                 status = CaptureSessionPolicy.CAPTURE_REAUTH_DENIED_MESSAGE
-                RtmpBroadcastService.notifyCaptureReauthDenied(this)
+                if (attempt != null) RtmpBroadcastService.notifyCaptureReauthDeniedForAttempt(this, attempt)
             } else {
                 startupGate.cancel()
                 pendingLive = false
@@ -4487,6 +4531,12 @@ class MainActivity : ComponentActivity() {
 
     private fun reconnectCapture() {
         if (!broadcastActive || pendingReauth) return
+        val attempt = displayedControlAttempt
+        if (attempt.isNullOrBlank()) {
+            status = "Capture session identity unavailable; wait for the service status"
+            return
+        }
+        pendingReauthAttempt = attempt
         pendingReauth = true
         requestProjection()
     }

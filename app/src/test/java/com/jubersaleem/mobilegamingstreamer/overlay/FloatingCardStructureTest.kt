@@ -180,8 +180,8 @@ class FloatingCardStructureTest {
     @Test
     fun theCardAudioSwitchesCallTheRealAudioState() {
         assertTrue("speaker toggles the device stream", panel.contains("toggleSpeakerMute()"))
-        assertTrue("stream audio calls the service", panel.contains("RtmpBroadcastService.requestStreamAudioMuted("))
-        assertTrue("microphone calls the service", panel.contains("RtmpBroadcastService.requestMicMuted("))
+        assertTrue("stream audio calls the service", panel.contains("RtmpBroadcastService.requestStreamAudioMutedForAttempt("))
+        assertTrue("microphone calls the service", panel.contains("RtmpBroadcastService.requestMicMutedForAttempt("))
         assertTrue("the switches show the real state, not the last tap", service.contains("FloatingToggles.streamAudioSwitchOn("))
     }
 
