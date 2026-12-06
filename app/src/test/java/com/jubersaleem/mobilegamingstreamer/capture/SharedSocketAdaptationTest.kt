@@ -5,6 +5,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import com.pedro.rtmp.rtmp.DeliveryStats
 
 class SharedSocketAdaptationTest {
     @Test fun slowPressuredSiblingDoesNotDownshiftHealthySharedPeer() {
@@ -246,6 +247,34 @@ class SharedSocketAdaptationTest {
         assertEquals(0, calls)
         assertFalse(asi.isBitrateTargetUncertain("shared"))
         assertEquals("REJECTED", asi.snapshot().manualBitrates.getValue("shared").result)
+    }
+
+    @Test fun sharedManualIncreaseRechecksVideoOnCurrentSocketBeforeSetter() {
+        var now = 1L
+        val stats = DeliveryStats { now }; stats.reset(); stats.event(DeliveryStats.Event.PUBLISH_ACCEPTED)
+        stats.written(true, 100, config = true); stats.written(true, 100, keyframe = true)
+        fun health(): SharedNetworkHealth.Assessment {
+            val gen = stats.generation()
+            val destination = SharedNetworkHealth.Destination(0, true, StreamHealth.HEALTHY, now,
+                false, 8_000_000.0, gen, gen)
+            return SharedNetworkHealth.assess(now, listOf(SharedOutputReadiness.constrain(
+                destination, stats.readinessSnapshot(), now)))
+        }
+        val asi = AsiCoordinator()
+        asi.observeMemory(0, false); asi.observeAudio(0, AudioEncodedProgress.State.LOCAL_PROGRESS)
+        asi.evaluateThermal(0, 0, 0, .2f, 0)
+        asi.updateGroups(1, listOf(AsiCoordinator.GroupInput("shared", 30, 30, 2, false, true)), true)
+        asi.evaluateNetwork(SustainableAbrPolicy.Sample(1, 0, 4_000_000, 8_000_000,
+            2_000_000, true, false, 8_000_000.0, 0), "720p", 30, true, health())
+        assertTrue(asi.sharedTransportClearForIncrease(now, health()))
+        val plan = asi.requestManualBitrates(2, listOf(AsiCoordinator.ManualBitrateRequest(
+            "shared", 6_000_000, 4_000_000, true))).manualBitrates.getValue("shared")
+        now = 2; stats.event(DeliveryStats.Event.WRITE_FAILED)
+        var calls = 0
+        assertFalse(asi.executeBitrate(now, "shared", checkNotNull(plan.commandId),
+            validate = { asi.sharedTransportClearForIncrease(now, health()) }) { calls++; true })
+        assertEquals(0, calls)
+        assertFalse(asi.isBitrateTargetUncertain("shared"))
     }
 
 }

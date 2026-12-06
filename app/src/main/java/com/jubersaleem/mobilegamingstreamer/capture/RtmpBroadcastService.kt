@@ -1418,21 +1418,29 @@ class RtmpBroadcastService : Service() {
 
     private fun sharedNetworkDestinations(): List<SharedNetworkHealth.Destination> = buildList {
         val stream = display
-        val primaryGeneration = stream?.deliveryReadinessSnapshot(0)?.generation
-        val secondaryGeneration = stream?.deliveryReadinessSnapshot(1)?.generation
-        if (!primaryFailed) add(SharedNetworkHealth.Destination(0, primaryConfirmed &&
+        // DeliveryStats uses nanoTime; take the timestamp before snapshots so a
+        // concurrent later publication/write is conservatively deferred a tick.
+        val now = System.nanoTime() / 1_000_000L
+        val primary = stream?.deliveryReadinessSnapshot(0)
+        val secondary = stream?.deliveryReadinessSnapshot(1)
+        val primaryGeneration = primary?.generation
+        val secondaryGeneration = secondary?.generation
+        if (!primaryFailed) add(SharedOutputReadiness.constrain(SharedNetworkHealth.Destination(0, primaryConfirmed &&
             recoveryDriver.state.phase != StreamPhase.RECONNECTING && primaryGeneration != null &&
             primaryGeneration == healthMonitor.sampledTransportGeneration, healthMonitor.state,
             healthMonitor.lastSampleAtMs, healthMonitor.queuePressure, healthMonitor.socketWriteBps,
-            healthMonitor.sampledTransportGeneration, primaryGeneration))
-        if (!secondaryStreamUrl.isNullOrBlank() && !secondaryFailed) add(SharedNetworkHealth.Destination(1,
+            healthMonitor.sampledTransportGeneration, primaryGeneration), primary, now))
+        if (!secondaryStreamUrl.isNullOrBlank() && !secondaryFailed) add(SharedOutputReadiness.constrain(SharedNetworkHealth.Destination(1,
             secondaryConfirmed && secondaryRecoveryDriver.state.phase != StreamPhase.RECONNECTING &&
             secondaryGeneration != null && secondaryGeneration == secondaryHealthMonitor.sampledTransportGeneration,
             secondaryHealthMonitor.state, secondaryHealthMonitor.lastSampleAtMs, secondaryHealthMonitor.queuePressure,
-            secondaryHealthMonitor.socketWriteBps, secondaryHealthMonitor.sampledTransportGeneration, secondaryGeneration))
+            secondaryHealthMonitor.socketWriteBps, secondaryHealthMonitor.sampledTransportGeneration, secondaryGeneration), secondary, now))
         extraSlots.forEachIndexed { index, slot ->
-            if (!slot.failed) add(slot.sharedNetworkEvidence(index + 2,
-                stream?.deliveryReadinessSnapshot(slot.index + 2)?.generation, requireGeneration = true))
+            if (!slot.failed) {
+                val snapshot = stream?.deliveryReadinessSnapshot(slot.index + 2)
+                add(SharedOutputReadiness.constrain(slot.sharedNetworkEvidence(index + 2,
+                    snapshot?.generation, requireGeneration = true), snapshot, now))
+            }
         }
     }
 

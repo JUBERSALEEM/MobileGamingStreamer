@@ -5,6 +5,15 @@ ROOT = Path(__file__).resolve().parents[1]
 JAVA = ROOT / 'app/src/main/java/com/jubersaleem/mobilegamingstreamer'
 
 class ConsolidatedStreamingWiring(unittest.TestCase):
+    def test_shared_adaptation_rechecks_current_socket_video_for_every_output(self):
+        service = (JAVA / 'capture/RtmpBroadcastService.kt').read_text()
+        body = service.split('private fun sharedNetworkDestinations()', 1)[1].split('\n    /**', 1)[0]
+        self.assertEqual(3, body.count('SharedOutputReadiness.constrain('))
+        self.assertIn('stream?.deliveryReadinessSnapshot(0)', body)
+        self.assertIn('stream?.deliveryReadinessSnapshot(1)', body)
+        self.assertIn('stream?.deliveryReadinessSnapshot(slot.index + 2)', body)
+        self.assertIn('snapshot?.generation, requireGeneration = true', body)
+
     def test_screen_fast_path_precedes_general_plan_and_keeps_complex_features(self):
         s = (JAVA/'capture/DirectSceneGlRenderer.kt').read_text()
         self.assertLess(s.index('strategy.mode == SceneRenderStrategy.Mode.DIRECT_SCREEN'), s.index('val output = savedBinding[0]'))
