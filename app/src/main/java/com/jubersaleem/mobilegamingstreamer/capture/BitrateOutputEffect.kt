@@ -39,7 +39,9 @@ internal class BitrateOutputEffect {
         }
         val observed = a.bytes.toDouble() * 8_000 / a.duration
         val state = when {
-            a.duration < 12_000 || a.frames <= 0 || a.bytes <= 0 -> State.INCONCLUSIVE
+            // Sparse output is not representative. In particular, one keyframe
+            // over twelve seconds cannot count as evidence of rate control.
+            a.duration < 12_000 || a.frames * 1_000 < a.duration * 5 || a.bytes <= 0 -> State.INCONCLUSIVE
             observed > a.evidence.targetBps * 1.5 + 100_000 -> State.OUTPUT_ABOVE_TARGET
             else -> State.OUTPUT_CONSISTENT
         }

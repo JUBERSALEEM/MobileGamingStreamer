@@ -318,21 +318,26 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
         independentBitrates: Map<String, ManualBitratePlan> = prior.independentBitrates): Plan {
         val t = thermalRisk(now)
         val n = allOutputNetworkRisk(now)
+        val currentGroupIds = latestGroups?.mapTo(mutableSetOf()) { it.id } ?: emptySet()
         if (localQualification.current().state in setOf(LocalWorkloadQualification.State.LOCAL_WINDOW, LocalWorkloadQualification.State.OBSERVING) &&
             (captureHealthy != true || !audioClear(now) || !memoryClear(now) || t != Risk.CLEAR || n != Risk.CLEAR ||
                 age(now, groupsAtMs)?.let { it <= 5_000 } != true)) localQualification.reset()
         val state = when {
             t == Risk.CRITICAL -> State.CRITICAL
-            t == Risk.CAUTION || n == Risk.CAUTION || memoryLimited || audioProtection.limited || captureHealthy == false || uncertainBitrateGroups.isNotEmpty() -> State.CAUTION
+            t == Risk.CAUTION || n == Risk.CAUTION || memoryLimited || audioProtection.limited || captureHealthy == false || uncertainBitrateGroups.any { it in currentGroupIds } ||
+                bitrateOutputEffect.snapshot().any { (id, effect) -> id in currentGroupIds && effect.state == BitrateOutputEffect.State.OUTPUT_ABOVE_TARGET } ||
+                fpsOutputEffect.snapshot().any { (id, effect) -> id in currentGroupIds &&
+                    (effect.state == FpsOutputEffect.State.OUTPUT_ABOVE_BAND || effect.state == FpsOutputEffect.State.APPLICATION_FAILED) } -> State.CAUTION
             groups.values.any { it.commandedFps < it.requestedFps || it.commandedSlots < 2 } -> State.ADAPTING
             t == Risk.UNKNOWN || n == Risk.UNKNOWN || !audioClear(now) || !memoryClear(now) || captureHealthy == null || groups.isEmpty() ||
-                latestGroups?.any { !it.recoveryEvidenceClear } != false ||
+                latestGroups?.any { !it.recoveryEvidenceClear || !fpsOutputEffect.clearForRecovery(it.id, now) ||
+                    !bitrateOutputEffect.clearForRecovery(it.id, now) } != false ||
                 age(now, groupsAtMs)?.let { it <= 15_000 } != true -> State.INITIALIZING
             rejected.isNotEmpty() -> State.RECOVERING
             else -> State.STABLE
         }
         return Plan(++sequence, now, state, t, n, age(now, thermal.statusAtMs), age(now, thermal.headroomAtMs),
-            preview, groups, bitrate, memoryClear(now) && t == Risk.CLEAR && n == Risk.CLEAR && captureHealthy == true && groups.isNotEmpty() && uncertainBitrateGroups.isEmpty() && audioClear(now) &&
+            preview, groups, bitrate, memoryClear(now) && t == Risk.CLEAR && n == Risk.CLEAR && captureHealthy == true && groups.isNotEmpty() && uncertainBitrateGroups.none { it in currentGroupIds } && audioClear(now) &&
                 latestGroups?.none { it.backpressured || !it.recoveryEvidenceClear ||
                     !fpsOutputEffect.clearForRecovery(it.id, now) || !bitrateOutputEffect.clearForRecovery(it.id, now) } == true &&
                 age(now, groupsAtMs)?.let { it <= 15_000 } == true,

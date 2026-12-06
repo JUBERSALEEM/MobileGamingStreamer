@@ -90,7 +90,10 @@ internal object AsiControlModel {
         }
         val commands = mutableListOf<Row>()
         plan.uncertainBitrateGroups.sorted().forEach { group ->
-            commands += Row("Bitrate target · $group", "Unknown after failed command; automatic changes held. A safe manual resubmission is required; codec readback remains unavailable.")
+            val detail = if (group in plan.groups)
+                "Unknown after failed command; automatic changes held for this group. A safe manual resubmission is required; codec readback remains unavailable."
+            else "Retired group's last codec target was unknown; active groups are assessed separately."
+            commands += Row("Bitrate target · $group", detail)
         }
         for (evidence in plan.executedBitrates.values.sortedByDescending { it.submittedAtMs }) {
             val proof = when {
