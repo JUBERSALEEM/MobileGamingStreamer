@@ -46,6 +46,11 @@ class CaptureRecoveryWiring(unittest.TestCase):
         self.assertIn('notifyCaptureReauthDeniedForAttempt(this, attempt)', activity)
         self.assertIn('capture_reauth_attempt_ui', activity)
         self.assertIn('capture_reauth_deferred_ui', activity)
+        self.assertIn('ProjectionPickerFence.accepts(ticket, currentPickerTicket())', activity)
+        self.assertIn('launchedPicker = ticket', activity)
+        self.assertIn('projection_picker_attempt_ui', activity)
+        self.assertIn('launchedAudioPermission = checkNotNull(currentPickerTicket())', activity)
+        self.assertIn('audio_permission_attempt_ui', activity)
         for name in ('requestCaptureReauthForAttempt', 'notifyCaptureReauthDeniedForAttempt'):
             body = service.split('fun ' + name + '(', 1)[1].split('\n        }', 1)[0]
             self.assertIn('StartupPipeline.EXTRA_ATTEMPT, attempt', body)

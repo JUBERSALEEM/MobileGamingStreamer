@@ -372,6 +372,18 @@ class MainActivity : ComponentActivity() {
     private var captureTestRequested = false
     private var captureRequestDeferred = false
     private var capturePermissionInFlight = false
+    private var captureTestAttempt: String? = null
+    private var launchedPicker: com.jubersaleem.mobilegamingstreamer.capture.ProjectionPickerFence.Ticket? = null
+    private var launchedAudioPermission: com.jubersaleem.mobilegamingstreamer.capture.ProjectionPickerFence.Ticket? = null
+    private fun currentPickerTicket(): com.jubersaleem.mobilegamingstreamer.capture.ProjectionPickerFence.Ticket? {
+        val fence = com.jubersaleem.mobilegamingstreamer.capture.ProjectionPickerFence
+        return when {
+            pendingReauth -> fence.ticket(com.jubersaleem.mobilegamingstreamer.capture.ProjectionPickerFence.Kind.REAUTH, pendingReauthAttempt)
+            pendingLive -> fence.ticket(com.jubersaleem.mobilegamingstreamer.capture.ProjectionPickerFence.Kind.START, startupAttemptId)
+            captureTestRequested -> fence.ticket(com.jubersaleem.mobilegamingstreamer.capture.ProjectionPickerFence.Kind.TEST, captureTestAttempt)
+            else -> null
+        }
+    }
     private var capturePhase by mutableStateOf(CapturePhase.NOT_STARTED.name)
     private var waitingForOverlayPermission = false
     private var lastAnnouncedKind = BroadcastStatusKind.STANDBY
@@ -827,6 +839,12 @@ class MainActivity : ComponentActivity() {
 
     private val microphonePermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         capturePermissionInFlight = false
+        val ticket = launchedAudioPermission
+        launchedAudioPermission = null
+        if (!com.jubersaleem.mobilegamingstreamer.capture.ProjectionPickerFence.accepts(ticket, currentPickerTicket())) {
+            if (pendingLive || pendingReauth || captureTestRequested) requestProjection()
+            return@registerForActivityResult
+        }
         if (!pendingLive && !pendingReauth) return@registerForActivityResult
         if (granted) requestProjection()
         else {
@@ -860,6 +878,14 @@ class MainActivity : ComponentActivity() {
     private val projectionPermission = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         try {
         capturePermissionInFlight = false
+        val ticket = launchedPicker
+        launchedPicker = null
+        if (!com.jubersaleem.mobilegamingstreamer.capture.ProjectionPickerFence.accepts(ticket, currentPickerTicket())) {
+            // A newer request can be waiting behind this picker. Never retarget
+            // the old consent or denial; explicitly launch the new picker instead.
+            if (pendingLive || pendingReauth || captureTestRequested) requestProjection()
+            return@registerForActivityResult
+        }
         val data = result.data
         // A late result after CANCEL must not launch the unrelated capture test.
         if (!pendingLive && !pendingReauth && !captureTestRequested) return@registerForActivityResult
@@ -1235,6 +1261,14 @@ class MainActivity : ComponentActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         // Progress identity is safe to retain; projection consent/endpoints are not.
         outState.putString("startup_attempt_ui", startupAttemptId)
+        launchedPicker?.let {
+            outState.putString("projection_picker_kind_ui", it.kind.name)
+            outState.putString("projection_picker_attempt_ui", it.attempt)
+        }
+        launchedAudioPermission?.let {
+            outState.putString("audio_permission_kind_ui", it.kind.name)
+            outState.putString("audio_permission_attempt_ui", it.attempt)
+        }
         if (pendingReauth) {
             outState.putString("capture_reauth_attempt_ui", pendingReauthAttempt)
             outState.putBoolean("capture_reauth_deferred_ui", captureRequestDeferred)
@@ -1249,6 +1283,15 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         if (savedInstanceState != null) {
             startupAttemptId = savedInstanceState.getString("startup_attempt_ui").orEmpty()
+            val pickerKind = com.jubersaleem.mobilegamingstreamer.capture.ProjectionPickerFence.Kind.entries
+                .firstOrNull { it.name == savedInstanceState.getString("projection_picker_kind_ui") }
+            launchedPicker = pickerKind?.let { com.jubersaleem.mobilegamingstreamer.capture.ProjectionPickerFence.ticket(
+                it, savedInstanceState.getString("projection_picker_attempt_ui")) }
+            val audioKind = com.jubersaleem.mobilegamingstreamer.capture.ProjectionPickerFence.Kind.entries
+                .firstOrNull { it.name == savedInstanceState.getString("audio_permission_kind_ui") }
+            launchedAudioPermission = audioKind?.let { com.jubersaleem.mobilegamingstreamer.capture.ProjectionPickerFence.ticket(
+                it, savedInstanceState.getString("audio_permission_attempt_ui")) }
+            capturePermissionInFlight = launchedPicker != null || launchedAudioPermission != null
             pendingReauthAttempt = savedInstanceState.getString("capture_reauth_attempt_ui")?.takeIf { it.isNotBlank() }
             pendingReauth = pendingReauthAttempt != null
             captureRequestDeferred = pendingReauth && savedInstanceState.getBoolean("capture_reauth_deferred_ui", false)
@@ -1615,6 +1658,7 @@ class MainActivity : ComponentActivity() {
                                 status = "Capture test not started: a broadcast is running. Stop it first."
                             } else {
                                 pendingLive = false
+                                captureTestAttempt = java.util.UUID.randomUUID().toString()
                                 captureTestRequested = true
                                 requestProjection()
                             }
@@ -4493,6 +4537,7 @@ class MainActivity : ComponentActivity() {
         try {
             // Android requires this for game playback capture too.
             if ((pendingLive || pendingReauth) && checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                launchedAudioPermission = checkNotNull(currentPickerTicket()) { "Audio permission flow identity unavailable" }
                 capturePermissionInFlight = true
                 showStartupStage("AUDIO_PERMISSION", "Allow Android audio permission to continue. Game playback capture also requires it.")
                 status = "Allow audio permission to continue, then choose what to share."
@@ -4502,6 +4547,8 @@ class MainActivity : ComponentActivity() {
             launchProjectionConsent()
         } catch (_: Exception) {
             capturePermissionInFlight = false
+            launchedPicker = null
+            launchedAudioPermission = null
             captureTestRequested = false
             if (pendingReauth) {
                 val attempt = pendingReauthAttempt
@@ -4579,6 +4626,8 @@ class MainActivity : ComponentActivity() {
         // owns the choice (see capture/CaptureConsent.kt). The app never
         // restricts the scope and never reads back which scope was picked.
         status = "Choose Share One App or Share Entire Screen in the Android picker, then confirm"
+        val ticket = checkNotNull(currentPickerTicket()) { "Capture picker flow identity unavailable" }
+        launchedPicker = ticket
         capturePermissionInFlight = true
         if (pendingLive) showStartupStage("CAPTURE_PERMISSION", "In Android: choose One app or Entire screen, then confirm sharing. Returning without confirmation cannot start a stream.")
         projectionPermission.launch(CaptureConsent.consentIntent(manager))

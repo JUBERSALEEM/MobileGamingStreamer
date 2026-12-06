@@ -1,5 +1,11 @@
 # ASI and Smart Auto — implementation execution plan
 
+## 2026-12-04 continuation after `e95f239`: permission-result identity
+
+The prior attempt binding still had a race: after cancellation or replacement, a new request could wait behind an already-open Android picker, and the old result would otherwise be attributed to the new `pendingReauthAttempt`. The Activity now binds each launched projection picker **and microphone permission request** to its own flow kind and attempt. Delivery compares that original ticket with the current START, REAUTH or capture-test request; a mismatched old result is ignored, and a separately requested newer flow opens its own picker. Ticket identity and in-flight state survive ordinary Activity recreation without persisting projection consent, and diagnostic capture requests receive distinct identities. Missing/blank identity is rejected. The service's independent attempt guard remains the final fence. Android OS callback ordering and permission behavior are not executed in this environment.
+
+Local tests: production ticket rules and pipeline **274/274**, all **41/41** script entrypoints and `git diff --check`; Android linkage remains source-structural. CI remains frozen. This is a concrete lifecycle hazard fix, not proof of the originally reported interruption's cause or of physical stream continuity.
+
 ## 2026-12-04 continuation after `eeca846`: session-bound UI, media and reauthorization
 
 Further delivery review found that bitrate, stream/microphone mute, picture/scene and screen-capture reauthorization commands could be emitted by an old UI but acted on a replacement session. The service now checks the originating nonblank attempt and active resource before those effects, at both broadcast and service-start entry points; the auto-bitrate command uses the ASI session actually observed by the Activity rather than sampling the current one at click time. Activity and floating controls submit the displayed attempt. Scene/picture requests cannot affect a replacement; an obsolete scene flight is cleared on session change. A strict-scoped manual control without a valid attempt is refused, including legacy sessions lacking an identity; explicit legacy unscoped STOP remains separately supported. Existing automatic/manual safety arbitration and user ceilings are unchanged.
