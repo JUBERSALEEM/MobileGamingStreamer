@@ -61,9 +61,27 @@ class ObservedGameAudioSourceTest {
             throw AssertionError("expected start failure")
         } catch (_: IllegalStateException) { }
         assertEquals(1, delegate.stopCount)
+        source.stop() // owner cleanup after a failed start must not stop twice
+        assertEquals(1, delegate.stopCount)
         assertTrue(!source.isRunning())
         delegate.emit(Frame(ByteArray(4), 0, 4, 0))
         assertEquals(0, received)
+    }
+
+    @Test fun failedCleanupIsReportedAndCanBeRetriedByTheOwner() {
+        val source = ObservedGameAudioSource(android.media.projection.MediaProjection())
+        val delegate = InternalAudioSource.latest
+        source.init(48000, true, false, false)
+        delegate.failStart = true; delegate.failedStops = 1
+        var failure: IllegalStateException? = null
+        try { source.start(object : GetMicrophoneData { override fun inputPCMData(frame: Frame) {} }) }
+        catch (error: IllegalStateException) { failure = error }
+        assertTrue(failure != null)
+        assertEquals(1, failure!!.suppressed.size)
+        assertTrue(!source.isRunning())
+        source.stop()
+        assertEquals(2, delegate.stopCount)
+        assertTrue(!delegate.running)
     }
 
     @Test fun concurrentStopCannotBeOvertakenByInFlightDelegateStart() {
@@ -82,6 +100,8 @@ class ObservedGameAudioSourceTest {
         starter.join(5_000); stopper.join(5_000)
         assertTrue(stopped.await(5, java.util.concurrent.TimeUnit.SECONDS))
         assertTrue(!source.isRunning())
+        assertEquals(1, delegate.stopCount)
+        source.stop()
         assertEquals(1, delegate.stopCount)
     }
 

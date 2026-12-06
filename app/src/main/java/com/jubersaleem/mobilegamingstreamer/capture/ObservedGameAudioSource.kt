@@ -16,12 +16,15 @@ internal class ObservedGameAudioSource(projection: MediaProjection) : AudioSourc
     // RootEncoder's stop joins its producer thread.
     private val lifecycleLock = Any()
     private val callbackLock = Any()
+    // Accessed only under lifecycleLock. Failed stops remain retryable.
+    private var delegateStopped = false
     private var generation = 0L
     @Volatile private var active = false
     init { source.setAudioEffect(GameStreamAudioEffect({ source.sampleRate }, { source.isStereo })) }
-    override fun create(sampleRate: Int, isStereo: Boolean, echoCanceler: Boolean, noiseSuppressor: Boolean): Boolean {
+    override fun create(sampleRate: Int, isStereo: Boolean, echoCanceler: Boolean, noiseSuppressor: Boolean): Boolean = synchronized(lifecycleLock) {
+        delegateStopped = false
         progress.reset()
-        return source.init(sampleRate, isStereo, echoCanceler, noiseSuppressor)
+        source.init(sampleRate, isStereo, echoCanceler, noiseSuppressor)
     }
     override fun start(getMicrophoneData: GetMicrophoneData) = synchronized(lifecycleLock) {
         val token = synchronized(callbackLock) {
@@ -31,6 +34,7 @@ internal class ObservedGameAudioSource(projection: MediaProjection) : AudioSourc
             active = true
             generation
         }
+        delegateStopped = false
         try {
             source.start(object : GetMicrophoneData {
                 override fun inputPCMData(frame: Frame) {
@@ -49,7 +53,7 @@ internal class ObservedGameAudioSource(projection: MediaProjection) : AudioSourc
             // InternalAudioSource registers projection callback/thread before it
             // creates playback capture. If start fails, attempt its own cleanup;
             // preserve both exceptions if a vendor stop itself fails.
-            try { source.stop() } catch (cleanup: Throwable) {
+            try { source.stop(); delegateStopped = true } catch (cleanup: Throwable) {
                 if (cleanup !== error) error.addSuppressed(cleanup)
             }
             throw error
@@ -57,7 +61,7 @@ internal class ObservedGameAudioSource(projection: MediaProjection) : AudioSourc
     }
     override fun stop() = synchronized(lifecycleLock) {
         synchronized(callbackLock) { active = false; generation += 1 }
-        source.stop()
+        if (!delegateStopped) { source.stop(); delegateStopped = true }
     }
     override fun isRunning(): Boolean = active && source.isRunning()
     override fun release() = synchronized(lifecycleLock) {
