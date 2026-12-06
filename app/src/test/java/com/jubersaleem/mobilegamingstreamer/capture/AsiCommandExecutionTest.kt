@@ -86,6 +86,43 @@ class AsiCommandExecutionTest {
         assertTrue(rejected.bitrate!!.reason.contains("unknown"))
     }
 
+    @Test fun contradictorySameTimeCaptureSamplesCannotAuthorizeAutomaticActuation() {
+        val asi = AsiCoordinator()
+        val group = AsiCoordinator.GroupInput("shared", 30, 30, 2, false, true)
+        asi.updateGroups(1, listOf(group), false)
+        asi.updateGroups(1, listOf(group), true)
+        asi.updateGroups(1, listOf(group), true) // repetition must not clear the conflict
+        val pressure = AsiCoordinator.NetworkInput(true, AsiCoordinator.BitrateAction.DOWN,
+            8_000_000, 8_000_000, 6_000_000, "pressure")
+        val old = asi.updateNetwork(1, pressure).bitrate!!.commandId!!
+        var calls = 0
+        assertFalse(asi.executeBitrate(1, "shared", old) { calls++; true })
+        assertEquals(0, calls)
+        asi.updateGroups(2, listOf(group), true)
+        val fresh = asi.updateNetwork(2, pressure).bitrate!!.commandId!!
+        assertTrue(asi.executeBitrate(2, "shared", fresh) { calls++; true })
+        assertEquals(1, calls)
+    }
+
+    @Test fun conflictingWorkloadSamplesRetireLearningAndRequireANewerObservation() {
+        val observed = mutableListOf<AdaptiveWorkloadLearning.Sample>()
+        val asi = AsiCoordinator().nextSession(workloadObserver = { observed.add(it) })
+        val sample = listOf(AsiCoordinator.WorkloadSample("a", 30, 100, false))
+        val first = asi.evaluateWorkload(1000, sample, true)
+        assertTrue(first.accepted)
+        val duplicate = asi.evaluateWorkload(1000, sample, true)
+        assertFalse(duplicate.accepted)
+        assertEquals(1, observed.size)
+        val conflict = asi.evaluateWorkload(1000, sample.map { it.copy(backpressured = true) }, true)
+        assertFalse(conflict.accepted)
+        assertEquals(2, observed.size)
+        assertFalse(observed.last().unchangedBitrates)
+        assertEquals(AsiCoordinator.Freshness.MISSING, asi.snapshot().measurements!!.captureHealthy.freshness)
+        assertFalse(asi.snapshot().recoveryEligible)
+        assertFalse(asi.evaluateWorkload(1000, sample, true).accepted)
+        assertTrue(asi.evaluateWorkload(1001, sample, true).accepted)
+    }
+
     @Test fun disappearingAndReappearingGroupCannotReviveAnOldPendingCommand() {
         val asi = AsiCoordinator()
         val group = AsiCoordinator.GroupInput("a", 30, 30, 2, false)

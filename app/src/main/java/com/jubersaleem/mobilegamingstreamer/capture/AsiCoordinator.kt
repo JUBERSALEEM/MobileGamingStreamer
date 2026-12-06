@@ -249,10 +249,31 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
     private var networkHealthySince: Long? = null
     private var captureHealthy: Boolean? = null
     private var groupsAtMs: Long? = null
+    private var sameTimeGroupConflict = false
+    private data class WorkloadAtTime(val samples: List<WorkloadSample>, val capture: Boolean?,
+        val audio: AudioEncodedProgress.State, val legs: AudioLegs?)
+    private var workloadAtMs: Long? = null
+    private var workloadAtTime: WorkloadAtTime? = null
     private var lastPreviewRecoveryMs: Long? = null
     private val groupRecoveryMs = mutableMapOf<String, Long>()
     private var prior = Plan(sessionId = sessionId)
     private var sequence = 0L
+
+    private fun invalidateSameTimeWorkload(now: Long) {
+        sameTimeGroupConflict = true
+        captureHealthy = null
+        localQualification.reset()
+        workloadAssessment = workloadAssessment.copy(atMs = now,
+            state = if (workloadAssessment.state == WorkloadAssessment.State.PRESSURED) WorkloadAssessment.State.PRESSURED else WorkloadAssessment.State.UNKNOWN,
+            groups = workloadAssessment.groups.mapValues { (_, state) ->
+                if (state == WorkloadAssessment.State.PRESSURED) state else WorkloadAssessment.State.UNKNOWN
+            }, reasons = workloadAssessment.reasons + "Conflicting same-time observations; local progress unknown")
+        // Retire the session's collector and cancel any still-queued write.
+        // A record already persisted before the contradiction cannot be undone
+        // by this callback and requires a transactional learning design.
+        try { onWorkload(AdaptiveWorkloadLearning.Sample(now, emptyList(), null, false,
+            Risk.UNKNOWN, Risk.UNKNOWN, unchangedBitrates = false)) } catch (_: Exception) { }
+    }
 
     private fun age(now: Long, at: Long?): Long? = at?.takeIf { it >= 0 && now >= it }?.let { now - it }
     /** Only a recent, successful OS observation can authorize recovery. */
@@ -422,6 +443,27 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
         // It must not receive a new actionable plan or publish late decisions.
         if (retired || groupsAtMs?.let { now < it } == true)
             return WorkloadEvaluation(prior, emptyMap(), accepted = false)
+        if (groupsAtMs == now && (sameTimeGroupConflict || captureOk != captureHealthy)) {
+            if (!sameTimeGroupConflict) invalidateSameTimeWorkload(now)
+            build(maxOf(now, prior.atMs), reason = "Conflicting same-time capture observations; recovery held")
+            return WorkloadEvaluation(prior, emptyMap(), accepted = false)
+        }
+        val currentWorkload = WorkloadAtTime(samples.toList(), captureOk, audio, audioLegs)
+        if (workloadAtMs == now) {
+            if (workloadAtTime != currentWorkload) {
+                invalidateSameTimeWorkload(now)
+                if (workloadAtTime?.audio != audio || workloadAtTime?.legs != audioLegs) {
+                    prior = prior.copy(audioLegs = null)
+                    audioLegsAtMs = now
+                    audioLegsConflicted = true
+                    if (workloadAtTime?.audio != audio) audioState = AudioEncodedProgress.State.UNKNOWN
+                }
+                build(maxOf(now, prior.atMs), reason = "Conflicting same-time workload observations; recovery held")
+            }
+            return WorkloadEvaluation(prior, emptyMap(), accepted = false)
+        }
+        workloadAtMs = now
+        workloadAtTime = currentWorkload
         // A supplied pair that disagrees with the aggregate is not permission to
         // increase workload or claim progress. Missing leg detail on legacy callers
         // remains supported; production callers provide both in the same sample.
@@ -678,6 +720,15 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
     @Synchronized fun updateGroups(now: Long, inputs: List<GroupInput>, captureOk: Boolean?): Plan {
         require(now >= 0 && inputs.map { it.id }.distinct().size == inputs.size)
         if (groupsAtMs?.let { now < it } == true) return prior
+        if (groupsAtMs == now) {
+            if (sameTimeGroupConflict) return prior
+            if (captureOk != captureHealthy || inputs != latestGroups) {
+                invalidateSameTimeWorkload(now)
+                return build(maxOf(now, prior.atMs), reason = "Conflicting same-time group observations; recovery held")
+            }
+            return prior // exact duplicate must not advance recovery timers
+        }
+        sameTimeGroupConflict = false
         val currentIds = inputs.mapTo(mutableSetOf()) { it.id }
         val removed = latestGroups.orEmpty().map { it.id }.filter { it !in currentIds }
         // IDs may be reused by a newly constructed output. A pending command
