@@ -22,9 +22,9 @@ import java.io.File
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34], qualifiers = "w800dp-h480dp-mdpi")
 class ArcOverlayRenderTest {
-    @Test fun actualPillAndFourTabsRenderWithoutReplacingStateOwners() = renderMaterial(com.jubersaleem.mobilegamingstreamer.MgsMaterial.CLAY)
-    @Test fun actualGlassPillAndFourTabsRender() = renderMaterial(com.jubersaleem.mobilegamingstreamer.MgsMaterial.GLASS)
-    @Test fun actualNeuPillAndFourTabsRender() = renderMaterial(com.jubersaleem.mobilegamingstreamer.MgsMaterial.NEUMORPHISM)
+    @Test fun actualPillAndFiveTabsRenderWithoutReplacingStateOwners() = renderMaterial(com.jubersaleem.mobilegamingstreamer.MgsMaterial.CLAY)
+    @Test fun actualGlassPillAndFiveTabsRender() = renderMaterial(com.jubersaleem.mobilegamingstreamer.MgsMaterial.GLASS)
+    @Test fun actualNeuPillAndFiveTabsRender() = renderMaterial(com.jubersaleem.mobilegamingstreamer.MgsMaterial.NEUMORPHISM)
 
     private fun renderMaterial(material: com.jubersaleem.mobilegamingstreamer.MgsMaterial) {
         val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<Context>()
@@ -45,10 +45,19 @@ class ArcOverlayRenderTest {
             val panel=field("panel").get(service) as View
             @Suppress("UNCHECKED_CAST") val tabs=field("tabButtons").get(service) as Map<String,Button>
             @Suppress("UNCHECKED_CAST") val sections=field("tabContainers").get(service) as Map<String,LinearLayout>
-            for(tab in listOf("STREAM","CHAT","AUDIO","SETUP")) {
+            val expectedTabs = listOf("STREAM", "ASI", "CHAT", "AUDIO", "SETUP")
+            assertEquals(expectedTabs.toSet(), tabs.keys)
+            assertEquals(expectedTabs.toSet(), sections.keys)
+            for(tab in expectedTabs) {
                 tabs.getValue(tab).performClick()
                 assertEquals(View.VISIBLE,sections.getValue(tab).visibility)
-                assertEquals(3,sections.values.count{it.visibility==View.GONE})
+                assertEquals(4,sections.values.count{it.visibility==View.GONE})
+                if (tab == "ASI") {
+                    val details = field("asiDetails").get(service) as android.widget.TextView
+                    val auto = field("asiAutoButton").get(service) as Button
+                    org.junit.Assert.assertTrue(details.text.toString().contains("unavailable"))
+                    org.junit.Assert.assertFalse(auto.isEnabled)
+                }
                 val params = field("panelParams").get(service) as WindowManager.LayoutParams
                 assertEquals(tab != "CHAT", params.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE != 0)
                 capture(panel,"arcstream_${material.name.lowercase()}_${tab.lowercase()}",560,420)
