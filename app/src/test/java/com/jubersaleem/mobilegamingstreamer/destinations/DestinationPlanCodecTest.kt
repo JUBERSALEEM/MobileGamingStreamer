@@ -5,6 +5,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 
 /**
@@ -161,12 +162,12 @@ class DestinationPlanCodecTest {
         val encoded = DestinationPlanCodec.encode(
             DestinationPlanCodec.Decoded(listOf(landscapeEntry()))
         )
-        val v1 = encoded.replaceFirst("v2", "v1")
+        val v1 = encoded.replaceFirst("v3", "v1")
         assertNull(DestinationPlanCodec.decode(v1))
     }
 
     @Test
-    fun aTruncatedRecordIsDroppedRatherThanHalfRead() {
+    fun aTruncatedRecordRejectsTheWholeReviewedPlan() {
         val encoded = DestinationPlanCodec.encode(
             DestinationPlanCodec.Decoded(listOf(landscapeEntry(), portraitEntry()))
         )
@@ -174,13 +175,11 @@ class DestinationPlanCodecTest {
         // Simulate an intent-limit truncation of the second record.
         lines[2] = lines[2].substring(0, lines[2].length / 2)
         val decoded = DestinationPlanCodec.decode(lines.joinToString("\n"))
-        assertNotNull(decoded)
-        assertEquals("the intact record must survive", 1, decoded!!.entries.size)
-        assertEquals("youtube", decoded.entries.single().destinationId)
+        assertNull(decoded)
     }
 
     @Test
-    fun aRecordWithAnUnparseableNumberIsDropped() {
+    fun anUnparseableNumberRejectsTheWholeReviewedPlan() {
         val encoded = DestinationPlanCodec.encode(
             DestinationPlanCodec.Decoded(listOf(landscapeEntry(), portraitEntry()))
         )
@@ -189,13 +188,11 @@ class DestinationPlanCodecTest {
         parts[3] = "sixty" // fps
         lines[2] = parts.joinToString("\t")
         val decoded = DestinationPlanCodec.decode(lines.joinToString("\n"))
-        assertNotNull(decoded)
-        assertEquals(1, decoded!!.entries.size)
-        assertEquals("youtube", decoded.entries.single().destinationId)
+        assertNull(decoded)
     }
 
     @Test
-    fun anEntryWithoutAnEndpointIsDroppedBecauseItCannotStart() {
+    fun aMissingEndpointRejectsTheWholeReviewedPlan() {
         val encoded = DestinationPlanCodec.encode(
             DestinationPlanCodec.Decoded(listOf(landscapeEntry(), portraitEntry()))
         )
@@ -204,13 +201,11 @@ class DestinationPlanCodecTest {
         parts[10] = "" // url
         lines[2] = parts.joinToString("\t")
         val decoded = DestinationPlanCodec.decode(lines.joinToString("\n"))
-        assertNotNull(decoded)
-        assertEquals(1, decoded!!.entries.size)
-        assertEquals("youtube", decoded.entries.single().destinationId)
+        assertNull(decoded)
     }
 
     @Test
-    fun anUnknownRouteIsDroppedRatherThanGuessed() {
+    fun anUnknownRouteRejectsTheWholeReviewedPlan() {
         val encoded = DestinationPlanCodec.encode(
             DestinationPlanCodec.Decoded(listOf(landscapeEntry(), portraitEntry()))
         )
@@ -219,8 +214,7 @@ class DestinationPlanCodecTest {
         parts[9] = "MAGIC"
         lines[2] = parts.joinToString("\t")
         val decoded = DestinationPlanCodec.decode(lines.joinToString("\n"))
-        assertNotNull(decoded)
-        assertEquals(1, decoded!!.entries.size)
+        assertNull(decoded)
     }
 
     @Test
@@ -303,7 +297,7 @@ class DestinationPlanCodecTest {
     }
 
     @Test
-    fun buildDropsADestinationThatHasNoUrl() {
+    fun buildRejectsADestinationThatHasNoUrl() {
         val bound = listOf(
             DestinationPlanCodec.BoundOutput(
                 destinationId = "youtube",
@@ -318,13 +312,14 @@ class DestinationPlanCodecTest {
                 url = ""
             )
         )
-        val plan = DestinationPlanCodec.build(bound)
-        assertEquals(1, plan.entries.size)
-        assertEquals("youtube", plan.entries.single().destinationId)
+        try {
+            DestinationPlanCodec.build(bound)
+            fail("Missing endpoint must refuse the complete plan")
+        } catch (_: IllegalArgumentException) { }
     }
 
     @Test
-    fun buildSnapsTheFrameRateLikeTheEncoderDoes() {
+    fun buildRejectsUnreviewedFrameRateSnapping() {
         // snapFps is ">= 60 means 60, otherwise 30", so 45 snaps DOWN to
         // 30. Asserting the real ladder rather than assuming half-up.
         assertEquals(30, DestinationProfileRules.snapFps(45))
@@ -341,7 +336,9 @@ class DestinationPlanCodecTest {
                 url = ytKey
             )
         )
-        val plan = DestinationPlanCodec.build(bound)
-        assertEquals(30, plan.entries.single().fps)
+        try {
+            DestinationPlanCodec.build(bound)
+            fail("A reviewed frame rate must never be silently snapped")
+        } catch (_: IllegalArgumentException) { }
     }
 }

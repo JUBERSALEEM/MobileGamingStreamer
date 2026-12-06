@@ -33,6 +33,8 @@ import com.jubersaleem.mobilegamingstreamer.capture.StreamingMode
 import com.jubersaleem.mobilegamingstreamer.capture.StreamingModeCodec
 import com.jubersaleem.mobilegamingstreamer.capture.StreamingProfileSelector
 import com.jubersaleem.mobilegamingstreamer.capture.StartupProfileFence
+import com.jubersaleem.mobilegamingstreamer.capture.StartupSessionSettings
+import com.jubersaleem.mobilegamingstreamer.capture.EncoderConfig
 import com.jubersaleem.mobilegamingstreamer.capture.MgsMicAccessibilityService
 import com.jubersaleem.mobilegamingstreamer.capture.RtmpBroadcastService
 import com.jubersaleem.mobilegamingstreamer.capture.ScreenCaptureService
@@ -184,6 +186,10 @@ class MainActivity : ComponentActivity() {
     private var encoderEvidence by mutableStateOf(DeviceEncoderEvidence(false, emptyList()))
     private var encoderProbeGeneration = 0L
     private var consentedOutputProfiles: Map<String, DestinationProfile>? = null
+    private var consentedSessionSettings: StartupSessionSettings? = null
+    private fun currentStartupSessionSettings() = StartupSessionSettings(
+        audioMode, EncoderConfig.iframeOrDefault(iframeSeconds.toIntOrNull() ?: 0),
+        visualMode.name, VisualQualityPolicy.encode(visualCustom))
     private var preflightConditionsAtMs = Long.MIN_VALUE / 2
     private var preflightConditions = com.jubersaleem.mobilegamingstreamer.capture.StartupPreflightConditions()
     /** Avoid repeated ActivityManager calls during Compose recomposition. */
@@ -286,6 +292,7 @@ class MainActivity : ComponentActivity() {
         // Retire permission/worker ownership before showing a recoverable error.
         startupGate.cancel()
         consentedOutputProfiles = null
+        consentedSessionSettings = null
         provisionCancelled = true
         provisioning = false
         pendingLive = false
@@ -683,6 +690,7 @@ class MainActivity : ComponentActivity() {
         // it so no stale handoff can fire after recreation.
         startupGate.cancel()
         consentedOutputProfiles = null
+        consentedSessionSettings = null
         encoderProbeGeneration++
         provisionCancelled = true
         try {
@@ -717,6 +725,7 @@ class MainActivity : ComponentActivity() {
         goLiveTapGeneration += 1L
         broadcastConsentSummary = null
         consentedOutputProfiles = null
+        consentedSessionSettings = null
         resumeAfterMicrophoneDisclosure = false
         CrashCapture.crumb(this, "stop requested")
         // Clear the pre-service grant wait before broadcasting STOP, so the
@@ -780,6 +789,7 @@ class MainActivity : ComponentActivity() {
         else {
             startupGate.cancel()
             consentedOutputProfiles = null
+            consentedSessionSettings = null
             pendingLive = false
             broadcastStarting = false
             provisioned = null
@@ -818,6 +828,7 @@ class MainActivity : ComponentActivity() {
                 CrashCapture.crumb(this, "consent denied")
                 startupGate.cancel()
                 consentedOutputProfiles = null
+                consentedSessionSettings = null
                 pendingLive = false
                 broadcastStarting = false
                 // A denied consent sinks the provisioned endpoint with
@@ -845,6 +856,7 @@ class MainActivity : ComponentActivity() {
             // no session may launch after the user cancelled.
             if (!startupGate.isCurrent(startupToken)) {
                 consentedOutputProfiles = null
+                consentedSessionSettings = null
                 pendingLive = false
                 broadcastStarting = false
                 provisioned = null
@@ -876,6 +888,7 @@ class MainActivity : ComponentActivity() {
             } else null
             if (handoffBlock != null) {
                 consentedOutputProfiles = null
+                consentedSessionSettings = null
                 pendingLive = false
                 broadcastStarting = false
                 provisioned = null
@@ -917,6 +930,7 @@ class MainActivity : ComponentActivity() {
             val routed = liveRouting.routed
             routed.refusal?.let { refusal ->
                 consentedOutputProfiles = null
+                consentedSessionSettings = null
                 status = refusal.describe()
                 showStartupStage("ERROR", status)
                 CrashCapture.crumb(this, "output routing refused")
@@ -931,8 +945,10 @@ class MainActivity : ComponentActivity() {
                 startupGate.cancel()
                 return@registerForActivityResult
             }
-            if (!StartupProfileFence.matches(consentedOutputProfiles, liveSelectedProfiles)) {
+            if (!StartupProfileFence.matches(consentedOutputProfiles, liveSelectedProfiles) ||
+                consentedSessionSettings != currentStartupSessionSettings()) {
                 consentedOutputProfiles = null
+                consentedSessionSettings = null
                 status = "Output settings or device evidence changed after review. Review the stream again before starting."
                 showStartupStage("ERROR", status)
                 pendingLive = false
@@ -944,6 +960,7 @@ class MainActivity : ComponentActivity() {
                 return@registerForActivityResult
             }
             consentedOutputProfiles = null
+            consentedSessionSettings = null
             val independent = routed.usesIndependentPipelines
             val plan: LiveOutputPlan? = if (independent) null else resolveOutputPlan(outputs)
             if (!independent && plan == null) {
@@ -985,7 +1002,7 @@ class MainActivity : ComponentActivity() {
                 )
                 putExtra(
                     RtmpBroadcastService.EXTRA_IFRAME_SECONDS,
-                    iframeSeconds.toIntOrNull() ?: 0
+                    currentStartupSessionSettings().iframeSeconds
                 )
                 putExtra(
                     RtmpBroadcastService.EXTRA_ORIENTATION,
@@ -1012,6 +1029,8 @@ class MainActivity : ComponentActivity() {
                     DestinationPlanCodec.encode(v2Plan)
                 )
                 putExtra(RtmpBroadcastService.EXTRA_AUDIO_MODE, audioMode)
+                putExtra(RtmpBroadcastService.EXTRA_VISUAL_MODE, visualMode.name)
+                putExtra(RtmpBroadcastService.EXTRA_VISUAL_CUSTOM, VisualQualityPolicy.encode(visualCustom))
                 // H2 scene seam: an explicit launch-intent extra (default
                 // false) selects the compositor for device validation via
                 // `am start ... --ez scene_source true`. The H5 editor path
@@ -1988,13 +2007,15 @@ class MainActivity : ComponentActivity() {
             plainRtmp = outputs.any { it.serverUrl.startsWith("rtmp://", ignoreCase = true) } ||
                 (selection.youtube && vertical.enabled && vertical.serverUrl.startsWith("rtmp://", ignoreCase = true))
         ) + review.consentDetail(broadcastMetadata,
-            visualMode.name + " · " + VisualQualityPolicy.encode(visualCustom) + " · selection mode " + streamingMode.name)
+            visualMode.name + " · " + VisualQualityPolicy.encode(visualCustom) + " · selection mode " + streamingMode.name +
+                " · keyframe interval " + currentStartupSessionSettings().iframeSeconds + " s")
         // Re-confirm if configuration changed while the summary was open.
         if (!confirmed || broadcastConsentSummary != summary) {
             broadcastConsentSummary = summary
             showStartupStage("REVIEW", "Review destinations, privacy, audio and publication before Android permissions.")
             return
         }
+        consentedSessionSettings = currentStartupSessionSettings()
         consentedOutputProfiles = review.outputs.mapNotNull { output ->
             output.selection.selected?.let { output.id to it }
         }.toMap()

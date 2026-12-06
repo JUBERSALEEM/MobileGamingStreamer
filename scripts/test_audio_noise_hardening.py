@@ -33,7 +33,7 @@ class AudioNoiseHardening(unittest.TestCase):
 
     def test_dual_and_shared_audio_request_same_microphone_effects(self):
         self.assertIn("val microphoneEffects = source is ProcessedMixAudioSource", ENGINE)
-        self.assertIn("source.init(audioSampleRate, true, microphoneEffects, microphoneEffects)", ENGINE)
+        self.assertIn("source.init(audioSampleRate, audioStereo, microphoneEffects, microphoneEffects)", ENGINE)
         self.assertIn("createInternalMicrophone(cfg,sampleRate,isStereo,false,false)", MIX)
 
     def test_effect_activation_checks_status_and_releases_failure(self):

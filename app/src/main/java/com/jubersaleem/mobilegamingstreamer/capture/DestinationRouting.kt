@@ -185,6 +185,12 @@ object DestinationRouting {
             return Routed(emptyList(), Refusal.InvalidProfile(it.label, reason))
         }
 
+        // A single session-level AAC stream feeds all destinations even when
+        // their video is independent. Never silently discard audio differences.
+        MediaExecutionConfig.problem(requested.map { MediaExecutionConfig.Output(it.label, it.profile) }, independent = true)?.let {
+            return Routed(emptyList(), Refusal.InvalidProfile("Output configuration", it))
+        }
+
         // Group by the profile that would actually be encoded.
         val groups = mutableListOf<MutableList<Requested>>()
         for (item in requested) {
@@ -197,6 +203,9 @@ object DestinationRouting {
         // Everything agrees: the proven shared path. A single destination, or
         // several that want the same output, never enter the independent engine.
         if (groups.size == 1) {
+            MediaExecutionConfig.problem(requested.map { MediaExecutionConfig.Output(it.label, it.profile) }, independent = false)?.let {
+                return Routed(emptyList(), Refusal.InvalidProfile("Output configuration", it))
+            }
             val bound = groups.single().map {
                 Bound(it.destinationId, it.label, it.profile, Route.SHARED_ENCODER)
             }

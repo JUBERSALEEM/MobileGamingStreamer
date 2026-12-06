@@ -83,6 +83,7 @@ class OutputPipeline(
      */
     requestedIframeSeconds: Int = EncoderConfig.DEFAULT_IFRAME_SECONDS,
     private val audioSampleRate: Int = 48_000,
+    private val audioStereo: Boolean = true,
     val diagnosticLane: Int = 1,
     private val onVideoFormat: ((Int, Int, String?) -> Unit)? = null
 ) {
@@ -305,13 +306,13 @@ class OutputPipeline(
      */
     fun sendAudioInfo() {
         activeClient.setAudioCodec(com.pedro.common.AudioCodec.AAC)
-        activeClient.setAudioInfo(audioSampleRate, true)
+        activeClient.setAudioInfo(audioSampleRate, audioStereo)
     }
 
     private fun configure(client: RtmpClient) {
         // Declare audio before RTMP connect builds its metadata/packetizers.
         client.setAudioCodec(com.pedro.common.AudioCodec.AAC)
-        client.setAudioInfo(audioSampleRate, true)
+        client.setAudioInfo(audioSampleRate, audioStereo)
         client.setVideoCodec(VideoCodec.H264)
         client.setVideoResolution(width, height)
         client.setFps(fps)

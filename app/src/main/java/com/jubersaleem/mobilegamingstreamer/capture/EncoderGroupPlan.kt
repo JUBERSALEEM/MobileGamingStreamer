@@ -15,8 +15,8 @@ import com.jubersaleem.mobilegamingstreamer.destinations.ScalingMode
  *
  * Phase-2 (T18): audio-only fields are deliberately EXCLUDED from this key. Audio is a
  * single shared session-level AAC encoder (one bitrate/sample-rate for the whole session),
- * so a per-destination audio difference never produces a separate audio encoder — and must
- * not force an unnecessary second VIDEO encoder group either. Including audio here was
+ * so incompatible per-destination audio is refused by MediaExecutionConfig, rather than
+ * producing a second audio encoder or an unnecessary second VIDEO encoder group. Including audio here was
  * over-conservative: an audio-bitrate-only mismatch was reproduced as two video groups.
  *
  * User-facing compatibility messages (DestinationProfileRules.sameOutput /

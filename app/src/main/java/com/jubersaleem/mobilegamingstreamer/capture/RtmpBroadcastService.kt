@@ -2153,8 +2153,41 @@ class RtmpBroadcastService : Service() {
             // when the caller supplied one. The scalars stay as the
             // documented fallback, so nothing that runs today changes
             // when no plan is sent (capture test, adb launches).
+            val v2Raw = intent.getStringExtra(EXTRA_OUTPUT_PLAN_V2)
+            val dualPlan = DestinationPlanCodec.decode(v2Raw)
+            if (v2Raw != null && (dualPlan == null || !dualPlan.completeConfiguration)) {
+                refuseDualStart("the destination plan is incomplete or could not be read; review the outputs again")
+                return
+            }
+            if (dualPlan != null) {
+                val mode = VisualQualityPolicy.parseMode(intent.getStringExtra(EXTRA_VISUAL_MODE))
+                val rawVisual = intent.getStringExtra(EXTRA_VISUAL_CUSTOM)
+                val audio = intent.getStringExtra(EXTRA_AUDIO_MODE)
+                val interval = intent.getIntExtra(EXTRA_IFRAME_SECONDS, 0)
+                if (mode == null || rawVisual == null || rawVisual.split(",").any { it.toFloatOrNull()?.isFinite() != true } ||
+                    VisualQualityPolicy.encode(VisualQualityPolicy.decode(rawVisual)) != rawVisual ||
+                    audio !in listOf(AUDIO_MODE_MIC, AUDIO_MODE_GAME, AUDIO_MODE_BOTH, AUDIO_MODE_NORMAL, AUDIO_MODE_BALANCED) ||
+                    interval !in EncoderConfig.IFRAME_OPTIONS) {
+                    refuseDualStart("session audio, picture or keyframe settings are missing or invalid; review the outputs again")
+                    return
+                }
+                val independent = dualPlan.pipelineEntries.isNotEmpty()
+                if (independent && VisualQualityPolicy.usesFilter(mode, VisualQualityPolicy.decode(rawVisual))) {
+                    refuseDualStart("independent outputs do not support the selected picture filter; choose Standard")
+                    return
+                }
+                if (independent && dualPlan.pipelineEntries.size != dualPlan.entries.size) {
+                    refuseDualStart("mixed shared and independent routes are not supported")
+                    return
+                }
+                val problem = MediaExecutionConfig.problem(dualPlan.entries.map {
+                    MediaExecutionConfig.Output(it.label, it.toProfile())
+                }, independent, requireSelectedBitrate = true)
+                if (problem != null) { refuseDualStart(problem); return }
+            }
             val plan = LiveOutputPlanCodec.decode(intent.getStringExtra(EXTRA_OUTPUT_PLAN))
             val planEntry = plan?.encoderEntry()
+            val selectedEntry = dualPlan?.encoderEntry()
             if (plan != null && planEntry != null) {
                 Log.i(
                     TAG,
@@ -2163,13 +2196,13 @@ class RtmpBroadcastService : Service() {
                         "@" + planEntry.fps + " " + planEntry.orientation
                 )
             }
-            val quality = planEntry?.quality
+            val quality = selectedEntry?.quality ?: planEntry?.quality
                 ?: intent.getStringExtra(EXTRA_QUALITY)
                 ?: "1080p"
-            val orientation = planEntry?.orientation
+            val orientation = selectedEntry?.orientation ?: planEntry?.orientation
                 ?: intent.getStringExtra(EXTRA_ORIENTATION)
                 ?: "AUTO"
-            val fps = (planEntry?.fps ?: intent.getIntExtra(EXTRA_FPS, 30)).coerceIn(30, 60)
+            val fps = (selectedEntry?.fps ?: planEntry?.fps ?: intent.getIntExtra(EXTRA_FPS, 30)).coerceIn(30, 60)
             // Portrait is a real vertical canvas, not a rotated landscape resolution.
             val portrait = when (orientation) {
                 "PORTRAIT" -> true
@@ -2178,11 +2211,11 @@ class RtmpBroadcastService : Service() {
             }
             // Preflight already selected the explicit plan: do not downgrade it again.
             val candidates = VideoProfileSelector.build(quality, fps, portrait)
-            val profileCandidates = if (planEntry != null) candidates.take(1) else candidates
+            val profileCandidates = if (selectedEntry != null || planEntry != null) candidates.take(1) else candidates
             // M3/M4: manual workspace selections. A non-positive bitrate
             // means "profile default"; the I-frame interval coerces to
             // the supported 1–4s window (2s default).
-            val customBitrateBps = intent.getIntExtra(EXTRA_STREAM_BITRATE, 0)
+            val customBitrateBps = selectedEntry?.videoBitrateKbps?.times(1000) ?: intent.getIntExtra(EXTRA_STREAM_BITRATE, 0)
             val iframeSeconds = EncoderConfig.iframeOrDefault(intent.getIntExtra(EXTRA_IFRAME_SECONDS, 0))
 
             // RtmpDisplay.prepareAudio() captures ONLY the microphone. It never configures
@@ -2261,17 +2294,6 @@ class RtmpBroadcastService : Service() {
             // never takes this branch: it falls through to the proven
             // shared path unchanged.
             // ------------------------------------------------------------
-            val v2Raw = intent.getStringExtra(EXTRA_OUTPUT_PLAN_V2)
-            val dualPlan = DestinationPlanCodec.decode(
-                v2Raw ?: intent.getStringExtra(EXTRA_OUTPUT_PLAN)
-            )
-            // A v2 plan that is present but unreadable must NOT fall through to
-            // the shared path: that path would send the first destination's
-            // scalar profile to every output. Refuse, and say why.
-            if (v2Raw != null && dualPlan == null) {
-                refuseDualStart("the destination plan could not be read")
-                return
-            }
             if (dualPlan != null && dualPlan.entries.map { it.orientation }.distinct().size > 1 &&
                 dualPlan.pipelineEntries.size != dualPlan.entries.size) {
                 refuseDualStart("Landscape and portrait outputs require separate encoder canvases; the handoff incorrectly requested a shared encoder.")
@@ -2322,7 +2344,8 @@ class RtmpBroadcastService : Service() {
                 // fallbacks keep their table defaults so a step-down
                 // never carries an oversized bitrate with it.
                 val attemptBitrate = if (index == 0 && customBitrateBps > 0) {
-                    BitratePolicy.clampBitrate(candidate.quality, candidate.fps, customBitrateBps)
+                    if (selectedEntry != null) customBitrateBps
+                    else BitratePolicy.clampBitrate(candidate.quality, candidate.fps, customBitrateBps)
                 } else {
                     candidate.bitrate
                 }
@@ -2355,7 +2378,8 @@ class RtmpBroadcastService : Service() {
             val echoCancellation = audioMode != AUDIO_MODE_GAME
             val noiseSuppression = audioMode != AUDIO_MODE_GAME
             Log.i(TAG, "Audio effects requested: AEC=$echoCancellation, NS=$noiseSuppression; microphone source=$micSource; accessibility=$accessibilityMicConnected")
-            val audioPrepared = stream.prepareAudio(48_000, true, 128_000, echoCancellation, noiseSuppression)
+            val audioPrepared = stream.prepareAudio(sharedCaptureProfile.audioSampleRate, sharedCaptureProfile.audioStereo,
+                sharedCaptureProfile.audioBitrateKbps * 1000, echoCancellation, noiseSuppression)
             if (!audioPrepared) {
                 throw IllegalStateException("Audio source preparation failed for mode: $audioMode")
             }
@@ -2378,8 +2402,8 @@ class RtmpBroadcastService : Service() {
             try {
                 val prefs = getSharedPreferences(VisualQualityPolicy.PREFS_NAME, MODE_PRIVATE)
                 applyVisualQuality(
-                    prefs.getString(VisualQualityPolicy.KEY_MODE, null),
-                    prefs.getString(VisualQualityPolicy.KEY_CUSTOM, null)
+                    intent.getStringExtra(EXTRA_VISUAL_MODE) ?: prefs.getString(VisualQualityPolicy.KEY_MODE, null),
+                    intent.getStringExtra(EXTRA_VISUAL_CUSTOM) ?: prefs.getString(VisualQualityPolicy.KEY_CUSTOM, null)
                 )
             } catch (_: Exception) {
             }
@@ -2510,8 +2534,9 @@ class RtmpBroadcastService : Service() {
         val engine = DualOutputEngine(
             inputs = inputs,
             audioSource = audioSource,
-            audioBitrate = 128_000,
-            audioSampleRate = 48_000,
+            audioBitrate = independent.first().toProfile().audioBitrateKbps * 1000,
+            audioSampleRate = independent.first().toProfile().audioSampleRate,
+            audioStereo = independent.first().toProfile().audioStereo,
             mediaProjection = projection,
             densityDpi = densityDpi,
             referenceContext = applicationContext,

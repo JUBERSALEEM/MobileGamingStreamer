@@ -30,4 +30,20 @@ class StartupGuideTest {
         val text=StartupGuide.profileLine(DestinationProfile(orientation=OutputOrientation.PORTRAIT,quality="1080p",fps=60,videoBitrateKbps=9000))
         for(value in listOf("PORTRAIT","1080","1920","60 FPS","9000 kbps","manual target")) assertTrue(text.contains(value))
     }
+    @Test fun consentChangesForEverySelectedAudioAndEncoderSetting() {
+        val evidence = DeviceEncoderEvidence(true, listOf(AvcEncoderFacts("codec", SizeRateQuery { _, _, _ -> true }, 1)))
+        fun detail(profile: DestinationProfile): String {
+            val selection = StreamingProfileSelector.selectOne("one", "One", profile, StreamingMode.CUSTOM, evidence)
+            val output = StartupGuideOutput("one", "One", profile, profile, selection, "shared encoder")
+            return StartupGuideReview(outputs = listOf(output)).consentDetail(BroadcastMetadata(), "STANDARD")
+        }
+        val original = DestinationProfile(quality = "1080p", fps = 30, videoBitrateKbps = 6000)
+        val base = detail(original)
+        for (changed in listOf(original.copy(audioStereo = false), original.copy(audioSampleRate = 44100),
+            original.copy(audioBitrateKbps = 192), original.copy(encoderName = "codec"))) {
+            assertFalse(base == detail(changed))
+        }
+        assertTrue(base.contains("48000 Hz"))
+        assertTrue(base.contains("128 kbps"))
+    }
 }

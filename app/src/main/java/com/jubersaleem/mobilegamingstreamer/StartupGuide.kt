@@ -53,6 +53,13 @@ data class StartupGuideReview(
             append("Scene: ").append(row.sceneName).append(" · revision ").append(row.sceneFingerprint).append('\n')
             append("Saved request: ").append(StartupGuide.profileLine(row.saved)).append('\n')
             append("Effective request: ").append(StartupGuide.profileLine(row.requested)).append('\n')
+            row.selection.selected?.let { selected ->
+                append("Audio: AAC · ").append(selected.audioBitrateKbps).append(" kbps · ")
+                    .append(selected.audioSampleRate).append(" Hz · ")
+                    .append(if (selected.audioStereo) "stereo" else "mono").append('\n')
+                append("Video codec: ").append(selected.videoCodec)
+                    .append(" · encoder: ").append(selected.encoderName.ifBlank { "automatic" }).append('\n')
+            }
             append("Framing: ").append(row.requested.scaling.name)
                 .append(" · pan ").append(row.requested.cropPanPercent)
                 .append(" · tilt ").append(row.requested.cropTiltPercent).append('\n')

@@ -52,7 +52,7 @@ class MultistreamCadenceWiring(unittest.TestCase):
 
     def test_plan_cannot_step_down_again_at_prepare(self):
         text = (APP / 'capture/RtmpBroadcastService.kt').read_text()
-        self.assertIn('if (planEntry != null) candidates.take(1) else candidates', text)
+        self.assertIn('if (selectedEntry != null || planEntry != null) candidates.take(1) else candidates', text)
 
     def test_quality_controls_reach_saved_profiles_without_destructive_upgrade(self):
         text = (APP / 'MainActivity.kt').read_text()

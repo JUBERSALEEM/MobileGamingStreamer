@@ -23,8 +23,10 @@ class MultistreamHardening(unittest.TestCase):
 
     def test_audio_metadata_precedes_connect_and_uses_engine_rate(self):
         configure = function(PIPELINE, "private fun configure(", "/** Connect the first")
-        self.assertIn("client.setAudioInfo(audioSampleRate, true)", configure)
+        self.assertIn("client.setAudioInfo(audioSampleRate, audioStereo)", configure)
         self.assertIn("audioSampleRate = audioSampleRate", ENGINE)
+        self.assertIn("audioStereo = audioStereo", ENGINE)
+        self.assertIn("encoder.prepareAudioEncoder(audioBitrate, audioSampleRate, audioStereo)", ENGINE)
         self.assertNotIn("setAudioInfo(SAMPLE_RATE", PIPELINE)
 
     def test_first_connection_is_suspended_and_keyframe_gated(self):

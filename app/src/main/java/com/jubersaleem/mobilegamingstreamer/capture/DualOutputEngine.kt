@@ -60,6 +60,7 @@ internal class DualOutputEngine(
     private val audioSource: AudioSource?,
     private val audioBitrate: Int,
     private val audioSampleRate: Int,
+    private val audioStereo: Boolean = true,
     /**
      * The ONE capture session for this broadcast.
      *
@@ -754,6 +755,7 @@ internal class DualOutputEngine(
             onMeasuredBitrate = { bps -> callbacks.onPipelineBitrate(input.id, bps) },
             requestedIframeSeconds = input.iframeSeconds,
             audioSampleRate = audioSampleRate,
+            audioStereo = audioStereo,
             diagnosticLane = inputs.indexOf(input) + 1,
             onVideoFormat = { width, height, error -> callbacks.onVideoFormat(input.id, width, height, error) }
         )
@@ -1361,7 +1363,7 @@ internal class DualOutputEngine(
             // source, which still protects its acoustic speaker-compatibility route.
             val microphoneEffects = source is ProcessedMixAudioSource
             audioOwned = true
-            if (!source.init(audioSampleRate, true, microphoneEffects, microphoneEffects)) {
+            if (!source.init(audioSampleRate, audioStereo, microphoneEffects, microphoneEffects)) {
                 Log.w(TAG, "audio source init failed")
                 // The mixed source knows which leg failed (microphone or game audio).
                 audioFailureLeg = (source as? ProcessedMixAudioSource)?.failedLeg
@@ -1371,7 +1373,7 @@ internal class DualOutputEngine(
             val encoder = AudioEncoder(audioDataCallback)
             // Own partial codec preparation as well as a successfully started codec.
             audioEncoder = encoder
-            if (!encoder.prepareAudioEncoder(audioBitrate, audioSampleRate, true)) {
+            if (!encoder.prepareAudioEncoder(audioBitrate, audioSampleRate, audioStereo)) {
                 // init() succeeded, so the source holds real resources.
                 // Release it here: no frames will ever be pulled from it,
                 // and leaving it initialized leaks the audio input.

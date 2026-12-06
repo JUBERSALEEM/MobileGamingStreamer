@@ -9,3 +9,11 @@ internal object StartupProfileFence {
     fun matches(reviewed: Map<String, DestinationProfile>?, selected: Map<String, DestinationProfile>): Boolean =
         !reviewed.isNullOrEmpty() && reviewed == selected
 }
+
+/** Session-wide media settings confirmed with the per-output profiles. */
+internal data class StartupSessionSettings(
+    val audioMode: String,
+    val iframeSeconds: Int,
+    val visualMode: String,
+    val visualCustom: String
+)

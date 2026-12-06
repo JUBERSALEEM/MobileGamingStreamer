@@ -259,7 +259,7 @@ private fun bitrateKbps(mode: StreamingMode, rung: Rung, explicitKbps: Int): Int
     val range = BitratePolicy.rangeFor(rung.quality, rung.fps)
     val minKbps = range.minBps / 1000
     val maxKbps = range.maxBps / 1000
-    if (explicitKbps in minKbps..maxKbps) return explicitKbps
+    if (explicitKbps > 0) return minOf(explicitKbps, maxKbps).coerceAtLeast(minKbps)
     return if (mode == StreamingMode.HIGH_QUALITY) maxKbps else range.defaultBps / 1000
 }
 
@@ -351,13 +351,18 @@ object StreamingProfileSelector {
         )
 
         DestinationProfileRules.validate(requested)?.let { return blocked(it) }
+        if (requested.fps != 30 && requested.fps != 60) return blocked("Frame rate must be 30 or 60 for $label (saved ${requested.fps}). Your saved value was not changed.")
 
         if (mode == StreamingMode.CUSTOM) {
             return selectCustom(destinationId, label, requested, requestedRung, portrait, requestedText, ::stateOf)
         }
 
         val limitReason = if (mode == StreamingMode.AUTO) conditions.autoFrameRateLimitReason() else null
-        val ladder = candidatesFor(mode, requestedRung).filter { limitReason == null || it.fps <= 30 }
+        val ladder = candidatesFor(mode, requestedRung).filter {
+            (limitReason == null || it.fps <= 30) &&
+                (requested.videoBitrateKbps <= 0 || BitratePolicy.rangeFor(it.quality, it.fps).minBps / 1000 <= requested.videoBitrateKbps)
+        }
+        if (ladder.isEmpty()) return blocked("The saved bitrate ceiling is below the minimum for every available output profile. Increase the ceiling or choose Custom settings.")
         val states = ladder.map { it to stateOf(it) }
         val chosen = states.firstOrNull { it.second == CapabilityState.SUPPORTED }
             ?: states.firstOrNull { it.second == CapabilityState.UNKNOWN }
