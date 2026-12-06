@@ -11,7 +11,12 @@ import kotlinx.coroutines.flow.asStateFlow
 internal object AdaptiveWorkloadStore {
     private const val PREFS = "asi_local_workload_v1"
     private const val HISTORY = "history"
-    private val mutableStatus = kotlinx.coroutines.flow.MutableStateFlow("No active learning session")
+    data class LearningStatus(val text: String, val observedAtMs: Long? = null, val observing: Boolean = false) {
+        fun display(now: Long): String = if (observing &&
+            observedAtMs?.let { now >= it && now - it <= 5_000 } != true)
+            "No recent learning observation; current progress unknown" else text
+    }
+    private val mutableStatus = kotlinx.coroutines.flow.MutableStateFlow(LearningStatus("No active learning session"))
     val status = mutableStatus.asStateFlow()
     private val sessionLock = Any()
     private val storageLock = Any()
@@ -83,37 +88,51 @@ internal object AdaptiveWorkloadStore {
         key = contextKey
         collector = if (contextKey == null || expectedGroups.isEmpty() || expectedCapture == null) null
             else AdaptiveWorkloadLearning.Collector(expectedGroups, expectedCapture)
-        mutableStatus.value = if (collector == null) "Context unavailable or uses dynamic media; learning is inactive"
-            else "Observing this session's local workload; no result yet"
+        mutableStatus.value = if (collector == null) LearningStatus("Context unavailable or uses dynamic media; learning is inactive")
+            else LearningStatus("Observing this session's local workload; no result yet", observing = true)
     }
     fun retire() = synchronized(sessionLock) {
         collector?.retire(); collector = null; session = null; key = null; app = null
-        mutableStatus.value = "Learning stopped or context changed; new session required"
+        mutableStatus.value = LearningStatus("Learning stopped or context changed; new session required")
     }
+    private data class PendingObservation(val context: Context, val identity: String,
+        val observation: AdaptiveWorkloadLearning.Observation, val pressuredGroups: Set<String>,
+        val collector: AdaptiveWorkloadLearning.Collector)
     fun observe(sessionId: Long, sample: AdaptiveWorkloadLearning.Sample) {
         val event = synchronized(sessionLock) {
             if (session != sessionId) return
             val activeCollector = collector ?: return
             val observation = activeCollector.observe(sample)
-            if (!activeCollector.active) mutableStatus.value = "Workload context changed; learning stopped for this session"
+            if (!activeCollector.active) mutableStatus.value = LearningStatus("Workload context changed; learning stopped for this session")
+            else if (observation == null) mutableStatus.value = LearningStatus(
+                if (activeCollector.progressMs > 0)
+                    "Observing local A/V progress: ${activeCollector.progressMs / 1_000} / ${AdaptiveWorkloadLearning.MIN_STARTUP_WINDOW_MS / 1_000} seconds; not a capacity certification"
+                else "Observing this session's local workload; waiting for continuous evidence",
+                sample.atMs.takeIf { it >= 0 }, observing = true)
             if (observation == null) return
             val context = app ?: return
             val identity = key ?: return
-            mutableStatus.value = if (observation == AdaptiveWorkloadLearning.Observation.PRESSURE)
+            mutableStatus.value = LearningStatus(if (observation == AdaptiveWorkloadLearning.Observation.PRESSURE)
                 "Local encoder/render pressure observed; storing limited startup experience"
-                else "Ten-minute local progress window observed; storing limited startup experience"
-            Triple(context, identity, observation to activeCollector.pressuredGroups)
+                else "Ten-minute local progress window observed; storing limited startup experience", sample.atMs)
+            PendingObservation(context, identity, observation, activeCollector.pressuredGroups, activeCollector)
         }
         // Never read or write preferences under the coordinator/render monitor.
         writer.execute {
-            if (synchronized(sessionLock) { session != sessionId }) return@execute
             synchronized(storageLock) {
                 val now = System.currentTimeMillis()
-                val preferences = event.first.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                val preferences = event.context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                 val records = AdaptiveWorkloadLearning.decode(preferences.getString(HISTORY, null), now) +
-                    AdaptiveWorkloadLearning.Record(event.second, event.third.first, now,
-                        if (event.third.first == AdaptiveWorkloadLearning.Observation.PRESSURE) event.third.second else emptySet())
-                preferences.edit().putString(HISTORY, AdaptiveWorkloadLearning.encode(records, now)).apply()
+                    AdaptiveWorkloadLearning.Record(event.identity, event.observation, now,
+                        if (event.observation == AdaptiveWorkloadLearning.Observation.PRESSURE) event.pressuredGroups else emptySet())
+                val updated = AdaptiveWorkloadLearning.encode(records, now)
+                // Linearize the in-memory preference update with retirement.
+                // Preference reads/decoding stay off the ASI monitor; apply() is
+                // asynchronous on Android, though its in-memory update is synchronous.
+                synchronized(sessionLock) {
+                    if (session != sessionId || collector !== event.collector || !event.collector.active || key != event.identity) return@execute
+                    preferences.edit().putString(HISTORY, updated).apply()
+                }
             }
         }
     }

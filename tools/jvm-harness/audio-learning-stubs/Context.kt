@@ -12,16 +12,21 @@ open class Context {
     companion object { const val MODE_PRIVATE = 0; const val AUDIO_SERVICE = "audio" }
 }
 class SharedPreferences {
+    @Volatile var beforeStringRead: (() -> Unit)? = null
+    @Volatile var afterApply: (() -> Unit)? = null
     private val values = mutableMapOf<String, Any>()
     @Synchronized fun getBoolean(key: String, default: Boolean): Boolean = values[key] as? Boolean ?: default
     @Synchronized fun getFloat(key: String, default: Float): Float = values[key] as? Float ?: default
-    @Synchronized fun getString(key: String, default: String?): String? = values[key] as? String ?: default
+    @Synchronized fun getString(key: String, default: String?): String? {
+        beforeStringRead?.invoke()
+        return values[key] as? String ?: default
+    }
     fun edit() = Editor(this)
     class Editor(private val owner: SharedPreferences) {
         private val updates = mutableMapOf<String, Any>()
         fun putString(key: String, value: String): Editor = apply { updates[key] = value }
         fun putBoolean(key: String, value: Boolean): Editor = apply { updates[key] = value }
         fun putFloat(key: String, value: Float): Editor = apply { updates[key] = value }
-        fun apply() { synchronized(owner) { owner.values.putAll(updates) } }
+        fun apply() { synchronized(owner) { owner.values.putAll(updates) }; owner.afterApply?.invoke() }
     }
 }

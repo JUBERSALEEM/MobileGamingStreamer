@@ -77,6 +77,12 @@ internal object AdaptiveWorkloadLearning {
         var pressuredGroups: Set<String> = emptySet(); private set
         private var retired = false
         val active: Boolean get() = !retired
+        /** Elapsed continuous qualifying local evidence, not a capacity score. */
+        val progressMs: Long get() {
+            val start = goodSince ?: return 0
+            val end = last ?: return 0
+            return if (retired || end < start) 0 else (end - start).coerceAtMost(MIN_STARTUP_WINDOW_MS)
+        }
         private var lastEmission: Observation? = null
         private var lastEmissionAt = 0L
         private fun emit(kind: Observation, now: Long): Observation? {

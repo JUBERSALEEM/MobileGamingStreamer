@@ -71,7 +71,7 @@ internal fun AsiControlCenterPage(sessionPresent: Boolean, mode: StreamingMode, 
             })
         }, "Latest editor probe only; orientation and output profiles may differ. Advertisement is not sustained-workload qualification.")
         AsiSection("Local startup experience", listOf(AsiControlModel.Row("This session",
-            if (sessionPresent) learningStatus else "No active learning session")),
+            if (sessionPresent) learningStatus.display(now) else "No active learning session")),
             "Smart Auto may use matching local pressure and a prior ten-minute progress window for six hours. The window requires locally advancing audio capture and AAC output; unobservable audio keeps learning inconclusive. It does not certify audio quality, sync, device capacity or receiver playback. Scene, audio, preview or bitrate changes can invalidate learning.")
         AsiSection("Protection signals", view.signals, "Local observations only; transport writes do not verify receiver playback.")
         AsiSection("Current workload", view.workload + listOf(
