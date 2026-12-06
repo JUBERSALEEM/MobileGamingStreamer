@@ -34,6 +34,15 @@ class StartupPipelineTest {
         assertEquals("LIVE", StartupPipeline.terminalStage(true, "Streaming", false))
         assertEquals("STOPPED", StartupPipeline.terminalStage(false, "Broadcast stopped", false))
     }
+    @Test fun previouslyLiveAttemptNeverUsesTheStartupWatchdogDuringReconnect() {
+        for (stage in listOf("DISPATCHED", "SERVICE_RECEIVED", "VALIDATING", "CAPTURE", "ENCODER", "CONNECTING")) {
+            assertNull(StartupPipeline.timeoutMessage(stage, 1_000_000, reachedLive = true))
+            assertNotNull(StartupPipeline.timeoutMessage(stage, 1_000_000, reachedLive = false))
+        }
+        assertFalse(StartupPipeline.acceptsAttempt("new", "old"))
+        assertFalse(StartupPipeline.acceptsAttempt("", ""))
+        assertTrue(StartupPipeline.acceptsAttempt("same", "same"))
+    }
     @Test fun clockAnomalyDoesNotCancelStartup() {
         assertNull(StartupPipeline.timeoutMessage("ENCODER", -1))
     }

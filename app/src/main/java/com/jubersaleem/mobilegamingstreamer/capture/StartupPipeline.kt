@@ -4,6 +4,8 @@ package com.jubersaleem.mobilegamingstreamer.capture
 object StartupPipeline {
     const val CANCELLED = "startup_cancelled_attempt_v1"
     const val ATTEMPT = "startup_attempt_v1"
+    /** Attempt identity with confirmed LIVE or PARTIAL output; never an endpoint. */
+    const val REACHED_LIVE_ATTEMPT = "startup_reached_live_attempt_v1"
     const val STAGE = "startup_checkpoint_v1"
     const val DETAIL = "startup_checkpoint_detail_v1"
     const val UPDATED = "startup_checkpoint_elapsed_v1"
@@ -14,8 +16,10 @@ object StartupPipeline {
     val stages = listOf("DESTINATIONS", "METADATA", "ORIENTATION", "SCENES", "RESOLUTION", "FRAMERATE", "BITRATE", "PICTURE", "OUTPUT", "REVIEW", "PREPARING", "AUDIO_PERMISSION",
         "CAPTURE_PERMISSION", "DISPATCHED", "SERVICE_RECEIVED", "VALIDATING", "CAPTURE", "ENCODER", "CONNECTING", "LIVE")
 
-    fun timeoutMessage(stage: String, elapsedMs: Long): String? = when {
-        elapsedMs < 0 -> null
+    fun timeoutMessage(stage: String, elapsedMs: Long, reachedLive: Boolean = false): String? = when {
+        // Startup UI must not cancel a session that subsequently reconnects.
+        // The service's session/transport policies still supervise that session.
+        reachedLive || elapsedMs < 0 -> null
         stage == "PREPARING" && elapsedMs >= 120_000L ->
             "YouTube preparation did not finish within 120 seconds. Cancel and retry; check your connection and account."
         stage == "DISPATCHED" && elapsedMs >= 20_000L ->

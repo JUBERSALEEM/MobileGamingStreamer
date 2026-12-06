@@ -332,8 +332,11 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+        val reachedLive = StartupPipeline.acceptsAttempt(startupAttemptId,
+            getSharedPreferences(RtmpBroadcastService.STATE_PREFS, MODE_PRIVATE)
+                .getString(StartupPipeline.REACHED_LIVE_ATTEMPT, null))
         StartupPipeline.timeoutMessage(startupStage,
-            android.os.SystemClock.elapsedRealtime() - startupStageSince)?.let { failStartup(it) }
+            android.os.SystemClock.elapsedRealtime() - startupStageSince, reachedLive)?.let { failStartup(it) }
         if (startupGuideVisible && !StartupGuide.isSetup(startupStage) && startupStage !in listOf("REVIEW", "ERROR", "LIVE", "PARTIAL", "STOPPED") &&
             !broadcastStarting && !pendingLive && !provisioning && !awaitingYouTubeGrant && !broadcastActive && !lastGoLiveStartDispatched) {
             showStartupStage("ERROR", status)

@@ -25,6 +25,15 @@ class StartupPipelineWiring(unittest.TestCase):
         self.assertIn('pollStartupProgress()', A)
         self.assertIn('putString(StartupPipeline.CANCELLED, startupAttemptId)', A)
         self.assertIn('StartupPipeline.acceptsAttempt(startupAttempt, cancelled)', S)
+    def test_live_attempt_latches_across_activity_restart_and_reconnect(self):
+        checkpoint = S.split('private fun recordStartupCheckpoint(', 1)[1].split('override fun onStartCommand', 1)[0]
+        self.assertIn('stage == "LIVE" || stage == "PARTIAL"', checkpoint)
+        self.assertIn('putString(StartupPipeline.REACHED_LIVE_ATTEMPT, startupAttempt)', checkpoint)
+        polling = A.split('private fun pollStartupProgress()', 1)[1].split('// Part A/E', 1)[0]
+        self.assertIn('StartupPipeline.acceptsAttempt(startupAttemptId,', polling)
+        self.assertIn('getString(StartupPipeline.REACHED_LIVE_ATTEMPT, null)', polling)
+        self.assertIn('startupStageSince, reachedLive)', polling)
+
     def test_no_overlay_failure_misreported_as_service_dispatch_failure(self):
         handoff = A.split('startForegroundService(liveIntent)', 1)[1].split('broadcastActive = false', 1)[0]
         self.assertIn('lastGoLiveStartDispatched = true', handoff)

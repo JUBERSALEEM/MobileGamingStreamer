@@ -669,12 +669,16 @@ class RtmpBroadcastService : Service() {
     private fun recordStartupCheckpoint(stage: String, detail: String) {
         startupCheckpoint = stage
         if (startupAttempt.isBlank()) return
-        getSharedPreferences(STATE_PREFS, MODE_PRIVATE).edit()
+        val editor = getSharedPreferences(STATE_PREFS, MODE_PRIVATE).edit()
             .putString(StartupPipeline.ATTEMPT, startupAttempt)
             .putString(StartupPipeline.STAGE, stage)
             .putString(StartupPipeline.DETAIL, detail)
             .putLong(StartupPipeline.UPDATED, SystemClock.elapsedRealtime())
-            .apply()
+        // Persist alongside the checkpoint so Activity recreation/backgrounding
+        // cannot turn a subsequent reconnect into a startup timeout stop.
+        if (stage == "LIVE" || stage == "PARTIAL")
+            editor.putString(StartupPipeline.REACHED_LIVE_ATTEMPT, startupAttempt)
+        editor.apply()
         CrashCapture.crumb(this, "startup checkpoint " + stage)
     }
 
