@@ -2,6 +2,7 @@ name: Release candidate verification (no publication)
 
 on:
   workflow_dispatch:
+  workflow_call:
 
 # Read-only source access; artifacts are scoped to this run. This does not
 # create, overwrite, attach to, or publish a GitHub or Play release.

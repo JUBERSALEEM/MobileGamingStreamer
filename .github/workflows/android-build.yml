@@ -15,6 +15,11 @@ on:
         required: false
         default: false
         type: boolean
+      release_verification_only:
+        description: 'Build/lint the exact release variant as an artifact; never publish or attach to a release'
+        required: false
+        default: false
+        type: boolean
       variant:
         description: 'Android build variant to assemble and verify'
         required: false
@@ -35,8 +40,12 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  verify-release-artifact:
+    if: inputs.release_verification_only == true
+    uses: ./.github/workflows/release-verification.yml
+
   release-build:
-    if: inputs.verify_only != true
+    if: inputs.verify_only != true && inputs.release_verification_only != true
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -535,7 +544,7 @@ jobs:
           retention-days: 7
 
   scene-verification:
-    if: inputs.verify_only == true
+    if: inputs.verify_only == true && inputs.release_verification_only != true
     runs-on: ubuntu-latest
     permissions:
       contents: read

@@ -17,6 +17,12 @@ class ReleaseVerificationWorkflow(unittest.TestCase):
         for prohibited in ('gh release', 'contents: write', 'release upload', 'upload-release-asset', 'git push'):
             self.assertNotIn(prohibited, workflow)
         self.assertIn('development signing key, not Play signing', workflow)
+        self.assertIn('workflow_call:', workflow)
+        existing = (ROOT / '.github/workflows/android-build.yml').read_text()
+        self.assertIn('release_verification_only:', existing)
+        self.assertIn('uses: ./.github/workflows/release-verification.yml', existing)
+        self.assertIn('inputs.verify_only != true && inputs.release_verification_only != true', existing)
+        self.assertIn('inputs.verify_only == true && inputs.release_verification_only != true', existing)
 
 if __name__ == '__main__':
     unittest.main()
