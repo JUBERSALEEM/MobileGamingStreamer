@@ -687,6 +687,10 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
         removed.forEach { id ->
             issue(id, now, null, 0, shared = id == "shared", manual = false)
             if (id in prior.executedBitrates || id in uncertainBitrateGroups) uncertainBitrateGroups.add(id)
+            // The old command can no longer acquire attributable output. Keep
+            // its target uncertain, but discard its effect accumulator so it
+            // cannot deadlock a separately safety-gated manual resubmission.
+            bitrateOutputEffect.failed(id)
             independentNetworkObservations.remove(id)
             independentNetworkAtMs.remove(id)
             independentPolicies.remove(id)

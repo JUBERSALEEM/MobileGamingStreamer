@@ -84,6 +84,17 @@ class EncoderOutputEvidenceTest {
         assertFalse(asi.snapshot().executedBitrates.containsKey("a"))
         assertTrue(asi.isBitrateTargetUncertain("a"))
         assertFalse(asi.snapshot().recoveryEligible)
+        // Retired effect evidence must not deadlock a safe explicit resubmission.
+        asi.observeMemory(2006, false)
+        asi.observeAudio(2006, AudioEncodedProgress.State.LOCAL_PROGRESS)
+        asi.evaluateThermal(2006, 0, 2006, .2f, 2006)
+        asi.updateGroups(2006, listOf(group), true)
+        asi.observeIndependentTransport("a", 2006, true, false, true)
+        val retry = asi.requestManualBitrates(2007, listOf(AsiCoordinator.ManualBitrateRequest("a", 1_000_000, 2_000_000, false))).manualBitrates.getValue("a")
+        assertEquals("PENDING", retry.result)
+        assertTrue(asi.executeBitrate(2007, "a", retry.commandId!!) { true })
+        assertFalse(asi.isBitrateTargetUncertain("a"))
+        assertEquals(BitrateOutputEffect.State.AWAITING_OUTPUT, asi.snapshot().bitrateOutputEffects.getValue("a").state)
     }
     @Test fun failedSetterNeverAcceptsOutputAsConfirmation() {
         val asi = AsiCoordinator()
