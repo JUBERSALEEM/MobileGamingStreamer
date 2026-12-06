@@ -61,6 +61,9 @@ class MultiRtmpStream(
     }
     private val keyframeCadence = KeyframeCadence()
     private val encoderOutputCounter = EncoderOutputCounter()
+    private val audioProgress = AudioEncodedProgress()
+    internal fun sampleAudioProgress(now: Long): AudioEncodedProgress.Result =
+        audioProgress.sample(now, latestAudioInfo?.first ?: 0)
     private val encoderOutputEvidence = EncoderOutputEvidence()
     /** Sampled by the service watchdog; producer counting occurs once before fanout. */
     internal fun encodedFrameCount(): Long = encoderOutputCounter.snapshot().frames
@@ -85,7 +88,7 @@ class MultiRtmpStream(
     // Serialize registration and metadata publication so no late output misses it.
     private var latestVideoCodec = VideoCodec.H264
     private var latestAudioCodec = AudioCodec.AAC
-    private var latestAudioInfo: Pair<Int, Boolean>? = null
+    @Volatile private var latestAudioInfo: Pair<Int, Boolean>? = null
     private data class VideoInfo(val sps: ByteArray, val pps: ByteArray?, val vps: ByteArray?)
     private var latestVideoInfo: VideoInfo? = null
 
@@ -298,6 +301,8 @@ class MultiRtmpStream(
     }
 
     override fun getAudioDataImp(audioBuffer: ByteBuffer, info: MediaCodec.BufferInfo) {
+        if (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0)
+            audioProgress.record(info.size, info.presentationTimeUs)
         Probe.record(Probe.Stage.AUDIO_ENCODED, ptsNs = info.presentationTimeUs * 1000)
         try {
             primaryClient.sendAudio(audioBuffer, info)

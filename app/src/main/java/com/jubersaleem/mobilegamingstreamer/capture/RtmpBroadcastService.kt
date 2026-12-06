@@ -75,7 +75,7 @@ class RtmpBroadcastService : Service() {
     private var visualFilterInstalled = false
     private var activeVideoSource: VideoSource? = null
     private var sessionStartElapsedMs = 0L
-    private var activeAudioSource: AudioSource? = null
+    @Volatile private var activeAudioSource: AudioSource? = null
     private var activeMicSource: Int = AudioRouteLabels.SOURCE_NONE
     private var activeHeadset: Boolean = false
     private var activeProjection: MediaProjection? = null
@@ -1639,7 +1639,11 @@ class RtmpBroadcastService : Service() {
                 }
             }
             val newVideo = buildVideoSource(newProjection)
-            (newVideo as? com.jubersaleem.mobilegamingstreamer.scene.ReferenceSceneSource)?.encodedFrameCount = { active.encodedFrameCount() }
+            (newVideo as? com.jubersaleem.mobilegamingstreamer.scene.ReferenceSceneSource)?.apply {
+                encodedFrameCount = { active.encodedFrameCount() }
+                audioProgress = { active.sampleAudioProgress(it) }
+                audioCaptureProgress = { (activeAudioSource as? ProcessedMixAudioSource)?.sampleCaptureProgress(it) }
+            }
             builtVideo = newVideo
             try {
                 newProjection.registerCallback(projectionCallback, handler)
@@ -2384,7 +2388,11 @@ class RtmpBroadcastService : Service() {
                 videoSource,
                 audioSource
             )
-            (videoSource as? com.jubersaleem.mobilegamingstreamer.scene.ReferenceSceneSource)?.encodedFrameCount = { stream.encodedFrameCount() }
+            (videoSource as? com.jubersaleem.mobilegamingstreamer.scene.ReferenceSceneSource)?.apply {
+                encodedFrameCount = { stream.encodedFrameCount() }
+                audioProgress = { stream.sampleAudioProgress(it) }
+                audioCaptureProgress = { (activeAudioSource as? ProcessedMixAudioSource)?.sampleCaptureProgress(it) }
+            }
             stream.forceCodecType(CodecUtil.CodecType.HARDWARE, CodecUtil.CodecType.FIRST_COMPATIBLE_FOUND)
 
             var selectedProfile: VideoProfile? = null

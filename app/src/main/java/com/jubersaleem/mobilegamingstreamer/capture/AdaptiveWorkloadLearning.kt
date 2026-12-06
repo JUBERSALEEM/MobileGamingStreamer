@@ -16,7 +16,7 @@ internal object AdaptiveWorkloadKey {
             digest.update(java.nio.ByteBuffer.allocate(4).putInt(bytes.size).array())
             digest.update(bytes)
         }
-        add("asi-local-workload-v1"); add(platform); add(settings.toString())
+        add("asi-local-workload-v2-aac"); add(platform); add(settings.toString())
         outputs.sortedBy { it.id }.forEach { add(it.id); add(it.profile.toString()); add(it.scene) }
         return digest.digest().joinToString("") { "%02x".format(it.toInt() and 255) }
     }
@@ -62,7 +62,7 @@ internal object AdaptiveWorkloadLearning {
         val captureWidth: Int = 0, val captureHeight: Int = 0)
     data class Sample(val atMs: Long, val groups: List<Group>, val capture: Boolean?,
         val memoryClear: Boolean, val thermal: AsiCoordinator.Risk, val network: AsiCoordinator.Risk,
-        val unchangedBitrates: Boolean)
+        val unchangedBitrates: Boolean, val audio: AudioEncodedProgress.State = AudioEncodedProgress.State.UNKNOWN)
 
     /** A scene edit, bitrate command, capture interruption or context change
      * retires the collector; old samples can never be attributed to a new setup. */
@@ -115,7 +115,9 @@ internal object AdaptiveWorkloadLearning {
                 // local handoff/output failure in RuntimeWorkloadEvidence.
                 emit(Observation.PRESSURE, sample.atMs)?.let { return it }
             }
-            if (clear) {
+            // Audio codec progress is necessary but cannot certify capture legs,
+            // sync, audibility or receiver output. Missing audio restarts the window.
+            if (clear && sample.audio == AudioEncodedProgress.State.LOCAL_PROGRESS) {
                 if (goodSince == null) goodSince = sample.atMs
                 if (sample.atMs - checkNotNull(goodSince) >= 120_000)
                     emit(Observation.LOCAL_WINDOW, sample.atMs)?.let { return it }

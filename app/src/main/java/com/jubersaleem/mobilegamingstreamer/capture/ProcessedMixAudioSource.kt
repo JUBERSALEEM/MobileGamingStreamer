@@ -23,6 +23,9 @@ class ProcessedMixAudioSource(
  private val microphoneAudioSource: Int = MediaRecorder.AudioSource.MIC
 ) : AudioSource() {
  private val micFrames=ArrayBlockingQueue<Frame>(8);private val gameFrames=ArrayBlockingQueue<Frame>(8)
+ private val captureProgress = AudioCaptureProgress(includeGamePlayback)
+ internal fun sampleCaptureProgress(now: Long): AudioCaptureProgress.State =
+  captureProgress.sample(now, sampleRate, if (isStereo) 2 else 1, running)
  @Volatile private var voiceChain:VoiceOptimizer?=null
  private var gameProcessor:StereoGameProcessor?=null
  private var masterProcessor:StreamMasterProcessor?=null
@@ -53,6 +56,7 @@ class ProcessedMixAudioSource(
  private val micCallback=object:GetMicrophoneData{
   override fun inputPCMData(frame:Frame){
    if(!running || !validFrame(frame))return
+   captureProgress.microphone(frame.size)
    val processor=voiceChain?:return
    // T16: when the mic is muted and not mixed with game playback, the processed mic is
    // discarded and replaced with silence. Skip the voice-chain DSP (noise gate, AGC,
@@ -81,13 +85,14 @@ class ProcessedMixAudioSource(
   }
  }
  private val gameCallback=object:GetMicrophoneData{
-  override fun inputPCMData(frame:Frame){if(!running || !validFrame(frame))return;val raw=frame.buffer.copyOfRange(frame.offset,frame.offset+frame.size);val data=gameProcessor?.processOwned(raw,AudioStudioStore.settings)?:raw;offerLatest(gameFrames,Frame(data,0,data.size,frame.timeStamp))}
+  override fun inputPCMData(frame:Frame){if(!running || !validFrame(frame))return;captureProgress.game(frame.size);val raw=frame.buffer.copyOfRange(frame.offset,frame.offset+frame.size);val data=gameProcessor?.processOwned(raw,AudioStudioStore.settings)?:raw;offerLatest(gameFrames,Frame(data,0,data.size,frame.timeStamp))}
  }
  private var gameManager=SafeMicrophoneManager(gameCallback)
  override fun create(sampleRate:Int,isStereo:Boolean,echoCanceler:Boolean,noiseSuppressor:Boolean):Boolean{
   if(running){Log.w(TAG,"Refusing to reinitialize a running audio source");return false}
   // RootEncoder init() can call create twice: free prior prepared recorders as well as effects.
   releaseResources()
+  captureProgress.reset()
   micFrames.clear();gameFrames.clear()
   // A fresh manager also resets RootEncoder's private "created" flag after prepare-only release.
   gameManager=SafeMicrophoneManager(gameCallback)

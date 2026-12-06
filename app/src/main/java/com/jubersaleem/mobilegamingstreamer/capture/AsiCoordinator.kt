@@ -345,7 +345,8 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
 
     /** Evaluate raw workload with one as-of thermal snapshot and one policy owner.
      * Source timestamps stay independent; this is not an atomic sensor collection. */
-    @Synchronized fun evaluateWorkload(now: Long, samples: List<WorkloadSample>, captureOk: Boolean?): WorkloadEvaluation {
+    @Synchronized fun evaluateWorkload(now: Long, samples: List<WorkloadSample>, captureOk: Boolean?,
+        audio: AudioEncodedProgress.State = AudioEncodedProgress.State.UNKNOWN): WorkloadEvaluation {
         require(now >= 0 && samples.map { it.id }.distinct().size == samples.size && samples.all { it.pixelsPerSecond >= 0 })
         // A renderer may still be winding down after this session was retired.
         // It must not receive a new actionable plan or publish late decisions.
@@ -370,7 +371,7 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
                 AdaptiveWorkloadLearning.Group(it.id, it.requestedFps, it.appliedFps, it.sceneRevision, evidence,
                     it.captureWidth, it.captureHeight)
             }, captureOk, memoryClear(now), thermalRisk(now), allOutputNetworkRisk(now),
-                prior.executedBitrates.isEmpty() && uncertainBitrateGroups.isEmpty() && pending.isEmpty()))
+                prior.executedBitrates.isEmpty() && uncertainBitrateGroups.isEmpty() && pending.isEmpty(), audio))
         } catch (_: Exception) { /* learning is optional, control is not */ }
         val status = thermal.status
         val statusAt = thermal.statusAtMs

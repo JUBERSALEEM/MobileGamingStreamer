@@ -37,6 +37,8 @@ class ReferenceSceneSource(context: Context, private val projection: MediaProjec
     @Volatile var onFreshCaptureFrame: (() -> Unit)? = null
     /** Read the current session's synchronized local codec counter, never receiver state. */
     @Volatile internal var encodedFrameCount: (() -> Long)? = null
+    @Volatile internal var audioProgress: ((Long) -> com.jubersaleem.mobilegamingstreamer.capture.AudioEncodedProgress.Result)? = null
+    @Volatile internal var audioCaptureProgress: ((Long) -> com.jubersaleem.mobilegamingstreamer.capture.AudioCaptureProgress.State?)? = null
     @Synchronized fun releaseCompletion(): CompletableFuture<Unit> = shutdown
 
     override fun create(width: Int, height: Int, fps: Int, rotation: Int) =
@@ -214,6 +216,10 @@ class ReferenceSceneSource(context: Context, private val projection: MediaProjec
                             com.jubersaleem.mobilegamingstreamer.capture.RuntimeWorkloadEvidence.Counts(
                                 offeredFrames, submittedFrames, encoded ?: 0L, presented = submittedFrames),
                             captureOk == true && encoded != null, directToCodec = false)
+                        val audio = audioProgress?.invoke(budgetAt)
+                        val captureAudio = audioCaptureProgress?.invoke(budgetAt)
+                        val combinedAudio = com.jubersaleem.mobilegamingstreamer.capture.combinedLocalAudio(captureAudio,
+                            audio?.state ?: com.jubersaleem.mobilegamingstreamer.capture.AudioEncodedProgress.State.UNKNOWN)
                         val evaluation = asi.evaluateWorkload(budgetAt, listOf(
                             com.jubersaleem.mobilegamingstreamer.capture.AsiCoordinator.WorkloadSample(
                                 "shared", fps, outWidth.toLong() * outHeight * fps, swapPressure || measured.pressured,
@@ -221,7 +227,7 @@ class ReferenceSceneSource(context: Context, private val projection: MediaProjec
                                 encodedCadence = encoded?.let { encodedCadence.sample(budgetAt, it) },
                                 recoveryEvidenceClear = measured.recoveryClear, localEvidence = measured.state,
                                 appliedFps = appliedFps, sceneRevision = ReferenceScenes.programmeRevision,
-                                captureWidth = captureWidth, captureHeight = captureHeight)), captureOk)
+                                captureWidth = captureWidth, captureHeight = captureHeight)), captureOk, combinedAudio)
                         asi.executeWorkload(evaluation, { android.os.SystemClock.elapsedRealtime() }) { accepted ->
                             val plan = accepted.plan
                             appliedFps = plan.groups.getValue("shared").commandedFps
@@ -229,7 +235,7 @@ class ReferenceSceneSource(context: Context, private val projection: MediaProjec
                             com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.publishCaptureHealth(health.state)
                             com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.publishEncodedCaps(plan.sessionId, listOf(plan.groups.getValue("shared").commandedFps))
                             com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.publishOutputs(mapOf(
-                                "shared" to (accepted.explanations.getValue("shared") + "; capture=" + health.state + "; " + measured.detail)))
+                                "shared" to (accepted.explanations.getValue("shared") + "; capture=" + health.state + "; " + measured.detail + "; audio input=" + (captureAudio ?: "UNKNOWN") + "; AAC=" + (audio?.state ?: "UNKNOWN"))))
                             swapPressure = false
                         }
                     }

@@ -8,6 +8,23 @@ def read(path):
     return (root / path).read_text()
 
 class ProductWiring(unittest.TestCase):
+    def test_both_real_routes_gate_learning_with_audio_input_and_aac_output(self):
+        source = read('scene/ReferenceSceneSource.kt')
+        engine = read('capture/DualOutputEngine.kt')
+        stream = read('capture/MultiRtmpStream.kt')
+        mixer = read('capture/ProcessedMixAudioSource.kt')
+        service = read('capture/RtmpBroadcastService.kt')
+        learning = read('capture/AdaptiveWorkloadLearning.kt')
+        self.assertIn('captureProgress.microphone(frame.size)', mixer)
+        self.assertIn('captureProgress.game(frame.size)', mixer)
+        self.assertIn('audioProgress.record(info.size, info.presentationTimeUs)', stream)
+        self.assertIn('audioProgress.record(info.size, info.presentationTimeUs)', engine)
+        self.assertIn('combinedLocalAudio(captureAudio, audio.state)', engine)
+        self.assertIn('combinedLocalAudio(captureAudio,', source)
+        self.assertIn('captureOk, combinedAudio)', source)
+        self.assertIn('audioCaptureProgress = { (activeAudioSource as? ProcessedMixAudioSource)?.sampleCaptureProgress(it) }', service)
+        self.assertIn('sample.audio == AudioEncodedProgress.State.LOCAL_PROGRESS', learning)
+
     def test_audio_dsp_context_fences_learning_and_real_mixer_uses_owned_buffers(self):
         store = read('capture/AudioStudioStore.kt')
         learning = read('capture/AdaptiveWorkloadStore.kt')

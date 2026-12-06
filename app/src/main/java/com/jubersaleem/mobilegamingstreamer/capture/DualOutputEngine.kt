@@ -169,6 +169,7 @@ internal class DualOutputEngine(
     private var nextThermalSampleMs = 0L
     private val previousBackpressure = HashMap<String, Long>()
     private val encoderOutputEvidence = HashMap<String, EncoderOutputEvidence>()
+    private val audioProgress = AudioEncodedProgress()
     // Render-thread counters: demand, accepted mailbox handoffs, and applied pacing.
     private val workloadOffers = HashMap<String, Long>()
     private val workloadSubmissions = HashMap<String, Long>()
@@ -216,9 +217,12 @@ internal class DualOutputEngine(
                 encodedCadence = window?.let { EncoderCadenceTracker.Observation(it.endMs,
                     it.endMs - it.startMs, it.frames, it.fps) })
         }
-        val evaluation = asi.evaluateWorkload(now, samples, captureOk)
+        val audio = audioProgress.sample(now, audioSampleRate)
+        val captureAudio = (audioSource as? ProcessedMixAudioSource)?.sampleCaptureProgress(now)
+        val combinedAudio = combinedLocalAudio(captureAudio, audio.state)
+        val evaluation = asi.evaluateWorkload(now, samples, captureOk, combinedAudio)
         val explanations = evaluation.explanations.flatMap { (id, explanation) ->
-            groupFor(id).map { it.id to (explanation + "; " + workloadDetails.getValue(id)) }
+            groupFor(id).map { it.id to (explanation + "; " + workloadDetails.getValue(id) + "; audio input=" + (captureAudio ?: "UNKNOWN") + "; AAC=" + audio.state) }
         }.toMap()
         asi.executeWorkload(evaluation, { android.os.SystemClock.elapsedRealtime() }) { accepted ->
             val budgets = accepted.plan.groups
@@ -375,6 +379,8 @@ internal class DualOutputEngine(
             // Once release has begun, transports are being torn down. A late
             // buffer must not reach them or fault an output during a stop.
             if (released.get()) return
+            if (info.flags and android.media.MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0)
+                audioProgress.record(info.size, info.presentationTimeUs)
             // Same buffer to every live transport; each client clones it
             // into its own queue (RootEncoder 2.8.1 BaseSender).
             for (pipeline in snapshot()) {

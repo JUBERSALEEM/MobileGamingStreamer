@@ -17,7 +17,7 @@ class AdaptiveWorkloadLearningTest {
     private fun sample(now: Long, state: RuntimeWorkloadEvidence.State, fps: Int = 60,
         ids: List<String> = listOf("shared"), scene: Long = 7) = AdaptiveWorkloadLearning.Sample(now,
         ids.map { AdaptiveWorkloadLearning.Group(it, fps, fps, scene, state) }, true, true,
-        AsiCoordinator.Risk.CLEAR, AsiCoordinator.Risk.CLEAR, true)
+        AsiCoordinator.Risk.CLEAR, AsiCoordinator.Risk.CLEAR, true, AudioEncodedProgress.State.LOCAL_PROGRESS)
     private fun collect(state: RuntimeWorkloadEvidence.State, duration: Long, ids: List<String>): AdaptiveWorkloadLearning.Observation? {
         val collector = AdaptiveWorkloadLearning.Collector(ids.toSet())
         var result: AdaptiveWorkloadLearning.Observation? = null
@@ -44,6 +44,40 @@ class AdaptiveWorkloadLearningTest {
             StartupPreflightConditions(), roundtrip, now + AdaptiveWorkloadLearning.MAX_AGE_MS + 1, ::keyDefault).selections.single().selected!!.fps)
     }
     private fun keyDefault(rows: List<StreamingSelection>) = key(rows)
+
+    @Test fun localWindowRequiresContinuouslyAdvancingAudioCodecOutput() {
+        val collector = AdaptiveWorkloadLearning.Collector(setOf("shared"))
+        for (t in 0L..140_000 step 2_000)
+            assertNull(collector.observe(sample(t, RuntimeWorkloadEvidence.State.LOCAL_PROGRESS)
+                .copy(audio = AudioEncodedProgress.State.UNKNOWN)))
+        for (t in 142_000L..200_000 step 2_000)
+            assertNull(collector.observe(sample(t, RuntimeWorkloadEvidence.State.LOCAL_PROGRESS)))
+        assertNull(collector.observe(sample(202_000, RuntimeWorkloadEvidence.State.LOCAL_PROGRESS)
+            .copy(audio = AudioEncodedProgress.State.STALLED)))
+        for (t in 204_000L..322_000 step 2_000)
+            assertNull(collector.observe(sample(t, RuntimeWorkloadEvidence.State.LOCAL_PROGRESS)))
+        assertEquals(AdaptiveWorkloadLearning.Observation.LOCAL_WINDOW,
+            collector.observe(sample(324_000, RuntimeWorkloadEvidence.State.LOCAL_PROGRESS)))
+    }
+
+    @Test fun actualCoordinatorCannotTeachSuccessWithoutAudioProgress() {
+        val collector = AdaptiveWorkloadLearning.Collector(setOf("a"))
+        var window = false
+        val asi = AsiCoordinator().nextSession(workloadObserver = { value ->
+            if (collector.observe(value) == AdaptiveWorkloadLearning.Observation.LOCAL_WINDOW) window = true
+        })
+        for (t in 0L..260_000L step 2_000) {
+            asi.observeMemory(t, false)
+            asi.evaluateThermal(t, 0, t, .2f, t)
+            asi.observeIndependentTransport("a", t, true, false, true)
+            val audio = if (t < 130_000) AudioEncodedProgress.State.UNKNOWN else AudioEncodedProgress.State.LOCAL_PROGRESS
+            val evaluation = asi.evaluateWorkload(t, listOf(AsiCoordinator.WorkloadSample("a", 60, 1920L * 1080 * 60,
+                false, localEvidence = RuntimeWorkloadEvidence.State.OBSERVED_SUSTAINED)), true, audio)
+            asi.executeWorkload(evaluation, { t }) { }
+            if (t < 250_000) assertFalse(window)
+        }
+        assertTrue(window)
+    }
 
     @Test fun independentGroupsRequireTheWholeTopologyAndRealDemand() {
         val c = AdaptiveWorkloadLearning.Collector(setOf("a", "b"))
@@ -147,7 +181,7 @@ class AdaptiveWorkloadLearningTest {
         val count = seen.size
         asi.retire()
         asi.evaluateWorkload(16_000, listOf(AsiCoordinator.WorkloadSample("a", 60, 100, true,
-            localEvidence = RuntimeWorkloadEvidence.State.PRESSURED)), true)
+            localEvidence = RuntimeWorkloadEvidence.State.PRESSURED)), true, AudioEncodedProgress.State.LOCAL_PROGRESS)
         assertEquals(count, seen.size)
     }
 
@@ -165,7 +199,20 @@ class AdaptiveWorkloadLearningTest {
                     context, result, now + sample.atMs, collector.pressuredGroups) }
             })
             var applied = fps
+            val audioInput = AudioCaptureProgress(true)
+            val audioCodec = AudioEncodedProgress()
+            audioCodec.record(80, 0)
+            var audioFrames = 1L
             for (t in 0L..duration step 2_000) {
+                if (t > 0) {
+                    audioInput.microphone(384000); audioInput.game(384000)
+                    val target = t * 48000 / 1024000
+                    while (audioFrames < target) {
+                        audioCodec.record(80, audioFrames * 1024000000L / 48000)
+                        audioFrames++
+                    }
+                }
+                val audio = combinedLocalAudio(audioInput.sample(t, 48000, 2, true), audioCodec.sample(t, 48000).state)
                 asi.observeMemory(t, false)
                 asi.evaluateThermal(t, 0, t, .2f, t)
                 asi.observeIndependentTransport("a", t, true, false, true)
@@ -176,14 +223,14 @@ class AdaptiveWorkloadLearningTest {
                         appliedFps = applied, sceneRevision = 7),
                     AsiCoordinator.WorkloadSample("b", 60, 1920L * 1080 * 60, false,
                         localEvidence = RuntimeWorkloadEvidence.State.OBSERVED_SUSTAINED,
-                        appliedFps = 60, sceneRevision = 7)), true)
+                        appliedFps = 60, sceneRevision = 7)), true, audio)
                 asi.executeWorkload(output, { t }) { applied = it.plan.groups.getValue("a").commandedFps }
             }
             asi.retire()
         }
         session(60, true, 14_000, key(high.selections)!!)
-        session(30, false, 124_000, key(low.selections)!!)
-        val wall = now + 125_000
+        session(30, false, 140_000, key(low.selections)!!)
+        val wall = now + 141_000
         assertEquals(setOf(AdaptiveWorkloadLearning.Observation.PRESSURE, AdaptiveWorkloadLearning.Observation.LOCAL_WINDOW), records.map { it.observation }.toSet())
         val stored = AdaptiveWorkloadLearning.decode(AdaptiveWorkloadLearning.encode(records, wall), wall)
         val auto = ExperienceDrivenStartup.select(requests, StreamingMode.AUTO, device,
