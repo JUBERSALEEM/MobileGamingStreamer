@@ -68,6 +68,31 @@ class AsiMemoryPreviewTest {
         asi.observeMemory(20_001, false); asi.observeAudio(20_001, AudioEncodedProgress.State.LOCAL_PROGRESS)
         assertEquals("PENDING", asi.requestManualBitrates(20_001, listOf(AsiCoordinator.ManualBitrateRequest("b", 6, 4, false))).manualBitrates.getValue("b").result)
     }
+    @Test fun contradictorySameTimeMemoryCannotAuthorizeAnIncrease() {
+        val asi = AsiCoordinator()
+        asi.observeMemory(0, false); asi.observeAudio(0, AudioEncodedProgress.State.LOCAL_PROGRESS)
+        asi.updateThermal(0, AsiCoordinator.ThermalInput(0, 0, null, null, 60))
+        asi.updateGroups(0, listOf(AsiCoordinator.GroupInput("a", 30, 30, 2, false)), true)
+        asi.observeIndependentTransport("a", 0, true, false, true)
+        val request = AsiCoordinator.ManualBitrateRequest("a", 6, 4, false)
+        val id = asi.requestManualBitrates(1, listOf(request)).manualBitrates.getValue("a").commandId!!
+        asi.observeMemory(2, null)
+        asi.observeMemory(2, false)
+        asi.observeMemory(2, false)
+        assertFalse(asi.executeBitrate(2, "a", id) { true })
+        assertEquals("REJECTED", asi.requestManualBitrates(2, listOf(request)).manualBitrates.getValue("a").result)
+        asi.observeMemory(3, false)
+        assertEquals("PENDING", asi.requestManualBitrates(3, listOf(request)).manualBitrates.getValue("a").result)
+    }
+    @Test fun memoryConflictPreservesPressureAcrossRepeatedTicksAndSessionChange() {
+        val asi = AsiCoordinator()
+        asi.observeMemory(1, false)
+        assertTrue(asi.observeMemory(1, true).memoryPreviewLimited)
+        assertTrue(asi.observeMemory(1, false).memoryPreviewLimited)
+        val next = asi.nextSession()
+        assertTrue(next.observeMemory(1, false).memoryPreviewLimited)
+        assertTrue(next.observeMemory(2, false).memoryPreviewLimited)
+    }
     @Test fun staleMemoryAtExecutionRejectsPreviouslyApprovedIncrease() {
         val asi = AsiCoordinator()
         asi.observeMemory(0, false); asi.observeAudio(0, AudioEncodedProgress.State.LOCAL_PROGRESS)

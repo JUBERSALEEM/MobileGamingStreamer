@@ -233,6 +233,7 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
     @Synchronized fun measuredSocketBitrateBps(): Long = bitratePolicy.measuredBps.toLong().coerceAtLeast(0L)
     private var memoryLow: Boolean? = null
     private var memoryAtMs: Long? = null
+    private var memoryAtTimeConflicted = false
     private var memoryLimited = false
     private var memoryClearSince: Long? = null
     private var thermal = ThermalInput(null, null, null, null, 60)
@@ -669,6 +670,20 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
         require(now >= 0)
         val previousAt = memoryAtMs
         if (previousAt != null && now < previousAt) return prior
+        if (previousAt == now) {
+            if (memoryAtTimeConflicted || memoryLow != low) {
+                // Preserve actual pressure while making conflicting clear or
+                // unavailable readings unusable for recovery at this tick.
+                if (low == true || memoryLow == true) memoryLimited = true
+                memoryAtTimeConflicted = true
+                memoryLow = null
+                memoryClearSince = null
+                localQualification.reset()
+                return updateThermal(now, thermal)
+            }
+            return prior
+        }
+        memoryAtTimeConflicted = false
         if (previousAt != null && now - previousAt > 15_000) memoryClearSince = null
         memoryLow = low
         memoryAtMs = now
@@ -1038,6 +1053,7 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
             next.lastPreviewRecoveryMs = lastPreviewRecoveryMs
             next.memoryLow = memoryLow
             next.memoryAtMs = memoryAtMs
+            next.memoryAtTimeConflicted = memoryAtTimeConflicted
             next.memoryLimited = memoryLimited
             next.memoryClearSince = memoryClearSince
             next.prior = Plan(previewFps = prior.previewFps, sessionId = next.sessionId,
