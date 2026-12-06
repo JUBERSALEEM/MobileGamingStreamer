@@ -17,9 +17,15 @@ class InternalAudioSource(projection: android.media.projection.MediaProjection) 
     companion object { lateinit var latest: InternalAudioSource }
     init { latest = this }
     var callback: GetMicrophoneData? = null; var running = false; var muted = false; var effectSet = false
+    var failStart = false; var stopCount = 0
+    var entered: java.util.concurrent.CountDownLatch? = null; var resume: java.util.concurrent.CountDownLatch? = null
     override fun create(sampleRate: Int, isStereo: Boolean, echoCanceler: Boolean, noiseSuppressor: Boolean) = true
-    override fun start(getMicrophoneData: GetMicrophoneData) { callback = getMicrophoneData; running = true }
-    override fun stop() { running = false; callback = null }
+    override fun start(getMicrophoneData: GetMicrophoneData) {
+        callback = getMicrophoneData; running = true
+        entered?.countDown(); resume?.await()
+        if (failStart) throw IllegalStateException("start failure")
+    }
+    override fun stop() { stopCount++; running = false; callback = null }
     override fun isRunning() = running
     override fun release() {}
     fun mute() { muted = true }; fun unMute() { muted = false }

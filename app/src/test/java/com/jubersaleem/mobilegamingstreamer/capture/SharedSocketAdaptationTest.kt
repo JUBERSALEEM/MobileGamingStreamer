@@ -26,6 +26,28 @@ class SharedSocketAdaptationTest {
         assertEquals("SETTER_RETURNED_UNVERIFIED", asi.snapshot().bitrate!!.result)
     }
 
+    @Test fun survivingSecondaryUsesSharedCodecEvidenceAfterPrimaryFails() {
+        val asi = AsiCoordinator()
+        var commands = 0
+        for (n in 1..6) {
+            val now = n * 5_000L
+            // The failed primary is absent; the surviving destination supplies
+            // its own fresh queue/rate, while codec evidence is group-scoped.
+            val health = SharedNetworkHealth.assess(now, listOf(
+                SharedNetworkHealth.Destination(1, true, StreamHealth.DEGRADED, now, true, 1_000_000.0)))
+            val codec = EncoderOutputEvidence.Window(now - 5_000, now, 150, 3_000_000)
+            val valid = SharedNetworkHealth.codecProgress(now, codec) && health.pressuredWriteBps != null
+            val sample = SustainableAbrPolicy.Sample(now, 0, 8_000_000, 8_000_000,
+                4_000_000, valid, health.freshQueuePressure, health.pressuredWriteBps)
+            val plan = asi.evaluateNetwork(sample, "1080p", 30, true, health).plan
+            plan.bitrate?.commandId?.let { id ->
+                assertTrue(asi.executeBitrate(now, "shared", id) { commands++; true })
+            }
+        }
+        assertEquals(1, commands)
+        assertEquals(AsiCoordinator.Risk.CAUTION, asi.snapshot().networkRisk)
+    }
+
     @Test fun aSlowUnpressuredPrimaryDoesNotImplicateAFastPressuredSibling() {
         val asi = AsiCoordinator(); var commands = 0
         for (n in 0..5) {

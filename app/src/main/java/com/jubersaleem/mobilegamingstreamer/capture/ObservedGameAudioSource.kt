@@ -12,6 +12,9 @@ import com.pedro.encoder.input.sources.audio.InternalAudioSource
 internal class ObservedGameAudioSource(projection: MediaProjection) : AudioSource() {
     private val source = InternalAudioSource(projection)
     private val progress = AudioCaptureProgress(false)
+    // Serializes delegate lifecycle without holding the PCM callback lock while
+    // RootEncoder's stop joins its producer thread.
+    private val lifecycleLock = Any()
     private val callbackLock = Any()
     private var generation = 0L
     @Volatile private var active = false
@@ -20,7 +23,7 @@ internal class ObservedGameAudioSource(projection: MediaProjection) : AudioSourc
         progress.reset()
         return source.init(sampleRate, isStereo, echoCanceler, noiseSuppressor)
     }
-    override fun start(getMicrophoneData: GetMicrophoneData) {
+    override fun start(getMicrophoneData: GetMicrophoneData) = synchronized(lifecycleLock) {
         val token = synchronized(callbackLock) {
             if (active) return
             generation += 1
@@ -42,16 +45,22 @@ internal class ObservedGameAudioSource(projection: MediaProjection) : AudioSourc
                 }
             })
         } catch (error: Throwable) {
-            synchronized(callbackLock) { if (generation == token) active = false }
+            synchronized(callbackLock) { if (generation == token) { active = false; generation += 1 } }
+            // InternalAudioSource registers projection callback/thread before it
+            // creates playback capture. If start fails, attempt its own cleanup;
+            // preserve both exceptions if a vendor stop itself fails.
+            try { source.stop() } catch (cleanup: Throwable) {
+                if (cleanup !== error) error.addSuppressed(cleanup)
+            }
             throw error
         }
     }
-    override fun stop() {
+    override fun stop() = synchronized(lifecycleLock) {
         synchronized(callbackLock) { active = false; generation += 1 }
         source.stop()
     }
     override fun isRunning(): Boolean = active && source.isRunning()
-    override fun release() {
+    override fun release() = synchronized(lifecycleLock) {
         synchronized(callbackLock) { active = false; generation += 1 }
         source.release()
     }

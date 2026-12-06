@@ -1350,7 +1350,8 @@ class RtmpBroadcastService : Service() {
     private fun tickGovernor(nowMs: Long) {
         val stream = display ?: return
         if (appliedBitrateBps <= 0 || requestedBitrateBps <= 0) return
-        stream.sampleEncodedOutput(nowMs)?.let { ThermalWorkloadMonitor.asi.observeEncodedOutput("shared", it) }
+        val encodedWindow = stream.sampleEncodedOutput(nowMs)
+        encodedWindow?.let { ThermalWorkloadMonitor.asi.observeEncodedOutput("shared", it) }
         // This legacy counter may be unavailable when the primary failed;
         // actual decisions below use per-destination measured windows instead.
         val bytes = try { stream.getStreamClient().getBytesSend() } catch (_: Exception) { 0L }
@@ -1374,7 +1375,7 @@ class RtmpBroadcastService : Service() {
         val writeSlot = if (sharedHealth.freshQueuePressure) sharedHealth.pressuredSlot else sharedHealth.slowestSlot
         val valid = destinations.any { it.ready } && writeRate != null &&
             !CaptureSessionPolicy.isInterrupted(captureState.phase) &&
-            captureState.phase != CapturePhase.RECOVERING && healthMonitor.encoderProgressing
+            captureState.phase != CapturePhase.RECOVERING && SharedNetworkHealth.codecProgress(nowMs, encodedWindow)
         val asi = ThermalWorkloadMonitor.asi
         val evaluation = try {
             asi.evaluateNetwork(SustainableAbrPolicy.Sample(nowMs, bytes, appliedBitrateBps,

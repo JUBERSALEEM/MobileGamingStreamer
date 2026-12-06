@@ -45,4 +45,15 @@ class SharedNetworkHealthTest {
         assertFalse(result.pressured)
         assertEquals(listOf(1), result.unknownSlots)
     }
+    @Test fun sharedCodecProgressIsIndependentOfPrimaryTransportAndMustBeFresh() {
+        val recent = EncoderOutputEvidence.Window(10_000, 12_000, 60, 1_000_000)
+        assertTrue(SharedNetworkHealth.codecProgress(12_000, recent))
+        assertTrue(SharedNetworkHealth.codecProgress(27_000, recent))
+        assertFalse(SharedNetworkHealth.codecProgress(27_001, recent))
+        assertFalse(SharedNetworkHealth.codecProgress(11_999, recent))
+        assertFalse(SharedNetworkHealth.codecProgress(12_000, recent.copy(frames = 0)))
+        assertFalse(SharedNetworkHealth.codecProgress(12_000, recent.copy(bytes = 0)))
+        assertFalse(SharedNetworkHealth.codecProgress(12_000, null))
+    }
+
 }

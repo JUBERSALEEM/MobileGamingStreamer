@@ -12,6 +12,13 @@ internal object SharedNetworkHealth {
         val pressuredWriteBps: Double? = null, val slowestWriteBps: Double? = null,
         val pressuredSlot: Int? = null, val slowestSlot: Int? = null)
 
+    /** Shared codec output is independent of which destination is primary.
+     * A recent non-empty counter window means local progress, not playback. */
+    fun codecProgress(nowMs: Long, window: EncoderOutputEvidence.Window?): Boolean =
+        window != null && window.startMs >= 0 && window.endMs > window.startMs &&
+            nowMs >= window.endMs && nowMs - window.endMs <= MAX_AGE_MS &&
+            window.frames > 0 && window.bytes > 0
+
     fun assess(nowMs: Long, destinations: List<Destination>): Assessment {
         require(nowMs >= 0 && destinations.map { it.slot }.distinct().size == destinations.size)
         val limiting = mutableListOf<Int>()

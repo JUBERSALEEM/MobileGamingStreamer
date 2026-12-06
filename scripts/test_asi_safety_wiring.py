@@ -52,6 +52,8 @@ class AsiSafetyWiring(unittest.TestCase):
     def test_shared_abr_gates_recovery_on_all_eligible_destinations(self):
         text = (SRC / 'capture/RtmpBroadcastService.kt').read_text()
         tick = text.split('private fun tickGovernor(', 1)[1].split('private fun', 1)[0]
+        self.assertIn('SharedNetworkHealth.codecProgress(nowMs, encodedWindow)', tick)
+        self.assertNotIn('healthMonitor.encoderProgressing', tick)
         for required in ('!primaryFailed', '!secondaryFailed', '!slot.failed',
                          'healthMonitor.lastSampleAtMs', 'secondaryHealthMonitor.lastSampleAtMs',
                          'slot.sharedNetworkEvidence', 'SharedNetworkHealth.assess',

@@ -51,4 +51,38 @@ class ObservedGameAudioSourceTest {
         assertEquals(1, received)
         source.stop()
     }
+    @Test fun failedStartAttemptsDelegateCleanupAndRetiresTheCallback() {
+        val source = ObservedGameAudioSource(android.media.projection.MediaProjection())
+        val delegate = InternalAudioSource.latest
+        source.init(48000, true, false, false); delegate.failStart = true
+        var received = 0
+        try {
+            source.start(object : GetMicrophoneData { override fun inputPCMData(frame: Frame) { received++ } })
+            throw AssertionError("expected start failure")
+        } catch (_: IllegalStateException) { }
+        assertEquals(1, delegate.stopCount)
+        assertTrue(!source.isRunning())
+        delegate.emit(Frame(ByteArray(4), 0, 4, 0))
+        assertEquals(0, received)
+    }
+
+    @Test fun concurrentStopCannotBeOvertakenByInFlightDelegateStart() {
+        val source = ObservedGameAudioSource(android.media.projection.MediaProjection())
+        val delegate = InternalAudioSource.latest
+        source.init(48000, true, false, false)
+        val entered = java.util.concurrent.CountDownLatch(1)
+        val resume = java.util.concurrent.CountDownLatch(1)
+        val stopped = java.util.concurrent.CountDownLatch(1)
+        delegate.entered = entered; delegate.resume = resume
+        val starter = Thread { source.start(object : GetMicrophoneData { override fun inputPCMData(frame: Frame) {} }) }
+        starter.start(); assertTrue(entered.await(5, java.util.concurrent.TimeUnit.SECONDS))
+        val stopper = Thread { source.stop(); stopped.countDown() }
+        stopper.start()
+        try { assertTrue(!stopped.await(100, java.util.concurrent.TimeUnit.MILLISECONDS)) } finally { resume.countDown() }
+        starter.join(5_000); stopper.join(5_000)
+        assertTrue(stopped.await(5, java.util.concurrent.TimeUnit.SECONDS))
+        assertTrue(!source.isRunning())
+        assertEquals(1, delegate.stopCount)
+    }
+
 }
