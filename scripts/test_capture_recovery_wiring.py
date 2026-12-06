@@ -108,4 +108,18 @@ class CaptureRecoveryWiring(unittest.TestCase):
         self.assertIn('onFreshCaptureFrame?.invoke()', acquired)
         self.assertIn('if (!reportedFirstFrame)', acquired)
 
+    def test_capture_health_is_projected_after_transport_without_changing_retry_owners(self):
+        service = (SRC / 'capture/RtmpBroadcastService.kt').read_text()
+        for method, end in [('extraOutputStatuses', 'primaryOutputStatus'),
+                            ('primaryOutputStatus', 'secondaryOutputStatus'),
+                            ('secondaryOutputStatus', 'Fail the PRIMARY'),
+                            ('dualOutputStatuses', 'currentOutputAggregate')]:
+            body = service.split('private fun ' + method, 1)[1].split(end, 1)[0]
+            self.assertIn('CaptureOutputHealth.present(DeliveryHealth.present(', body)
+            self.assertIn('captureState.phase', body)
+        publish = service.split('private fun publishState(', 1)[1].split('private fun notification(', 1)[0]
+        self.assertIn('CaptureOutputHealth.message(captureState.phase, aggregate.alive, message)', publish)
+        self.assertIn('captureInterrupted -> "PARTIAL"', publish)
+        self.assertIn('currentActive = active', publish)
+
 if __name__ == '__main__': unittest.main()

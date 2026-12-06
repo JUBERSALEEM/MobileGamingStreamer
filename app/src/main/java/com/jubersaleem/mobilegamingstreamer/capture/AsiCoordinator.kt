@@ -108,6 +108,13 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
     private var retired = false
     private var appliedWorkloadSequence = -1L
     private var appliedWorkloadGroups: Map<String, GroupPlan> = emptyMap()
+    // An owner callback can change some clocks/mailboxes before throwing. The
+    // last fully returned batch is then NOT a safe upper bound for restoration.
+    // Retain the conservative intersection of prior and attempted values until
+    // a complete owner batch reapplies at or below it. Codec output remains a
+    // separate, necessary recovery observation after that batch returns.
+    private data class WorkloadCeiling(val fps: Int, val slots: Int)
+    private val uncertainWorkload = mutableMapOf<String, WorkloadCeiling>()
 
     private fun issue(group: String, now: Long, target: Int?, previous: Int, shared: Boolean, manual: Boolean,
         independentAuto: Boolean = false): Long? {
@@ -577,6 +584,8 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
         // Policy history can advance even when an earlier command lost a race.
         // Compare increases with what was actually applied, not that history.
         for ((id, next) in plan.groups) {
+            val ceiling = uncertainWorkload[id]
+            if (ceiling != null && (next.commandedFps > ceiling.fps || next.commandedSlots > ceiling.slots)) return false
             val applied = appliedWorkloadGroups[id]
             val increasing = next.commandedFps > (applied?.commandedFps ?: next.requestedFps) ||
                 next.commandedSlots > (applied?.commandedSlots ?: 2)
@@ -599,7 +608,14 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
         try { apply(evaluation) } catch (error: Throwable) {
             localQualification.reset()
             val failedAt = clock().coerceAtLeast(now)
-            plan.groups.forEach { (id, group) -> fpsOutputEffect.failed(id, plan.sequence, group.commandedFps, failedAt) }
+            plan.groups.forEach { (id, group) ->
+                val old = appliedWorkloadGroups[id]
+                val earlier = uncertainWorkload[id]
+                uncertainWorkload[id] = WorkloadCeiling(
+                    minOf(group.commandedFps, old?.commandedFps ?: group.requestedFps, earlier?.fps ?: group.requestedFps),
+                    minOf(group.commandedSlots, old?.commandedSlots ?: 2, earlier?.slots ?: 2))
+                fpsOutputEffect.failed(id, plan.sequence, group.commandedFps, failedAt)
+            }
             build(failedAt, reason = "Workload application failed; local effect unknown")
             throw error
         }
@@ -611,6 +627,7 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
         }
         appliedWorkloadSequence = plan.sequence
         appliedWorkloadGroups = plan.groups
+        plan.groups.keys.forEach { uncertainWorkload.remove(it) }
         if (changed || previouslyFailed.isNotEmpty()) build(clock().coerceAtLeast(now),
             reason = "Workload owner callback returned; gathering a new local observation window")
         return true
@@ -793,8 +810,13 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
                 rejected += "${input.id}: render queue recovery held by pressure"
                 old.commandedSlots
             } else slots
-            input.id to GroupPlan(requested, recommended, fps, slots, limitedSlots,
-                if (fps != recommended || limitedSlots != slots) "Recovery held by coordination" else "Existing safety policy recommendation accepted")
+            val ceiling = uncertainWorkload[input.id]
+            val safeFps = ceiling?.let { minOf(fps, it.fps) } ?: fps
+            val safeSlots = ceiling?.let { minOf(limitedSlots, it.slots) } ?: limitedSlots
+            if (ceiling != null) rejected += "${input.id}: partial pacing application; reapply a conservative setting before recovery"
+            input.id to GroupPlan(requested, recommended, safeFps, slots, safeSlots,
+                if (ceiling != null) "Partial owner application; conservative reapplication required"
+                else if (fps != recommended || limitedSlots != slots) "Recovery held by coordination" else "Existing safety policy recommendation accepted")
         }
         return build(now, groups = groups, rejected = rejected, reason = "Encoder and rendering workload arbitration")
     }

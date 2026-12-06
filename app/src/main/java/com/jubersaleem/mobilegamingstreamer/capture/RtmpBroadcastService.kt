@@ -1142,7 +1142,7 @@ class RtmpBroadcastService : Service() {
     private fun extraOutputStatuses(): List<OutputAggregate.OutputStatus> {
         return extraSlots.map {
             try {
-                DeliveryHealth.present(it.status(), display?.deliverySnapshot(it.index + 2), System.nanoTime() / 1_000_000)
+                CaptureOutputHealth.present(DeliveryHealth.present(it.status(), display?.deliverySnapshot(it.index + 2), System.nanoTime() / 1_000_000), captureState.phase)
             } catch (_: Exception) {
                 OutputAggregate.OutputStatus(it.label, OutputAggregate.OutputState.FAILED)
             }
@@ -1174,14 +1174,14 @@ class RtmpBroadcastService : Service() {
                 "retry ${recoveryDriver.state.attemptsUsed + 1} of ${StreamConnectionPolicy.MAX_ATTEMPTS}"
             else -> ""
         }
-        return DeliveryHealth.present(OutputAggregate.OutputStatus(
+        return CaptureOutputHealth.present(DeliveryHealth.present(OutputAggregate.OutputStatus(
             label = primaryLabel,
             state = state,
             bitrateBps = if (primaryConfirmed) lastBitrate else 0L,
             health = healthMonitor.state,
             reconnects = recoveryDriver.state.attemptsUsed,
             detail = detail
-        ), display?.deliverySnapshot(0), System.nanoTime() / 1_000_000)
+        ), display?.deliverySnapshot(0), System.nanoTime() / 1_000_000), captureState.phase)
     }
 
     private fun secondaryOutputStatus(): OutputAggregate.OutputStatus {
@@ -1202,14 +1202,14 @@ class RtmpBroadcastService : Service() {
                 state == OutputAggregate.OutputState.CONNECTING -> secondaryDetail
             else -> ""
         }
-        return DeliveryHealth.present(OutputAggregate.OutputStatus(
+        return CaptureOutputHealth.present(DeliveryHealth.present(OutputAggregate.OutputStatus(
             label = secondaryLabel,
             state = state,
             bitrateBps = if (secondaryConfirmed) secondaryBitrate else 0L,
             health = secondaryHealthMonitor.state,
             reconnects = secondaryRecoveryDriver.state.attemptsUsed,
             detail = detail
-        ), display?.deliverySnapshot(1), System.nanoTime() / 1_000_000)
+        ), display?.deliverySnapshot(1), System.nanoTime() / 1_000_000), captureState.phase)
     }
 
     /**
@@ -3198,7 +3198,7 @@ class RtmpBroadcastService : Service() {
                 PipelineState.FAILED -> OutputAggregate.OutputState.FAILED
                 PipelineState.STOPPED -> OutputAggregate.OutputState.STOPPED
             }
-            DeliveryHealth.present(OutputAggregate.OutputStatus(
+            CaptureOutputHealth.present(DeliveryHealth.present(OutputAggregate.OutputStatus(
                 label = dualLabels[pipeline.id] ?: pipeline.id,
                 state = state,
                 bitrateBps = dualMeasuredBitrates[pipeline.id] ?: 0L,
@@ -3207,7 +3207,7 @@ class RtmpBroadcastService : Service() {
                     "${w}x$h codec · ${if (w > h) "landscape" else "portrait"}" +
                         (dualMeasuredBitrates[pipeline.id]?.takeIf { it > 0L }?.let { " · ${it / 1000} kbps measured" } ?: "")
                 } ?: dualMeasuredBitrates[pipeline.id]?.takeIf { pipeline.state == PipelineState.LIVE && it > 0L }?.let { "${it / 1000} kbps measured" } ?: ""
-            ), engine.deliverySnapshot(slot), System.nanoTime() / 1_000_000)
+            ), engine.deliverySnapshot(slot), System.nanoTime() / 1_000_000), captureState.phase)
         }
     }
 
@@ -4437,14 +4437,6 @@ class RtmpBroadcastService : Service() {
 
     private fun publishState(active: Boolean, message: String, bitrate: Long, delivery: String? = null) {
         val statusOwner = ThermalWorkloadMonitor.statusOwnerId
-        val stage = when {
-            active -> "LIVE"
-            message.startsWith(BroadcastStatusMessages.PARTLY_LIVE_PREFIX) -> "PARTIAL"
-            message == BroadcastStatusMessages.STOPPED || message == BroadcastStatusMessages.SERVICE_STOPPED -> "STOPPED"
-            isStartingBroadcastMessage(message) -> if (message.contains("connect", true)) "CONNECTING" else startupCheckpoint
-            else -> "ERROR"
-        }
-        recordStartupCheckpoint(stage, message)
         currentActive = active
         currentMessage = message
         val voice = activeAudioSource as? ProcessedMixAudioSource
@@ -4461,11 +4453,24 @@ class RtmpBroadcastService : Service() {
         val primary = dualStatuses.getOrNull(0) ?: primaryOutputStatus()
         val secondary = dualStatuses.getOrNull(1) ?: secondaryOutputStatus()
         val aggregate = currentOutputAggregate()
-        val outputMediaDegraded = (listOf(primary, secondary) + extraOutputStatuses()).any {
-            it.state == OutputAggregate.OutputState.DEGRADED
+        val outputMediaDegraded = (if (dualStatuses.isNotEmpty()) dualStatuses else
+            listOf(primary, secondary) + extraOutputStatuses()).any { it.state == OutputAggregate.OutputState.DEGRADED }
+        val captureInterrupted = CaptureSessionPolicy.isInterrupted(captureState.phase) && aggregate.alive
+        val mediaMessage = when {
+            captureInterrupted -> CaptureOutputHealth.message(captureState.phase, aggregate.alive, message)
+            active && outputMediaDegraded ->
+                BroadcastStatusMessages.DEGRADED_PREFIX + "video delivery needs attention. " + aggregate.outputsLine
+            else -> message
         }
-        val mediaMessage = if (active && outputMediaDegraded)
-            BroadcastStatusMessages.DEGRADED_PREFIX + "video delivery needs attention. " + aggregate.outputsLine else message
+        val stage = when {
+            captureInterrupted -> "PARTIAL"
+            active -> "LIVE"
+            message.startsWith(BroadcastStatusMessages.PARTLY_LIVE_PREFIX) -> "PARTIAL"
+            message == BroadcastStatusMessages.STOPPED || message == BroadcastStatusMessages.SERVICE_STOPPED -> "STOPPED"
+            isStartingBroadcastMessage(message) -> if (message.contains("connect", true)) "CONNECTING" else startupCheckpoint
+            else -> "ERROR"
+        }
+        recordStartupCheckpoint(stage, mediaMessage)
         currentMessage = mediaMessage
         // T06 aggregate workload: group count, aggregate encoded pixels/s and total uplink,
         // computed from the same profiles the destinations use. Diagnostics-only — reports

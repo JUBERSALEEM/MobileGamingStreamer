@@ -120,4 +120,47 @@ class IntegratedPacingLoopTest {
         assertEquals(45, applied)
         assertEquals(FpsOutputEffect.State.OUTPUT_WITHIN_BAND, asi.snapshot().fpsOutputEffects.getValue(group).state)
     }
+    @Test fun partialPacingFailureCannotRestoreFromAnOutdatedAppliedBaseline() {
+        val asi = AsiCoordinator()
+        val clock = OutputFrameClock(60)
+        val mailbox = OutputFrameMailbox()
+        var applied = 60
+        fun prepare(time: Long) {
+            asi.observeMemory(time, false)
+            asi.observeAudio(time, AudioEncodedProgress.State.LOCAL_PROGRESS)
+            asi.evaluateThermal(time, 0, time, .2f, time)
+            asi.observeIndependentTransport("a", time, true, false, true)
+        }
+        fun plan(time: Long, proposed: Int, slots: Int): AsiCoordinator.WorkloadEvaluation {
+            prepare(time)
+            val input = AsiCoordinator.GroupInput("a", 60, proposed, slots, false)
+            return AsiCoordinator.WorkloadEvaluation(asi.updateGroups(time, listOf(input), true), emptyMap())
+        }
+        val baseline = plan(1, 60, 2)
+        assertTrue(asi.executeWorkload(baseline, { 1 }) { applied = OutputPacingActuation.apply(clock, it.plan.groups.getValue("a"), mailbox) })
+        val down = plan(2, 30, 1)
+        try {
+            asi.executeWorkload(down, { 2 }) {
+                applied = OutputPacingActuation.apply(clock, it.plan.groups.getValue("a"), mailbox)
+                throw IllegalStateException("partial owner operation")
+            }
+        } catch (_: IllegalStateException) { }
+        assertEquals(30, applied)
+        val premature = plan(3, 60, 2)
+        assertEquals(30, premature.plan.groups.getValue("a").commandedFps)
+        assertEquals(1, premature.plan.groups.getValue("a").commandedSlots)
+        assertTrue(premature.plan.groups.getValue("a").reason.contains("reapplication"))
+        val forged = premature.copy(plan = premature.plan.copy(groups = mapOf("a" to
+            premature.plan.groups.getValue("a").copy(commandedFps = 45, commandedSlots = 2))))
+        var invoked = false
+        assertFalse(asi.executeWorkload(forged, { 3 }) { invoked = true })
+        assertFalse(invoked)
+        assertEquals(FpsOutputEffect.State.APPLICATION_FAILED, asi.snapshot().fpsOutputEffects.getValue("a").state)
+        // The production owner can reapply the conservative plan on the next
+        // tick without a user edit; success still awaits codec observations.
+        assertTrue(asi.executeWorkload(premature, { 3 }) { applied = OutputPacingActuation.apply(clock, it.plan.groups.getValue("a"), mailbox) })
+        assertEquals(30, applied)
+        assertEquals(FpsOutputEffect.State.AWAITING_OUTPUT, asi.snapshot().fpsOutputEffects.getValue("a").state)
+    }
+
 }
