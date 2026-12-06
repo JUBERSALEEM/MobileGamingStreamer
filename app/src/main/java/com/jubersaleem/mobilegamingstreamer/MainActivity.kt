@@ -3057,7 +3057,8 @@ class MainActivity : ComponentActivity() {
             blockReason = report.refusal()?.let { (label, reason) -> "$label: $reason" } ?: routed.refusal?.describe()
                 ?: com.jubersaleem.mobilegamingstreamer.scene.ReferenceScenes.assignmentProblem(this, requests.map { it.label to it.profile }),
             sceneBlockReason = com.jubersaleem.mobilegamingstreamer.scene.ReferenceScenes.assignmentProblem(this, requests.map { it.label to it.profile }),
-            concurrencyNote = report.concurrencyReason
+            concurrencyNote = report.concurrencyReason,
+            resourceNote = report.resourceEstimate?.summary()
         )
     }
 

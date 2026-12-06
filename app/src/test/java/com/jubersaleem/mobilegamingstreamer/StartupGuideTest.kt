@@ -26,6 +26,17 @@ class StartupGuideTest {
         assertFalse(base==review.consentDetail(meta,"ENHANCED"))
         assertTrue(base.contains("local only, not published"))
     }
+    @Test fun sessionDemandIsPartOfTheReviewAndCannotBeMistakenForNetworkQualification() {
+        val evidence = DeviceEncoderEvidence(true, listOf(AvcEncoderFacts("codec", SizeRateQuery { _, _, _ -> true }, 1)))
+        val p = DestinationProfile(quality = "720p", fps = 30, videoBitrateKbps = 3000)
+        val report = StreamingProfileSelector.selectAll(listOf(StreamRequest("a", "A", p), StreamRequest("b", "B", p)), StreamingMode.AUTO, evidence)
+        val review = StartupGuideReview(resourceNote = report.resourceEstimate!!.summary())
+        val detail = review.consentDetail(BroadcastMetadata(), "STANDARD")
+        assertTrue(detail.contains("6256 kbps combined media targets"))
+        assertTrue(detail.contains("1 video encoder group"))
+        assertTrue(detail.contains("capacity, destination reachability and sustained device performance are not measured"))
+        assertFalse(detail == review.copy(resourceNote = null).consentDetail(BroadcastMetadata(), "STANDARD"))
+    }
     @Test fun profileReadbackIncludesGeometryFpsAndBitrate() {
         val text=StartupGuide.profileLine(DestinationProfile(orientation=OutputOrientation.PORTRAIT,quality="1080p",fps=60,videoBitrateKbps=9000))
         for(value in listOf("PORTRAIT","1080","1920","60 FPS","9000 kbps","manual target")) assertTrue(text.contains(value))

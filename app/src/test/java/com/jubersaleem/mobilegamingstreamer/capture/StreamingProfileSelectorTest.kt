@@ -441,6 +441,85 @@ class StreamingProfileSelectorTest {
     // ---- Multi-output ------------------------------------------------------
 
     @Test
+    fun autoCanResolveOneEncoderOversubscriptionBySharingACompatibleLowerProfile() {
+        val high = profile("1080p", 30)
+        val lower = profile("720p", 30)
+        val requests = listOf(StreamRequest("a", "A", high), StreamRequest("b", "B", lower))
+        val report = StreamingProfileSelector.selectAll(requests, StreamingMode.AUTO,
+            device(encoder(budget(px2k, 60), max = 1)))
+        assertTrue(report.startable)
+        assertNull(report.concurrency)
+        assertEquals(listOf("a", "b"), report.selections.map { it.destinationId })
+        assertEquals(listOf(high, lower), report.selections.map { it.requested })
+        assertEquals("720p", report.selections[0].selected!!.quality)
+        assertTrue(DualOutputPlan.sameRendering(report.selections[0].selected!!, report.selections[1].selected!!))
+        assertTrue(report.selections.all { it.reason.contains("shared") && it.reason.contains("not measured") })
+        val route = DestinationRouting.route(report.selections.map {
+            DestinationRouting.Requested(it.destinationId, it.label, it.selected!!, true)
+        }, capabilityProbe = { true })
+        assertTrue(route.isStartable)
+        assertEquals(2, route.bound.size)
+        assertTrue(route.bound.all { it.route == DestinationRouting.Route.SHARED_ENCODER })
+    }
+
+    @Test
+    fun sharedAutoFallbackHonorsAllBitrateCeilingsAndDoesNotDropDestinations() {
+        val requests = listOf(StreamRequest("a", "A", profile("1080p", 30, bitrate = 5000)),
+            StreamRequest("b", "B", profile("720p", 30, bitrate = 2500)),
+            StreamRequest("c", "C", profile("1080p", 30, bitrate = 6000)))
+        val report = StreamingProfileSelector.selectAll(requests, StreamingMode.AUTO,
+            device(encoder(budget(px2k, 60), max = 1)))
+        assertTrue(report.startable)
+        assertEquals(requests.map { it.destinationId }, report.selections.map { it.destinationId })
+        assertTrue(report.selections.all { it.selected!!.quality == "720p" && it.selected!!.videoBitrateKbps == 2500 })
+        assertTrue(report.selections.all { it.selected!!.videoBitrateKbps <= it.requested.videoBitrateKbps })
+        assertTrue(report.selections.all { it.selected!!.orientation == it.requested.orientation })
+    }
+
+    @Test
+    fun resourceEstimateCountsEncoderWorkOnceAndMediaOnEveryDestination() {
+        val shared = profile("720p", 30, bitrate = 3000)
+        val separate = profile("1080p", 30, portrait = true, bitrate = 5000)
+        val requests = listOf(StreamRequest("a", "A", shared), StreamRequest("b", "B", shared),
+            StreamRequest("c", "C", separate))
+        val report = StreamingProfileSelector.selectAll(requests, StreamingMode.AUTO,
+            device(encoder(budget(px2k, 60), max = 2)))
+        val demand = report.resourceEstimate!!
+        assertEquals(3, demand.destinations)
+        assertEquals(2, demand.videoEncoderGroups)
+        assertEquals((1280L * 720 + 1920L * 1080) * 30, demand.encoderPixelsPerSecond)
+        assertEquals(11_000L, demand.videoTargetKbps)
+        assertEquals(384L, demand.audioTargetKbps)
+        assertEquals(11_384L, demand.totalMediaTargetKbps)
+        assertTrue(demand.summary().contains("not measured"))
+        assertTrue(demand.summary().contains("excludes transport overhead"))
+        assertNull(report.copy(selections = report.selections.take(2) + report.selections[2].copy(selected = null)).resourceEstimate)
+        val replaced = report.copy(selections = report.selections.take(2))
+        assertEquals(1, replaced.resourceEstimate!!.videoEncoderGroups)
+        assertEquals(6_000L, replaced.resourceEstimate!!.videoTargetKbps)
+    }
+
+    @Test
+    fun sharedAutoFallbackCannotChangeOrientationScenesAudioOrCustomProfiles() {
+        val dev = device(encoder(budget(px2k, 60), max = 1))
+        val a = profile("1080p", 30)
+        val b = profile("720p", 30)
+        for (different in listOf(b.copy(orientation = OutputOrientation.PORTRAIT), b.copy(sceneId = "other"),
+            b.copy(audioBitrateKbps = a.audioBitrateKbps + 32), b.copy(encoderName = "named"))) {
+            val report = StreamingProfileSelector.selectAll(listOf(StreamRequest("a", "A", a), StreamRequest("b", "B", different)), StreamingMode.AUTO, dev)
+            assertFalse(report.startable)
+            assertEquals(CapabilityState.UNSUPPORTED, report.concurrency)
+            assertEquals(different, report.selections[1].requested)
+        }
+        val custom = StreamingProfileSelector.selectAll(listOf(StreamRequest("a", "A", a), StreamRequest("b", "B", b)), StreamingMode.CUSTOM, dev)
+        assertFalse(custom.startable)
+        assertEquals(a, custom.selections[0].requested)
+        assertEquals(b, custom.selections[1].requested)
+        assertEquals(a.quality, custom.selections[0].selected!!.quality)
+        assertEquals(b.quality, custom.selections[1].selected!!.quality)
+    }
+
+    @Test
     fun twoDifferentOutputsAreNotTestedNotSupportedTogether() {
         val requests = listOf(
             StreamRequest("yt", "YouTube", profile("1440p", 60)),

@@ -34,6 +34,17 @@ class StartupPipelineWiring(unittest.TestCase):
         self.assertIn('getString(StartupPipeline.REACHED_LIVE_ATTEMPT, null)', polling)
         self.assertIn('startupStageSince, reachedLive)', polling)
 
+    def test_session_resource_estimate_comes_from_the_selector_and_reaches_review(self):
+        review = A.split('private fun startupReviewPlan()', 1)[1].split('private fun outputPlanPreview()', 1)[0]
+        self.assertIn('val report = selectStartupProfiles(requests)', review)
+        self.assertIn('resourceNote = report.resourceEstimate?.summary()', review)
+        self.assertIn('state.startupReview.resourceNote?.let', UI)
+        guide = (P / 'StartupGuide.kt').read_text()
+        self.assertIn('resourceNote?.let { append("\\nSession resource estimate: ")', guide)
+        handoff = A.split('private fun resolveDestinationPlan(', 1)[1].split('private fun liveCapabilityProbe()', 1)[0]
+        self.assertIn('selectStartupProfiles(', handoff)
+        self.assertIn('selectedById[req.destinationId] ?: req.profile', handoff)
+
     def test_no_overlay_failure_misreported_as_service_dispatch_failure(self):
         handoff = A.split('startForegroundService(liveIntent)', 1)[1].split('broadcastActive = false', 1)[0]
         self.assertIn('lastGoLiveStartDispatched = true', handoff)

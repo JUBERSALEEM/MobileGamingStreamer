@@ -185,6 +185,17 @@ data class StreamingSelection(
     }
 }
 
+/** Configuration-derived demand, not a measured upload or device capacity.
+ * Each destination has its own socket even when it shares encoded frames. */
+data class SessionResourceEstimate(val destinations: Int, val videoEncoderGroups: Int,
+    val encoderPixelsPerSecond: Long, val videoTargetKbps: Long, val audioTargetKbps: Long) {
+    val totalMediaTargetKbps: Long get() = videoTargetKbps + audioTargetKbps
+    fun summary(): String = "$destinations destination(s) · $videoEncoderGroups video encoder group(s) · " +
+        "$encoderPixelsPerSecond encoded pixels/s · $totalMediaTargetKbps kbps combined media targets " +
+        "($videoTargetKbps video + $audioTargetKbps audio); per-destination fanout, excludes transport overhead. " +
+        "Upload capacity, destination reachability and sustained device performance are not measured."
+}
+
 /** The whole session: every destination plus the concurrency verdict. */
 data class StreamingSelectionReport(
     val selections: List<StreamingSelection>,
@@ -192,6 +203,23 @@ data class StreamingSelectionReport(
     val concurrency: CapabilityState?,
     val concurrencyReason: String?
 ) {
+    /** Derived from the actual selected set, so learning/reselection cannot leave
+     * a stale resource summary behind. Incomplete selection has no total. */
+    val resourceEstimate: SessionResourceEstimate? get() {
+        if (selections.isEmpty() || selections.any { it.selected == null } ||
+            selections.map { it.destinationId }.distinct().size != selections.size) return null
+        val members = selections.map { EncoderGroupPlan.Member(it.destinationId, checkNotNull(it.selected), EncoderConfig.DEFAULT_IFRAME_SECONDS) }
+        val groups = EncoderGroupPlan.groups(members)
+        val pixels = groups.sumOf { group ->
+            val profile = group.first().profile
+            val (width, height) = profile.dimensions()
+            width.toLong() * height * profile.fps
+        }
+        return SessionResourceEstimate(members.size, groups.size, pixels,
+            members.sumOf { it.profile.effectiveVideoBitrateKbps().toLong() },
+            members.sumOf { it.profile.audioBitrateKbps.toLong() })
+    }
+
     /** True when nothing blocks the start. UNKNOWN selections still start, and are labelled. */
     val startable: Boolean
         get() = selections.isNotEmpty() &&
@@ -289,18 +317,26 @@ object StreamingProfileSelector {
         evidence: DeviceEncoderEvidence,
         conditions: StartupPreflightConditions = StartupPreflightConditions()
     ): StreamingSelectionReport {
-        val selections = requests.map { selectOne(it.destinationId, it.label, it.profile, mode, evidence, conditions) }
-        val chosen = selections.mapNotNull { it.selected }
-        // Two destinations that render differently each need their own encoder,
-        // using the same rule the router uses.
-        val groups = chosen.fold(mutableListOf<DestinationProfile>()) { unique, profile ->
-            if (unique.none { DualOutputPlan.sameRendering(it, profile) }) unique.add(profile)
-            unique
-        }
-        val concurrency = CapabilityRules.concurrency(evidence, groups.size)
+        val individual = requests.map { selectOne(it.destinationId, it.label, it.profile, mode, evidence, conditions) }
+        fun groups(rows: List<StreamingSelection>): List<DestinationProfile> =
+            rows.mapNotNull { it.selected }.fold(mutableListOf()) { unique, profile ->
+                if (unique.none { DualOutputPlan.sameRendering(it, profile) }) unique.add(profile)
+                unique
+            }
+        val initialGroups = groups(individual)
+        // A single advertised codec instance cannot supply several distinct
+        // encoder groups. AUTO may instead try one common lower profile, but
+        // only when all non-rate fields (including scene, orientation and audio)
+        // already match. The same result is used for review and real routing.
+        val selections = if (mode == StreamingMode.AUTO && individual.none { it.blocked } &&
+            CapabilityRules.concurrency(evidence, initialGroups.size) == CapabilityState.UNSUPPORTED)
+            commonAutomaticProfile(individual, evidence, conditions) ?: individual
+        else individual
+        val groupCount = groups(selections).size
+        val concurrency = CapabilityRules.concurrency(evidence, groupCount)
         val reason = when (concurrency) {
             CapabilityState.UNSUPPORTED ->
-                "The selected output groups need ${groups.size} encoders at the same time, but this device " +
+                "The selected output groups need $groupCount encoders at the same time, but this device " +
                     "advertises ${evidence.advertisedInstanceCeiling() ?: 0} hardware encoder instance(s). " +
                     "Nothing was lowered. Use one output profile for every selected destination, " +
                     "or stream them in separate sessions."
@@ -313,6 +349,37 @@ object StreamingProfileSelector {
             CapabilityState.SUPPORTED, null -> null
         }
         return StreamingSelectionReport(selections, concurrency, reason)
+    }
+
+    /** Resolve a proven instance-count conflict without changing destination,
+     * orientation, scene, audio, framing or any explicit bitrate ceiling.
+     * A common configuration is an OS advertisement, never a sustained-load
+     * or network-capacity qualification. CUSTOM never enters this path. */
+    private fun commonAutomaticProfile(rows: List<StreamingSelection>, evidence: DeviceEncoderEvidence,
+        conditions: StartupPreflightConditions): List<StreamingSelection>? {
+        if (rows.size < 2) return null
+        val profiles = rows.map { it.selected ?: return null }
+        // RootEncoder's shared path does not honour a named encoder.
+        if (profiles.any { it.encoderName.isNotBlank() }) return null
+        fun nonRate(profile: DestinationProfile) = profile.copy(quality = "720p", fps = 30, videoBitrateKbps = 0)
+        if (profiles.any { nonRate(it) != nonRate(profiles.first()) }) return null
+        val quality = profiles.minByOrNull { DestinationProfileRules.QUALITIES.indexOf(it.quality) }?.quality ?: return null
+        val fps = profiles.minOf { it.fps }
+        val ceiling = profiles.minOf { it.effectiveVideoBitrateKbps() }
+        val commonRequest = profiles.first().copy(quality = quality, fps = fps, videoBitrateKbps = ceiling)
+        val candidate = selectOne(rows.first().destinationId, rows.first().label, commonRequest,
+            StreamingMode.AUTO, evidence, conditions)
+        val selected = candidate.selected ?: return null
+        // A common rung must remain within every already-selected profile and
+        // each user's explicit ceiling. Refuse rather than invent a legal rate.
+        if (profiles.any {
+                DestinationProfileRules.QUALITIES.indexOf(selected.quality) > DestinationProfileRules.QUALITIES.indexOf(it.quality) ||
+                    selected.fps > it.fps || selected.effectiveVideoBitrateKbps() > it.effectiveVideoBitrateKbps()
+            } || rows.any { it.requested.videoBitrateKbps > 0 && selected.effectiveVideoBitrateKbps() > it.requested.videoBitrateKbps }) return null
+        return rows.map { row -> row.copy(selected = selected, selectedText = candidate.selectedText, state = candidate.state,
+            reason = "Smart Auto selected a shared ${selected.quality}${selected.fps} encoder at " +
+                "${selected.effectiveVideoBitrateKbps()} kbps for all selected destinations because Android advertises only one encoder instance. " +
+                "Saved profiles, orientation, scenes, audio and destinations are unchanged; sustained performance and network capacity are not measured.") }
     }
 
     /** Select the configuration for one destination in one mode. Never changes [requested]. */
