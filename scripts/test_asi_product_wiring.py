@@ -25,6 +25,19 @@ class ProductWiring(unittest.TestCase):
         self.assertIn('audioCaptureProgress = { (activeAudioSource as? ProcessedMixAudioSource)?.sampleCaptureProgress(it) }', service)
         self.assertIn('sample.audio == AudioEncodedProgress.State.LOCAL_PROGRESS', learning)
 
+    def test_custom_mode_fenced_from_review_to_actual_runtime(self):
+        activity = read('MainActivity.kt')
+        service = read('capture/RtmpBroadcastService.kt')
+        coordinator = read('capture/AsiCoordinator.kt')
+        self.assertIn('visualMode.name, VisualQualityPolicy.encode(visualCustom), streamingMode.name', activity)
+        self.assertIn('consentedSessionSettings != currentStartupSessionSettings()', activity)
+        self.assertIn('putExtra(RtmpBroadcastService.EXTRA_STREAMING_MODE, streamingMode.name)', activity)
+        self.assertIn('ThermalWorkloadMonitor.beginSession(automaticWorkload = !manualWorkload)', service)
+        self.assertIn('abrEnabled = !manualWorkload &&', service)
+        self.assertIn('if (enabled && manualWorkload)', service)
+        self.assertIn('if (automaticWorkload) fps.getValue(it.id).fps else it.requestedFps', coordinator)
+        self.assertIn('if (automaticWorkload) decisions[it.id]?.slots ?: 2 else 2', coordinator)
+
     def test_audio_dsp_context_fences_learning_and_real_mixer_uses_owned_buffers(self):
         store = read('capture/AudioStudioStore.kt')
         learning = read('capture/AdaptiveWorkloadStore.kt')
@@ -212,8 +225,8 @@ class ProductWiring(unittest.TestCase):
         shared = read('capture/SharedEncoderSmartAuto.kt')
         self.assertIn('uncertainBitrateGroups.add(group)', coordinator)
         self.assertIn('prior.executedBitrates - group', coordinator)
-        self.assertIn('automatic && "shared" !in uncertainBitrateGroups', coordinator)
-        self.assertIn('automatic && group !in uncertainBitrateGroups', coordinator)
+        self.assertIn('automatic && automaticWorkload && "shared" !in uncertainBitrateGroups', coordinator)
+        self.assertIn('automatic && automaticWorkload && group !in uncertainBitrateGroups', coordinator)
         self.assertIn('target > previous || asi.isBitrateTargetUncertain(id)', engine)
         self.assertIn('current.bytes >= observation.bytes', engine)
         self.assertIn('current.bytes >= prior.bytes', shared)

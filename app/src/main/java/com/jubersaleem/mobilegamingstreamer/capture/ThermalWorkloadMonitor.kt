@@ -116,9 +116,9 @@ object ThermalWorkloadMonitor {
     }
 
     /** Called on the service thread only after the previous capture owner has released. */
-    internal fun beginSession() {
+    internal fun beginSession(automaticWorkload: Boolean = true) {
         lateinit var next: AsiCoordinator
-        next = asi.nextSession(nextObserver(active = true)) { sample ->
+        next = asi.nextSession(nextObserver(active = true), automaticWorkload) { sample ->
             AdaptiveWorkloadStore.observe(next.sessionId, sample)
         }
         // The old coordinator is retired before clearing its published values.

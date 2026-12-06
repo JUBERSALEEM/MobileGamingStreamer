@@ -189,7 +189,7 @@ class MainActivity : ComponentActivity() {
     private var consentedSessionSettings: StartupSessionSettings? = null
     private fun currentStartupSessionSettings() = StartupSessionSettings(
         audioMode, EncoderConfig.iframeOrDefault(iframeSeconds.toIntOrNull() ?: 0),
-        visualMode.name, VisualQualityPolicy.encode(visualCustom))
+        visualMode.name, VisualQualityPolicy.encode(visualCustom), streamingMode.name)
     private var preflightConditionsAtMs = Long.MIN_VALUE / 2
     private var preflightConditions = com.jubersaleem.mobilegamingstreamer.capture.StartupPreflightConditions()
     /** Avoid repeated ActivityManager calls during Compose recomposition. */
@@ -1028,6 +1028,7 @@ class MainActivity : ComponentActivity() {
                     RtmpBroadcastService.EXTRA_OUTPUT_PLAN_V2,
                     DestinationPlanCodec.encode(v2Plan)
                 )
+                putExtra(RtmpBroadcastService.EXTRA_STREAMING_MODE, streamingMode.name)
                 putExtra(RtmpBroadcastService.EXTRA_AUDIO_MODE, audioMode)
                 putExtra(RtmpBroadcastService.EXTRA_VISUAL_MODE, visualMode.name)
                 putExtra(RtmpBroadcastService.EXTRA_VISUAL_CUSTOM, VisualQualityPolicy.encode(visualCustom))

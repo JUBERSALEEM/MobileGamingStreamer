@@ -15,5 +15,6 @@ internal data class StartupSessionSettings(
     val audioMode: String,
     val iframeSeconds: Int,
     val visualMode: String,
-    val visualCustom: String
+    val visualCustom: String,
+    val streamingMode: String = "AUTO"
 )

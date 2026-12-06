@@ -167,6 +167,7 @@ class RtmpBroadcastService : Service() {
     // ceiling, applied = the encoder truth, measured = socket-
     // accepted throughput (see SustainableAbrPolicy for the rules).
     private var abrEnabled = true
+    private var manualWorkload = true
     private var requestedBitrateBps = 0
     // Last submitted target is retained internally to permit a safety-gated
     // manual resubmission; it is not reported as current after a failed setter.
@@ -738,6 +739,11 @@ class RtmpBroadcastService : Service() {
         if (!AsiAutoControlGate.accepts(session, ThermalWorkloadMonitor.currentSessionId(), stopping,
                 display != null || activeDualEngine != null, intent.hasExtra(EXTRA_ABR_ENABLED))) return
         val enabled = intent.getBooleanExtra(EXTRA_ABR_ENABLED, abrEnabled)
+        if (enabled && manualWorkload) {
+            ThermalWorkloadMonitor.publishAutoBitrate(false)
+            update("Custom mode keeps bitrate manual; choose another mode before starting to enable automatic bitrate")
+            return
+        }
         if (enabled != abrEnabled) {
             abrEnabled = enabled
             ThermalWorkloadMonitor.asi.resetAutomaticBitrateEvidence(SystemClock.elapsedRealtime())
@@ -1835,7 +1841,9 @@ class RtmpBroadcastService : Service() {
             stopBroadcast(BroadcastStatusMessages.UNABLE_TO_START_PREFIX + reason, armStopLatch = false)
             return
         }
-        ThermalWorkloadMonitor.beginSession()
+        val streamMode = StreamingMode.entries.firstOrNull { it.name == intent.getStringExtra(EXTRA_STREAMING_MODE) }
+        manualWorkload = streamMode == null || streamMode == StreamingMode.CUSTOM
+        ThermalWorkloadMonitor.beginSession(automaticWorkload = !manualWorkload)
         directCompletionGeneration.incrementAndGet()
         CrashCapture.crumb(this, "service start received")
         // Invalidate old ownership BEFORE releasing previous resources:
@@ -1958,7 +1966,7 @@ class RtmpBroadcastService : Service() {
         }
         primaryLabel = intent.getStringExtra(EXTRA_PRIMARY_LABEL)?.ifBlank { null } ?: "Stream"
         secondaryLabel = intent.getStringExtra(EXTRA_SECONDARY_LABEL)?.ifBlank { null } ?: "Stream 2"
-        abrEnabled = intent.getBooleanExtra(EXTRA_ABR_ENABLED, true)
+        abrEnabled = !manualWorkload && intent.getBooleanExtra(EXTRA_ABR_ENABLED, true)
         ThermalWorkloadMonitor.publishAutoBitrate(abrEnabled)
         directBroadcastId = intent.getStringExtra(EXTRA_DIRECT_BROADCAST_ID)?.ifBlank { null }
         directVideoId = intent.getStringExtra(EXTRA_DIRECT_VIDEO_ID)?.ifBlank { null }
@@ -2198,9 +2206,11 @@ class RtmpBroadcastService : Service() {
                 val mode = VisualQualityPolicy.parseMode(intent.getStringExtra(EXTRA_VISUAL_MODE))
                 val rawVisual = intent.getStringExtra(EXTRA_VISUAL_CUSTOM)
                 val audio = intent.getStringExtra(EXTRA_AUDIO_MODE)
+                val selectedMode = intent.getStringExtra(EXTRA_STREAMING_MODE)
                 val interval = intent.getIntExtra(EXTRA_IFRAME_SECONDS, 0)
                 if (mode == null || rawVisual == null || rawVisual.split(",").any { it.toFloatOrNull()?.isFinite() != true } ||
                     VisualQualityPolicy.encode(VisualQualityPolicy.decode(rawVisual)) != rawVisual ||
+                    StreamingMode.entries.none { it.name == selectedMode } ||
                     audio !in listOf(AUDIO_MODE_MIC, AUDIO_MODE_GAME, AUDIO_MODE_BOTH, AUDIO_MODE_NORMAL, AUDIO_MODE_BALANCED) ||
                     interval !in EncoderConfig.IFRAME_OPTIONS) {
                     refuseDualStart("session audio, picture or keyframe settings are missing or invalid; review the outputs again")
@@ -2227,7 +2237,8 @@ class RtmpBroadcastService : Service() {
                     intent.getStringExtra(EXTRA_AUDIO_MODE).orEmpty(),
                     intent.getIntExtra(EXTRA_IFRAME_SECONDS, 0),
                     intent.getStringExtra(EXTRA_VISUAL_MODE).orEmpty(),
-                    intent.getStringExtra(EXTRA_VISUAL_CUSTOM).orEmpty())
+                    intent.getStringExtra(EXTRA_VISUAL_CUSTOM).orEmpty(),
+                    intent.getStringExtra(EXTRA_STREAMING_MODE).orEmpty())
                 val profiles = dualPlan.entries.associate { it.destinationId to it.toProfile() }
                 val expectedGroups = if (dualPlan.pipelineEntries.isEmpty()) setOf("shared") else
                     EncoderGroupPlan.groups(dualPlan.pipelineEntries.map {
@@ -4629,6 +4640,7 @@ class RtmpBroadcastService : Service() {
          * so an older caller still starts a session.
          */
         const val EXTRA_OUTPUT_PLAN_V2 = "output_plan_v2"
+        const val EXTRA_STREAMING_MODE = "streaming_mode"
         const val EXTRA_AUDIO_MODE = "audio_mode"
         const val EXTRA_SCENE_SOURCE = "scene_source"
         // P3: true when the delivered scene encoding is exactly the

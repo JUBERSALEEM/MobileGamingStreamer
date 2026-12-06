@@ -57,6 +57,7 @@ internal object AsiControlModel {
         val detail = if (indications.isEmpty()) "No specific limiting resource established from available signals."
             else "Observed indications: ${indications.joinToString()}. A root cause is not confirmed."
         val workload = mutableListOf(
+            Row("Session control", if (plan.automaticWorkload) "Automatic workload control enabled" else "Custom: video workload and bitrate remain manual; safety may limit preview"),
             Row("Encoder groups", if (groupsFresh) "${plan.groups.size} observed" else "Unknown or stale"),
             Row("Preview policy cap", "${plan.previewFps} fps planned; pacing unverified"),
             Row("Sustainable envelope", "Not qualified across gameplay, audio, GPU and network"))

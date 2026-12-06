@@ -263,6 +263,7 @@ class AdaptiveWorkloadLearningTest {
         val base = StreamingProfileSelector.selectAll(listOf(request), StreamingMode.AUTO, device).selections
         assertTrue(key(base) != key(base, scene = "different scene"))
         assertTrue(key(base) != key(base, setting = settings.copy(audioMode = "MIC")))
+        assertTrue(key(base) != key(base, setting = settings.copy(streamingMode = "CUSTOM")))
         assertTrue(key(base) != key(base.map { it.copy(selected = it.selected!!.copy(orientation = OutputOrientation.PORTRAIT)) }))
         val c = AdaptiveWorkloadLearning.Collector(setOf("shared"))
         for (t in 0L..140_000 step 2_000) assertNull(c.observe(sample(t, RuntimeWorkloadEvidence.State.LOCAL_PROGRESS).copy(capture = null)))

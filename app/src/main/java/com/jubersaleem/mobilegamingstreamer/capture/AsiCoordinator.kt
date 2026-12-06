@@ -81,7 +81,8 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
         val fpsOutputEffects: Map<String, FpsOutputEffect.Evidence> = emptyMap(),
         val uncertainBitrateGroups: Set<String> = emptySet(),
         val audioState: AudioEncodedProgress.State = AudioEncodedProgress.State.UNKNOWN,
-        val audioAtMs: Long? = null, val audioProtectionLimited: Boolean = false)
+        val audioAtMs: Long? = null, val audioProtectionLimited: Boolean = false,
+        val automaticWorkload: Boolean = true)
 
     companion object { private val identities = java.util.concurrent.atomic.AtomicLong() }
     val sessionId: Long = identities.incrementAndGet()
@@ -194,6 +195,7 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
     private val bitratePolicy = SustainableAbrPolicy()
     private val localQualification = LocalWorkloadQualification()
     private val audioProtection = AudioProtectionPolicy()
+    private var automaticWorkload = true
     private var audioState = AudioEncodedProgress.State.UNKNOWN
     private var audioAtMs: Long? = null
     private val fpsOutputEffect = FpsOutputEffect()
@@ -327,7 +329,7 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
             reason, rejected, measurements(now), manualBitrates, trend(now), sessionId,
             memoryLow, memoryAtMs, memoryLimited, prior.executedBitrates, independentBitrates,
             independentNetworkObservations.toMap(), localQualification.current(), fpsOutputEffect.snapshot(), uncertainBitrateGroups.toSet(),
-            audioState, audioAtMs, audioProtection.limited).also {
+            audioState, audioAtMs, audioProtection.limited, automaticWorkload).also {
                 prior = it
                 // Diagnostics must never prevent arbitration or actuator execution.
                 try { onDecision(it) } catch (_: Exception) { }
@@ -392,12 +394,14 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
                 EncodedWorkloadGovernor.Signal(it.id, it.requestedFps, it.backpressured)
             })
         val plan = updateGroups(now, samples.map {
-            GroupInput(it.id, it.requestedFps, fps.getValue(it.id).fps, decisions[it.id]?.slots ?: 2,
+            GroupInput(it.id, it.requestedFps, if (automaticWorkload) fps.getValue(it.id).fps else it.requestedFps,
+                if (automaticWorkload) decisions[it.id]?.slots ?: 2 else 2,
                 it.backpressured, it.sharesNetworkEncoder, it.encodedCadence,
                 it.recoveryEvidenceClear && fpsOutputEffect.clearForRecovery(it.id, now))
         }, captureOk)
         return WorkloadEvaluation(plan, samples.associate { sample -> sample.id to
-            listOfNotNull(decisions[sample.id]?.reason, fps.getValue(sample.id).message,
+            if (!automaticWorkload) "Custom mode: observing pressure; requested FPS and queue settings retained. Actual output is not verified."
+            else listOfNotNull(decisions[sample.id]?.reason, fps.getValue(sample.id).message,
                 "ASI: " + plan.groups.getValue(sample.id).reason).joinToString("; ") })
     }
 
@@ -578,7 +582,7 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
         if (networkAtMs?.let { now < it } == true)
             return NetworkEvaluation(prior.copy(bitrate = prior.bitrate?.copy(commandedBps = null,
                 result = "REJECTED", reason = "Out-of-order network sample")), "Out-of-order network sample")
-        val decision = if (automatic && "shared" !in uncertainBitrateGroups) bitratePolicy.update(sample, quality, fps)
+        val decision = if (automatic && automaticWorkload && "shared" !in uncertainBitrateGroups) bitratePolicy.update(sample, quality, fps)
             else { bitratePolicy.resetEvidence(); SustainableAbrPolicy.Decision.Hold }
         val action = when (decision) {
             is SustainableAbrPolicy.Decision.StepDown -> BitrateAction.DOWN
@@ -686,7 +690,7 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
         independentNetworkAtMs[group] = sample.nowMs
         independentNetworkObservations[group] = IndependentNetworkObservation(sample.nowMs, sample.signalValid, sample.queuePressure, transportProgress)
         val policy = independentPolicies.getOrPut(group) { SustainableAbrPolicy() }
-        val decision = if (automatic && group !in uncertainBitrateGroups) policy.update(sample, quality, fps)
+        val decision = if (automatic && automaticWorkload && group !in uncertainBitrateGroups) policy.update(sample, quality, fps)
             else { policy.resetEvidence(); SustainableAbrPolicy.Decision.Hold }
         val (target, reason) = when (decision) {
             is SustainableAbrPolicy.Decision.StepDown -> decision.targetBps to decision.reason
@@ -799,10 +803,11 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
     }
     /** Detach retired producer threads while preserving the preview safety history. */
     @Synchronized fun nextSession(decisionObserver: (Plan) -> Unit = onDecision,
-        workloadObserver: (AdaptiveWorkloadLearning.Sample) -> Unit = onWorkload): AsiCoordinator {
+        automaticWorkload: Boolean = true, workloadObserver: (AdaptiveWorkloadLearning.Sample) -> Unit = onWorkload): AsiCoordinator {
         retire()
         return AsiCoordinator(decisionObserver).also { next ->
             next.onWorkload = workloadObserver
+            next.automaticWorkload = automaticWorkload
             next.previewPolicy = previewPolicy.copyHistory()
             next.thermal = thermal
             next.thermalUpdateAtMs = thermalUpdateAtMs
@@ -814,7 +819,8 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
             next.memoryLimited = memoryLimited
             next.memoryClearSince = memoryClearSince
             next.prior = Plan(previewFps = prior.previewFps, sessionId = next.sessionId,
-                memoryLow = next.memoryLow, memoryAtMs = next.memoryAtMs, memoryPreviewLimited = next.memoryLimited)
+                memoryLow = next.memoryLow, memoryAtMs = next.memoryAtMs, memoryPreviewLimited = next.memoryLimited,
+                automaticWorkload = automaticWorkload)
         }
     }
     @Synchronized fun snapshot(): Plan = prior

@@ -68,7 +68,7 @@ class ConsolidatedStreamingWiring(unittest.TestCase):
         self.assertIn('abrEnabled, sharedHealth', governor)
         self.assertNotIn('if (!abrEnabled ||', governor)
         coordinator = (JAVA/'capture/AsiCoordinator.kt').read_text()
-        self.assertIn('if (automatic && "shared" !in uncertainBitrateGroups) bitratePolicy.update', coordinator)
+        self.assertIn('if (automatic && automaticWorkload && "shared" !in uncertainBitrateGroups) bitratePolicy.update', coordinator)
         self.assertIn('else { bitratePolicy.resetEvidence(); SustainableAbrPolicy.Decision.Hold }', coordinator)
 
     def test_each_reconnected_shared_destination_rearms_a_video_bound(self):
