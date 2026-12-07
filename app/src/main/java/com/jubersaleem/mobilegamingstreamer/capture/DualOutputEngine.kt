@@ -230,10 +230,15 @@ internal class DualOutputEngine(
                 RuntimeWorkloadEvidence.Counts(workloadOffers[pipeline.id] ?: 0L,
                     workloadSubmissions[pipeline.id] ?: 0L, snapshot.frames, pipeline.presentation.presentedFrames()),
                 producing && captureOk == true)
-            workloadDetails[pipeline.id] = measured.detail
+            // The render owner observes a codec group, not a single socket.
+            // Its recovery/learning evidence must include every current
+            // dependent destination's paired capture, AAC and socket evidence.
+            val mediaReady = groupMediaReady(pipeline.id)
+            workloadDetails[pipeline.id] = measured.detail + if (mediaReady) "; all current destinations have local media evidence"
+                else "; current destination media evidence unavailable"
             AsiCoordinator.WorkloadSample(pipeline.id, pipeline.output.fps, workload,
-                producing && (count > previous || measured.pressured), recoveryEvidenceClear = measured.recoveryClear && timestamp.recoveryClear,
-                localEvidence = if (timestamp.recoveryClear) measured.state else RuntimeWorkloadEvidence.State.UNKNOWN, appliedFps = workloadTargets[pipeline.id] ?: pipeline.output.fps,
+                producing && (count > previous || measured.pressured), recoveryEvidenceClear = measured.recoveryClear && timestamp.recoveryClear && mediaReady,
+                localEvidence = if (timestamp.recoveryClear && mediaReady) measured.state else RuntimeWorkloadEvidence.State.UNKNOWN, appliedFps = workloadTargets[pipeline.id] ?: pipeline.output.fps,
                 sceneRevision = com.jubersaleem.mobilegamingstreamer.scene.ReferenceScenes.programmeRevision,
                 captureWidth = sourceWidth, captureHeight = sourceHeight, previewAttached = previewAttached,
                 indications = measured.indications,
@@ -251,7 +256,17 @@ internal class DualOutputEngine(
         val explanations = evaluation.explanations.flatMap { (id, explanation) ->
             groupFor(id).map { it.id to (explanation + "; " + workloadDetails.getValue(id) + "; audio input=" + (captureAudio ?: "UNKNOWN") + "; AAC=" + encodedAudio) }
         }.toMap()
-        asi.executeWorkload(evaluation, { android.os.SystemClock.elapsedRealtime() }) { accepted ->
+        asi.executeWorkload(evaluation, { android.os.SystemClock.elapsedRealtime() }, validate = { accepted ->
+            active.all { pipeline ->
+                val budget = accepted.plan.groups[pipeline.id]
+                val oldLimit = pipeline.presentation.mailbox.pacingLimit()
+                val oldPeriod = outputClocks[pipeline.id]?.snapshot()?.periodNs
+                    ?: OutputFramePacing.periodNsFor(pipeline.output.fps)
+                budget != null && oldLimit != null && outputs[pipeline.id] === pipeline.output &&
+                    ((OutputFramePacing.periodNsFor(budget.commandedFps) >= oldPeriod && budget.commandedSlots <= oldLimit) ||
+                        groupMediaReady(pipeline.id))
+            }
+        }) { accepted ->
             val budgets = accepted.plan.groups
             val changes = active.map { pipeline -> OutputPacingActuation.Change(pipeline.id,
                 outputClocks.getOrPut(pipeline.id) { OutputFrameClock(pipeline.output.fps) },
@@ -728,6 +743,28 @@ internal class DualOutputEngine(
             latest.event == com.pedro.rtmp.rtmp.DeliveryStats.Event.PUBLISH_ACCEPTED && latest.failure == null &&
             captureGeneration.get() == epoch && outputs[id] === output && !captureSuspended &&
             !released.get() && running.get()) observation else observation.copy(live = false)
+    }
+
+    /** Current local A/V and delivery evidence for every nonterminal member
+     * of the encoder group. Reconnecting or not-yet-live members cannot be
+     * omitted to qualify a shared codec's workload recovery. */
+    private fun groupMediaReady(id: String): Boolean {
+        val group = groupFor(id)
+        fun members(): List<EncoderGroupMembershipFence.Member<OutputPipeline>>? {
+            val currentState = state
+            val active = group.filter { member ->
+                val item = currentState.byId(member.id) ?: return null
+                !item.state.isTerminal
+            }
+            return active.map { member ->
+                val owner = outputs[member.id] ?: return null
+                EncoderGroupMembershipFence.Member(member.id, owner, owner.currentGeneration())
+            }
+        }
+        return EncoderGroupMediaAssessment.ready(::members) { member ->
+            val observed = autoObservation(member.id, member.owner)
+            observed?.live == true && observed.captureHealthy && observed.generation == member.generation
+        }
     }
 
     private fun sharedAutoMembers(group: List<EncoderGroupPlan.Member>): List<SharedEncoderSmartAuto.Member> =

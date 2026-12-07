@@ -403,6 +403,37 @@ class AsiCommandExecutionTest {
         assertFalse(called)
     }
 
+    @Test fun ownerWorkloadValidationCanRejectBeforeAnyMutationAndCannotReplay() {
+        val asi = AsiCoordinator()
+        val sample = AsiCoordinator.WorkloadSample("a", 60, 1000, false)
+        val plan = asi.evaluateWorkload(100, listOf(sample), true)
+        var calls = 0
+        assertFalse(asi.executeWorkload(plan, { 100 }, validate = { false }) { calls++ })
+        assertEquals(0, calls)
+        assertTrue(asi.executeWorkload(plan, { 100 }, validate = { true }) { calls++ })
+        assertEquals(1, calls)
+        assertFalse(asi.executeWorkload(plan, { 100 }, validate = { true }) { calls++ })
+        assertEquals(1, calls)
+    }
+
+    @Test fun ownerValidationCannotCompleteAnExpiredOrSupersededWorkload() {
+        for (mode in listOf("slow", "backwards", "reentrant")) {
+            val asi = AsiCoordinator()
+            val plan = asi.evaluateWorkload(100, listOf(AsiCoordinator.WorkloadSample("a", 60, 1000, false)), true)
+            var now = 100L; var outer = 0; var inner = 0
+            assertFalse(asi.executeWorkload(plan, { now }, validate = {
+                when (mode) {
+                    "slow" -> now = 15_101L
+                    "backwards" -> now = 99L
+                    else -> assertTrue(asi.executeWorkload(plan, { now }) { inner++ })
+                }
+                true
+            }) { outer++ })
+            assertEquals(0, outer)
+            assertEquals(if (mode == "reentrant") 1 else 0, inner)
+        }
+    }
+
     @Test fun retirementWaitsForInFlightWorkloadAndRejectsSubsequentApplication() {
         val asi = AsiCoordinator()
         val sample = AsiCoordinator.WorkloadSample("a", 60, 1000, false)

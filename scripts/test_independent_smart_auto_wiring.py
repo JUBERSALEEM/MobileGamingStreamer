@@ -52,6 +52,26 @@ class IndependentSmartAutoWiring(unittest.TestCase):
         release = pipeline.split('fun release() {', 1)[1]
         self.assertIn('synchronized(codecControlLock)', release)
 
+    def test_workload_and_learning_use_every_dependent_destination_media(self):
+        engine = (CAP / 'DualOutputEngine.kt').read_text()
+        workload = engine.split('private fun adaptSpeculativeWork(', 1)[1].split('private var admittedEncoders', 1)[0]
+        self.assertIn('val mediaReady = groupMediaReady(pipeline.id)', workload)
+        self.assertIn('measured.recoveryClear && timestamp.recoveryClear && mediaReady', workload)
+        self.assertIn('if (timestamp.recoveryClear && mediaReady) measured.state else RuntimeWorkloadEvidence.State.UNKNOWN', workload)
+        self.assertIn('producing && (count > previous || measured.pressured)', workload)
+        validation = workload.split('asi.executeWorkload(evaluation,', 1)[1].split('}) { accepted ->', 1)[0]
+        self.assertIn('validate = { accepted ->', validation)
+        self.assertIn('budget.commandedSlots <= oldLimit', validation)
+        self.assertIn('groupMediaReady(pipeline.id)', validation)
+        self.assertIn('outputs[pipeline.id] === pipeline.output', validation)
+        group = engine.split('private fun groupMediaReady(', 1)[1].split('private fun sharedAutoMembers(', 1)[0]
+        self.assertIn('val group = groupFor(id)', group)
+        self.assertIn('!item.state.isTerminal', group)
+        self.assertIn('EncoderGroupMediaAssessment.ready(::members)', group)
+        self.assertIn('autoObservation(member.id, member.owner)', group)
+        self.assertIn('observed.generation == member.generation', group)
+        self.assertIn('EncoderGroupMembershipFence.current(before, members())', (CAP / 'EncoderGroupMediaAssessment.kt').read_text())
+
     def test_manual_ceiling_and_preference_are_retained(self):
         engine = (CAP / 'DualOutputEngine.kt').read_text()
         self.assertIn('requestedBitrateTargets[it.request.groupId] = it.request.requestedBps', engine)

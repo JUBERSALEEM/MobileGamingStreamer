@@ -659,7 +659,7 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
      * Holding the monitor makes retirement linearize with application:
      * when retire returns, no callback from this session can subsequently start. */
     @Synchronized fun executeWorkload(evaluation: WorkloadEvaluation, clock: () -> Long,
-        apply: (WorkloadEvaluation) -> Unit): Boolean {
+        validate: (WorkloadEvaluation) -> Boolean = { true }, apply: (WorkloadEvaluation) -> Unit): Boolean {
         val plan = evaluation.plan
         val now = clock()
         if (retired || !evaluation.accepted || plan.sessionId != sessionId ||
@@ -667,18 +667,29 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
             age(now, plan.atMs)?.let { it <= 15_000 } != true) return false
         // Policy history can advance even when an earlier command lost a race.
         // Compare increases with what was actually applied, not that history.
-        for ((id, next) in plan.groups) {
-            val ceiling = uncertainWorkload[id]
-            if (ceiling != null && (next.commandedFps > ceiling.fps || next.commandedSlots > ceiling.slots)) return false
-            val applied = appliedWorkloadGroups[id]
-            val increasing = next.commandedFps > (applied?.commandedFps ?: next.requestedFps) ||
-                next.commandedSlots > (applied?.commandedSlots ?: 2)
-            val input = latestGroups?.firstOrNull { it.id == id }
-            if (increasing && (!audioClear(now) || !memoryClear(now) || thermalRisk(now) != Risk.CLEAR ||
-                    captureHealthy != true || input == null || input.backpressured || !groupEvidenceClear(input, now) ||
-                    !forceRenderClear(id) || !fpsOutputEffect.clearForRecovery(id, now) || !bitrateOutputEffect.clearForRecovery(id, now) ||
-                    (if (input.sharesNetworkEncoder) effectiveNetwork(now) else independentNetworkRisk(now, id)) != Risk.CLEAR)) return false
+        fun permitted(at: Long): Boolean {
+            for ((id, next) in plan.groups) {
+                val ceiling = uncertainWorkload[id]
+                if (ceiling != null && (next.commandedFps > ceiling.fps || next.commandedSlots > ceiling.slots)) return false
+                val applied = appliedWorkloadGroups[id]
+                val increasing = next.commandedFps > (applied?.commandedFps ?: next.requestedFps) ||
+                    next.commandedSlots > (applied?.commandedSlots ?: 2)
+                val input = latestGroups?.firstOrNull { it.id == id }
+                if (increasing && (!audioClear(at) || !memoryClear(at) || thermalRisk(at) != Risk.CLEAR ||
+                        captureHealthy != true || input == null || input.backpressured || !groupEvidenceClear(input, at) ||
+                        !forceRenderClear(id) || !fpsOutputEffect.clearForRecovery(id, at) || !bitrateOutputEffect.clearForRecovery(id, at) ||
+                        (if (input.sharesNetworkEncoder) effectiveNetwork(at) else independentNetworkRisk(at, id)) != Risk.CLEAR)) return false
+            }
+            return true
         }
+        if (!permitted(now)) return false
+        // The actual owner can reject a now-invalid topology/evidence before
+        // any controls are touched. Reductions need not depend on recovery
+        // eligibility; the owner decides which commands require this check.
+        if (!try { validate(evaluation) } catch (_: Exception) { false }) return false
+        val checkedAt = clock()
+        if (retired || plan.sequence != prior.sequence || plan.sequence == appliedWorkloadSequence || checkedAt < now ||
+            age(checkedAt, plan.atMs)?.let { it <= 15_000 } != true || !permitted(checkedAt)) return false
         val changed = plan.groups.any { (id, group) ->
             val previous = appliedWorkloadGroups[id]
             previous != null && (previous.commandedFps != group.commandedFps || previous.commandedSlots != group.commandedSlots)
