@@ -47,13 +47,99 @@ class OutputFrameMailboxTest {
     @Test fun frameExpiringDuringGpuWaitIsNotPresentable() {
         val m = OutputFrameMailbox(); enqueue(m); val frame = m.take()!!
         assertTrue(m.presentable(frame, 2))
-        assertFalse(m.presentable(frame, OutputFrameMailbox.MAX_AGE_NS + 2))
+        // A slow GPU wait exceeding MAX_AGE_NS (250 ms) but within MAX_GPU_WAIT_NS (2,000 ms)
+        // must remain presentable because the frame was fresh when admitted at t=2.
+        assertTrue(m.presentable(frame, OutputFrameMailbox.MAX_AGE_NS + 2))
+        // Exceeding the bounded GPU completion budget (MAX_GPU_WAIT_NS) revokes presentation.
+        assertFalse(m.presentable(frame, OutputFrameMailbox.MAX_GPU_WAIT_NS + 3))
+        assertFalse(m.recordPresented(frame))
+        m.complete(frame)
+    }
+    @Test fun freshFrameCompletesAfterDelayedGpuWaitWithinGpuBudget() {
+        val m = OutputFrameMailbox()
+        val lease = m.acquire()!!
+        val capturedAt = 1_000L
+        val submittedAt = capturedAt + 10_000_000L // 10 ms capture-to-submit
+        val takenAt = submittedAt + 20_000_000L    // 20 ms queue wait (<= 250 ms MAX_AGE_NS)
+        m.publish(lease, 100L, submittedAt, capturedAt)
+        val frame = m.take()!!
+        assertTrue(m.presentable(frame, takenAt))
+        // Simulate 650 ms SwiftShader GPU fence wait (> 250 ms MAX_AGE_NS, <= 2,000 ms MAX_GPU_WAIT_NS)
+        val afterGpuNs = takenAt + 650_000_000L
+        assertTrue(m.presentable(frame, afterGpuNs))
+        assertTrue(m.recordPresented(frame))
         m.complete(frame)
     }
     @Test fun staleContentIsNotAdvertisedAsFreshAfterStall() {
         val m=OutputFrameMailbox();enqueue(m);val f=m.take()!!
-        assertFalse(m.presentable(f,OutputFrameMailbox.MAX_AGE_NS+2));m.complete(f)
+        assertFalse(m.presentable(f,OutputFrameMailbox.MAX_AGE_NS+2))
+        // Slow GPU drain after failing pre-GPU admission must never make a stale frame presentable.
+        assertFalse(m.presentable(f,OutputFrameMailbox.MAX_AGE_NS+10))
+        assertFalse(m.recordPresented(f))
+        m.complete(f)
         enqueue(m,OutputFrameMailbox.MAX_AGE_NS+3);assertTrue(m.presentable(m.take()!!,OutputFrameMailbox.MAX_AGE_NS+4))
+    }
+    @Test fun staleCaptureFrameAtSubmissionIsRejectedEvenWhenDequeuedImmediately() {
+        val m = OutputFrameMailbox()
+        val lease = m.acquire()!!
+        val capturedAt = 1_000L
+        val submittedAt = capturedAt + OutputFrameMailbox.MAX_AGE_NS + 1L
+        m.publish(lease, 50L, submittedAt, capturedAt)
+        val frame = m.take()!!
+        assertFalse(m.presentable(frame, submittedAt + 1L))
+        assertFalse(m.recordPresented(frame))
+        m.complete(frame)
+    }
+    @Test fun retiredGenerationDuringGpuWaitCannotPresentOldFrames() {
+        val m = OutputFrameMailbox(); enqueue(m, 10L); val frame = m.take()!!
+        assertTrue(m.presentable(frame, 12L))
+        m.close()
+        assertFalse(m.presentable(frame, 20L))
+        assertFalse(m.recordPresented(frame))
+        m.complete(frame)
+        assertNull(m.acquire())
+    }
+    @Test fun gpuWaitFailureClosesMailboxBeforeReuseAndNeverSignalsPresentation() {
+        val m = OutputFrameMailbox(); enqueue(m, 10L); val frame = m.take()!!
+        assertTrue(m.presentable(frame, 12L))
+        // Consumer GPU failure closes mailbox BEFORE returning lease in finally {}
+        m.close()
+        assertFalse(m.presentable(frame, 20L))
+        assertFalse(m.recordPresented(frame))
+        m.complete(frame)
+        assertNull(m.acquire())
+        assertEquals(0, m.owned())
+    }
+    @Test fun presentationTimestampsRemainStrictlyMonotonic() {
+        val m = OutputFrameMailbox()
+        val l1 = m.acquire()!!; m.publish(l1, 100L, 100L)
+        val f1 = m.take()!!
+        assertTrue(m.presentable(f1, 110L))
+        assertTrue(m.presentable(f1, 120L))
+        assertTrue(m.recordPresented(f1))
+        m.complete(f1)
+
+        // Equal timestamp must be rejected.
+        val lSame = m.acquire()!!; m.publish(lSame, 100L, 130L)
+        val fSame = m.take()!!
+        assertFalse(m.presentable(fSame, 140L))
+        assertFalse(m.recordPresented(fSame))
+        m.complete(fSame)
+
+        // Older timestamp must be rejected.
+        val lOlder = m.acquire()!!; m.publish(lOlder, 90L, 150L)
+        val fOlder = m.take()!!
+        assertFalse(m.presentable(fOlder, 160L))
+        assertFalse(m.recordPresented(fOlder))
+        m.complete(fOlder)
+
+        // Strictly newer timestamp must be accepted.
+        val lNewer = m.acquire()!!; m.publish(lNewer, 101L, 170L)
+        val fNewer = m.take()!!
+        assertTrue(m.presentable(fNewer, 180L))
+        assertTrue(m.presentable(fNewer, 190L))
+        assertTrue(m.recordPresented(fNewer))
+        m.complete(fNewer)
     }
     @Test fun closeWakesIdleConsumerWithoutPolling() {
         val m=OutputFrameMailbox();val started=CountDownLatch(1); val done=CountDownLatch(1)

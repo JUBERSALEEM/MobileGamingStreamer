@@ -49,7 +49,9 @@ internal class IsolatedEncoderSurface(
         } finally { GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0) }
     }
     /** Called only on the producer owner. Never waits for a consumer or a free slot. */
-    fun submit(ptsNs: Long, draw: () -> Boolean): Boolean {
+    fun submit(ptsNs: Long, draw: () -> Boolean): Boolean =
+        submit(ptsNs, null, draw)
+    fun submit(ptsNs: Long, capturedAtNs: Long? = null, draw: () -> Boolean): Boolean {
         val lease = mailbox.acquire() ?: run {
             Probe.record(Probe.Stage.ENCODER_BACKPRESSURED, lane = diagnosticLane)
             return false
@@ -62,7 +64,8 @@ internal class IsolatedEncoderSurface(
             check(fence != EGL15.EGL_NO_SYNC) { "Encoder handoff fence unavailable" }
             fences[lease.slot] = fence
             GLES20.glFlush()
-            mailbox.publish(lease, ptsNs, System.nanoTime())
+            val submittedNs = System.nanoTime()
+            mailbox.publish(lease, ptsNs, submittedNs, capturedAtNs ?: submittedNs)
             published = true
             return true
         } finally {
@@ -130,13 +133,14 @@ internal class IsolatedEncoderSurface(
             val identity = FloatArray(16).also { android.opengl.Matrix.setIdentityM(it, 0) }
             while (true) {
                 val frame = mailbox.take() ?: break
+                val takenAtNs = System.nanoTime()
                 try {
                     val sync = checkNotNull(fences[frame.lease.slot])
                     val waitAt = Probe.start()
                     check(EGL15.eglWaitSync(display, sync, 0))
                     Probe.record(Probe.Stage.GPU_PRODUCER_WAIT, waitAt, lane = diagnosticLane)
                     // Expired or old-rotation frames are drained, not presented as fresh.
-                    if (mailbox.presentable(frame, System.nanoTime())) {
+                    if (mailbox.presentable(frame, takenAtNs)) {
                         program.draw(textures[frame.lease.slot], identity, 0f, 0f, 1f, 1f,
                             width, height, 0, 0, width, height)
                         awaitConsumerGpu() // fence completion, not an unscoped queue drain
@@ -149,8 +153,10 @@ internal class IsolatedEncoderSurface(
                             val swapAt = Probe.start()
                             check(EGL14.eglSwapBuffers(display, window))
                             Probe.record(Probe.Stage.EGL_PRESENT, swapAt, lane = diagnosticLane, ptsNs = frame.ptsNs)
-                            presented.incrementAndGet()
-                            onPresented(frame.ptsNs)
+                            if (mailbox.recordPresented(frame)) {
+                                presented.incrementAndGet()
+                                onPresented(frame.ptsNs)
+                            }
                         } else {
                             Probe.record(Probe.Stage.ENCODER_STALE, lane = diagnosticLane)
                         }

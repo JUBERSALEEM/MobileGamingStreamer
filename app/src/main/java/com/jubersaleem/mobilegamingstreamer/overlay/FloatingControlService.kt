@@ -204,6 +204,7 @@ class FloatingControlService : Service() {
     private var destinationLabel: TextView? = null
     private var chatSectionView: View? = null
     private var lastVitalsMs = 0L
+    private var lastAcceptedStatusOwner: String? = null
 
     private val broadcastReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -224,12 +225,30 @@ class FloatingControlService : Service() {
                 }
                 return
             }
-            if (intent.hasExtra(RtmpBroadcastService.EXTRA_STATUS_OWNER) &&
-                !com.jubersaleem.mobilegamingstreamer.capture.StatusObservationFence.current(
-                    intent.getStringExtra(RtmpBroadcastService.EXTRA_STATUS_OWNER),
-                    com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.statusOwnerId)) return
+            val currentOwner = com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.statusOwnerId
+            val observedOwner = intent.getStringExtra(RtmpBroadcastService.EXTRA_STATUS_OWNER)
+            val incomingWallStart = intent.getLongExtra(RtmpBroadcastService.EXTRA_STATUS_SESSION_WALL_START, 0L)
+            val incomingActive = intent.getBooleanExtra(RtmpBroadcastService.EXTRA_STATUS_ACTIVE, false)
+            val broadcastOwnsCapture = com.jubersaleem.mobilegamingstreamer.capture.CaptureOwnership.gate.holder() ==
+                com.jubersaleem.mobilegamingstreamer.capture.CaptureOwner.BROADCAST
+            if (lastAcceptedStatusOwner != null && lastAcceptedStatusOwner != currentOwner) {
+                fpsSnapshot.clear()
+            }
+            if (!com.jubersaleem.mobilegamingstreamer.capture.StatusObservationFence.acceptsBroadcast(
+                    hasOwnerExtra = intent.hasExtra(RtmpBroadcastService.EXTRA_STATUS_OWNER),
+                    observedOwner = observedOwner,
+                    currentOwner = currentOwner,
+                    lastAcceptedOwner = lastAcceptedStatusOwner,
+                    incomingWallStart = incomingWallStart,
+                    currentWallStart = sessionWallStart,
+                    incomingActive = incomingActive,
+                    currentActive = broadcastActive || directLiveConfirmed,
+                    broadcastOwnsCapture = broadcastOwnsCapture)) return
+            if (com.jubersaleem.mobilegamingstreamer.capture.StatusObservationFence.current(observedOwner, currentOwner)) {
+                lastAcceptedStatusOwner = currentOwner
+            }
             displayedAttempt = intent.getStringExtra(StartupPipeline.EXTRA_ATTEMPT)?.takeIf { it.isNotBlank() }
-            broadcastActive = intent.getBooleanExtra(RtmpBroadcastService.EXTRA_STATUS_ACTIVE, false)
+            broadcastActive = incomingActive
             broadcastMessage = intent.getStringExtra(RtmpBroadcastService.EXTRA_STATUS_MESSAGE) ?: "Broadcast status updated"
             micSource = intent.getIntExtra(RtmpBroadcastService.EXTRA_STATUS_MIC_SOURCE, AudioRouteLabels.SOURCE_NONE)
             broadcastStarting = !broadcastActive && isStartingBroadcastMessage(broadcastMessage)
@@ -241,7 +260,7 @@ class FloatingControlService : Service() {
             abrProof = intent.getStringExtra(RtmpBroadcastService.EXTRA_STATUS_ABR_PROOF) ?: abrProof
             streamAudioMuted = intent.getBooleanExtra(RtmpBroadcastService.EXTRA_STATUS_STREAM_MUTED, false)
             micMuted = intent.getBooleanExtra(RtmpBroadcastService.EXTRA_STATUS_MIC_MUTED, false)
-            fpsSnapshot.observe(com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.statusOwnerId,
+            fpsSnapshot.observe(observedOwner.orEmpty(),
                 intent.getIntExtra(RtmpBroadcastService.EXTRA_STATUS_FPS, 0),
                 intent.getLongExtra(RtmpBroadcastService.EXTRA_STATUS_FPS_AT, 0L))
             reconnectsPrimary = intent.getIntExtra(RtmpBroadcastService.EXTRA_STATUS_RECONNECTS_PRIMARY, 0)
@@ -1566,6 +1585,9 @@ class FloatingControlService : Service() {
             prefs.getString(RtmpBroadcastService.KEY_STATUS_OWNER, null),
             com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.statusOwnerId)
         val sessionFresh = ownerCurrent && observation == com.jubersaleem.mobilegamingstreamer.capture.ServiceHeartbeatObservation.State.ACTIVE
+        if (ownerCurrent) {
+            lastAcceptedStatusOwner = com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.statusOwnerId
+        }
         broadcastActive = sessionFresh
         val broadcastOwnsCapture = com.jubersaleem.mobilegamingstreamer.capture.CaptureOwnership.gate.holder() ==
             com.jubersaleem.mobilegamingstreamer.capture.CaptureOwner.BROADCAST
@@ -1575,8 +1597,10 @@ class FloatingControlService : Service() {
             displayedAttempt = prefs.getString(StartupPipeline.ATTEMPT, null)?.takeIf { it.isNotBlank() }
         broadcastMessage = if (savedActive && !sessionFresh) {
             "Broadcast status unavailable; waiting for service update"
-        } else {
+        } else if (ownerCurrent) {
             prefs.getString(RtmpBroadcastService.KEY_MESSAGE, "Broadcast setup ready") ?: "Broadcast setup ready"
+        } else {
+            "Broadcast setup ready"
         }
         // An observer must not rewrite service-owned state on a delayed heartbeat.
         if (!prefs.getBoolean(RtmpBroadcastService.KEY_ACTIVE, false) &&
@@ -1585,38 +1609,42 @@ class FloatingControlService : Service() {
         }
         broadcastStarting = !broadcastActive && isStartingBroadcastMessage(broadcastMessage)
         // N5/N6: last-known dashboard truth while the overlay recreates.
-        outputsLine = prefs.getString(RtmpBroadcastService.KEY_OUTPUTS_LINE, "").orEmpty()
-        requestedBitrate = prefs.getInt(RtmpBroadcastService.KEY_REQUESTED_BITRATE, 0)
-        appliedBitrate = prefs.getInt(RtmpBroadcastService.KEY_APPLIED_BITRATE, 0)
-        measuredBitrate = prefs.getLong(RtmpBroadcastService.KEY_MEASURED_BITRATE, 0L)
-        abrProof = prefs.getString(RtmpBroadcastService.KEY_ABR_PROOF, "").orEmpty()
+        outputsLine = if (ownerCurrent) prefs.getString(RtmpBroadcastService.KEY_OUTPUTS_LINE, "").orEmpty() else ""
+        requestedBitrate = if (ownerCurrent) prefs.getInt(RtmpBroadcastService.KEY_REQUESTED_BITRATE, 0) else 0
+        appliedBitrate = if (ownerCurrent) prefs.getInt(RtmpBroadcastService.KEY_APPLIED_BITRATE, 0) else 0
+        measuredBitrate = if (ownerCurrent) prefs.getLong(RtmpBroadcastService.KEY_MEASURED_BITRATE, 0L) else 0L
+        abrProof = if (ownerCurrent) prefs.getString(RtmpBroadcastService.KEY_ABR_PROOF, "").orEmpty() else ""
         if (ownerCurrent) fpsSnapshot.observe(
             com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.statusOwnerId,
             prefs.getInt(RtmpBroadcastService.KEY_OUTPUT_FPS, 0),
             prefs.getLong(RtmpBroadcastService.KEY_OUTPUT_FPS_AT, 0L))
         else fpsSnapshot.clear()
         prefsResolution = if (ownerCurrent) prefs.getString(RtmpBroadcastService.KEY_OUTPUT_RESOLUTION, "").orEmpty() else ""
-        reconnectsPrimary = prefs.getInt(RtmpBroadcastService.KEY_RECONNECTS_PRIMARY, 0)
-        reconnectsSecondary = prefs.getInt(RtmpBroadcastService.KEY_RECONNECTS_SECONDARY, 0)
-        droppedVideo = prefs.getLong(RtmpBroadcastService.KEY_DROPPED_VIDEO, 0L)
-        droppedAudio = prefs.getLong(RtmpBroadcastService.KEY_DROPPED_AUDIO, 0L)
-        secondaryDroppedVideo = prefs.getLong(RtmpBroadcastService.KEY_SECONDARY_DROPPED_VIDEO, 0L)
-        secondaryDroppedAudio = prefs.getLong(RtmpBroadcastService.KEY_SECONDARY_DROPPED_AUDIO, 0L)
-        statsConcurrent = prefs.getLong(RtmpBroadcastService.KEY_STATS_CONCURRENT, -1L)
-        statsTotal = prefs.getLong(RtmpBroadcastService.KEY_STATS_TOTAL, -1L)
-        statsLikes = prefs.getLong(RtmpBroadcastService.KEY_STATS_LIKES, -1L)
-        statsAt = prefs.getLong(RtmpBroadcastService.KEY_STATS_AT, 0L)
+        reconnectsPrimary = if (ownerCurrent) prefs.getInt(RtmpBroadcastService.KEY_RECONNECTS_PRIMARY, 0) else 0
+        reconnectsSecondary = if (ownerCurrent) prefs.getInt(RtmpBroadcastService.KEY_RECONNECTS_SECONDARY, 0) else 0
+        droppedVideo = if (ownerCurrent) prefs.getLong(RtmpBroadcastService.KEY_DROPPED_VIDEO, 0L) else 0L
+        droppedAudio = if (ownerCurrent) prefs.getLong(RtmpBroadcastService.KEY_DROPPED_AUDIO, 0L) else 0L
+        secondaryDroppedVideo = if (ownerCurrent) prefs.getLong(RtmpBroadcastService.KEY_SECONDARY_DROPPED_VIDEO, 0L) else 0L
+        secondaryDroppedAudio = if (ownerCurrent) prefs.getLong(RtmpBroadcastService.KEY_SECONDARY_DROPPED_AUDIO, 0L) else 0L
+        statsConcurrent = if (ownerCurrent) prefs.getLong(RtmpBroadcastService.KEY_STATS_CONCURRENT, -1L) else -1L
+        statsTotal = if (ownerCurrent) prefs.getLong(RtmpBroadcastService.KEY_STATS_TOTAL, -1L) else -1L
+        statsLikes = if (ownerCurrent) prefs.getLong(RtmpBroadcastService.KEY_STATS_LIKES, -1L) else -1L
+        statsAt = if (ownerCurrent) prefs.getLong(RtmpBroadcastService.KEY_STATS_AT, 0L) else 0L
         ytQuotaUnits = prefs.getInt(RtmpBroadcastService.KEY_YT_QUOTA_UNITS, 0)
-        sessionWallStart = prefs.getLong(RtmpBroadcastService.KEY_SESSION_WALL_START, 0L)
+        sessionWallStart = if (ownerCurrent) prefs.getLong(RtmpBroadcastService.KEY_SESSION_WALL_START, 0L) else 0L
         // Recreated overlays must recover the lifecycle truth too, or a live
         // stream would show STARTING and no TIME until the next status update.
-        directLiveConfirmed = prefs.getBoolean(RtmpBroadcastService.KEY_DIRECT_LIVE_CONFIRMED, false)
-        liveStartMs = prefs.getLong(RtmpBroadcastService.KEY_LIVE_START, 0L)
-        directPhase = prefs.getString(
-            RtmpBroadcastService.KEY_DIRECT_PHASE,
+        directLiveConfirmed = ownerCurrent && prefs.getBoolean(RtmpBroadcastService.KEY_DIRECT_LIVE_CONFIRMED, false)
+        liveStartMs = if (ownerCurrent) prefs.getLong(RtmpBroadcastService.KEY_LIVE_START, 0L) else 0L
+        directPhase = if (ownerCurrent) {
+            prefs.getString(
+                RtmpBroadcastService.KEY_DIRECT_PHASE,
+                com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle.DirectPhase.IDLE
+            ) ?: com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle.DirectPhase.IDLE
+        } else {
             com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle.DirectPhase.IDLE
-        ) ?: com.jubersaleem.mobilegamingstreamer.direct.DirectLifecycle.DirectPhase.IDLE
-        directPhaseDetail = prefs.getString(RtmpBroadcastService.KEY_DIRECT_DETAIL, "").orEmpty()
+        }
+        directPhaseDetail = if (ownerCurrent) prefs.getString(RtmpBroadcastService.KEY_DIRECT_DETAIL, "").orEmpty() else ""
         renderBroadcastState()
         renderDashboard()
         renderSession()

@@ -42,10 +42,16 @@ class IsolatedEncoderSurfaceTest {
             return Target(names[0],consumer,surface,window,frame)
         }
         val a=target();val b=target();val sampled=OutputGlProgram().also { assertTrue(it.build()) }
-        val blocked=CountDownLatch(1);val unblock=CountDownLatch(1);val healthy=CountDownLatch(1)
+        val blocked=CountDownLatch(1);val unblock=CountDownLatch(1);val healthy=CountDownLatch(1);val healthyNext=CountDownLatch(1)
+        val fastPresentedPts=java.util.concurrent.CopyOnWriteArrayList<Long>()
+        val slowPresentedPts=java.util.concurrent.CopyOnWriteArrayList<Long>()
         val error=AtomicReference<String?>(null)
-        val slow=IsolatedEncoderSurface(d,config,ctx,a.window,32,32,{blocked.countDown();unblock.await()},{error.set("slow worker failed")})
-        val fast=IsolatedEncoderSurface(d,config,ctx,b.window,32,32,{healthy.countDown()},{error.set("fast worker failed")})
+        val slow=IsolatedEncoderSurface(d,config,ctx,a.window,32,32,{pts->slowPresentedPts.add(pts);blocked.countDown();unblock.await()},{error.set("slow worker failed")})
+        val fast=IsolatedEncoderSurface(d,config,ctx,b.window,32,32,{pts->
+            fastPresentedPts.add(pts)
+            if (pts == 1L) healthy.countDown()
+            if (pts == 4L) healthyNext.countDown()
+        },{error.set("fast worker failed")})
         fun draw(red:Boolean):Boolean { GLES20.glClearColor(if(red)1f else 0f,if(red)0f else 1f,0f,1f);GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT);return true }
         fun verify(target:Target,red:Boolean) {
             assertTrue(target.frame.await(3,TimeUnit.SECONDS))
@@ -60,9 +66,28 @@ class IsolatedEncoderSurfaceTest {
             assertTrue(fast.submit(1) { draw(false) });assertTrue(healthy.await(3,TimeUnit.SECONDS))
             assertEquals(ctx,EGL14.eglGetCurrentContext());assertNull(error.get())
             verify(a,true);verify(b,false)
+            // Stale capture provenance and non-monotonic timestamps are drained without presentation,
+            // while subsequent fresh monotonic frames on the healthy sibling continue to present.
+            val staleCapturedAtNs = System.nanoTime() - OutputFrameMailbox.MAX_AGE_NS - 50_000_000L
+            assertTrue(fast.submit(2, staleCapturedAtNs) { draw(true) })
+            assertTrue(fast.submit(1) { draw(true) })
+            // Wait briefly if mailbox is full from the two drained frames, then submit fresh frame 4.
+            var submittedFresh4 = false
+            val deadlineNs = System.nanoTime() + TimeUnit.SECONDS.toNanos(3)
+            while (!submittedFresh4 && System.nanoTime() < deadlineNs) {
+                submittedFresh4 = fast.submit(4) { draw(false) }
+                if (!submittedFresh4) Thread.sleep(10)
+            }
+            assertTrue(submittedFresh4)
+            assertTrue(healthyNext.await(3,TimeUnit.SECONDS))
+            assertEquals(listOf(1L, 4L), fastPresentedPts.toList())
+            assertEquals(2L, fast.presentedFrames())
             // Pending old-configuration content is invalidated before the consumer resumes.
             slow.invalidate();slow.retireProducer();fast.retireProducer();unblock.countDown()
             slow.awaitCompletion();fast.awaitCompletion();assertNull(error.get())
+            assertEquals(listOf(1L), slowPresentedPts.toList())
+            assertEquals(1L, slow.presentedFrames())
+            assertFalse(slow.submit(5) { draw(true) })
         } finally {
             slow.retireProducer();fast.retireProducer();unblock.countDown()
             slow.awaitCompletion();fast.awaitCompletion()

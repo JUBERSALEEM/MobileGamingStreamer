@@ -463,6 +463,8 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private var lastAcceptedStatusOwner: String? = null
+
     private val broadcastStatusReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent?.action != RtmpBroadcastService.ACTION_STATUS) return
@@ -472,6 +474,28 @@ class MainActivity : ComponentActivity() {
                 (broadcastActive || com.jubersaleem.mobilegamingstreamer.capture.CaptureOwnership.gate.holder() ==
                     com.jubersaleem.mobilegamingstreamer.capture.CaptureOwner.BROADCAST)) return
             if (intent.hasExtra(RtmpBroadcastService.EXTRA_STATUS_SESSION_WALL_START)) {
+                val currentOwner = com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.statusOwnerId
+                val observedOwner = intent.getStringExtra(RtmpBroadcastService.EXTRA_STATUS_OWNER)
+                val incomingWallStart = intent.getLongExtra(RtmpBroadcastService.EXTRA_STATUS_SESSION_WALL_START, 0L)
+                val incomingActive = intent.getBooleanExtra(RtmpBroadcastService.EXTRA_STATUS_ACTIVE, false)
+                val broadcastOwnsCapture = com.jubersaleem.mobilegamingstreamer.capture.CaptureOwnership.gate.holder() ==
+                    com.jubersaleem.mobilegamingstreamer.capture.CaptureOwner.BROADCAST
+                if (lastAcceptedStatusOwner != null && lastAcceptedStatusOwner != currentOwner) {
+                    fpsSnapshot.clear()
+                }
+                if (!com.jubersaleem.mobilegamingstreamer.capture.StatusObservationFence.acceptsBroadcast(
+                        hasOwnerExtra = intent.hasExtra(RtmpBroadcastService.EXTRA_STATUS_OWNER),
+                        observedOwner = observedOwner,
+                        currentOwner = currentOwner,
+                        lastAcceptedOwner = lastAcceptedStatusOwner,
+                        incomingWallStart = incomingWallStart,
+                        currentWallStart = sessionWallStart,
+                        incomingActive = incomingActive,
+                        currentActive = broadcastActive || directLiveConfirmed,
+                        broadcastOwnsCapture = broadcastOwnsCapture)) return
+                if (com.jubersaleem.mobilegamingstreamer.capture.StatusObservationFence.current(observedOwner, currentOwner)) {
+                    lastAcceptedStatusOwner = currentOwner
+                }
                 val reportedAttempt = intent.getStringExtra(StartupPipeline.EXTRA_ATTEMPT)?.takeIf { it.isNotBlank() }
                 if (displayedControlAttempt != null && displayedControlAttempt != reportedAttempt && pushLiveInFlight) {
                     pushLiveInFlight = false; pendingPushEncoding = null

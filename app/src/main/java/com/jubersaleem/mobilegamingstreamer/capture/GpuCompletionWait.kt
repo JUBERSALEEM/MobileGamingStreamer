@@ -5,7 +5,8 @@ package com.jubersaleem.mobilegamingstreamer.capture
  */
 internal object GpuCompletionWait {
     enum class Result { SIGNALED, TIMEOUT, FAILED }
-    fun await(wait: (Long) -> Result, nowNs: () -> Long, budgetNs: Long = 2_000_000_000L): Boolean {
+    const val DEFAULT_BUDGET_NS = 2_000_000_000L
+    fun await(wait: (Long) -> Result, nowNs: () -> Long, budgetNs: Long = DEFAULT_BUDGET_NS): Boolean {
         val start = nowNs()
         while (true) {
             val remaining = budgetNs - (nowNs() - start)
