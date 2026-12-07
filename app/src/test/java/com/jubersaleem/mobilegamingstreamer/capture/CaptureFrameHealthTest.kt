@@ -5,8 +5,7 @@ class CaptureFrameHealthTest {
     @Test fun callbacksWithSameTimestampNeverProveFreshness() {
         val h = CaptureFrameHealth(0)
         assertTrue(h.acquired(10, 0, true))
-        assertFalse(h.acquired(10, 100, true))
-        assertFalse(h.acquired(10, 10_100, true))
+        for (now in 100L..10_100L step 500) assertFalse(h.acquired(10, now, true))
         assertEquals(CaptureFrameHealth.State.STALLED, h.tick(10_100))
         assertFalse(h.acquired(11, 10_101, true))
     }
@@ -34,6 +33,29 @@ class CaptureFrameHealthTest {
         assertFalse(h.acquired(1002, 99, true))
         assertEquals(CaptureFrameHealth.State.WAITING_FOR_FRESH_FRAME, h.state)
         assertTrue(h.acquired(1002, 105, true))
+    }
+    @Test fun sparseDuplicateCallbacksAndInvalidClocksAreNotAContinuousStall() {
+        val h = CaptureFrameHealth(0)
+        assertFalse(h.acquired(0, 0, true))
+        assertEquals(CaptureFrameHealth.State.WAITING_FOR_FRESH_FRAME, h.state)
+        assertTrue(h.acquired(1000, 1, true))
+        assertFalse(h.acquired(1000, 100, true))
+        assertFalse(h.acquired(1000, 10_100, true))
+        assertEquals(CaptureFrameHealth.State.QUIET, h.tick(10_100))
+        assertFalse(h.acquired(-1, 10_200, true))
+        assertFalse(h.acquired(-1, 20_300, true))
+        assertEquals(CaptureFrameHealth.State.WAITING_FOR_FRESH_FRAME, h.tick(20_300))
+    }
+    @Test fun continuousRepeatedRegressedTimestampStallsButAdvancingResetClockIsUnknown() {
+        val h = CaptureFrameHealth(0); assertTrue(h.acquired(10_000, 0, true))
+        for (now in 100L..10_100L step 500) assertFalse(h.acquired(9_000, now, true))
+        assertEquals(CaptureFrameHealth.State.STALLED, h.tick(10_100))
+        val resetting = CaptureFrameHealth(0); assertTrue(resetting.acquired(1_000_000, 0, true))
+        for (now in 100L..20_100L step 500) {
+            assertFalse(resetting.acquired(now, now, true))
+            assertEquals(CaptureFrameHealth.State.WAITING_FOR_FRESH_FRAME, resetting.tick(now))
+        }
+        assertTrue(resetting.acquired(1_000_001, 20_101, true))
     }
     @Test fun stoppingAndStoppedCannotBeResurrectedByLateCallbacks() {
         val h = CaptureFrameHealth(0); h.stopping(); h.resizing()

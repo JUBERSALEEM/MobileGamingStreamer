@@ -12,28 +12,39 @@ internal class CaptureFrameHealth(private val startedMs: Long) {
     private var lastProgressMs = startedMs
     private var duplicateSinceMs: Long? = null
     private var duplicateAtMs: Long? = null
+    private var duplicateTimestamp: Long? = null
+    private fun clearDuplicate() { duplicateSinceMs = null; duplicateAtMs = null; duplicateTimestamp = null }
     fun resizing() {
-        if (state != State.STOPPED && state != State.STOPPING && state != State.STALLED)
+        if (state != State.STOPPED && state != State.STOPPING && state != State.STALLED) {
+            clearDuplicate()
             state = State.WAITING_FOR_FRESH_FRAME
+        }
     }
     fun acquired(timestampNs: Long, nowMs: Long, afterResizeBoundary: Boolean): Boolean {
         if (state in terminal || !afterResizeBoundary) return false
-        // A new callback is not a new frame when the producer clock is invalid
-        // or moves backwards. Retain the previous high-water mark until the
-        // producer advances past it or the capture owner creates a new generation.
-        if (timestampNs < 0 || nowMs < lastProgressMs || producerTimestamp?.let { timestampNs < it } == true) {
-            duplicateSinceMs = null; duplicateAtMs = null
+        // Zero/negative timestamps and backwards observation clocks cannot
+        // establish capture progress or a timestamp stall.
+        if (timestampNs <= 0 || nowMs < lastProgressMs) {
+            clearDuplicate()
             state = State.WAITING_FOR_FRESH_FRAME
             return false
         }
-        if (producerTimestamp == timestampNs) {
-            if (duplicateSinceMs == null) duplicateSinceMs = nowMs
+        val highWater = producerTimestamp
+        if (highWater != null && timestampNs <= highWater) {
+            // A reset clock may advance below the prior high-water mark. It
+            // remains UNKNOWN, not a stall; only a continuously repeated same
+            // timestamp with bounded callback gaps establishes non-progress.
+            val last = duplicateAtMs
+            if (duplicateTimestamp != timestampNs || last == null || nowMs < last || nowMs - last > 1_000L)
+                duplicateSinceMs = nowMs
+            duplicateTimestamp = timestampNs
             duplicateAtMs = nowMs
+            if (timestampNs < highWater) state = State.WAITING_FOR_FRESH_FRAME
             return false
         }
         producerTimestamp = timestampNs
         lastProgressMs = nowMs
-        duplicateSinceMs = null; duplicateAtMs = null
+        clearDuplicate()
         state = State.RUNNING
         return true
     }
