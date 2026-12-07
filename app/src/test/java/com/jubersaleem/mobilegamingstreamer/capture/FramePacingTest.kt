@@ -60,6 +60,25 @@ class FramePacingTest {
     }
 
     @Test
+    fun subMicrosecondClockIncreasesCannotRepeatCodecPts() {
+        var last = 4_999L
+        for (increment in listOf(1L, 999L, 0L)) {
+            val next = FramePacing.nextPresentationNs(last + increment, last)
+            assertTrue(next - last >= 1_000L)
+            assertTrue(next / 1_000L > last / 1_000L)
+            last = next
+        }
+    }
+
+    @Test
+    fun presentationClockExhaustionCannotWrapOrReuseTime() {
+        try {
+            FramePacing.nextPresentationNs(Long.MAX_VALUE, Long.MAX_VALUE - 999)
+            throw AssertionError("expected exhaustion")
+        } catch (_: IllegalArgumentException) { }
+    }
+
+    @Test
     fun aRunOfFramesIsStrictlyIncreasing() {
         var last = 0L
         var now = 1L

@@ -34,6 +34,11 @@ object FramePacing {
      * The presentation time for the next frame. Never earlier than the last
      * one, and strictly later by at least [MIN_STEP_NS].
      */
-    fun nextPresentationNs(nowNs: Long, lastPtsNs: Long): Long =
-        if (nowNs > lastPtsNs) nowNs else lastPtsNs + MIN_STEP_NS
+    fun nextPresentationNs(nowNs: Long, lastPtsNs: Long): Long {
+        // Codec and transport timestamps are truncated to microseconds. A
+        // positive but sub-microsecond increase can otherwise repeat the same
+        // PTS and make distinct frames impossible to correlate.
+        require(lastPtsNs <= Long.MAX_VALUE - MIN_STEP_NS) { "presentation clock exhausted" }
+        return maxOf(nowNs, lastPtsNs + MIN_STEP_NS)
+    }
 }
