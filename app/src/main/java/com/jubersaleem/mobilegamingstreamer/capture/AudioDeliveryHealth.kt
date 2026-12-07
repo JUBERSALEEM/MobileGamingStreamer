@@ -6,7 +6,8 @@ import com.pedro.rtmp.rtmp.DeliveryStats
  * These are not PCM-to-AAC lineage, intelligibility, A/V sync or receiver proof. */
 internal object AudioDeliveryHealth {
     data class Evidence(val atElapsedMs: Long, val capture: AudioCaptureProgress.State?,
-        val encoded: AudioEncodedProgress.State, val sourceGeneration: Long = 0)
+        val encoded: AudioEncodedProgress.State, val sourceGeneration: Long = 0,
+        val sourceBoundAtSocketMs: Long = -1)
     fun present(base: OutputAggregate.OutputStatus, required: Boolean, evidence: Evidence?,
         stats: DeliveryStats.Snapshot?, nowElapsedMs: Long, nowSocketMs: Long,
         codecMatch: SharedCodecSocketLineage.Match? = null, destinationSlot: Int = -1): OutputAggregate.OutputStatus {
@@ -22,6 +23,8 @@ internal object AudioDeliveryHealth {
             stats?.lastAudioMediaPtsUs == null || stats.lastAudioMediaMs == null -> "Destination AAC socket writes not observed"
             nowSocketMs < stats.lastAudioMediaMs || nowSocketMs - stats.lastAudioMediaMs >= 10_000 -> "Destination AAC socket writes stale or inconsistent"
             codecMatch == null || destinationSlot < 0 || codecMatch.destinationSlot != destinationSlot ||
+                evidence.sourceBoundAtSocketMs < 0 || evidence.sourceBoundAtSocketMs > nowSocketMs ||
+                codecMatch.encodedAtMs <= evidence.sourceBoundAtSocketMs ||
                 codecMatch.media != SharedCodecSocketLineage.Media.AUDIO || codecMatch.encoderOwnerId <= 0 ||
                 codecMatch.senderGeneration != stats.generation || codecMatch.codecPtsUs != stats.lastAudioMediaPtsUs ||
                 codecMatch.socketWriteAtMs != stats.lastAudioMediaMs || stats.event != DeliveryStats.Event.PUBLISH_ACCEPTED ||

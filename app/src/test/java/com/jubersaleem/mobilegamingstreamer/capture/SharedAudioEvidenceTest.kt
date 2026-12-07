@@ -52,8 +52,34 @@ class SharedAudioEvidenceTest {
         assertEquals(current, tracker.snapshot())
     }
 
+    @Test fun replacementRequiresCodecOutputStrictlyAfterNewInputBinding() {
+        var now = 1000L
+        val owner = Any(); val tracker = SharedAudioEvidence<Any> { now }
+        val stats = DeliveryStats { now }; stats.reset(); stats.event(DeliveryStats.Event.PUBLISH_ACCEPTED)
+        val lineage = SharedCodecSocketLineage(1, media = SharedCodecSocketLineage.Media.AUDIO)
+        tracker.bind(owner, Any())
+        now = 1001; lineage.encoded(10, now); successfulPacketWrite(stats, false, mediaPtsUs = 10) { 100 }
+        val oldMatch = lineage.match(0, stats.snapshot(), now)!!
+        now = 1002; tracker.bind(owner, Any())
+        val evidence = tracker.sample(owner, 2000, { AudioCaptureProgress.State.LOCAL_PROGRESS },
+            { AudioEncodedProgress.State.LOCAL_PROGRESS })!!
+        val live = OutputAggregate.OutputStatus("a", OutputAggregate.OutputState.LIVE)
+        assertEquals(StreamHealth.UNKNOWN, AudioDeliveryHealth.present(live, true, evidence,
+            stats.snapshot(), 2000, now, oldMatch, 0).health)
+        // Equal clock milliseconds cannot establish ordering either.
+        lineage.encoded(11, now); successfulPacketWrite(stats, false, mediaPtsUs = 11) { 100 }
+        assertEquals(StreamHealth.UNKNOWN, AudioDeliveryHealth.present(live, true, evidence,
+            stats.snapshot(), 2000, now, lineage.match(0, stats.snapshot(), now), 0).health)
+        now = 1003; lineage.encoded(12, now); successfulPacketWrite(stats, false, mediaPtsUs = 12) { 100 }
+        assertEquals(OutputAggregate.OutputState.LIVE, AudioDeliveryHealth.present(live, true, evidence,
+            stats.snapshot(), 2000, now, lineage.match(0, stats.snapshot(), now), 0).state)
+        assertEquals(StreamHealth.UNKNOWN, AudioDeliveryHealth.present(live, true,
+            evidence.copy(sourceBoundAtSocketMs = -1), stats.snapshot(), 2000, now,
+            lineage.match(0, stats.snapshot(), now), 0).health)
+    }
+
     @Test fun sharedSocketsAreEvaluatedSeparatelyWithoutClearingVideoUncertainty() {
-        val tracker = SharedAudioEvidence<Any>(); val owner = Any()
+        val tracker = SharedAudioEvidence<Any> { 1000L }; val owner = Any()
         tracker.bind(owner, Any())
         val evidence = tracker.sample(owner, 1000, { AudioCaptureProgress.State.LOCAL_PROGRESS },
             { AudioEncodedProgress.State.LOCAL_PROGRESS })

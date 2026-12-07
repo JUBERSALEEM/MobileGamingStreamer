@@ -3,15 +3,15 @@ package com.jubersaleem.mobilegamingstreamer.capture
 /** Small service-owned fence for shared audio observations. It never owns or
  * starts an input. A replaced render owner or input cannot publish an in-flight
  * sample after invalidation. A sample is local progress, not PCM-to-AAC identity. */
-internal class SharedAudioEvidence<T : Any> {
-    private data class Binding<T>(val owner: Any, val input: T, val generation: Long)
+internal class SharedAudioEvidence<T : Any>(private val socketClockMs: () -> Long = { System.nanoTime() / 1_000_000L }) {
+    private data class Binding<T>(val owner: Any, val input: T, val generation: Long, val boundAtSocketMs: Long)
     private var nextGeneration = 0L
     private var binding: Binding<T>? = null
     private var latest: AudioDeliveryHealth.Evidence? = null
 
     @Synchronized fun bind(owner: Any, input: T) {
         nextGeneration++
-        binding = Binding(owner, input, nextGeneration)
+        binding = Binding(owner, input, nextGeneration, socketClockMs())
         latest = null
     }
 
@@ -37,7 +37,7 @@ internal class SharedAudioEvidence<T : Any> {
             // Out-of-order or duplicate samples must not replace newer evidence.
             if (latest?.let { now <= it.atElapsedMs } == true) return@synchronized null
             val codec = encoded()
-            AudioDeliveryHealth.Evidence(now, input, codec, start.generation).also { latest = it }
+            AudioDeliveryHealth.Evidence(now, input, codec, start.generation, start.boundAtSocketMs).also { latest = it }
         }
     }
 }

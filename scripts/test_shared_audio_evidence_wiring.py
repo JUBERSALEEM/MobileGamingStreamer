@@ -63,6 +63,18 @@ class SharedAudioWiring(unittest.TestCase):
         self.assertIn('sharedAudioEvidence.invalidate()', SERVICE.split('override fun onDestroy()', 1)[1])
         self.assertGreaterEqual(SERVICE.count('sharedAudioEvidence.invalidate()'), 7)
 
+    def test_both_paths_require_post_binding_aac_socket_evidence(self):
+        evidence = (CAP / 'SharedAudioEvidence.kt').read_text()
+        health = (CAP / 'AudioDeliveryHealth.kt').read_text()
+        dual = (CAP / 'DualOutputEngine.kt').read_text()
+        self.assertIn('System.nanoTime() / 1_000_000L', evidence)
+        self.assertIn('start.boundAtSocketMs', evidence)
+        self.assertIn('codecMatch.encodedAtMs <= evidence.sourceBoundAtSocketMs', health)
+        self.assertIn('sharedAudioEvidence.bind(video, audio)', SERVICE)
+        self.assertIn('audioEvidenceFence.bind(this, source)', dual)
+        self.assertIn('AudioDeliveryHealth.present(', dual)
+        self.assertIn('AudioDeliveryHealth.present(video, true, sharedAudioEvidence.snapshot()', SERVICE)
+
     def test_render_asi_and_service_use_fenced_observations(self):
         self.assertEqual(2, SERVICE.count('audioEvidence = { now -> sharedAudioEvidence.sample(this, now,'))
         self.assertIn('val audio = audioEvidence?.invoke(budgetAt)', SCENE)

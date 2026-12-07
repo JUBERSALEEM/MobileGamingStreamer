@@ -8,7 +8,7 @@ import org.junit.Test
 class AudioDeliveryHealthTest {
     private val live = OutputAggregate.OutputStatus("destination", OutputAggregate.OutputState.LIVE)
     private val progress = AudioDeliveryHealth.Evidence(1000, AudioCaptureProgress.State.LOCAL_PROGRESS,
-        AudioEncodedProgress.State.LOCAL_PROGRESS, 1)
+        AudioEncodedProgress.State.LOCAL_PROGRESS, 1, 0)
 
     @Test fun audioInputCodecAndEachSocketAreIndependentRequirements() {
         var now = 1000L
