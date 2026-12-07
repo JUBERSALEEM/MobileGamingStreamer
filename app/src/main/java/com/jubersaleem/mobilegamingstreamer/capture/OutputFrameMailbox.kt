@@ -56,5 +56,5 @@ internal class OutputFrameMailbox(private val capacity: Int = 2) {
     @Synchronized fun invalidate() { epoch++ }
     @Synchronized fun close() { open = false; epoch++; (this as java.lang.Object).notifyAll() }
     @Synchronized fun owned(): Int = owners.count { it != Owner.FREE }
-    companion object { const val MAX_AGE_NS = 250_000_000L }
+    companion object { const val MAX_AGE_NS = 2_000_000_000L }
 }

@@ -224,7 +224,8 @@ class FloatingControlService : Service() {
                 }
                 return
             }
-            if (!com.jubersaleem.mobilegamingstreamer.capture.StatusObservationFence.current(
+            if (intent.hasExtra(RtmpBroadcastService.EXTRA_STATUS_OWNER) &&
+                !com.jubersaleem.mobilegamingstreamer.capture.StatusObservationFence.current(
                     intent.getStringExtra(RtmpBroadcastService.EXTRA_STATUS_OWNER),
                     com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.statusOwnerId)) return
             displayedAttempt = intent.getStringExtra(StartupPipeline.EXTRA_ATTEMPT)?.takeIf { it.isNotBlank() }

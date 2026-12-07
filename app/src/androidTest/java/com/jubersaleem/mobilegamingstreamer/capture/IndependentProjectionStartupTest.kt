@@ -86,6 +86,7 @@ class IndependentProjectionStartupTest {
             assertTrue("Android stop callback not delivered", stopped.await(10, TimeUnit.SECONDS))
             assertTrue("capture detach failed", capture.suspendCapture().get(10, TimeUnit.SECONDS))
             assertTrue("engine terminated while capture was detached", capture.isRunning)
+            first.close()
             ProjectionProbeActivity.grant = null
             ProjectionProbeActivity.serviceReady = CountDownLatch(1)
             second = ActivityScenario.launch<ProjectionProbeActivity>(
