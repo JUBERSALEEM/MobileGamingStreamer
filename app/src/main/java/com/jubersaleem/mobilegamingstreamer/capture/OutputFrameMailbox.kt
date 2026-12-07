@@ -18,6 +18,13 @@ internal class OutputFrameMailbox(private val capacity: Int = 2) {
     @Volatile var backpressured = 0L; private set
     private var limit = capacity
     @Synchronized fun setLimit(slots: Int) { require(slots in 1..capacity); limit = slots }
+    /** Transactional pacing readback; a retired mailbox cannot be committed or restored. */
+    @Synchronized internal fun pacingLimit(): Int? = if (open) limit else null
+    @Synchronized internal fun setPacingLimit(slots: Int) {
+        check(open) { "mailbox retired" }
+        require(slots in 1..capacity)
+        limit = slots
+    }
     @Synchronized fun acquire(): Lease? {
         if (!open) return null
         if (owned() >= limit) { backpressured++; return null }

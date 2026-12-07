@@ -52,13 +52,16 @@ class ConsolidatedStreamingWiring(unittest.TestCase):
     def test_actual_encoded_admission_is_governed_on_both_routes_and_reported(self):
         independent = (JAVA/'capture/DualOutputEngine.kt').read_text()
         shared = (JAVA/'scene/ReferenceSceneSource.kt').read_text()
-        self.assertIn('workloadTargets[pipeline.id] = OutputPacingActuation.apply(', independent)
-        self.assertIn('budget, pipeline.presentation.mailbox', independent)
+        self.assertIn('OutputPacingActuation.applyBatch(changes)', independent)
+        self.assertIn('workloadTargets.putAll(submitted)', independent)
+        self.assertIn('budgets.getValue(pipeline.id), pipeline.presentation.mailbox', independent)
         self.assertIn('OutputPacingActuation.apply(', shared)
         self.assertIn('clock, plan.groups.getValue("shared")', shared)
         actuator = (JAVA/'capture/OutputPacingActuation.kt').read_text()
-        self.assertIn('mailbox?.setLimit(plan.commandedSlots)', actuator)
-        self.assertIn('clock.setFps(plan.commandedFps)', actuator)
+        self.assertIn('change.mailbox?.setPacingLimit(change.plan.commandedSlots)', actuator)
+        self.assertIn('change.clock.setFps(change.plan.commandedFps)', actuator)
+        self.assertIn('entry.change.clock.restore(entry.clock)', actuator)
+        self.assertIn('throw Failed(restored, error)', actuator)
         for source in (independent, shared):
             self.assertIn('asi.executeWorkload(evaluation,', source)
         self.assertIn('coordinator.executeSharedForceRender(publishedCaps.sessionId',

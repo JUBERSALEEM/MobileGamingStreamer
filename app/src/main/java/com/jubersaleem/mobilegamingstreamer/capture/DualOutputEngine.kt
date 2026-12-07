@@ -253,11 +253,11 @@ internal class DualOutputEngine(
         }.toMap()
         asi.executeWorkload(evaluation, { android.os.SystemClock.elapsedRealtime() }) { accepted ->
             val budgets = accepted.plan.groups
-            for (pipeline in active) budgets[pipeline.id]?.let { budget ->
-                workloadTargets[pipeline.id] = OutputPacingActuation.apply(
-                    outputClocks.getOrPut(pipeline.id) { OutputFrameClock(pipeline.output.fps) },
-                    budget, pipeline.presentation.mailbox)
-            }
+            val changes = active.map { pipeline -> OutputPacingActuation.Change(pipeline.id,
+                outputClocks.getOrPut(pipeline.id) { OutputFrameClock(pipeline.output.fps) },
+                budgets.getValue(pipeline.id), pipeline.presentation.mailbox) }
+            val submitted = OutputPacingActuation.applyBatch(changes)
+            workloadTargets.putAll(submitted)
             ThermalWorkloadMonitor.publishEncodedCaps(accepted.plan.sessionId, active.map { budgets.getValue(it.id).commandedFps })
             ThermalWorkloadMonitor.publishOutputs(explanations)
             previousBackpressure.keys.retainAll(observedBackpressure.keys)
@@ -1341,7 +1341,13 @@ internal class DualOutputEngine(
             // A static scene is not an animation. Preserve the repeat floor,
             // but do not wake every8ms merely because a scene context exists.
             val activePipelines = snapshot()
-            adaptSpeculativeWork(outputClocks, captureCadence)
+            try {
+                adaptSpeculativeWork(outputClocks, captureCadence)
+            } catch (failure: OutputPacingActuation.Failed) {
+                // executeWorkload has already fenced increases and marked the
+                // affected groups uncertain. Do not silently kill rendering.
+                Log.e(TAG, "Pacing application failed; controls restored=${failure.rollbackVerified}, media effect unknown", failure)
+            }
             val activeVideo = com.arcstream.studio.engine.VideoFrameProvider.hasActiveVideo
             continuousOutputs.clear()
             for (pipeline in activePipelines) {

@@ -43,8 +43,8 @@ class AsiSafetyWiring(unittest.TestCase):
         independent = (SRC / 'capture/DualOutputEngine.kt').read_text()
         adapter = independent.split('private fun adaptSpeculativeWork(', 1)[1].split('private var admittedEncoders', 1)[0]
         guard = adapter.index('asi.executeWorkload(')
-        self.assertGreater(adapter.index('OutputPacingActuation.apply('), guard)
-        self.assertGreater(adapter.index('budget, pipeline.presentation.mailbox', guard), guard)
+        self.assertGreater(adapter.index('OutputPacingActuation.applyBatch('), guard)
+        self.assertGreater(adapter.index('budgets.getValue(pipeline.id), pipeline.presentation.mailbox', guard), guard)
         self.assertGreater(adapter.index('publishEncodedCaps(accepted.plan.sessionId', guard), guard)
         frame_loop = independent.split('private fun renderLoop()', 1)[1].split('private fun applyPendingCaptureSize', 1)[0]
         self.assertNotIn('setFps(', frame_loop)

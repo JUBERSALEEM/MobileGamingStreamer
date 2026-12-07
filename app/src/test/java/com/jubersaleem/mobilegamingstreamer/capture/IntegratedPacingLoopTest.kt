@@ -8,6 +8,52 @@ import org.junit.Test
 /** Deterministic local integration of production coordinator, counter diagnosis,
  * clock and mailbox. Synthetic codec windows are not Android or receiver proof. */
 class IntegratedPacingLoopTest {
+    private fun pacingPlan(fps: Int, slots: Int) = AsiCoordinator.GroupPlan(60, fps, fps, slots, slots, "test")
+
+    @Test fun realBatchRestoresBothOwnerControlsAfterPartialFailure() {
+        val a = OutputFrameClock(60); val b = OutputFrameClock(60)
+        val ma = OutputFrameMailbox(); val mb = OutputFrameMailbox()
+        a.take(1_000_000_000, true); b.take(2_000_000_000, true)
+        val oldA = a.snapshot(); val oldB = b.snapshot()
+        val changes = listOf(OutputPacingActuation.Change("a", a, pacingPlan(30, 1), ma),
+            OutputPacingActuation.Change("b", b, pacingPlan(45, 1), mb))
+        try {
+            OutputPacingActuation.applyBatch(changes) { if (it == 0) throw IllegalStateException("injected failure") }
+            throw AssertionError("expected failure")
+        } catch (failure: OutputPacingActuation.Failed) { assertTrue(failure.rollbackVerified) }
+        assertEquals(oldA, a.snapshot()); assertEquals(oldB, b.snapshot())
+        assertEquals(2, ma.pacingLimit()); assertEquals(2, mb.pacingLimit())
+        assertEquals(mapOf("a" to 30, "b" to 45), OutputPacingActuation.applyBatch(changes))
+        assertEquals(OutputFramePacing.periodNsFor(30), a.snapshot().periodNs)
+        assertEquals(OutputFramePacing.periodNsFor(45), b.snapshot().periodNs)
+        assertEquals(1, ma.pacingLimit()); assertEquals(1, mb.pacingLimit())
+    }
+
+    @Test fun retiredMailboxDuringBatchRestoresSiblingAndReportsUnverifiedRollback() {
+        val a = OutputFrameClock(60); val b = OutputFrameClock(60)
+        val ma = OutputFrameMailbox(); val mb = OutputFrameMailbox()
+        val oldA = a.snapshot(); val oldB = b.snapshot()
+        val changes = listOf(OutputPacingActuation.Change("a", a, pacingPlan(30, 1), ma),
+            OutputPacingActuation.Change("b", b, pacingPlan(30, 1), mb))
+        try {
+            OutputPacingActuation.applyBatch(changes) { if (it == 0) mb.close() }
+            throw AssertionError("expected failure")
+        } catch (failure: OutputPacingActuation.Failed) { assertFalse(failure.rollbackVerified) }
+        assertEquals(oldA, a.snapshot()); assertEquals(oldB, b.snapshot())
+        assertEquals(2, ma.pacingLimit()); assertEquals(null, mb.pacingLimit())
+    }
+
+    @Test fun batchRejectsAliasedOwnersAndInvalidPlansBeforeMutation() {
+        val clock = OutputFrameClock(60); val mailbox = OutputFrameMailbox(); val old = clock.snapshot()
+        val first = OutputPacingActuation.Change("a", clock, pacingPlan(30, 1), mailbox)
+        for (changes in listOf(listOf(first, first.copy(id = "b")), listOf(first, first.copy(id = "b", clock = OutputFrameClock(60))),
+            listOf(first, OutputPacingActuation.Change("b", OutputFrameClock(60), pacingPlan(0, 1))))) {
+            try { OutputPacingActuation.applyBatch(changes); throw AssertionError("expected rejection") }
+            catch (_: IllegalArgumentException) { }
+            assertEquals(old, clock.snapshot()); assertEquals(2, mailbox.pacingLimit())
+        }
+    }
+
     @Test fun diagnosticStageMustRemainConsistentBeforeItIsReported() {
         val evidence = RuntimeWorkloadEvidence()
         evidence.sample(0, 30, RuntimeWorkloadEvidence.Counts(0, 0, 0, 0), true)

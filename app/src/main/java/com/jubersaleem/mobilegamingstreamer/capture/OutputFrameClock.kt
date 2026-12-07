@@ -13,6 +13,15 @@ internal class OutputFrameClock(fps: Int) {
     private var lastPresentNs = 0L
     private var pendingFrame = false
 
+    /** Render-owner-only state, including scheduling phase; not codec readback. */
+    internal data class Snapshot(val periodNs: Long, val slackNs: Long, val nextDueNs: Long,
+        val lastPresentNs: Long, val pendingFrame: Boolean)
+    internal fun snapshot(): Snapshot = Snapshot(periodNs, slackNs, nextDueNs, lastPresentNs, pendingFrame)
+    internal fun restore(state: Snapshot) {
+        periodNs = state.periodNs; slackNs = state.slackNs; nextDueNs = state.nextDueNs
+        lastPresentNs = state.lastPresentNs; pendingFrame = state.pendingFrame
+    }
+
     fun setFps(fps: Int) {
         val period = OutputFramePacing.periodNsFor(fps)
         if (period == periodNs) return
