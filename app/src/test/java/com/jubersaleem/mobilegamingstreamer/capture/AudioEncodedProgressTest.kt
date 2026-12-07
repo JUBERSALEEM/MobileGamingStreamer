@@ -35,6 +35,25 @@ class AudioEncodedProgressTest {
             }
         }
     }
+    @Test fun resettingObservationRequiresNewContinuousCodecProgress() {
+        val progress = AudioEncodedProgress()
+        var frame = 0L
+        fun recordUntil(ms: Long) {
+            while (frame < ms * 48000 / 1024000) {
+                progress.record(100, frame * 1024000000L / 48000); frame++
+            }
+        }
+        progress.sample(0, 48000)
+        for (t in 2000L..8000 step 2000) { recordUntil(t); progress.sample(t, 48000) }
+        progress.resetObservation()
+        recordUntil(10000)
+        assertEquals(AudioEncodedProgress.State.UNKNOWN, progress.sample(10000, 48000).state)
+        for (t in 12000L..16000 step 2000) {
+            recordUntil(t)
+            assertEquals(if (t < 16000) AudioEncodedProgress.State.OBSERVING else AudioEncodedProgress.State.LOCAL_PROGRESS,
+                progress.sample(t, 48000).state)
+        }
+    }
     @Test fun regressionsSparseDataAndLongGapsNeverCountAsProgress() {
         val progress = AudioEncodedProgress()
         assertEquals(AudioEncodedProgress.State.UNKNOWN, progress.sample(0, 48000).state)

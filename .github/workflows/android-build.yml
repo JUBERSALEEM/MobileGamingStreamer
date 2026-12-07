@@ -167,6 +167,7 @@ jobs:
           python3 scripts/test_multistream_hardening.py
           python3 scripts/test_audio_noise_hardening.py
           python3 scripts/test_native_pages.py
+          python3 scripts/verify_streaming_wiring.py
 
       - name: Check duplicate imports
         run: |
@@ -562,6 +563,7 @@ jobs:
           python3 scripts/verify_scene_engine_upstream.py
           python3 scripts/verify_rtmp_transport.py
           python3 scripts/check_duplicate_imports.py
+          python3 scripts/verify_streaming_wiring.py
       - name: Compile production and instrumentation sources without APK packaging
         run: |
           set -o pipefail
@@ -588,9 +590,10 @@ jobs:
       - name: Execute application and reference tests
         run: |
           set -o pipefail
-          gradle :scene-engine:testDebugUnitTest :app:testDebugUnitTest --no-daemon --no-parallel 2>&1 | tee scene-tests.log
+          gradle :scene-engine:testDebugUnitTest :app:testDebugUnitTest :rtmp-transport:testDebugUnitTest --no-daemon --no-parallel 2>&1 | tee scene-tests.log
           python3 scripts/check_test_results.py scene-engine/build/test-results/testDebugUnitTest
           python3 scripts/check_test_results.py app/build/test-results/testDebugUnitTest
+          python3 scripts/check_test_results.py rtmp-transport/build/test-results/testDebugUnitTest
       - name: Expose verification failures through annotations
         if: always()
         run: |

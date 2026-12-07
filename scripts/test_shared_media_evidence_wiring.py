@@ -11,10 +11,15 @@ class SharedMediaWiring(unittest.TestCase):
         return SERVICE.split('private fun ' + name, 1)[1].split('private fun ' + next_name, 1)[0]
 
     def test_each_shared_output_reports_missing_lineage(self):
-        for name, end in [('extraOutputStatuses()', 'shortReason('),
-                          ('primaryOutputStatus()', 'secondaryOutputStatus()'),
-                          ('secondaryOutputStatus()', 'failPrimaryOutput(')]:
-            self.assertIn('SharedMediaEvidence.present(DeliveryHealth.present(', self.function(name, end))
+        helper = self.function('sharedOutputStatus(', 'extraOutputStatuses()')
+        self.assertIn('SharedMediaEvidence.present(DeliveryHealth.present(', helper)
+        self.assertIn('AudioDeliveryHealth.present(video, true, sharedAudioEvidence.snapshot()', helper)
+        for name, end, slot in [('extraOutputStatuses()', 'shortReason(', 'it.index + 2'),
+                                ('primaryOutputStatus()', 'secondaryOutputStatus()', '), 0)'),
+                                ('secondaryOutputStatus()', 'failPrimaryOutput(', '), 1)')]:
+            body = self.function(name, end)
+            self.assertIn('sharedOutputStatus(', body)
+            self.assertIn(slot, body)
 
     def test_automatic_and_manual_increases_are_constrained_at_execution(self):
         self.assertEqual(3, SERVICE.count('SharedMediaEvidence.constrainIncrease(SharedNetworkHealth.assess('))

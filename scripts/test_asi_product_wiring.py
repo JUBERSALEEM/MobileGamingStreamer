@@ -26,7 +26,9 @@ class ProductWiring(unittest.TestCase):
         self.assertIn('captureOk, combinedAudio,', source)
         self.assertIn('AudioLegs(budgetAt, captureAudio,', source)
         self.assertIn('AudioLegs(now, captureAudio, audio.state)', engine)
-        self.assertIn('audioCaptureProgress = { audioInputProgress(activeAudioSource, it) }', service)
+        self.assertEqual(2, service.count('audioEvidence = { now -> sharedAudioEvidence.sample(this, now,'))
+        self.assertIn('{ input -> audioInputProgress(input, now) }', service)
+        self.assertIn('val audio = audioEvidence?.invoke(budgetAt)', source)
         self.assertIn('sample.audio == AudioEncodedProgress.State.LOCAL_PROGRESS', learning)
 
     def test_codec_timestamps_and_qualification_context_reach_both_routes(self):

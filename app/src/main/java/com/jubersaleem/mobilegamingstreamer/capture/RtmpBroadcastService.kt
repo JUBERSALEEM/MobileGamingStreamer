@@ -76,6 +76,7 @@ class RtmpBroadcastService : Service() {
     private var activeVideoSource: VideoSource? = null
     private var sessionStartElapsedMs = 0L
     @Volatile private var activeAudioSource: AudioSource? = null
+    private val sharedAudioEvidence = SharedAudioEvidence<AudioSource>()
     // Main-thread observer of an input being prepared on a worker. Mute
     // controls target both old and pending input until ownership changes.
     private var pendingDualAudioSource: AudioSource? = null
@@ -1145,11 +1146,30 @@ class RtmpBroadcastService : Service() {
             extraSlots.any { it.confirmed }
     }
 
+    /** Called on the service owner after the input and render owner are committed. */
+    private fun bindSharedAudioEvidence(stream: MultiRtmpStream, video: VideoSource?, audio: AudioSource?) {
+        sharedAudioEvidence.invalidate()
+        stream.resetAudioProgressObservation()
+        if (video is com.jubersaleem.mobilegamingstreamer.scene.ReferenceSceneSource && audio != null)
+            sharedAudioEvidence.bind(video, audio)
+    }
+
+    /** Independent local AAC socket evidence for every shared destination.
+     * Neither these observations nor the video projection prove playback. */
+    private fun sharedOutputStatus(base: OutputAggregate.OutputStatus, slot: Int): OutputAggregate.OutputStatus {
+        val socketNow = System.nanoTime() / 1_000_000L
+        val delivery = display?.deliverySnapshot(slot)
+        val video = SharedMediaEvidence.present(DeliveryHealth.present(base, delivery, socketNow))
+        val audio = AudioDeliveryHealth.present(video, true, sharedAudioEvidence.snapshot(), delivery,
+            SystemClock.elapsedRealtime(), socketNow)
+        return CaptureOutputHealth.present(audio, captureState.phase)
+    }
+
     /** Extra output statuses for the N-output aggregate. */
     private fun extraOutputStatuses(): List<OutputAggregate.OutputStatus> {
         return extraSlots.map {
             try {
-                CaptureOutputHealth.present(SharedMediaEvidence.present(DeliveryHealth.present(it.status(), display?.deliverySnapshot(it.index + 2), System.nanoTime() / 1_000_000)), captureState.phase)
+                sharedOutputStatus(it.status(), it.index + 2)
             } catch (_: Exception) {
                 OutputAggregate.OutputStatus(it.label, OutputAggregate.OutputState.FAILED)
             }
@@ -1181,14 +1201,14 @@ class RtmpBroadcastService : Service() {
                 "retry ${recoveryDriver.state.attemptsUsed + 1} of ${StreamConnectionPolicy.MAX_ATTEMPTS}"
             else -> ""
         }
-        return CaptureOutputHealth.present(SharedMediaEvidence.present(DeliveryHealth.present(OutputAggregate.OutputStatus(
+        return sharedOutputStatus(OutputAggregate.OutputStatus(
             label = primaryLabel,
             state = state,
             bitrateBps = if (primaryConfirmed) lastBitrate else 0L,
             health = healthMonitor.state,
             reconnects = recoveryDriver.state.attemptsUsed,
             detail = detail
-        ), display?.deliverySnapshot(0), System.nanoTime() / 1_000_000)), captureState.phase)
+        ), 0)
     }
 
     private fun secondaryOutputStatus(): OutputAggregate.OutputStatus {
@@ -1209,14 +1229,14 @@ class RtmpBroadcastService : Service() {
                 state == OutputAggregate.OutputState.CONNECTING -> secondaryDetail
             else -> ""
         }
-        return CaptureOutputHealth.present(SharedMediaEvidence.present(DeliveryHealth.present(OutputAggregate.OutputStatus(
+        return sharedOutputStatus(OutputAggregate.OutputStatus(
             label = secondaryLabel,
             state = state,
             bitrateBps = if (secondaryConfirmed) secondaryBitrate else 0L,
             health = secondaryHealthMonitor.state,
             reconnects = secondaryRecoveryDriver.state.attemptsUsed,
             detail = detail
-        ), display?.deliverySnapshot(1), System.nanoTime() / 1_000_000)), captureState.phase)
+        ), 1)
     }
 
     /**
@@ -1542,6 +1562,8 @@ class RtmpBroadcastService : Service() {
      * untouched. Never throws outward.
      */
     private fun swapVideoSource(active: MultiRtmpStream, replacement: VideoSource) {
+        // A library source swap may partially apply even if it throws.
+        sharedAudioEvidence.invalidate()
         try {
             active.changeVideoSource(replacement)
             activeVideoSource = replacement
@@ -1633,6 +1655,7 @@ class RtmpBroadcastService : Service() {
 
     /** Stop the dead shared producer without waiting on EGL from the service thread. */
     private fun stopInterruptedSharedSource() {
+        sharedAudioEvidence.invalidate()
         (activeVideoSource as? com.jubersaleem.mobilegamingstreamer.scene.ReferenceSceneSource)?.let { source ->
             try {
                 source.stop()
@@ -1908,8 +1931,8 @@ class RtmpBroadcastService : Service() {
             (newVideo as? com.jubersaleem.mobilegamingstreamer.scene.ReferenceSceneSource)?.apply {
                 encodedFrameCount = { active.encodedFrameCount() }
                 encodedOutputSnapshot = { active.encodedOutputSnapshot() }
-                audioProgress = { active.sampleAudioProgress(it) }
-                audioCaptureProgress = { audioInputProgress(activeAudioSource, it) }
+                audioEvidence = { now -> sharedAudioEvidence.sample(this, now,
+                    { input -> audioInputProgress(input, now) }, { active.sampleAudioProgress(now).state }) }
             }
             builtVideo = newVideo
             try {
@@ -1935,6 +1958,8 @@ class RtmpBroadcastService : Service() {
             activeProjection = newProjection
             activeProjectionCallback = projectionCallback
             activeVideoSource = newVideo
+            // Projection-bound inputs remain unknown until their replacement commits.
+            if (activeAudioMode == AUDIO_MODE_MIC) bindSharedAudioEvidence(active, newVideo, activeAudioSource)
             check(!newVideo.isRunning()) { "Unexpected running replacement capture source" }
             check(active.getGlInterface().isRunning()) { "Video renderer is not running" }
             newVideo.start(active.getGlInterface().getSurfaceTexture())
@@ -1970,6 +1995,8 @@ class RtmpBroadcastService : Service() {
             update("Screen capture recovering; audio input could not be restored. Check audio settings.")
             return
         }
+        // Retire prior observations before the library may stop or replace input.
+        sharedAudioEvidence.invalidate()
         try {
             AudioInputReplacement.replace(newAudio, prepare = { replacement ->
                 val streamMuted = getSharedPreferences(STATE_PREFS, MODE_PRIVATE)
@@ -1983,6 +2010,7 @@ class RtmpBroadcastService : Service() {
                 steps.finish()
             })
             activeAudioSource = newAudio
+            bindSharedAudioEvidence(active, activeVideoSource, newAudio)
         } catch (error: Throwable) {
             // The library may attempt rollback, but the previous projection-
             // bound recorder may be dead. Neither audibility nor continuity
@@ -2004,6 +2032,7 @@ class RtmpBroadcastService : Service() {
         newVideo: VideoSource?,
         projectionCallback: MediaProjection.Callback? = null
     ) {
+        sharedAudioEvidence.invalidate()
         handler.removeCallbacks(reauthTimeout)
         if (newProjection != null && activeProjection === newProjection) {
             activeProjection = null
@@ -2220,6 +2249,7 @@ class RtmpBroadcastService : Service() {
         try {
             com.jubersaleem.mobilegamingstreamer.chat.ChatBus.resetSessionCounts()
         } catch (_: Exception) { }
+        sharedAudioEvidence.invalidate()
         display?.let { previous ->
             try { previous.release() } catch (_: Exception) { }
             display = null
@@ -2413,6 +2443,7 @@ class RtmpBroadcastService : Service() {
                     lastBitrate = 0L
                     val disconnected = display
                     val disconnectedSource = activeVideoSource as? com.jubersaleem.mobilegamingstreamer.scene.ReferenceSceneSource
+                    sharedAudioEvidence.invalidate()
                     display = null
                     activeVideoSource = null
                     activeAudioSource = null
@@ -2699,8 +2730,8 @@ class RtmpBroadcastService : Service() {
             (videoSource as? com.jubersaleem.mobilegamingstreamer.scene.ReferenceSceneSource)?.apply {
                 encodedFrameCount = { stream.encodedFrameCount() }
                 encodedOutputSnapshot = { stream.encodedOutputSnapshot() }
-                audioProgress = { stream.sampleAudioProgress(it) }
-                audioCaptureProgress = { audioInputProgress(activeAudioSource, it) }
+                audioEvidence = { now -> sharedAudioEvidence.sample(this, now,
+                    { input -> audioInputProgress(input, now) }, { stream.sampleAudioProgress(now).state }) }
             }
             stream.forceCodecType(CodecUtil.CodecType.HARDWARE, CodecUtil.CodecType.FIRST_COMPATIBLE_FOUND)
 
@@ -2766,6 +2797,7 @@ class RtmpBroadcastService : Service() {
             ThermalWorkloadMonitor.publishForceRender(activeProfile.fps, appliedForceRenderFps, true)
             display = stream
             activeVideoSource = videoSource
+            bindSharedAudioEvidence(stream, videoSource, audioSource)
             // Enhanced SDR: apply the persisted picture mode (Standard =
             // no filter, byte-identical legacy path). Fail-safe inside.
             try {
@@ -2978,6 +3010,7 @@ class RtmpBroadcastService : Service() {
         dualRecovering.clear()
         // Not live yet. LIVE is published only when a transport actually connects.
         streamingConfirmed = false
+        sharedAudioEvidence.invalidate()
         display = null
         captureState = CaptureSessionPolicy.onCaptureStarted(captureState)
         handler.postDelayed(dualStartupDeadline, STARTUP_TIMEOUT_MS)
@@ -4200,6 +4233,7 @@ class RtmpBroadcastService : Service() {
         }
         if (message != BroadcastStatusMessages.STOPPED) persistStreamIncident(message)
         stopping = true
+        sharedAudioEvidence.invalidate()
         ThermalWorkloadMonitor.retireSession()
         CrashCapture.crumb(this, "service stop")
         handler.removeCallbacks(startupTimeout)
@@ -4275,6 +4309,7 @@ class RtmpBroadcastService : Service() {
         lastBitrate = 0L
         val active = display
         val sourceToRelease = activeVideoSource as? com.jubersaleem.mobilegamingstreamer.scene.ReferenceSceneSource
+        sharedAudioEvidence.invalidate()
         display = null
         visualFilter = null
         visualFilterInstalled = false
@@ -4771,6 +4806,7 @@ class RtmpBroadcastService : Service() {
     // The foreground service owns the broadcast until explicit STOP or projection revocation.
 
     override fun onDestroy() {
+        sharedAudioEvidence.invalidate()
         ThermalWorkloadMonitor.stop()
         AudioStudioStore.attached=false
         AudioStudioStore.nativeAec=false;AudioStudioStore.nativeNs=false
@@ -4810,6 +4846,7 @@ class RtmpBroadcastService : Service() {
                 java.util.concurrent.CompletableFuture<Unit>().apply { completeExceptionally(error) })
             Log.e(TAG, "Destroy cleanup failed: ${error.javaClass.simpleName}")
         }
+        sharedAudioEvidence.invalidate()
         display = null
         visualFilter = null
         visualFilterInstalled = false

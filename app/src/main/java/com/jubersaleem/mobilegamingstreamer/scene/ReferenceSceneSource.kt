@@ -39,8 +39,8 @@ class ReferenceSceneSource(context: Context, private val projection: MediaProjec
     /** Read the current session's synchronized local codec counter, never receiver state. */
     @Volatile internal var encodedFrameCount: (() -> Long)? = null
     @Volatile internal var encodedOutputSnapshot: (() -> com.jubersaleem.mobilegamingstreamer.capture.EncoderOutputCounter.Snapshot)? = null
-    @Volatile internal var audioProgress: ((Long) -> com.jubersaleem.mobilegamingstreamer.capture.AudioEncodedProgress.Result)? = null
-    @Volatile internal var audioCaptureProgress: ((Long) -> com.jubersaleem.mobilegamingstreamer.capture.AudioCaptureProgress.State?)? = null
+    /** The service fences both sampled legs against the current render/input binding. */
+    @Volatile internal var audioEvidence: ((Long) -> com.jubersaleem.mobilegamingstreamer.capture.AudioDeliveryHealth.Evidence?)? = null
     @Synchronized fun releaseCompletion(): CompletableFuture<Unit> = shutdown
 
     override fun create(width: Int, height: Int, fps: Int, rotation: Int) =
@@ -271,10 +271,10 @@ class ReferenceSceneSource(context: Context, private val projection: MediaProjec
                             com.jubersaleem.mobilegamingstreamer.capture.RuntimeWorkloadEvidence.Counts(
                                 offeredFrames, submittedFrames, encoded ?: 0L, presented = submittedFrames),
                             captureOk == true && encoded != null, directToCodec = false)
-                        val audio = audioProgress?.invoke(budgetAt)
-                        val captureAudio = audioCaptureProgress?.invoke(budgetAt)
+                        val audio = audioEvidence?.invoke(budgetAt)
+                        val captureAudio = audio?.capture
                         val combinedAudio = com.jubersaleem.mobilegamingstreamer.capture.combinedLocalAudio(captureAudio,
-                            audio?.state ?: com.jubersaleem.mobilegamingstreamer.capture.AudioEncodedProgress.State.UNKNOWN)
+                            audio?.encoded ?: com.jubersaleem.mobilegamingstreamer.capture.AudioEncodedProgress.State.UNKNOWN)
                         val evaluation = asi.evaluateWorkload(budgetAt, listOf(
                             com.jubersaleem.mobilegamingstreamer.capture.AsiCoordinator.WorkloadSample(
                                 "shared", fps, outWidth.toLong() * outHeight * fps, swapPressure || measured.pressured,
@@ -290,7 +290,7 @@ class ReferenceSceneSource(context: Context, private val projection: MediaProjec
                                 indications = measured.indications, videoTimestamp = timestamp,
                                 captureCadence = captureCadence.sample(budgetAt))), captureOk, combinedAudio,
                             com.jubersaleem.mobilegamingstreamer.capture.AsiCoordinator.AudioLegs(budgetAt, captureAudio,
-                                audio?.state ?: com.jubersaleem.mobilegamingstreamer.capture.AudioEncodedProgress.State.UNKNOWN))
+                                audio?.encoded ?: com.jubersaleem.mobilegamingstreamer.capture.AudioEncodedProgress.State.UNKNOWN))
                         asi.executeWorkload(evaluation, { android.os.SystemClock.elapsedRealtime() }) { accepted ->
                             val plan = accepted.plan
                             appliedFps = com.jubersaleem.mobilegamingstreamer.capture.OutputPacingActuation.apply(
@@ -298,7 +298,7 @@ class ReferenceSceneSource(context: Context, private val projection: MediaProjec
                             com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.publishCaptureHealth(health.state)
                             com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.publishEncodedCaps(plan.sessionId, listOf(plan.groups.getValue("shared").commandedFps))
                             com.jubersaleem.mobilegamingstreamer.capture.ThermalWorkloadMonitor.publishOutputs(mapOf(
-                                "shared" to (accepted.explanations.getValue("shared") + "; capture=" + health.state + "; " + measured.detail + "; audio input=" + (captureAudio ?: "UNKNOWN") + "; AAC=" + (audio?.state ?: "UNKNOWN"))))
+                                "shared" to (accepted.explanations.getValue("shared") + "; capture=" + health.state + "; " + measured.detail + "; audio input=" + (captureAudio ?: "UNKNOWN") + "; AAC=" + (audio?.encoded ?: "UNKNOWN"))))
                             swapPressure = false
                         }
                     }

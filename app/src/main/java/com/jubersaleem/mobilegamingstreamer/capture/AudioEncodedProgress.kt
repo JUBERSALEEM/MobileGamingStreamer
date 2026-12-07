@@ -15,6 +15,16 @@ internal class AudioEncodedProgress {
     private var previousDiscontinuities = 0L
     private var clearSince: Long? = null
 
+    /** Begin a fresh observation window after input/owner replacement. Codec
+     * counters continue, but old progress cannot qualify the new binding. */
+    @Synchronized fun resetObservation() {
+        previousAt = null
+        previousPackets = packets
+        previousPts = lastPtsUs
+        previousDiscontinuities = discontinuities
+        clearSince = null
+    }
+
     /** Codec config and zero-byte output must be filtered by the caller. */
     @Synchronized fun record(size: Int, ptsUs: Long) {
         if (size <= 0 || ptsUs < 0) return

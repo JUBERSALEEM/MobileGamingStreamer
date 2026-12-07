@@ -114,8 +114,11 @@ class CaptureRecoveryWiring(unittest.TestCase):
                             ('primaryOutputStatus', 'secondaryOutputStatus'),
                             ('secondaryOutputStatus', 'Fail the PRIMARY')]:
             body = service.split('private fun ' + method, 1)[1].split(end, 1)[0]
-            self.assertIn('CaptureOutputHealth.present(SharedMediaEvidence.present(DeliveryHealth.present(', body)
-            self.assertIn('captureState.phase', body)
+            self.assertIn('sharedOutputStatus(', body)
+        helper = service.split('private fun sharedOutputStatus(', 1)[1].split('private fun extraOutputStatuses', 1)[0]
+        self.assertIn('SharedMediaEvidence.present(DeliveryHealth.present(', helper)
+        self.assertIn('AudioDeliveryHealth.present(video,', helper)
+        self.assertIn('CaptureOutputHealth.present(audio, captureState.phase)', helper)
         dual = service.split('private fun dualOutputStatuses', 1)[1].split('currentOutputAggregate', 1)[0]
         self.assertIn('DeliveryHealth.present(', dual)
         self.assertIn('AudioDeliveryHealth.present(video,', dual)

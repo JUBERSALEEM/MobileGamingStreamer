@@ -64,6 +64,7 @@ class MultiRtmpStream(
     private val audioProgress = AudioEncodedProgress()
     internal fun sampleAudioProgress(now: Long): AudioEncodedProgress.Result =
         audioProgress.sample(now, latestAudioInfo?.first ?: 0)
+    internal fun resetAudioProgressObservation() = audioProgress.resetObservation()
     private val encoderOutputEvidence = EncoderOutputEvidence()
     /** Sampled by the service watchdog; producer counting occurs once before fanout. */
     internal fun encodedFrameCount(): Long = encoderOutputCounter.snapshot().frames
