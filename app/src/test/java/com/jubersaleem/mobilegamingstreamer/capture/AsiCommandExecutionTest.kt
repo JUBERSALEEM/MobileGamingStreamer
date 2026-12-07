@@ -10,6 +10,31 @@ class AsiCommandExecutionTest {
         asi.requestManualBitrates(now, listOf(AsiCoordinator.ManualBitrateRequest("a", target, 4_000_000, false)))
             .manualBitrates.getValue("a")
 
+    @Test fun staleWorkloadCompletionCannotCommitAnOwnerCallback() {
+        for (mode in listOf("slow", "backwards", "superseded", "retired")) {
+            val asi = AsiCoordinator()
+            val sample = AsiCoordinator.WorkloadSample("a", 30, 100, false)
+            val plan = asi.evaluateWorkload(100, listOf(sample), true)
+            var now = 100L
+            var calls = 0
+            assertFalse(asi.executeWorkload(plan, { now }) {
+                calls++
+                when (mode) {
+                    "slow" -> now = 15_101L
+                    "backwards" -> now = 99L
+                    "superseded" -> asi.evaluateWorkload(101, listOf(sample), true)
+                    "retired" -> asi.retire()
+                }
+            })
+            assertEquals(1, calls)
+            // An uncertain callback is never allowed to run twice as a replay.
+            assertFalse(asi.executeWorkload(plan, { 100 }) { calls++ })
+            assertEquals(1, calls)
+            if (mode != "retired") assertEquals(FpsOutputEffect.State.APPLICATION_FAILED,
+                asi.snapshot().fpsOutputEffects.getValue("a").state)
+        }
+    }
+
     @Test fun sameValueCommandsHaveUniqueIdsAndOldCannotExecute() {
         val asi = AsiCoordinator()
         val first = request(asi, 1); val second = request(asi, 2)

@@ -689,9 +689,9 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
         val fpsChanges = plan.groups.filter { (id, group) ->
             group.commandedFps != (appliedWorkloadGroups[id]?.commandedFps ?: group.requestedFps)
         }
-        try { apply(evaluation) } catch (error: Throwable) {
+        fun markUncertain(failureTime: Long, reason: String) {
             localQualification.reset()
-            val failedAt = clock().coerceAtLeast(now)
+            val failedAt = maxOf(failureTime, now, prior.atMs)
             plan.groups.forEach { (id, group) ->
                 val old = appliedWorkloadGroups[id]
                 val earlier = uncertainWorkload[id]
@@ -700,10 +700,21 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
                     minOf(group.commandedSlots, old?.commandedSlots ?: 2, earlier?.slots ?: 2))
                 fpsOutputEffect.failed(id, plan.sequence, group.commandedFps, failedAt)
             }
-            build(failedAt, reason = "Workload application failed; local effect unknown")
+            if (!retired) build(failedAt, reason = reason)
+        }
+        try { apply(evaluation) } catch (error: Throwable) {
+            markUncertain(clock().coerceAtLeast(now), "Workload application failed; local effect unknown")
             throw error
         }
-        val appliedAt = clock().coerceAtLeast(now)
+        val appliedAt = clock()
+        // A callback may re-enter the coordinator, or take long enough that
+        // the command/evidence expires. A returned callback is not a current
+        // application if its session or decision has changed in the meantime.
+        if (retired || plan.sequence != prior.sequence || appliedAt < now ||
+            age(appliedAt, plan.atMs)?.let { it <= 15_000 } != true) {
+            markUncertain(appliedAt.coerceAtLeast(now), "Workload application completed stale; local effect unknown")
+            return false
+        }
         fpsRecoveryTrials.keys.retainAll(plan.groups.keys)
         plan.groups.forEach { (id, next) ->
             val old = appliedWorkloadGroups[id]
