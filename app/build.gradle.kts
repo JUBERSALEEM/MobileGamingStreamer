@@ -115,9 +115,8 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.9.4")
-    implementation("com.github.pedroSG94.RootEncoder:library:2.8.1") {
-        exclude(group = "com.github.pedroSG94.RootEncoder", module = "rtmp")
-    }
+    implementation(project(":rootencoder-library"))
+    implementation(project(":rootencoder-encoder"))
     implementation(project(":rtmp-transport"))
     // YouTube chat: Play-services authorization (AuthorizationClient).
     // No secret — the Android OAuth client binds package + SHA-1.

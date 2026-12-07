@@ -1,0 +1,753 @@
+{
+  "repository": "https://github.com/pedroSG94/RootEncoder",
+  "tag": "2.8.1",
+  "commit": "cca548ab7942ab50d34dede272d5da90d46c6b67",
+  "purpose": "Pinned RootEncoder 2.8.1 encoder module: expose SurfaceManager.swapBuffers return status and observe VideoEncoder surface-input raw PTS -> rebased codec PTS / rejected / unlinked boundaries.",
+  "files": [
+    {
+      "path": "com/pedro/encoder/BaseEncoder.java",
+      "upstreamSha256": "1729a035b605ce7e4b207790793d4fc338641a647aa457168c0b2892b6b58cb0",
+      "localSha256": "1729a035b605ce7e4b207790793d4fc338641a647aa457168c0b2892b6b58cb0"
+    },
+    {
+      "path": "com/pedro/encoder/CodecErrorCallback.kt",
+      "upstreamSha256": "bb38bd3df42b07fb056db57b5a326f83337e5f8bea43fcd1d4d7502d733b7550",
+      "localSha256": "bb38bd3df42b07fb056db57b5a326f83337e5f8bea43fcd1d4d7502d733b7550"
+    },
+    {
+      "path": "com/pedro/encoder/EncoderCallback.kt",
+      "upstreamSha256": "8071dd9bab4414fcbacd2cbce3c72ea11d15d3270d8357f59c3e701d63727c20",
+      "localSha256": "8071dd9bab4414fcbacd2cbce3c72ea11d15d3270d8357f59c3e701d63727c20"
+    },
+    {
+      "path": "com/pedro/encoder/Frame.kt",
+      "upstreamSha256": "135d4b21ab3a8a9601f148476b4b09d8fd0e905b785d715778d7827442422583",
+      "localSha256": "135d4b21ab3a8a9601f148476b4b09d8fd0e905b785d715778d7827442422583"
+    },
+    {
+      "path": "com/pedro/encoder/GetFrame.kt",
+      "upstreamSha256": "9bfaaf841891695206c76f808da341568ebcdeb67c81ee17752325e5a4db414e",
+      "localSha256": "9bfaaf841891695206c76f808da341568ebcdeb67c81ee17752325e5a4db414e"
+    },
+    {
+      "path": "com/pedro/encoder/TimestampMode.kt",
+      "upstreamSha256": "404a80fed3694e6a883c229c50c5df3f1f96b1c71117e86437446042810739f6",
+      "localSha256": "404a80fed3694e6a883c229c50c5df3f1f96b1c71117e86437446042810739f6"
+    },
+    {
+      "path": "com/pedro/encoder/audio/AudioEncoder.java",
+      "upstreamSha256": "c04910915e48832fb332d0fa086309f952a93626f9ee38cbbb7c468a3c2d2aab",
+      "localSha256": "c04910915e48832fb332d0fa086309f952a93626f9ee38cbbb7c468a3c2d2aab"
+    },
+    {
+      "path": "com/pedro/encoder/audio/G711Codec.kt",
+      "upstreamSha256": "dc9d32c124f12db4aa1dc9a7d9393fc5e82fccdd55b920d1b0a7832d268004ee",
+      "localSha256": "dc9d32c124f12db4aa1dc9a7d9393fc5e82fccdd55b920d1b0a7832d268004ee"
+    },
+    {
+      "path": "com/pedro/encoder/audio/GetAudioData.kt",
+      "upstreamSha256": "141cd4182ab38860629555b5bbd9cd5227feb869d66c53e3632c52062dccb78b",
+      "localSha256": "141cd4182ab38860629555b5bbd9cd5227feb869d66c53e3632c52062dccb78b"
+    },
+    {
+      "path": "com/pedro/encoder/input/audio/AmplitudeEffect.kt",
+      "upstreamSha256": "e09bd8c34348a23a2c4182404cb7760fbed203c1e4d22de46a28d307cf373d18",
+      "localSha256": "e09bd8c34348a23a2c4182404cb7760fbed203c1e4d22de46a28d307cf373d18"
+    },
+    {
+      "path": "com/pedro/encoder/input/audio/AudioPostProcessEffect.kt",
+      "upstreamSha256": "1e9df3479e615917ed6a4602bfbc668e7babcf6f7e944037262b1b4bc802a426",
+      "localSha256": "1e9df3479e615917ed6a4602bfbc668e7babcf6f7e944037262b1b4bc802a426"
+    },
+    {
+      "path": "com/pedro/encoder/input/audio/AudioUtils.kt",
+      "upstreamSha256": "5494ef7c6c5a6869331b0bcf08931fce6d8ede195ef2c94081d16525139114ef",
+      "localSha256": "5494ef7c6c5a6869331b0bcf08931fce6d8ede195ef2c94081d16525139114ef"
+    },
+    {
+      "path": "com/pedro/encoder/input/audio/CustomAudioEffect.kt",
+      "upstreamSha256": "4818211da4c80f0246b5ad33a111b8698ca51140ae55e2a243682a10d34b8ce7",
+      "localSha256": "4818211da4c80f0246b5ad33a111b8698ca51140ae55e2a243682a10d34b8ce7"
+    },
+    {
+      "path": "com/pedro/encoder/input/audio/GetMicrophoneData.kt",
+      "upstreamSha256": "5b95dbf1990e2a96edab8f6d0488a23bf52a4ffbf7f5c073d9c9b342d00e1780",
+      "localSha256": "5b95dbf1990e2a96edab8f6d0488a23bf52a4ffbf7f5c073d9c9b342d00e1780"
+    },
+    {
+      "path": "com/pedro/encoder/input/audio/MicrophoneManager.java",
+      "upstreamSha256": "403106afeb120e6f31da83686f11c210641c5d87c006bfade8656a96db357ee8",
+      "localSha256": "403106afeb120e6f31da83686f11c210641c5d87c006bfade8656a96db357ee8"
+    },
+    {
+      "path": "com/pedro/encoder/input/audio/MicrophoneManagerManual.java",
+      "upstreamSha256": "cbb2f20e21b2847c6067966083f50a0da7dc30c83081213900acd13f9dc03dc4",
+      "localSha256": "cbb2f20e21b2847c6067966083f50a0da7dc30c83081213900acd13f9dc03dc4"
+    },
+    {
+      "path": "com/pedro/encoder/input/audio/NoAudioEffect.kt",
+      "upstreamSha256": "9851fab158833383a325c28c6fb598c4679741098607869bcbf7224fa75a581a",
+      "localSha256": "9851fab158833383a325c28c6fb598c4679741098607869bcbf7224fa75a581a"
+    },
+    {
+      "path": "com/pedro/encoder/input/audio/PitchShiftEffect.kt",
+      "upstreamSha256": "96ff1d8588e0fff351eba9c058acd4cffa675c57e74922779f4f239825a6d87a",
+      "localSha256": "96ff1d8588e0fff351eba9c058acd4cffa675c57e74922779f4f239825a6d87a"
+    },
+    {
+      "path": "com/pedro/encoder/input/audio/VolumeEffect.kt",
+      "upstreamSha256": "cce757b1372aaea9e71df5e82ba3b7d516eef2905045fe55d7550999b29b5a5b",
+      "localSha256": "cce757b1372aaea9e71df5e82ba3b7d516eef2905045fe55d7550999b29b5a5b"
+    },
+    {
+      "path": "com/pedro/encoder/input/decoder/AndroidExtractor.kt",
+      "upstreamSha256": "234d73e8f08b26e4120c8e288acce8c14e4e228f91fd3d68ae786f6fbf3670ae",
+      "localSha256": "234d73e8f08b26e4120c8e288acce8c14e4e228f91fd3d68ae786f6fbf3670ae"
+    },
+    {
+      "path": "com/pedro/encoder/input/decoder/AudioDecoder.java",
+      "upstreamSha256": "7bf63f44ac80aa146a72d0eac65a44d3708429ab5c40bbcb0f2ed20e85bb0fbe",
+      "localSha256": "7bf63f44ac80aa146a72d0eac65a44d3708429ab5c40bbcb0f2ed20e85bb0fbe"
+    },
+    {
+      "path": "com/pedro/encoder/input/decoder/AudioDecoderInterface.java",
+      "upstreamSha256": "c609b4c1d3fc2a262e53f0cde31d6716e987d95f12ffcfa0eccd25eb4fcb96de",
+      "localSha256": "c609b4c1d3fc2a262e53f0cde31d6716e987d95f12ffcfa0eccd25eb4fcb96de"
+    },
+    {
+      "path": "com/pedro/encoder/input/decoder/AudioInfo.kt",
+      "upstreamSha256": "e19e1076ca5a2e0a6ef7d93ee7cfea0491544c6b6ae06c242520237d6b025c2e",
+      "localSha256": "e19e1076ca5a2e0a6ef7d93ee7cfea0491544c6b6ae06c242520237d6b025c2e"
+    },
+    {
+      "path": "com/pedro/encoder/input/decoder/BaseDecoder.java",
+      "upstreamSha256": "f29b941e5816f8d63ea7e43ec867b9c70afa102e1f516b923c94b785399bb15c",
+      "localSha256": "f29b941e5816f8d63ea7e43ec867b9c70afa102e1f516b923c94b785399bb15c"
+    },
+    {
+      "path": "com/pedro/encoder/input/decoder/BufferDecoder.kt",
+      "upstreamSha256": "254f8d36fb01142146e70b7dad37620bea018786fe02387ec4cf8ab4ceb0f608",
+      "localSha256": "254f8d36fb01142146e70b7dad37620bea018786fe02387ec4cf8ab4ceb0f608"
+    },
+    {
+      "path": "com/pedro/encoder/input/decoder/DecoderInterface.kt",
+      "upstreamSha256": "0b9f3e73cf4811499d7956d1b1a87c65adbcd4e40a28aaca8bca82f2a5d87e10",
+      "localSha256": "0b9f3e73cf4811499d7956d1b1a87c65adbcd4e40a28aaca8bca82f2a5d87e10"
+    },
+    {
+      "path": "com/pedro/encoder/input/decoder/Extractor.kt",
+      "upstreamSha256": "477632a34871b82e961d551b0e46693606f6a10b19c13fbda089d216f68675f4",
+      "localSha256": "477632a34871b82e961d551b0e46693606f6a10b19c13fbda089d216f68675f4"
+    },
+    {
+      "path": "com/pedro/encoder/input/decoder/VideoDecoder.java",
+      "upstreamSha256": "54190cb7fe7651be706b4b94925f788fd7d0df9675ba5c53ebb4d45e413b036a",
+      "localSha256": "54190cb7fe7651be706b4b94925f788fd7d0df9675ba5c53ebb4d45e413b036a"
+    },
+    {
+      "path": "com/pedro/encoder/input/decoder/VideoDecoderInterface.java",
+      "upstreamSha256": "10c4a4c041a924cc74da1a1225c686316ea49ac7e16f6a7889280e64a04f39d8",
+      "localSha256": "10c4a4c041a924cc74da1a1225c686316ea49ac7e16f6a7889280e64a04f39d8"
+    },
+    {
+      "path": "com/pedro/encoder/input/decoder/VideoInfo.kt",
+      "upstreamSha256": "5a770b0f294dac5f8b447d6f1463774f77abeab71f65bfa42014074156bf32ea",
+      "localSha256": "5a770b0f294dac5f8b447d6f1463774f77abeab71f65bfa42014074156bf32ea"
+    },
+    {
+      "path": "com/pedro/encoder/input/gl/FilterAction.java",
+      "upstreamSha256": "0cfe12ffc87252582f2757d945754dd6bb0430e26dd8f547fc5e7b3b32c8305a",
+      "localSha256": "0cfe12ffc87252582f2757d945754dd6bb0430e26dd8f547fc5e7b3b32c8305a"
+    },
+    {
+      "path": "com/pedro/encoder/input/gl/Sprite.java",
+      "upstreamSha256": "122b44df46f7899208cf0634d22ced48365e5fa844abe02d0da27b0daf61e034",
+      "localSha256": "122b44df46f7899208cf0634d22ced48365e5fa844abe02d0da27b0daf61e034"
+    },
+    {
+      "path": "com/pedro/encoder/input/gl/SpriteGestureController.java",
+      "upstreamSha256": "e2bb18bc1e7000202f42cf942d0f02544233f0037837463f44934288d82ff46a",
+      "localSha256": "e2bb18bc1e7000202f42cf942d0f02544233f0037837463f44934288d82ff46a"
+    },
+    {
+      "path": "com/pedro/encoder/input/gl/SurfaceManager.java",
+      "upstreamSha256": "5a5e818a37f8e32d57ce2599044873302cb9980fe5698747cb52fc0c1160f92a",
+      "localSha256": "03d0d415dc8cd5e1754b4bd0a275a36a62d8dacfa245e21ca619c8cf05b0dc2d"
+    },
+    {
+      "path": "com/pedro/encoder/input/gl/TextureLoader.java",
+      "upstreamSha256": "b3833e0f176653037be7244d6458ba7bcf31c6b6926f18b9c078d298dfa05f33",
+      "localSha256": "b3833e0f176653037be7244d6458ba7bcf31c6b6926f18b9c078d298dfa05f33"
+    },
+    {
+      "path": "com/pedro/encoder/input/gl/render/BaseRenderOffScreen.java",
+      "upstreamSha256": "28611651e4fb4b114d1e111923200b9a86e6f91f77d0154f6e57f3fb88577159",
+      "localSha256": "28611651e4fb4b114d1e111923200b9a86e6f91f77d0154f6e57f3fb88577159"
+    },
+    {
+      "path": "com/pedro/encoder/input/gl/render/CameraRender.java",
+      "upstreamSha256": "689b6175809d89d5a491252194a8d64f3f2e9240919b5819c29f0c08c32e8237",
+      "localSha256": "689b6175809d89d5a491252194a8d64f3f2e9240919b5819c29f0c08c32e8237"
+    },
+    {
+      "path": "com/pedro/encoder/input/gl/render/MainRender.kt",
+      "upstreamSha256": "aa1b4c8f1ec46293d4c4374b08e9622400b9a5fea1623b225d5be18fba1adb41",
+      "localSha256": "aa1b4c8f1ec46293d4c4374b08e9622400b9a5fea1623b225d5be18fba1adb41"
+    },
+    {
+      "path": "com/pedro/encoder/input/gl/render/RenderHandler.java",
+      "upstreamSha256": "052563a76a03f306ca76282f5c41fca3044de0e0d59095023d9330e4010c8a65",
+      "localSha256": "052563a76a03f306ca76282f5c41fca3044de0e0d59095023d9330e4010c8a65"
+    },
+    {
+      "path": "com/pedro/encoder/input/gl/render/RenderMode.kt",
+      "upstreamSha256": "a9e7598e96f5f1fcaacad31f242d336df4c268aac43220b3b29d7667d3d581f9",
+      "localSha256": "a9e7598e96f5f1fcaacad31f242d336df4c268aac43220b3b29d7667d3d581f9"
+    },
+    {
+      "path": "com/pedro/encoder/input/gl/render/ScreenRender.java",
+      "upstreamSha256": "60f2d16908dd70919c7df9f15aef9190b359390a20e1e20e7a0e1bef54ad2c11",
+      "localSha256": "60f2d16908dd70919c7df9f15aef9190b359390a20e1e20e7a0e1bef54ad2c11"
+    },
+    {
+      "path": "com/pedro/encoder/input/gl/render/filters/AnalogTVFilterRender.java",
+      "upstreamSha256": "998783aea175edcac94c9e402b17c3048b7b5fe311e15c53f603a3afe5c8f973",
+      "localSha256": "998783aea175edcac94c9e402b17c3048b7b5fe311e15c53f603a3afe5c8f973"
+    },
+    {
+      "path": "com/pedro/encoder/input/gl/render/filters/BaseFilterRender.java",
+      "upstreamSha256": "f8fec56938149700811a8e0015d9321ec0d7c55111a7fc5ebee4efa09bf14452",
+      "localSha256": "f8fec56938149700811a8e0015d9321ec0d7c55111a7fc5ebee4efa09bf14452"
+    },
+    {
+      "path": "com/pedro/encoder/input/gl/render/filters/BasicDeformationFilterRender.java",
+      "upstreamSha256": "74b83ab11c6854abf6505b206052e57e01bb55b7e2d0e1d9668c91bf0108cfda",
+      "localSha256": "74b83ab11c6854abf6505b206052e57e01bb55b7e2d0e1d9668c91bf0108cfda"
+    },
+    {
+      "path": "com/pedro/encoder/input/gl/render/filters/BeautyFilterRender.java",
+      "upstreamSha256": "92c00bd31427cccfc28d5d204f06fd6221195e0cacfb723df14782dc9e7ab5da",
+      "localSha256": "92c00bd31427cccfc28d5d204f06fd6221195e0cacfb723df14782dc9e7ab5da"
+    },
+    {
+      "path": "com/pedro/encoder/input/gl/render/filters/BlackFilterRender.java",
+      "upstreamSha256": "d421b16b4ce2e924f1b9488b220c803f4a1ca89f712c606c34577556719e4786",
+      "localSha256": "d421b16b4ce2e924f1b9488b220c803f4a1ca89f712c606c34577556719e4786"
+    },
+    {
+      "path": "com/pedro/encoder/input/gl/render/filters/BlurFilterRender.java",
+      "upstreamSha256": "34c046ac429ebefabd9a022b3d1edfcfe88541f86ac09f812e80234dbd7aad93",
+      "localSha256": "34c046ac429ebefabd9a022b3d1edfcfe88541f86ac09f812e80234dbd7aad93"
+    },
+    {
+      "path": "com/pedro/encoder/input/gl/render/filters/BrightnessFilterRender.java",
+      "upstreamSha256": "0802badf390453bb9902bd0369a67ac406243cc4299dbd2c765c9046bb6191c7",
+      "localSha256": "0802badf390453bb9902bd0369a67ac406243cc4299dbd2c765c9046bb6191c7"
+    },
+    {
+      "path": "com/pedro/encoder/input/gl/render/filters/CartoonFilterRender.java",
+      "upstreamSha256": "74945017e9e023246eb438635c10e253ca157dde39890e682ed347d00d3a38e1",
+      "localSha256": "74945017e9e023246eb438635c10e253ca157dde39890e682ed347d00d3a38e1"
+    },
+    {
+      "path": "com/pedro/encoder/input/gl/render/filters/ChromaFilterRender.java",
+      "upstreamSha256": "6abd0578524690bdb24ec6a6be99f9f7cb1d2bdf5b44b9ebde16f2306f8493a0",
+      "localSha256": "6abd0578524690bdb24ec6a6be99f9f7cb1d2bdf5b44b9ebde16f2306f8493a0"
+    },
+    {
+      "path": "com/pedro/encoder/input/gl/render/filters/ChromaticAberrationFilterRender.kt",
+      "upstreamSha256": "64f297f29d3da35e5f35ff8deeca4b90cc676fe6cfc44a02a5f584231bead8bc",
+      "localSha256": "64f297f29d3da35e5f35ff8deeca4b90cc676fe6cfc44a02a5f584231bead8bc"
+    },
+    {
+      "path": "com/pedro/encoder/input/gl/render/filters/CircleFilterRender.java",
+      "upstreamSha256": "88095d9b46cd743753d67dd91b22b709cf40a21921d8e0491d0d1b84c3e7707f",
+      "localSha256": "88095d9b46cd743753d67dd91b22b709cf40a21921d8e0491d0d1b84c3e7707f"
+    },
+    {
+      "path": "com/pedro/encoder/input/gl/render/filters/ColorFilterRender.java",
+      "upstreamSha256": "01433f28abdf8b52fb1c43c2ad62296818ade7f4ca57655a27d8452a2ccd3a41",
+      "localSha256": "01433f28abdf8b52fb1c43c2ad62296818ade7f4ca57655a27d8452a2ccd3a41"
+    },
+    {
+      "path": "com/pedro/encoder/input/gl/render/filters/ContrastFilterRender.java",
+      "upstreamSha256": "941b09a1c4d4be49dc9be4112e3e65950d85c3d1bc4bf8ab09e5d8f362296c4a",
+      "localSha256": "941b09a1c4d4be49dc9be4112e3e65950d85c3d1bc4bf8ab09e5d8f362296c4a"
+    },
+    {
+      "path": "com/pedro/encoder/input/gl/render/filters/CropFilterRender.kt",
+      "upstreamSha256": "10660f5bbbf890795b86604ebfec996fec202fdaf7542693c626cee732612877",
+      "localSha256": "10660f5bbbf890795b86604ebfec996fec202fdaf7542693c626cee732612877"
+    },
+    {
+      "path": "com/pedro/encoder/input/gl/render/filters/DistortedTvFilterRender.kt",
+      "upstreamSha256": "940c8abe888a08fe749850db9a5c8948af6cb67d933acfc3853c6b25e5610ea1",
+      "localSha256": "940c8abe888a08fe749850db9a5c8948af6cb67d933acfc3853c6b25e5610ea1"
+    },
+    {
+      "path": "com/pedro/encoder/input/gl/render/filters/DuotoneFilterRender.java",
+      "upstreamSha256": "a55bf72585936fb0be664819c12f2f07902e123563813cc307398bfbe0727b4d",
+      "localSha256": "a55bf72585936fb0be664819c12f2f07902e123563813cc307398bfbe0727b4d"
+    },
+    {
+      "path": "com/pedro/encoder/input/gl/render/filters/EarlyBirdFilterRender.java",
+      "upstreamSha256": "fb5d63ff0f91519ff7346cb432d3137f1250ddeab1963450c87aae23b8258248",
+      "localSha256": "fb5d63ff0f91519ff7346cb432d3137f1250ddeab1963450c87aae23b8258248"
+    },
+    {
+      "path": "com/pedro/encoder/input/gl/render/filters/EdgeDetectionFilterRender.java",
+      "upstreamSha256": "5f00e6cf777a720d7625d9c9cf51d480d77938466350f9d072e5e019a982f66f",
+      "localSha256": "5f00e6cf777a720d7625d9c9cf51d480d77938466350f9d072e5e019a982f66f"
+    },
+    {
+      "path": "com/pedro/encoder/input/gl/render/filters/ExposureFilterRender.java",
+      "upstreamSha256": "98f5e96f01864851aaba11788db69793df32f56d6762725f250d4e580c00c56a",
+      "localSha256": "98f5e96f01864851aaba11788db69793df32f56d6762725f250d4e580c00c56a"
+    },
+    {
+      "path": "com/pedro/encoder/input/gl/render/filters/FireFilterRender.java",
+      "upstreamSha256": "deec5b0f22ac6979fef07428b83d437e6b01aaf960e8661c56e8f8e7fd970c01",
+      "localSha256": "deec5b0f22ac6979fef07428b83d437e6b01aaf960e8661c56e8f8e7fd970c01"
+    },
+    {
+      "path": "com/pedro/encoder/input/gl/render/filters/GammaFilterRender.java",
+      "upstreamSha256": "091a199cef5bb8481b5b26e6f08747dc056f8418985ff9d383d5c85c7bf57996",
+      "localSha256": "091a199cef5bb8481b5b26e6f08747dc056f8418985ff9d383d5c85c7bf57996"
+    },
+    {
+      "path": "com/pedro/encoder/input/gl/render/filters/GlitchFilterRender.java",
+      "upstreamSha256": "cb4247d0840c081b1b32e552700ed0bcd5bc5243390c86a434082bf1043fd12e",
+      "localSha256": "cb4247d0840c081b1b32e552700ed0bcd5bc5243390c86a434082bf1043fd12e"
+    },
+    {
+      "path": "com/pedro/encoder/input/gl/render/filters/GreyScaleFilterRender.java",
+      "upstreamSha256": "2316c12a8684c7a5094404fdffee786346ce1d864e0dbc9e9cba9e00a5ba7c6d",
+      "localSha256": "2316c12a8684c7a5094404fdffee786346ce1d864e0dbc9e9cba9e00a5ba7c6d"
+    },
+    {
+      "path": "com/pedro/encoder/input/gl/render/filters/HalftoneLinesFilterRender.java",
+      "upstreamSha256": "e4a99d7b307634aac8df80f1f77494ca0f25abbc64acbcc6fdd440cf94355c18",
+      "localSha256": "e4a99d7b307634aac8df80f1f77494ca0f25abbc64acbcc6fdd440cf94355c18"
+    },
+    {
+      "path": "com/pedro/encoder/input/gl/render/filters/Image70sFilterRender.java",
+      "upstreamSha256": "557aea2398d99ead2026066f7681d2517d791692bd9dc328048e538e926b8240",
+      "localSha256": "557aea2398d99ead2026066f7681d2517d791692bd9dc328048e538e926b8240"
+    },
+    {
+      "path": "com/pedro/encoder/input/gl/render/filters/LamoishFilterRender.java",
+      "upstreamSha256": "07e4da8783b2cbc80c3bac9a856b20b18bf1609a239c37b998e8823e132b5684",
+      "localSha256": "07e4da8783b2cbc80c3bac9a856b20b18bf1609a239c37b998e8823e132b5684"
+    },
+    {
+      "path": "com/pedro/encoder/input/gl/render/filters/MoneyFilterRender.java",
+      "upstreamSha256": "b0f6eac8f24445f56e4e2e057e5a440daa5191d046aadc81148d4df6857c9118",
+      "localSha256": "b0f6eac8f24445f56e4e2e057e5a440daa5191d046aadc81148d4df6857c9118"
+    },
+    {
+      "path": "com/pedro/encoder/input/gl/render/filters/NegativeFilterRender.java",
+      "upstreamSha256": "7d1ad9b498970abd845400131eb6feadd991ab265e1634a15ca3dabde3ba296b",
+      "localSha256": "7d1ad9b498970abd845400131eb6feadd991ab265e1634a15ca3dabde3ba296b"
+    },
+    {
+      "path": "com/pedro/encoder/input/gl/render/filters/NoFilterRender.java",
+      "upstreamSha256": "7b4796829cbba21e0766beea21fe39a0a6b5326032c9a576d6fd6a1d1b32069d",
+      "localSha256": "7b4796829cbba21e0766beea21fe39a0a6b5326032c9a576d6fd6a1d1b32069d"
+    },
+    {
+      "path": "com/pedro/encoder/input/gl/render/filters/NoiseFilterRender.kt",
+      "upstreamSha256": "2708704ca4d1cde552b5393b6f4b2ddb509889ecd196ceadc8c7e46ff07daa0b",
+      "localSha256": "2708704ca4d1cde552b5393b6f4b2ddb509889ecd196ceadc8c7e46ff07daa0b"
+    },
+    {
+      "path": "com/pedro/encoder/input/gl/render/filters/PixelatedFilterRender.java",
+      "upstreamSha256": "176d8903092ce849619fbd81e646c4ed4f3bf30893a9522e1080716291f017ba",
+      "localSha256": "176d8903092ce849619fbd81e646c4ed4f3bf30893a9522e1080716291f017ba"
+    },
+    {
+      "path": "com/pedro/encoder/input/gl/render/filters/PolygonizationFilterRender.java",
+      "upstreamSha256": "745a9dd6b362c152bcc3ed8b8e9072b945c625d51fa8efa7aa9c13ca1585afb1",
+      "localSha256": "745a9dd6b362c152bcc3ed8b8e9072b945c625d51fa8efa7aa9c13ca1585afb1"
+    },
+    {
+      "path": "com/pedro/encoder/input/gl/render/filters/RGBSaturationFilterRender.java",
+      "upstreamSha256": "fec0a7ef320ea550769317e8855815ffd049c72e8b845ce403eab2f4e352a299",
+      "localSha256": "fec0a7ef320ea550769317e8855815ffd049c72e8b845ce403eab2f4e352a299"
+    },
+    {
+      "path": "com/pedro/encoder/input/gl/render/filters/RainbowFilterRender.java",
+      "upstreamSha256": "5a3013d156b1d8ae6084281f75b6e112e9289d419e4cf1780a24dcd44c2f9ca1",
+      "localSha256": "5a3013d156b1d8ae6084281f75b6e112e9289d419e4cf1780a24dcd44c2f9ca1"
+    },
+    {
+      "path": "com/pedro/encoder/input/gl/render/filters/RippleFilterRender.java",
+      "upstreamSha256": "5b78882cfaa87fb219ed3647f81607e34dabd19284f831c18f70519605133d62",
+      "localSha256": "5b78882cfaa87fb219ed3647f81607e34dabd19284f831c18f70519605133d62"
+    },
+    {
+      "path": "com/pedro/encoder/input/gl/render/filters/RotationFilterRender.java",
+      "upstreamSha256": "04faca760633aee422b753fe798a41b30b3feb8fd71f8cd876e68b4c8195dac8",
+      "localSha256": "04faca760633aee422b753fe798a41b30b3feb8fd71f8cd876e68b4c8195dac8"
+    },
+    {
+      "path": "com/pedro/encoder/input/gl/render/filters/SaturationFilterRender.java",
+      "upstreamSha256": "5cf3f854c4fbf0d171c55706129ae7e15f02154470fee6a9835c82706b53556c",
+      "localSha256": "5cf3f854c4fbf0d171c55706129ae7e15f02154470fee6a9835c82706b53556c"
+    },
+    {
+      "path": "com/pedro/encoder/input/gl/render/filters/SepiaFilterRender.java",
+      "upstreamSha256": "1303f7615c09c06be429d2d4cf9ef58feed6d18d14b8e69a0ffee9f9a8a7f5df",
+      "localSha256": "1303f7615c09c06be429d2d4cf9ef58feed6d18d14b8e69a0ffee9f9a8a7f5df"
+    },
+    {
+      "path": "com/pedro/encoder/input/gl/render/filters/SharpnessFilterRender.java",
+      "upstreamSha256": "5da43982e9f783ab7b060fad4cc1b1a1a52950dd49b27c06bcbf300521a9d68e",
+      "localSha256": "5da43982e9f783ab7b060fad4cc1b1a1a52950dd49b27c06bcbf300521a9d68e"
+    },
+    {
+      "path": "com/pedro/encoder/input/gl/render/filters/SnowFilterRender.java",
+      "upstreamSha256": "5bc98853d43fad4b6145a1f665848d7f1ddb5ad4ca67f412b54c8e95c0304f09",
+      "localSha256": "5bc98853d43fad4b6145a1f665848d7f1ddb5ad4ca67f412b54c8e95c0304f09"
+    },
+    {
+      "path": "com/pedro/encoder/input/gl/render/filters/SwirlFilterRender.java",
+      "upstreamSha256": "9b4d2ea3efce7df0cb84134495f6196e8441d080f610f74c8b813c3bb72b58ef",
+      "localSha256": "9b4d2ea3efce7df0cb84134495f6196e8441d080f610f74c8b813c3bb72b58ef"
+    },
+    {
+      "path": "com/pedro/encoder/input/gl/render/filters/TemperatureFilterRender.java",
+      "upstreamSha256": "c2d0a5214b0014484afe535ead598730f77e4f82f9903870a1c1b940f2ae588d",
+      "localSha256": "c2d0a5214b0014484afe535ead598730f77e4f82f9903870a1c1b940f2ae588d"
+    },
+    {
+      "path": "com/pedro/encoder/input/gl/render/filters/ViewFilterRender.kt",
+      "upstreamSha256": "ce2e8425787cafe6ee0f08eefd36876a369a9972b689ca8cd436e04e3f069435",
+      "localSha256": "ce2e8425787cafe6ee0f08eefd36876a369a9972b689ca8cd436e04e3f069435"
+    },
+    {
+      "path": "com/pedro/encoder/input/gl/render/filters/ZebraFilterRender.java",
+      "upstreamSha256": "32fca79eca92eb808b7723fa26866f23f8cca2b7c1c7b8fbc661ff20293bbe54",
+      "localSha256": "32fca79eca92eb808b7723fa26866f23f8cca2b7c1c7b8fbc661ff20293bbe54"
+    },
+    {
+      "path": "com/pedro/encoder/input/gl/render/filters/object/BaseObjectFilterRender.kt",
+      "upstreamSha256": "18c704a2c03f5d6e773dcf2ddd0239d03e45846738e02eadbfee9989c0673617",
+      "localSha256": "18c704a2c03f5d6e773dcf2ddd0239d03e45846738e02eadbfee9989c0673617"
+    },
+    {
+      "path": "com/pedro/encoder/input/gl/render/filters/object/GifFilterRender.kt",
+      "upstreamSha256": "b666b29702179aeee3f64ebb9147a3d2200dda78c14a63ca10f1cbcbd8c128f7",
+      "localSha256": "b666b29702179aeee3f64ebb9147a3d2200dda78c14a63ca10f1cbcbd8c128f7"
+    },
+    {
+      "path": "com/pedro/encoder/input/gl/render/filters/object/ImageFilterRender.kt",
+      "upstreamSha256": "5e80b36d874464459b488482ce8f0c376f195f6748188b1fd7f26edf24458229",
+      "localSha256": "5e80b36d874464459b488482ce8f0c376f195f6748188b1fd7f26edf24458229"
+    },
+    {
+      "path": "com/pedro/encoder/input/gl/render/filters/object/SurfaceFilterRender.kt",
+      "upstreamSha256": "1e76a466ceed217054e7f5587874f83c73ff8ae7e9911c750e717deacd7dd2f4",
+      "localSha256": "1e76a466ceed217054e7f5587874f83c73ff8ae7e9911c750e717deacd7dd2f4"
+    },
+    {
+      "path": "com/pedro/encoder/input/gl/render/filters/object/TextFilterRender.kt",
+      "upstreamSha256": "56f74809d125d59be9ebc44957ef9de8f47cd1e58e875747a79f046c6cccaa85",
+      "localSha256": "56f74809d125d59be9ebc44957ef9de8f47cd1e58e875747a79f046c6cccaa85"
+    },
+    {
+      "path": "com/pedro/encoder/input/gl/render/filters/object/ViewSurfaceFilterRender.kt",
+      "upstreamSha256": "73fab8c52efc7a5cb8672d706552c235ac321925998ea8ce57ce0a2b382967c8",
+      "localSha256": "73fab8c52efc7a5cb8672d706552c235ac321925998ea8ce57ce0a2b382967c8"
+    },
+    {
+      "path": "com/pedro/encoder/input/sources/MediaProjectionHandler.kt",
+      "upstreamSha256": "e63207b1e817df8f3f905a76d42b8441a0da967c3689c89bf4c40cc0efbb2f00",
+      "localSha256": "e63207b1e817df8f3f905a76d42b8441a0da967c3689c89bf4c40cc0efbb2f00"
+    },
+    {
+      "path": "com/pedro/encoder/input/sources/OrientationConfig.kt",
+      "upstreamSha256": "37a7d0cad72810aaa0be766b6fd54011b753ffcbde3be1b074ac5c3b884253fa",
+      "localSha256": "37a7d0cad72810aaa0be766b6fd54011b753ffcbde3be1b074ac5c3b884253fa"
+    },
+    {
+      "path": "com/pedro/encoder/input/sources/OrientationForced.kt",
+      "upstreamSha256": "a2b75f1b473d9fd637cc0591dec0561a62c223bceca7c697396eeef9efe0af4c",
+      "localSha256": "a2b75f1b473d9fd637cc0591dec0561a62c223bceca7c697396eeef9efe0af4c"
+    },
+    {
+      "path": "com/pedro/encoder/input/sources/audio/AudioFileSource.kt",
+      "upstreamSha256": "f988b482af6a4af7a90bc40cf984a6ed725612d19bdb56942ddff2b72ad170d8",
+      "localSha256": "f988b482af6a4af7a90bc40cf984a6ed725612d19bdb56942ddff2b72ad170d8"
+    },
+    {
+      "path": "com/pedro/encoder/input/sources/audio/AudioSource.kt",
+      "upstreamSha256": "93ed1ac468aa764ea4b63cae030ec3c058064a013cce0a7c9634f7d8a49ebd05",
+      "localSha256": "93ed1ac468aa764ea4b63cae030ec3c058064a013cce0a7c9634f7d8a49ebd05"
+    },
+    {
+      "path": "com/pedro/encoder/input/sources/audio/BufferAudioSource.kt",
+      "upstreamSha256": "e676e45170aefffaaac6f49b0d1b476cf0257dd6d462c13a59ce396b9f05e54b",
+      "localSha256": "e676e45170aefffaaac6f49b0d1b476cf0257dd6d462c13a59ce396b9f05e54b"
+    },
+    {
+      "path": "com/pedro/encoder/input/sources/audio/InternalAudioSource.kt",
+      "upstreamSha256": "731c7ff6bbd7e82b0df863d61e9ec47674dca98df7f41c3516a21e05b6fb86c0",
+      "localSha256": "731c7ff6bbd7e82b0df863d61e9ec47674dca98df7f41c3516a21e05b6fb86c0"
+    },
+    {
+      "path": "com/pedro/encoder/input/sources/audio/MicrophoneSource.kt",
+      "upstreamSha256": "9341350cf6b763889a65664a8e3b1b61e542973c591a1e8035d5f8157ae0560f",
+      "localSha256": "9341350cf6b763889a65664a8e3b1b61e542973c591a1e8035d5f8157ae0560f"
+    },
+    {
+      "path": "com/pedro/encoder/input/sources/audio/MixAudioSource.kt",
+      "upstreamSha256": "e5ed5f7290e6fcaa561bde98e02148b065c4f3af2f2f4d3bf5aa9d33710c682f",
+      "localSha256": "e5ed5f7290e6fcaa561bde98e02148b065c4f3af2f2f4d3bf5aa9d33710c682f"
+    },
+    {
+      "path": "com/pedro/encoder/input/sources/audio/NoAudioSource.kt",
+      "upstreamSha256": "bc3e49d4d270ddb6604e5a5914d225f676da8e1c66a68cf70d778d3dec5f0065",
+      "localSha256": "bc3e49d4d270ddb6604e5a5914d225f676da8e1c66a68cf70d778d3dec5f0065"
+    },
+    {
+      "path": "com/pedro/encoder/input/sources/audio/SilenceAudioSource.kt",
+      "upstreamSha256": "6ee036ed528be6baf67fc96bba97df73db80957a7b8093fc32b6ec5c6fb47a91",
+      "localSha256": "6ee036ed528be6baf67fc96bba97df73db80957a7b8093fc32b6ec5c6fb47a91"
+    },
+    {
+      "path": "com/pedro/encoder/input/sources/video/BitmapSource.kt",
+      "upstreamSha256": "287375dddc145ad5e3bd9c2d3b12469aa8ad26625d93efef23c28ca1d103e6a1",
+      "localSha256": "287375dddc145ad5e3bd9c2d3b12469aa8ad26625d93efef23c28ca1d103e6a1"
+    },
+    {
+      "path": "com/pedro/encoder/input/sources/video/BufferVideoSource.kt",
+      "upstreamSha256": "17dd88eb2e28d12a147e0758096a0d6c86ecf6f17909df8027bfb303c177fbd4",
+      "localSha256": "17dd88eb2e28d12a147e0758096a0d6c86ecf6f17909df8027bfb303c177fbd4"
+    },
+    {
+      "path": "com/pedro/encoder/input/sources/video/Camera1Source.kt",
+      "upstreamSha256": "f52ceea105d3382f34c2c1926a4bbc5f669651d76598890ff55ad534cb789d78",
+      "localSha256": "f52ceea105d3382f34c2c1926a4bbc5f669651d76598890ff55ad534cb789d78"
+    },
+    {
+      "path": "com/pedro/encoder/input/sources/video/Camera2Source.kt",
+      "upstreamSha256": "60c11b0c0eca15f84ca262effb92a0a09cb2f571675897586e3aeac148b75698",
+      "localSha256": "60c11b0c0eca15f84ca262effb92a0a09cb2f571675897586e3aeac148b75698"
+    },
+    {
+      "path": "com/pedro/encoder/input/sources/video/NoVideoSource.kt",
+      "upstreamSha256": "2987a24d2102bea46d788ca97a37809f2b4f0b079903b5cc16582941380237f3",
+      "localSha256": "2987a24d2102bea46d788ca97a37809f2b4f0b079903b5cc16582941380237f3"
+    },
+    {
+      "path": "com/pedro/encoder/input/sources/video/ScreenSource.kt",
+      "upstreamSha256": "c4df78edc7bbf92850502f8ce3958c7249562d8a339b9b13eb976e49bc80176f",
+      "localSha256": "c4df78edc7bbf92850502f8ce3958c7249562d8a339b9b13eb976e49bc80176f"
+    },
+    {
+      "path": "com/pedro/encoder/input/sources/video/VideoFileSource.kt",
+      "upstreamSha256": "a89762f0cfd4fd245ffdf202d5198f76bc53d8a3a2fd7c639833a58605848a53",
+      "localSha256": "a89762f0cfd4fd245ffdf202d5198f76bc53d8a3a2fd7c639833a58605848a53"
+    },
+    {
+      "path": "com/pedro/encoder/input/sources/video/VideoSource.kt",
+      "upstreamSha256": "57887df0902c5dbd4278e24e122c899d1401b640288b4b2f2c4e9b3a9b33cdb1",
+      "localSha256": "57887df0902c5dbd4278e24e122c899d1401b640288b4b2f2c4e9b3a9b33cdb1"
+    },
+    {
+      "path": "com/pedro/encoder/input/video/Camera1ApiManager.java",
+      "upstreamSha256": "159afc6919c791a4db6f71ceaf7db2e86a1725c8b020806109d48e312945c469",
+      "localSha256": "159afc6919c791a4db6f71ceaf7db2e86a1725c8b020806109d48e312945c469"
+    },
+    {
+      "path": "com/pedro/encoder/input/video/Camera2ApiManager.kt",
+      "upstreamSha256": "db2abc0b50cba75506fe498a17c1586f8f6bc22fec4d8565bf5b2387637433f5",
+      "localSha256": "db2abc0b50cba75506fe498a17c1586f8f6bc22fec4d8565bf5b2387637433f5"
+    },
+    {
+      "path": "com/pedro/encoder/input/video/Camera2ResolutionCalculator.kt",
+      "upstreamSha256": "b176a99455e1ff7912327e923e75e33fa46706a059b56ff6520fc666e9f1b1da",
+      "localSha256": "b176a99455e1ff7912327e923e75e33fa46706a059b56ff6520fc666e9f1b1da"
+    },
+    {
+      "path": "com/pedro/encoder/input/video/CameraCallbacks.kt",
+      "upstreamSha256": "69377f8dbd9d7d662e2da0efd7eb9f7a80f5042210a6ddfbce40e8ece92efc27",
+      "localSha256": "69377f8dbd9d7d662e2da0efd7eb9f7a80f5042210a6ddfbce40e8ece92efc27"
+    },
+    {
+      "path": "com/pedro/encoder/input/video/CameraHelper.java",
+      "upstreamSha256": "4296f8c667414a3b982ac0a46c5bbf831e8cfa5cb31712e68eef18d62e01f3f6",
+      "localSha256": "4296f8c667414a3b982ac0a46c5bbf831e8cfa5cb31712e68eef18d62e01f3f6"
+    },
+    {
+      "path": "com/pedro/encoder/input/video/CameraOpenException.kt",
+      "upstreamSha256": "99ea7b4dc77a2ac49e743980d905ffc71ce30a0613f909e78473a8568ff1981d",
+      "localSha256": "99ea7b4dc77a2ac49e743980d905ffc71ce30a0613f909e78473a8568ff1981d"
+    },
+    {
+      "path": "com/pedro/encoder/input/video/FpsLimiter.java",
+      "upstreamSha256": "a8cfce0772a451397e7fd2aa7317196da4c2daf6d007c4aad0742d7ce01f394f",
+      "localSha256": "a8cfce0772a451397e7fd2aa7317196da4c2daf6d007c4aad0742d7ce01f394f"
+    },
+    {
+      "path": "com/pedro/encoder/input/video/FrameCapturedCallback.kt",
+      "upstreamSha256": "5de5e5d841bb531c769747bc90ffdb10904aab66a93a56c579b44f62decbeadb",
+      "localSha256": "5de5e5d841bb531c769747bc90ffdb10904aab66a93a56c579b44f62decbeadb"
+    },
+    {
+      "path": "com/pedro/encoder/input/video/GetCameraData.kt",
+      "upstreamSha256": "39f0e81613c83b8a0d7ab7e17f2dcc77d85bfb02ae550f1d88e26395304ca727",
+      "localSha256": "39f0e81613c83b8a0d7ab7e17f2dcc77d85bfb02ae550f1d88e26395304ca727"
+    },
+    {
+      "path": "com/pedro/encoder/input/video/facedetector/Face.kt",
+      "upstreamSha256": "82e47c4b9845e133da78215e26046177698623ccbf9a035e21f1d0f8a7205c94",
+      "localSha256": "82e47c4b9845e133da78215e26046177698623ccbf9a035e21f1d0f8a7205c94"
+    },
+    {
+      "path": "com/pedro/encoder/input/video/facedetector/FaceDetectorCallback.kt",
+      "upstreamSha256": "8c8361c5d87ff18790adec997666a121824566e2b035714c00dcc938b7ecacc8",
+      "localSha256": "8c8361c5d87ff18790adec997666a121824566e2b035714c00dcc938b7ecacc8"
+    },
+    {
+      "path": "com/pedro/encoder/input/video/facedetector/Utils.kt",
+      "upstreamSha256": "088f11e602c499ff7a6e0883e9e99f0177a8cc17d8a5bac5dcbf8dbac6a374f8",
+      "localSha256": "088f11e602c499ff7a6e0883e9e99f0177a8cc17d8a5bac5dcbf8dbac6a374f8"
+    },
+    {
+      "path": "com/pedro/encoder/utils/CodecUtil.java",
+      "upstreamSha256": "5f70e4389b8a4fecea63ad889cb8286231dcb046af912244368aa5dc1ea541b1",
+      "localSha256": "5f70e4389b8a4fecea63ad889cb8286231dcb046af912244368aa5dc1ea541b1"
+    },
+    {
+      "path": "com/pedro/encoder/utils/FaceDetectorUtil.java",
+      "upstreamSha256": "1007414fdb573252ace797fc0e94b81848e3c78d08672cfc00bf29175be2cb36",
+      "localSha256": "1007414fdb573252ace797fc0e94b81848e3c78d08672cfc00bf29175be2cb36"
+    },
+    {
+      "path": "com/pedro/encoder/utils/FaceParsed.java",
+      "upstreamSha256": "be8339be1a5d97e15d79388a021c64d0b951bf55059244fc9a4035995edb0ede",
+      "localSha256": "be8339be1a5d97e15d79388a021c64d0b951bf55059244fc9a4035995edb0ede"
+    },
+    {
+      "path": "com/pedro/encoder/utils/PCMUtil.java",
+      "upstreamSha256": "2f1207474ffa4fed1df6dcbc2450b40e474823a44303421cd09f155611c0fffe",
+      "localSha256": "2f1207474ffa4fed1df6dcbc2450b40e474823a44303421cd09f155611c0fffe"
+    },
+    {
+      "path": "com/pedro/encoder/utils/SpsColorPatcher.java",
+      "upstreamSha256": "77ea9e57a22cc9e87ff9d2755049605ea916880ba3f988f3bbcae876b7db875d",
+      "localSha256": "77ea9e57a22cc9e87ff9d2755049605ea916880ba3f988f3bbcae876b7db875d"
+    },
+    {
+      "path": "com/pedro/encoder/utils/ViewPort.kt",
+      "upstreamSha256": "ba065b555161f02ccb70e974efc9524ff25c20af697228f516e97d290a52260e",
+      "localSha256": "ba065b555161f02ccb70e974efc9524ff25c20af697228f516e97d290a52260e"
+    },
+    {
+      "path": "com/pedro/encoder/utils/ViewPresentation.kt",
+      "upstreamSha256": "a89f6a9eb300add3e9011f80d130232d4f658534844bab85572f0100da031419",
+      "localSha256": "a89f6a9eb300add3e9011f80d130232d4f658534844bab85572f0100da031419"
+    },
+    {
+      "path": "com/pedro/encoder/utils/gl/AspectRatioMode.kt",
+      "upstreamSha256": "6ddaba533e770a45b350c57e520aa6bbd2350168b9fe33be813888224918cf06",
+      "localSha256": "6ddaba533e770a45b350c57e520aa6bbd2350168b9fe33be813888224918cf06"
+    },
+    {
+      "path": "com/pedro/encoder/utils/gl/GifStreamObject.java",
+      "upstreamSha256": "d448e04fbe20fbef83d7fa2d9a44df9a5b341fe6e7d6539b3ab6756d32e733cf",
+      "localSha256": "d448e04fbe20fbef83d7fa2d9a44df9a5b341fe6e7d6539b3ab6756d32e733cf"
+    },
+    {
+      "path": "com/pedro/encoder/utils/gl/GlUtil.java",
+      "upstreamSha256": "45a053cbd8a5b97b309675f2b4c0eb52ff4e66e9050248d3cf2b4840d1d8cd06",
+      "localSha256": "45a053cbd8a5b97b309675f2b4c0eb52ff4e66e9050248d3cf2b4840d1d8cd06"
+    },
+    {
+      "path": "com/pedro/encoder/utils/gl/ImageStreamObject.java",
+      "upstreamSha256": "bc004cdfc31cf679a7c4668bb914af6002c5f86e73c2f7d748c998c9e5978d07",
+      "localSha256": "bc004cdfc31cf679a7c4668bb914af6002c5f86e73c2f7d748c998c9e5978d07"
+    },
+    {
+      "path": "com/pedro/encoder/utils/gl/SizeCalculator.java",
+      "upstreamSha256": "b952934b75a8e9e54d095ace3925dfc33dc3376be648556cf336b4183f890171",
+      "localSha256": "b952934b75a8e9e54d095ace3925dfc33dc3376be648556cf336b4183f890171"
+    },
+    {
+      "path": "com/pedro/encoder/utils/gl/StreamObjectBase.java",
+      "upstreamSha256": "2e7f3a41038090cac37dc8988999b96c537baaaee4ae27a192d3cc51ff1ae6ec",
+      "localSha256": "2e7f3a41038090cac37dc8988999b96c537baaaee4ae27a192d3cc51ff1ae6ec"
+    },
+    {
+      "path": "com/pedro/encoder/utils/gl/TextStreamObject.java",
+      "upstreamSha256": "ed88ae2a2d799e2a99f9ef74ecc682f4717dae8bd9e71d718094e4d35a9ef39a",
+      "localSha256": "ed88ae2a2d799e2a99f9ef74ecc682f4717dae8bd9e71d718094e4d35a9ef39a"
+    },
+    {
+      "path": "com/pedro/encoder/utils/gl/TranslateTo.java",
+      "upstreamSha256": "6d3636bd87b66fd37ca03b5ff62a81e62c082e45ca9aaf5693ddc6f14b1e1cdf",
+      "localSha256": "6d3636bd87b66fd37ca03b5ff62a81e62c082e45ca9aaf5693ddc6f14b1e1cdf"
+    },
+    {
+      "path": "com/pedro/encoder/utils/gl/gif/GifDecoder.java",
+      "upstreamSha256": "925c85efa2a9a3a568bf1ee65631d0eae718f0bee03c1e665fbed9be0f3e13b5",
+      "localSha256": "925c85efa2a9a3a568bf1ee65631d0eae718f0bee03c1e665fbed9be0f3e13b5"
+    },
+    {
+      "path": "com/pedro/encoder/utils/gl/gif/GifFrame.java",
+      "upstreamSha256": "7d06281628d1d0fa999387a37ecf3e13449f99fe27c83593be3cca055b7fc665",
+      "localSha256": "7d06281628d1d0fa999387a37ecf3e13449f99fe27c83593be3cca055b7fc665"
+    },
+    {
+      "path": "com/pedro/encoder/utils/gl/gif/GifHeader.java",
+      "upstreamSha256": "7d7f6031416b5e0787bd3d0904cde1440e2cc832f9597292c276978cb044b853",
+      "localSha256": "7d7f6031416b5e0787bd3d0904cde1440e2cc832f9597292c276978cb044b853"
+    },
+    {
+      "path": "com/pedro/encoder/utils/gl/gif/GifHeaderParser.java",
+      "upstreamSha256": "c2206c6698e4f919c4d1a17d64517e692e72470eb7bfc07b76b7ccfaa3f61bd9",
+      "localSha256": "c2206c6698e4f919c4d1a17d64517e692e72470eb7bfc07b76b7ccfaa3f61bd9"
+    },
+    {
+      "path": "com/pedro/encoder/utils/gl/gif/SimpleBitmapProvider.java",
+      "upstreamSha256": "dbfacb98c614cec8d482b175b1149e5860f45bc54017ec4a91aee04b83ee47db",
+      "localSha256": "dbfacb98c614cec8d482b175b1149e5860f45bc54017ec4a91aee04b83ee47db"
+    },
+    {
+      "path": "com/pedro/encoder/utils/yuv/NV21Utils.java",
+      "upstreamSha256": "fe573b8dce5c1451ed8233f131123643e1db2b4385b9c9b0f1fac6408a74cc14",
+      "localSha256": "fe573b8dce5c1451ed8233f131123643e1db2b4385b9c9b0f1fac6408a74cc14"
+    },
+    {
+      "path": "com/pedro/encoder/utils/yuv/YUVUtil.java",
+      "upstreamSha256": "e67f02110ff4d6c1bdd710f62a222db293d83ee85d24aee88b587d30a137825b",
+      "localSha256": "e67f02110ff4d6c1bdd710f62a222db293d83ee85d24aee88b587d30a137825b"
+    },
+    {
+      "path": "com/pedro/encoder/utils/yuv/YV12Utils.java",
+      "upstreamSha256": "d063769c7b6236151418d8e993b35007e9f1912f8f8858f390fa9b53922c3c58",
+      "localSha256": "d063769c7b6236151418d8e993b35007e9f1912f8f8858f390fa9b53922c3c58"
+    },
+    {
+      "path": "com/pedro/encoder/video/FormatVideoEncoder.java",
+      "upstreamSha256": "bdfd687e2203b4f32272d85576c0a5c14aa52e327ff3335b0dfa99c034d1414c",
+      "localSha256": "bdfd687e2203b4f32272d85576c0a5c14aa52e327ff3335b0dfa99c034d1414c"
+    },
+    {
+      "path": "com/pedro/encoder/video/GetVideoData.kt",
+      "upstreamSha256": "f3152527cb7a73f46273c3a7ac6f00a964dfafc6598762512696a2504f38d247",
+      "localSha256": "f3152527cb7a73f46273c3a7ac6f00a964dfafc6598762512696a2504f38d247"
+    },
+    {
+      "path": "com/pedro/encoder/video/VideoEncoder.java",
+      "upstreamSha256": "c19c40b3a6ea048673ba55132d762352b278b39523407a44b4da63203021f815",
+      "localSha256": "369b8a46843202312d026abc4304356056ca2ee93d736fd1d86c38a2ddd7d57a"
+    },
+    {
+      "path": "com/pedro/encoder/video/VideoEncoderHelper.java",
+      "upstreamSha256": "3bba59087aa94452451f838c14a1463a7d9ef820676909cc139cb583b35479e9",
+      "localSha256": "3bba59087aa94452451f838c14a1463a7d9ef820676909cc139cb583b35479e9"
+    }
+  ]
+}

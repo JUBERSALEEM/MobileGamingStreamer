@@ -41,6 +41,19 @@ class ReferenceSceneSource(context: Context, private val projection: MediaProjec
     @Volatile internal var encodedOutputSnapshot: (() -> com.jubersaleem.mobilegamingstreamer.capture.EncoderOutputCounter.Snapshot)? = null
     /** The service fences both sampled legs against the current render/input binding. */
     @Volatile internal var audioEvidence: ((Long) -> com.jubersaleem.mobilegamingstreamer.capture.AudioDeliveryHealth.Evidence?)? = null
+    /** True only when every active non-terminal shared destination has verified capture-to-socket A/V lineage. */
+    @Volatile internal var destinationMediaReady: ((Long) -> Boolean)? = null
+    @Volatile private var videoLineage: com.jubersaleem.mobilegamingstreamer.capture.SharedVideoFrameLineage? = null
+
+    internal fun attachVideoLineage(lineage: com.jubersaleem.mobilegamingstreamer.capture.SharedVideoFrameLineage) {
+        videoLineage = lineage
+    }
+
+    internal fun detachVideoLineage(lineage: com.jubersaleem.mobilegamingstreamer.capture.SharedVideoFrameLineage) {
+        lineage.invalidateCaptureOwner(this)
+        if (videoLineage === lineage) videoLineage = null
+    }
+
     @Synchronized fun releaseCompletion(): CompletableFuture<Unit> = shutdown
 
     override fun create(width: Int, height: Int, fps: Int, rotation: Int) =
@@ -109,6 +122,10 @@ class ReferenceSceneSource(context: Context, private val projection: MediaProjec
         var epoch = 0L
         var lastPts = 0L
         var startedMs = 0L
+        var captureGeneration = 0L
+        var captureSequence = 0L
+        var lastProducerTimestampNs = -1L
+        var lastCaptureAcquiredAtMs = -1L
         val matrix = FloatArray(16)
         val renderer = DirectSceneGlRenderer()
         val preview = com.jubersaleem.mobilegamingstreamer.capture.NativeScenePreview()
@@ -156,6 +173,7 @@ class ReferenceSceneSource(context: Context, private val projection: MediaProjec
             Probe.resource(Probe.Resource.VIRTUAL_DISPLAY, 1)
             epoch = com.pedro.common.TimeUtils.getCurrentTimeNano()
             startedMs = android.os.SystemClock.elapsedRealtime()
+            captureGeneration = videoLineage?.beginCaptureGeneration(this@ReferenceSceneSource) ?: 0L
         }
         /** Handler/GL owner only; caller first detaches the VirtualDisplay.
          * Abandoning the old consumer releases its queued buffers, while an
@@ -200,6 +218,9 @@ class ReferenceSceneSource(context: Context, private val projection: MediaProjec
                         // currently valid frame or start a false deadline.
                         if (size.differsFrom(captureWidth, captureHeight)) {
                             hasFrame = false
+                            captureSequence = 0L
+                            lastProducerTimestampNs = -1L
+                            lastCaptureAcquiredAtMs = -1L
                             health.resizing()
                             captureCadence.reset()
                             resizeRecovery.resized()
@@ -223,6 +244,9 @@ class ReferenceSceneSource(context: Context, private val projection: MediaProjec
                         if (health.acquired(input!!.timestamp, android.os.SystemClock.elapsedRealtime(),
                             readiness.isPostResizeArrival(arrivalCount))) {
                             captureCadence.acquired()
+                            captureSequence++
+                            lastProducerTimestampNs = input!!.timestamp
+                            lastCaptureAcquiredAtMs = System.nanoTime() / 1_000_000L
                             hasFrame = true; waitingForFresh = false
                             resizeRecovery.acquired()
                             if (!reportedFirstFrame) {
@@ -282,7 +306,8 @@ class ReferenceSceneSource(context: Context, private val projection: MediaProjec
                                 encodedCadence = encoded?.let { encodedCadence.sample(budgetAt, it) },
                                 // Local cadence alone cannot prove which captured frame reached the shared socket.
                                 recoveryEvidenceClear = measured.recoveryClear && timestamp?.recoveryClear == true &&
-                                    com.jubersaleem.mobilegamingstreamer.capture.SharedMediaEvidence.recoveryClear(),
+                                    com.jubersaleem.mobilegamingstreamer.capture.SharedMediaEvidence.recoveryClear(
+                                        destinationMediaReady?.invoke(budgetAt) == true),
                                 localEvidence = if (timestamp?.recoveryClear == true) measured.state else com.jubersaleem.mobilegamingstreamer.capture.RuntimeWorkloadEvidence.State.UNKNOWN,
                                 appliedFps = appliedFps, sceneRevision = ReferenceScenes.programmeRevision,
                                 captureWidth = captureWidth, captureHeight = captureHeight,
@@ -291,7 +316,14 @@ class ReferenceSceneSource(context: Context, private val projection: MediaProjec
                                 captureCadence = captureCadence.sample(budgetAt))), captureOk, combinedAudio,
                             com.jubersaleem.mobilegamingstreamer.capture.AsiCoordinator.AudioLegs(budgetAt, captureAudio,
                                 audio?.encoded ?: com.jubersaleem.mobilegamingstreamer.capture.AudioEncodedProgress.State.UNKNOWN))
-                        asi.executeWorkload(evaluation, { android.os.SystemClock.elapsedRealtime() }) { accepted ->
+                        asi.executeWorkload(evaluation, { android.os.SystemClock.elapsedRealtime() }, validate = {
+                            val checkedAt = android.os.SystemClock.elapsedRealtime()
+                            val increasing = (evaluation.plan.groups["shared"]?.commandedFps ?: appliedFps) > appliedFps
+                            active && session === this && hasFrame &&
+                                health.state == com.jubersaleem.mobilegamingstreamer.capture.CaptureFrameHealth.State.RUNNING &&
+                                (!increasing || com.jubersaleem.mobilegamingstreamer.capture.SharedMediaEvidence.recoveryClear(
+                                    destinationMediaReady?.invoke(checkedAt) == true))
+                        }) { accepted ->
                             val plan = accepted.plan
                             appliedFps = com.jubersaleem.mobilegamingstreamer.capture.OutputPacingActuation.apply(
                                 clock, plan.groups.getValue("shared"))
@@ -325,10 +357,24 @@ class ReferenceSceneSource(context: Context, private val projection: MediaProjec
                             transition, texture, matrix, captureWidth, captureHeight)
                         Probe.record(Probe.Stage.SCENE_DRAW, at)
                         lastPts = SessionMediaClock.videoPresentationNs(now, epoch, lastPts)
+                        val sampled = renderer.sampledScreen
+                        val offeredLineage = videoLineage?.offerSceneFrame(
+                            captureGeneration,
+                            lastPts,
+                            sampled,
+                            if (sampled) captureSequence else 0L,
+                            if (sampled) lastProducerTimestampNs else -1L,
+                            if (sampled) lastCaptureAcquiredAtMs else -1L
+                        ) == true
                         check(EGLExt.eglPresentationTimeANDROID(display, output, lastPts))
                         val swapAt = Probe.start()
                         val presentAt = System.nanoTime()
-                        check(EGL14.eglSwapBuffers(display, output))
+                        val swapped = EGL14.eglSwapBuffers(display, output)
+                        if (!swapped) {
+                            if (offeredLineage) videoLineage?.cancelSceneFrame(captureGeneration, lastPts)
+                            check(false)
+                        }
+                        if (offeredLineage) videoLineage?.onScenePresented(captureGeneration, lastPts)
                         submittedFrames++
                         swapPressure = swapPressure || System.nanoTime() - presentAt > 1_000_000_000L / fps
                         Probe.record(Probe.Stage.EGL_PRESENT, swapAt, ptsNs = lastPts)
@@ -340,10 +386,18 @@ class ReferenceSceneSource(context: Context, private val projection: MediaProjec
                 } catch (_: Throwable) { fail(CaptureFailure.PRODUCER_OR_RENDER_FAILURE) }
             }
         }
-        fun fail(reason: CaptureFailure) { if (active) { active = false; Probe.record(Probe.Stage.STAGE_ERROR); onCaptureError(reason) } }
+        fun fail(reason: CaptureFailure) {
+            if (active) {
+                active = false
+                videoLineage?.invalidateCaptureOwner(this@ReferenceSceneSource)
+                Probe.record(Probe.Stage.STAGE_ERROR)
+                onCaptureError(reason)
+            }
+        }
         fun cleanup() {
             val steps = com.jubersaleem.mobilegamingstreamer.capture.CleanupSteps()
             try {
+                videoLineage?.invalidateCaptureOwner(this@ReferenceSceneSource)
                 if (callbackRegistered) steps.attempt { projection.unregisterCallback(callback) }
                 virtualDisplay?.let { vd -> steps.attempt { vd.release(); Probe.resource(Probe.Resource.VIRTUAL_DISPLAY, -1) } }
                 steps.attempt { input?.setOnFrameAvailableListener(null) }
@@ -369,6 +423,7 @@ class ReferenceSceneSource(context: Context, private val projection: MediaProjec
         }
     }
     @Synchronized override fun stop() {
+        videoLineage?.invalidateCaptureOwner(this)
         val previous = session ?: return
         session = null; previous.active = false
         previous.handler.removeCallbacks(previous.tick)

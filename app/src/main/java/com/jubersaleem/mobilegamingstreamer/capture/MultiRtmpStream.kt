@@ -58,8 +58,28 @@ class MultiRtmpStream(
         val lineageOwners = java.util.concurrent.atomic.AtomicLong()
     }
     // This owner is never reused after stream stop, even if the library is restarted.
+    internal val sharedVideoLineage = SharedVideoFrameLineage(lineageOwners.incrementAndGet())
     private val codecSocketLineage = SharedCodecSocketLineage(lineageOwners.incrementAndGet())
     private val audioSocketLineage = SharedCodecSocketLineage(lineageOwners.incrementAndGet(), media = SharedCodecSocketLineage.Media.AUDIO)
+
+    init {
+        setVideoLineageObservers(sharedVideoLineage, sharedVideoLineage)
+        bindVideoSourceLineage(videoSource)
+    }
+
+    override fun onVideoSourceChanging(previous: VideoSource, replacement: VideoSource) {
+        (previous as? com.jubersaleem.mobilegamingstreamer.scene.ReferenceSceneSource)?.detachVideoLineage(sharedVideoLineage)
+        sharedVideoLineage.invalidateCaptureGeneration()
+        bindVideoSourceLineage(replacement)
+    }
+
+    override fun onVideoSourceChanged(current: VideoSource) {
+        bindVideoSourceLineage(current)
+    }
+
+    internal fun bindVideoSourceLineage(source: VideoSource?) {
+        (source as? com.jubersaleem.mobilegamingstreamer.scene.ReferenceSceneSource)?.attachVideoLineage(sharedVideoLineage)
+    }
 
     private val keyframeListener = object : StreamClientListener {
         override fun onRequestKeyframe() {
@@ -131,6 +151,21 @@ class MultiRtmpStream(
         } == true
         if (!current()) return null
         val match = codecSocketLineage.match(slot, snapshot, nowSocketMs) ?: return null
+        return match.takeIf { current() }
+    }
+
+    /** End-to-end capture -> scene -> GL -> codec -> destination socket correlation.
+     * Rejects a replacement or changed write observed during the snapshot/match. */
+    internal fun videoLineageMatch(slot: Int, snapshot: com.pedro.rtmp.rtmp.DeliveryStats.Snapshot?,
+        nowSocketMs: Long): VideoFrameLineage.Match? {
+        if (snapshot == null) return null
+        fun current() = deliveryReadinessSnapshot(slot)?.let {
+            it.generation == snapshot.generation && it.event == snapshot.event && it.eventMs == snapshot.eventMs &&
+                it.failure == null && snapshot.failure == null &&
+                it.lastVideoMediaPtsUs == snapshot.lastVideoMediaPtsUs && it.lastVideoMediaMs == snapshot.lastVideoMediaMs
+        } == true
+        if (!current()) return null
+        val match = sharedVideoLineage.match(slot, "slot-$slot", snapshot, nowSocketMs) ?: return null
         return match.takeIf { current() }
     }
 
@@ -332,6 +367,7 @@ class MultiRtmpStream(
     }
 
     override fun stopStreamImp() {
+        sharedVideoLineage.retire()
         codecSocketLineage.retire()
         audioSocketLineage.retire()
         try {

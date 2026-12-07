@@ -23,7 +23,7 @@ class SharedAudioWiring(unittest.TestCase):
         self.assertIn('true, sharedAudioEvidence.snapshot()', helper)
         self.assertIn('if (current) audioMatch else null', helper)
         assessment = (CAP / 'SessionMediaAssessment.kt').read_text()
-        self.assertIn('SharedMediaEvidence.present(transport, currentVideo)', assessment)
+        self.assertIn('SharedMediaEvidence.present(transport, currentVideo, currentLineage)', assessment)
         self.assertIn('AudioDeliveryHealth.present(video, audioRequired, audioEvidence, stats', assessment)
         self.assertIn('CaptureOutputHealth.present(audio, phase)', assessment)
 

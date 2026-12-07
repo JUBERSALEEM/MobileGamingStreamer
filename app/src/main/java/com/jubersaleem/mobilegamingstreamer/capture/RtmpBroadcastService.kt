@@ -869,7 +869,8 @@ class RtmpBroadcastService : Service() {
                             val checkedAt = SystemClock.elapsedRealtime()
                             display === stream && !stopping && requestedBitrateBps == requested && appliedBitrateBps == previous &&
                                 (!increasing || asi.sharedTransportClearForIncrease(checkedAt,
-                                    SharedMediaEvidence.constrainIncrease(SharedNetworkHealth.assess(checkedAt, sharedNetworkDestinations()))))
+                                    SharedMediaEvidence.constrainIncrease(SharedNetworkHealth.assess(checkedAt, sharedNetworkDestinations()),
+                                        sharedDestinationsMediaReady(stream, activeVideoSource, checkedAt))))
                         }) { target -> applyEncoderBitrate(target, manual = true) }
                 } == true
                 if (!submitted) {
@@ -1154,19 +1155,81 @@ class RtmpBroadcastService : Service() {
             sharedAudioEvidence.bind(video, audio)
     }
 
-    /** Independent local AAC socket evidence for every shared destination.
+    /** Independent local AAC and video socket evidence for every shared destination.
      * Neither these observations nor the video projection prove playback. */
     private fun sharedOutputStatus(base: OutputAggregate.OutputStatus, slot: Int): OutputAggregate.OutputStatus {
         val socketNow = System.nanoTime() / 1_000_000L
         val stream = display
         val delivery = stream?.deliverySnapshot(slot)
         val localMatch = stream?.codecSocketMatch(slot, delivery, socketNow)
+        val lineageMatch = stream?.videoLineageMatch(slot, delivery, socketNow)
         val audioMatch = stream?.audioSocketMatch(slot, delivery, socketNow)
         val current = stream != null && display === stream && !stopping
+        val captureRunning = current && activeVideoSource?.isRunning() == true
         val acceptedDelivery = if (current) delivery else null
         return SessionMediaAssessment.shared(base, captureState.phase, acceptedDelivery,
             if (current) localMatch else null, true, sharedAudioEvidence.snapshot(),
-            if (current) audioMatch else null, slot, SystemClock.elapsedRealtime(), socketNow).output
+            if (current) audioMatch else null, slot, SystemClock.elapsedRealtime(), socketNow,
+            if (current) lineageMatch else null, captureRunning).output
+    }
+
+    private fun sharedOutputAssessment(
+        base: OutputAggregate.OutputStatus,
+        slot: Int,
+        elapsedNow: Long = SystemClock.elapsedRealtime()
+    ): SessionMediaAssessment.Result {
+        val socketNow = System.nanoTime() / 1_000_000L
+        val stream = display
+        val delivery = stream?.deliverySnapshot(slot)
+        val localMatch = stream?.codecSocketMatch(slot, delivery, socketNow)
+        val lineageMatch = stream?.videoLineageMatch(slot, delivery, socketNow)
+        val audioMatch = stream?.audioSocketMatch(slot, delivery, socketNow)
+        val current = stream != null && display === stream && !stopping
+        val captureRunning = current && activeVideoSource?.isRunning() == true
+        val acceptedDelivery = if (current) delivery else null
+        return SessionMediaAssessment.shared(base, captureState.phase, acceptedDelivery,
+            if (current) localMatch else null, true, sharedAudioEvidence.snapshot(),
+            if (current) audioMatch else null, slot, elapsedNow, socketNow,
+            if (current) lineageMatch else null, captureRunning)
+    }
+
+    private fun sharedDestinationsMediaReady(
+        stream: MultiRtmpStream,
+        source: VideoSource? = activeVideoSource,
+        elapsedNow: Long = SystemClock.elapsedRealtime()
+    ): Boolean {
+        if (stopping || display !== stream || activeDualEngine != null ||
+            source == null || activeVideoSource !== source || !source.isRunning() ||
+            captureState.phase != CapturePhase.ACTIVE) return false
+        fun members(): List<EncoderGroupMembershipFence.Member<Int>>? {
+            if (stopping || display !== stream || activeVideoSource !== source || !source.isRunning()) return null
+            val list = mutableListOf<EncoderGroupMembershipFence.Member<Int>>()
+            if (!primaryFailed) {
+                val gen = stream.deliveryReadinessSnapshot(0)?.generation ?: return null
+                if (!primaryConfirmed || recoveryDriver.state.phase == StreamPhase.RECONNECTING || gen <= 0L) return null
+                list += EncoderGroupMembershipFence.Member("slot-0", 0, gen)
+            }
+            if (!secondaryStreamUrl.isNullOrBlank() && !secondaryFailed) {
+                val gen = stream.deliveryReadinessSnapshot(1)?.generation ?: return null
+                if (!secondaryConfirmed || secondaryRecoveryDriver.state.phase == StreamPhase.RECONNECTING || gen <= 0L) return null
+                list += EncoderGroupMembershipFence.Member("slot-1", 1, gen)
+            }
+            for (extra in extraSlots) {
+                if (!extra.failed) {
+                    val slot = extra.index + 2
+                    val gen = stream.deliveryReadinessSnapshot(slot)?.generation ?: return null
+                    if (extra.status().state != OutputAggregate.OutputState.LIVE || gen <= 0L) return null
+                    list += EncoderGroupMembershipFence.Member("slot-$slot", slot, gen)
+                }
+            }
+            return list
+        }
+        return EncoderGroupMediaAssessment.ready(::members) { member ->
+            val slot = member.owner
+            val base = OutputAggregate.OutputStatus("slot-$slot", OutputAggregate.OutputState.LIVE)
+            val assessed = sharedOutputAssessment(base, slot, elapsedNow)
+            assessed.directMediaReady && stream.deliveryReadinessSnapshot(slot)?.generation == member.generation
+        }
     }
 
     /** Extra output statuses for the N-output aggregate. */
@@ -1489,7 +1552,10 @@ class RtmpBroadcastService : Service() {
         // healthy common path from the primary alone; stale/connecting/reconnecting
         // destinations block increases, while confirmed pressure is retained locally.
         val destinations = sharedNetworkDestinations()
-        val sharedHealth = SharedMediaEvidence.constrainIncrease(SharedNetworkHealth.assess(nowMs, destinations))
+        val sharedHealth = SharedMediaEvidence.constrainIncrease(
+            SharedNetworkHealth.assess(nowMs, destinations),
+            sharedDestinationsMediaReady(stream, activeVideoSource, nowMs)
+        )
         // Diagnose a pressured output with its own measured socket window, not
         // the unrelated primary's bytes. Recovery needs every active output's
         // fresh rate and remains subject to the shared-health gate.
@@ -1513,7 +1579,11 @@ class RtmpBroadcastService : Service() {
             val submitted = commandId?.let { id ->
                 asi.executeBitrate(SystemClock.elapsedRealtime(), "shared", id, clock = { SystemClock.elapsedRealtime() },
                     validate = {
-                        val latest = SharedMediaEvidence.constrainIncrease(SharedNetworkHealth.assess(SystemClock.elapsedRealtime(), sharedNetworkDestinations()))
+                        val checkedAt = SystemClock.elapsedRealtime()
+                        val latest = SharedMediaEvidence.constrainIncrease(
+                            SharedNetworkHealth.assess(checkedAt, sharedNetworkDestinations()),
+                            sharedDestinationsMediaReady(stream, activeVideoSource, checkedAt)
+                        )
                         display === stream && !stopping && !CaptureSessionPolicy.isInterrupted(captureState.phase) &&
                             appliedBitrateBps == previous && requestedBitrateBps == requested && abrEnabled &&
                             latest.memberSlots == sharedHealth.memberSlots &&
@@ -1568,9 +1638,12 @@ class RtmpBroadcastService : Service() {
     private fun swapVideoSource(active: MultiRtmpStream, replacement: VideoSource) {
         // A library source swap may partially apply even if it throws.
         sharedAudioEvidence.invalidate()
+        active.sharedVideoLineage.invalidateCaptureGeneration()
+        (replacement as? com.jubersaleem.mobilegamingstreamer.scene.ReferenceSceneSource)?.attachVideoLineage(active.sharedVideoLineage)
         try {
             active.changeVideoSource(replacement)
             activeVideoSource = replacement
+            bindSharedAudioEvidence(active, replacement, activeAudioSource)
             update(BroadcastStatusMessages.SCENE_SWITCHED, delivery = DELIVERY_APPLIED)
         } catch (_: Exception) {
             try {
@@ -1660,6 +1733,7 @@ class RtmpBroadcastService : Service() {
     /** Stop the dead shared producer without waiting on EGL from the service thread. */
     private fun stopInterruptedSharedSource() {
         sharedAudioEvidence.invalidate()
+        display?.sharedVideoLineage?.invalidateCaptureGeneration()
         (activeVideoSource as? com.jubersaleem.mobilegamingstreamer.scene.ReferenceSceneSource)?.let { source ->
             try {
                 source.stop()
@@ -1933,10 +2007,12 @@ class RtmpBroadcastService : Service() {
             }
             val newVideo = buildVideoSource(newProjection)
             (newVideo as? com.jubersaleem.mobilegamingstreamer.scene.ReferenceSceneSource)?.apply {
+                attachVideoLineage(active.sharedVideoLineage)
                 encodedFrameCount = { active.encodedFrameCount() }
                 encodedOutputSnapshot = { active.encodedOutputSnapshot() }
                 audioEvidence = { now -> sharedAudioEvidence.sample(this, now,
                     { input -> audioInputProgress(input, now) }, { active.sampleAudioProgress(now).state }) }
+                destinationMediaReady = { now -> sharedDestinationsMediaReady(active, this, now) }
             }
             builtVideo = newVideo
             try {
@@ -2732,10 +2808,12 @@ class RtmpBroadcastService : Service() {
                 audioSource
             )
             (videoSource as? com.jubersaleem.mobilegamingstreamer.scene.ReferenceSceneSource)?.apply {
+                attachVideoLineage(stream.sharedVideoLineage)
                 encodedFrameCount = { stream.encodedFrameCount() }
                 encodedOutputSnapshot = { stream.encodedOutputSnapshot() }
                 audioEvidence = { now -> sharedAudioEvidence.sample(this, now,
                     { input -> audioInputProgress(input, now) }, { stream.sampleAudioProgress(now).state }) }
+                destinationMediaReady = { now -> sharedDestinationsMediaReady(stream, this, now) }
             }
             stream.forceCodecType(CodecUtil.CodecType.HARDWARE, CodecUtil.CodecType.FIRST_COMPATIBLE_FOUND)
 

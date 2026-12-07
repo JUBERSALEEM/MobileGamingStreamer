@@ -20,3 +20,5 @@ include(":app")
 include(":scene-engine")
 
 include(":rtmp-transport")
+include(":rootencoder-encoder")
+include(":rootencoder-library")

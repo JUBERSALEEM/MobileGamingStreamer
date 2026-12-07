@@ -121,7 +121,7 @@ class CaptureRecoveryWiring(unittest.TestCase):
         self.assertIn('SessionMediaAssessment.direct(base, captureState.phase', dual)
         assessment = (SRC / 'capture/SessionMediaAssessment.kt').read_text()
         self.assertEqual(2, assessment.count('DeliveryHealth.present(base, stats, socketMs)'))
-        self.assertIn('SharedMediaEvidence.present(transport, currentVideo)', assessment)
+        self.assertIn('SharedMediaEvidence.present(transport, currentVideo, currentLineage)', assessment)
         self.assertEqual(2, assessment.count('AudioDeliveryHealth.present(video, audioRequired'))
         self.assertEqual(2, assessment.count('CaptureOutputHealth.present(audio, phase)'))
         publish = service.split('private fun publishState(', 1)[1].split('private fun notification(', 1)[0]

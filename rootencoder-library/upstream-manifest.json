@@ -1,0 +1,398 @@
+{
+  "repository": "https://github.com/pedroSG94/RootEncoder",
+  "tag": "2.8.1",
+  "commit": "cca548ab7942ab50d34dede272d5da90d46c6b67",
+  "purpose": "Pinned RootEncoder 2.8.1 library module: observe GlStreamInterface surfaceTexture timestamp -> GlTimestamp rewrite -> encoder EGL surface presentation/drop/mute/cancel and StreamBase encoder/surface/source resets.",
+  "files": [
+    {
+      "path": "com/pedro/library/base/Camera1Base.java",
+      "upstreamSha256": "b7331c3c71f9aa72aa06305460e8009afd4af10d9e5ea173baa36d14f3482a99",
+      "localSha256": "b7331c3c71f9aa72aa06305460e8009afd4af10d9e5ea173baa36d14f3482a99"
+    },
+    {
+      "path": "com/pedro/library/base/Camera2Base.java",
+      "upstreamSha256": "80c72530a27a4c03ef571e4f5f89443e0b8d3880a3f2f30e133b7c5285f61147",
+      "localSha256": "80c72530a27a4c03ef571e4f5f89443e0b8d3880a3f2f30e133b7c5285f61147"
+    },
+    {
+      "path": "com/pedro/library/base/DisplayBase.java",
+      "upstreamSha256": "9737cd4c2815c7509c5d94b1ea691dfe9302963f301f985af95a138fc2fb1fa1",
+      "localSha256": "9737cd4c2815c7509c5d94b1ea691dfe9302963f301f985af95a138fc2fb1fa1"
+    },
+    {
+      "path": "com/pedro/library/base/FromFileBase.java",
+      "upstreamSha256": "ab94b94c090f2f965d878588de6d33382aceb864d5601281e65771993a34d31e",
+      "localSha256": "ab94b94c090f2f965d878588de6d33382aceb864d5601281e65771993a34d31e"
+    },
+    {
+      "path": "com/pedro/library/base/OnlyAudioBase.java",
+      "upstreamSha256": "9c68c1c1ee9f876f8d3f767b9dc0e39102dd893a593579afbc72bdbb7e7b43d8",
+      "localSha256": "9c68c1c1ee9f876f8d3f767b9dc0e39102dd893a593579afbc72bdbb7e7b43d8"
+    },
+    {
+      "path": "com/pedro/library/base/StreamBase.kt",
+      "upstreamSha256": "43e4e575c53b7d2de6ad1c4d252c0324b48051b1a2b26cd1d130afb6fc69d8b4",
+      "localSha256": "b05ff5c0c2581cabc591df436c1c5aac826ffcdb63bce232178657b58aafeccd"
+    },
+    {
+      "path": "com/pedro/library/base/recording/AsyncBaseRecordController.kt",
+      "upstreamSha256": "3394414be865978d8b797823aa20f8594bea4fa58120ce96d2c1858947108419",
+      "localSha256": "3394414be865978d8b797823aa20f8594bea4fa58120ce96d2c1858947108419"
+    },
+    {
+      "path": "com/pedro/library/base/recording/BaseRecordController.java",
+      "upstreamSha256": "60ce03dda0d771bd4023550b8ccd0bf3307e4515c7511c20ce39d9e5f9b66504",
+      "localSha256": "60ce03dda0d771bd4023550b8ccd0bf3307e4515c7511c20ce39d9e5f9b66504"
+    },
+    {
+      "path": "com/pedro/library/base/recording/RecordController.kt",
+      "upstreamSha256": "ea17bc4afa50af2c020422e73cb236747a03cec75c5b7fe9413b6f6e7c27aa5c",
+      "localSha256": "ea17bc4afa50af2c020422e73cb236747a03cec75c5b7fe9413b6f6e7c27aa5c"
+    },
+    {
+      "path": "com/pedro/library/generic/ClientType.kt",
+      "upstreamSha256": "29d6f1cae74df6256e68519ce2867f1027be06228b2823b7e233970c2f317673",
+      "localSha256": "29d6f1cae74df6256e68519ce2867f1027be06228b2823b7e233970c2f317673"
+    },
+    {
+      "path": "com/pedro/library/generic/GenericCamera1.kt",
+      "upstreamSha256": "9ed92808e2c13d796ad8fa987daab430a34c76408aba819eb61e45cc8d57a3f3",
+      "localSha256": "9ed92808e2c13d796ad8fa987daab430a34c76408aba819eb61e45cc8d57a3f3"
+    },
+    {
+      "path": "com/pedro/library/generic/GenericCamera2.kt",
+      "upstreamSha256": "76f1ba70f73d3fa272b4adce35729799649477f1340b51330cb4b13bd7e69892",
+      "localSha256": "76f1ba70f73d3fa272b4adce35729799649477f1340b51330cb4b13bd7e69892"
+    },
+    {
+      "path": "com/pedro/library/generic/GenericDisplay.kt",
+      "upstreamSha256": "0d2cf1c3a001d3f38176cb6853eaa3542e8e1698e559fb3562af7f77be995ceb",
+      "localSha256": "0d2cf1c3a001d3f38176cb6853eaa3542e8e1698e559fb3562af7f77be995ceb"
+    },
+    {
+      "path": "com/pedro/library/generic/GenericFromFile.kt",
+      "upstreamSha256": "2fa50988d6f50fee50475660ddb02300a355bc750b06680f36029ea6b513d5fc",
+      "localSha256": "2fa50988d6f50fee50475660ddb02300a355bc750b06680f36029ea6b513d5fc"
+    },
+    {
+      "path": "com/pedro/library/generic/GenericOnlyAudio.kt",
+      "upstreamSha256": "fb2a665624a8a4a0741ff8d21efb2180ca5f5676a22f83b42b730a042b99cec0",
+      "localSha256": "fb2a665624a8a4a0741ff8d21efb2180ca5f5676a22f83b42b730a042b99cec0"
+    },
+    {
+      "path": "com/pedro/library/generic/GenericStream.kt",
+      "upstreamSha256": "c6d275658b54440745daf578495771225072a79060ef38ccfc46d83158a1b587",
+      "localSha256": "c6d275658b54440745daf578495771225072a79060ef38ccfc46d83158a1b587"
+    },
+    {
+      "path": "com/pedro/library/multiple/MultiCamera1.kt",
+      "upstreamSha256": "cdb00fda73eb4f0a97ecb9c857ff057a53e6d1c61b4d983f781e0d4eb9a19e2c",
+      "localSha256": "cdb00fda73eb4f0a97ecb9c857ff057a53e6d1c61b4d983f781e0d4eb9a19e2c"
+    },
+    {
+      "path": "com/pedro/library/multiple/MultiCamera2.kt",
+      "upstreamSha256": "285f9b616f86b392d25f28f76508b3f236eba428153c8633bde7fd6396c7de56",
+      "localSha256": "285f9b616f86b392d25f28f76508b3f236eba428153c8633bde7fd6396c7de56"
+    },
+    {
+      "path": "com/pedro/library/multiple/MultiDisplay.kt",
+      "upstreamSha256": "3d206601135c228e2e8b025502a17024837cd92172a8f4ff9a0a17b08a3bcb80",
+      "localSha256": "3d206601135c228e2e8b025502a17024837cd92172a8f4ff9a0a17b08a3bcb80"
+    },
+    {
+      "path": "com/pedro/library/multiple/MultiFromFile.kt",
+      "upstreamSha256": "93d589338345ce9681b2e3b393303f78b95e4cc6960db295403121cc3d2dba22",
+      "localSha256": "93d589338345ce9681b2e3b393303f78b95e4cc6960db295403121cc3d2dba22"
+    },
+    {
+      "path": "com/pedro/library/multiple/MultiOnlyAudio.kt",
+      "upstreamSha256": "9532e70890d1f1e5a25d5712ebf5ac31db562d040aae68020ebdb5f9470c3b9e",
+      "localSha256": "9532e70890d1f1e5a25d5712ebf5ac31db562d040aae68020ebdb5f9470c3b9e"
+    },
+    {
+      "path": "com/pedro/library/multiple/MultiStream.kt",
+      "upstreamSha256": "f8d6ad265bc65dae2b878af0caf9db9bc4e82c80dc24784261244d7815e348c9",
+      "localSha256": "f8d6ad265bc65dae2b878af0caf9db9bc4e82c80dc24784261244d7815e348c9"
+    },
+    {
+      "path": "com/pedro/library/multiple/MultiType.kt",
+      "upstreamSha256": "87430d3fa5fab4bd3bd6d701a0561d9e04e8bcabcae5500fb0cbe99431b4e2c5",
+      "localSha256": "87430d3fa5fab4bd3bd6d701a0561d9e04e8bcabcae5500fb0cbe99431b4e2c5"
+    },
+    {
+      "path": "com/pedro/library/rtmp/RtmpCamera1.kt",
+      "upstreamSha256": "3e4598bce1d9e33f0723442ceb4b75e5f7502b68774dfe6fc505d4bb895d8623",
+      "localSha256": "3e4598bce1d9e33f0723442ceb4b75e5f7502b68774dfe6fc505d4bb895d8623"
+    },
+    {
+      "path": "com/pedro/library/rtmp/RtmpCamera2.kt",
+      "upstreamSha256": "6b06e3b9231a372b19a7623b9983ee8df40f501fe399d8b0619c453698be1d95",
+      "localSha256": "6b06e3b9231a372b19a7623b9983ee8df40f501fe399d8b0619c453698be1d95"
+    },
+    {
+      "path": "com/pedro/library/rtmp/RtmpDisplay.kt",
+      "upstreamSha256": "bca4910f9bb85a18c321a8f539958915731ee96958b1a95a3f79af163f9f3165",
+      "localSha256": "bca4910f9bb85a18c321a8f539958915731ee96958b1a95a3f79af163f9f3165"
+    },
+    {
+      "path": "com/pedro/library/rtmp/RtmpFromFile.kt",
+      "upstreamSha256": "69f204118784b77a310952bd853cf86c80d203168a1a4992ff309d054d5fc8ff",
+      "localSha256": "69f204118784b77a310952bd853cf86c80d203168a1a4992ff309d054d5fc8ff"
+    },
+    {
+      "path": "com/pedro/library/rtmp/RtmpOnlyAudio.kt",
+      "upstreamSha256": "d4e52401ae3e64026235f68a83111c8f488e18f559b27b681c04e93d3f60ac68",
+      "localSha256": "d4e52401ae3e64026235f68a83111c8f488e18f559b27b681c04e93d3f60ac68"
+    },
+    {
+      "path": "com/pedro/library/rtmp/RtmpStream.kt",
+      "upstreamSha256": "0e135b2c76a6b98dfd62efbb39a1a0181dddca5d8adf63e2e91d533863f35e5a",
+      "localSha256": "0e135b2c76a6b98dfd62efbb39a1a0181dddca5d8adf63e2e91d533863f35e5a"
+    },
+    {
+      "path": "com/pedro/library/rtsp/RtspCamera1.kt",
+      "upstreamSha256": "cfed5b87858ad6734bc43be08fff1a93a453fe02fe79de32e77b3b09f029678d",
+      "localSha256": "cfed5b87858ad6734bc43be08fff1a93a453fe02fe79de32e77b3b09f029678d"
+    },
+    {
+      "path": "com/pedro/library/rtsp/RtspCamera2.kt",
+      "upstreamSha256": "b6e461e7392552c6de01c27b40774395abf9f81086c5eaca720f2000f259e5a1",
+      "localSha256": "b6e461e7392552c6de01c27b40774395abf9f81086c5eaca720f2000f259e5a1"
+    },
+    {
+      "path": "com/pedro/library/rtsp/RtspDisplay.kt",
+      "upstreamSha256": "c8ff6833ddb73a6c5bcc201732ff030858aa4f58114b3264d1d51d3ee0ad6bc9",
+      "localSha256": "c8ff6833ddb73a6c5bcc201732ff030858aa4f58114b3264d1d51d3ee0ad6bc9"
+    },
+    {
+      "path": "com/pedro/library/rtsp/RtspFromFile.kt",
+      "upstreamSha256": "667eddd191df73815ce47db3b2b205180b66a0c7592cad37f426ff323ae24baf",
+      "localSha256": "667eddd191df73815ce47db3b2b205180b66a0c7592cad37f426ff323ae24baf"
+    },
+    {
+      "path": "com/pedro/library/rtsp/RtspOnlyAudio.kt",
+      "upstreamSha256": "5a707cc2ab33deccd1db9e0704ab3ffaa2fc00f7bd03b63eee3b6ac964166d0b",
+      "localSha256": "5a707cc2ab33deccd1db9e0704ab3ffaa2fc00f7bd03b63eee3b6ac964166d0b"
+    },
+    {
+      "path": "com/pedro/library/rtsp/RtspStream.kt",
+      "upstreamSha256": "88cbf6b37282871d712512141320de1f2b87904d4333951ce17ab29ae7f90e3b",
+      "localSha256": "88cbf6b37282871d712512141320de1f2b87904d4333951ce17ab29ae7f90e3b"
+    },
+    {
+      "path": "com/pedro/library/srt/SrtCamera1.kt",
+      "upstreamSha256": "9562e2729c84a807623e1aca9107de54e1f051085921d5ab2693c05fa7c0a5fa",
+      "localSha256": "9562e2729c84a807623e1aca9107de54e1f051085921d5ab2693c05fa7c0a5fa"
+    },
+    {
+      "path": "com/pedro/library/srt/SrtCamera2.kt",
+      "upstreamSha256": "a53411f07e5851724cb2cfc2a9fc451398afd6652ba9c137c7ff823935f8737b",
+      "localSha256": "a53411f07e5851724cb2cfc2a9fc451398afd6652ba9c137c7ff823935f8737b"
+    },
+    {
+      "path": "com/pedro/library/srt/SrtDisplay.kt",
+      "upstreamSha256": "d494b67e2a4fab1d0345e2885a949bd9e58aa75c768c8dbb80fdff2c4a680114",
+      "localSha256": "d494b67e2a4fab1d0345e2885a949bd9e58aa75c768c8dbb80fdff2c4a680114"
+    },
+    {
+      "path": "com/pedro/library/srt/SrtFromFile.kt",
+      "upstreamSha256": "03f77e2398deb1834e94b31629c4b191b4211d4b6b5a336ecd834989a87f24c2",
+      "localSha256": "03f77e2398deb1834e94b31629c4b191b4211d4b6b5a336ecd834989a87f24c2"
+    },
+    {
+      "path": "com/pedro/library/srt/SrtOnlyAudio.kt",
+      "upstreamSha256": "064f0d020cbd835b4c0e6a02d5dcded42c7259903e15583c562142191ee6dd8a",
+      "localSha256": "064f0d020cbd835b4c0e6a02d5dcded42c7259903e15583c562142191ee6dd8a"
+    },
+    {
+      "path": "com/pedro/library/srt/SrtStream.kt",
+      "upstreamSha256": "749786973b47d7041b1edde0c4bdcfbd391fdb22902c2c76381fdcb162859ce8",
+      "localSha256": "749786973b47d7041b1edde0c4bdcfbd391fdb22902c2c76381fdcb162859ce8"
+    },
+    {
+      "path": "com/pedro/library/udp/UdpCamera1.kt",
+      "upstreamSha256": "cdcc8b485a3d6ee2629b9a165b0b9daa7f7f9e49102a2ab0ffb297e68e34ad20",
+      "localSha256": "cdcc8b485a3d6ee2629b9a165b0b9daa7f7f9e49102a2ab0ffb297e68e34ad20"
+    },
+    {
+      "path": "com/pedro/library/udp/UdpCamera2.kt",
+      "upstreamSha256": "bb823937789341e8d82c63dde9acc1a9502da141d0d5d7687dee4f923ab94547",
+      "localSha256": "bb823937789341e8d82c63dde9acc1a9502da141d0d5d7687dee4f923ab94547"
+    },
+    {
+      "path": "com/pedro/library/udp/UdpDisplay.kt",
+      "upstreamSha256": "2ca64bf29afbf150660dbe38877a1670967a28d34bc45cdd7da82cab28d7c3c3",
+      "localSha256": "2ca64bf29afbf150660dbe38877a1670967a28d34bc45cdd7da82cab28d7c3c3"
+    },
+    {
+      "path": "com/pedro/library/udp/UdpFromFile.kt",
+      "upstreamSha256": "5c9d8b6c4a098ae6a2a464ad93d0272c6fd8a2ebf549728d78e7b614c4db6e3e",
+      "localSha256": "5c9d8b6c4a098ae6a2a464ad93d0272c6fd8a2ebf549728d78e7b614c4db6e3e"
+    },
+    {
+      "path": "com/pedro/library/udp/UdpOnlyAudio.kt",
+      "upstreamSha256": "9c2627b06340c0cfc2d49fe07443c7767b033b94c8971aada3a7316c317fd590",
+      "localSha256": "9c2627b06340c0cfc2d49fe07443c7767b033b94c8971aada3a7316c317fd590"
+    },
+    {
+      "path": "com/pedro/library/udp/UdpStream.kt",
+      "upstreamSha256": "b85efffc6e702306c92e02c4bf3cdb82cdc70789673a5f2c6a15b8398a6fc493",
+      "localSha256": "b85efffc6e702306c92e02c4bf3cdb82cdc70789673a5f2c6a15b8398a6fc493"
+    },
+    {
+      "path": "com/pedro/library/util/AacMuxerRecordController.kt",
+      "upstreamSha256": "33a8d456458aeb371957b1075b4143bf6de799619c491a420c3d4c0eeb040f2d",
+      "localSha256": "33a8d456458aeb371957b1075b4143bf6de799619c491a420c3d4c0eeb040f2d"
+    },
+    {
+      "path": "com/pedro/library/util/AndroidMuxerRecordController.kt",
+      "upstreamSha256": "9f364a7ab3438dfda48ec0a01629ce0e65ba9f03187949cbb4a03e8cb2d92c74",
+      "localSha256": "9f364a7ab3438dfda48ec0a01629ce0e65ba9f03187949cbb4a03e8cb2d92c74"
+    },
+    {
+      "path": "com/pedro/library/util/AndroidMuxerWebmRecordController.kt",
+      "upstreamSha256": "be0e0284071bb93c51f506b65c1483eacfb6789ce4b8f203ef2c0a80366ad5b9",
+      "localSha256": "be0e0284071bb93c51f506b65c1483eacfb6789ce4b8f203ef2c0a80366ad5b9"
+    },
+    {
+      "path": "com/pedro/library/util/BitrateAdapter.java",
+      "upstreamSha256": "dec6342104ac4447eb0d1b5405f83e57c6e5b92aeb93c5bb8007535e18957ff6",
+      "localSha256": "dec6342104ac4447eb0d1b5405f83e57c6e5b92aeb93c5bb8007535e18957ff6"
+    },
+    {
+      "path": "com/pedro/library/util/Filter.kt",
+      "upstreamSha256": "4c042a74b4c11ac241d5fcd5ce41451bdfdbccbf7cf860826592025cb1994467",
+      "localSha256": "4c042a74b4c11ac241d5fcd5ce41451bdfdbccbf7cf860826592025cb1994467"
+    },
+    {
+      "path": "com/pedro/library/util/FlvMuxerRecordController.kt",
+      "upstreamSha256": "b649c70a7fe3d17c6c34ed1635bb3dd011659fc291d1dc7ef3ac04fdf9d027ac",
+      "localSha256": "b649c70a7fe3d17c6c34ed1635bb3dd011659fc291d1dc7ef3ac04fdf9d027ac"
+    },
+    {
+      "path": "com/pedro/library/util/FpsListener.java",
+      "upstreamSha256": "69bd14c0c90d650521babb8d34a13af868e8c2f165bd768ecd8505935fcef22a",
+      "localSha256": "69bd14c0c90d650521babb8d34a13af868e8c2f165bd768ecd8505935fcef22a"
+    },
+    {
+      "path": "com/pedro/library/util/IORunnable.kt",
+      "upstreamSha256": "71e58034336add5f43969365709727719374131c622d5416bf445918175294be",
+      "localSha256": "71e58034336add5f43969365709727719374131c622d5416bf445918175294be"
+    },
+    {
+      "path": "com/pedro/library/util/Mpeg2TsMuxerRecordController.kt",
+      "upstreamSha256": "057928a7c1f901f19af4245bae01d9709c14fa584568252645a4401cdaa921fd",
+      "localSha256": "057928a7c1f901f19af4245bae01d9709c14fa584568252645a4401cdaa921fd"
+    },
+    {
+      "path": "com/pedro/library/util/PreviewCallback.kt",
+      "upstreamSha256": "2d135ffefc0e017936d698d149227ddad9b8a0a3a547a4332edd5ea6cb63d36c",
+      "localSha256": "2d135ffefc0e017936d698d149227ddad9b8a0a3a547a4332edd5ea6cb63d36c"
+    },
+    {
+      "path": "com/pedro/library/util/QueueAwareBitrateAdapter.kt",
+      "upstreamSha256": "c3b47519f34e27359a0a514ab9d2840f9c635b43b008478589e418cae29116ed",
+      "localSha256": "c3b47519f34e27359a0a514ab9d2840f9c635b43b008478589e418cae29116ed"
+    },
+    {
+      "path": "com/pedro/library/util/SensorRotationManager.java",
+      "upstreamSha256": "2893325c973988ac4de6a8738d940c43f0ab1874089ab07a16c943b6c013cb37",
+      "localSha256": "2893325c973988ac4de6a8738d940c43f0ab1874089ab07a16c943b6c013cb37"
+    },
+    {
+      "path": "com/pedro/library/util/streamclient/GenericStreamClient.kt",
+      "upstreamSha256": "2d2d99f361c28ba97e69c91ec37b8bd4146d02db2d8cca6c4d51a43d17639b5b",
+      "localSha256": "2d2d99f361c28ba97e69c91ec37b8bd4146d02db2d8cca6c4d51a43d17639b5b"
+    },
+    {
+      "path": "com/pedro/library/util/streamclient/RtmpStreamClient.kt",
+      "upstreamSha256": "ca966c55c690bfadb318252703371908cab0b966ea56e52a47254e9a9d7fb55e",
+      "localSha256": "ca966c55c690bfadb318252703371908cab0b966ea56e52a47254e9a9d7fb55e"
+    },
+    {
+      "path": "com/pedro/library/util/streamclient/RtspStreamClient.kt",
+      "upstreamSha256": "a545e5b90d11d08c8a7e440f04a74933566f0e34fc1e6262771b0ea3d39c611b",
+      "localSha256": "a545e5b90d11d08c8a7e440f04a74933566f0e34fc1e6262771b0ea3d39c611b"
+    },
+    {
+      "path": "com/pedro/library/util/streamclient/SrtStreamClient.kt",
+      "upstreamSha256": "d37dc8f94691e3fdf7b5eadf08c867a3dda2983b25c9e79016d7a94007ea0db8",
+      "localSha256": "d37dc8f94691e3fdf7b5eadf08c867a3dda2983b25c9e79016d7a94007ea0db8"
+    },
+    {
+      "path": "com/pedro/library/util/streamclient/StreamBaseClient.kt",
+      "upstreamSha256": "ab9920952b68097359b0dfbfc43ed74d7368462b24c7907600aaf7977c1b9143",
+      "localSha256": "ab9920952b68097359b0dfbfc43ed74d7368462b24c7907600aaf7977c1b9143"
+    },
+    {
+      "path": "com/pedro/library/util/streamclient/StreamClientListener.kt",
+      "upstreamSha256": "97a56cc4fcb86c555a9e73219ef697f2887259d456108c7b71d5623f0fb9bd65",
+      "localSha256": "97a56cc4fcb86c555a9e73219ef697f2887259d456108c7b71d5623f0fb9bd65"
+    },
+    {
+      "path": "com/pedro/library/util/streamclient/UdpStreamClient.kt",
+      "upstreamSha256": "02d14db1c9bbbf013c6e37926f41f87112fd0a7f783a9f4a00b0b3d8400de60c",
+      "localSha256": "02d14db1c9bbbf013c6e37926f41f87112fd0a7f783a9f4a00b0b3d8400de60c"
+    },
+    {
+      "path": "com/pedro/library/util/streamclient/WhipStreamClient.kt",
+      "upstreamSha256": "1fc2516e3b822c2226f1be8f316f261e6c667e137817b2ca7cbb73e8ecb363f1",
+      "localSha256": "1fc2516e3b822c2226f1be8f316f261e6c667e137817b2ca7cbb73e8ecb363f1"
+    },
+    {
+      "path": "com/pedro/library/view/AutoFitTextureView.java",
+      "upstreamSha256": "2e734de346d47c8be91b48d8ea299802c45143c2cf9536fa6d7afd500bfb9ec5",
+      "localSha256": "2e734de346d47c8be91b48d8ea299802c45143c2cf9536fa6d7afd500bfb9ec5"
+    },
+    {
+      "path": "com/pedro/library/view/ForceRenderer.kt",
+      "upstreamSha256": "1f816ef8ce8ed4956f93aaa5434457d037db3fd6e2341f36147ec062218f1ddb",
+      "localSha256": "1f816ef8ce8ed4956f93aaa5434457d037db3fd6e2341f36147ec062218f1ddb"
+    },
+    {
+      "path": "com/pedro/library/view/GlInterface.java",
+      "upstreamSha256": "5d53aa05463cddd4d3a932630847fa8165dc83c8e17331a51252267ff20800ed",
+      "localSha256": "5d53aa05463cddd4d3a932630847fa8165dc83c8e17331a51252267ff20800ed"
+    },
+    {
+      "path": "com/pedro/library/view/GlStreamInterface.kt",
+      "upstreamSha256": "1ee156fa4af19cb6e8c4b03141cce185a711b0ee3f1ea7c89b4e03d204eda008",
+      "localSha256": "b40fb1b21a258a25d6fe6a43cc38ccfc752849ae3970c2e1343413dcc6d16639"
+    },
+    {
+      "path": "com/pedro/library/view/GlTimestamp.kt",
+      "upstreamSha256": "bdf9b98143251c3d4c3f986c5933a8d510590a9c82b882c1b127d33a44645944",
+      "localSha256": "bdf9b98143251c3d4c3f986c5933a8d510590a9c82b882c1b127d33a44645944"
+    },
+    {
+      "path": "com/pedro/library/view/OpenGlView.kt",
+      "upstreamSha256": "74596d008c2549ab0634b32f5b03b94510599ebd532bfc314d691e2f33304655",
+      "localSha256": "74596d008c2549ab0634b32f5b03b94510599ebd532bfc314d691e2f33304655"
+    },
+    {
+      "path": "com/pedro/library/view/RenderErrorCallback.kt",
+      "upstreamSha256": "b0757e79661e1b99d2271dc4329dd5f301c5f27935fdc2f13b3d8c0bce327ac0",
+      "localSha256": "b0757e79661e1b99d2271dc4329dd5f301c5f27935fdc2f13b3d8c0bce327ac0"
+    },
+    {
+      "path": "com/pedro/library/view/TakePhotoCallback.java",
+      "upstreamSha256": "81f7b13f0228c2fdde2b9ac4a7c9b50452f18dc4a4cedb5393faaca708600c60",
+      "localSha256": "81f7b13f0228c2fdde2b9ac4a7c9b50452f18dc4a4cedb5393faaca708600c60"
+    },
+    {
+      "path": "com/pedro/library/view/preview/MultiPreviewConfig.kt",
+      "upstreamSha256": "2afe71b0a8a77331c09c839d6b359b9c405c331f4861ae1a3879bb787346584b",
+      "localSha256": "2afe71b0a8a77331c09c839d6b359b9c405c331f4861ae1a3879bb787346584b"
+    },
+    {
+      "path": "com/pedro/library/view/preview/PreviewSurfaceInfo.kt",
+      "upstreamSha256": "945ff6c68debc8651b9bd8d6eb24fbfa8514daea6191b3168a290498645c537b",
+      "localSha256": "945ff6c68debc8651b9bd8d6eb24fbfa8514daea6191b3168a290498645c537b"
+    },
+    {
+      "path": "com/pedro/library/whip/WhipStream.kt",
+      "upstreamSha256": "efc47065151ae4dab1cc9debcfb837411646ded17c77b637599662be6077cdef",
+      "localSha256": "efc47065151ae4dab1cc9debcfb837411646ded17c77b637599662be6077cdef"
+    }
+  ]
+}

@@ -34,12 +34,14 @@ class SharedMediaEvidenceTest {
 
     @Test fun missingMediaCorrelationBlocksRecoveryButDoesNotEraseTransportPressure() {
         assertFalse(SharedMediaEvidence.recoveryClear())
+        assertTrue(SharedMediaEvidence.recoveryClear(true))
         val healthy = SharedNetworkHealth.assess(1000, listOf(
             SharedNetworkHealth.Destination(0, true, StreamHealth.HEALTHY, 1000, socketWriteBps = 3_000_000.0,
                 sampledGeneration = 1, currentGeneration = 1)))
         assertTrue(healthy.healthy)
         val gated = SharedMediaEvidence.constrainIncrease(healthy)
         assertFalse(gated.healthy)
+        assertTrue(SharedMediaEvidence.constrainIncrease(healthy, true).healthy)
         assertEquals(healthy.slowestWriteBps, gated.slowestWriteBps)
         assertEquals(healthy.memberGenerations, gated.memberGenerations)
         assertEquals(healthy.unknownSlots, gated.unknownSlots)

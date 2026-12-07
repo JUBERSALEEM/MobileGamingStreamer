@@ -55,6 +55,12 @@ class SessionMediaAssessmentTest {
         assertEquals(StreamHealth.UNKNOWN, shared.output.health)
         assertTrue(shared.output.detail.contains("capture-to-socket"))
         assertTrue(shared.video.detail.contains("matched a local destination"))
+        val sharedVerified = SessionMediaAssessment.shared(base, CapturePhase.ACTIVE, snapshot,
+            sharedMatch, true, evidence, am, 0, 2000, now, lineageMatch = vm, captureRunning = true)
+        assertTrue(sharedVerified.directMediaReady)
+        assertEquals(OutputAggregate.OutputState.LIVE, sharedVerified.output.state)
+        assertFalse(SessionMediaAssessment.shared(base, CapturePhase.ACTIVE, snapshot,
+            sharedMatch, true, evidence, am, 0, 2000, now, lineageMatch = vm, captureRunning = false).directMediaReady)
         val wrongSlot = SessionMediaAssessment.shared(base, CapturePhase.ACTIVE, snapshot,
             sharedMatch, true, evidence, am, 1, 2000, now)
         assertTrue(wrongSlot.video.detail.contains("Codec-to-socket frame correlation unavailable"))
