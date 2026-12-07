@@ -22,6 +22,19 @@ class CaptureFrameHealthTest {
         assertEquals(CaptureFrameHealth.State.WAITING_FOR_FRESH_FRAME, h.state)
         assertTrue(h.acquired(12, 12, true))
     }
+    @Test fun regressingOrInvalidProducerTimestampsDoNotProveNewCapture() {
+        val h = CaptureFrameHealth(100)
+        assertFalse(h.acquired(-1, 100, true))
+        assertEquals(CaptureFrameHealth.State.WAITING_FOR_FRESH_FRAME, h.state)
+        assertTrue(h.acquired(1000, 101, true))
+        assertFalse(h.acquired(900, 102, true))
+        assertEquals(CaptureFrameHealth.State.WAITING_FOR_FRESH_FRAME, h.state)
+        assertFalse(h.acquired(950, 103, true))
+        assertTrue(h.acquired(1001, 104, true))
+        assertFalse(h.acquired(1002, 99, true))
+        assertEquals(CaptureFrameHealth.State.WAITING_FOR_FRESH_FRAME, h.state)
+        assertTrue(h.acquired(1002, 105, true))
+    }
     @Test fun stoppingAndStoppedCannotBeResurrectedByLateCallbacks() {
         val h = CaptureFrameHealth(0); h.stopping(); h.resizing()
         assertFalse(h.acquired(1, 1, true)); assertEquals(CaptureFrameHealth.State.STOPPING, h.tick(10_000))

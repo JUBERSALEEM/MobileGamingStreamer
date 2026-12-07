@@ -18,6 +18,14 @@ internal class CaptureFrameHealth(private val startedMs: Long) {
     }
     fun acquired(timestampNs: Long, nowMs: Long, afterResizeBoundary: Boolean): Boolean {
         if (state in terminal || !afterResizeBoundary) return false
+        // A new callback is not a new frame when the producer clock is invalid
+        // or moves backwards. Retain the previous high-water mark until the
+        // producer advances past it or the capture owner creates a new generation.
+        if (timestampNs < 0 || nowMs < lastProgressMs || producerTimestamp?.let { timestampNs < it } == true) {
+            duplicateSinceMs = null; duplicateAtMs = null
+            state = State.WAITING_FOR_FRESH_FRAME
+            return false
+        }
         if (producerTimestamp == timestampNs) {
             if (duplicateSinceMs == null) duplicateSinceMs = nowMs
             duplicateAtMs = nowMs

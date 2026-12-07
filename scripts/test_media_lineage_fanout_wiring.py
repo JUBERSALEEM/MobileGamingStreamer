@@ -25,20 +25,39 @@ class MediaLineageFanoutWiring(unittest.TestCase):
         self.assertIn('pipeline.output.renderedLineage(ptsNs', engine)
         self.assertIn('output.presentedLineage(pts)', engine)
         self.assertIn('captureGeneration.incrementAndGet()', engine.split('private fun replaceCaptureSurface(', 1)[1])
+        acquired = engine.split('if (frameHealth.acquired(', 1)[1].split('} else {', 1)[0]
+        self.assertIn('acceptedCaptureAtSocketMs = System.nanoTime() / 1_000_000L', acquired)
+        offered = engine.split('pipeline.output.offerLineage(ptsNs', 1)[1].split('pipeline.presentation.submit', 1)[0]
+        self.assertIn('if (captureProvenanceKnown) acceptedCaptureAtSocketMs else -1', offered)
         pipeline = (CAP / 'OutputPipeline.kt').read_text()
+        self.assertIn('lineage().offer(ptsNs, captureGeneration, captureSequence, producerTimestampNs, captureAcquiredAtMs)', pipeline)
         self.assertIn('frameLineage.encoded(info.presentationTimeUs)', pipeline)
         self.assertIn('client.deliveryStats.readinessSnapshot()', pipeline)
+        lineage_read = pipeline.split('internal fun lineageMatch(', 1)[1].split('internal fun encodedOutputSnapshot', 1)[0]
+        self.assertIn('latest.generation == stats.generation', lineage_read)
+        self.assertIn('latest.event == stats.event && latest.failure == null', lineage_read)
+        self.assertIn('latest.lastVideoMediaPtsUs == stats.lastVideoMediaPtsUs', lineage_read)
         sender = (RTMP / 'RtmpSender.kt').read_text()
         self.assertIn('mediaPtsUs = if (avc && packetType == 1) mediaFrame?.info?.timestamp else null', sender)
         self.assertIn('mediaPtsUs = if (aac && raw) mediaFrame?.info?.timestamp else null', sender)
         self.assertIn('stats.writtenIfCurrent(generation, video, bytes, config, keyframe, mediaPtsUs)', (RTMP / 'DeliveryStats.kt').read_text())
         service = (CAP / 'RtmpBroadcastService.kt').read_text().split('private fun dualOutputStatuses()', 1)[1].split('private fun currentOutputAggregate()', 1)[0]
         self.assertIn('VideoLineageHealth.present(', service)
-        self.assertIn('engine.videoLineage(slot, now)', service)
+        self.assertIn('engine.deliveryWithLineage(slot, now)', service)
+        self.assertIn('), delivery, now), observation?.second)', service)
+        paired = pipeline.split('internal fun deliveryWithLineage(', 1)[1].split('internal fun encodedOutputSnapshot', 1)[0]
+        self.assertIn('val stats = client.deliveryStats.snapshot()', paired)
+        self.assertIn('lineage().match(captureGeneration, stats, nowMs', paired)
+        self.assertIn('activeClient !== client', paired)
+        self.assertIn('latest.lastVideoMediaPtsUs == stats.lastVideoMediaPtsUs', paired)
+        self.assertIn('com.pedro.rtmp.rtmp.DeliveryStats.Snapshot?', pipeline)
+        self.assertNotIn('DiveryStats', pipeline)
         self.assertIn('AudioDeliveryHealth.present(', service)
         self.assertIn('engine.audioRequired, engine.audioEvidence()', service)
         auto = engine.split('private fun autoObservation(', 1)[1].split('private fun sharedAutoMembers(', 1)[0]
-        self.assertIn('output.lineageMatch(epoch, nowSocket)', auto)
+        self.assertIn('output.lineageMatch(epoch, nowSocket)?.captureSequence != null', auto)
         self.assertIn('audio.state == OutputAggregate.OutputState.LIVE', auto)
+        health = (CAP / 'VideoLineageHealth.kt').read_text()
+        self.assertIn('match?.captureSequence != null', health)
 
 if __name__ == '__main__': unittest.main()

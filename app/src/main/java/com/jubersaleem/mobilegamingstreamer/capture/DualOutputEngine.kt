@@ -468,6 +468,17 @@ internal class DualOutputEngine(
             captureGeneration.get() == epoch && outputs[id] === output) match else null
     }
 
+    /** One generation-fenced transport observation paired with its own lineage. */
+    fun deliveryWithLineage(slot: Int, nowMs: Long):
+        Pair<com.pedro.rtmp.rtmp.DeliveryStats.Snapshot, VideoFrameLineage.Match?>? {
+        val id = inputs.getOrNull(slot)?.id ?: return null
+        val output = synchronized(stateLock) { outputs[id] } ?: return null
+        val epoch = captureGeneration.get()
+        val observation = output.deliveryWithLineage(epoch, nowMs) ?: return null
+        return if (!released.get() && running.get() && !captureSuspended &&
+            captureGeneration.get() == epoch && synchronized(stateLock) { outputs[id] === output }) observation else null
+    }
+
     fun diagnosticSentFrames(slot: Int): Long? {
         val id = inputs.getOrNull(slot)?.id ?: return null
         val output = synchronized(stateLock) { outputs[id] } ?: return null
@@ -681,7 +692,7 @@ internal class DualOutputEngine(
         output ?: return null
         val epoch = captureGeneration.get()
         val nowSocket = System.nanoTime() / 1_000_000
-        val matched = output.lineageMatch(epoch, nowSocket) != null &&
+        val matched = output.lineageMatch(epoch, nowSocket)?.captureSequence != null &&
             captureGeneration.get() == epoch && outputs[id] === output && !captureSuspended
         val audio = AudioDeliveryHealth.present(OutputAggregate.OutputStatus(id, OutputAggregate.OutputState.LIVE),
             audioRequired, audioEvidence(), output.deliveryReadinessSnapshot(),
@@ -1244,6 +1255,8 @@ internal class DualOutputEngine(
         var lastPtsNs = 0L
         var acceptedCaptureSequence = 0L
         var acceptedProducerTimestampNs = 0L
+        // Same monotonic clock as DeliveryStats, taken only after actual acquisition.
+        var acceptedCaptureAtSocketMs = -1L
         var captureProvenanceKnown = false
         // Last presentation per output id. Each output is paced to its own frame rate.
         val outputClocks = HashMap<String, OutputFrameClock>()
@@ -1342,6 +1355,7 @@ internal class DualOutputEngine(
                     captureCadence.acquired()
                     acceptedCaptureSequence++
                     acceptedProducerTimestampNs = texture.timestamp
+                    acceptedCaptureAtSocketMs = System.nanoTime() / 1_000_000L
                     captureProvenanceKnown = true
                     if (!hasLatchedFrame) {
                         captureResumedAtMs = android.os.SystemClock.elapsedRealtime()
@@ -1437,7 +1451,8 @@ internal class DualOutputEngine(
                     EGL14.eglMakeCurrent(eglDisplay, scratchSurface, scratchSurface, eglContext)
                     offered = pipeline.output.offerLineage(ptsNs, captureGeneration.get(),
                         if (captureProvenanceKnown) acceptedCaptureSequence else 0,
-                        if (captureProvenanceKnown) acceptedProducerTimestampNs else -1)
+                        if (captureProvenanceKnown) acceptedProducerTimestampNs else -1,
+                        if (captureProvenanceKnown) acceptedCaptureAtSocketMs else -1)
                     submitted = pipeline.presentation.submit(ptsNs) {
                         val drawn = drawPipeline(pipeline)
                         if (drawn && offered) pipeline.output.renderedLineage(ptsNs,

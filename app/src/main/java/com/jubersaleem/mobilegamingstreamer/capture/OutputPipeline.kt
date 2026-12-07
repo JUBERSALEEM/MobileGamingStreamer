@@ -182,8 +182,9 @@ class OutputPipeline(
     // Shared-encoder children use their leader's tracker and allocate no ring.
     private val frameLineage by lazy { VideoFrameLineage(lineageSessionId) }
     private fun lineage(): VideoFrameLineage = encoderParent?.lineage() ?: frameLineage
-    internal fun offerLineage(ptsNs: Long, captureGeneration: Long, captureSequence: Long, producerTimestampNs: Long): Boolean =
-        lineage().offer(ptsNs, captureGeneration, captureSequence, producerTimestampNs)
+    internal fun offerLineage(ptsNs: Long, captureGeneration: Long, captureSequence: Long,
+        producerTimestampNs: Long, captureAcquiredAtMs: Long): Boolean =
+        lineage().offer(ptsNs, captureGeneration, captureSequence, producerTimestampNs, captureAcquiredAtMs)
     internal fun renderedLineage(ptsNs: Long, sampledScreen: Boolean) = lineage().rendered(ptsNs, sampledScreen)
     internal fun cancelLineage(ptsNs: Long) = lineage().cancel(ptsNs)
     internal fun presentedLineage(ptsNs: Long) = lineage().presented(ptsNs)
@@ -196,8 +197,34 @@ class OutputPipeline(
         val match = lineage().match(captureGeneration, stats, nowMs, ownerGeneration,
             encoderParent?.id ?: id, id) ?: return null
         return synchronized(transportLock) {
+            val latest = client.deliveryStats.readinessSnapshot()
             if (!closed && !suspended && generation == ownerGeneration && activeClient === client &&
-                client.deliveryStats.isCurrent(stats.generation)) match else null
+                latest.generation == stats.generation && latest.event == stats.event && latest.failure == null &&
+                latest.lastVideoMediaPtsUs == stats.lastVideoMediaPtsUs && latest.lastVideoMediaMs == stats.lastVideoMediaMs)
+                match else null
+        }
+    }
+    /** Return status and lineage from the same transport observation. A caller
+     * must not combine independently sampled snapshots across a reconnect. */
+    internal fun deliveryWithLineage(captureGeneration: Long, nowMs: Long):
+        Pair<com.pedro.rtmp.rtmp.DeliveryStats.Snapshot, VideoFrameLineage.Match?>? {
+        val (ownerGeneration, client) = synchronized(transportLock) {
+            if (closed || suspended) return null
+            generation to activeClient
+        }
+        val stats = client.deliveryStats.snapshot()
+        val match = lineage().match(captureGeneration, stats, nowMs, ownerGeneration,
+            encoderParent?.id ?: id, id)
+        return synchronized(transportLock) {
+            val latest = client.deliveryStats.readinessSnapshot()
+            if (closed || suspended || generation != ownerGeneration || activeClient !== client ||
+                latest.generation != stats.generation || latest.event != stats.event ||
+                latest.eventMs != stats.eventMs || latest.failure != stats.failure || latest.failureMs != stats.failureMs)
+                null
+            else stats to match?.takeIf {
+                latest.lastVideoMediaPtsUs == stats.lastVideoMediaPtsUs &&
+                    latest.lastVideoMediaMs == stats.lastVideoMediaMs
+            }
         }
     }
     internal fun encodedOutputSnapshot(): EncoderOutputCounter.Snapshot =
@@ -434,7 +461,7 @@ class OutputPipeline(
     /** Avoid returning the previous client's diagnostics if a transport swap
      * races the bounded rate-window scan. No socket I/O under transportLock. */
     fun deliverySnapshot(): com.pedro.rtmp.rtmp.DeliveryStats.Snapshot? = currentDeliverySnapshot(true)
-    internal fun deliveryReadinessSnapshot(): com.pedro.rtmp.rtmp.DiveryStats.Snapshot? = currentDeliverySnapshot(false)
+    internal fun deliveryReadinessSnapshot(): com.pedro.rtmp.rtmp.DeliveryStats.Snapshot? = currentDeliverySnapshot(false)
     private fun currentDeliverySnapshot(includeRates: Boolean): com.pedro.rtmp.rtmp.DeliveryStats.Snapshot? {
         return TransportSnapshotFence.capture(
             owner = { synchronized(transportLock) {

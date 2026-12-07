@@ -3280,7 +3280,8 @@ class RtmpBroadcastService : Service() {
                 PipelineState.STOPPED -> OutputAggregate.OutputState.STOPPED
             }
             val now = System.nanoTime() / 1_000_000
-            val delivery = engine.deliverySnapshot(slot)
+            val observation = engine.deliveryWithLineage(slot, now)
+            val delivery = observation?.first
             val video = VideoLineageHealth.present(DeliveryHealth.present(OutputAggregate.OutputStatus(
                 label = dualLabels[pipeline.id] ?: pipeline.id,
                 state = state,
@@ -3290,7 +3291,7 @@ class RtmpBroadcastService : Service() {
                     "${w}x$h codec · ${if (w > h) "landscape" else "portrait"}" +
                         (dualMeasuredBitrates[pipeline.id]?.takeIf { it > 0L }?.let { " · ${it / 1000} kbps measured" } ?: "")
                 } ?: dualMeasuredBitrates[pipeline.id]?.takeIf { pipeline.state == PipelineState.LIVE && it > 0L }?.let { "${it / 1000} kbps measured" } ?: ""
-            ), delivery, now), engine.videoLineage(slot, now))
+            ), delivery, now), observation?.second)
             val audio = AudioDeliveryHealth.present(video, engine.audioRequired, engine.audioEvidence(),
                 delivery, SystemClock.elapsedRealtime(), now)
             CaptureOutputHealth.present(audio, captureState.phase)
