@@ -692,13 +692,22 @@ internal class DualOutputEngine(
         output ?: return null
         val epoch = captureGeneration.get()
         val nowSocket = System.nanoTime() / 1_000_000
-        val matched = output.lineageMatch(epoch, nowSocket)?.captureSequence != null &&
-            captureGeneration.get() == epoch && outputs[id] === output && !captureSuspended
+        // Audio and video must describe the same destination observation; a
+        // reconnect between lineage and queue sampling cannot reuse old proof.
+        val media = output.deliveryWithLineage(epoch, nowSocket, includeRates = false)
+        val match = media?.second
         val audio = AudioDeliveryHealth.present(OutputAggregate.OutputStatus(id, OutputAggregate.OutputState.LIVE),
-            audioRequired, audioEvidence(), output.deliveryReadinessSnapshot(),
+            audioRequired, audioEvidence(), media?.first,
             android.os.SystemClock.elapsedRealtime(), nowSocket)
-        return output.smartAutoObservation(state.byId(id)?.state == PipelineState.LIVE && matched &&
-            audio.state == OutputAggregate.OutputState.LIVE, captureHealthName == "RUNNING")
+        val observation = output.smartAutoObservation(state.byId(id)?.state == PipelineState.LIVE &&
+            match?.captureSequence != null && audio.state == OutputAggregate.OutputState.LIVE,
+            captureHealthName == "RUNNING") ?: return null
+        val latest = output.deliveryReadinessSnapshot()
+        return if (match != null && observation.generation == match.transportGeneration &&
+            output.currentGeneration() == match.transportGeneration && latest != null && latest.generation == match.senderGeneration &&
+            latest.event == com.pedro.rtmp.rtmp.DeliveryStats.Event.PUBLISH_ACCEPTED && latest.failure == null &&
+            captureGeneration.get() == epoch && outputs[id] === output && !captureSuspended &&
+            !released.get() && running.get()) observation else observation.copy(live = false)
     }
 
     private fun sharedAutoMembers(group: List<EncoderGroupPlan.Member>): List<SharedEncoderSmartAuto.Member> =

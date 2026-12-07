@@ -19,7 +19,8 @@ class IndependentSmartAutoWiring(unittest.TestCase):
         self.assertIn('autoObservation(member.id, output)', tick)
         observe = engine.split('private fun autoObservation(', 1)[1].split('private fun sharedAutoMembers(', 1)[0]
         self.assertIn('output.smartAutoObservation(', observe)
-        self.assertIn('output.lineageMatch(', observe)
+        self.assertIn('output.deliveryWithLineage(epoch, nowSocket, includeRates = false)', observe)
+        self.assertIn('observation.generation == match.transportGeneration', observe)
         self.assertIn('audio.state == OutputAggregate.OutputState.LIVE', observe)
         group = (CAP / 'SharedEncoderSmartAuto.kt').read_text()
         self.assertIn('asi.evaluateIndependentNetwork(', group)

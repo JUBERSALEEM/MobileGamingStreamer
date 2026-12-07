@@ -206,13 +206,13 @@ class OutputPipeline(
     }
     /** Return status and lineage from the same transport observation. A caller
      * must not combine independently sampled snapshots across a reconnect. */
-    internal fun deliveryWithLineage(captureGeneration: Long, nowMs: Long):
+    internal fun deliveryWithLineage(captureGeneration: Long, nowMs: Long, includeRates: Boolean = true):
         Pair<com.pedro.rtmp.rtmp.DeliveryStats.Snapshot, VideoFrameLineage.Match?>? {
         return TransportSnapshotFence.captureCorrelated(
             owner = { synchronized(transportLock) {
                 if (closed || suspended) null else generation to activeClient
             } },
-            read = { it.deliveryStats.snapshot() },
+            read = { if (includeRates) it.deliveryStats.snapshot() else it.deliveryStats.readinessSnapshot() },
             correlate = { ownerGeneration, stats -> lineage().match(captureGeneration, stats, nowMs,
                 ownerGeneration, encoderParent?.id ?: id, id) },
             current = { ownerGeneration, client, stats -> synchronized(transportLock) {
