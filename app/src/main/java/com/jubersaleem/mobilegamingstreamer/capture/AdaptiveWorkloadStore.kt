@@ -112,9 +112,14 @@ internal object AdaptiveWorkloadStore {
             if (observation == null) return
             val context = app ?: return
             val identity = key ?: return
-            mutableStatus.value = LearningStatus(if (observation == AdaptiveWorkloadLearning.Observation.PRESSURE)
-                "Local encoder/render pressure observed; storing limited startup experience"
-                else "Ten-minute local progress window observed; storing limited startup experience", sample.atMs)
+            mutableStatus.value = LearningStatus(when (observation) {
+                AdaptiveWorkloadLearning.Observation.PRESSURE ->
+                    "Local encoder/render pressure observed; storing limited startup experience"
+                AdaptiveWorkloadLearning.Observation.VERIFIED_RELIEF ->
+                    "Post-intervention relief window observed; storing limited startup experience"
+                AdaptiveWorkloadLearning.Observation.LOCAL_WINDOW ->
+                    "Ten-minute local progress window observed; storing limited startup experience"
+            }, sample.atMs)
             PendingObservation(context, identity, observation, activeCollector.pressuredGroups, activeCollector)
         }
         // Never read or write preferences under the coordinator/render monitor.
@@ -124,7 +129,8 @@ internal object AdaptiveWorkloadStore {
                 val preferences = event.context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                 val records = AdaptiveWorkloadLearning.decode(preferences.getString(HISTORY, null), now) +
                     AdaptiveWorkloadLearning.Record(event.identity, event.observation, now,
-                        if (event.observation == AdaptiveWorkloadLearning.Observation.PRESSURE) event.pressuredGroups else emptySet())
+                        if (event.observation == AdaptiveWorkloadLearning.Observation.PRESSURE ||
+                            event.observation == AdaptiveWorkloadLearning.Observation.VERIFIED_RELIEF) event.pressuredGroups else emptySet())
                 val updated = AdaptiveWorkloadLearning.encode(records, now)
                 // Linearize the in-memory preference update with retirement.
                 // Preference reads/decoding stay off the ASI monitor; apply() is

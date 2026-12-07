@@ -117,6 +117,12 @@ class OutputPipeline(
     internal fun currentEncoderGeneration(): Long =
         encoderParent?.currentEncoderGeneration() ?: encoderGeneration
 
+    internal fun currentWidth(): Int = encoderParent?.currentWidth() ?: activeWidth
+    internal fun currentHeight(): Int = encoderParent?.currentHeight() ?: activeHeight
+    internal fun currentFps(): Int = encoderParent?.currentFps() ?: activeFps
+    internal fun currentBitrateBps(): Int = encoderParent?.currentBitrateBps() ?: activeBitrateBps
+    internal fun currentEncoderName(): String = encoderParent?.currentEncoderName() ?: activeEncoderName
+
     internal fun activeSpec(
         destinationIds: Set<String>,
         audioBitrateBps: Int = 128_000,
@@ -522,7 +528,7 @@ class OutputPipeline(
     internal fun smartAutoObservation(live: Boolean, captureHealthy: Boolean): IndependentSmartAuto.Observation? = synchronized(transportLock) {
         if (closed || suspended) null else IndependentSmartAuto.Observation(
             generation, activeClient.bytesSend, activeClient.getItemsInCache(),
-            VideoBacklogPolicy.highWaterFor(fps), activeClient.droppedVideoFrames,
+            VideoBacklogPolicy.highWaterFor(currentFps()), activeClient.droppedVideoFrames,
             backlog.droppedFrames, encodedOutputSnapshot(), live, captureHealthy)
     }
 
@@ -715,12 +721,16 @@ class OutputPipeline(
                     } catch (_: RuntimeException) { }
                 }
             }
-            drainThread = Thread({ drain(candidate.codec) }, "MGS-pipeline-$id-$nextGen").apply {
+        }
+        awaitWorkerExit(priorDrain)
+        synchronized(codecControlLock) {
+            if (!running.get() || closed || codec !== candidate.codec) return null
+            lineage().advanceEncoderGeneration(nextGen)
+            drainThread = Thread({ drain(candidate.codec, nextGen) }, "MGS-pipeline-$id-$nextGen").apply {
                 isDaemon = true
                 start()
             }
         }
-        awaitWorkerExit(priorDrain)
         return PreparedCodecCandidate(
             codec = checkNotNull(previousCodec),
             surface = checkNotNull(previousSurface),
@@ -794,7 +804,7 @@ class OutputPipeline(
 
     private fun isCurrent(gen: Long): Boolean = !closed && generation == gen
 
-    private fun drain(active: MediaCodec) {
+    private fun drain(active: MediaCodec, activeGeneration: Long = currentEncoderGeneration()) {
         val info = MediaCodec.BufferInfo()
         while (running.get() && codec === active) {
             try {
@@ -804,6 +814,7 @@ class OutputPipeline(
                 when {
                     index >= 0 -> {
                         withFrameLease(release = { active.releaseOutputBuffer(index, false) }) {
+                            if (codec !== active || activeGeneration != currentEncoderGeneration()) return@withFrameLease
                             val buffer = active.getOutputBuffer(index)
                             check(buffer != null || info.size <= 0 ||
                                 info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0) {
@@ -921,6 +932,17 @@ class OutputPipeline(
             // Bounded backlog: a stalled transport must not flush
             // seconds of stale video in a burst after it recovers.
             if (client != null) {
+                if (!sentSpsPps) {
+                    val (sps, pps) = synchronized(groupLock) { cachedSps to cachedPps }
+                    if (sps != null && pps != null) {
+                        client.setVideoInfo(ByteBuffer.wrap(sps), ByteBuffer.wrap(pps), null)
+                        sentSpsPps = true
+                    }
+                }
+                if (!sentSpsPps) {
+                    Probe.record(Probe.Stage.TRANSPORT_WITHHELD, lane = diagnosticLane)
+                    return
+                }
                 when (backlog.onVideoFrame(client.getItemsInCache(), isKeyframe)) {
                     VideoBacklogPolicy.Action.SEND -> {
                         awaitingKeyframe = false

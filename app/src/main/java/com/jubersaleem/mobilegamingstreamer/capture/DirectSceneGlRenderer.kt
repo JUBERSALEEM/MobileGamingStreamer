@@ -34,18 +34,23 @@ internal class DirectSceneGlRenderer {
     private val plans = mutableMapOf<String, CachedPlan>()
     private data class CachedStrategy(val scene: SceneState, val mode: SceneRenderStrategy.Mode)
     private val strategies = mutableMapOf<String, CachedStrategy>()
+    private fun aspectsMatch(old: CachedPlan, scene: SceneState, aspect: Float): Boolean {
+        val sources = scene.sources
+        if (old.aspects.size != sources.size) return false
+        for (index in 0 until sources.size) {
+            val layer = sources[index]
+            if (!layer.visible) continue
+            val source = if (layer.kind == SceneSourceKind.SCREEN) aspect else BroadcastSceneHolder.sourceAspect(layer)
+            val effective = (source?.let { layer.contentAspectFor(it) } ?: layer.croppedAspect)
+                .takeIf { it.isFinite() && it > 0f } ?: layer.kind.aspect
+            if (!(effective.toBits() == old.aspects[index])) return false
+        }
+        return true
+    }
     private fun plan(id: String, scene: SceneState, width: Int, height: Int, aspect: Float): SceneRenderPlan {
         val old = plans[id]
         if (old != null && old.scene === scene && old.width == width && old.height == height &&
-            old.screenAspect == aspect && scene.sources.indices.all { index ->
-                val layer = scene.sources[index]
-                if (!layer.visible) true else {
-                    val source = if (layer.kind == SceneSourceKind.SCREEN) aspect else BroadcastSceneHolder.sourceAspect(layer)
-                    val effective = (source?.let { layer.contentAspectFor(it) } ?: layer.croppedAspect)
-                        .takeIf { it.isFinite() && it > 0f } ?: layer.kind.aspect
-                    effective.toBits() == old.aspects[index]
-                }
-            }) return old.plan
+            old.screenAspect == aspect && aspectsMatch(old, scene, aspect)) return old.plan
         val resolved = com.jubersaleem.mobilegamingstreamer.sceneengine.nativeScenePlan(scene, width, height, aspect)
         val aspects = IntArray(scene.sources.size) { index ->
             val layer = scene.sources[index]

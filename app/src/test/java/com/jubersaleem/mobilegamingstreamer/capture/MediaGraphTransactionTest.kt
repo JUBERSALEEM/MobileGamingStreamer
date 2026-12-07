@@ -390,4 +390,60 @@ class MediaGraphTransactionTest {
         assertEquals(MediaGraphTransaction.State.ROLLED_BACK_VERIFIED, snapshot.getValue("group-b").state)
         assertEquals(specB, harnessB.activeSpec)
     }
+
+    @Test
+    fun liveVideoProfileCodecSwitchAdvancesEncoderGenerationAndVerifiesOrRollsBack() {
+        val tx = MediaGraphTransaction(sessionId = 10L, verificationTimeoutMs = 15_000L)
+        val current = baseSpec(width = 1920, height = 1080, fps = 60, bitrateBps = 5_000_000)
+        val requested = current.copy(width = 1280, height = 720, fps = 60, bitrateBps = 3_500_000)
+        var currentGroupGen = 1L
+        var activeSpec = current
+        var rollbackCount = 0
+
+        val hooks = object : MediaGraphTransaction.Hooks<MediaGraphTransaction.Spec> {
+            override fun currentFence(): MediaGraphTransaction.Fence = MediaGraphTransaction.Fence(
+                sessionId = 10L,
+                groupGeneration = currentGroupGen,
+                captureGeneration = 1L,
+                memberGenerations = mapOf("yt" to 1L, "tw" to 1L)
+            )
+            override fun prepareCandidate(requested: MediaGraphTransaction.Spec): MediaGraphTransaction.Spec = requested
+            override fun switchToCandidate(candidate: MediaGraphTransaction.Spec, requested: MediaGraphTransaction.Spec): Boolean {
+                currentGroupGen += 1L
+                activeSpec = candidate
+                return true
+            }
+            override fun readbackApplied(): MediaGraphTransaction.Spec = activeSpec
+            override fun rollbackToPrior(prior: MediaGraphTransaction.Spec, candidate: MediaGraphTransaction.Spec?): Boolean {
+                rollbackCount++
+                currentGroupGen += 1L
+                activeSpec = prior
+                return true
+            }
+            override fun readbackRestored(): MediaGraphTransaction.Spec = activeSpec
+            override fun cleanupCandidate(candidate: MediaGraphTransaction.Spec?) {}
+        }
+
+        val switched = tx.execute(
+            nowMs = 1_000L,
+            kind = MediaGraphTransaction.Kind.VIDEO_PROFILE,
+            current = current,
+            requested = requested,
+            constraints = directConstraints(),
+            hooks = hooks
+        )
+        assertEquals(MediaGraphTransaction.State.SWITCHED_AWAITING_DOWNSTREAM, switched.state)
+        assertEquals(2L, switched.fence.groupGeneration)
+        assertEquals(requested, activeSpec)
+
+        val committed = tx.observeDownstream(
+            groupId = "group-a",
+            nowMs = 2_000L,
+            nonTerminalDestinations = setOf("yt", "tw"),
+            verifiedDestinations = setOf("yt", "tw"),
+            codecConsistent = true
+        )!!
+        assertEquals(MediaGraphTransaction.State.COMMITTED_DOWNSTREAM_VERIFIED, committed.state)
+        assertEquals(0, rollbackCount)
+    }
 }

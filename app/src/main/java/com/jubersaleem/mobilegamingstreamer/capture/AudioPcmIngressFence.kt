@@ -19,6 +19,8 @@ internal class AudioPcmIngressFence<S : Any, E : Any, F : Any>(private val forwa
 
     @Synchronized fun invalidate() { binding = null }
 
+    @Synchronized fun currentGeneration(): Long = binding?.token ?: sequence.coerceAtLeast(1L)
+
     @Synchronized fun submit(source: S, token: Long, frame: F): Boolean {
         val current = binding ?: return false
         if (current.source !== source || current.token != token) return false

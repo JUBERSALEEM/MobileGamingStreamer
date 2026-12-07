@@ -28,9 +28,9 @@ internal object AdaptiveWorkloadKey {
  * uplink, receiver or audio certification. A result can only influence the exact
  * reviewed context and expires. The session collector is owned by ASI's monitor. */
 internal object AdaptiveWorkloadLearning {
-    enum class Observation { PRESSURE, LOCAL_WINDOW }
+    enum class Observation { PRESSURE, LOCAL_WINDOW, VERIFIED_RELIEF }
     data class Record(val key: String, val observation: Observation, val wallMs: Long,
-        /** Hashed encoder-group identifiers, only present on a pressure record. */
+        /** Hashed encoder-group identifiers, present on pressure and verified-relief records. */
         val pressuredGroups: Set<String> = emptySet())
     fun groupDigest(id: String): String = MessageDigest.getInstance("SHA-256")
         .digest(id.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it.toInt() and 255) }
@@ -38,6 +38,7 @@ internal object AdaptiveWorkloadLearning {
     // This longer correlated local window is not a certification of device
     // capacity, receiver playback or long-term thermal/battery sustainability.
     const val MIN_STARTUP_WINDOW_MS = 10 * 60_000L
+    const val MIN_RELIEF_WINDOW_MS = 30_000L
     private const val MAX_RECORDS = 32
 
     fun valid(records: List<Record>, nowWallMs: Long): List<Record> = records.filter {
@@ -76,6 +77,7 @@ internal object AdaptiveWorkloadLearning {
         private var identity: List<Triple<String, Int, Long>>? = null
         private var last: Long? = null
         private var goodSince: Long? = null
+        private var reliefSince: Long? = null
         var pressuredGroups: Set<String> = emptySet(); private set
         private var retired = false
         val active: Boolean get() = !retired
@@ -99,7 +101,7 @@ internal object AdaptiveWorkloadLearning {
             val context = groups.map { Triple(it.id, it.requestedFps, it.sceneRevision) }
             if (!sample.unchangedBitrates) { retire(); return null }
             if (groups.map { it.id }.toSet() != expectedGroups || groups.map { it.id }.distinct().size != groups.size) {
-                goodSince = null; last = null; return null
+                goodSince = null; reliefSince = null; last = null; return null
             }
             if (groups.any { it.requestedFps <= 0 || it.appliedFps <= 0 ||
                     expectedCapture != null && (it.captureWidth != expectedCapture.first || it.captureHeight != expectedCapture.second) }) {
@@ -108,20 +110,36 @@ internal object AdaptiveWorkloadLearning {
             if (identity == null) identity = context else if (identity != context) { retire(); return null }
             val old = last
             if (old != null && sample.atMs <= old) { retire(); return null }
-            if (old != null && sample.atMs - old > 5_000) { goodSince = null }
+            if (old != null && sample.atMs - old > 5_000) { goodSince = null; reliefSince = null }
             last = sample.atMs
             // A pressure record can later lower startup FPS. Unknown or
             // stalled audio is contradictory workload evidence, not a clean
             // observation attributable to this video-only intervention.
-            val safe = sample.capture == true && sample.memoryClear && sample.thermal == AsiCoordinator.Risk.CLEAR &&
-                sample.network == AsiCoordinator.Risk.CLEAR && sample.audio == AudioEncodedProgress.State.LOCAL_PROGRESS &&
-                groups.all { it.appliedFps == it.requestedFps }
-            if (!safe) { goodSince = null; return null }
+            val baseSafe = sample.capture == true && sample.memoryClear && sample.thermal == AsiCoordinator.Risk.CLEAR &&
+                sample.network == AsiCoordinator.Risk.CLEAR && sample.audio == AudioEncodedProgress.State.LOCAL_PROGRESS
+            if (!baseSafe) { goodSince = null; reliefSince = null; return null }
+            val atRequestedFps = groups.all { it.appliedFps == it.requestedFps }
+            val atReliefFps = pressuredGroups.isNotEmpty() && groups.all { group ->
+                val digest = groupDigest(group.id)
+                if (digest in pressuredGroups) (group.requestedFps == 60 && group.appliedFps == 30)
+                else (group.appliedFps == group.requestedFps)
+            }
             val pressure = groups.any { it.evidence == RuntimeWorkloadEvidence.State.PRESSURED } &&
                 groups.all { it.evidence == RuntimeWorkloadEvidence.State.PRESSURED ||
                     it.evidence == RuntimeWorkloadEvidence.State.OBSERVED_SUSTAINED || it.evidence == RuntimeWorkloadEvidence.State.LOCAL_PROGRESS }
             val clear = groups.all { it.evidence == RuntimeWorkloadEvidence.State.OBSERVED_SUSTAINED ||
                 it.evidence == RuntimeWorkloadEvidence.State.LOCAL_PROGRESS }
+            if (atReliefFps) {
+                goodSince = null
+                if (clear && sample.audio == AudioEncodedProgress.State.LOCAL_PROGRESS) {
+                    if (reliefSince == null) reliefSince = sample.atMs
+                    if (sample.atMs - checkNotNull(reliefSince) >= MIN_RELIEF_WINDOW_MS)
+                        emit(Observation.VERIFIED_RELIEF, sample.atMs)?.let { return it }
+                } else reliefSince = null
+                return null
+            }
+            if (!atRequestedFps) { goodSince = null; reliefSince = null; return null }
+            reliefSince = null
             if (pressure) {
                 goodSince = null
                 pressuredGroups = groups.filter { it.evidence == RuntimeWorkloadEvidence.State.PRESSURED }
@@ -152,7 +170,7 @@ internal object ExperienceDrivenStartup {
         if (mode != StreamingMode.AUTO || !initial.startable || initial.selections.none { it.selected?.fps == 60 }) return initial
         val currentKey = keyFor(initial.selections) ?: return initial
         val fresh = AdaptiveWorkloadLearning.valid(records, nowWallMs)
-        val pressure = fresh.firstOrNull { it.key == currentKey }
+        val pressure = fresh.firstOrNull { it.key == currentKey && it.observation != AdaptiveWorkloadLearning.Observation.VERIFIED_RELIEF }
         if (pressure?.observation != AdaptiveWorkloadLearning.Observation.PRESSURE || pressure.pressuredGroups.isEmpty()) return initial
         val groups = EncoderGroupPlan.groups(initial.selections.map { selection ->
             EncoderGroupPlan.Member(selection.destinationId, checkNotNull(selection.selected), EncoderConfig.DEFAULT_IFRAME_SECONDS)
@@ -173,7 +191,14 @@ internal object ExperienceDrivenStartup {
             x.quality != y.quality || x.copy(fps = y.fps, videoBitrateKbps = y.videoBitrateKbps) != y
         }) return initial
         val candidateKey = keyFor(reduced.selections) ?: return initial
-        if (fresh.firstOrNull { it.key == candidateKey }?.observation != AdaptiveWorkloadLearning.Observation.LOCAL_WINDOW) return initial
+        val hasCandidateWindow = fresh.firstOrNull { it.key == candidateKey }?.observation == AdaptiveWorkloadLearning.Observation.LOCAL_WINDOW
+        val hasVerifiedRelief = fresh.any {
+            it.key == currentKey &&
+                it.observation == AdaptiveWorkloadLearning.Observation.VERIFIED_RELIEF &&
+                it.wallMs >= pressure.wallMs &&
+                it.pressuredGroups == pressure.pressuredGroups
+        }
+        if (!hasCandidateWindow && !hasVerifiedRelief) return initial
         val revised = initial.selections.zip(reduced.selections).map { (original, candidate) ->
             if (original.selected == candidate.selected) original else original.copy(
                 selected = candidate.selected, selectedText = candidate.selectedText, state = candidate.state,

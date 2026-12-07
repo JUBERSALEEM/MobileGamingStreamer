@@ -391,9 +391,14 @@ internal class MediaGraphTransaction(
             val appliedSpec = if (switched) {
                 try { hooks.readbackApplied() } catch (_: Throwable) { null }
             } else null
+            val postSwitchFenceValid = postSwitchFence != null &&
+                postSwitchFence.sessionId == initialFence.sessionId &&
+                postSwitchFence.captureGeneration == initialFence.captureGeneration &&
+                postSwitchFence.memberGenerations == initialFence.memberGenerations &&
+                postSwitchFence.groupGeneration >= initialFence.groupGeneration
             val switchValid = switched && !retired && switchedAtMs >= afterPrepareMs &&
                 switchedAtMs - nowMs <= commandTimeoutMs &&
-                postSwitchFence == initialFence && appliedSpec == requested
+                postSwitchFenceValid && appliedSpec == requested
 
             if (!switchValid) {
                 val rolledBack = try {
@@ -403,8 +408,13 @@ internal class MediaGraphTransaction(
                 }
                 val restoredSpec = try { hooks.readbackRestored() } catch (_: Throwable) { null }
                 val postRestoreFence = try { hooks.currentFence() } catch (_: Throwable) { null }
+                val restoreFenceValid = postRestoreFence != null &&
+                    postRestoreFence.sessionId == initialFence.sessionId &&
+                    postRestoreFence.captureGeneration == initialFence.captureGeneration &&
+                    postRestoreFence.memberGenerations == initialFence.memberGenerations &&
+                    postRestoreFence.groupGeneration >= initialFence.groupGeneration
                 cleanupOnce()
-                val restoreVerified = rolledBack && restoredSpec == current && postRestoreFence == initialFence
+                val restoreVerified = rolledBack && restoredSpec == current && restoreFenceValid
                 val completedAt = clock().coerceAtLeast(nowMs)
                 return Record(
                     transactionId = txId,
@@ -423,7 +433,7 @@ internal class MediaGraphTransaction(
                     startedAtMs = nowMs,
                     switchedAtMs = switchedAtMs.coerceAtLeast(nowMs),
                     completedAtMs = completedAt,
-                    fence = initialFence
+                    fence = postRestoreFence ?: initialFence
                 ).also { recordOutcome(it) }
             }
 
@@ -440,7 +450,7 @@ internal class MediaGraphTransaction(
                 switchedAtMs = switchedAtMs,
                 verificationDeadlineMs = switchedAtMs + verificationTimeoutMs,
                 requiredDestinations = requested.destinationIds,
-                fence = initialFence
+                fence = checkNotNull(postSwitchFence)
             )
             active[requested.groupId] = ActiveTransaction(record, preparedCandidate, hooks)
             recordOutcome(record)

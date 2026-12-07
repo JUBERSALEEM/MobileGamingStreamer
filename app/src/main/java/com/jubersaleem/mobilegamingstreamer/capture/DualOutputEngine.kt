@@ -220,13 +220,16 @@ internal class DualOutputEngine(
                 val lifecycle = state.byId(member.id)
                 lifecycle != null && lifecycle.state.isActive && lifecycle.state != PipelineState.RECONNECTING
             }
-            val workload = if (producing) pipeline.output.width.toLong() * pipeline.output.height * pipeline.output.fps else 0L
+            val currentW = pipeline.output.currentWidth()
+            val currentH = pipeline.output.currentHeight()
+            val currentFps = pipeline.output.currentFps()
+            val workload = if (producing) currentW.toLong() * currentH * currentFps else 0L
             val snapshot = pipeline.output.encodedOutputSnapshot()
             val timestamp = videoTimestampEvidence.getOrPut(pipeline.id) { VideoTimestampEvidence() }.sample(now, snapshot)
             val window = encoderOutputEvidence.getOrPut(pipeline.id) { EncoderOutputEvidence() }.sample(now, snapshot)
             if (window != null) asi.observeEncodedOutput(pipeline.id, window)
             val measured = workloadEvidence.getOrPut(pipeline.id) { RuntimeWorkloadEvidence() }.sample(
-                now, workloadTargets[pipeline.id] ?: pipeline.output.fps,
+                now, workloadTargets[pipeline.id] ?: currentFps,
                 RuntimeWorkloadEvidence.Counts(workloadOffers[pipeline.id] ?: 0L,
                     workloadSubmissions[pipeline.id] ?: 0L, snapshot.frames, pipeline.presentation.presentedFrames()),
                 producing && captureOk == true)
@@ -236,9 +239,9 @@ internal class DualOutputEngine(
             val mediaReady = groupMediaReady(pipeline.id)
             workloadDetails[pipeline.id] = measured.detail + if (mediaReady) "; all current destinations have local media evidence"
                 else "; current destination media evidence unavailable"
-            AsiCoordinator.WorkloadSample(pipeline.id, pipeline.output.fps, workload,
+            AsiCoordinator.WorkloadSample(pipeline.id, currentFps, workload,
                 producing && (count > previous || measured.pressured), recoveryEvidenceClear = measured.recoveryClear && timestamp.recoveryClear && mediaReady,
-                localEvidence = if (timestamp.recoveryClear && mediaReady) measured.state else RuntimeWorkloadEvidence.State.UNKNOWN, appliedFps = workloadTargets[pipeline.id] ?: pipeline.output.fps,
+                localEvidence = if (timestamp.recoveryClear && mediaReady) measured.state else RuntimeWorkloadEvidence.State.UNKNOWN, appliedFps = workloadTargets[pipeline.id] ?: currentFps,
                 sceneRevision = com.jubersaleem.mobilegamingstreamer.scene.ReferenceScenes.programmeRevision,
                 captureWidth = sourceWidth, captureHeight = sourceHeight, previewAttached = previewAttached,
                 indications = measured.indications,
@@ -262,7 +265,7 @@ internal class DualOutputEngine(
                 val budget = accepted.plan.groups[pipeline.id]
                 val oldLimit = pipeline.presentation.mailbox.pacingLimit()
                 val oldPeriod = outputClocks[pipeline.id]?.snapshot()?.periodNs
-                    ?: OutputFramePacing.periodNsFor(pipeline.output.fps)
+                    ?: OutputFramePacing.periodNsFor(pipeline.output.currentFps())
                 budget != null && oldLimit != null && outputs[pipeline.id] === pipeline.output &&
                     ((OutputFramePacing.periodNsFor(budget.commandedFps) >= oldPeriod && budget.commandedSlots <= oldLimit) ||
                         groupMediaReady(pipeline.id))
@@ -273,7 +276,7 @@ internal class DualOutputEngine(
         }) { accepted ->
             val budgets = accepted.plan.groups
             val changes = active.map { pipeline -> OutputPacingActuation.Change(pipeline.id,
-                outputClocks.getOrPut(pipeline.id) { OutputFrameClock(pipeline.output.fps) },
+                outputClocks.getOrPut(pipeline.id) { OutputFrameClock(pipeline.output.currentFps()) },
                 budgets.getValue(pipeline.id), pipeline.presentation.mailbox) }
             pacingSnapshot = OutputPacingActuation.snapshot(changes)
             val submitted = OutputPacingActuation.applyBatch(changes)
@@ -288,17 +291,258 @@ internal class DualOutputEngine(
     private val mediaGraphTransactions = MediaGraphTransaction(asi.sessionId)
     internal fun mediaGraphTransactionsSnapshot(): Map<String, MediaGraphTransaction.Record> =
         mediaGraphTransactions.snapshot()
+    private fun runOnRenderOwner(action: () -> Boolean): Boolean {
+        if (released.get() || !running.get()) return false
+        if (Thread.currentThread() === renderThread) return action()
+        val future = captureCommands.submit {
+            if (released.get() || !running.get()) false else action()
+        }
+        synchronized(frameAvailableLock) { frameAvailableLock.notifyAll() }
+        return try {
+            future.get(5, TimeUnit.SECONDS) == true
+        } catch (_: Throwable) {
+            false
+        }
+    }
+    private class VideoProfileSwitchState(
+        val codecCandidate: OutputPipeline.PreparedCodecCandidate,
+        val requestedProfile: DestinationProfile,
+        val requestedPlacement: OutputTransform.Placement,
+        val priorProfile: DestinationProfile,
+        val priorPlacement: OutputTransform.Placement,
+        val priorBitrateTarget: Int,
+        val priorWorkloadFps: Int,
+        @Volatile var switched: Boolean = false,
+        @Volatile var activePresentation: IsolatedEncoderSurface? = null
+    )
+    internal fun executeVideoProfileTransaction(
+        groupId: String,
+        requestedProfile: DestinationProfile,
+        nowMs: Long = android.os.SystemClock.elapsedRealtime()
+    ): MediaGraphTransaction.Record {
+        val output = outputs[groupId]
+        val pipeline = synchronized(frameLock) { pipelines.firstOrNull { it.id == groupId } }
+        val activeMembers = groupFor(groupId).filter { state.byId(it.id)?.state?.isTerminal == false }
+        val activeMemberIds = activeMembers.map { it.id }.toSet()
+        val audioGen = pcmIngress.currentGeneration()
+        val currentSpec = output?.activeSpec(activeMemberIds, audioBitrate, audioGen)
+            ?: MediaGraphTransaction.Spec(
+                groupId = groupId, width = 0, height = 0, fps = 0, bitrateBps = 0,
+                audioSampleRate = audioSampleRate, audioStereo = audioStereo,
+                audioBitrateBps = audioBitrate, audioInputGeneration = audioGen,
+                destinationIds = activeMemberIds
+            )
+        val (reqW, reqH) = requestedProfile.dimensions()
+        val reqFps = com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfileRules.snapFps(requestedProfile.fps)
+        val reqBitrate = requestedProfile.effectiveVideoBitrateKbps() * 1000
+        val reqEncoder = requestedProfile.encoderName.ifBlank { currentSpec.encoderName }
+        val requestedSpec = currentSpec.copy(
+            width = reqW,
+            height = reqH,
+            fps = reqFps,
+            bitrateBps = reqBitrate,
+            encoderName = reqEncoder
+        )
+        val initialProfile = inputs.firstOrNull { it.id == groupId }?.profile ?: requestedProfile
+        val ceilingFps = com.jubersaleem.mobilegamingstreamer.destinations.DestinationProfileRules.snapFps(initialProfile.fps)
+        val ceilingBps = requestedBitrateTargets[groupId] ?: (initialProfile.effectiveVideoBitrateKbps() * 1000)
+        val minBps = BitratePolicy.rangeFor(requestedProfile.quality, reqFps).minBps
+        val constraints = MediaGraphTransaction.Constraints(
+            architecture = MediaGraphTransaction.Architecture.DIRECT_DUAL_ENGINE,
+            manualCeilingBps = ceilingBps,
+            minBitrateBps = minBps,
+            manualCeilingFps = ceilingFps,
+            preserveOrientation = true
+        )
+        return mediaGraphTransactions.execute(
+            nowMs = nowMs,
+            kind = MediaGraphTransaction.Kind.VIDEO_PROFILE,
+            current = currentSpec,
+            requested = requestedSpec,
+            constraints = constraints,
+            clock = { android.os.SystemClock.elapsedRealtime() },
+            hooks = object : MediaGraphTransaction.Hooks<VideoProfileSwitchState> {
+                override fun currentFence(): MediaGraphTransaction.Fence? {
+                    if (released.get() || !running.get() || captureSuspended || output == null || pipeline == null || outputs[groupId] !== output) return null
+                    val members = groupFor(groupId).filter { state.byId(it.id)?.state?.isTerminal == false }
+                    val memberGens = members.associate { m ->
+                        val gen = outputs[m.id]?.currentGeneration() ?: return null
+                        m.id to gen
+                    }
+                    return MediaGraphTransaction.Fence(
+                        sessionId = asi.sessionId,
+                        groupGeneration = output.currentEncoderGeneration(),
+                        captureGeneration = captureGeneration.get(),
+                        memberGenerations = memberGens
+                    )
+                }
+
+                override fun prepareCandidate(requested: MediaGraphTransaction.Spec): VideoProfileSwitchState? {
+                    if (output == null || pipeline == null || released.get() || !running.get()) return null
+                    val transform = OutputTransform.resolveFor(sourceWidth, sourceHeight, requestedProfile)
+                    if (transform !is OutputTransform.Result.Success) return null
+                    val candidateCodec = output.prepareCandidateCodec(requested) ?: return null
+                    return VideoProfileSwitchState(
+                        codecCandidate = candidateCodec,
+                        requestedProfile = requestedProfile,
+                        requestedPlacement = transform.placement,
+                        priorProfile = pipeline.profile,
+                        priorPlacement = pipeline.placement,
+                        priorBitrateTarget = manualBitrateTargets[groupId] ?: currentSpec.bitrateBps,
+                        priorWorkloadFps = workloadTargets[groupId] ?: currentSpec.fps
+                    )
+                }
+
+                override fun switchToCandidate(candidate: VideoProfileSwitchState, requested: MediaGraphTransaction.Spec): Boolean {
+                    if (output == null || pipeline == null) return false
+                    return runOnRenderOwner {
+                        if (!EGL14.eglMakeCurrent(eglDisplay, scratchSurface, scratchSurface, eglContext)) return@runOnRenderOwner false
+                        val windowSurface = EGL14.eglCreateWindowSurface(
+                            eglDisplay, eglConfig, candidate.codecCandidate.surface, intArrayOf(EGL14.EGL_NONE), 0
+                        )
+                        if (windowSurface == null || windowSurface == EGL14.EGL_NO_SURFACE) return@runOnRenderOwner false
+                        val newPresentation = try {
+                            IsolatedEncoderSurface(
+                                eglDisplay, checkNotNull(eglConfig), eglContext, windowSurface,
+                                requested.width, requested.height,
+                                onPresented = { pts ->
+                                    output.presentedLineage(pts)
+                                    Probe.record(Probe.Stage.ENCODER_INPUT, lane = output.diagnosticLane, ptsNs = pts)
+                                },
+                                onFailure = {
+                                    for (member in groupFor(groupId)) failOutput(member.id, FailureReason.INTERNAL)
+                                },
+                                diagnosticLane = output.diagnosticLane
+                            )
+                        } catch (_: Throwable) {
+                            return@runOnRenderOwner false
+                        }
+                        val previousCodec = output.switchToCandidateCodec(candidate.codecCandidate)
+                        if (previousCodec == null) {
+                            newPresentation.retireProducer()
+                            newPresentation.awaitCompletion()
+                            return@runOnRenderOwner false
+                        }
+                        val oldPresentation = synchronized(frameLock) {
+                            val old = pipeline.presentation
+                            pipeline.presentation = newPresentation
+                            pipeline.profile = candidate.requestedProfile
+                            pipeline.placement = candidate.requestedPlacement
+                            pipeline.sourceWidth = sourceWidth
+                            pipeline.sourceHeight = sourceHeight
+                            old
+                        }
+                        candidate.activePresentation = newPresentation
+                        candidate.switched = true
+                        manualBitrateTargets[groupId] = requested.bitrateBps
+                        workloadTargets[groupId] = requested.fps
+                        encoderOutputEvidence.remove(groupId)
+                        videoTimestampEvidence.remove(groupId)
+                        workloadEvidence.remove(groupId)
+                        oldPresentation.retireProducer()
+                        output.releaseCandidateCodec(previousCodec)
+                        oldPresentation.awaitCompletion()
+                        true
+                    }
+                }
+
+                override fun readbackApplied(): MediaGraphTransaction.Spec? {
+                    if (output == null || pipeline == null || outputs[groupId] !== output) return null
+                    val currentMembers = groupFor(groupId).filter { state.byId(it.id)?.state?.isTerminal == false }.map { it.id }.toSet()
+                    val (pW, pH) = synchronized(frameLock) { pipeline.profile.dimensions() }
+                    val spec = output.activeSpec(currentMembers, audioBitrate, pcmIngress.currentGeneration())
+                    return if (pW == spec.width && pH == spec.height) spec else null
+                }
+
+                override fun rollbackToPrior(prior: MediaGraphTransaction.Spec, candidate: VideoProfileSwitchState?): Boolean {
+                    if (output == null || pipeline == null) return false
+                    if (candidate == null || !candidate.switched) return true
+                    val restoreCodec = output.prepareCandidateCodec(prior) ?: return false
+                    return runOnRenderOwner {
+                        if (!EGL14.eglMakeCurrent(eglDisplay, scratchSurface, scratchSurface, eglContext)) {
+                            output.releaseCandidateCodec(restoreCodec)
+                            return@runOnRenderOwner false
+                        }
+                        val restoreWindow = EGL14.eglCreateWindowSurface(
+                            eglDisplay, eglConfig, restoreCodec.surface, intArrayOf(EGL14.EGL_NONE), 0
+                        )
+                        if (restoreWindow == null || restoreWindow == EGL14.EGL_NO_SURFACE) {
+                            output.releaseCandidateCodec(restoreCodec)
+                            return@runOnRenderOwner false
+                        }
+                        val restorePresentation = try {
+                            IsolatedEncoderSurface(
+                                eglDisplay, checkNotNull(eglConfig), eglContext, restoreWindow,
+                                prior.width, prior.height,
+                                onPresented = { pts ->
+                                    output.presentedLineage(pts)
+                                    Probe.record(Probe.Stage.ENCODER_INPUT, lane = output.diagnosticLane, ptsNs = pts)
+                                },
+                                onFailure = {
+                                    for (member in groupFor(groupId)) failOutput(member.id, FailureReason.INTERNAL)
+                                },
+                                diagnosticLane = output.diagnosticLane
+                            )
+                        } catch (_: Throwable) {
+                            output.releaseCandidateCodec(restoreCodec)
+                            return@runOnRenderOwner false
+                        }
+                        val failedCodec = output.switchToCandidateCodec(restoreCodec)
+                        if (failedCodec == null) {
+                            restorePresentation.retireProducer()
+                            output.releaseCandidateCodec(restoreCodec)
+                            restorePresentation.awaitCompletion()
+                            return@runOnRenderOwner false
+                        }
+                        val failedPresentation = synchronized(frameLock) {
+                            val failed = pipeline.presentation
+                            pipeline.presentation = restorePresentation
+                            pipeline.profile = candidate.priorProfile
+                            pipeline.placement = candidate.priorPlacement
+                            pipeline.sourceWidth = sourceWidth
+                            pipeline.sourceHeight = sourceHeight
+                            failed
+                        }
+                        manualBitrateTargets[groupId] = candidate.priorBitrateTarget
+                        workloadTargets[groupId] = candidate.priorWorkloadFps
+                        encoderOutputEvidence.remove(groupId)
+                        videoTimestampEvidence.remove(groupId)
+                        workloadEvidence.remove(groupId)
+                        failedPresentation.retireProducer()
+                        output.releaseCandidateCodec(failedCodec)
+                        failedPresentation.awaitCompletion()
+                        true
+                    }
+                }
+
+                override fun readbackRestored(): MediaGraphTransaction.Spec? {
+                    if (output == null || pipeline == null || outputs[groupId] !== output) return null
+                    val currentMembers = groupFor(groupId).filter { state.byId(it.id)?.state?.isTerminal == false }.map { it.id }.toSet()
+                    val (pW, pH) = synchronized(frameLock) { pipeline.profile.dimensions() }
+                    val spec = output.activeSpec(currentMembers, audioBitrate, pcmIngress.currentGeneration())
+                    return if (pW == spec.width && pH == spec.height) spec else null
+                }
+
+                override fun cleanupCandidate(candidate: VideoProfileSwitchState?) {
+                    if (candidate != null && !candidate.switched) {
+                        output?.releaseCandidateCodec(candidate.codecCandidate)
+                    }
+                }
+            }
+        )
+    }
     private fun observeMediaGraphTransactions(nowMs: Long) {
         val activeTx = mediaGraphTransactions.snapshot().filterValues { !it.isTerminal }
         if (activeTx.isEmpty()) return
         for ((groupId, record) in activeTx) {
             val switchedAt = record.switchedAtMs ?: continue
+            val expectedEncoderGen = outputs[groupId]?.currentEncoderGeneration() ?: continue
             val members = groupFor(groupId)
             val nonTerminal = members.filter { state.byId(it.id)?.state?.isTerminal != true }.map { it.id }.toSet()
             val verified = nonTerminal.filter { memberId ->
                 val obs = outputs[memberId]?.deliveryWithLineage(captureGeneration.get(), nowMs, includeRates = false)
                 val match = obs?.second
-                match != null && match.sampledScreen && match.encodedAtMs >= switchedAt
+                match != null && match.sampledScreen && match.encoderGeneration == expectedEncoderGen && match.encodedAtMs >= switchedAt
             }.toSet()
             val effect = asi.snapshot().bitrateOutputEffects[groupId]
             val codecConsistent = effect == null || effect.state == BitrateOutputEffect.State.OUTPUT_CONSISTENT
@@ -405,10 +649,10 @@ internal class DualOutputEngine(
     private data class Pipeline(
         val id: String,
         val label: String,
-        val profile: DestinationProfile,
+        var profile: DestinationProfile,
         val url: String,
         val output: OutputPipeline,
-        val presentation: IsolatedEncoderSurface,
+        var presentation: IsolatedEncoderSurface,
         var placement: OutputTransform.Placement,
         var sourceWidth: Int,
         var sourceHeight: Int
@@ -851,6 +1095,7 @@ internal class DualOutputEngine(
             if (outcome.submitted && outcome.target != null) manualBitrateTargets[member.id] = outcome.target
             if (outcome.notify) results[member.id] = outcome
         }
+        observeMediaGraphTransactions(now)
         return results
     }
 
@@ -1683,11 +1928,11 @@ internal class DualOutputEngine(
 
     private fun drawPipeline(pipeline: Pipeline): Boolean {
         if (referenceContext != null) {
-            val input = inputs.first { it.id == pipeline.id }
-            val (width, height) = input.profile.dimensions()
+            val currentProfile = pipeline.profile
+            val (width, height) = currentProfile.dimensions()
             return sceneRenderer.draw(pipeline.id, width, height,
-                com.jubersaleem.mobilegamingstreamer.scene.ReferenceScenes.programme(input.profile.sceneId),
-                com.jubersaleem.mobilegamingstreamer.scene.ReferenceScenes.transition(input.profile.sceneId),
+                com.jubersaleem.mobilegamingstreamer.scene.ReferenceScenes.programme(currentProfile.sceneId),
+                com.jubersaleem.mobilegamingstreamer.scene.ReferenceScenes.transition(currentProfile.sceneId),
                 screenTexture = sharedTextureId, screenMatrix = producerTextureTransform,
                 screenWidth = sourceWidth, screenHeight = sourceHeight)
         }

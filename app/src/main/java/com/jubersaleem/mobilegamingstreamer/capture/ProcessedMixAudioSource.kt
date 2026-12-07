@@ -69,6 +69,14 @@ class ProcessedMixAudioSource(
     output?.inputPCMData(Frame(silence,0,silence.size,frame.timeStamp))
     return
    }
+   if(micMuted){
+    AudioStudioStore.microphonePeak=0f
+    val silence=ByteArray(frame.size)
+    val silentFrame=Frame(silence,0,silence.size,frame.timeStamp)
+    if(includeGamePlayback)offerLatest(micFrames,silentFrame)
+    else output?.inputPCMData(silentFrame)
+    return
+   }
    val nativeNoiseWanted=AudioStudioStore.settings.microphone && AudioStudioStore.settings.noiseReduction
    ns?.let { effect -> runCatching { if(effect.enabled!=nativeNoiseWanted) effect.enabled=nativeNoiseWanted } }
    AudioStudioStore.nativeNs=nsAttached

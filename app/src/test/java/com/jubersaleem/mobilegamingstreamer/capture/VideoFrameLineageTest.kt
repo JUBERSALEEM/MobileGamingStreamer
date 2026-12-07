@@ -188,4 +188,43 @@ class VideoFrameLineageTest {
         val failure = base.copy(state = OutputAggregate.OutputState.FAILED)
         assertEquals(failure, VideoLineageHealth.present(failure, null))
     }
+
+    @Test fun encoderGenerationAdvanceFencesOldCodecFramesAndVerifiesNewGeneration() {
+        var now = 1000L
+        val stats = DeliveryStats { now }; stats.reset(); stats.event(DeliveryStats.Event.PUBLISH_ACCEPTED)
+        now = 1001
+        val tracker = VideoFrameLineage(30, socketClockMs = { now })
+        tracker.offer(1_000_000, 1, 1, 10, now)
+        tracker.rendered(1_000_000, true)
+        tracker.presented(1_000_000)
+        tracker.encoded(1000, 1L)
+        successfulPacketWrite(stats, true, mediaPtsUs = 1000) { 100 }
+        val gen1Match = tracker.match(1, stats.snapshot(), now, 17, "group", "a", expectedEncoderGeneration = 1L)!!
+        assertEquals(1L, gen1Match.encoderGeneration)
+        assertTrue(gen1Match.sampledScreen)
+
+        // Advance encoder generation on live profile switch (1 -> 2)
+        tracker.advanceEncoderGeneration(2L)
+        // Old generation frame must not satisfy expectedEncoderGeneration = 2L
+        assertNull(tracker.match(1, stats.snapshot(), now, 17, "group", "a", expectedEncoderGeneration = 2L))
+        // Late callback from old encoder generation (1L) must be fenced out
+        now = 1002
+        tracker.offer(2_000_000, 1, 2, 20, now)
+        tracker.rendered(2_000_000, true)
+        tracker.presented(2_000_000)
+        tracker.encoded(2000, 1L)
+        successfulPacketWrite(stats, true, mediaPtsUs = 2000) { 100 }
+        assertNull(tracker.match(1, stats.snapshot(), now, 17, "group", "a", expectedEncoderGeneration = 2L))
+
+        // Frame encoded by new encoder generation (2L) matches expectedEncoderGeneration = 2L
+        now = 1003
+        tracker.offer(3_000_000, 1, 3, 30, now)
+        tracker.rendered(3_000_000, true)
+        tracker.presented(3_000_000)
+        tracker.encoded(3000, 2L)
+        successfulPacketWrite(stats, true, mediaPtsUs = 3000) { 100 }
+        val gen2Match = tracker.match(1, stats.snapshot(), now, 17, "group", "a", expectedEncoderGeneration = 2L)!!
+        assertEquals(2L, gen2Match.encoderGeneration)
+        assertTrue(gen2Match.sampledScreen)
+    }
 }

@@ -391,4 +391,74 @@ class AdaptiveWorkloadLearningTest {
         assertTrue(AdaptiveWorkloadLearning.decode("v1\ninvalid|LOCAL_WINDOW|1", 2).isEmpty())
         assertFalse(AdaptiveWorkloadLearning.decode("v1\n" + "a".repeat(64) + "|LOCAL_WINDOW|20", 10).isNotEmpty())
     }
+
+    @Test fun verifiedInSessionInterventionReliefQualifiesFutureAutoStartupWithoutChangingManualOrUnpressuredSiblings() {
+        val second = StreamRequest("b", "Second", request.profile.copy(orientation = OutputOrientation.PORTRAIT))
+        val requests = listOf(request, second)
+        val high = StreamingProfileSelector.selectAll(requests, StreamingMode.AUTO, device)
+        val highKey = key(high.selections)!!
+        val collector = AdaptiveWorkloadLearning.Collector(setOf("a", "b"))
+        val records = mutableListOf<AdaptiveWorkloadLearning.Record>()
+        val nowWall = 2_000_000L
+
+        // At t=0, group "a" is PRESSURED at 60fps while group "b" is OBSERVED_SUSTAINED at 60fps
+        val pressureObs = collector.observe(
+            AdaptiveWorkloadLearning.Sample(
+                0L,
+                listOf(
+                    AdaptiveWorkloadLearning.Group("a", 60, 60, 7L, RuntimeWorkloadEvidence.State.PRESSURED),
+                    AdaptiveWorkloadLearning.Group("b", 60, 60, 7L, RuntimeWorkloadEvidence.State.OBSERVED_SUSTAINED)
+                ),
+                true, true, AsiCoordinator.Risk.CLEAR, AsiCoordinator.Risk.CLEAR, true,
+                AudioEncodedProgress.State.LOCAL_PROGRESS
+            )
+        )
+        assertEquals(AdaptiveWorkloadLearning.Observation.PRESSURE, pressureObs)
+        records += AdaptiveWorkloadLearning.Record(highKey, pressureObs!!, nowWall, collector.pressuredGroups)
+
+        // ASI steps group "a" appliedFps down to 30 while group "b" stays at 60.
+        // Sustain clear evidence for MIN_RELIEF_WINDOW_MS (30s).
+        for (t in 2_000L..30_000L step 2_000L) {
+            assertNull(
+                collector.observe(
+                    AdaptiveWorkloadLearning.Sample(
+                        t,
+                        listOf(
+                            AdaptiveWorkloadLearning.Group("a", 60, 30, 7L, RuntimeWorkloadEvidence.State.OBSERVED_SUSTAINED),
+                            AdaptiveWorkloadLearning.Group("b", 60, 60, 7L, RuntimeWorkloadEvidence.State.OBSERVED_SUSTAINED)
+                        ),
+                        true, true, AsiCoordinator.Risk.CLEAR, AsiCoordinator.Risk.CLEAR, true,
+                        AudioEncodedProgress.State.LOCAL_PROGRESS
+                    )
+                )
+            )
+        }
+        val reliefObs = collector.observe(
+            AdaptiveWorkloadLearning.Sample(
+                32_000L,
+                listOf(
+                    AdaptiveWorkloadLearning.Group("a", 60, 30, 7L, RuntimeWorkloadEvidence.State.OBSERVED_SUSTAINED),
+                    AdaptiveWorkloadLearning.Group("b", 60, 60, 7L, RuntimeWorkloadEvidence.State.OBSERVED_SUSTAINED)
+                ),
+                true, true, AsiCoordinator.Risk.CLEAR, AsiCoordinator.Risk.CLEAR, true,
+                AudioEncodedProgress.State.LOCAL_PROGRESS
+            )
+        )
+        assertEquals(AdaptiveWorkloadLearning.Observation.VERIFIED_RELIEF, reliefObs)
+        records += AdaptiveWorkloadLearning.Record(highKey, reliefObs!!, nowWall + 32_000L, collector.pressuredGroups)
+
+        val decoded = AdaptiveWorkloadLearning.decode(AdaptiveWorkloadLearning.encode(records, nowWall + 33_000L), nowWall + 33_000L)
+        val autoSelected = ExperienceDrivenStartup.select(
+            requests, StreamingMode.AUTO, device, StartupPreflightConditions(), decoded, nowWall + 33_000L, ::keyDefault
+        )
+        assertEquals(30, autoSelected.selections[0].selected!!.fps)
+        assertEquals(60, autoSelected.selections[1].selected!!.fps)
+        assertEquals(60, autoSelected.selections[0].requested.fps)
+
+        val customSelected = ExperienceDrivenStartup.select(
+            requests, StreamingMode.CUSTOM, device, StartupPreflightConditions(), decoded, nowWall + 33_000L, ::keyDefault
+        )
+        assertEquals(60, customSelected.selections[0].selected!!.fps)
+        assertEquals(60, customSelected.selections[1].selected!!.fps)
+    }
 }

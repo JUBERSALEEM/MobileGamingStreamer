@@ -24,6 +24,7 @@ internal class IsolatedEncoderSurface(
     private val textures = IntArray(2)
     private val fbos = IntArray(2)
     private val fences = arrayOfNulls<EGLSync>(2)
+    private val emptySyncAttribs = longArrayOf(EGL14.EGL_NONE.toLong())
     private val ready = CountDownLatch(1)
     private val producerRetired = CountDownLatch(1)
     @Volatile private var setupError: Throwable? = null
@@ -57,7 +58,7 @@ internal class IsolatedEncoderSurface(
         try {
             GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, fbos[lease.slot])
             if (!draw()) return false
-            val fence = EGL15.eglCreateSync(display, EGL15.EGL_SYNC_FENCE, longArrayOf(EGL14.EGL_NONE.toLong()), 0)
+            val fence = EGL15.eglCreateSync(display, EGL15.EGL_SYNC_FENCE, emptySyncAttribs, 0)
             check(fence != EGL15.EGL_NO_SYNC) { "Encoder handoff fence unavailable" }
             fences[lease.slot] = fence
             GLES20.glFlush()
@@ -82,7 +83,7 @@ internal class IsolatedEncoderSurface(
     private fun awaitConsumerGpu() {
         val at = Probe.start()
         val completion = EGL15.eglCreateSync(display, EGL15.EGL_SYNC_FENCE,
-            longArrayOf(EGL14.EGL_NONE.toLong()), 0)
+            emptySyncAttribs, 0)
         if (completion == EGL15.EGL_NO_SYNC) {
             // Conservative compatibility fallback, never early slot reuse.
             GLES20.glFinish()
@@ -176,9 +177,11 @@ internal class IsolatedEncoderSurface(
             // FBOs and acknowledges it will never submit into these textures again.
             producerRetired.await()
             // Wait for producer GPU work before deleting shared textures, even on failure.
-            for (sync in fences.filterNotNull()) {
-                EGL15.eglClientWaitSync(display, sync, 0, EGL15.EGL_FOREVER)
-                EGL15.eglDestroySync(display, sync)
+            for (sync in fences) {
+                if (sync != null) {
+                    EGL15.eglClientWaitSync(display, sync, 0, EGL15.EGL_FOREVER)
+                    EGL15.eglDestroySync(display, sync)
+                }
             }
             if (context != EGL14.EGL_NO_CONTEXT) {
                 GLES20.glFinish() // teardown only; quarantine retained if driver never completes

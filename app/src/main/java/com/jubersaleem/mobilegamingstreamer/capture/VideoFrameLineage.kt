@@ -13,14 +13,20 @@ internal class VideoFrameLineage(private val sessionId: Long, capacity: Int = 40
         val captureGeneration: Long, val captureSequence: Long?,
         val producerTimestampNs: Long?, val codecPtsUs: Long, val transportGeneration: Long,
         val senderGeneration: Long, val socketWriteAtMs: Long,
-        val captureAcquiredAtMs: Long?, val encodedAtMs: Long)
+        val captureAcquiredAtMs: Long?, val encodedAtMs: Long,
+        val encoderGeneration: Long = 1L) {
+        val sampledScreen: Boolean
+            get() = captureSequence != null && producerTimestampNs != null && captureAcquiredAtMs != null
+    }
     private val keys = LongArray(capacity) { -1L }
     private val generation = LongArray(capacity)
+    private val encoderGen = LongArray(capacity) { 1L }
     private val sequence = LongArray(capacity)
     private val producer = LongArray(capacity)
     private val acquiredAt = LongArray(capacity) { -1L }
     private val encodedAt = LongArray(capacity) { -1L }
     private val stage = IntArray(capacity)
+    private var currentEncoderGeneration = 1L
     // A bounded hash slot alone cannot remember an evicted or cancelled PTS.
     // Retain owner-lifetime high-water marks to prevent late callbacks from
     // being attributed to a later offer with the same presentation time.
@@ -28,6 +34,13 @@ internal class VideoFrameLineage(private val sessionId: Long, capacity: Int = 40
     private var lastEncodedPts: Long? = null
     private var lastEncodedAt: Long? = null
     private var codecAmbiguous = false
+    @Synchronized fun advanceEncoderGeneration(nextGeneration: Long): Boolean {
+        if (nextGeneration <= currentEncoderGeneration) return false
+        currentEncoderGeneration = nextGeneration
+        codecAmbiguous = false
+        return true
+    }
+    @Synchronized fun currentEncoderGeneration(): Long = currentEncoderGeneration
     private fun slot(ptsUs: Long): Int {
         var x = ptsUs xor (ptsUs ushr 33)
         x *= -49064778989728563L
@@ -47,8 +60,8 @@ internal class VideoFrameLineage(private val sessionId: Long, capacity: Int = 40
             return false
         }
         lastOfferedPts = pts
-        keys[i] = pts; generation[i] = captureGeneration; sequence[i] = captureSequence
-        producer[i] = producerTimestampNs; acquiredAt[i] = captureAcquiredAtMs
+        keys[i] = pts; generation[i] = captureGeneration; encoderGen[i] = currentEncoderGeneration
+        sequence[i] = captureSequence; producer[i] = producerTimestampNs; acquiredAt[i] = captureAcquiredAtMs
         encodedAt[i] = -1L; stage[i] = OFFERED
         return true
     }
@@ -56,7 +69,7 @@ internal class VideoFrameLineage(private val sessionId: Long, capacity: Int = 40
     @Synchronized fun rendered(ptsNs: Long, sampledScreen: Boolean) {
         if (ptsNs < 0) return
         val pts = ptsNs / 1_000; val i = slot(pts)
-        if (keys[i] != pts || stage[i] and AMBIGUOUS != 0) return
+        if (keys[i] != pts || encoderGen[i] != currentEncoderGeneration || stage[i] and AMBIGUOUS != 0) return
         if (sampledScreen && sequence[i] == 0L) { stage[i] = AMBIGUOUS; return }
         if (!sampledScreen) { sequence[i] = 0; producer[i] = -1; acquiredAt[i] = -1 }
         stage[i] = stage[i] or RENDERED
@@ -69,10 +82,10 @@ internal class VideoFrameLineage(private val sessionId: Long, capacity: Int = 40
     @Synchronized fun presented(ptsNs: Long) {
         if (ptsNs < 0) return
         val pts = ptsNs / 1_000; val i = slot(pts)
-        if (keys[i] == pts && stage[i] and AMBIGUOUS == 0) stage[i] = stage[i] or PRESENTED
+        if (keys[i] == pts && encoderGen[i] == currentEncoderGeneration && stage[i] and AMBIGUOUS == 0) stage[i] = stage[i] or PRESENTED
     }
-    @Synchronized fun encoded(ptsUs: Long) {
-        if (codecAmbiguous) return
+    @Synchronized fun encoded(ptsUs: Long, encoderGeneration: Long = currentEncoderGeneration) {
+        if (codecAmbiguous || encoderGeneration != currentEncoderGeneration) return
         val at = socketClockMs()
         // The callback itself is ordered evidence even when its offered slot
         // was evicted. A duplicate, regression or backwards clock poisons this
@@ -84,12 +97,13 @@ internal class VideoFrameLineage(private val sessionId: Long, capacity: Int = 40
         }
         lastEncodedPts = ptsUs; lastEncodedAt = at
         val i = slot(ptsUs)
-        if (keys[i] != ptsUs || stage[i] and AMBIGUOUS != 0) return
+        if (keys[i] != ptsUs || encoderGen[i] != currentEncoderGeneration || stage[i] and AMBIGUOUS != 0) return
         encodedAt[i] = at
         stage[i] = stage[i] or ENCODED
     }
     @Synchronized fun match(captureGeneration: Long, stats: DeliveryStats.Snapshot?, nowMs: Long,
-        ownerGeneration: Long, encoderGroupId: String, destinationId: String): Match? {
+        ownerGeneration: Long, encoderGroupId: String, destinationId: String,
+        expectedEncoderGeneration: Long = currentEncoderGeneration): Match? {
         if (codecAmbiguous || ownerGeneration <= 0 || encoderGroupId.isBlank() || destinationId.isBlank() || stats == null ||
             stats.generation <= 0 || stats.failure != null || stats.event != DeliveryStats.Event.PUBLISH_ACCEPTED ||
             stats.eventMs < 0 || nowMs < stats.eventMs) return null
@@ -97,7 +111,7 @@ internal class VideoFrameLineage(private val sessionId: Long, capacity: Int = 40
         val at = stats.lastVideoMediaMs ?: return null
         if (pts < 0 || at < 0 || nowMs < at || nowMs - at >= 10_000) return null
         val i = slot(pts)
-        if (keys[i] != pts || generation[i] != captureGeneration || stage[i] != COMPLETE) return null
+        if (keys[i] != pts || generation[i] != captureGeneration || encoderGen[i] != currentEncoderGeneration || encoderGen[i] != expectedEncoderGeneration || stage[i] != COMPLETE) return null
         val encoded = encodedAt[i]
         // Strictly after publish: queued media from an old socket cannot qualify
         // the newly published transport, even if the captured frame matches.
@@ -105,7 +119,8 @@ internal class VideoFrameLineage(private val sessionId: Long, capacity: Int = 40
         val captureAt = acquiredAt[i].takeIf { sequence[i] > 0 }
         if (captureAt != null && (captureAt < 0 || captureAt > encoded || nowMs - captureAt >= 10_000)) return null
         return Match(sessionId, encoderGroupId, destinationId, captureGeneration, sequence[i].takeIf { it > 0 },
-            producer[i].takeIf { it >= 0 }, pts, ownerGeneration, stats.generation, at, captureAt, encoded)
+            producer[i].takeIf { it >= 0 }, pts, ownerGeneration, stats.generation, at, captureAt, encoded,
+            encoderGen[i])
     }
     private companion object {
         const val OFFERED = 1
