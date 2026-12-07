@@ -2,6 +2,7 @@ package com.jubersaleem.mobilegamingstreamer.capture
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -638,6 +639,134 @@ class AsiCommandExecutionTest {
         assertFalse(asi.snapshot().independentNetworks.getValue("a").valid)
         asi.evaluateIndependentNetwork("a", sample.copy(nowMs = 2), "1080p", 30, true, true)
         assertTrue(asi.snapshot().independentNetworks.getValue("a").valid)
+    }
+
+    @Test fun unverifiedAutomaticBitrateIncreaseRollsBackOnTimeoutAndRecordsRestore() {
+        val asi = AsiCoordinator()
+        fun keepSafetyClear(now: Long) {
+            asi.observeMemory(now, false)
+            asi.observeAudio(now, AudioEncodedProgress.State.LOCAL_PROGRESS)
+            asi.evaluateThermal(now, 0, now, 0.2f, now)
+            asi.updateGroups(now, listOf(AsiCoordinator.GroupInput("shared", 30, 30, 2, false, true)), true)
+        }
+        keepSafetyClear(1_000L)
+        asi.observeEncodedOutputTick("shared")
+        val up = AsiCoordinator.NetworkInput(
+            valid = true,
+            action = AsiCoordinator.BitrateAction.UP,
+            requestedBps = 6_000_000,
+            appliedBps = 4_000_000,
+            proposedBps = 5_000_000,
+            reason = "step up",
+            pressure = false,
+            healthy = true
+        )
+        val planUp = asi.updateNetwork(1_000L, up)
+        val cmdUp = checkNotNull(planUp.bitrate!!.commandId)
+        var applied = 4_000_000
+        assertTrue(asi.executeBitrate(1_000L, "shared", cmdUp) { target ->
+            applied = target
+            true
+        })
+        assertEquals(5_000_000, applied)
+        assertTrue(asi.bitrateRecoveryTrialsSnapshot().containsKey("shared"))
+
+        // Observe sparse inconclusive output (< 5 fps) across the 20s trial window
+        for (start in 2_000L..18_000L step 2_000L) {
+            asi.observeEncodedOutput("shared", EncoderOutputEvidence.Window(start, start + 2_000L, 4, 40_000L))
+        }
+        assertEquals(BitrateOutputEffect.State.INCONCLUSIVE, asi.snapshot().bitrateOutputEffects.getValue("shared").state)
+        // At 21_000L (20s after submission at 1_000L), trial expires without OUTPUT_CONSISTENT
+        keepSafetyClear(21_000L)
+        val holdInput = up.copy(
+            action = AsiCoordinator.BitrateAction.HOLD,
+            appliedBps = applied,
+            proposedBps = null,
+            reason = "no network change"
+        )
+        val rollbackPlan = asi.updateNetwork(21_000L, holdInput)
+        assertEquals(4_000_000, rollbackPlan.bitrate!!.commandedBps)
+        assertTrue(rollbackPlan.bitrate.reason.contains("rollback", ignoreCase = true))
+        val rollbackCmd = checkNotNull(rollbackPlan.bitrate.commandId)
+        assertTrue(asi.isBitrateTrialRollbackPending("shared"))
+        assertTrue(asi.executeBitrate(21_000L, "shared", rollbackCmd) { target ->
+            applied = target
+            true
+        })
+        assertEquals(4_000_000, applied)
+        assertFalse(asi.bitrateRecoveryTrialsSnapshot().containsKey("shared"))
+        assertEquals(4_000_000, asi.snapshot().bitrateRestores.getValue("shared").previousBps)
+        assertTrue(asi.snapshot().bitrateRestores.getValue("shared").setterReturned)
+    }
+
+    @Test fun consistentPostIncreaseCodecOutputClearsBitrateRecoveryTrial() {
+        val asi = AsiCoordinator()
+        fun keepSafetyClear(now: Long) {
+            asi.observeMemory(now, false)
+            asi.observeAudio(now, AudioEncodedProgress.State.LOCAL_PROGRESS)
+            asi.evaluateThermal(now, 0, now, 0.2f, now)
+            asi.updateGroups(now, listOf(AsiCoordinator.GroupInput("shared", 30, 30, 2, false, true)), true)
+        }
+        keepSafetyClear(1_000L)
+        val up = AsiCoordinator.NetworkInput(
+            valid = true,
+            action = AsiCoordinator.BitrateAction.UP,
+            requestedBps = 6_000_000,
+            appliedBps = 4_000_000,
+            proposedBps = 5_000_000,
+            reason = "step up",
+            pressure = false,
+            healthy = true
+        )
+        val cmdUp = checkNotNull(asi.updateNetwork(1_000L, up).bitrate!!.commandId)
+        var applied = 4_000_000
+        assertTrue(asi.executeBitrate(1_000L, "shared", cmdUp) { target ->
+            applied = target
+            true
+        })
+        // 12 seconds of in-band 5 Mbps output (1_250_000 bytes per 2s window = 5_000_000 bps)
+        for (start in 2_000L..12_000L step 2_000L) {
+            asi.observeEncodedOutput("shared", EncoderOutputEvidence.Window(start, start + 2_000L, 60, 1_250_000L))
+        }
+        assertFalse(asi.bitrateRecoveryTrialsSnapshot().containsKey("shared"))
+        keepSafetyClear(25_000L)
+        val afterWindow = asi.updateNetwork(
+            25_000L,
+            up.copy(action = AsiCoordinator.BitrateAction.HOLD, appliedBps = applied, proposedBps = null)
+        )
+        assertNull(afterWindow.bitrate!!.commandedBps)
+        assertEquals(5_000_000, applied)
+    }
+
+    @Test fun staleWorkloadCallbackCompletionInvokesRollbackAndRecordsWorkloadRestore() {
+        val asi = AsiCoordinator()
+        val clock = OutputFrameClock(60)
+        val mailbox = OutputFrameMailbox(2)
+        asi.evaluateThermal(0L, 4, 0L, 0.95f, 0L)
+        val sample = AsiCoordinator.WorkloadSample("a", 60, 1_000L, true)
+        val evaluation = asi.evaluateWorkload(0L, listOf(sample), true)
+        var now = 1_000L
+        var snap: OutputPacingActuation.Snapshot? = null
+        val executed = asi.executeWorkload(
+            evaluation = evaluation,
+            clock = { now },
+            rollback = { snap?.rollback() ?: false }
+        ) { accepted ->
+            val changes = listOf(
+                OutputPacingActuation.Change("a", clock, accepted.plan.groups.getValue("a"), mailbox)
+            )
+            snap = OutputPacingActuation.snapshot(changes)
+            OutputPacingActuation.applyBatch(changes)
+            // Advance clock past the 15s command bound before callback returns
+            now = 20_000L
+        }
+        assertFalse(executed)
+        // Rollback restored clock to 60 FPS and mailbox to 2 slots
+        assertEquals(OutputFramePacing.periodNsFor(60), clock.snapshot().periodNs)
+        assertEquals(2, mailbox.pacingLimit())
+        val restore = asi.snapshot().workloadRestores.getValue("a")
+        assertTrue(restore.restored)
+        assertEquals(FpsOutputEffect.State.APPLICATION_FAILED, asi.snapshot().fpsOutputEffects.getValue("a").state)
     }
 
 }

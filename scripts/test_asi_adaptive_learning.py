@@ -22,7 +22,7 @@ classes = Path(tempfile.mkdtemp(prefix='classes-', dir=out))
 base = root / 'app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture'
 test = root / 'app/src/test/java/com/jubersaleem/mobilegamingstreamer/capture'
 main = '''AudioProtectionPolicy AudioCaptureProgress AudioEncodedProgress AdaptiveWorkloadLearning StartupProfileFence RequestedMediaEvidence StreamingProfileSelector EncoderConfig EncoderGroupPlan
-DualOutputPlan AsiCoordinator AsiControlFeed AsiControlModel AsiAutoControlGate AsiManualBitrateActuation EncoderGroupMembershipFence
+DualOutputPlan AsiCoordinator AsiControlFeed AsiControlModel AsiAutoControlGate AsiManualBitrateActuation EncoderGroupMembershipFence MediaGraphTransaction
 BitratePolicy EncodedWorkloadGovernor EncoderCadenceTracker CaptureCadenceTracker EncoderOutputEvidence IndependentSmartAuto
 RuntimeWorkloadEvidence VideoTimestampEvidence OptionalOutputGate OutputPacingActuation OutputFrameClock OutputFramePacing FramePacing OutputFrameMailbox LocalWorkloadQualification FpsOutputEffect BitrateOutputEffect WorkloadAssessment ForceRenderRetryPolicy PerOutputThermalPolicy StreamHealthState
 SharedEncoderSmartAuto SharedNetworkHealth SharedMediaEvidence SharedCodecSocketLineage VideoFrameLineage SharedVideoFrameLineage SessionMediaAssessment DeliveryHealth VideoLineageHealth AudioDeliveryHealth CaptureOutputHealth CaptureSessionPolicy SharedOutputReadiness StreamHealthMonitor SustainableAbrPolicy ThermalWorkloadPolicy
@@ -31,7 +31,7 @@ tests = '''RequestedMediaEvidenceTest StartupProfileFenceTest StageCadenceIntegr
 AsiCoordinatorTest AsiManualBitrateActuationTest EncoderGroupMembershipFenceTest AsiMemoryPreviewTest AsiWorkloadIntegrationTest
 EncoderOutputEvidenceTest EncoderCadenceTrackerTest IndependentSmartAutoTest RuntimeWorkloadEvidenceTest
 LocalWorkloadQualificationTest FpsOutputEffectTest SharedEncoderSmartAutoTest SharedNetworkHealthTest
-SharedSocketAdaptationTest SharedOutputReadinessTest SharedVideoFrameLineageTest StreamHealthMonitorTest SustainableAbrPolicyTest ExtraOutputSlotTest'''.split()
+SharedSocketAdaptationTest SharedOutputReadinessTest SharedVideoFrameLineageTest MediaGraphTransactionTest StreamHealthMonitorTest SustainableAbrPolicyTest ExtraOutputSlotTest'''.split()
 files = [base / (name + '.kt') for name in main] + [test / (name + '.kt') for name in tests]
 files += [base.parent / 'overlay/FloatingAsiModel.kt', base.parent / 'overlay/OverlayRefreshPolicy.kt',
           root / 'app/src/test/java/com/jubersaleem/mobilegamingstreamer/overlay/FloatingAsiModelTest.kt',

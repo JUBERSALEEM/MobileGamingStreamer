@@ -23,14 +23,16 @@ internal class IndependentSmartAuto(private val asi: AsiCoordinator) {
             current.droppedVideo == prior.dropped && current.withheldVideo == prior.withheld
     }
 
-    /** Require the sampled pressure to persist on the same current socket. */
+    /** Require the sampled pressure to persist on the same current socket,
+     * unless rolling back an unverified automatic bitrate increase trial. */
     fun clearForDecrease(id: String, now: Long, current: Observation?): Boolean {
         val prior = baselines[id] ?: return false
-        return current != null && current.live && current.captureHealthy && prior.pressure && current.queueHighWater > 0 &&
+        val trialRollback = asi.isBitrateTrialRollbackPending(id)
+        return current != null && current.live && current.captureHealthy && (trialRollback || prior.pressure) && current.queueHighWater > 0 &&
             current.queued >= 0 && current.bytes >= 0 && current.droppedVideo >= 0 && current.withheldVideo >= 0 &&
             current.generation == prior.generation && now >= prior.at && now - prior.at <= 15_000 &&
             current.bytes >= prior.bytes && current.droppedVideo >= prior.dropped && current.withheldVideo >= prior.withheld &&
-            (current.queued >= current.queueHighWater || current.droppedVideo > prior.dropped ||
+            (trialRollback || current.queued >= current.queueHighWater || current.droppedVideo > prior.dropped ||
                 current.withheldVideo > prior.withheld)
     }
 
@@ -52,7 +54,8 @@ internal class IndependentSmartAuto(private val asi: AsiCoordinator) {
             return Outcome(null, false, "Collecting fresh transport and codec evidence")
         }
         val window = previous.codec.sample(now, observation.codec)
-        val observed = if (window != null) asi.observeEncodedOutput(id, window).executedBitrates[id] else null
+        val observed = if (window != null) asi.observeEncodedOutput(id, window).executedBitrates[id]
+        else { asi.observeEncodedOutputTick(id); null }
         val evidence = observed?.takeIf { it.source == "AUTO" && it.output != null && reportedEvidence[id] != it.commandId }
         val verification = evidence?.let {
             reportedEvidence[id] = it.commandId

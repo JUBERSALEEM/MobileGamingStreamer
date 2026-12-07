@@ -1224,12 +1224,20 @@ class RtmpBroadcastService : Service() {
             }
             return list
         }
-        return EncoderGroupMediaAssessment.ready(::members) { member ->
+        val verifiedSlots = mutableSetOf<String>()
+        val allReady = EncoderGroupMediaAssessment.ready(::members) { member ->
             val slot = member.owner
             val base = OutputAggregate.OutputStatus("slot-$slot", OutputAggregate.OutputState.LIVE)
             val assessed = sharedOutputAssessment(base, slot, elapsedNow)
-            assessed.directMediaReady && stream.deliveryReadinessSnapshot(slot)?.generation == member.generation
+            val ok = assessed.directMediaReady && stream.deliveryReadinessSnapshot(slot)?.generation == member.generation
+            if (ok) verifiedSlots += member.id
+            ok
         }
+        val requiredSlots = members()?.map { it.id }?.toSet().orEmpty()
+        if (requiredSlots.isNotEmpty() && captureState.awaitingDownstreamProof) {
+            captureState = CaptureSessionPolicy.onDownstreamMediaVerified(captureState, verifiedSlots, requiredSlots)
+        }
+        return allReady
     }
 
     /** Extra output statuses for the N-output aggregate. */
@@ -1542,7 +1550,8 @@ class RtmpBroadcastService : Service() {
         val stream = display ?: return
         if (appliedBitrateBps <= 0 || requestedBitrateBps <= 0) return
         val encodedWindow = stream.sampleEncodedOutput(nowMs)
-        encodedWindow?.let { ThermalWorkloadMonitor.asi.observeEncodedOutput("shared", it) }
+        if (encodedWindow != null) ThermalWorkloadMonitor.asi.observeEncodedOutput("shared", encodedWindow)
+        else ThermalWorkloadMonitor.asi.observeEncodedOutputTick("shared")
         // This legacy counter may be unavailable when the primary failed;
         // actual decisions below use per-destination measured windows instead.
         val bytes = try { stream.getStreamClient().getBytesSend() } catch (_: Exception) { 0L }
@@ -1584,11 +1593,13 @@ class RtmpBroadcastService : Service() {
                             SharedNetworkHealth.assess(checkedAt, sharedNetworkDestinations()),
                             sharedDestinationsMediaReady(stream, activeVideoSource, checkedAt)
                         )
+                        val trialRollback = asi.isBitrateTrialRollbackPending("shared")
                         display === stream && !stopping && !CaptureSessionPolicy.isInterrupted(captureState.phase) &&
                             appliedBitrateBps == previous && requestedBitrateBps == requested && abrEnabled &&
                             latest.memberSlots == sharedHealth.memberSlots &&
                             latest.memberGenerations == sharedHealth.memberGenerations &&
-                            if (command < previous) latest.allFreshQueuePressure &&
+                            if (command < previous && trialRollback) true
+                            else if (command < previous) latest.allFreshQueuePressure &&
                                 latest.pressuredSlot == sharedHealth.pressuredSlot &&
                                 latest.pressuredWriteBps?.let { it < previous * 0.85 } == true
                             else latest.healthy && !latest.freshQueuePressure &&
@@ -3350,7 +3361,9 @@ class RtmpBroadcastService : Service() {
      */
     private fun dualOutputStatuses(): List<OutputAggregate.OutputStatus> {
         val engine = activeDualEngine ?: return emptyList()
-        return engine.lifecycle().pipelines.mapIndexed { slot, pipeline ->
+        val requiredIds = mutableSetOf<String>()
+        val verifiedIds = mutableSetOf<String>()
+        val statuses = engine.lifecycle().pipelines.mapIndexed { slot, pipeline ->
             val state = when (pipeline.state) {
                 PipelineState.IDLE -> OutputAggregate.OutputState.IDLE
                 PipelineState.STARTING, PipelineState.CONNECTED -> OutputAggregate.OutputState.CONNECTING
@@ -3359,6 +3372,7 @@ class RtmpBroadcastService : Service() {
                 PipelineState.FAILED -> OutputAggregate.OutputState.FAILED
                 PipelineState.STOPPED -> OutputAggregate.OutputState.STOPPED
             }
+            if (!pipeline.state.isTerminal) requiredIds += pipeline.id
             val now = System.nanoTime() / 1_000_000
             val observation = engine.deliveryWithLineage(slot, now)
             val delivery = observation?.first
@@ -3373,10 +3387,16 @@ class RtmpBroadcastService : Service() {
                 } ?: dualMeasuredBitrates[pipeline.id]?.takeIf { pipeline.state == PipelineState.LIVE && it > 0L }?.let { "${it / 1000} kbps measured" } ?: ""
             )
             val audioMatch = engine.audioLineage(slot, observation, now)
-            SessionMediaAssessment.direct(base, captureState.phase, engine.captureHealthName == "RUNNING",
+            val assessed = SessionMediaAssessment.direct(base, captureState.phase, engine.captureHealthName == "RUNNING",
                 delivery, observation?.second, engine.audioRequired, engine.audioEvidence(), audioMatch, slot,
-                SystemClock.elapsedRealtime(), now).output
+                SystemClock.elapsedRealtime(), now)
+            if (assessed.directMediaReady) verifiedIds += pipeline.id
+            assessed.output
         }
+        if (requiredIds.isNotEmpty() && captureState.awaitingDownstreamProof) {
+            captureState = CaptureSessionPolicy.onDownstreamMediaVerified(captureState, verifiedIds, requiredIds)
+        }
+        return statuses
     }
 
     /**

@@ -27,10 +27,24 @@ enum class CapturePhase {
     RECOVERING
 }
 
-/** Capture-session snapshot. Today the phase is the whole state. */
+/**
+ * Capture-session snapshot.
+ *
+ * [phase] tracks the capture producer lifecycle; [captureGeneration] advances on
+ * initial start and each fresh-consent reauthorization; [awaitingDownstreamProof]
+ * remains true after producer resumption until every non-terminal active
+ * destination has verified current-generation capture-to-codec-to-socket video
+ * and post-binding audio delivery ([verifiedDestinations]).
+ */
 data class CaptureSessionState(
-    val phase: CapturePhase = CapturePhase.NOT_STARTED
-)
+    val phase: CapturePhase = CapturePhase.NOT_STARTED,
+    val captureGeneration: Long = 0L,
+    val awaitingDownstreamProof: Boolean = false,
+    val verifiedDestinations: Set<String> = emptySet()
+) {
+    val isDownstreamRecoveryVerified: Boolean
+        get() = phase == CapturePhase.ACTIVE && !awaitingDownstreamProof
+}
 
 /**
  * Pure capture-lifecycle decisions for BGMI close/reopen continuity.
@@ -92,9 +106,14 @@ object CaptureSessionPolicy {
         CapturePhase.ACTIVE -> false
     }
 
-    /** Initial projection obtained: capture is live. */
+    /** Initial projection obtained: capture producer is live; downstream proof is pending. */
     fun onCaptureStarted(state: CaptureSessionState): CaptureSessionState =
-        if (state.phase == CapturePhase.NOT_STARTED) state.copy(phase = CapturePhase.ACTIVE)
+        if (state.phase == CapturePhase.NOT_STARTED) state.copy(
+            phase = CapturePhase.ACTIVE,
+            captureGeneration = state.captureGeneration + 1L,
+            awaitingDownstreamProof = true,
+            verifiedDestinations = emptySet()
+        )
         else state
 
     /**
@@ -105,7 +124,11 @@ object CaptureSessionPolicy {
      */
     fun onProjectionStopped(state: CaptureSessionState): CaptureSessionState =
         if (state.phase == CapturePhase.ACTIVE || state.phase == CapturePhase.RECOVERING) {
-            state.copy(phase = CapturePhase.TEMPORARILY_UNAVAILABLE)
+            state.copy(
+                phase = CapturePhase.TEMPORARILY_UNAVAILABLE,
+                awaitingDownstreamProof = false,
+                verifiedDestinations = emptySet()
+            )
         } else {
             state
         }
@@ -134,19 +157,50 @@ object CaptureSessionPolicy {
             state.phase == CapturePhase.REAUTHORIZATION_REQUIRED ||
             state.phase == CapturePhase.REQUESTING_PERMISSION
         ) {
-            state.copy(phase = CapturePhase.RECOVERING)
+            state.copy(
+                phase = CapturePhase.RECOVERING,
+                captureGeneration = state.captureGeneration + 1L,
+                awaitingDownstreamProof = true,
+                verifiedDestinations = emptySet()
+            )
         } else {
             state
         }
 
     /**
      * A real producer frame from the currently attached projection was
-     * acquired: capture is restored. This says nothing about encoder output,
-     * socket delivery or playback. Only RECOVERING may advance.
+     * acquired: capture producer is restored. Downstream codec/socket proof
+     * remains pending in [CaptureSessionState.awaitingDownstreamProof] until
+     * [onDownstreamMediaVerified] confirms every active destination.
      */
     fun onFramesResumed(state: CaptureSessionState): CaptureSessionState =
-        if (state.phase == CapturePhase.RECOVERING) state.copy(phase = CapturePhase.ACTIVE)
+        if (state.phase == CapturePhase.RECOVERING) state.copy(
+            phase = CapturePhase.ACTIVE,
+            awaitingDownstreamProof = true,
+            verifiedDestinations = emptySet()
+        )
         else state
+
+    /**
+     * Record per-destination post-recovery media lineage proof (current-generation
+     * capture-to-codec-to-socket video and post-binding AAC socket write).
+     * Clears [CaptureSessionState.awaitingDownstreamProof] only when all
+     * non-terminal [requiredDestinations] are verified in the active generation.
+     */
+    fun onDownstreamMediaVerified(
+        state: CaptureSessionState,
+        verifiedDestinations: Set<String>,
+        requiredDestinations: Set<String>
+    ): CaptureSessionState {
+        if (state.phase != CapturePhase.ACTIVE || !state.awaitingDownstreamProof) return state
+        if (requiredDestinations.isEmpty() || requiredDestinations.any { it.isBlank() }) return state
+        val validVerified = (state.verifiedDestinations + verifiedDestinations).intersect(requiredDestinations)
+        val allVerified = requiredDestinations.all { it in validVerified }
+        return state.copy(
+            awaitingDownstreamProof = !allVerified,
+            verifiedDestinations = validVerified
+        )
+    }
 
     /** Reauthorization denied/cancelled: the need for action sticks. */
     fun onConsentDenied(state: CaptureSessionState): CaptureSessionState =
@@ -154,7 +208,11 @@ object CaptureSessionPolicy {
             state.phase == CapturePhase.REQUESTING_PERMISSION ||
             state.phase == CapturePhase.RECOVERING
         ) {
-            state.copy(phase = CapturePhase.REAUTHORIZATION_REQUIRED)
+            state.copy(
+                phase = CapturePhase.REAUTHORIZATION_REQUIRED,
+                awaitingDownstreamProof = false,
+                verifiedDestinations = emptySet()
+            )
         } else {
             state
         }
@@ -166,12 +224,20 @@ object CaptureSessionPolicy {
      */
     fun onReauthFailed(state: CaptureSessionState): CaptureSessionState =
         if (state.phase == CapturePhase.RECOVERING) {
-            state.copy(phase = CapturePhase.REAUTHORIZATION_REQUIRED)
+            state.copy(
+                phase = CapturePhase.REAUTHORIZATION_REQUIRED,
+                awaitingDownstreamProof = false,
+                verifiedDestinations = emptySet()
+            )
         } else {
             state
         }
 
     /** Terminal reset for explicit stop, disconnect teardown, destroy. */
     fun onStopped(state: CaptureSessionState): CaptureSessionState =
-        state.copy(phase = CapturePhase.NOT_STARTED)
+        state.copy(
+            phase = CapturePhase.NOT_STARTED,
+            awaitingDownstreamProof = false,
+            verifiedDestinations = emptySet()
+        )
 }

@@ -71,6 +71,10 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
         val submittedAtMs: Long, val output: EncoderOutputEvidence.Window? = null)
     /** Best-effort restore after a failed automatic increase; neither return value is codec readback. */
     data class BitrateRestore(val commandId: Long, val previousBps: Int, val setterReturned: Boolean)
+    /** Bounded trial for an automatic bitrate increase until post-setter codec output is consistent. */
+    data class BitrateRecoveryTrial(val commandId: Long, val previousBps: Int, val targetBps: Int, val submittedAtMs: Long)
+    /** In-memory pacing/mailbox restore result after a failed, stale or superseded workload callback. */
+    data class WorkloadRestore(val sequence: Long, val restored: Boolean)
     /** Per-codec local transport pressure, not receiver health or spare capacity. */
     data class IndependentNetworkObservation(val sampledAtMs: Long, val valid: Boolean,
         val queuePressure: Boolean, val transportProgress: Boolean?)
@@ -98,13 +102,16 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
         /** Latest per-group local codec windows; observational, not actuator proof. */
         val observedCodecOutput: Map<String, EncoderOutputEvidence.Window> = emptyMap(),
         val audioLegs: AudioLegs? = null,
-        val bitrateRestores: Map<String, BitrateRestore> = emptyMap())
+        val bitrateRestores: Map<String, BitrateRestore> = emptyMap(),
+        val workloadRestores: Map<String, WorkloadRestore> = emptyMap())
 
     companion object { private val identities = java.util.concurrent.atomic.AtomicLong() }
     val sessionId: Long = identities.incrementAndGet()
     private data class Pending(val id: Long, val issuedMs: Long, val target: Int,
-        val previous: Int, val shared: Boolean, val manual: Boolean, val independentAuto: Boolean)
+        val previous: Int, val shared: Boolean, val manual: Boolean, val independentAuto: Boolean,
+        val trialRollback: Boolean = false)
     private val pending = mutableMapOf<String, Pending>()
+    private val activeTrialRollbackGroups = mutableSetOf<String>()
     // A failed callback can have changed codec state before throwing or returning
     // false. Never drive automatic decisions from the previous target afterwards.
     private val uncertainBitrateGroups = mutableSetOf<String>()
@@ -125,9 +132,12 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
     private data class FpsRecoveryTrial(val previousFps: Int, val targetFps: Int, val appliedAtMs: Long)
     private val fpsRecoveryTrials = mutableMapOf<String, FpsRecoveryTrial>()
     private val fpsRecoveryTimeoutMs = 20_000L
+    private val bitrateRecoveryTrials = mutableMapOf<String, BitrateRecoveryTrial>()
+    private val bitrateRecoveryTimeoutMs = 20_000L
+    private val observedEncodedGroups = mutableSetOf<String>()
 
     private fun issue(group: String, now: Long, target: Int?, previous: Int, shared: Boolean, manual: Boolean,
-        independentAuto: Boolean = false): Long? {
+        independentAuto: Boolean = false, trialRollback: Boolean = false): Long? {
         // A new decision, including a hold/refusal, supersedes an older request for this encoder.
         val superseded = pending.remove(group)
         if (superseded != null) {
@@ -147,13 +157,22 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
         }
         if (retired || target == null) return null
         val id = identities.incrementAndGet()
-        pending[group] = Pending(id, now, target, previous, shared, manual, independentAuto)
+        pending[group] = Pending(id, now, target, previous, shared, manual, independentAuto, trialRollback)
         return id
     }
 
     /** Invalidate pending commands before resource teardown or replacement. */
-    @Synchronized fun retire() { retired = true; pending.clear() }
+    @Synchronized fun retire() {
+        retired = true
+        pending.clear()
+        activeTrialRollbackGroups.clear()
+        bitrateRecoveryTrials.clear()
+    }
     @Synchronized fun isBitrateTargetUncertain(group: String): Boolean = group in uncertainBitrateGroups
+    @Synchronized fun isBitrateTrialRollbackPending(group: String): Boolean =
+        pending[group]?.trialRollback == true || group in activeTrialRollbackGroups
+    @Synchronized fun bitrateRecoveryTrialsSnapshot(): Map<String, BitrateRecoveryTrial> =
+        bitrateRecoveryTrials.toMap()
     @Synchronized fun failedBitrateMessage(group: String, commandId: Long): String {
         val restore = prior.bitrateRestores[group]?.takeIf { it.commandId == commandId }
         return when {
@@ -197,7 +216,12 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
         // Do not apply an old command if it retires/replaces the owner or
         // re-enters the coordinator and supersedes this decision.
         val sequenceBeforeValidation = prior.sequence
-        val ownerValidated = safeAt(checkedAt) && try { validate() } catch (_: Exception) { false }
+        if (command.trialRollback) activeTrialRollbackGroups.add(group)
+        val ownerValidated = try {
+            safeAt(checkedAt) && try { validate() } catch (_: Exception) { false }
+        } finally {
+            activeTrialRollbackGroups.remove(group)
+        }
         val validationAt = clock()
         val ownerStillSafe = ownerValidated && !retired && pending[group] == null &&
             prior.sequence == sequenceBeforeValidation && validationAt >= checkedAt && safeAt(validationAt)
@@ -218,7 +242,12 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
             return false
         }
         prior = prior.copy(bitrateRestores = prior.bitrateRestores - group)
-        val succeeded = try { setter(command.target) } catch (_: Exception) { false }
+        val rawSucceeded = try { setter(command.target) } catch (_: Exception) { false }
+        val completedRawAt = clock()
+        val setterCompletionStale = retired || pending[group] != null ||
+            prior.sequence != sequenceBeforeValidation || completedRawAt < validationAt ||
+            age(completedRawAt, command.issuedMs)?.let { it <= 15_000 } != true
+        val succeeded = rawSucceeded && !setterCompletionStale
         // A failed increase can have taken effect before throwing. Restoring the
         // lower prior submission is conservative, but only while the original
         // owner and destination validation still holds. Never raise the target
@@ -235,9 +264,18 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
                     (group to BitrateRestore(command.id, command.previous, restored)))
             }
         }
+        if (command.trialRollback) {
+            bitrateRecoveryTrials.remove(group)
+            prior = prior.copy(bitrateRestores = prior.bitrateRestores +
+                (group to BitrateRestore(command.id, command.target, succeeded)))
+        } else if (succeeded && !command.manual && !uncertain && command.previous > 0 && command.target > command.previous) {
+            bitrateRecoveryTrials[group] = BitrateRecoveryTrial(command.id, command.previous, command.target, completedRawAt.coerceAtLeast(validationAt))
+        } else {
+            bitrateRecoveryTrials.remove(group)
+        }
         // Even a failed setter or a returned restore may have left vendor state unknown.
         localQualification.reset()
-        val completedAt = clock().coerceAtLeast(validationAt)
+        val completedAt = completedRawAt.coerceAtLeast(validationAt)
         if (succeeded) {
             uncertainBitrateGroups.remove(group)
             bitrateOutputEffect.applied(group, command.id, command.target, completedAt)
@@ -490,7 +528,7 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
             independentNetworkObservations.toMap(), localQualification.current(), fpsOutputEffect.snapshot(), uncertainBitrateGroups.toSet(),
             audioState, audioAtMs, audioProtection.limited, automaticWorkload,
             workloadAssessment, bitrateOutputEffect.snapshot(), prior.observedCodecOutput, prior.audioLegs,
-            prior.bitrateRestores).also {
+            prior.bitrateRestores, prior.workloadRestores).also {
                 prior = it
                 // Diagnostics must never prevent arbitration or actuator execution.
                 try { onDecision(it) } catch (_: Exception) { }
@@ -665,7 +703,9 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
      * Holding the monitor makes retirement linearize with application:
      * when retire returns, no callback from this session can subsequently start. */
     @Synchronized fun executeWorkload(evaluation: WorkloadEvaluation, clock: () -> Long,
-        validate: (WorkloadEvaluation) -> Boolean = { true }, apply: (WorkloadEvaluation) -> Unit): Boolean {
+        validate: (WorkloadEvaluation) -> Boolean = { true },
+        rollback: () -> Boolean = { false },
+        apply: (WorkloadEvaluation) -> Unit): Boolean {
         val plan = evaluation.plan
         val now = clock()
         if (retired || !evaluation.accepted || plan.sessionId != sessionId ||
@@ -706,9 +746,10 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
         val fpsChanges = plan.groups.filter { (id, group) ->
             group.commandedFps != (appliedWorkloadGroups[id]?.commandedFps ?: group.requestedFps)
         }
-        fun markUncertain(failureTime: Long, reason: String) {
+        fun markUncertain(failureTime: Long, reason: String, rollbackVerified: Boolean = false) {
             localQualification.reset()
             val failedAt = maxOf(failureTime, now, prior.atMs)
+            val restores = prior.workloadRestores.toMutableMap()
             plan.groups.forEach { (id, group) ->
                 val old = appliedWorkloadGroups[id]
                 val earlier = uncertainWorkload[id]
@@ -716,11 +757,14 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
                     minOf(group.commandedFps, old?.commandedFps ?: group.requestedFps, earlier?.fps ?: group.requestedFps),
                     minOf(group.commandedSlots, old?.commandedSlots ?: 2, earlier?.slots ?: 2))
                 fpsOutputEffect.failed(id, plan.sequence, group.commandedFps, failedAt)
+                restores[id] = WorkloadRestore(plan.sequence, rollbackVerified)
             }
+            prior = prior.copy(workloadRestores = restores)
             if (!retired) build(failedAt, reason = reason)
         }
         try { apply(evaluation) } catch (error: Throwable) {
-            markUncertain(clock().coerceAtLeast(now), "Workload application failed; local effect unknown")
+            val restored = try { rollback() } catch (_: Throwable) { false }
+            markUncertain(clock().coerceAtLeast(now), "Workload application failed; local effect unknown", restored)
             throw error
         }
         val appliedAt = clock()
@@ -729,7 +773,8 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
         // application if its session or decision has changed in the meantime.
         if (retired || plan.sequence != prior.sequence || appliedAt < now ||
             age(appliedAt, plan.atMs)?.let { it <= 15_000 } != true) {
-            markUncertain(appliedAt.coerceAtLeast(now), "Workload application completed stale; local effect unknown")
+            val restored = try { rollback() } catch (_: Throwable) { false }
+            markUncertain(appliedAt.coerceAtLeast(now), "Workload application completed stale; local effect unknown", restored)
             return false
         }
         fpsRecoveryTrials.keys.retainAll(plan.groups.keys)
@@ -752,6 +797,7 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
         appliedWorkloadSequence = plan.sequence
         appliedWorkloadGroups = plan.groups
         plan.groups.keys.forEach { uncertainWorkload.remove(it) }
+        prior = prior.copy(workloadRestores = prior.workloadRestores - plan.groups.keys)
         if (changed || previouslyFailed.isNotEmpty()) build(clock().coerceAtLeast(now),
             reason = "Workload owner callback returned; gathering a new local observation window")
         return true
@@ -889,6 +935,8 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
         sameTimeGroupConflict = false
         val currentIds = inputs.mapTo(mutableSetOf()) { it.id }
         fpsRecoveryTrials.keys.retainAll(currentIds)
+        bitrateRecoveryTrials.keys.retainAll(currentIds)
+        observedEncodedGroups.retainAll(currentIds)
         // A fresh, continuous in-band codec window is consistency evidence,
         // not causal proof or receiver playback. Missing/sparse output remains
         // inconclusive until timeout, then the owner re-applies the lower cap.
@@ -910,6 +958,8 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
             // its target uncertain, but discard its effect accumulator so it
             // cannot deadlock a separately safety-gated manual resubmission.
             bitrateOutputEffect.failed(id)
+            bitrateRecoveryTrials.remove(id)
+            observedEncodedGroups.remove(id)
             independentNetworkObservations.remove(id)
             independentNetworkAtMs.remove(id)
             independentNetworkConflicts.remove(id)
@@ -921,7 +971,8 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
         latestGroups = inputs.toList()
         prior = prior.copy(observedCodecOutput = prior.observedCodecOutput.filterKeys { it in currentIds },
             executedBitrates = prior.executedBitrates.filterKeys { it !in removed },
-            bitrateRestores = prior.bitrateRestores.filterKeys { it !in removed })
+            bitrateRestores = prior.bitrateRestores.filterKeys { it !in removed },
+            workloadRestores = prior.workloadRestores.filterKeys { it !in removed })
         groupsAtMs = now
         val rejected = mutableListOf<String>()
         groupRecoveryMs.keys.retainAll(inputs.map { it.id }.toSet())
@@ -1025,6 +1076,21 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
             current.memberGenerations.values.all { it != null } &&
             current.slowestWriteBps?.let { it.isFinite() && it > 0.0 } == true
 
+    private fun unverifiedBitrateIncreaseTrial(group: String, now: Long, appliedBps: Int): BitrateRecoveryTrial? {
+        val trial = bitrateRecoveryTrials[group] ?: return null
+        if (appliedBps <= trial.previousBps || group !in observedEncodedGroups) return null
+        val effect = bitrateOutputEffect.snapshot()[group]
+        if (effect != null && effect.commandId == trial.commandId &&
+            effect.state == BitrateOutputEffect.State.OUTPUT_CONSISTENT) {
+            bitrateRecoveryTrials.remove(group)
+            return null
+        }
+        val contradicted = effect != null && effect.commandId == trial.commandId &&
+            effect.state == BitrateOutputEffect.State.OUTPUT_ABOVE_TARGET
+        val expired = age(now, trial.submittedAtMs)?.let { it >= bitrateRecoveryTimeoutMs } == true
+        return if (contradicted || expired) trial else null
+    }
+
     /** Network proposals apply only to the shared encoder. Upward changes require
      * both the existing ABR hysteresis and clear thermal/capture/group conditions. */
     @Synchronized fun updateNetwork(now: Long, input: NetworkInput): Plan {
@@ -1054,27 +1120,35 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
         }
         if (networkRisk == Risk.CAUTION) networkPressureLatched = true
         if (networkRisk == Risk.CLEAR && (input.action == BitrateAction.UP && input.healthy || stableHealthy)) networkPressureLatched = false
-        val target = input.proposedBps?.coerceAtMost(input.requestedBps)
+        val rollbackTrial = if (automaticWorkload && "shared" !in uncertainBitrateGroups && input.action != BitrateAction.DOWN)
+            unverifiedBitrateIncreaseTrial("shared", now, input.appliedBps)
+                ?.takeIf { it.previousBps in 1 until input.appliedBps }
+            else null
+        val effectiveAction = if (rollbackTrial != null) BitrateAction.DOWN else input.action
+        val target = (rollbackTrial?.previousBps ?: input.proposedBps)?.coerceAtMost(input.requestedBps)
+        val effectiveReason = if (rollbackTrial != null)
+            "Bitrate increase unverified; rollback to prior target"
+            else input.reason
         val allowUp = audioClear(now) && forceRenderClear("shared") && bitrateOutputEffect.clearForRecovery("shared", now) && memoryClear(now) && input.healthy && !pressure && networkRisk == Risk.CLEAR && thermalRisk(now) == Risk.CLEAR && captureHealthy == true &&
             age(now, groupsAtMs)?.let { it <= 15_000 } == true && prior.groups.isNotEmpty() &&
             prior.groups.values.none { it.commandedFps < it.requestedFps || it.commandedSlots < 2 } &&
             latestGroups?.none { it.backpressured || !groupEvidenceClear(it, now) } == true
-        val invalidProposal = input.action != BitrateAction.HOLD &&
+        val invalidProposal = effectiveAction != BitrateAction.HOLD &&
             (target == null || target <= 0 || input.appliedBps <= 0 || input.requestedBps <= 0 ||
-                input.action == BitrateAction.DOWN && target >= input.appliedBps ||
-                input.action == BitrateAction.UP && target <= input.appliedBps)
-        val recoveryBlocked = input.action == BitrateAction.UP && (!input.valid || !allowUp)
-        val uncertainBlocked = "shared" in uncertainBitrateGroups && input.action != BitrateAction.HOLD
+                effectiveAction == BitrateAction.DOWN && target >= input.appliedBps ||
+                effectiveAction == BitrateAction.UP && target <= input.appliedBps)
+        val recoveryBlocked = effectiveAction == BitrateAction.UP && (!input.valid || !allowUp)
+        val uncertainBlocked = "shared" in uncertainBitrateGroups && effectiveAction != BitrateAction.HOLD
         val blocked = invalidProposal || recoveryBlocked || uncertainBlocked
-        val command = if (!retired && input.valid && !blocked && input.action != BitrateAction.HOLD) target else null
-        val commandId = issue("shared", now, command, input.appliedBps, shared = true, manual = false)
+        val command = if (!retired && (input.valid || rollbackTrial != null) && !blocked && effectiveAction != BitrateAction.HOLD) target else null
+        val commandId = issue("shared", now, command, input.appliedBps, shared = true, manual = false, trialRollback = rollbackTrial != null)
         val bp = BitratePlan(input.requestedBps, target, command, input.appliedBps,
             if (blocked) "REJECTED" else if (command == null) "HOLD" else "PENDING",
             when {
                 invalidProposal -> "Bitrate proposal has invalid target or direction"
                 uncertainBlocked -> "Codec target is unknown after a failed command; automatic changes held"
                 recoveryBlocked -> "Bitrate recovery held by memory, thermal, capture, network or encoder conditions"
-                else -> input.reason
+                else -> effectiveReason
             }, commandId)
         return build(now, bitrate = bp, rejected = if (blocked) listOf(bp.reason) else emptyList(),
             reason = "Network and device workload arbitration")
@@ -1125,10 +1199,16 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
         val policy = independentPolicies.getOrPut(group) { SustainableAbrPolicy() }
         val decision = if (automatic && automaticWorkload && group !in uncertainBitrateGroups) policy.update(sample, quality, fps)
             else { policy.resetEvidence(); SustainableAbrPolicy.Decision.Hold }
-        val (target, reason) = when (decision) {
-            is SustainableAbrPolicy.Decision.StepDown -> decision.targetBps to decision.reason
-            is SustainableAbrPolicy.Decision.StepUp -> decision.targetBps to decision.reason
-            SustainableAbrPolicy.Decision.Hold -> null to if (group in uncertainBitrateGroups)
+        val rollbackTrial = if (automatic && automaticWorkload && group !in uncertainBitrateGroups &&
+            decision !is SustainableAbrPolicy.Decision.StepDown)
+            unverifiedBitrateIncreaseTrial(group, sample.nowMs, sample.appliedBps)
+                ?.takeIf { it.previousBps in 1 until sample.appliedBps }
+            else null
+        val (target, reason) = when {
+            rollbackTrial != null -> rollbackTrial.previousBps to "Bitrate increase unverified; rollback to prior target"
+            decision is SustainableAbrPolicy.Decision.StepDown -> decision.targetBps to decision.reason
+            decision is SustainableAbrPolicy.Decision.StepUp -> decision.targetBps to decision.reason
+            else -> null to if (group in uncertainBitrateGroups)
                 "Codec target unknown after a failed command; automatic changes held" else "No independent bitrate adjustment proposed"
         }
         val currentGroup = prior.groups[group]
@@ -1138,10 +1218,10 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
             currentGroup != null && currentGroup.commandedFps >= currentGroup.requestedFps &&
             currentGroup.commandedSlots >= 2 && independentNetworkRisk(sample.nowMs, group) == Risk.CLEAR &&
             latestGroups?.firstOrNull { it.id == group }?.let { !it.backpressured && groupEvidenceClear(it, sample.nowMs) } == true
-        val blocked = retired || !sample.signalValid || target != null &&
+        val blocked = retired || (!sample.signalValid && rollbackTrial == null) || target != null &&
             (target <= 0 || target > sample.requestedBps || target == sample.appliedBps || up && (!clear || sample.queuePressure))
         val command = target.takeUnless { blocked }
-        val id = issue(group, sample.nowMs, command, sample.appliedBps, shared = false, manual = false, independentAuto = true)
+        val id = issue(group, sample.nowMs, command, sample.appliedBps, shared = false, manual = false, independentAuto = true, trialRollback = rollbackTrial != null)
         val detail = ManualBitratePlan(sample.requestedBps, sample.appliedBps, command,
             if (blocked && target != null) "REJECTED" else if (command == null) "HOLD" else "PENDING",
             if (blocked && target != null) "Independent adjustment held by stale or unsafe evidence" else reason, id)
@@ -1228,12 +1308,17 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
             manualBitrates = prior.manualBitrates + (groupId to updated))
     }
 
+    @Synchronized fun observeEncodedOutputTick(group: String) {
+        if (!retired && group.isNotBlank()) observedEncodedGroups.add(group)
+    }
+
     /** Attach only full post-setter windows to the last submitted group command.
      * Evidence is retained across policy HOLD ticks, and does not prove target
      * readback, causality, or receiver delivery. */
     @Synchronized fun observeEncodedOutput(group: String, window: EncoderOutputEvidence.Window): Plan {
         if (retired || window.startMs < 0 || window.endMs <= window.startMs ||
             window.endMs - window.startMs > 15_000 || window.frames < 0 || window.bytes < 0) return prior
+        observedEncodedGroups.add(group)
         val previousWindow = prior.observedCodecOutput[group]
         val currentGroup = latestGroups?.any { it.id == group } == true
         val freshObservation = currentGroup && (previousWindow == null ||
@@ -1244,6 +1329,12 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
             old.output?.endMs?.let { window.startMs >= it && window.endMs > it } != false
         if (postCommand) {
             bitrateOutputEffect.observe(group, window)
+            val effect = bitrateOutputEffect.snapshot()[group]
+            val trial = bitrateRecoveryTrials[group]
+            if (trial != null && effect != null && effect.commandId == trial.commandId &&
+                effect.state == BitrateOutputEffect.State.OUTPUT_CONSISTENT) {
+                bitrateRecoveryTrials.remove(group)
+            }
             prior = prior.copy(executedBitrates = prior.executedBitrates + (group to old!!.copy(output = window)))
         }
         if (!freshObservation && !postCommand) return prior

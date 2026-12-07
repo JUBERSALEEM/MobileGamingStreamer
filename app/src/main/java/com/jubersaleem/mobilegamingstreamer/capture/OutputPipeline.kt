@@ -100,6 +100,47 @@ class OutputPipeline(
     /** The interval this encoder is configured with (1–4 s, default 2). */
     val iframeSeconds: Int = EncoderConfig.iframeOrDefault(requestedIframeSeconds)
 
+    @Volatile private var activeWidth: Int = width
+    @Volatile private var activeHeight: Int = height
+    @Volatile private var activeFps: Int = fps
+    @Volatile private var activeBitrateBps: Int = bitrateBps
+    @Volatile private var activeEncoderName: String = encoderName
+    @Volatile private var encoderGeneration: Long = 1L
+
+    internal data class PreparedCodecCandidate(
+        val codec: MediaCodec,
+        val surface: Surface,
+        val encoderName: String,
+        val spec: MediaGraphTransaction.Spec
+    )
+
+    internal fun currentEncoderGeneration(): Long =
+        encoderParent?.currentEncoderGeneration() ?: encoderGeneration
+
+    internal fun activeSpec(
+        destinationIds: Set<String>,
+        audioBitrateBps: Int = 128_000,
+        audioInputGeneration: Long = 1L
+    ): MediaGraphTransaction.Spec {
+        encoderParent?.let { return it.activeSpec(destinationIds, audioBitrateBps, audioInputGeneration) }
+        return synchronized(codecControlLock) {
+            MediaGraphTransaction.Spec(
+                groupId = id,
+                width = activeWidth,
+                height = activeHeight,
+                fps = activeFps,
+                bitrateBps = activeBitrateBps,
+                videoCodec = "H264",
+                encoderName = activeEncoderName,
+                audioSampleRate = audioSampleRate,
+                audioStereo = audioStereo,
+                audioBitrateBps = audioBitrateBps,
+                audioInputGeneration = audioInputGeneration,
+                destinationIds = destinationIds
+            )
+        }
+    }
+
     // One codec producer, independent bounded RTMP/keyframe/generation state per member.
     @Volatile private var encoderParent: OutputPipeline? = null
     private val groupLock = Any()
@@ -548,12 +589,151 @@ class OutputPipeline(
                 active.setParameters(android.os.Bundle().apply {
                     putInt(MediaCodec.PARAMETER_KEY_VIDEO_BITRATE, bps)
                 })
+                activeBitrateBps = bps
+                synchronized(groupLock) {
+                    for (member in consumers) member.activeBitrateBps = bps
+                }
                 true
             } catch (error: Exception) {
                 Log.w(TAG, "[$id] bitrate retune refused: ${error.javaClass.simpleName}")
                 false
             }
         }
+    }
+
+    internal fun prepareCandidateCodec(requested: MediaGraphTransaction.Spec): PreparedCodecCandidate? {
+        if (encoderParent != null || closed || !running.get()) return null
+        val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, requested.width, requested.height).apply {
+            setInteger(
+                MediaFormat.KEY_COLOR_FORMAT,
+                MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface
+            )
+            setInteger(MediaFormat.KEY_BIT_RATE, requested.bitrateBps)
+            setInteger(MediaFormat.KEY_FRAME_RATE, requested.fps)
+            setInteger(MediaFormat.KEY_ROTATION, 0)
+            setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, iframeSeconds)
+            if (android.os.Build.VERSION.SDK_INT >= 29) {
+                setInteger(
+                    MediaFormat.KEY_BITRATE_MODE,
+                    MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR
+                )
+            }
+        }
+        val selectedName: String
+        val candidateCodec = try {
+            val discovered = EncoderCapabilityProbe.listSurfaceAvcEncodersDetailed()
+            val requestedName = requested.encoderName.ifBlank { activeEncoderName }
+            val eligible = discovered.encoders.filter { requestedName.isBlank() || it.name == requestedName }
+            var unknown = !discovered.complete
+            val hardware = eligible.firstOrNull {
+                when (EncoderCapabilityProbe.comboAnswer(listOf(it), requested.width, requested.height, requested.fps)) {
+                    true -> true
+                    false -> false
+                    null -> { unknown = true; false }
+                }
+            } ?: throw IllegalStateException(if (unknown)
+                "Hardware H.264 configuration could not be verified for ${requested.width}x${requested.height}@${requested.fps}"
+                else "No matching hardware H.264 encoder advertises ${requested.width}x${requested.height}@${requested.fps}")
+            selectedName = hardware.name
+            MediaCodec.createByCodecName(hardware.name)
+        } catch (error: Exception) {
+            lastError = "candidate encoder create failed: " + (error.message ?: "unknown")
+            return null
+        }
+        var createdSurface: Surface? = null
+        return try {
+            candidateCodec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+            val surface = candidateCodec.createInputSurface()
+            createdSurface = surface
+            candidateCodec.start()
+            PreparedCodecCandidate(
+                codec = candidateCodec,
+                surface = surface,
+                encoderName = selectedName,
+                spec = requested.copy(encoderName = if (requested.encoderName.isNotBlank()) requested.encoderName else selectedName)
+            )
+        } catch (error: Exception) {
+            lastError = "candidate encoder configure failed: " + (error.message ?: "unknown")
+            try { candidateCodec.stop() } catch (_: Exception) { }
+            try { candidateCodec.release() } catch (_: Exception) { }
+            try { createdSurface?.release() } catch (_: Exception) { }
+            null
+        }
+    }
+
+    internal fun switchToCandidateCodec(candidate: PreparedCodecCandidate): PreparedCodecCandidate? {
+        if (encoderParent != null) return null
+        val previousCodec: MediaCodec?
+        val previousSurface: Surface?
+        val previousSpec: MediaGraphTransaction.Spec
+        val previousName: String
+        val priorDrain: Thread?
+        val nextGen: Long
+        synchronized(codecControlLock) {
+            val currentCodec = codec
+            val currentSurface = inputSurface
+            if (!running.get() || closed || currentCodec == null || currentSurface == null) return null
+            val memberIds = synchronized(groupLock) { consumers.map { it.id }.toSet() }
+            previousCodec = currentCodec
+            previousSurface = currentSurface
+            previousName = activeEncoderName
+            previousSpec = MediaGraphTransaction.Spec(
+                groupId = id,
+                width = activeWidth,
+                height = activeHeight,
+                fps = activeFps,
+                bitrateBps = activeBitrateBps,
+                videoCodec = "H264",
+                encoderName = activeEncoderName,
+                audioSampleRate = audioSampleRate,
+                audioStereo = audioStereo,
+                destinationIds = memberIds
+            )
+            priorDrain = drainThread
+            codec = candidate.codec
+            inputSurface = candidate.surface
+            activeWidth = candidate.spec.width
+            activeHeight = candidate.spec.height
+            activeFps = candidate.spec.fps
+            activeBitrateBps = candidate.spec.bitrateBps
+            activeEncoderName = candidate.spec.encoderName.ifBlank { candidate.encoderName }
+            encoderGeneration += 1L
+            nextGen = encoderGeneration
+            sentSpsPps = false
+            synchronized(groupLock) {
+                for (member in consumers) {
+                    member.activeWidth = activeWidth
+                    member.activeHeight = activeHeight
+                    member.activeFps = activeFps
+                    member.activeBitrateBps = activeBitrateBps
+                    member.activeEncoderName = activeEncoderName
+                    member.sentSpsPps = false
+                    member.awaitingKeyframe = true
+                    try {
+                        member.activeClient.setVideoResolution(activeWidth, activeHeight)
+                        member.activeClient.setFps(activeFps)
+                    } catch (_: RuntimeException) { }
+                }
+            }
+            drainThread = Thread({ drain(candidate.codec) }, "MGS-pipeline-$id-$nextGen").apply {
+                isDaemon = true
+                start()
+            }
+        }
+        awaitWorkerExit(priorDrain)
+        return PreparedCodecCandidate(
+            codec = checkNotNull(previousCodec),
+            surface = checkNotNull(previousSurface),
+            encoderName = previousName,
+            spec = previousSpec
+        )
+    }
+
+    internal fun releaseCandidateCodec(candidate: PreparedCodecCandidate?) {
+        if (candidate == null) return
+        try { candidate.codec.stop() } catch (_: Exception) { }
+        try { candidate.codec.release() } catch (_: Exception) { }
+        try { candidate.surface.release() } catch (_: Exception) { }
     }
 
     /** Ask the codec for a keyframe (used when a transport reconnects). */
@@ -615,7 +795,8 @@ class OutputPipeline(
     private fun isCurrent(gen: Long): Boolean = !closed && generation == gen
 
     private fun drain(active: MediaCodec) {
-        while (running.get()) {
+        val info = MediaCodec.BufferInfo()
+        while (running.get() && codec === active) {
             try {
                 val drainAt = Probe.start()
                 val index = active.dequeueOutputBuffer(info, 10_000)
@@ -663,6 +844,8 @@ class OutputPipeline(
                         val actualWidth = dimension("crop-right", rawWidth - 1) - dimension("crop-left") + 1
                         val actualHeight = dimension("crop-bottom", rawHeight - 1) - dimension("crop-top") + 1
                         val rotation = dimension(MediaFormat.KEY_ROTATION)
+                        val width = activeWidth
+                        val height = activeHeight
                         val geometryError = OutputOrientationContract.mismatch(width, height, actualWidth, actualHeight, rotation)
                         val formatConsumers = synchronized(groupLock) {
                             actualFormat = Triple(actualWidth, actualHeight, geometryError)
@@ -670,7 +853,7 @@ class OutputPipeline(
                         }
                         fanout(formatConsumers) { member -> member.onVideoFormat?.invoke(actualWidth, actualHeight, geometryError) }
                         if (geometryError != null) {
-                            reportDrainDeath(geometryError)
+                            reportDrainDeath(geometryError, active)
                             break
                         }
                         val sps = format?.getByteBuffer("csd-0")
@@ -693,10 +876,10 @@ class OutputPipeline(
                     }
                 }
             } catch (error: IllegalStateException) {
-                reportDrainDeath("drain failed: " + (error.message ?: "state"))
+                reportDrainDeath("drain failed: " + (error.message ?: "state"), active)
                 break
             } catch (error: RuntimeException) {
-                reportDrainDeath("drain failed: " + (error.message ?: "runtime"))
+                reportDrainDeath("drain failed: " + (error.message ?: "runtime"), active)
                 break
             }
         }
@@ -771,10 +954,10 @@ class OutputPipeline(
         return bytes
     }
 
-    private fun reportDrainDeath(message: String) {
+    private fun reportDrainDeath(message: String, sourceCodec: MediaCodec? = null) {
         // Only a death while still running is a fault. Release sets running
         // false first, so an orderly stop never reaches the callback.
-        if (!running.get()) return
+        if (!running.get() || (sourceCodec != null && codec !== sourceCodec)) return
         lastError = message
         for (member in consumers) if (!member.closed) member.onFatal?.invoke(message)
     }

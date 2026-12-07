@@ -6,10 +6,41 @@ package com.jubersaleem.mobilegamingstreamer.capture
 internal object OutputPacingActuation {
     data class Change(val id: String, val clock: OutputFrameClock, val plan: AsiCoordinator.GroupPlan,
         val mailbox: OutputFrameMailbox? = null)
-    private data class Before(val change: Change, val clock: OutputFrameClock.Snapshot, val limit: Int?)
+    internal data class Before(val change: Change, val clock: OutputFrameClock.Snapshot, val limit: Int?)
     class Failed(val rollbackVerified: Boolean, cause: Throwable) : IllegalStateException(
         if (rollbackVerified) "Pacing controls restored; media effect remains unverified"
         else "Pacing control restore unverified; recovery required", cause)
+
+    class Snapshot internal constructor(private val before: List<Before>) {
+        val priorFps: Map<String, Int> = before.associate {
+            it.change.id to (1_000_000_000L / it.clock.periodNs).toInt().coerceIn(1, 120)
+        }
+        fun rollback(): Boolean {
+            var restored = true
+            for (entry in before.asReversed()) {
+                try {
+                    entry.change.clock.restore(entry.clock)
+                    if (entry.change.clock.snapshot() != entry.clock) restored = false
+                } catch (_: Throwable) { restored = false }
+                try {
+                    val mailbox = entry.change.mailbox
+                    if (mailbox != null) {
+                        mailbox.setPacingLimit(checkNotNull(entry.limit))
+                        if (mailbox.pacingLimit() != entry.limit) restored = false
+                    }
+                } catch (_: Throwable) { restored = false }
+            }
+            return restored
+        }
+    }
+
+    fun snapshot(changes: List<Change>): Snapshot? = try {
+        Snapshot(changes.map { change ->
+            Before(change, change.clock.snapshot(), change.mailbox?.let { checkNotNull(it.pacingLimit()) { "mailbox retired" } })
+        })
+    } catch (_: Exception) {
+        null
+    }
 
     fun apply(clock: OutputFrameClock, plan: AsiCoordinator.GroupPlan, mailbox: OutputFrameMailbox? = null): Int =
         applyBatch(listOf(Change("single", clock, plan, mailbox))).getValue("single")
@@ -52,20 +83,7 @@ internal object OutputPacingActuation {
             }
             return changes.associate { it.id to it.plan.commandedFps }
         } catch (error: Throwable) {
-            var restored = true
-            for (entry in before.asReversed()) {
-                try {
-                    entry.change.clock.restore(entry.clock)
-                    if (entry.change.clock.snapshot() != entry.clock) restored = false
-                } catch (_: Throwable) { restored = false }
-                try {
-                    val mailbox = entry.change.mailbox
-                    if (mailbox != null) {
-                        mailbox.setPacingLimit(checkNotNull(entry.limit))
-                        if (mailbox.pacingLimit() != entry.limit) restored = false
-                    }
-                } catch (_: Throwable) { restored = false }
-            }
+            val restored = Snapshot(before).rollback()
             if (error !is Exception) throw error
             throw Failed(restored, error)
         }

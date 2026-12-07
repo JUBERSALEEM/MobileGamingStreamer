@@ -316,6 +316,8 @@ class ReferenceSceneSource(context: Context, private val projection: MediaProjec
                                 captureCadence = captureCadence.sample(budgetAt))), captureOk, combinedAudio,
                             com.jubersaleem.mobilegamingstreamer.capture.AsiCoordinator.AudioLegs(budgetAt, captureAudio,
                                 audio?.encoded ?: com.jubersaleem.mobilegamingstreamer.capture.AudioEncodedProgress.State.UNKNOWN))
+                        val priorClockSnapshot = clock.snapshot()
+                        val priorAppliedFps = appliedFps
                         asi.executeWorkload(evaluation, { android.os.SystemClock.elapsedRealtime() }, validate = {
                             val checkedAt = android.os.SystemClock.elapsedRealtime()
                             val increasing = (evaluation.plan.groups["shared"]?.commandedFps ?: appliedFps) > appliedFps
@@ -323,6 +325,14 @@ class ReferenceSceneSource(context: Context, private val projection: MediaProjec
                                 health.state == com.jubersaleem.mobilegamingstreamer.capture.CaptureFrameHealth.State.RUNNING &&
                                 (!increasing || com.jubersaleem.mobilegamingstreamer.capture.SharedMediaEvidence.recoveryClear(
                                     destinationMediaReady?.invoke(checkedAt) == true))
+                        }, rollback = {
+                            try {
+                                clock.restore(priorClockSnapshot)
+                                appliedFps = priorAppliedFps
+                                clock.snapshot() == priorClockSnapshot
+                            } catch (_: Throwable) {
+                                false
+                            }
                         }) { accepted ->
                             val plan = accepted.plan
                             appliedFps = com.jubersaleem.mobilegamingstreamer.capture.OutputPacingActuation.apply(

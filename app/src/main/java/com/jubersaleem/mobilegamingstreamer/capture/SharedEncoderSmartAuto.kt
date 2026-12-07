@@ -28,18 +28,19 @@ internal class SharedEncoderSmartAuto(private val asi: AsiCoordinator) {
     }
 
     /** Require current pressure from every same-generation member immediately
-     * before a common decrease. A past drop alone cannot prove it persists. */
+     * before a common decrease, unless rolling back an unverified bitrate increase trial. */
     fun clearForDecrease(id: String, now: Long, members: List<Member>): Boolean {
         val group = groups[id] ?: return false
         if (members.isEmpty() || members.map { it.id }.toSet() != group.members.keys) return false
+        val trialRollback = asi.isBitrateTrialRollbackPending(id)
         return members.all { member ->
             val current = member.observation ?: return@all false
             val prior = group.members[member.id] ?: return@all false
-            current.live && current.captureHealthy && prior.pressure && current.queueHighWater > 0 && current.queued >= 0 &&
+            current.live && current.captureHealthy && (trialRollback || prior.pressure) && current.queueHighWater > 0 && current.queued >= 0 &&
                 current.bytes >= 0 && current.droppedVideo >= 0 && current.withheldVideo >= 0 && now >= prior.at && now - prior.at <= 15_000 &&
                 current.generation == prior.generation && current.bytes >= prior.bytes &&
                 current.droppedVideo >= prior.dropped && current.withheldVideo >= prior.withheld &&
-                (current.queued >= current.queueHighWater || current.droppedVideo > prior.dropped ||
+                (trialRollback || current.queued >= current.queueHighWater || current.droppedVideo > prior.dropped ||
                     current.withheldVideo > prior.withheld)
         }
     }
@@ -69,7 +70,8 @@ internal class SharedEncoderSmartAuto(private val asi: AsiCoordinator) {
         }
         val group = checkNotNull(old)
         val window = group.codec.sample(now, codec)
-        val observed = if (window != null) asi.observeEncodedOutput(id, window).executedBitrates[id] else null
+        val observed = if (window != null) asi.observeEncodedOutput(id, window).executedBitrates[id]
+        else { asi.observeEncodedOutputTick(id); null }
         val evidence = observed?.takeIf { it.source == "AUTO" && it.output != null && group.reportedCommand != it.commandId }
         val verification = evidence?.let {
             group.reportedCommand = it.commandId

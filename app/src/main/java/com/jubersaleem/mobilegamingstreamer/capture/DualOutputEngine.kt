@@ -256,6 +256,7 @@ internal class DualOutputEngine(
         val explanations = evaluation.explanations.flatMap { (id, explanation) ->
             groupFor(id).map { it.id to (explanation + "; " + workloadDetails.getValue(id) + "; audio input=" + (captureAudio ?: "UNKNOWN") + "; AAC=" + encodedAudio) }
         }.toMap()
+        var pacingSnapshot: OutputPacingActuation.Snapshot? = null
         asi.executeWorkload(evaluation, { android.os.SystemClock.elapsedRealtime() }, validate = { accepted ->
             active.all { pipeline ->
                 val budget = accepted.plan.groups[pipeline.id]
@@ -266,17 +267,50 @@ internal class DualOutputEngine(
                     ((OutputFramePacing.periodNsFor(budget.commandedFps) >= oldPeriod && budget.commandedSlots <= oldLimit) ||
                         groupMediaReady(pipeline.id))
             }
+        }, rollback = {
+            val snap = pacingSnapshot ?: return@executeWorkload false
+            snap.rollback().also { restored -> if (restored) workloadTargets.putAll(snap.priorFps) }
         }) { accepted ->
             val budgets = accepted.plan.groups
             val changes = active.map { pipeline -> OutputPacingActuation.Change(pipeline.id,
                 outputClocks.getOrPut(pipeline.id) { OutputFrameClock(pipeline.output.fps) },
                 budgets.getValue(pipeline.id), pipeline.presentation.mailbox) }
+            pacingSnapshot = OutputPacingActuation.snapshot(changes)
             val submitted = OutputPacingActuation.applyBatch(changes)
             workloadTargets.putAll(submitted)
             ThermalWorkloadMonitor.publishEncodedCaps(accepted.plan.sessionId, active.map { budgets.getValue(it.id).commandedFps })
             ThermalWorkloadMonitor.publishOutputs(explanations)
             previousBackpressure.keys.retainAll(observedBackpressure.keys)
             previousBackpressure.putAll(observedBackpressure)
+        }
+        observeMediaGraphTransactions(now)
+    }
+    private val mediaGraphTransactions = MediaGraphTransaction(asi.sessionId)
+    internal fun mediaGraphTransactionsSnapshot(): Map<String, MediaGraphTransaction.Record> =
+        mediaGraphTransactions.snapshot()
+    private fun observeMediaGraphTransactions(nowMs: Long) {
+        val activeTx = mediaGraphTransactions.snapshot().filterValues { !it.isTerminal }
+        if (activeTx.isEmpty()) return
+        for ((groupId, record) in activeTx) {
+            val switchedAt = record.switchedAtMs ?: continue
+            val members = groupFor(groupId)
+            val nonTerminal = members.filter { state.byId(it.id)?.state?.isTerminal != true }.map { it.id }.toSet()
+            val verified = nonTerminal.filter { memberId ->
+                val obs = outputs[memberId]?.deliveryWithLineage(captureGeneration.get(), nowMs, includeRates = false)
+                val match = obs?.second
+                match != null && match.sampledScreen && match.encodedAtMs >= switchedAt
+            }.toSet()
+            val effect = asi.snapshot().bitrateOutputEffects[groupId]
+            val codecConsistent = effect == null || effect.state == BitrateOutputEffect.State.OUTPUT_CONSISTENT
+            val codecContradicted = effect?.state == BitrateOutputEffect.State.OUTPUT_ABOVE_TARGET
+            mediaGraphTransactions.observeDownstream(
+                groupId = groupId,
+                nowMs = nowMs,
+                nonTerminalDestinations = nonTerminal,
+                verifiedDestinations = verified,
+                codecConsistent = codecConsistent,
+                codecContradicted = codecContradicted
+            )
         }
     }
     private var admittedEncoders: Map<String, String> = emptyMap()
@@ -2052,6 +2086,7 @@ internal class DualOutputEngine(
 
     private fun releaseInternal(blocking: Boolean) {
         if (!released.compareAndSet(false, true)) return
+        mediaGraphTransactions.retire(android.os.SystemClock.elapsedRealtime())
         audioSocketLineage.retire()
         val retirementSteps = CleanupSteps()
         running.set(false)

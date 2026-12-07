@@ -257,4 +257,35 @@ class CaptureSessionPolicyTest {
     @Test fun reauthBoundIsBounded() {
         assertEquals(25_000L, CaptureSessionPolicy.REAUTH_TIMEOUT_MS)
     }
+
+    @Test fun downstreamMediaVerificationRequiresEveryActiveDestinationInCaptureGeneration() {
+        var state = CaptureSessionPolicy.onCaptureStarted(fresh)
+        assertEquals(1L, state.captureGeneration)
+        assertTrue(state.awaitingDownstreamProof)
+        assertFalse(state.isDownstreamRecoveryVerified)
+
+        // Partial verification leaves awaitingDownstreamProof true
+        state = CaptureSessionPolicy.onDownstreamMediaVerified(state, setOf("yt"), setOf("yt", "tw"))
+        assertTrue(state.awaitingDownstreamProof)
+        assertFalse(state.isDownstreamRecoveryVerified)
+        assertEquals(setOf("yt"), state.verifiedDestinations)
+
+        // All required active destinations verified clears awaitingDownstreamProof
+        state = CaptureSessionPolicy.onDownstreamMediaVerified(state, setOf("tw"), setOf("yt", "tw"))
+        assertFalse(state.awaitingDownstreamProof)
+        assertTrue(state.isDownstreamRecoveryVerified)
+        assertEquals(setOf("yt", "tw"), state.verifiedDestinations)
+
+        // Interruption + reauth advances captureGeneration and resets downstream proof until re-verified
+        state = CaptureSessionPolicy.onProjectionStopped(state)
+        state = CaptureSessionPolicy.onReauthStarted(state)
+        assertEquals(2L, state.captureGeneration)
+        state = CaptureSessionPolicy.onFramesResumed(state)
+        assertEquals(CapturePhase.ACTIVE, state.phase)
+        assertTrue(state.awaitingDownstreamProof)
+        assertFalse(state.isDownstreamRecoveryVerified)
+
+        state = CaptureSessionPolicy.onDownstreamMediaVerified(state, setOf("yt", "tw"), setOf("yt", "tw"))
+        assertTrue(state.isDownstreamRecoveryVerified)
+    }
 }
