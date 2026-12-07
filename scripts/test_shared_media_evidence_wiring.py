@@ -12,8 +12,12 @@ class SharedMediaWiring(unittest.TestCase):
 
     def test_each_shared_output_reports_missing_lineage(self):
         helper = self.function('sharedOutputStatus(', 'extraOutputStatuses()')
-        self.assertIn('SharedMediaEvidence.present(DeliveryHealth.present(', helper)
-        self.assertIn('AudioDeliveryHealth.present(video, true, sharedAudioEvidence.snapshot()', helper)
+        self.assertIn('SessionMediaAssessment.shared(base, captureState.phase, acceptedDelivery', helper)
+        self.assertIn('true, sharedAudioEvidence.snapshot()', helper)
+        assessment = (ROOT / 'app/src/main/java/com/jubersaleem/mobilegamingstreamer/capture/SessionMediaAssessment.kt').read_text()
+        self.assertIn('DeliveryHealth.present(base, stats, socketMs)', assessment)
+        self.assertIn('SharedMediaEvidence.present(transport, currentVideo)', assessment)
+        self.assertIn('AudioDeliveryHealth.present(video, audioRequired, audioEvidence, stats', assessment)
         for name, end, slot in [('extraOutputStatuses()', 'shortReason(', 'it.index + 2'),
                                 ('primaryOutputStatus()', 'secondaryOutputStatus()', '), 0)'),
                                 ('secondaryOutputStatus()', 'failPrimaryOutput(', '), 1)')]:
@@ -34,7 +38,7 @@ class SharedMediaWiring(unittest.TestCase):
         self.assertIn('return match.takeIf { current() }', match)
         helper = self.function('sharedOutputStatus(', 'extraOutputStatuses()')
         self.assertIn('stream?.codecSocketMatch(slot, delivery, socketNow)', helper)
-        self.assertIn('if (current) localMatch else null)', helper)
+        self.assertIn('if (current) localMatch else null, true', helper)
 
     def test_automatic_and_manual_increases_are_constrained_at_execution(self):
         self.assertEqual(3, SERVICE.count('SharedMediaEvidence.constrainIncrease(SharedNetworkHealth.assess('))

@@ -42,9 +42,11 @@ class MediaLineageFanoutWiring(unittest.TestCase):
         self.assertIn('mediaPtsUs = if (aac && raw) mediaFrame?.info?.timestamp else null', sender)
         self.assertIn('stats.writtenIfCurrent(generation, video, bytes, config, keyframe, mediaPtsUs)', (RTMP / 'DeliveryStats.kt').read_text())
         service = (CAP / 'RtmpBroadcastService.kt').read_text().split('private fun dualOutputStatuses()', 1)[1].split('private fun currentOutputAggregate()', 1)[0]
-        self.assertIn('VideoLineageHealth.present(', service)
+        self.assertIn('SessionMediaAssessment.direct(', service)
+        assessment = (CAP / 'SessionMediaAssessment.kt').read_text()
+        self.assertIn('VideoLineageHealth.present(transport, currentVideo)', assessment)
         self.assertIn('engine.deliveryWithLineage(slot, now)', service)
-        self.assertIn('), delivery, now), observation?.second)', service)
+        self.assertIn('delivery, observation?.second, engine.audioRequired, engine.audioEvidence()', service)
         paired = pipeline.split('internal fun deliveryWithLineage(', 1)[1].split('internal fun encodedOutputSnapshot', 1)[0]
         self.assertIn('TransportSnapshotFence.captureCorrelated(', paired)
         self.assertIn('if (includeRates) it.deliveryStats.snapshot() else it.deliveryStats.readinessSnapshot()', paired)
@@ -55,7 +57,7 @@ class MediaLineageFanoutWiring(unittest.TestCase):
         self.assertIn('CorrelationCheck.INVALID', paired)
         self.assertIn('com.pedro.rtmp.rtmp.DeliveryStats.Snapshot?', pipeline)
         self.assertNotIn('DiveryStats', pipeline)
-        self.assertIn('AudioDeliveryHealth.present(', service)
+        self.assertIn('AudioDeliveryHealth.present(video, audioRequired, audioEvidence, stats', assessment)
         self.assertIn('engine.audioRequired, engine.audioEvidence()', service)
         auto = engine.split('private fun autoObservation(', 1)[1].split('private fun sharedAutoMembers(', 1)[0]
         self.assertIn('output.deliveryWithLineage(epoch, nowSocket, includeRates = false)', auto)
@@ -63,10 +65,11 @@ class MediaLineageFanoutWiring(unittest.TestCase):
         self.assertIn('output.currentGeneration() == match.transportGeneration', auto)
         self.assertIn('latest.generation == match.senderGeneration', auto)
         self.assertIn('latest.failure == null', auto)
-        self.assertIn('match?.captureSequence != null', auto)
-        self.assertIn('audioRequired, audioEvidence(), media?.first', auto)
+        self.assertIn('currentVideo?.captureSequence != null', assessment)
+        self.assertIn('audioRequired, audioEvidence(), audioMatch, slot', auto)
         self.assertIn('observation.copy(live = false)', auto)
-        self.assertIn('audio.state == OutputAggregate.OutputState.LIVE', auto)
+        self.assertIn('assessment.directMediaReady', auto)
+        self.assertIn('audioLeg.state == OutputAggregate.OutputState.LIVE', assessment)
         health = (CAP / 'VideoLineageHealth.kt').read_text()
         self.assertIn('match?.captureSequence != null', health)
 

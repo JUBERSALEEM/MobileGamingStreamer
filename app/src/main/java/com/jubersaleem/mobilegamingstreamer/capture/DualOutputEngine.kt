@@ -715,11 +715,12 @@ internal class DualOutputEngine(
         val match = media?.second
         val slot = inputs.indexOfFirst { it.id == id }
         val audioMatch = if (slot >= 0) audioLineage(slot, media, nowSocket) else null
-        val audio = AudioDeliveryHealth.present(OutputAggregate.OutputStatus(id, OutputAggregate.OutputState.LIVE),
-            audioRequired, audioEvidence(), media?.first,
-            android.os.SystemClock.elapsedRealtime(), nowSocket, audioMatch, slot)
-        val observation = output.smartAutoObservation(state.byId(id)?.state == PipelineState.LIVE &&
-            match?.captureSequence != null && audio.state == OutputAggregate.OutputState.LIVE,
+        val pipelineLive = state.byId(id)?.state == PipelineState.LIVE
+        val assessment = SessionMediaAssessment.direct(OutputAggregate.OutputStatus(id,
+            if (pipelineLive) OutputAggregate.OutputState.LIVE else OutputAggregate.OutputState.CONNECTING),
+            CapturePhase.ACTIVE, captureHealthName == "RUNNING", media?.first, match,
+            audioRequired, audioEvidence(), audioMatch, slot, android.os.SystemClock.elapsedRealtime(), nowSocket)
+        val observation = output.smartAutoObservation(assessment.directMediaReady,
             captureHealthName == "RUNNING") ?: return null
         val latest = output.deliveryReadinessSnapshot()
         return if (match != null && observation.generation == match.transportGeneration &&

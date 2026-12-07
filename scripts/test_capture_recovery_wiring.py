@@ -116,13 +116,14 @@ class CaptureRecoveryWiring(unittest.TestCase):
             body = service.split('private fun ' + method, 1)[1].split(end, 1)[0]
             self.assertIn('sharedOutputStatus(', body)
         helper = service.split('private fun sharedOutputStatus(', 1)[1].split('private fun extraOutputStatuses', 1)[0]
-        self.assertIn('SharedMediaEvidence.present(DeliveryHealth.present(', helper)
-        self.assertIn('AudioDeliveryHealth.present(video,', helper)
-        self.assertIn('CaptureOutputHealth.present(audio, captureState.phase)', helper)
+        self.assertIn('SessionMediaAssessment.shared(base, captureState.phase, acceptedDelivery', helper)
         dual = service.split('private fun dualOutputStatuses', 1)[1].split('currentOutputAggregate', 1)[0]
-        self.assertIn('DeliveryHealth.present(', dual)
-        self.assertIn('AudioDeliveryHealth.present(video,', dual)
-        self.assertIn('CaptureOutputHealth.present(audio, captureState.phase)', dual)
+        self.assertIn('SessionMediaAssessment.direct(base, captureState.phase', dual)
+        assessment = (SRC / 'capture/SessionMediaAssessment.kt').read_text()
+        self.assertEqual(2, assessment.count('DeliveryHealth.present(base, stats, socketMs)'))
+        self.assertIn('SharedMediaEvidence.present(transport, currentVideo)', assessment)
+        self.assertEqual(2, assessment.count('AudioDeliveryHealth.present(video, audioRequired'))
+        self.assertEqual(2, assessment.count('CaptureOutputHealth.present(audio, phase)'))
         publish = service.split('private fun publishState(', 1)[1].split('private fun notification(', 1)[0]
         self.assertIn('CaptureOutputHealth.message(captureState.phase, aggregate.alive, message)', publish)
         self.assertIn('captureInterrupted -> "PARTIAL"', publish)

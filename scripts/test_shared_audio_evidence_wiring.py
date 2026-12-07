@@ -17,12 +17,15 @@ class SharedAudioWiring(unittest.TestCase):
         self.assertIn('val stream = display', helper)
         self.assertIn('val delivery = stream?.deliverySnapshot(slot)', helper)
         self.assertIn('stream?.codecSocketMatch(slot, delivery, socketNow)', helper)
-        self.assertIn('SharedMediaEvidence.present(DeliveryHealth.present(base, acceptedDelivery, socketNow)', helper)
+        self.assertIn('SessionMediaAssessment.shared(base, captureState.phase, acceptedDelivery', helper)
         self.assertIn('stream?.audioSocketMatch(slot, delivery, socketNow)', helper)
         self.assertIn('display === stream && !stopping', helper)
-        self.assertIn('AudioDeliveryHealth.present(video, true, sharedAudioEvidence.snapshot(), acceptedDelivery,', helper)
+        self.assertIn('true, sharedAudioEvidence.snapshot()', helper)
         self.assertIn('if (current) audioMatch else null', helper)
-        self.assertIn('CaptureOutputHealth.present(audio, captureState.phase)', helper)
+        assessment = (CAP / 'SessionMediaAssessment.kt').read_text()
+        self.assertIn('SharedMediaEvidence.present(transport, currentVideo)', assessment)
+        self.assertIn('AudioDeliveryHealth.present(video, audioRequired, audioEvidence, stats', assessment)
+        self.assertIn('CaptureOutputHealth.present(audio, phase)', assessment)
 
 
     def test_codec_output_audio_socket_link_wired_before_fanout_and_retired(self):
@@ -72,8 +75,9 @@ class SharedAudioWiring(unittest.TestCase):
         self.assertIn('codecMatch.encodedAtMs <= evidence.sourceBoundAtSocketMs', health)
         self.assertIn('sharedAudioEvidence.bind(video, audio)', SERVICE)
         self.assertIn('audioEvidenceFence.bind(this, source)', dual)
-        self.assertIn('AudioDeliveryHealth.present(', dual)
-        self.assertIn('AudioDeliveryHealth.present(video, true, sharedAudioEvidence.snapshot()', SERVICE)
+        self.assertIn('SessionMediaAssessment.direct(', dual)
+        self.assertIn('SessionMediaAssessment.shared(base, captureState.phase, acceptedDelivery', SERVICE)
+        self.assertIn('AudioDeliveryHealth.present(video, audioRequired, audioEvidence, stats', (CAP / 'SessionMediaAssessment.kt').read_text())
 
     def test_render_asi_and_service_use_fenced_observations(self):
         self.assertEqual(2, SERVICE.count('audioEvidence = { now -> sharedAudioEvidence.sample(this, now,'))

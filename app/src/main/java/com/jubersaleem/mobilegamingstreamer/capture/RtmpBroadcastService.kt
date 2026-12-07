@@ -1164,11 +1164,9 @@ class RtmpBroadcastService : Service() {
         val audioMatch = stream?.audioSocketMatch(slot, delivery, socketNow)
         val current = stream != null && display === stream && !stopping
         val acceptedDelivery = if (current) delivery else null
-        val video = SharedMediaEvidence.present(DeliveryHealth.present(base, acceptedDelivery, socketNow),
-            if (current) localMatch else null)
-        val audio = AudioDeliveryHealth.present(video, true, sharedAudioEvidence.snapshot(), acceptedDelivery,
-            SystemClock.elapsedRealtime(), socketNow, if (current) audioMatch else null, slot)
-        return CaptureOutputHealth.present(audio, captureState.phase)
+        return SessionMediaAssessment.shared(base, captureState.phase, acceptedDelivery,
+            if (current) localMatch else null, true, sharedAudioEvidence.snapshot(),
+            if (current) audioMatch else null, slot, SystemClock.elapsedRealtime(), socketNow).output
     }
 
     /** Extra output statuses for the N-output aggregate. */
@@ -3286,7 +3284,7 @@ class RtmpBroadcastService : Service() {
             val now = System.nanoTime() / 1_000_000
             val observation = engine.deliveryWithLineage(slot, now)
             val delivery = observation?.first
-            val video = VideoLineageHealth.present(DeliveryHealth.present(OutputAggregate.OutputStatus(
+            val base = OutputAggregate.OutputStatus(
                 label = dualLabels[pipeline.id] ?: pipeline.id,
                 state = state,
                 bitrateBps = dualMeasuredBitrates[pipeline.id] ?: 0L,
@@ -3295,11 +3293,11 @@ class RtmpBroadcastService : Service() {
                     "${w}x$h codec · ${if (w > h) "landscape" else "portrait"}" +
                         (dualMeasuredBitrates[pipeline.id]?.takeIf { it > 0L }?.let { " · ${it / 1000} kbps measured" } ?: "")
                 } ?: dualMeasuredBitrates[pipeline.id]?.takeIf { pipeline.state == PipelineState.LIVE && it > 0L }?.let { "${it / 1000} kbps measured" } ?: ""
-            ), delivery, now), observation?.second)
+            )
             val audioMatch = engine.audioLineage(slot, observation, now)
-            val audio = AudioDeliveryHealth.present(video, engine.audioRequired, engine.audioEvidence(),
-                delivery, SystemClock.elapsedRealtime(), now, audioMatch, slot)
-            CaptureOutputHealth.present(audio, captureState.phase)
+            SessionMediaAssessment.direct(base, captureState.phase, engine.captureHealthName == "RUNNING",
+                delivery, observation?.second, engine.audioRequired, engine.audioEvidence(), audioMatch, slot,
+                SystemClock.elapsedRealtime(), now).output
         }
     }
 
