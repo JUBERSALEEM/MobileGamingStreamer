@@ -1161,9 +1161,13 @@ class RtmpBroadcastService : Service() {
         val stream = display
         val delivery = stream?.deliverySnapshot(slot)
         val localMatch = stream?.codecSocketMatch(slot, delivery, socketNow)
-        val video = SharedMediaEvidence.present(DeliveryHealth.present(base, delivery, socketNow), localMatch)
-        val audio = AudioDeliveryHealth.present(video, true, sharedAudioEvidence.snapshot(), delivery,
-            SystemClock.elapsedRealtime(), socketNow)
+        val audioMatch = stream?.audioSocketMatch(slot, delivery, socketNow)
+        val current = stream != null && display === stream && !stopping
+        val acceptedDelivery = if (current) delivery else null
+        val video = SharedMediaEvidence.present(DeliveryHealth.present(base, acceptedDelivery, socketNow),
+            if (current) localMatch else null)
+        val audio = AudioDeliveryHealth.present(video, true, sharedAudioEvidence.snapshot(), acceptedDelivery,
+            SystemClock.elapsedRealtime(), socketNow, if (current) audioMatch else null, slot)
         return CaptureOutputHealth.present(audio, captureState.phase)
     }
 
@@ -3292,8 +3296,9 @@ class RtmpBroadcastService : Service() {
                         (dualMeasuredBitrates[pipeline.id]?.takeIf { it > 0L }?.let { " · ${it / 1000} kbps measured" } ?: "")
                 } ?: dualMeasuredBitrates[pipeline.id]?.takeIf { pipeline.state == PipelineState.LIVE && it > 0L }?.let { "${it / 1000} kbps measured" } ?: ""
             ), delivery, now), observation?.second)
+            val audioMatch = engine.audioLineage(slot, observation, now)
             val audio = AudioDeliveryHealth.present(video, engine.audioRequired, engine.audioEvidence(),
-                delivery, SystemClock.elapsedRealtime(), now)
+                delivery, SystemClock.elapsedRealtime(), now, audioMatch, slot)
             CaptureOutputHealth.present(audio, captureState.phase)
         }
     }

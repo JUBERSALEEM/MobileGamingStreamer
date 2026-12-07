@@ -8,9 +8,11 @@ internal object AudioDeliveryHealth {
     data class Evidence(val atElapsedMs: Long, val capture: AudioCaptureProgress.State?,
         val encoded: AudioEncodedProgress.State, val sourceGeneration: Long = 0)
     fun present(base: OutputAggregate.OutputStatus, required: Boolean, evidence: Evidence?,
-        stats: DeliveryStats.Snapshot?, nowElapsedMs: Long, nowSocketMs: Long): OutputAggregate.OutputStatus {
+        stats: DeliveryStats.Snapshot?, nowElapsedMs: Long, nowSocketMs: Long,
+        codecMatch: SharedCodecSocketLineage.Match? = null, destinationSlot: Int = -1): OutputAggregate.OutputStatus {
         if (!required || base.state !in setOf(OutputAggregate.OutputState.LIVE, OutputAggregate.OutputState.DEGRADED)) return base
-        val fresh = evidence != null && nowElapsedMs >= evidence.atElapsedMs && nowElapsedMs - evidence.atElapsedMs <= 5_000
+        val fresh = evidence != null && evidence.sourceGeneration > 0 && evidence.atElapsedMs >= 0 &&
+            nowElapsedMs >= evidence.atElapsedMs && nowElapsedMs - evidence.atElapsedMs <= 5_000
         val problem = when {
             !fresh -> "Audio input and AAC observations unavailable or stale"
             evidence?.capture == AudioCaptureProgress.State.STALLED -> "Audio input stalled"
@@ -19,6 +21,13 @@ internal object AudioDeliveryHealth {
             evidence.encoded != AudioEncodedProgress.State.LOCAL_PROGRESS -> "AAC encoder progress unverified"
             stats?.lastAudioMediaPtsUs == null || stats.lastAudioMediaMs == null -> "Destination AAC socket writes not observed"
             nowSocketMs < stats.lastAudioMediaMs || nowSocketMs - stats.lastAudioMediaMs >= 10_000 -> "Destination AAC socket writes stale or inconsistent"
+            codecMatch == null || destinationSlot < 0 || codecMatch.destinationSlot != destinationSlot ||
+                codecMatch.media != SharedCodecSocketLineage.Media.AUDIO || codecMatch.encoderOwnerId <= 0 ||
+                codecMatch.senderGeneration != stats.generation || codecMatch.codecPtsUs != stats.lastAudioMediaPtsUs ||
+                codecMatch.socketWriteAtMs != stats.lastAudioMediaMs || stats.event != DeliveryStats.Event.PUBLISH_ACCEPTED ||
+                stats.failure != null || codecMatch.encodedAtMs <= stats.eventMs ||
+                codecMatch.encodedAtMs > codecMatch.socketWriteAtMs || nowSocketMs < codecMatch.encodedAtMs ||
+                nowSocketMs - codecMatch.encodedAtMs >= 10_000 -> "AAC codec-to-destination correlation unavailable"
             else -> null
         } ?: return base
         val detail = "$problem; receiver audio is unverified."

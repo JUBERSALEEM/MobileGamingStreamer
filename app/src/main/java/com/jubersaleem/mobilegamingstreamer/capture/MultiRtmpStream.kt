@@ -59,6 +59,7 @@ class MultiRtmpStream(
     }
     // This owner is never reused after stream stop, even if the library is restarted.
     private val codecSocketLineage = SharedCodecSocketLineage(lineageOwners.incrementAndGet())
+    private val audioSocketLineage = SharedCodecSocketLineage(lineageOwners.incrementAndGet(), media = SharedCodecSocketLineage.Media.AUDIO)
 
     private val keyframeListener = object : StreamClientListener {
         override fun onRequestKeyframe() {
@@ -130,6 +131,20 @@ class MultiRtmpStream(
         } == true
         if (!current()) return null
         val match = codecSocketLineage.match(slot, snapshot, nowSocketMs) ?: return null
+        return match.takeIf { current() }
+    }
+
+    /** AAC codec callback to this destination's current socket, not input or playback proof. */
+    internal fun audioSocketMatch(slot: Int, snapshot: com.pedro.rtmp.rtmp.DeliveryStats.Snapshot?,
+        nowSocketMs: Long): SharedCodecSocketLineage.Match? {
+        if (snapshot == null) return null
+        fun current() = deliveryReadinessSnapshot(slot)?.let {
+            it.generation == snapshot.generation && it.event == snapshot.event && it.eventMs == snapshot.eventMs &&
+                it.failure == null && snapshot.failure == null &&
+                it.lastAudioMediaPtsUs == snapshot.lastAudioMediaPtsUs && it.lastAudioMediaMs == snapshot.lastAudioMediaMs
+        } == true
+        if (!current()) return null
+        val match = audioSocketLineage.match(slot, snapshot, nowSocketMs) ?: return null
         return match.takeIf { current() }
     }
 
@@ -318,6 +333,7 @@ class MultiRtmpStream(
 
     override fun stopStreamImp() {
         codecSocketLineage.retire()
+        audioSocketLineage.retire()
         try {
             primaryClient.disconnect()
         } catch (_: Exception) {
@@ -336,8 +352,10 @@ class MultiRtmpStream(
     }
 
     override fun getAudioDataImp(audioBuffer: ByteBuffer, info: MediaCodec.BufferInfo) {
-        if (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0)
+        if (info.size > 0 && info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0) {
+            audioSocketLineage.encoded(info.presentationTimeUs, System.nanoTime() / 1_000_000L)
             audioProgress.record(info.size, info.presentationTimeUs)
+        }
         Probe.record(Probe.Stage.AUDIO_ENCODED, ptsNs = info.presentationTimeUs * 1000)
         try {
             primaryClient.sendAudio(audioBuffer, info)

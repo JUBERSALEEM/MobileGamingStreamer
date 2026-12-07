@@ -57,14 +57,17 @@ class SharedAudioEvidenceTest {
         tracker.bind(owner, Any())
         val evidence = tracker.sample(owner, 1000, { AudioCaptureProgress.State.LOCAL_PROGRESS },
             { AudioEncodedProgress.State.LOCAL_PROGRESS })
-        val a = DeliveryStats { 1000 }; a.reset(); a.event(DeliveryStats.Event.PUBLISH_ACCEPTED)
-        val b = DeliveryStats { 1000 }; b.reset(); b.event(DeliveryStats.Event.PUBLISH_ACCEPTED)
-        successfulPacketWrite(a, false, mediaPtsUs = 100) { 100 }
+        var now = 1000L
+        val a = DeliveryStats { now }; a.reset(); a.event(DeliveryStats.Event.PUBLISH_ACCEPTED)
+        val b = DeliveryStats { now }; b.reset(); b.event(DeliveryStats.Event.PUBLISH_ACCEPTED)
+        val lineage = SharedCodecSocketLineage(1, media = SharedCodecSocketLineage.Media.AUDIO)
+        now++; lineage.encoded(100, now); successfulPacketWrite(a, false, mediaPtsUs = 100) { 100 }
         val video = SharedMediaEvidence.present(OutputAggregate.OutputStatus("a", OutputAggregate.OutputState.LIVE))
-        val withAudio = AudioDeliveryHealth.present(video, true, evidence, a.snapshot(), 1000, 1000)
-        val missingAudio = AudioDeliveryHealth.present(video.copy(label = "b"), true, evidence, b.snapshot(), 1000, 1000)
+        val withAudio = AudioDeliveryHealth.present(video, true, evidence, a.snapshot(), 1000, now, lineage.match(0, a.snapshot(), now), 0)
+        val missingAudio = AudioDeliveryHealth.present(video.copy(label = "b"), true, evidence, b.snapshot(), 1000, now, lineage.match(1, b.snapshot(), now), 1)
         assertEquals(StreamHealth.UNKNOWN, withAudio.health)
         assertTrue(withAudio.detail.contains("correlation unavailable"))
+        assertFalse(withAudio.detail.contains("AAC codec-to-destination correlation unavailable"))
         assertTrue(missingAudio.detail.contains("AAC socket"))
         assertTrue(missingAudio.detail.contains("correlation unavailable"))
         tracker.invalidate()

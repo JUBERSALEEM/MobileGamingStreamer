@@ -34,7 +34,7 @@ class SharedMediaWiring(unittest.TestCase):
         self.assertIn('return match.takeIf { current() }', match)
         helper = self.function('sharedOutputStatus(', 'extraOutputStatuses()')
         self.assertIn('stream?.codecSocketMatch(slot, delivery, socketNow)', helper)
-        self.assertIn('localMatch)', helper)
+        self.assertIn('if (current) localMatch else null)', helper)
 
     def test_automatic_and_manual_increases_are_constrained_at_execution(self):
         self.assertEqual(3, SERVICE.count('SharedMediaEvidence.constrainIncrease(SharedNetworkHealth.assess('))

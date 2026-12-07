@@ -174,12 +174,19 @@ internal class DualOutputEngine(
     private val encoderOutputEvidence = HashMap<String, EncoderOutputEvidence>()
     private val videoTimestampEvidence = HashMap<String, VideoTimestampEvidence>()
     private val audioProgress = AudioEncodedProgress()
+    private val audioSocketLineage = SharedCodecSocketLineage(asi.sessionId, media = SharedCodecSocketLineage.Media.AUDIO)
     // Preserve the original requirement even if a replacement input fails.
     val audioRequired = audioSource != null
-    private val audioInputGeneration = java.util.concurrent.atomic.AtomicLong(1)
-    @Volatile private var audioHealthEvidence: AudioDeliveryHealth.Evidence? = null
-    fun audioEvidence(): AudioDeliveryHealth.Evidence? = audioHealthEvidence?.takeIf {
-        audioSource != null && it.sourceGeneration == audioInputGeneration.get()
+    private val audioEvidenceFence = SharedAudioEvidence<AudioSource>()
+    fun audioEvidence(): AudioDeliveryHealth.Evidence? =
+        if (running.get() && !released.get()) audioEvidenceFence.snapshot() else null
+
+    private fun bindAudioEvidence(source: AudioSource) {
+        // Invalidate before resetting the codec window: an old in-flight
+        // capture sample cannot consume the replacement's codec baseline.
+        audioEvidenceFence.invalidate()
+        audioProgress.resetObservation()
+        audioEvidenceFence.bind(this, source)
     }
     // Render-thread counters: demand, accepted mailbox handoffs, and applied pacing.
     private val workloadOffers = HashMap<String, Long>()
@@ -233,19 +240,16 @@ internal class DualOutputEngine(
                 encodedCadence = window?.let { EncoderCadenceTracker.Observation(it.endMs,
                     it.endMs - it.startMs, it.frames, it.fps) }, videoTimestamp = timestamp, captureCadence = captureWindow)
         }
-        val audio = audioProgress.sample(now, audioSampleRate)
-        val audioEpoch = audioInputGeneration.get()
-        val audioInput = audioSource
-        val observedCaptureAudio = audioInputProgress(audioInput, now)
-        val captureAudio = if (audioInput != null && audioSource === audioInput && audioInputGeneration.get() == audioEpoch)
-            observedCaptureAudio else null
-        audioHealthEvidence = if (captureAudio != null)
-            AudioDeliveryHealth.Evidence(now, captureAudio, audio.state, audioEpoch) else null
-        val combinedAudio = combinedLocalAudio(captureAudio, audio.state)
+        val audio = audioEvidenceFence.sample(this, now,
+            capture = { source -> audioInputProgress(source, now) },
+            encoded = { audioProgress.sample(now, audioSampleRate).state })
+        val captureAudio = audio?.capture
+        val encodedAudio = audio?.encoded ?: AudioEncodedProgress.State.UNKNOWN
+        val combinedAudio = combinedLocalAudio(captureAudio, encodedAudio)
         val evaluation = asi.evaluateWorkload(now, samples, captureOk, combinedAudio,
-            AsiCoordinator.AudioLegs(now, captureAudio, audio.state))
+            AsiCoordinator.AudioLegs(now, captureAudio, encodedAudio))
         val explanations = evaluation.explanations.flatMap { (id, explanation) ->
-            groupFor(id).map { it.id to (explanation + "; " + workloadDetails.getValue(id) + "; audio input=" + (captureAudio ?: "UNKNOWN") + "; AAC=" + audio.state) }
+            groupFor(id).map { it.id to (explanation + "; " + workloadDetails.getValue(id) + "; audio input=" + (captureAudio ?: "UNKNOWN") + "; AAC=" + encodedAudio) }
         }.toMap()
         asi.executeWorkload(evaluation, { android.os.SystemClock.elapsedRealtime() }) { accepted ->
             val budgets = accepted.plan.groups
@@ -423,8 +427,10 @@ internal class DualOutputEngine(
             // Once release has begun, transports are being torn down. A late
             // buffer must not reach them or fault an output during a stop.
             if (released.get()) return
-            if (info.flags and android.media.MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0)
+            if (info.size > 0 && info.flags and android.media.MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0) {
+                audioSocketLineage.encoded(info.presentationTimeUs, System.nanoTime() / 1_000_000L)
                 audioProgress.record(info.size, info.presentationTimeUs)
+            }
             // `pipelines` contains encoder-group leaders, not destinations.
             // Iterate the selected destination identities so every connected
             // shared-encoder member receives AAC, even if its leader has failed.
@@ -469,14 +475,22 @@ internal class DualOutputEngine(
     }
 
     /** One generation-fenced transport observation paired with its own lineage. */
-    fun deliveryWithLineage(slot: Int, nowMs: Long):
-        Pair<com.pedro.rtmp.rtmp.DeliveryStats.Snapshot, VideoFrameLineage.Match?>? {
+    fun deliveryWithLineage(slot: Int, nowMs: Long): OutputPipeline.MediaObservation? {
         val id = inputs.getOrNull(slot)?.id ?: return null
         val output = synchronized(stateLock) { outputs[id] } ?: return null
         val epoch = captureGeneration.get()
         val observation = output.deliveryWithLineage(epoch, nowMs) ?: return null
         return if (!released.get() && running.get() && !captureSuspended &&
             captureGeneration.get() == epoch && synchronized(stateLock) { outputs[id] === output }) observation else null
+    }
+
+    /** Encoded AAC to this destination's socket only; no PCM identity or playback proof. */
+    fun audioLineage(slot: Int, observation: OutputPipeline.MediaObservation?, nowMs: Long): SharedCodecSocketLineage.Match? {
+        val id = inputs.getOrNull(slot)?.id ?: return null
+        val output = outputs[id] ?: return null
+        observation ?: return null
+        val match = output.audioLineageMatch(audioSocketLineage, slot, observation, nowMs) ?: return null
+        return if (!released.get() && running.get() && outputs[id] === output) match else null
     }
 
     fun diagnosticSentFrames(slot: Int): Long? {
@@ -696,9 +710,11 @@ internal class DualOutputEngine(
         // reconnect between lineage and queue sampling cannot reuse old proof.
         val media = output.deliveryWithLineage(epoch, nowSocket, includeRates = false)
         val match = media?.second
+        val slot = inputs.indexOfFirst { it.id == id }
+        val audioMatch = if (slot >= 0) audioLineage(slot, media, nowSocket) else null
         val audio = AudioDeliveryHealth.present(OutputAggregate.OutputStatus(id, OutputAggregate.OutputState.LIVE),
             audioRequired, audioEvidence(), media?.first,
-            android.os.SystemClock.elapsedRealtime(), nowSocket)
+            android.os.SystemClock.elapsedRealtime(), nowSocket, audioMatch, slot)
         val observation = output.smartAutoObservation(state.byId(id)?.state == PipelineState.LIVE &&
             match?.captureSequence != null && audio.state == OutputAggregate.OutputState.LIVE,
             captureHealthName == "RUNNING") ?: return null
@@ -1673,6 +1689,7 @@ internal class DualOutputEngine(
             }
             encoder.start(sessionEpochNs / 1_000L)
             source.start(microphoneCallback(source))
+            bindAudioEvidence(source)
             Log.i(TAG, "shared audio encode started: $audioSampleRate Hz, ${audioBitrate / 1000} kbps")
             return true
         } catch (error: Exception) {
@@ -1688,8 +1705,7 @@ internal class DualOutputEngine(
     }
 
     private fun stopAudio() = synchronized(audioLifecycleLock) {
-        audioInputGeneration.incrementAndGet()
-        audioHealthEvidence = null
+        audioEvidenceFence.invalidate()
         val steps = CleanupSteps()
         if (audioOwned) {
             audioOwned = false
@@ -1715,8 +1731,7 @@ internal class DualOutputEngine(
             return false
         }
         val previous = audioSource
-        audioInputGeneration.incrementAndGet()
-        audioHealthEvidence = null
+        audioEvidenceFence.invalidate()
         audioSource = null // late PCM from the previous source is fenced
         audioOwned = false
         try {
@@ -1736,6 +1751,7 @@ internal class DualOutputEngine(
                 audioSource = null; audioOwned = false
                 replacement.stop(); replacement.release(); return false
             }
+            bindAudioEvidence(replacement)
             true
         } catch (error: Throwable) {
             audioSource = null; audioOwned = false
@@ -1983,6 +1999,7 @@ internal class DualOutputEngine(
 
     private fun releaseInternal(blocking: Boolean) {
         if (!released.compareAndSet(false, true)) return
+        audioSocketLineage.retire()
         val retirementSteps = CleanupSteps()
         running.set(false)
         captureHealthName = "STOPPING"

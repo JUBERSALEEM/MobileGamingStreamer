@@ -65,6 +65,30 @@ class SharedCodecSocketLineageTest {
         assertNull(missing.match(0, stats.snapshot(), now))
     }
 
+    @Test fun aacFanoutIsDestinationSpecificAndCannotReuseVideoOrDuplicatePts() {
+        var now = 100L
+        val a = DeliveryStats { now }; a.reset(); a.event(DeliveryStats.Event.PUBLISH_ACCEPTED)
+        val b = DeliveryStats { now }; b.reset(); b.event(DeliveryStats.Event.PUBLISH_ACCEPTED)
+        val tracker = SharedCodecSocketLineage(8, 16, SharedCodecSocketLineage.Media.AUDIO)
+        now++
+        tracker.encoded(50, now)
+        successfulPacketWrite(a, true, mediaPtsUs = 50) { 10 }
+        assertNull(tracker.match(0, a.snapshot(), now)) // same PTS on video is not AAC
+        successfulPacketWrite(a, false, mediaPtsUs = 51) { 10 }
+        assertNull(tracker.match(0, a.snapshot(), now)) // rewritten AAC PTS
+        successfulPacketWrite(a, false, mediaPtsUs = 50) { 10 }
+        assertEquals(SharedCodecSocketLineage.Media.AUDIO, tracker.match(0, a.snapshot(), now)!!.media)
+        assertNull(tracker.match(1, b.snapshot(), now))
+        successfulPacketWrite(b, false, mediaPtsUs = 50) { 10 }
+        assertNotNull(tracker.match(1, b.snapshot(), now))
+        now++; a.reset(); a.event(DeliveryStats.Event.PUBLISH_ACCEPTED)
+        successfulPacketWrite(a, false, mediaPtsUs = 50) { 10 }
+        assertNull(tracker.match(0, a.snapshot(), now))
+        assertNotNull(tracker.match(1, b.snapshot(), now))
+        tracker.encoded(50, now)
+        assertNull(tracker.match(1, b.snapshot(), now))
+    }
+
     @Test fun boundedEvictionAndConcurrentRetirementNeverInventAMatch() {
         var now = 100L
         val stats = DeliveryStats { now }; stats.reset(); stats.event(DeliveryStats.Event.PUBLISH_ACCEPTED)

@@ -17,9 +17,35 @@ class SharedAudioWiring(unittest.TestCase):
         self.assertIn('val stream = display', helper)
         self.assertIn('val delivery = stream?.deliverySnapshot(slot)', helper)
         self.assertIn('stream?.codecSocketMatch(slot, delivery, socketNow)', helper)
-        self.assertIn('SharedMediaEvidence.present(DeliveryHealth.present(base, delivery, socketNow), localMatch)', helper)
-        self.assertIn('AudioDeliveryHealth.present(video, true, sharedAudioEvidence.snapshot(), delivery,', helper)
+        self.assertIn('SharedMediaEvidence.present(DeliveryHealth.present(base, acceptedDelivery, socketNow)', helper)
+        self.assertIn('stream?.audioSocketMatch(slot, delivery, socketNow)', helper)
+        self.assertIn('display === stream && !stopping', helper)
+        self.assertIn('AudioDeliveryHealth.present(video, true, sharedAudioEvidence.snapshot(), acceptedDelivery,', helper)
+        self.assertIn('if (current) audioMatch else null', helper)
         self.assertIn('CaptureOutputHealth.present(audio, captureState.phase)', helper)
+
+
+    def test_codec_output_audio_socket_link_wired_before_fanout_and_retired(self):
+        stream = (CAP / 'MultiRtmpStream.kt').read_text()
+        callback = stream.split('override fun getAudioDataImp(', 1)[1].split('override fun onVideoInfoImp(', 1)[0]
+        self.assertIn('info.size > 0 && info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0', callback)
+        self.assertLess(callback.index('audioSocketLineage.encoded('), callback.index('primaryClient.sendAudio('))
+        self.assertIn('audioSocketLineage.retire()', stream.split('override fun stopStreamImp()', 1)[1].split('override fun ', 1)[0])
+        match = stream.split('internal fun audioSocketMatch(', 1)[1].split('fun getSecondaryStreamClient()', 1)[0]
+        self.assertIn('it.generation == snapshot.generation', match)
+        self.assertIn('it.lastAudioMediaPtsUs == snapshot.lastAudioMediaPtsUs', match)
+        self.assertIn('audioSocketLineage.match(slot, snapshot, nowSocketMs)', match)
+        self.assertIn('match.takeIf { current() }', match)
+        dual = (CAP / 'DualOutputEngine.kt').read_text()
+        callback = dual.split('override fun getAudioData(', 1)[1].split('override fun onAudioFormat(', 1)[0]
+        self.assertLess(callback.index('audioSocketLineage.encoded('), callback.index('AudioDestinationFanout.deliver('))
+        self.assertIn('audioLineage(slot, media, nowSocket)', dual)
+        self.assertIn('engine.audioLineage(slot, observation, now)', SERVICE)
+        pipeline = (CAP / 'OutputPipeline.kt').read_text().split('internal fun audioLineageMatch(', 1)[1].split('internal fun encodedOutputSnapshot', 1)[0]
+        self.assertIn('observation.owner !== this', pipeline)
+        self.assertIn('generation != observation.transportGeneration', pipeline)
+        self.assertIn('latest.lastAudioMediaPtsUs == expected.lastAudioMediaPtsUs', pipeline)
+        self.assertIn('match.takeIf { current() }', pipeline)
 
     def test_audio_evidence_is_bound_and_invalidated_on_lifecycle_changes(self):
         bind = body('private fun bindSharedAudioEvidence(', 'private fun sharedOutputStatus(')

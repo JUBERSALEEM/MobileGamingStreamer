@@ -204,16 +204,18 @@ class OutputPipeline(
                 match else null
         }
     }
+    internal data class MediaObservation(val first: com.pedro.rtmp.rtmp.DeliveryStats.Snapshot,
+        val second: VideoFrameLineage.Match?, val transportGeneration: Long, val owner: OutputPipeline)
+
     /** Return status and lineage from the same transport observation. A caller
      * must not combine independently sampled snapshots across a reconnect. */
-    internal fun deliveryWithLineage(captureGeneration: Long, nowMs: Long, includeRates: Boolean = true):
-        Pair<com.pedro.rtmp.rtmp.DeliveryStats.Snapshot, VideoFrameLineage.Match?>? {
-        return TransportSnapshotFence.captureCorrelated(
+    internal fun deliveryWithLineage(captureGeneration: Long, nowMs: Long, includeRates: Boolean = true): MediaObservation? {
+        val result = TransportSnapshotFence.captureCorrelated(
             owner = { synchronized(transportLock) {
                 if (closed || suspended) null else generation to activeClient
             } },
             read = { if (includeRates) it.deliveryStats.snapshot() else it.deliveryStats.readinessSnapshot() },
-            correlate = { ownerGeneration, stats -> lineage().match(captureGeneration, stats, nowMs,
+            correlate = { ownerGeneration, stats -> ownerGeneration to lineage().match(captureGeneration, stats, nowMs,
                 ownerGeneration, encoderParent?.id ?: id, id) },
             current = { ownerGeneration, client, stats -> synchronized(transportLock) {
                 val latest = client.deliveryStats.readinessSnapshot()
@@ -226,7 +228,31 @@ class OutputPipeline(
                         latest.lastVideoMediaMs != stats.lastVideoMediaMs -> TransportSnapshotFence.CorrelationCheck.MEDIA_CHANGED
                     else -> TransportSnapshotFence.CorrelationCheck.CURRENT
                 }
-            } })
+            } }) ?: return null
+        val (ownerGeneration, videoMatch) = result.second ?: return null
+        return MediaObservation(result.first, videoMatch, ownerGeneration, this)
+    }
+
+    /** Match AAC against this exact destination observation, checking the
+     * transport owner and sender before and after the correlation read. */
+    internal fun audioLineageMatch(tracker: SharedCodecSocketLineage, slot: Int,
+        observation: MediaObservation, nowMs: Long): SharedCodecSocketLineage.Match? {
+        val (ownerGeneration, client) = synchronized(transportLock) {
+            if (observation.owner !== this || closed || suspended || generation != observation.transportGeneration) return null
+            generation to activeClient
+        }
+        fun current(): Boolean = synchronized(transportLock) {
+            val latest = client.deliveryStats.readinessSnapshot()
+            val expected = observation.first
+            !closed && !suspended && generation == ownerGeneration && activeClient === client &&
+                latest.generation == expected.generation && latest.event == expected.event &&
+                latest.eventMs == expected.eventMs && latest.failure == null && expected.failure == null &&
+                latest.lastAudioMediaPtsUs == expected.lastAudioMediaPtsUs &&
+                latest.lastAudioMediaMs == expected.lastAudioMediaMs
+        }
+        if (!current()) return null
+        val match = tracker.match(slot, observation.first, nowMs) ?: return null
+        return match.takeIf { current() }
     }
     internal fun encodedOutputSnapshot(): EncoderOutputCounter.Snapshot =
         encoderParent?.encodedOutputSnapshot() ?: encoderOutputCounter.snapshot()
