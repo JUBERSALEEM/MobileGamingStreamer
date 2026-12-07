@@ -85,6 +85,13 @@ class ConsolidatedStreamingWiring(unittest.TestCase):
         self.assertIn('asi.executeBitrate(clock(), id, commandId, clock = clock,', applier)
         self.assertIn('validate = { validate(id, command) }', applier)
         self.assertIn('validate = { id, target ->', engine)
+        manual = engine.split('fun setVideoBitrate(requestedBps: Int)', 1)[1].split('private fun bringUp(', 1)[0]
+        self.assertIn('outputs[id] === owners[id]', manual)
+        self.assertIn('EncoderGroupMembershipFence.current(membership[id], members(group))', manual)
+        self.assertIn('owners[id]?.setVideoBitrate(target)', manual)
+        self.assertNotIn('outputs[id]?.setVideoBitrate(target)', manual)
+        self.assertIn('returned && completedAt >= now && completedAt - now <= 15_000', applier)
+        self.assertIn('try { validate(id, target) }', applier)
         self.assertNotIn('LiveBitrateRetune.apply(', engine)
         self.assertIn('output unverified', service)
         governor = service.split('private fun tickGovernor(nowMs: Long)', 1)[1].split('\n    private fun ', 1)[0]

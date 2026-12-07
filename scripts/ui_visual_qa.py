@@ -587,7 +587,7 @@ def overlay_pass(theme: str) -> None:
         return
 
     # Wait for the overlay to change the framebuffer. If it never does, the
-    # overlay is not present in screencap output (see note in the report).
+    # overlay may be absent from screencap for several reasons (see the report).
     bubble_visible = False
     deadline = time.time() + 25
     while time.time() < deadline:
@@ -610,7 +610,7 @@ def overlay_pass(theme: str) -> None:
         add_record(theme, "OverlayIdleBubble", "captured_extra_no_overlay_pixels", file=bubble_rel,
                    pixel_stable=bubble_stable,
                    reason="Framebuffer did not change after starting the overlay; the bubble window "
-                          "is not present in screencap (FLAG_SECURE windows are excluded from screenshots).")
+                          "was not detected in this capture; the reason is unverified.")
 
     # Horizontal bar: the app shows it only while a broadcast is active or
     # starting. This workflow starts no broadcast, so it cannot be reached.
@@ -640,8 +640,8 @@ def overlay_pass(theme: str) -> None:
     else:
         add_record(theme, "OverlayExpanded", "captured_no_overlay_pixels", file=exp_rel,
                    pixel_stable=exp_stable,
-                   reason="Tapping the bubble produced no framebuffer change. The expanded panel is "
-                          "FLAG_SECURE and is excluded from screencap, so this file does not show it.")
+                   reason="Tapping the bubble produced no framebuffer change; window visibility, tap delivery "
+                          "and capture behavior need device-level investigation.")
 
     relaunch_app()
     run_meta[f"{theme}_overlay_relaunched"] = True
@@ -652,10 +652,9 @@ def overlay_pass(theme: str) -> None:
 # --------------------------------------------------------------------------
 #
 # The real bar exists only during a real broadcast, and this workflow must not
-# start one. The debug build alone carries a receiver that shows the bar as a
-# layout preview: explicitly not broadcasting, no metrics, no LIVE. In that
-# preview only, the window drops FLAG_SECURE so screencap can see it. The
-# release metrics bar is screenshot-visible. Every record below says so.
+# start one. The debug-only service action shows the bar as a layout preview:
+# explicitly not broadcasting, no metrics, no LIVE. Both the preview and real
+# dashboard use screenshot-visible flags; device capture behavior still varies.
 
 # The service is not exported. The driver starts it as the app's own uid with
 # `run-as`, which only works for the debuggable debug package.

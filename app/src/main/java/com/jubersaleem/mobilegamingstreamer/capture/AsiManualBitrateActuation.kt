@@ -21,7 +21,16 @@ internal object AsiManualBitrateActuation {
             val command = decision.commandedBps ?: continue
             val commandId = decision.commandId ?: continue
             val succeeded = asi.executeBitrate(clock(), id, commandId, clock = clock,
-                validate = { validate(id, command) }) { target -> retune(id, target) }
+                validate = { validate(id, command) }) { target ->
+                // A setter can race a replaced owner or membership change.
+                // Even if it returned, do not publish a successful submission
+                // against a different graph; a changed graph makes the actual
+                // codec target uncertain. This is not application verification.
+                val returned = retune(id, target)
+                val completedAt = clock()
+                returned && completedAt >= now && completedAt - now <= 15_000 &&
+                    try { validate(id, target) } catch (_: Exception) { false }
+            }
             if (succeeded) {
                 submittedGroups[id] = command
                 group.activeMembers.forEach { submittedMembers[it] = command }

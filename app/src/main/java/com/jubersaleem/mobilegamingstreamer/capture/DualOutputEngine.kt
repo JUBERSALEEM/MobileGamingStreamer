@@ -761,6 +761,20 @@ internal class DualOutputEngine(
     fun setVideoBitrate(requestedBps: Int): ManualBitrateResult {
         val now = android.os.SystemClock.elapsedRealtime()
         val groups = encodeGroups.filter { group -> groupAlive(group.first().id) && outputs[group.first().id] != null }
+        // Bind each command to its codec owner and every active dependent
+        // destination. A replacement with the same local sender generation is
+        // still a different owner and must never receive the old command.
+        fun members(group: List<EncoderGroupPlan.Member>): List<EncoderGroupMembershipFence.Member<OutputPipeline>>? {
+            val currentState = state
+            val active = group.filter { currentState.byId(it.id)?.state?.isTerminal == false }
+            if (active.isEmpty()) return null
+            return active.map { member ->
+                val output = outputs[member.id] ?: return null
+                EncoderGroupMembershipFence.Member(member.id, output, output.currentGeneration())
+            }
+        }
+        val owners = groups.associate { it.first().id to outputs[it.first().id] }
+        val membership = groups.associate { it.first().id to members(it) }
         val belowFloor = linkedMapOf<String, Int>()
         val requests = groups.mapNotNull { group ->
             val member = group.first()
@@ -770,10 +784,12 @@ internal class DualOutputEngine(
                 group.filter { state.byId(it.id)?.state?.isTerminal == false }.forEach { belowFloor[it.id] = floor }
                 return@mapNotNull null
             }
+            val activeMembers = membership[member.id] ?: return@mapNotNull null
+            if (owners[member.id] == null) return@mapNotNull null
             AsiManualBitrateActuation.Group(AsiCoordinator.ManualBitrateRequest(member.id,
                 target,
                 manualBitrateTargets[member.id], sharesNetworkEncoder = false),
-                group.filter { state.byId(it.id)?.state?.isTerminal == false }.map { it.id })
+                activeMembers.map { it.id })
         }
         requests.forEach { requestedBitrateTargets[it.request.groupId] = it.request.requestedBps }
         val result = AsiManualBitrateActuation.apply(now, asi, requests, clock = { android.os.SystemClock.elapsedRealtime() },
@@ -786,8 +802,10 @@ internal class DualOutputEngine(
                     val current = autoObservation(id, outputs[id])
                     independentAuto.clearForIncrease(id, android.os.SystemClock.elapsedRealtime(), current)
                 }
-                previous != null && !released.get() && running.get() && groupAlive(id) && networkClear && outputs[id] != null
-            }) { id, target -> outputs[id]?.setVideoBitrate(target) == true }
+                previous != null && !released.get() && running.get() && groupAlive(id) && networkClear &&
+                    owners[id] != null && outputs[id] === owners[id] &&
+                    EncoderGroupMembershipFence.current(membership[id], members(group))
+            }) { id, target -> owners[id]?.setVideoBitrate(target) == true }
         manualBitrateTargets.putAll(result.submittedGroups)
         result.submittedGroups.forEach { (id, target) ->
             asi.noteIndependentManualSubmission(id, android.os.SystemClock.elapsedRealtime(), target)

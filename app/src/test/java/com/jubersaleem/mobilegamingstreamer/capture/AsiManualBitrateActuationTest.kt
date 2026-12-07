@@ -71,6 +71,41 @@ class AsiManualBitrateActuationTest {
         assertFalse(asi.snapshot().manualBitrates.getValue("a").result == "APPLIED")
         assertTrue(asi.snapshot().manualBitrates.getValue("a").result.contains("UNVERIFIED"))
     }
+    @Test fun changedOwnerDuringSetterIsNotReportedSubmittedAndDoesNotBlockSibling() {
+        val asi = AsiCoordinator()
+        val groups = listOf("a", "b").map { id -> AsiManualBitrateActuation.Group(
+            AsiCoordinator.ManualBitrateRequest(id, 2_000_000, 4_000_000, false), listOf(id)) }
+        var ownerCurrent = true
+        val calls = mutableListOf<String>()
+        val result = AsiManualBitrateActuation.apply(1, asi, groups,
+            validate = { id, _ -> id != "a" || ownerCurrent }) { id, _ ->
+            calls.add(id)
+            if (id == "a") ownerCurrent = false
+            true
+        }
+        assertEquals(listOf("a", "b"), calls)
+        assertEquals(mapOf("b" to 2_000_000), result.submittedGroups)
+        assertTrue(asi.isBitrateTargetUncertain("a"))
+        assertFalse(asi.isBitrateTargetUncertain("b"))
+        assertEquals("FAILED", asi.snapshot().manualBitrates.getValue("a").result)
+        assertEquals("SETTER_RETURNED_UNVERIFIED", asi.snapshot().manualBitrates.getValue("b").result)
+    }
+
+    @Test fun slowOrBackwardsSetterCompletionLeavesTargetUncertain() {
+        for (end in listOf(15_101L, 99L)) {
+            val asi = AsiCoordinator()
+            val group = AsiManualBitrateActuation.Group(
+                AsiCoordinator.ManualBitrateRequest("a", 2_000_000, 4_000_000, false), listOf("a"))
+            var now = 100L
+            val result = AsiManualBitrateActuation.apply(100, asi, listOf(group), clock = { now }) { _, _ ->
+                now = end
+                true
+            }
+            assertTrue(result.submittedGroups.isEmpty())
+            assertTrue(asi.isBitrateTargetUncertain("a"))
+        }
+    }
+
     @Test fun groupPreconditionRejectionDoesNotContaminateCodecTargetOrSibling() {
         val asi = AsiCoordinator(); var calls = 0
         val groups = listOf("a", "b").map { id -> AsiManualBitrateActuation.Group(
