@@ -78,6 +78,43 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
     /** Per-codec local transport pressure, not receiver health or spare capacity. */
     data class IndependentNetworkObservation(val sampledAtMs: Long, val valid: Boolean,
         val queuePressure: Boolean, val transportProgress: Boolean?)
+    enum class InterventionKind {
+        FPS_STEP_DOWN,
+        MAILBOX_SLOT_REDUCTION,
+        BITRATE_STEP_DOWN,
+        PROFILE_STEP_DOWN
+    }
+    enum class InterventionState {
+        OBSERVING_EFFECT,
+        VERIFIED_IMPROVEMENT,
+        NO_IMPROVEMENT,
+        HARM_OR_CONTRADICTION
+    }
+    data class InterventionOutcome(
+        val groupId: String,
+        val kind: InterventionKind,
+        val state: InterventionState,
+        val appliedAtMs: Long,
+        val evaluatedAtMs: Long,
+        val clearDurationMs: Long = 0L,
+        val detail: String = ""
+    )
+    data class VitalsObservation(
+        val atMs: Long,
+        val availMemoryBytes: Long? = null,
+        val totalMemoryBytes: Long? = null,
+        val batteryPercent: Int? = null,
+        val batteryTempDeciC: Int? = null,
+        val powerSaveMode: Boolean? = null,
+        val processCpuPercent: Float? = null
+    )
+    data class MediaTransactionEvidence(
+        val id: Long,
+        val groupId: String,
+        val state: String,
+        val updatedAtMs: Long,
+        val detail: String = ""
+    )
     data class Plan(val sequence: Long = 0, val atMs: Long = 0, val state: State = State.INITIALIZING,
         val thermalRisk: Risk = Risk.UNKNOWN, val networkRisk: Risk = Risk.UNKNOWN,
         val thermalStatusAgeMs: Long? = null, val headroomAgeMs: Long? = null,
@@ -103,7 +140,10 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
         val observedCodecOutput: Map<String, EncoderOutputEvidence.Window> = emptyMap(),
         val audioLegs: AudioLegs? = null,
         val bitrateRestores: Map<String, BitrateRestore> = emptyMap(),
-        val workloadRestores: Map<String, WorkloadRestore> = emptyMap())
+        val workloadRestores: Map<String, WorkloadRestore> = emptyMap(),
+        val interventionOutcomes: Map<String, InterventionOutcome> = emptyMap(),
+        val vitals: VitalsObservation? = null,
+        val mediaTransactions: Map<String, MediaTransactionEvidence> = emptyMap())
 
     companion object { private val identities = java.util.concurrent.atomic.AtomicLong() }
     val sessionId: Long = identities.incrementAndGet()
@@ -135,6 +175,128 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
     private val bitrateRecoveryTrials = mutableMapOf<String, BitrateRecoveryTrial>()
     private val bitrateRecoveryTimeoutMs = 20_000L
     private val observedEncodedGroups = mutableSetOf<String>()
+    private data class InterventionTracker(
+        val groupId: String,
+        val kind: InterventionKind,
+        val appliedAtMs: Long,
+        var clearSinceMs: Long? = null,
+        var pressuredSinceMs: Long? = null
+    )
+    private val interventionTrackers = mutableMapOf<String, InterventionTracker>()
+    private val interventionOutcomes = mutableMapOf<String, InterventionOutcome>()
+    private var vitalsObservation: VitalsObservation? = null
+    private val mediaTransactions = mutableMapOf<String, MediaTransactionEvidence>()
+
+    private fun recordIntervention(groupId: String, kind: InterventionKind, now: Long) {
+        interventionTrackers[groupId] = InterventionTracker(groupId, kind, now)
+        interventionOutcomes[groupId] = InterventionOutcome(
+            groupId = groupId,
+            kind = kind,
+            state = InterventionState.OBSERVING_EFFECT,
+            appliedAtMs = now,
+            evaluatedAtMs = now,
+            clearDurationMs = 0L,
+            detail = "Observing post-intervention local effect after ${kind.name.lowercase()}"
+        )
+    }
+
+    private fun evaluateInterventions(now: Long) {
+        val fpsEffects = fpsOutputEffect.snapshot()
+        val bitrateEffects = bitrateOutputEffect.snapshot()
+        interventionTrackers.forEach { (groupId, tracker) ->
+            val groupState = workloadAssessment.groups[groupId]
+            val fpsEffect = fpsEffects[groupId]
+            val bitrateEffect = bitrateEffects[groupId]
+            val contradicted = fpsEffect?.state == FpsOutputEffect.State.OUTPUT_ABOVE_BAND ||
+                fpsEffect?.state == FpsOutputEffect.State.APPLICATION_FAILED ||
+                bitrateEffect?.state == BitrateOutputEffect.State.OUTPUT_ABOVE_TARGET ||
+                groupId in uncertainBitrateGroups ||
+                mediaTransactions[groupId]?.state == "ROLLBACK_UNVERIFIED"
+            val outcome = when {
+                contradicted -> {
+                    tracker.clearSinceMs = null
+                    InterventionOutcome(
+                        groupId = groupId,
+                        kind = tracker.kind,
+                        state = InterventionState.HARM_OR_CONTRADICTION,
+                        appliedAtMs = tracker.appliedAtMs,
+                        evaluatedAtMs = now,
+                        clearDurationMs = 0L,
+                        detail = "Actuator output contradicted target or failed after ${tracker.kind.name.lowercase()}"
+                    )
+                }
+                groupState == WorkloadAssessment.State.LOCAL_PROGRESS -> {
+                    val clearSince = tracker.clearSinceMs ?: now.also { tracker.clearSinceMs = it }
+                    tracker.pressuredSinceMs = null
+                    val clearDur = (now - clearSince).coerceAtLeast(0L)
+                    val fpsVerified = tracker.kind != InterventionKind.FPS_STEP_DOWN ||
+                        fpsEffect?.state == FpsOutputEffect.State.OUTPUT_WITHIN_BAND
+                    val bitrateVerified = tracker.kind != InterventionKind.BITRATE_STEP_DOWN ||
+                        bitrateEffect?.state == BitrateOutputEffect.State.OUTPUT_CONSISTENT
+                    if (clearDur >= 10_000L && fpsVerified && bitrateVerified) {
+                        InterventionOutcome(
+                            groupId = groupId,
+                            kind = tracker.kind,
+                            state = InterventionState.VERIFIED_IMPROVEMENT,
+                            appliedAtMs = tracker.appliedAtMs,
+                            evaluatedAtMs = now,
+                            clearDurationMs = clearDur,
+                            detail = "Verified post-intervention local progress for ${clearDur / 1000}s after ${tracker.kind.name.lowercase()}"
+                        )
+                    } else {
+                        InterventionOutcome(
+                            groupId = groupId,
+                            kind = tracker.kind,
+                            state = InterventionState.OBSERVING_EFFECT,
+                            appliedAtMs = tracker.appliedAtMs,
+                            evaluatedAtMs = now,
+                            clearDurationMs = clearDur,
+                            detail = "Observing post-intervention local progress (${clearDur / 1000}s/10s)"
+                        )
+                    }
+                }
+                groupState == WorkloadAssessment.State.PRESSURED -> {
+                    tracker.clearSinceMs = null
+                    val pressuredSince = tracker.pressuredSinceMs ?: now.also { tracker.pressuredSinceMs = it }
+                    val pressuredDur = (now - pressuredSince).coerceAtLeast(0L)
+                    if (pressuredDur >= 15_000L && now - tracker.appliedAtMs >= 15_000L) {
+                        InterventionOutcome(
+                            groupId = groupId,
+                            kind = tracker.kind,
+                            state = InterventionState.NO_IMPROVEMENT,
+                            appliedAtMs = tracker.appliedAtMs,
+                            evaluatedAtMs = now,
+                            clearDurationMs = 0L,
+                            detail = "Sustained pressure persisted for ${pressuredDur / 1000}s after ${tracker.kind.name.lowercase()}"
+                        )
+                    } else {
+                        InterventionOutcome(
+                            groupId = groupId,
+                            kind = tracker.kind,
+                            state = InterventionState.OBSERVING_EFFECT,
+                            appliedAtMs = tracker.appliedAtMs,
+                            evaluatedAtMs = now,
+                            clearDurationMs = 0L,
+                            detail = "Observing post-intervention pressure (${pressuredDur / 1000}s)"
+                        )
+                    }
+                }
+                else -> {
+                    tracker.clearSinceMs = null
+                    InterventionOutcome(
+                        groupId = groupId,
+                        kind = tracker.kind,
+                        state = InterventionState.OBSERVING_EFFECT,
+                        appliedAtMs = tracker.appliedAtMs,
+                        evaluatedAtMs = now,
+                        clearDurationMs = 0L,
+                        detail = "Waiting for fresh post-intervention evidence after ${tracker.kind.name.lowercase()}"
+                    )
+                }
+            }
+            interventionOutcomes[groupId] = outcome
+        }
+    }
 
     private fun issue(group: String, now: Long, target: Int?, previous: Int, shared: Boolean, manual: Boolean,
         independentAuto: Boolean = false, trialRollback: Boolean = false): Long? {
@@ -279,6 +441,9 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
         if (succeeded) {
             uncertainBitrateGroups.remove(group)
             bitrateOutputEffect.applied(group, command.id, command.target, completedAt)
+            if (!command.manual && command.previous > 0 && command.target < command.previous) {
+                recordIntervention(group, InterventionKind.BITRATE_STEP_DOWN, completedAt)
+            }
             prior = prior.copy(executedBitrates = prior.executedBitrates +
                 (group to BitrateEvidence(command.id, command.target, if (command.manual) "MANUAL" else "AUTO", completedAt)))
         } else {
@@ -461,8 +626,11 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
     private fun thermalRisk(now: Long): Risk {
         val status = thermal.status?.takeIf { it in 0..6 && age(now, thermal.statusAtMs)?.let { a -> a <= 15_000 } == true }
         val headroom = freshThermalHeadroom(now, thermal.headroom, thermal.headroomAtMs)
+        val freshBatteryHot = vitalsObservation?.let { v ->
+            age(now, v.atMs)?.let { it <= 15_000 } == true && v.batteryTempDeciC != null && v.batteryTempDeciC >= 450
+        } == true
         if (status != null && status >= 4) return Risk.CRITICAL
-        if (status != null && status >= 3 || headroom != null && headroom >= .9f) return Risk.CAUTION
+        if (status != null && status >= 3 || headroom != null && headroom >= .9f || freshBatteryHot) return Risk.CAUTION
         if (status == null || sawHeadroom && headroom == null) return Risk.UNKNOWN
         return if (status <= 1 && (headroom == null || headroom < .7f)) Risk.CLEAR else Risk.CAUTION
     }
@@ -528,7 +696,8 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
             independentNetworkObservations.toMap(), localQualification.current(), fpsOutputEffect.snapshot(), uncertainBitrateGroups.toSet(),
             audioState, audioAtMs, audioProtection.limited, automaticWorkload,
             workloadAssessment, bitrateOutputEffect.snapshot(), prior.observedCodecOutput, prior.audioLegs,
-            prior.bitrateRestores, prior.workloadRestores).also {
+            prior.bitrateRestores, prior.workloadRestores,
+            interventionOutcomes.toMap(), vitalsObservation, mediaTransactions.toMap()).also {
                 prior = it
                 // Diagnostics must never prevent arbitration or actuator execution.
                 try { onDecision(it) } catch (_: Exception) { }
@@ -638,6 +807,7 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
                 it.id !in uncertainBitrateGroups && forceRenderClear(it.id) && bitrateOutputEffect.clearForRecovery(it.id, now),
                 it.indications)
         }, captureOk, memoryClear(now), thermalRisk(now), effectiveAudio)
+        evaluateInterventions(now)
         // Learning and local qualification must consume the same assessed group
         // evidence as runtime. In particular raw mailbox pressure cannot be
         // hidden by an otherwise healthy-looking codec counter.
@@ -778,6 +948,8 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
             return false
         }
         fpsRecoveryTrials.keys.retainAll(plan.groups.keys)
+        interventionTrackers.keys.retainAll(plan.groups.keys)
+        interventionOutcomes.keys.retainAll(plan.groups.keys)
         plan.groups.forEach { (id, next) ->
             val old = appliedWorkloadGroups[id]
             val trial = fpsRecoveryTrials[id]
@@ -787,6 +959,13 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
                 groupRecoveryMs[id] = appliedAt
             } else if (old != null && next.commandedFps > old.commandedFps) {
                 fpsRecoveryTrials[id] = FpsRecoveryTrial(old.commandedFps, next.commandedFps, appliedAt)
+            }
+            val priorFps = old?.commandedFps ?: next.requestedFps
+            val priorSlots = old?.commandedSlots ?: 2
+            if (next.commandedFps < priorFps) {
+                recordIntervention(id, InterventionKind.FPS_STEP_DOWN, appliedAt)
+            } else if (next.commandedSlots < priorSlots && id !in interventionTrackers) {
+                recordIntervention(id, InterventionKind.MAILBOX_SLOT_REDUCTION, appliedAt)
             }
         }
         fpsOutputEffect.retain(plan.groups.keys)
@@ -800,6 +979,82 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
         prior = prior.copy(workloadRestores = prior.workloadRestores - plan.groups.keys)
         if (changed || previouslyFailed.isNotEmpty()) build(clock().coerceAtLeast(now),
             reason = "Workload owner callback returned; gathering a new local observation window")
+        return true
+    }
+
+    /** Record supplementary device vitals (battery level/temp, memory bytes, power-save mode, process CPU). */
+    @Synchronized fun observeVitals(
+        now: Long,
+        availMemoryBytes: Long? = null,
+        totalMemoryBytes: Long? = null,
+        batteryPercent: Int? = null,
+        batteryTempDeciC: Int? = null,
+        powerSaveMode: Boolean? = null,
+        processCpuPercent: Float? = null
+    ): Plan {
+        require(now >= 0)
+        if (retired || vitalsObservation?.let { now < it.atMs } == true) return prior
+        vitalsObservation = VitalsObservation(
+            atMs = now,
+            availMemoryBytes = availMemoryBytes?.takeIf { it >= 0L },
+            totalMemoryBytes = totalMemoryBytes?.takeIf { it > 0L },
+            batteryPercent = batteryPercent?.takeIf { it in 0..100 },
+            batteryTempDeciC = batteryTempDeciC?.takeIf { it in -200..1000 },
+            powerSaveMode = powerSaveMode,
+            processCpuPercent = processCpuPercent?.takeIf { it.isFinite() && it >= 0f }
+        )
+        return build(maxOf(now, prior.atMs), reason = "Device vitals observed")
+    }
+
+    /** Record a live MediaGraphTransaction lifecycle transition for a group. */
+    @Synchronized fun observeMediaTransaction(
+        now: Long,
+        id: Long,
+        groupId: String,
+        state: String,
+        detail: String = ""
+    ): Plan {
+        require(now >= 0)
+        if (retired || groupId.isBlank()) return prior
+        mediaTransactions[groupId] = MediaTransactionEvidence(id, groupId, state, now, detail)
+        localQualification.reset()
+        when (state) {
+            "COMMITTED_DOWNSTREAM_VERIFIED" -> {
+                recordIntervention(groupId, InterventionKind.PROFILE_STEP_DOWN, now)
+            }
+            "ROLLBACK_UNVERIFIED" -> {
+                uncertainBitrateGroups.add(groupId)
+                val group = appliedWorkloadGroups[groupId] ?: prior.groups[groupId]
+                if (group != null) {
+                    uncertainWorkload[groupId] = WorkloadCeiling(group.commandedFps, group.commandedSlots)
+                }
+            }
+        }
+        evaluateInterventions(now)
+        return build(maxOf(now, prior.atMs), reason = "Media transaction $state for $groupId")
+    }
+
+    /** True when sustained local pressure persists after FPS/mailbox step-down and a safe profile step-down is eligible. */
+    @Synchronized fun isProfileStepDownEligible(groupId: String, now: Long): Boolean {
+        if (retired || !automaticWorkload || age(now, groupsAtMs)?.let { it <= 15_000 } != true) return false
+        val group = appliedWorkloadGroups[groupId] ?: prior.groups[groupId] ?: return false
+        if (group.commandedFps > 30 || group.commandedSlots > 1) return false
+        val outcome = interventionOutcomes[groupId] ?: return false
+        if (outcome.state != InterventionState.NO_IMPROVEMENT) return false
+        val diag = workloadAssessment.diagnoses[groupId] ?: return false
+        if (diag.state != WorkloadAssessment.State.PRESSURED) return false
+        if (diag.primaryCause !in setOf(
+                WorkloadAssessment.PrimaryCause.ENCODER_OVERLOAD,
+                WorkloadAssessment.PrimaryCause.EGL_PRESENTATION_BOTTLENECK,
+                WorkloadAssessment.PrimaryCause.GPU_OR_CONSUMER_CONTENTION,
+                WorkloadAssessment.PrimaryCause.THERMAL_THROTTLING
+            )
+        ) return false
+        val tx = mediaTransactions[groupId]
+        if (tx != null) {
+            if (tx.state !in setOf("COMMITTED_DOWNSTREAM_VERIFIED", "ROLLED_BACK_VERIFIED")) return false
+            if (now - tx.updatedAtMs < 45_000L) return false
+        }
         return true
     }
 

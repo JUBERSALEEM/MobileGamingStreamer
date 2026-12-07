@@ -39,6 +39,8 @@ object ThermalWorkloadMonitor {
     @Volatile internal var asi = newCoordinator(); private set
     private var power: PowerManager? = null
     private var activityManager: android.app.ActivityManager? = null
+    private var appContext: Context? = null
+    private var cpuBaseline: DeviceVitals.CpuBaseline? = null
     private val memoryInfo = android.app.ActivityManager.MemoryInfo()
     private var lastMemoryMs = Long.MIN_VALUE / 2
     @Volatile private var status: Int? = null
@@ -104,6 +106,8 @@ object ThermalWorkloadMonitor {
     /** Called from the service main thread. Idempotent, no Activity retained. */
     fun start(context: Context) {
         stop()
+        appContext = context.applicationContext
+        cpuBaseline = DeviceVitals.cpuBaseline()
         power = context.applicationContext.getSystemService(PowerManager::class.java)
         activityManager = context.applicationContext.getSystemService(android.app.ActivityManager::class.java)
         startAudioTopology(context.applicationContext)
@@ -158,9 +162,24 @@ object ThermalWorkloadMonitor {
         // limits the optional local preview. A failed read never means healthy.
         if (now - lastMemoryMs >= 10_000L) {
             lastMemoryMs = now
-            val low = try { activityManager?.let { it.getMemoryInfo(memoryInfo); memoryInfo.lowMemory } }
-                catch (_: RuntimeException) { null }
+            val memReadOk = try { activityManager?.let { it.getMemoryInfo(memoryInfo); true } == true }
+                catch (_: RuntimeException) { false }
+            val low = if (memReadOk) memoryInfo.lowMemory else null
             asi.observeMemory(now, low)
+            val ctx = appContext
+            val battery = if (ctx != null) DeviceVitals.readBattery(ctx) else (null to null)
+            val powerSave = try { power?.isPowerSaveMode } catch (_: RuntimeException) { null }
+            val cpuPct = DeviceVitals.cpuPercentSince(cpuBaseline)?.toFloat()
+            cpuBaseline = DeviceVitals.cpuBaseline()
+            asi.observeVitals(
+                now = now,
+                availMemoryBytes = if (memReadOk) memoryInfo.availMem else null,
+                totalMemoryBytes = if (memReadOk) memoryInfo.totalMem else null,
+                batteryPercent = battery.first,
+                batteryTempDeciC = battery.second,
+                powerSaveMode = powerSave,
+                processCpuPercent = cpuPct
+            )
         }
         // A listener value is only as old as the callback, not this heartbeat. Read the
         // platform status afresh before assigning a heartbeat timestamp; failed reads
@@ -186,7 +205,7 @@ object ThermalWorkloadMonitor {
         listener = null
         audioCallback?.let { callback -> try { audioManager?.unregisterAudioDeviceCallback(callback) } catch (_: RuntimeException) { } }
         audioCallback = null; audioManager = null; audioInputs = null; audioTopologyMonitored = false
-        power = null; activityManager = null; lastMemoryMs = Long.MIN_VALUE / 2
+        power = null; activityManager = null; appContext = null; cpuBaseline = null; lastMemoryMs = Long.MIN_VALUE / 2
         status = null; headroom = null
         lastHeadroomMs = Long.MIN_VALUE / 2
         asi.retire()

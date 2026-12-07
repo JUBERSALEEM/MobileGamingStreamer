@@ -123,6 +123,14 @@ internal object AsiControlModel {
                 workload += Row("Codec output · $id", "$rate kbps over ${window.endMs - window.startMs} ms; local encoded bytes, not target or receiver throughput")
             }
         }
+        if (combinedFresh) {
+            plan.workloadAssessment.diagnoses.values.forEach { diag ->
+                workload += Row(
+                    "Causal diagnosis · ${diag.groupId}",
+                    "${diag.primaryCause.name.lowercase().replace('_', ' ')} (${diag.degradation.name.lowercase().replace('_', ' ')}): ${diag.explanation}"
+                )
+            }
+        }
         val commands = mutableListOf<Row>()
         plan.uncertainBitrateGroups.sorted().forEach { group ->
             val detail = if (group in plan.groups)
@@ -163,6 +171,18 @@ internal object AsiControlModel {
                 else -> "Owner callback returned; codec output $observed fps within the local target band; causal effect and receiver unverified"
             }
             commands += Row("Pacing · $id · ${effect.targetFps} fps", description)
+        }
+        plan.interventionOutcomes.values.forEach { outcome ->
+            commands += Row(
+                "Intervention · ${outcome.groupId} · ${outcome.kind.name.lowercase().replace('_', ' ')}",
+                "${outcome.state.name.lowercase().replace('_', ' ')}: ${outcome.detail}"
+            )
+        }
+        plan.mediaTransactions.values.forEach { tx ->
+            commands += Row(
+                "Media transaction · ${tx.groupId}",
+                "${tx.state.lowercase().replace('_', ' ')}${if (tx.detail.isNotBlank()) ": ${tx.detail}" else ""}"
+            )
         }
         val recovery = when {
             plan.audioProtectionLimited -> "Observed audio interruption: optional preview cap requested and workload increases held until local audio progress is stable. Cause and receiver playback are unverified."
