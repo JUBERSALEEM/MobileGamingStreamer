@@ -71,10 +71,9 @@ class ProcessedMixAudioSource(
    }
    if(micMuted){
     AudioStudioStore.microphonePeak=0f
+    if(includeGamePlayback)return
     val silence=ByteArray(frame.size)
-    val silentFrame=Frame(silence,0,silence.size,frame.timeStamp)
-    if(includeGamePlayback)offerLatest(micFrames,silentFrame)
-    else output?.inputPCMData(silentFrame)
+    output?.inputPCMData(Frame(silence,0,silence.size,frame.timeStamp))
     return
    }
    val nativeNoiseWanted=AudioStudioStore.settings.microphone && AudioStudioStore.settings.noiseReduction
@@ -89,7 +88,10 @@ class ProcessedMixAudioSource(
    if(!running)return
    val clean=Frame(data,0,data.size,frame.timeStamp)
    if(includeGamePlayback)offerLatest(micFrames,clean)
-   else output?.inputPCMData(Frame(if(muted)ByteArray(clean.size)else finishMix(Pcm16AudioMixer.mix(clean.buffer,null,effectiveMicGain(),0f)),0,clean.size,clean.timeStamp))
+   else{
+    val outBuf=if(muted){data.fill(0);data}else{Pcm16AudioMixer.scaleInPlace(data,effectiveMicGain());finishMix(data)}
+    output?.inputPCMData(Frame(outBuf,0,outBuf.size,clean.timeStamp))
+   }
   }
  }
  private val gameCallback=object:GetMicrophoneData{

@@ -42,6 +42,18 @@ class MicrophoneAudioDspTest{
  @Test fun optimizerSilenceStaysSilent(){val o=VoiceOptimizer(48000,1);assertEquals(0,peakOf(o.process(ByteArray(48000))))}
  @Test fun optimizerHandlesShortFrames(){val o=VoiceOptimizer(48000,1);val x=sine(4000,800.0,160);var y=x;repeat(600){y=o.process(x)};val rms=rmsOf(y);assertTrue("$rms",rms in 0.05..0.15)}
  @Test fun optimizerChainHandlesStereo(){val o=VoiceOptimizer(48000,2);val x=stereo(4000,2000,800.0,2400);val y=o.process(x);assertEquals(x.size,y.size);assertTrue(peakOf(y)>1000)}
+ @Test fun inPlaceProcessingAndScalingMatchCopyAPIsBitForBit(){
+  val x=stereo(6000,3000,800.0,960)
+  val hp1=MicrophoneHighPass(48000,2);val hp2=MicrophoneHighPass(48000,2)
+  val outHp=hp1.process(x);val inHp=x.copyOf().also{hp2.processInPlace(it)}
+  assertTrue(outHp.contentEquals(inHp))
+  val nr1=VoiceNoiseReducer(48000,2);val nr2=VoiceNoiseReducer(48000,2)
+  val outNr=nr1.process(x);val inNr=x.copyOf().also{nr2.processInPlace(it)}
+  assertTrue(outNr.contentEquals(inNr))
+  val mixCopy=Pcm16AudioMixer.mix(x,null,1.4f,0f)
+  val mixInPlace=x.copyOf().also{Pcm16AudioMixer.scaleInPlace(it,1.4f)}
+  assertTrue(mixCopy.contentEquals(mixInPlace))
+ }
  private fun pcm(v:Int,n:Int):ByteArray{val a=ByteArray(n);for(i in a.indices step 2){a[i]=v.toByte();a[i+1]=(v shr 8).toByte()};return a}
  private fun sine(peak:Int,freqHz:Double,samples:Int,rate:Int=48000):ByteArray{val a=ByteArray(samples*2);for(i in 0 until samples){val v=(sin(2.0*PI*freqHz*i/rate)*peak).toInt();a[i*2]=v.toByte();a[i*2+1]=(v shr 8).toByte()};return a}
  private fun stereo(left:Int,right:Int,freqHz:Double,frames:Int,rate:Int=48000):ByteArray{val a=ByteArray(frames*4);for(f in 0 until frames){val l=(sin(2.0*PI*freqHz*f/rate)*left).toInt();val r=(sin(2.0*PI*freqHz*f/rate)*right).toInt();a[f*4]=l.toByte();a[f*4+1]=(l shr 8).toByte();a[f*4+2]=r.toByte();a[f*4+3]=(r shr 8).toByte()};return a}

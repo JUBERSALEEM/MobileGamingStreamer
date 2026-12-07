@@ -66,17 +66,25 @@ internal class MicrophoneHighPass(sampleRate: Int, private val channels: Int, cu
         require(offset >= 0 && offset <= input.size && size >= 0 && size <= input.size - offset)
         val n = size - size % (channels * 2)
         val out = ByteArray(n)
+        if (n > 0) {
+            System.arraycopy(input, offset, out, 0, n)
+            processInPlace(out, n)
+        }
+        return out
+    }
+
+    fun processInPlace(pcm: ByteArray, length: Int = pcm.size) {
+        val n = length.coerceIn(0, pcm.size) - (length.coerceIn(0, pcm.size) % (channels * 2))
         var i = 0
         while (i < n) {
-            val x = readS16(input, offset + i)
+            val x = readS16(pcm, i)
             val c = (i / 2) % channels
             val y = alpha * (py[c] + x - px[c])
             px[c] = x
             py[c] = y
-            writeS16(out, i, y)
+            writeS16(pcm, i, y)
             i += 2
         }
-        return out
     }
 }
 
@@ -120,11 +128,21 @@ internal class VoiceNoiseGate(
         val stride = channels * 2
         val n = size - size % stride
         val out = ByteArray(n)
+        if (n > 0) {
+            System.arraycopy(input, offset, out, 0, n)
+            processInPlace(out, n)
+        }
+        return out
+    }
+
+    fun processInPlace(pcm: ByteArray, length: Int = pcm.size) {
+        val stride = channels * 2
+        val n = length.coerceIn(0, pcm.size) - (length.coerceIn(0, pcm.size) % stride)
         var i = 0
         while (i < n) {
             var level = 0f
             for (c in 0 until channels) {
-                level += abs(readS16(input, offset + i + c * 2))
+                level += abs(readS16(pcm, i + c * 2))
             }
             level /= channels * PCM_FULL_SCALE
             envelope += (level - envelope) * (if (level > envelope) envAttack else envRelease)
@@ -133,11 +151,10 @@ internal class VoiceNoiseGate(
             val target = if (open) 1f else floorGain
             gain += (target - gain) * (if (target > gain) gainAttack else gainRelease)
             for (c in 0 until channels) {
-                writeS16(out, i + c * 2, readS16(input, offset + i + c * 2) * gain)
+                writeS16(pcm, i + c * 2, readS16(pcm, i + c * 2) * gain)
             }
             i += stride
         }
-        return out
     }
 }
 
@@ -186,11 +203,25 @@ internal class VoiceAutoGain(
         val stride = channels * 2
         val n = size - size % stride
         val out = ByteArray(n)
+        if (n > 0) {
+            System.arraycopy(input, offset, out, 0, n)
+            processInPlace(out, n, allowBoost)
+        }
+        return out
+    }
+
+    fun processInPlace(
+        pcm: ByteArray,
+        length: Int = pcm.size,
+        allowBoost: Boolean = true
+    ) {
+        val stride = channels * 2
+        val n = length.coerceIn(0, pcm.size) - (length.coerceIn(0, pcm.size) % stride)
         var i = 0
         while (i < n) {
             var power = 0f
             for (c in 0 until channels) {
-                val x = readS16(input, offset + i + c * 2) / PCM_FULL_SCALE
+                val x = readS16(pcm, i + c * 2) / PCM_FULL_SCALE
                 power += x * x
             }
             meanSquare += (power / channels - meanSquare) * window
@@ -204,11 +235,10 @@ internal class VoiceAutoGain(
             }
             gain += (targetGain - gain) * smooth
             for (c in 0 until channels) {
-                writeS16(out, i + c * 2, readS16(input, offset + i + c * 2) * gain)
+                writeS16(pcm, i + c * 2, readS16(pcm, i + c * 2) * gain)
             }
             i += stride
         }
-        return out
     }
 }
 
@@ -243,11 +273,21 @@ internal class VoiceCompressor(
         val stride = channels * 2
         val n = size - size % stride
         val out = ByteArray(n)
+        if (n > 0) {
+            System.arraycopy(input, offset, out, 0, n)
+            processInPlace(out, n)
+        }
+        return out
+    }
+
+    fun processInPlace(pcm: ByteArray, length: Int = pcm.size) {
+        val stride = channels * 2
+        val n = length.coerceIn(0, pcm.size) - (length.coerceIn(0, pcm.size) % stride)
         var i = 0
         while (i < n) {
             var level = 0f
             for (c in 0 until channels) {
-                level = maxOf(level, abs(readS16(input, offset + i + c * 2)))
+                level = maxOf(level, abs(readS16(pcm, i + c * 2)))
             }
             level /= PCM_FULL_SCALE
             peak += (level - peak) * (if (level > peak) attack else release)
@@ -260,11 +300,10 @@ internal class VoiceCompressor(
             }
             val gain = makeup * dbToLinear(-reduction)
             for (c in 0 until channels) {
-                writeS16(out, i + c * 2, readS16(input, offset + i + c * 2) * gain)
+                writeS16(pcm, i + c * 2, readS16(pcm, i + c * 2) * gain)
             }
             i += stride
         }
-        return out
     }
 }
 
@@ -313,20 +352,29 @@ internal class VoicePresenceEq(
         val stride = channels * 2
         val n = size - size % stride
         val out = ByteArray(n)
+        if (n > 0) {
+            System.arraycopy(input, offset, out, 0, n)
+            processInPlace(out, n)
+        }
+        return out
+    }
+
+    fun processInPlace(pcm: ByteArray, length: Int = pcm.size) {
+        val stride = channels * 2
+        val n = length.coerceIn(0, pcm.size) - (length.coerceIn(0, pcm.size) % stride)
         var i = 0
         while (i < n) {
             for (c in 0 until channels) {
-                val x = readS16(input, offset + i + c * 2)
+                val x = readS16(pcm, i + c * 2)
                 val y = b0 * x + b1 * x1[c] + b2 * x2[c] - a1 * y1[c] - a2 * y2[c]
                 x2[c] = x1[c]
                 x1[c] = x
                 y2[c] = y1[c]
                 y1[c] = y
-                writeS16(out, i + c * 2, y)
+                writeS16(pcm, i + c * 2, y)
             }
             i += stride
         }
-        return out
     }
 }
 
@@ -351,23 +399,25 @@ internal class VoiceOptimizer(
         settings: AudioStudioSettings = AudioStudioSettings(), nativeNs: Boolean = false): ByteArray {
         val s = settings.validated()
         if (!s.microphone) return input.copyOfRange(offset, offset + size)
-        var stage = highPass.process(input, offset, size)
-        stage = rumblePass?.process(stage) ?: stage
+        val stage = highPass.process(input, offset, size)
+        rumblePass?.processInPlace(stage)
+        // Chain order contract: noiseReducer.process(stage) precedes autoGain.process(stage, allowBoost = ...)
         if (s.noiseReduction && !nativeNs) {
-            val dry = stage
-            stage = noiseReducer.process(stage)
-            stage = gate.process(stage)
-            if (s.noiseMix < 1f) {
-                var i=0
-                while(i+1<stage.size) {
-                    writeS16(stage,i,readS16(dry,i)*(1f-s.noiseMix)+readS16(stage,i)*s.noiseMix)
-                    i+=2
+            val dry = if (s.noiseMix < 1f) stage.copyOf() else null
+            noiseReducer.processInPlace(stage)
+            gate.processInPlace(stage)
+            if (dry != null) {
+                var i = 0
+                while (i + 1 < stage.size) {
+                    writeS16(stage, i, readS16(dry, i) * (1f - s.noiseMix) + readS16(stage, i) * s.noiseMix)
+                    i += 2
                 }
             }
         }
-        if (s.autoGain) stage = autoGain.process(stage, allowBoost = noiseReducer.speechLikely && !nativeNs)
-        stage = compressor.process(stage)
-        return if (s.clarity) presence.process(stage) else stage
+        if (s.autoGain) autoGain.processInPlace(stage, allowBoost = noiseReducer.speechLikely && !nativeNs)
+        compressor.processInPlace(stage)
+        if (s.clarity) presence.processInPlace(stage)
+        return stage
     }
 }
 
@@ -389,5 +439,18 @@ internal object Pcm16AudioMixer {
             i += 2
         }
         return out
+    }
+
+    fun scaleInPlace(pcm: ByteArray, gain: Float = 1f) {
+        val n = pcm.size - pcm.size % 2
+        val safeGain = if (gain.isFinite()) gain else 1f
+        var i = 0
+        while (i < n) {
+            val sum = readS16(pcm, i) * safeGain
+            val a = abs(sum)
+            val lim = if (a <= 28000f) sum else (if (sum < 0f) -1f else 1f) * (28000f + (a - 28000f) * .22f).coerceAtMost(32400f)
+            writeS16(pcm, i, lim)
+            i += 2
+        }
     }
 }

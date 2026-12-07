@@ -57,19 +57,28 @@ internal class VoiceNoiseReducer(
         require(offset >= 0 && offset <= input.size && size >= 0 && size <= input.size - offset)
         val n = size - size % stride
         val out = ByteArray(n)
+        if (n > 0) {
+            System.arraycopy(input, offset, out, 0, n)
+            processInPlace(out, n)
+        }
+        return out
+    }
+
+    fun processInPlace(pcm: ByteArray, length: Int = pcm.size) {
+        val n = length.coerceIn(0, pcm.size) - (length.coerceIn(0, pcm.size) % stride)
         var i = 0
         while (i < n) {
             var framePower = 0.0
             gain += (targetGain - gain) * if (targetGain > gain) openRate else closeRate
             for (channel in 0 until channels) {
-                val at = offset + i + channel * 2
-                val raw = ((input[at].toInt() and 255) or (input[at + 1].toInt() shl 8)).toShort().toFloat()
+                val at = i + channel * 2
+                val raw = ((pcm[at].toInt() and 255) or (pcm[at + 1].toInt() shl 8)).toShort().toFloat()
                 filter[channel] += lowPassRate * (raw - filter[channel])
                 val normalized = filter[channel] / 32768f
                 framePower += normalized * normalized
                 val value = (filter[channel] * gain).roundToInt().coerceIn(-32768, 32767)
-                out[i + channel * 2] = value.toByte()
-                out[i + channel * 2 + 1] = (value shr 8).toByte()
+                pcm[at] = value.toByte()
+                pcm[at + 1] = (value shr 8).toByte()
             }
             power += framePower / channels
             frames++
@@ -80,7 +89,6 @@ internal class VoiceNoiseReducer(
             }
             i += stride
         }
-        return out
     }
 
     private fun updateDetector(rms: Float) {
@@ -89,7 +97,12 @@ internal class VoiceNoiseReducer(
         windowsInBucket++
         // A ceiling bounds learning of sustained speech; a floor prevents division by zero.
         // This is deliberately not a claim that stationary vowels can be separated from fans.
-        val candidate = bucketMinima.minOrNull()!!.coerceIn(0.0003f, 0.02f)
+        var minBucket = bucketMinima[0]
+        for (idx in 1 until bucketMinima.size) {
+            val v = bucketMinima[idx]
+            if (v < minBucket) minBucket = v
+        }
+        val candidate = minBucket.coerceIn(0.0003f, 0.02f)
         noiseRms += (candidate - noiseRms) * if (candidate < noiseRms) 0.12f else 0.025f
         val snrDb = (20.0 * log10((rms / noiseRms.coerceAtLeast(0.0003f)).coerceAtLeast(0.0001f).toDouble())).toFloat()
         if (snrDb >= 10f) holdWindows = 18 // 180 ms across syllable gaps
