@@ -47,6 +47,43 @@ class AsiCommandExecutionTest {
         assertFalse(asi.executeBitrate(4, "a", second.commandId!!) { calls++; true })
     }
 
+    @Test fun bitrateOwnerValidationCannotApplyExpiredRetiredOrSupersededCommands() {
+        for (mode in listOf("slow", "backwards", "retired", "superseded")) {
+            val asi = AsiCoordinator()
+            val command = request(asi, 100).commandId!!
+            var now = 100L
+            var calls = 0
+            var newer: Long? = null
+            assertFalse(asi.executeBitrate(100, "a", command, clock = { now }, validate = {
+                when (mode) {
+                    "slow" -> now = 15_101
+                    "backwards" -> now = 99
+                    "retired" -> asi.retire()
+                    "superseded" -> newer = request(asi, 101, 1_000_000).commandId
+                }
+                true
+            }) { calls++; true })
+            assertEquals(0, calls)
+            assertFalse(asi.executeBitrate(100, "a", command) { calls++; true })
+            if (newer != null) {
+                assertTrue(asi.executeBitrate(101, "a", newer!!) { calls++; true })
+                assertEquals(1, calls)
+            }
+        }
+    }
+
+    @Test fun bitrateIncreaseRechecksFreshSafetyEvidenceAfterOwnerValidation() {
+        val asi = AsiCoordinator()
+        val command = sharedIncrease(asi)
+        var now = 2L
+        var calls = 0
+        assertFalse(asi.executeBitrate(2, "shared", command, clock = { now }, validate = {
+            now = 5_002 // input audio at 1 is now older than five seconds
+            true
+        }) { calls++; true })
+        assertEquals(0, calls)
+    }
+
     @Test fun failedSetterInvalidatesOldProofHoldsAutomaticAndRequiresSafeManualResubmission() {
         var presentation = AsiControlFeed.Snapshot()
         val feed = AsiControlFeed { presentation = it }

@@ -109,7 +109,9 @@ class ProductWiring(unittest.TestCase):
         self.assertIn('count > previous || measured.pressured', engine)
         self.assertIn('input.recoveryEvidenceClear &&', asi)
         self.assertIn('!groupEvidenceClear(input, now)', asi)
-        self.assertIn('!it.backpressured && groupEvidenceClear(it, checkedAt)', asi)
+        self.assertIn('!it.backpressured && groupEvidenceClear(it, at)', asi)
+        self.assertIn('safeAt(checkedAt)', asi)
+        self.assertIn('safeAt(validationAt)', asi)
         self.assertIn('workloadDetails.getValue(id)', engine)
 
     def test_shared_scene_receives_its_stream_counter_for_start_and_reattach(self):
@@ -283,7 +285,9 @@ class ProductWiring(unittest.TestCase):
         self.assertIn('!fpsOutputEffect.clearForRecovery(id, at)', coordinator)
         self.assertIn('if (!permitted(now)) return false', coordinator)
         self.assertIn('!permitted(checkedAt)', coordinator)
-        self.assertIn('fpsOutputEffect.clearForRecovery(group, checkedAt)', coordinator)
+        self.assertIn('fpsOutputEffect.clearForRecovery(group, at)', coordinator)
+        self.assertIn('safeAt(checkedAt)', coordinator)
+        self.assertIn('safeAt(validationAt)', coordinator)
         self.assertIn('encodedCadence = window?.let', independent)
         self.assertIn('encodedCadence = encoded?.let', shared)
         self.assertIn('OUTPUT_ABOVE_BAND', effect)

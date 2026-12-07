@@ -175,26 +175,32 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
         val checkedAt = clock()
         val uncertain = group in uncertainBitrateGroups
         val increasing = command.target > command.previous || uncertain
-        val groupPlan = prior.groups[group]
-        val groupClear = age(checkedAt, groupsAtMs)?.let { it <= 15_000 } == true &&
-            captureHealthy == true && groupPlan != null && groupPlan.commandedFps >= groupPlan.requestedFps &&
-            groupPlan.commandedSlots >= 2 && forceRenderClear(group) && fpsOutputEffect.clearForRecovery(group, checkedAt) &&
-            bitrateOutputEffect.clearForRecovery(group, checkedAt) &&
-            latestGroups?.firstOrNull { it.id == group }?.let { !it.backpressured && groupEvidenceClear(it, checkedAt) } == true
-        // Automatic network downshifts are not a substitute for capture
-        // recovery: a queued proposal must still belong to a fresh, healthy
-        // capture and the current encoder group when its setter actually runs.
-        // Manual decreases remain available even when capture is interrupted.
-        val automaticCaptureClear = command.manual || captureHealthy == true &&
-            age(checkedAt, groupsAtMs)?.let { it <= 15_000 } == true && groupPlan != null
-        val safe = automaticCaptureClear && (!uncertain || command.manual) && checkedAt >= now && checkedAt >= command.issuedMs && checkedAt - command.issuedMs <= 15_000 &&
-            (!increasing || audioClear(checkedAt) && memoryClear(checkedAt) && thermalRisk(checkedAt) == Risk.CLEAR && groupClear &&
-                (if (command.shared) effectiveNetwork(checkedAt) == Risk.CLEAR
-                 else independentNetworkRisk(checkedAt, group) == Risk.CLEAR))
+        // Automatic downshifts require fresh capture, but manual decreases
+        // remain available during interruptions. Evaluate both before and
+        // after owner validation: it may be delayed or call back reentrantly.
+        fun safeAt(at: Long): Boolean {
+            val groupPlan = prior.groups[group]
+            val groupClear = age(at, groupsAtMs)?.let { it <= 15_000 } == true &&
+                captureHealthy == true && groupPlan != null && groupPlan.commandedFps >= groupPlan.requestedFps &&
+                groupPlan.commandedSlots >= 2 && forceRenderClear(group) && fpsOutputEffect.clearForRecovery(group, at) &&
+                bitrateOutputEffect.clearForRecovery(group, at) &&
+                latestGroups?.firstOrNull { it.id == group }?.let { !it.backpressured && groupEvidenceClear(it, at) } == true
+            val automaticCaptureClear = command.manual || captureHealthy == true &&
+                age(at, groupsAtMs)?.let { it <= 15_000 } == true && groupPlan != null
+            return automaticCaptureClear && (!uncertain || command.manual) && at >= now &&
+                age(at, command.issuedMs)?.let { it <= 15_000 } == true &&
+                (!increasing || audioClear(at) && memoryClear(at) && thermalRisk(at) == Risk.CLEAR && groupClear &&
+                    (if (command.shared) effectiveNetwork(at) == Risk.CLEAR else independentNetworkRisk(at, group) == Risk.CLEAR))
+        }
         pending.remove(group)
-        // Validation only reads current owner evidence; it must not perform
-        // I/O or mutate the codec. A refusal is not a failed setter.
-        val ownerStillSafe = safe && try { validate() } catch (_: Exception) { false }
+        // Owner validation reads bounded observations, not codec/network I/O.
+        // Do not apply an old command if it retires/replaces the owner or
+        // re-enters the coordinator and supersedes this decision.
+        val sequenceBeforeValidation = prior.sequence
+        val ownerValidated = safeAt(checkedAt) && try { validate() } catch (_: Exception) { false }
+        val validationAt = clock()
+        val ownerStillSafe = ownerValidated && !retired && pending[group] == null &&
+            prior.sequence == sequenceBeforeValidation && validationAt >= checkedAt && safeAt(validationAt)
         if (!ownerStillSafe) {
             if (command.independentAuto) {
                 val old = prior.independentBitrates[group]
@@ -222,8 +228,8 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
             command.target > command.previous && !retired) {
             val ownerValid = try { validate() } catch (_: Exception) { false }
             val restoreAt = clock()
-            if (ownerValid && !retired && pending[group] == null && restoreAt >= checkedAt &&
-                restoreAt - command.issuedMs <= 15_000) {
+            if (ownerValid && !retired && pending[group] == null && restoreAt >= validationAt &&
+                age(restoreAt, command.issuedMs)?.let { it <= 15_000 } == true) {
                 val restored = try { setter(command.previous) } catch (_: Exception) { false }
                 prior = prior.copy(bitrateRestores = prior.bitrateRestores +
                     (group to BitrateRestore(command.id, command.previous, restored)))
@@ -231,7 +237,7 @@ internal class AsiCoordinator(private val onDecision: (Plan) -> Unit = {}) {
         }
         // Even a failed setter or a returned restore may have left vendor state unknown.
         localQualification.reset()
-        val completedAt = clock().coerceAtLeast(checkedAt)
+        val completedAt = clock().coerceAtLeast(validationAt)
         if (succeeded) {
             uncertainBitrateGroups.remove(group)
             bitrateOutputEffect.applied(group, command.id, command.target, completedAt)
