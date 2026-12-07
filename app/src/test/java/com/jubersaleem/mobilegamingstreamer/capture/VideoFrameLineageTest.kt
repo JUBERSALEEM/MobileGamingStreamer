@@ -95,6 +95,51 @@ class VideoFrameLineageTest {
         successfulPacketWrite(stats, true, mediaPtsUs = 5000) { 100 }
         assertNull(tracker.match(1, stats.snapshot(), now, 17, "group", "a"))
     }
+    @Test fun cancelledOrEvictedOfferPtsCannotBeReusedByLateCallbacks() {
+        var now = 1001L
+        val stats = DeliveryStats { now }; stats.reset(); stats.event(DeliveryStats.Event.PUBLISH_ACCEPTED)
+        now++
+        val tracker = VideoFrameLineage(23, 16, socketClockMs = { now })
+        assertTrue(tracker.offer(1_000_000, 1, 1, 10, now))
+        tracker.cancel(1_000_000)
+        assertFalse(tracker.offer(1_000_999, 1, 2, 20, now))
+        tracker.rendered(1_000_000, true); tracker.presented(1_000_000); tracker.encoded(1000)
+        successfulPacketWrite(stats, true, mediaPtsUs = 1000) { 100 }
+        assertNull(tracker.match(1, stats.snapshot(), now, 1, "g", "a"))
+        // Find a distinct PTS mapping to the same bounded hash slot.
+        fun slot(pts: Long): Long {
+            var x = pts xor (pts ushr 33); x *= -49064778989728563L
+            x = x xor (x ushr 33); return (x and Long.MAX_VALUE) % 16
+        }
+        val collision = (2L..10_000L).first { slot(it * 1000) == slot(1000) }
+        val evicted = VideoFrameLineage(25, 16, socketClockMs = { now })
+        assertTrue(evicted.offer(1_000_000, 1, 1, 10, now))
+        assertTrue(evicted.offer(collision * 1_000_000, 1, collision, collision, now))
+        assertFalse(evicted.offer(1_000_000, 1, 50, 50, now))
+        evicted.rendered(1_000_000, true); evicted.presented(1_000_000); evicted.encoded(1000)
+        assertNull(evicted.match(1, stats.snapshot(), now, 1, "g", "a"))
+    }
+
+    @Test fun codecTimestampRegressionOrClockRegressionPoisonsWholeOwner() {
+        for (regressClock in listOf(false, true)) {
+            var now = 1000L
+            val stats = DeliveryStats { now }; stats.reset(); stats.event(DeliveryStats.Event.PUBLISH_ACCEPTED)
+            now = 1005
+            val tracker = VideoFrameLineage(24, socketClockMs = { now })
+            tracker.offer(1_000_000, 1, 1, 10, now); tracker.rendered(1_000_000, true); tracker.presented(1_000_000)
+            tracker.encoded(1000)
+            successfulPacketWrite(stats, true, mediaPtsUs = 1000) { 100 }
+            assertNotNull(tracker.match(1, stats.snapshot(), now, 1, "g", "a"))
+            if (regressClock) { now = 1004; tracker.encoded(2000) } else tracker.encoded(999)
+            now = 1006
+            assertNull(tracker.match(1, stats.snapshot(), now, 1, "g", "a"))
+            tracker.offer(3_000_000, 1, 3, 30, now); tracker.rendered(3_000_000, true)
+            tracker.presented(3_000_000); tracker.encoded(3000)
+            successfulPacketWrite(stats, true, mediaPtsUs = 3000) { 100 }
+            assertNull(tracker.match(1, stats.snapshot(), now, 1, "g", "a"))
+        }
+    }
+
     @Test fun freshCodecAndSocketCannotHideOldCaptureAcquisition() {
         var now = 1000L
         val stats = DeliveryStats { now }; stats.reset(); stats.event(DeliveryStats.Event.PUBLISH_ACCEPTED)

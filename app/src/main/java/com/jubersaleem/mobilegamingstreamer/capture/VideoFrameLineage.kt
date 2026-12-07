@@ -21,6 +21,13 @@ internal class VideoFrameLineage(private val sessionId: Long, capacity: Int = 40
     private val acquiredAt = LongArray(capacity) { -1L }
     private val encodedAt = LongArray(capacity) { -1L }
     private val stage = IntArray(capacity)
+    // A bounded hash slot alone cannot remember an evicted or cancelled PTS.
+    // Retain owner-lifetime high-water marks to prevent late callbacks from
+    // being attributed to a later offer with the same presentation time.
+    private var lastOfferedPts: Long? = null
+    private var lastEncodedPts: Long? = null
+    private var lastEncodedAt: Long? = null
+    private var codecAmbiguous = false
     private fun slot(ptsUs: Long): Int {
         var x = ptsUs xor (ptsUs ushr 33)
         x *= -49064778989728563L
@@ -33,8 +40,13 @@ internal class VideoFrameLineage(private val sessionId: Long, capacity: Int = 40
             (captureSequence > 0 && (producerTimestampNs < 0 || captureAcquiredAtMs < 0))) return false
         val pts = ptsNs / 1_000
         val i = slot(pts)
-        // Two offered frames with the same microsecond cannot be distinguished.
-        if (keys[i] == pts) { stage[i] = AMBIGUOUS; return false }
+        // Two offers with the same (microsecond-truncated) PTS are never
+        // distinguishable, even after cancellation or hash-slot eviction.
+        if (lastOfferedPts?.let { pts <= it } == true) {
+            if (keys[i] == pts) stage[i] = AMBIGUOUS
+            return false
+        }
+        lastOfferedPts = pts
         keys[i] = pts; generation[i] = captureGeneration; sequence[i] = captureSequence
         producer[i] = producerTimestampNs; acquiredAt[i] = captureAcquiredAtMs
         encodedAt[i] = -1L; stage[i] = OFFERED
@@ -60,17 +72,25 @@ internal class VideoFrameLineage(private val sessionId: Long, capacity: Int = 40
         if (keys[i] == pts && stage[i] and AMBIGUOUS == 0) stage[i] = stage[i] or PRESENTED
     }
     @Synchronized fun encoded(ptsUs: Long) {
-        if (ptsUs < 0) return
+        if (codecAmbiguous) return
+        val at = socketClockMs()
+        // The callback itself is ordered evidence even when its offered slot
+        // was evicted. A duplicate, regression or backwards clock poisons this
+        // codec owner's attribution rather than matching a different frame.
+        if (ptsUs < 0 || at < 0 || lastEncodedPts?.let { ptsUs <= it } == true ||
+            lastEncodedAt?.let { at < it } == true) {
+            codecAmbiguous = true
+            return
+        }
+        lastEncodedPts = ptsUs; lastEncodedAt = at
         val i = slot(ptsUs)
         if (keys[i] != ptsUs || stage[i] and AMBIGUOUS != 0) return
-        val at = socketClockMs()
-        if (at < 0 || stage[i] and ENCODED != 0) { stage[i] = AMBIGUOUS; return }
         encodedAt[i] = at
         stage[i] = stage[i] or ENCODED
     }
     @Synchronized fun match(captureGeneration: Long, stats: DeliveryStats.Snapshot?, nowMs: Long,
         ownerGeneration: Long, encoderGroupId: String, destinationId: String): Match? {
-        if (ownerGeneration <= 0 || encoderGroupId.isBlank() || destinationId.isBlank() || stats == null ||
+        if (codecAmbiguous || ownerGeneration <= 0 || encoderGroupId.isBlank() || destinationId.isBlank() || stats == null ||
             stats.generation <= 0 || stats.failure != null || stats.event != DeliveryStats.Event.PUBLISH_ACCEPTED ||
             stats.eventMs < 0 || nowMs < stats.eventMs) return null
         val pts = stats.lastVideoMediaPtsUs ?: return null
