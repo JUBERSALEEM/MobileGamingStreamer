@@ -740,8 +740,8 @@ class FloatingControlService : Service() {
         val overview = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0,dp(8),0,dp(8)) }
         val vitals = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val resolutionRow = LinearLayout(this)
-        metricResolution = addMetricTile(resolutionRow, "PREPARED")
-        metricFps = addMetricTile(resolutionRow, "CODEC FPS")
+        metricResolution = addMetricTile(resolutionRow, "PREPARED").apply { contentDescription = "RESOLUTION" }
+        metricFps = addMetricTile(resolutionRow, "CODEC FPS").apply { contentDescription = "FPS" }
         vitals.addView(resolutionRow)
         val bitrateInfo = LinearLayout(this)
         metricBitrate = addMetricTile(bitrateInfo, "BITRATE")

@@ -34,7 +34,7 @@ internal class ObservedGameAudioSource(private val projection: MediaProjection) 
         progress.reset()
         source.init(sampleRate, isStereo, echoCanceler, noiseSuppressor)
     }
-    override fun start(getMicrophoneData: GetMicrophoneData) = synchronized(lifecycleLock) {
+    override fun start(getMicrophoneData: GetMicrophoneData) { synchronized(lifecycleLock) {
         val token = synchronized(callbackLock) {
             if (active) return
             generation += 1
@@ -66,7 +66,7 @@ internal class ObservedGameAudioSource(private val projection: MediaProjection) 
             }
             throw error
         }
-    }
+    } }
     private fun stopDelegate() {
         var failure: Throwable? = null
         try { withProjection(projection) { source.stop() } } catch (error: Throwable) { failure = error }

@@ -17,10 +17,10 @@ internal object AudioDeliveryHealth {
         val lastAudioMediaPtsUs = stats?.lastAudioMediaPtsUs
         val lastAudioMediaMs = stats?.lastAudioMediaMs
         val problem = when {
-            !fresh -> "Audio input and AAC observations unavailable or stale"
-            evidence?.capture == AudioCaptureProgress.State.STALLED -> "Audio input stalled"
-            evidence?.encoded == AudioEncodedProgress.State.STALLED -> "AAC encoder stalled"
-            evidence?.capture != AudioCaptureProgress.State.LOCAL_PROGRESS -> "Audio input progress unverified"
+            evidence == null || !fresh -> "Audio input and AAC observations unavailable or stale"
+            evidence.capture == AudioCaptureProgress.State.STALLED -> "Audio input stalled"
+            evidence.encoded == AudioEncodedProgress.State.STALLED -> "AAC encoder stalled"
+            evidence.capture != AudioCaptureProgress.State.LOCAL_PROGRESS -> "Audio input progress unverified"
             evidence.encoded != AudioEncodedProgress.State.LOCAL_PROGRESS -> "AAC encoder progress unverified"
             stats == null || lastAudioMediaPtsUs == null || lastAudioMediaMs == null -> "Destination AAC socket writes not observed"
             nowSocketMs < lastAudioMediaMs || nowSocketMs - lastAudioMediaMs >= 10_000 -> "Destination AAC socket writes stale or inconsistent"
